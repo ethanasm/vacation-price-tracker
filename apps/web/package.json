@@ -48,7 +48,7 @@
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
@@ -56,14 +56,14 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
     "@types/jest": "^30.0.0",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@types/react": "19.2.8",
     "@types/react-dom": "19.2.3",
-    "autoprefixer": "^10.7.0",
+    "autoprefixer": "^10.7.1",
     "jest": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
     "openapi-typescript": "^7.13.0",
-    "postcss": "^8.5.33",
+    "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "ts-node": "^10.9.2",
     "typescript": "6.0.3"
