@@ -13,7 +13,6 @@ import {
   initialSelection,
   selectReducer,
   computeTripTotal,
-  pairPriceAsReturned,
   buildChartSeries,
   PROVIDER_META,
   providersInChart,
@@ -62,10 +61,10 @@ const flights = [
       { carrier_code: 'DL', flight_number: '900', departure_airport: 'SFO', arrival_airport: 'RDM', departure_time: '2025-08-22T08:00:00', arrival_time: '2025-08-22T10:00:00' }] }] },
 ] as never[];
 const hotels = [
-  { id: 'h-river', name: 'Riverhouse', price: '153.00', rating: 4 },     // $153/night * 4 nights = $612 total
-  { id: 'h-eviva', name: 'Eviva', price: '134.50', rating: 3 },          // $134.50 * 4 = $538 total
+  // Hotel offer prices are whole-stay totals (every night, taxes included).
+  { id: 'h-river', name: 'Riverhouse', price: '612.00', rating: 4 },
+  { id: 'h-eviva', name: 'Eviva', price: '538.00', rating: 3 },
 ] as never[];
-const NIGHTS = 4;
 
 test('airlineChip maps known carriers and falls back to null', () => {
   assert.deepEqual(airlineChip('AS').colors, ['#10617F', '#093247']);
@@ -123,26 +122,17 @@ test('selectReducer: selecting expands; re-tapping selected collapses but stays 
   assert.equal(s.selectedFlightId, 'f-ua');     // flight untouched
 });
 
-test('computeTripTotal reproduces the three verified totals (total = flightPrice + hotelTotal)', () => {
+test('computeTripTotal adds the flight and the hotel stay total (total = flightPrice + hotel.price)', () => {
   const asF = (flights as FlightOffer[]).find((f) => f.id === 'f-as')!;
   const uaF = (flights as FlightOffer[]).find((f) => f.id === 'f-ua')!;
   const dlF = (flights as FlightOffer[]).find((f) => f.id === 'f-dl')!;
-  const river = { id: 'h-river', name: 'Riverhouse', price: String(612 / NIGHTS) } as HotelOffer;
-  const eviva = { id: 'h-eviva', name: 'Eviva', price: String(538 / NIGHTS) } as HotelOffer;
-  // computeTripTotal takes hotel TOTAL via a {total} accessor; the screen passes nights.
-  assert.equal(computeTripTotal(asF, river, NIGHTS), 789); // 177 + 612
-  assert.equal(computeTripTotal(uaF, river, NIGHTS), 754); // 142 + 612
-  assert.equal(computeTripTotal(dlF, eviva, NIGHTS), 680); // 142 + 538
-});
-
-test('pairPriceAsReturned adds the offer prices exactly as the API returns them', () => {
-  const asF = (flights as FlightOffer[]).find((f) => f.id === 'f-as')!;
-  const hotel = { id: 'h', name: 'H', price: '188' } as HotelOffer;
-  // No nights multiplier: the same basis as the history points and the verdict.
-  assert.equal(pairPriceAsReturned(asF, hotel), 177 + 188);
-  assert.equal(pairPriceAsReturned(asF, null), 177);
-  assert.equal(pairPriceAsReturned(null, hotel), 188);
-  assert.equal(pairPriceAsReturned(null, null), 0);
+  // A hotel offer's price is the whole stay (every night, taxes included), the
+  // same basis as the price history and the pair verdict: no nights multiplier.
+  const river = { id: 'h-river', name: 'Riverhouse', price: '612' } as HotelOffer;
+  const eviva = { id: 'h-eviva', name: 'Eviva', price: '538' } as HotelOffer;
+  assert.equal(computeTripTotal(asF, river), 789); // 177 + 612
+  assert.equal(computeTripTotal(uaF, river), 754); // 142 + 612
+  assert.equal(computeTripTotal(dlF, eviva), 680); // 142 + 538
 });
 
 test('flightSummaryLine builds a departure→arrival + stop count label', () => {
@@ -251,8 +241,8 @@ test('hotelPerNight edge: zero nights returns total', () => {
 
 test('computeTripTotal handles null flight or hotel', () => {
   const hotel = { id: 'h-x', name: 'X', price: '100.00' } as HotelOffer;
-  assert.equal(computeTripTotal(null, hotel, 3), 300);
-  assert.equal(computeTripTotal(null, null, 3), 0);
+  assert.equal(computeTripTotal(null, hotel), 100);
+  assert.equal(computeTripTotal(null, null), 0);
 });
 
 test('buildChartSeries appends a Now point at the current total and labels it', () => {

@@ -95,8 +95,9 @@ const flights = [
   },
 ];
 const hotels = [
-  { id: 'h-river', name: 'Riverhouse', price: '153.00', rating: 4 },
-  { id: 'h-eviva', name: 'Eviva', price: '134.50', rating: 3 },
+  // Hotel offer prices are whole-stay totals (every night, taxes included).
+  { id: 'h-river', name: 'Riverhouse', price: '612.00', rating: 4 },
+  { id: 'h-eviva', name: 'Eviva', price: '538.00', rating: 3 },
 ];
 const NIGHTS = 4;
 
@@ -113,7 +114,7 @@ function Harness() {
   }, [dispatch]);
   const f = flights.find((x) => x.id === sel.selectedFlightId) ?? null;
   const h = hotels.find((x) => x.id === sel.selectedHotelId) ?? null;
-  const total = aurora.computeTripTotal(f, h, NIGHTS);
+  const total = aurora.computeTripTotal(f, h);
   return React.createElement(
     React.Fragment,
     null,
@@ -146,6 +147,13 @@ function totalText(r) {
     .children;
 }
 
+function priceLines(r) {
+  return r.root
+    .findAll((n) => typeof n.type === 'string' && n.props && n.props.children != null)
+    .map((n) => [].concat(n.props.children).filter((c) => typeof c === 'string').join(''))
+    .filter((t) => t.includes('/night'));
+}
+
 describe('Trip detail selection → total', () => {
   it('reproduces 789 / 754 / 680 by selection through the real rows', () => {
     let r;
@@ -155,8 +163,10 @@ describe('Trip detail selection → total', () => {
       );
     });
     // Initial selection: cheapest flight (UA, first $142) + cheapest hotel (Eviva
-    // $134.50) → 142 + 538 = 680.
+    // $538 for the stay) → 142 + 538 = 680.
     assert.equal(totalText(r), '$680');
+    // Hotel rows divide the stay total by the nights, never multiply.
+    assert.ok(priceLines(r).includes('$153 /night · $612 total'), priceLines(r).join(' | '));
 
     TestRenderer.act(() => {
       handle.dispatch({ kind: 'flight', id: 'f-as' });

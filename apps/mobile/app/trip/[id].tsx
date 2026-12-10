@@ -27,7 +27,7 @@ import {
   initialSelection,
   selectReducer,
   computeTripTotal,
-  pairPriceAsReturned,
+  hotelPerNight,
   buildChartSeries,
   flightStableKey,
   hotelStableKey,
@@ -249,14 +249,15 @@ function TripDetailBody({
   const selectedFlight = flights.find((f) => f.id === sel.selectedFlightId) ?? null;
   const selectedHotel = hotels.find((h) => h.id === sel.selectedHotelId) ?? null;
   const flightPrice = selectedFlight ? parsePrice(selectedFlight.price) ?? 0 : 0;
-  const hotelPerNight = selectedHotel ? parsePrice(selectedHotel.price) ?? 0 : 0;
-  const hotelTotal = Math.round(hotelPerNight * nights);
+  // A hotel offer's price is the whole stay; the per-night figure is derived.
+  const hotelTotal = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : 0;
+  const hotelNightly = hotelPerNight(hotelTotal, nights);
   const hotelOfferPrices = hotels.flatMap((h) => {
     const price = parsePrice(h.price);
     return price === null ? [] : [price];
   });
   const cheapestHotelOffer = hotelOfferPrices.length > 0 ? Math.min(...hotelOfferPrices) : null;
-  const tripTotal = computeTripTotal(selectedFlight, selectedHotel, nights);
+  const tripTotal = computeTripTotal(selectedFlight, selectedHotel);
   // What the pair verdict and chart views track (the web page's definitions).
   const trackFlights = trip.track_flights !== false;
   const trackHotels = trip.hotel_prefs != null && trip.track_hotels !== false;
@@ -265,14 +266,11 @@ function TripDetailBody({
   const chartViews = availableChartViews({ trackFlights, trackHotels });
   const [requestedView, setRequestedView] = React.useState<ChartView>('total');
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
-  // The chart extends the price history, so its Now point uses the history's
-  // basis (offer prices as returned), not the per-night x nights hero total.
-  const chartNowTotal = pairPriceAsReturned(selectedFlight, selectedHotel);
-  const chart = buildChartSeries(history, chartNowTotal, hotelPerNight, {
+  const chart = buildChartSeries(history, tripTotal, hotelTotal, {
     selectedFlightKey,
     selectedHotelKey,
     nowSelectedFlight: selectedFlight ? flightPrice : null,
-    nowSelectedHotel: selectedHotel ? hotelPerNight : null,
+    nowSelectedHotel: selectedHotel ? hotelTotal : null,
     nowCheapestHotel: cheapestHotelOffer,
     view: chartView,
   });
@@ -330,7 +328,7 @@ function TripDetailBody({
         <StatTrio
           flight={flightPrice}
           hotelTotal={hotelTotal}
-          hotelPerNight={hotelPerNight}
+          hotelPerNight={hotelNightly}
           tripTotal={tripTotal}
           showHotel={trackHotels}
         />
