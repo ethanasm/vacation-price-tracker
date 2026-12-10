@@ -60,7 +60,6 @@ const getDefaultFormData = (): TripFormData => ({
     thresholdType: "trip_total",
     thresholdValue: "",
     emailEnabled: false,
-    smsEnabled: false,
   },
 
   // Section collapse state
@@ -110,7 +109,6 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
       thresholdType: trip.notification_prefs?.threshold_type ?? "trip_total",
       thresholdValue: trip.notification_prefs?.threshold_value ?? "",
       emailEnabled: trip.notification_prefs?.email_enabled ?? false,
-      smsEnabled: trip.notification_prefs?.sms_enabled ?? false,
     },
 
     flightPrefsOpen: hasFlightPrefs,
@@ -317,14 +315,6 @@ export function useTripForm(
       })),
     []
   );
-  const setSmsEnabled = useCallback(
-    (value: boolean) =>
-      setFormData((prev) => ({
-        ...prev,
-        notificationPrefs: { ...prev.notificationPrefs, smsEnabled: value },
-      })),
-    []
-  );
   const setFlightPrefsOpen = useCallback(
     (value: boolean) =>
       setFormData((prev) => ({ ...prev, flightPrefsOpen: value })),
@@ -363,7 +353,6 @@ export function useTripForm(
       setThresholdType,
       setThresholdValue,
       setEmailEnabled,
-      setSmsEnabled,
       setFlightPrefsOpen,
       setHotelPrefsOpen,
     }),
@@ -392,7 +381,6 @@ export function useTripForm(
       setThresholdType,
       setThresholdValue,
       setEmailEnabled,
-      setSmsEnabled,
       setFlightPrefsOpen,
       setHotelPrefsOpen,
     ]
@@ -442,9 +430,7 @@ export function useTripForm(
       trackFlights,
       trackHotels,
     } = formData;
-    const notificationsEnabled =
-      notificationPrefs.emailEnabled || notificationPrefs.smsEnabled;
-    const thresholdValue = notificationsEnabled
+    const thresholdValue = notificationPrefs.emailEnabled
       ? Number.parseFloat(notificationPrefs.thresholdValue)
       : 0;
 
@@ -487,7 +473,6 @@ export function useTripForm(
         threshold_value: Number.isFinite(thresholdValue) ? thresholdValue : 0,
         notify_without_threshold: false,
         email_enabled: notificationPrefs.emailEnabled,
-        sms_enabled: notificationPrefs.smsEnabled,
       },
     };
   }, [formData]);

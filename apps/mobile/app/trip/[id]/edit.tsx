@@ -4,7 +4,7 @@
  * calendar date pickers, adults select, round-trip toggle), and PATCHes a
  * TripUpdate via useApiClient().updateTrip. Pref fields the mobile form
  * doesn't expose (airlines, max stops, rooms, room types, views, star rating,
- * email/SMS toggles) are preserved from the loaded trip rather than reset, and
+ * email toggle) are preserved from the loaded trip rather than reset, and
  * disabling flight/hotel tracking omits the prefs object entirely so the
  * saved preferences survive a re-enable.
  */

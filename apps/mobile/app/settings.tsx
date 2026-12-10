@@ -330,26 +330,14 @@ export default function SettingsScreen(): React.JSX.Element {
           ) : meQuery.isLoading || !meQuery.data ? (
             <ActivityIndicator color={c.primary} style={styles.cardSpinner} testID="settings-loading" />
           ) : (
-            <>
-              <ToggleRow
-                title="Email notifications"
-                subtitle="Get a daily digest when a tracked trip drops below your price target."
-                value={meQuery.data.email_notifications_enabled}
-                disabled={emailMutation.isPending}
-                onValueChange={(next) => emailMutation.mutate(next)}
-                testID="settings-email-toggle"
-              />
-              <View style={[styles.rowDivider, { borderTopColor: c.hairline }]}>
-                <ToggleRow
-                  title="SMS alerts"
-                  subtitle="Instant text on a major price drop."
-                  value={false}
-                  disabled
-                  onValueChange={() => undefined}
-                  testID="settings-sms-toggle"
-                />
-              </View>
-            </>
+            <ToggleRow
+              title="Email notifications"
+              subtitle="Get a daily digest when a tracked trip drops below your price target."
+              value={meQuery.data.email_notifications_enabled}
+              disabled={emailMutation.isPending}
+              onValueChange={(next) => emailMutation.mutate(next)}
+              testID="settings-email-toggle"
+            />
           )}
         </AuroraCard>
 
