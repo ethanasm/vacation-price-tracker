@@ -455,7 +455,7 @@
 
 /* Trip name with its (non-active only) status chip alongside. */
 .tripName {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.5rem;
   min-width: 0;

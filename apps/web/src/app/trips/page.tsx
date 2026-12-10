@@ -89,12 +89,28 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
 /** Most recent refresh across all trips, or null if none has refreshed yet. */
 function latestRefresh(trips: DisplayTrip[]): string | null {
   let latest: string | null = null;
+  let latestMs = Number.NEGATIVE_INFINITY;
   for (const trip of trips) {
-    if (trip.updated_at && (!latest || Date.parse(trip.updated_at) > Date.parse(latest))) {
+    const ms = trip.updated_at ? Date.parse(trip.updated_at) : Number.NaN;
+    if (Number.isFinite(ms) && ms > latestMs) {
       latest = trip.updated_at;
+      latestMs = ms;
     }
   }
   return latest;
+}
+
+/**
+ * Prices refresh daily, so an active trip with no refresh for longer than a
+ * day (plus slack for the run itself) is stuck. A failing nightly refresh
+ * leaves the trip ACTIVE, so this is the only signal the dashboard has.
+ */
+const STALE_AFTER_MS = 26 * 60 * 60 * 1000;
+
+function isStale(updatedAt: string | null, now = Date.now()): boolean {
+  if (!updatedAt) return false; // never refreshed yet: a new trip, not a stuck one
+  const ms = Date.parse(updatedAt);
+  return Number.isFinite(ms) && now - ms > STALE_AFTER_MS;
 }
 
 /**
@@ -133,13 +149,25 @@ function getStatusVariant(
 }
 
 /**
- * Status chip shown next to the trip name. Active is the normal state, so it
- * gets no chip: only paused, errored or expired trips call attention to
- * themselves.
+ * Chip shown next to the trip name. Active is the normal state, so a healthy
+ * active trip gets no chip: only paused, errored or expired trips, and active
+ * ones whose prices have gone stale, call attention to themselves.
  */
-function StatusChip({ status }: { status: DisplayStatus }) {
-  if (status === "ACTIVE") return null;
-  return <Badge variant={getStatusVariant(status)}>{status}</Badge>;
+function StatusChip({ trip }: { trip: DisplayTrip }) {
+  if (trip.status !== "ACTIVE") {
+    return <Badge variant={getStatusVariant(trip.status)}>{trip.status}</Badge>;
+  }
+  if (isStale(trip.updated_at)) {
+    return (
+      <Badge
+        variant="paused"
+        title={`Prices last refreshed ${formatTimestamp(trip.updated_at as string).toLowerCase()}`}
+      >
+        STALE
+      </Badge>
+    );
+  }
+  return null;
 }
 
 function TripTableSkeleton() {
@@ -716,10 +744,10 @@ export default function DashboardPage() {
                   className={styles.tripCard}
                 >
                   <div className={styles.tripCardHead}>
-                    <span className={styles.tripName}>
+                    <div className={styles.tripName}>
                       <span className={styles.tripCardName}>{trip.name}</span>
-                      <StatusChip status={trip.status} />
-                    </span>
+                      <StatusChip trip={trip} />
+                    </div>
                     <span className={`${styles.price} ${styles.priceTotal}`}>
                       {formatPrice(trip.total_price)}
                     </span>
@@ -768,12 +796,12 @@ export default function DashboardPage() {
                     >
                       <TableRow className={styles.clickableRow}>
                         <TableCell className="font-medium">
-                          <span className={styles.tripName}>
+                          <div className={styles.tripName}>
                             <Link href={`/trips/${trip.id}`} className={styles.rowLink}>
                               {trip.name}
                             </Link>
-                            <StatusChip status={trip.status} />
-                          </span>
+                            <StatusChip trip={trip} />
+                          </div>
                         </TableCell>
                         <TableCell>
                           <div className={styles.route}>

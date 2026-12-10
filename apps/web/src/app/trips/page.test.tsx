@@ -799,6 +799,102 @@ describe("DashboardPage", () => {
     });
   });
 
+  describe("Freshness (footer + stale chip)", () => {
+    const NOW = new Date("2025-01-21T12:30:00Z");
+    const at = (iso: string | null) => ({ ...mockApiTrips[0], last_refreshed: iso });
+
+    beforeEach(() => {
+      // advanceTimers keeps waitFor polling in real time while Date is pinned.
+      jest.useFakeTimers({ now: NOW, advanceTimers: true });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("reports the newest refresh regardless of order, skipping missing and invalid timestamps", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [
+          { ...at("2025-01-21T09:15:00Z"), id: "a", name: "A" },
+          { ...at("2025-01-21T11:30:00Z"), id: "b", name: "B" },
+          { ...at(null), id: "c", name: "C" },
+          { ...at("not-a-date"), id: "d", name: "D" },
+        ],
+        meta: { page: 1, total: 4 },
+      });
+
+      render(<DashboardPage />);
+
+      expect(
+        await screen.findByText("Last refreshed 1h ago · daily at 6:00 AM"),
+      ).toBeInTheDocument();
+    });
+
+    it("falls back to the schedule when no trip has refreshed yet", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [{ ...at(null), id: "a", name: "A" }],
+        meta: { page: 1, total: 1 },
+      });
+
+      render(<DashboardPage />);
+
+      expect(await screen.findByText("Prices refresh daily at 6:00 AM")).toBeInTheDocument();
+      expect(screen.queryByText(/Last refreshed/)).not.toBeInTheDocument();
+      // A trip that has never refreshed is new, not stuck.
+      expect(screen.queryByText("STALE")).not.toBeInTheDocument();
+    });
+
+    it("flags an active trip whose prices have not refreshed in over a day", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [
+          { ...at("2025-01-18T06:00:00Z"), id: "stuck", name: "Stuck Trip" },
+          { ...at("2025-01-21T06:00:00Z"), id: "fresh", name: "Fresh Trip" },
+          {
+            ...at("2025-01-10T06:00:00Z"),
+            id: "paused",
+            name: "Paused Trip",
+            status: "paused",
+          },
+        ],
+        meta: { page: 1, total: 3 },
+      });
+
+      render(<DashboardPage />);
+
+      const stale = await screen.findByText("STALE");
+      expect(stale).toHaveAttribute("title", "Prices last refreshed 3d ago");
+      expect(screen.getAllByText("STALE")).toHaveLength(1);
+      // Paused trips aren't refreshed, so they keep their own chip instead.
+      expect(screen.getByText("PAUSED")).toBeInTheDocument();
+    });
+
+    it("moves the footer forward when an SSE price update arrives", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [{ ...at("2025-01-20T06:00:00Z"), id: "1", name: "Orlando Family Vacation" }],
+        meta: { page: 1, total: 1 },
+      });
+
+      render(<DashboardPage />);
+      expect(
+        await screen.findByText("Last refreshed 1d ago · daily at 6:00 AM"),
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        capturedOnPriceUpdate?.({
+          trip_id: "1",
+          flight_price: "800.00",
+          hotel_price: "1000.00",
+          total_price: "1800.00",
+          updated_at: "2025-01-21T12:25:00Z",
+        });
+      });
+
+      expect(
+        await screen.findByText("Last refreshed 5m ago · daily at 6:00 AM"),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe("Status handling", () => {
     it("handles error status from API", async () => {
       (api.trips.list as jest.Mock).mockResolvedValue({

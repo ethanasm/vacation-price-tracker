@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { AuroraCard, StatusChip, type ChipTone } from '@/components/aurora';
 import { useTheme } from '@/lib/theme';
-import { formatMoneyString } from '@/lib/aurora';
+import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
 import type { TripSummary } from '@/lib/api/client';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -21,17 +21,19 @@ function dateRange(depart: string, ret?: string | null): string {
 }
 
 /**
- * Chip for a trip that needs attention. Active is the normal state, so it gets
- * no chip (null); paused / error / expired render a "paused"-tone chip.
+ * Chip for a trip that needs attention. A healthy active trip gets none;
+ * paused / error / expired, and active trips whose prices have gone stale,
+ * render a "paused"-tone chip (web twin: StatusChip in the trips dashboard).
  */
-function statusChip(status: TripSummary['status']): { tone: ChipTone; label: string } | null {
-  if (status === 'active') return null;
-  return { tone: 'paused', label: status.toUpperCase() };
+function statusChip(trip: TripSummary): { tone: ChipTone; label: string } | null {
+  if (trip.status !== 'active') return { tone: 'paused', label: trip.status.toUpperCase() };
+  if (isRefreshStale(trip.last_refreshed)) return { tone: 'paused', label: 'STALE' };
+  return null;
 }
 
 /**
- * A single trip row on the Trips list: name (+ a status chip only when the
- * trip is not active) with the trip Total on the right, and a
+ * A single trip row on the Trips list: name (+ a chip only when the trip is
+ * not active, or active with stale prices) with the trip Total on the right, and a
  * `${origin} ↔ ${destination} · ${dateRange}` meta line below. The
  * Flight / Hotel breakdown lives on Trip detail, keeping the list scannable
  * (web dashboard twin: apps/web/src/app/trips/page.tsx). Money via
@@ -49,7 +51,7 @@ export function TripCard({
   onLongPress?: () => void;
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  const chip = statusChip(trip.status);
+  const chip = statusChip(trip);
   const total = trip.total_price != null ? formatMoneyString(trip.total_price) : '—';
 
   return (
