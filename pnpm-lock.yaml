@@ -144,7 +144,7 @@ importers:
         version: 57.0.3(expo@57.0.34)(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))
       lucide-react-native:
         specifier: ^1.47.0
-        version: 1.47.0(react-native-svg@15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
+        version: 1.47.0(react-native-svg@15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -167,8 +167,8 @@ importers:
         specifier: 4.25.2
         version: 4.25.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
       react-native-svg:
-        specifier: 15.16.1
-        version: 15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
+        specifier: 15.16.2
+        version: 15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
       react-native-web:
         specifier: ~0.21.4
         version: 0.21.4(encoding@0.1.13)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -8219,8 +8219,8 @@ packages:
       react: 19.2.3
       react-native: '>=0.82.0'
 
-  react-native-svg@15.16.1:
-    resolution: {integrity: sha512-Y4hCfg0o9ovGJYnNIySph5xWGqzawhW7MB2AjMUTpqJkrtPAx5XCeSk+jRMux2hanUvi9KvdVf2aZu0OFWtjgw==}
+  react-native-svg@15.16.2:
+    resolution: {integrity: sha512-rmTypF/Sdmy71MUUdKLgwSe2YgjWHbSLmM1+r1/QY24zpwVI5NMrbljs27zmXyy+tYAMtq6VnUuNwmnjNF71Tw==}
     peerDependencies:
       react: 19.2.3
       react-native: '*'
@@ -17781,11 +17781,11 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react-native@1.47.0(react-native-svg@15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
+  lucide-react-native@1.47.0(react-native-svg@15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
     dependencies:
       react: 19.2.3
       react-native: 0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3)
-      react-native-svg: 15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
+      react-native-svg: 15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
 
   lucide-react@1.46.0(react@19.2.3):
     dependencies:
@@ -19190,7 +19190,7 @@ snapshots:
       react-native: 0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3)
       warn-once: 0.1.1
 
-  react-native-svg@15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
+  react-native-svg@15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
     dependencies:
       css-select: 5.2.2
       css-tree: 1.1.3
