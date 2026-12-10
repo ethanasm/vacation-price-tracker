@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import primp
 import pytest
 from app.clients.fast_flights import (
+    BASE_BACKOFF_SECONDS,
+    FETCH_TIMEOUT_SECONDS,
+    MAX_BACKOFF_SECONDS,
+    MAX_TRANSIENT_RETRIES,
     FastFlightsClient,
     FastFlightsTransientError,
     _apply_sort,
 )
+from fast_flights.fetcher import URL as GOOGLE_FLIGHTS_URL
 
 from tests.clients.ff_fixtures import error_page_html, itin_array, page_html, seg_array
 
@@ -21,7 +27,7 @@ def _client() -> FastFlightsClient:
 
 def _patch_fetch(return_value=None, side_effect=None):
     return patch(
-        "app.clients.fast_flights.fetch_flights_html",
+        "app.clients.fast_flights._fetch_page_html",
         return_value=return_value,
         side_effect=side_effect,
     )
@@ -285,6 +291,57 @@ class TestSearchFlights:
         with _patch_fetch(return_value=page_html(best=[_as_direct()])) as mock_fetch:
             await client.search_flights("SFO", "OGG", "2026-12-11")
         assert mock_fetch.call_args.kwargs["proxy"] == "http://proxy.example:8080"
+
+
+def _patch_http_client(get_side_effect=None, html=""):
+    """Replace the primp client class; the fetch builds one per request."""
+    http = MagicMock()
+    http.get.return_value.text = html
+    if get_side_effect is not None:
+        http.get.side_effect = get_side_effect
+    return patch("app.clients.fast_flights.Client", return_value=http), http
+
+
+class TestHttpTimeout:
+    def test_timeout_bounds_whole_attempt_budget_under_activity_timeout(self):
+        # Every attempt can hit the timeout, plus the backoff between them,
+        # and the price-check activity is cancelled at 60s.
+        retries = range(1, MAX_TRANSIENT_RETRIES + 1)
+        backoff = sum(min(BASE_BACKOFF_SECONDS * 2 ** (n - 1), MAX_BACKOFF_SECONDS) for n in retries)
+        assert FETCH_TIMEOUT_SECONDS * (MAX_TRANSIENT_RETRIES + 1) + backoff < 60
+
+    @pytest.mark.asyncio
+    async def test_timeout_passed_to_http_client(self):
+        client_cls, http = _patch_http_client(html=page_html(best=[_as_direct()]))
+        with client_cls as mock_cls:
+            result = await FastFlightsClient(proxy="http://proxy.example:8080").search_flights(
+                "SFO", "OGG", "2026-12-11"
+            )
+        assert result.total_results == 1
+        kwargs = mock_cls.call_args.kwargs
+        assert kwargs["timeout"] == FETCH_TIMEOUT_SECONDS
+        assert kwargs["proxy"] == "http://proxy.example:8080"
+        assert kwargs["impersonate"] == "chrome_145"
+        assert http.get.call_args.args[0] == GOOGLE_FLIGHTS_URL
+        assert "tfs" in http.get.call_args.kwargs["params"]
+
+    @pytest.mark.asyncio
+    async def test_http_timeout_becomes_transient_error(self, monkeypatch):
+        monkeypatch.setattr("app.clients.fast_flights.BASE_BACKOFF_SECONDS", 0.0)
+        client_cls, http = _patch_http_client(get_side_effect=primp.TimeoutError("timed out"))
+        with client_cls, pytest.raises(FastFlightsTransientError):
+            await _client().search_flights("SFO", "OGG", "2026-12-11")
+        assert http.get.call_count == MAX_TRANSIENT_RETRIES + 1
+
+    @pytest.mark.asyncio
+    async def test_http_timeout_then_success_recovers(self, monkeypatch):
+        monkeypatch.setattr("app.clients.fast_flights.BASE_BACKOFF_SECONDS", 0.0)
+        ok = MagicMock(text=page_html(best=[_as_direct()]))
+        client_cls, http = _patch_http_client(get_side_effect=[primp.TimeoutError("t"), ok])
+        with client_cls:
+            result = await _client().search_flights("SFO", "OGG", "2026-12-11")
+        assert result.total_results == 1
+        assert http.get.call_count == 2
 
 
 class TestReturnOptions:

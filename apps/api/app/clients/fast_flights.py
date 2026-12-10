@@ -1,8 +1,9 @@
 """fast-flights client (Google Flights scraper) for flight search.
 
 Third flight-provider option next to the Skiplagged and Kiwi MCPs. Pages are
-fetched with the ``fast-flights`` library's fetcher (protobuf ``tfs`` query,
-Chrome-impersonating ``primp`` client, no API key) and parsed by our extended
+fetched with the same request as the ``fast-flights`` library's fetcher
+(protobuf ``tfs`` query, Chrome-impersonating ``primp`` client, no API key),
+plus an HTTP timeout the library's fetcher can't take, and parsed by our extended
 parser (``fast_flights_parser``), which reads both itinerary sections of the
 page and the per-segment carrier/flight-number identity that the upstream
 library drops.
@@ -18,7 +19,10 @@ Provider characteristics, normalized here at the source (never in clients):
   second **reverse one-way query** for the return date and attach the
   same-airline return options to each outbound offer (``round_trip_total``
   marks the offer so clients can qualify the pairing).
-- The library's fetcher is synchronous — calls run in a worker thread.
+- The fetch is synchronous — calls run in a worker thread. Cancelling the
+  awaiting coroutine can't stop that thread, so the HTTP request carries its
+  own timeout (``FETCH_TIMEOUT_SECONDS``) to bound how long a hung Google
+  call holds an executor slot.
 """
 
 from __future__ import annotations
@@ -29,7 +33,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fast_flights import FlightQuery, FlightsNotFound, Passengers, create_query
-from fast_flights.fetcher import fetch_flights_html
+from fast_flights.fetcher import URL as GOOGLE_FLIGHTS_URL
+from primp import Client
 
 from app.clients.fast_flights_parser import (
     ParsedItinerary,
@@ -53,6 +58,12 @@ PROVIDER_NAME = "fast_flights"
 MAX_TRANSIENT_RETRIES = 2
 BASE_BACKOFF_SECONDS = 1.0
 MAX_BACKOFF_SECONDS = 4.0
+
+# Total deadline for one Google request (connect through body). The fetch runs
+# in a worker thread that outlives a cancelled activity, so this is what
+# actually frees the thread. Every attempt can time out: 3 x 10s plus 3s of
+# backoff stays well under the price-check activity's 60s timeout.
+FETCH_TIMEOUT_SECONDS = 10.0
 
 # How many same-airline return options ride along on each round-trip offer.
 MAX_RETURN_OPTIONS = 3
@@ -79,6 +90,25 @@ class FastFlightsRequestError(FastFlightsError):
 
 class FastFlightsTransientError(FastFlightsRequestError):
     """Raised for failures worth retrying (blocked/parse-failed page)."""
+
+
+def _fetch_page_html(query: Any, *, proxy: str | None) -> str:
+    """GET one Google Flights page, bounded by ``FETCH_TIMEOUT_SECONDS``.
+
+    The same request ``fast_flights.fetcher.fetch_flights_html`` makes (same
+    endpoint, impersonation and client options), which builds its own
+    ``primp.Client`` with no timeout and takes none. A timeout raises a
+    ``primp`` error, which ``_fetch_page`` treats as transient.
+    """
+    client = Client(
+        impersonate="chrome_145",
+        impersonate_os="macos",
+        referer=True,
+        proxy=proxy,
+        cookie_store=True,
+        timeout=FETCH_TIMEOUT_SECONDS,
+    )
+    return client.get(GOOGLE_FLIGHTS_URL, params=query.params()).text
 
 
 class FastFlightsClient:
@@ -176,7 +206,7 @@ class FastFlightsClient:
                 )
                 await asyncio.sleep(delay)
             try:
-                html = await asyncio.to_thread(fetch_flights_html, query, proxy=self._proxy)
+                html = await asyncio.to_thread(_fetch_page_html, query, proxy=self._proxy)
                 page = parse_flights_page(html)
             except FlightsNotFound:
                 # Google's explicit "no flights" answer — a legitimate empty
@@ -184,8 +214,8 @@ class FastFlightsClient:
                 langfuse_context.update_current_observation(output={"count": 0})
                 return ParsedPage()
             except Exception as exc:  # noqa: BLE001 - scraper failures come in many shapes
-                # Anything else (connection error, consent page breaking the
-                # parser, payload drift) is treated as transient: Google
+                # Anything else (connection error, HTTP timeout, consent page
+                # breaking the parser, payload drift) is treated as transient: Google
                 # blocks are intermittent and usually recover on retry.
                 last_error = exc
                 continue
