@@ -21,7 +21,7 @@ export interface PairVerdict {
   state: VerdictState;
   /** Days where every tracked side was found. */
   countedDays: number;
-  /** Pair price on the latest counted day. */
+  /** Pair price in the newest snapshot (the latest check); falls back to the latest counted day's minimum. */
   current: number | null;
   low: number | null;
   high: number | null;
@@ -53,17 +53,52 @@ export const STALE_MS = 36 * 3600_000;
 const INSIGHTS_MAX_AGE_MS = 48 * 3600_000;
 const DAY_MS = 86_400_000;
 
+/** The selected pair's price in one snapshot, or null if a tracked side is absent. */
+function newestPairPrice(snapshot: PriceSnapshot | null, input: VerdictInput): number | null {
+  if (!snapshot) return null;
+  const { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels } = input;
+  if (!trackFlights && !trackHotels) return null;
+  let total = 0;
+  if (trackFlights) {
+    const flight = selectedFlightKey
+      ? selectedOfferDailyMin(
+          [snapshot],
+          (s) => (s.flight_offers ?? []) as FlightOffer[],
+          flightStableKey,
+          selectedFlightKey,
+        )
+      : null;
+    if (flight === null) return null;
+    total += flight;
+  }
+  if (trackHotels) {
+    const hotel = selectedHotelKey
+      ? selectedOfferDailyMin(
+          [snapshot],
+          (s) => (s.hotel_offers ?? []) as HotelOffer[],
+          hotelStableKey,
+          selectedHotelKey,
+        )
+      : null;
+    if (hotel === null) return null;
+    total += hotel;
+  }
+  return total;
+}
+
 export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput): PairVerdict {
   const { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels, now } = input;
 
   const byDay = new Map<string, PriceSnapshot[]>();
   let lastCheckedAt: string | null = null;
+  let newest: PriceSnapshot | null = null;
   for (const snapshot of history) {
     const day = snapshot.created_at.slice(0, 10);
     if (!day) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), snapshot]);
     if (lastCheckedAt === null || Date.parse(snapshot.created_at) > Date.parse(lastCheckedAt)) {
       lastCheckedAt = snapshot.created_at;
+      newest = snapshot;
     }
   }
 
@@ -122,7 +157,9 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
   const latest = prices[prices.length - 1];
   const firstDay = prices[0].day;
   const daysTracked = Math.round((Date.parse(latest.day) - Date.parse(firstDay)) / DAY_MS) + 1;
-  const current = latest.price;
+  // "Today" is the latest check: the pair's price in the newest snapshot, so a
+  // cheaper earlier-today quote still counts toward `low` but not `current`.
+  const current = newestPairPrice(newest, input) ?? latest.price;
   const aboveLow = current - low;
 
   let state: VerdictState;

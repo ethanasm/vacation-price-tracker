@@ -123,6 +123,21 @@ describe("computePairVerdict states", () => {
     expect(v.current).toBe(280);
   });
 
+  it("judges the latest check, not the day's cheapest quote", () => {
+    const history = [snap(dayIso(1, 8), 180, 100), snap(dayIso(1, 15), 200, 100)];
+    const v = computePairVerdict(history, both());
+    expect(v.current).toBe(300);
+    expect(v.low).toBe(280);
+    expect(v.aboveLow).toBe(20);
+  });
+
+  it("falls back to the latest counted day's minimum when the newest snapshot lacks a tracked side", () => {
+    const history = [snap(dayIso(1, 8), 180, 100), snap(dayIso(1, 15), 200, null)];
+    const v = computePairVerdict(history, both());
+    expect(v.current).toBe(280);
+    expect(v.low).toBe(280);
+  });
+
   it("tracks flights alone and hotels alone", () => {
     const history = [snap(dayIso(1), 200, null), snap(dayIso(2), 190, null), snap(dayIso(3), null, 90)];
     const flightOnly = computePairVerdict(history, { ...both(), trackHotels: false });

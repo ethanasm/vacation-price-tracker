@@ -139,6 +139,21 @@ test('uses the cheaper of two same-day snapshots and counts the day once', () =>
   assert.equal(v.current, 280);
 });
 
+test("judges the latest check, not the day's cheapest quote", () => {
+  const history = [snap(dayIso(1, 8), 180, 100), snap(dayIso(1, 15), 200, 100)];
+  const v = computePairVerdict(history, both());
+  assert.equal(v.current, 300);
+  assert.equal(v.low, 280);
+  assert.equal(v.aboveLow, 20);
+});
+
+test("falls back to the latest counted day's minimum when the newest snapshot lacks a tracked side", () => {
+  const history = [snap(dayIso(1, 8), 180, 100), snap(dayIso(1, 15), 200, null)];
+  const v = computePairVerdict(history, both());
+  assert.equal(v.current, 280);
+  assert.equal(v.low, 280);
+});
+
 test('tracks flights alone and hotels alone', () => {
   const history = [snap(dayIso(1), 200, null), snap(dayIso(2), 190, null), snap(dayIso(3), null, 90)];
   const flightOnly = computePairVerdict(history, { ...both(), trackHotels: false });
