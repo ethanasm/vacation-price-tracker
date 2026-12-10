@@ -129,7 +129,6 @@ class GetTripDetailsTool(BaseTool):
                 "threshold_value": float(notification_rule.threshold_value),
                 "notify_without_threshold": notification_rule.notify_without_threshold,
                 "email_enabled": notification_rule.email_enabled,
-                "sms_enabled": notification_rule.sms_enabled,
             }
 
         # Add price history

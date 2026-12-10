@@ -65,7 +65,6 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
       threshold_value: hasThreshold ? thresholdValue : 0,
       notify_without_threshold: !hasThreshold,
       email_enabled: existingNotify?.email_enabled ?? true,
-      sms_enabled: existingNotify?.sms_enabled ?? false,
     },
   };
   if (form.flightEnabled) {

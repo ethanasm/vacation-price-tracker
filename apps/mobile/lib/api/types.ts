@@ -1124,12 +1124,6 @@ export interface components {
              * @default true
              */
             email_enabled: boolean;
-            /**
-             * Sms Enabled
-             * @description Enable SMS notifications
-             * @default false
-             */
-            sms_enabled: boolean;
         };
         /**
          * NotificationPrefs
@@ -1158,12 +1152,6 @@ export interface components {
              * @default true
              */
             email_enabled: boolean;
-            /**
-             * Sms Enabled
-             * @description Enable SMS notifications
-             * @default false
-             */
-            sms_enabled: boolean;
         };
         /**
          * PriceSnapshotResponse

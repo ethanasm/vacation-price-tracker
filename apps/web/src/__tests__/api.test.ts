@@ -895,7 +895,6 @@ describe("API Client", () => {
         threshold_value: 1000,
         notify_without_threshold: false,
         email_enabled: true,
-        sms_enabled: false,
       },
     };
 

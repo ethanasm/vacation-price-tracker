@@ -254,7 +254,6 @@ export interface UpdateTripRequest {
     threshold_value: number;
     notify_without_threshold: boolean;
     email_enabled: boolean;
-    sms_enabled: boolean;
   };
 }
 

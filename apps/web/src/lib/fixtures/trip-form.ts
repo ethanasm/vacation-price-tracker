@@ -46,7 +46,6 @@ export const baseTripFormData: TripFormData = {
     thresholdType: "trip_total",
     thresholdValue: "1000",
     emailEnabled: false,
-    smsEnabled: false,
   },
   flightPrefsOpen: false,
   hotelPrefsOpen: false,
@@ -93,6 +92,5 @@ export const tripPayloadFixture: TripPayload = {
     threshold_value: 1000,
     notify_without_threshold: false,
     email_enabled: true,
-    sms_enabled: false,
   },
 };

@@ -107,7 +107,6 @@ class TestNotificationPrefs:
         assert prefs.threshold_type == ThresholdType.TRIP_TOTAL
         assert prefs.threshold_value == Decimal("500.00")
         assert prefs.email_enabled is True
-        assert prefs.sms_enabled is False
 
     def test_threshold_value_required(self):
         """Test threshold_value is required."""

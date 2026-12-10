@@ -19,24 +19,20 @@ export interface NotificationSectionProps {
   thresholdType: string;
   thresholdValue: string;
   emailEnabled: boolean;
-  smsEnabled: boolean;
   errors: TripFormErrors;
   onThresholdTypeChange: (value: string) => void;
   onThresholdValueChange: (value: string) => void;
   onEmailEnabledChange: (value: boolean) => void;
-  onSmsEnabledChange: (value: boolean) => void;
 }
 
 export function NotificationSection({
   thresholdType,
   thresholdValue,
   emailEnabled,
-  smsEnabled,
   errors,
   onThresholdTypeChange,
   onThresholdValueChange,
   onEmailEnabledChange,
-  onSmsEnabledChange,
 }: NotificationSectionProps) {
   return (
     <div className={styles.section}>
@@ -94,15 +90,6 @@ export function NotificationSection({
               checked={emailEnabled}
               onCheckedChange={onEmailEnabledChange}
             />
-          </div>
-          <div className={styles.toggleRow}>
-            <div className={styles.toggleLabel}>
-              <span className={styles.toggleTitle}>SMS Notifications</span>
-              <span className={styles.toggleDescription}>
-                Get text messages for urgent price drops
-              </span>
-            </div>
-            <Switch checked={smsEnabled} onCheckedChange={onSmsEnabledChange} />
           </div>
         </div>
       </div>
