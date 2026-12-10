@@ -107,7 +107,49 @@ def _notification_prefs_to_schema(prefs: NotificationRule | None) -> Notificatio
     )
 
 
+def _is_nightly_only_hotel(item: object) -> bool:
+    """True for a worker-written hotel offer that has no stay total.
+
+    A hotel offer's price is the stay total from Skiplagged's detail call (every
+    night, every room, taxes and fees). When a detail call failed, the worker
+    built the offer from search data, which has only a nightly room rate. Until
+    2026-12-09 it stored that rate as ``price``; since then it stores it as
+    ``price_per_night`` and leaves ``price`` empty. Detail offers have always
+    carried a ``total_price`` key and fallback offers never have (both shapes
+    date from the same 2026-04-15 commit), so that key tells them apart.
+    """
+    return isinstance(item, dict) and item.get("provider") == "skiplagged" and "total_price" not in item
+
+
+def _snapshot_hotel_items(snapshot: PriceSnapshot) -> list:
+    hotels = (snapshot.raw_data or {}).get("hotels")
+    if not isinstance(hotels, dict):
+        return []
+    items = hotels.get("data") or hotels.get("offers") or []
+    return items if isinstance(items, list) else []
+
+
+def _snapshot_prices(snapshot: PriceSnapshot) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
+    """The snapshot's (flight, hotel, total) prices with hotels priced as stays.
+
+    A snapshot stored before 2026-12-09 may hold a nightly-only offer priced at
+    its nightly rate, which then became the stored hotel minimum and dragged the
+    total down by most of the stay. Recompute hotel and total from the offers
+    that do carry a stay total; any other snapshot keeps its stored columns.
+    """
+    items = _snapshot_hotel_items(snapshot)
+    if not any(_is_nightly_only_hotel(item) and item.get("price") is not None for item in items):
+        return snapshot.flight_price, snapshot.hotel_price, snapshot.total_price
+    priced = [offer.price for i, item in enumerate(items) if (offer := _parse_hotel_offer(item, i))]
+    hotel = min(priced) if priced else None
+    flight = snapshot.flight_price
+    if flight is None and hotel is None:
+        return flight, hotel, None
+    return flight, hotel, (flight or Decimal(0)) + (hotel or Decimal(0))
+
+
 def _build_trip_response(trip: Trip, snapshot: PriceSnapshot | None) -> TripResponse:
+    flight_price, hotel_price, total_price = _snapshot_prices(snapshot) if snapshot else (None, None, None)
     return TripResponse(
         id=trip.id,
         name=trip.name,
@@ -118,9 +160,9 @@ def _build_trip_response(trip: Trip, snapshot: PriceSnapshot | None) -> TripResp
         status=trip.status,
         track_flights=trip.track_flights,
         track_hotels=trip.track_hotels,
-        current_flight_price=snapshot.flight_price if snapshot else None,
-        current_hotel_price=snapshot.hotel_price if snapshot else None,
-        total_price=snapshot.total_price if snapshot else None,
+        current_flight_price=flight_price,
+        current_hotel_price=hotel_price,
+        total_price=total_price,
         last_refreshed=snapshot.created_at if snapshot else None,
     )
 
@@ -625,7 +667,7 @@ def _parse_hotel_offer(item: dict, index: int) -> HotelOffer | None:
     Hotel offers include rooms array with per-room pricing; we take the cheapest
     room total as the representative price.
     """
-    if not isinstance(item, dict):
+    if not isinstance(item, dict) or _is_nightly_only_hotel(item):
         return None
     price = _coerce_positive_price(_extract_price(item))
     if price is None:
@@ -696,11 +738,12 @@ def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
         except ValidationError:
             logger.warning("Dropping malformed route_insights on snapshot %s", snapshot.id)
 
+    flight_price, hotel_price, total_price = _snapshot_prices(snapshot)
     return PriceSnapshotResponse(
         id=snapshot.id,
-        flight_price=snapshot.flight_price,
-        hotel_price=snapshot.hotel_price,
-        total_price=snapshot.total_price,
+        flight_price=flight_price,
+        hotel_price=hotel_price,
+        total_price=total_price,
         created_at=snapshot.created_at,
         provider=provider,
         flight_offers=flight_offers,

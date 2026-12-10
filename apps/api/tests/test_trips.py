@@ -1176,6 +1176,85 @@ def test_snapshot_to_response_drops_zero_priced_offers(test_session):
     assert response.hotel_offers == []
 
 
+def _mixed_basis_snapshot() -> PriceSnapshot:
+    """A stored snapshot whose hotel minimum came from a nightly-only offer.
+
+    Before 2026-12-09 the worker priced a hotel whose detail call failed at its
+    search-level nightly rate (no ``total_price`` key, empty ``rooms``), next to
+    detailed offers priced as the whole stay. The stored hotel minimum ($42)
+    is therefore one night of one room, not a stay.
+    """
+    return PriceSnapshot(
+        id=uuid.uuid4(),
+        trip_id=uuid.uuid4(),
+        flight_price=Decimal("317"),
+        hotel_price=Decimal("42"),
+        total_price=Decimal("359"),
+        created_at=datetime.now(UTC),
+        raw_data={
+            "flights": {"data": []},
+            "hotels": {
+                "data": [
+                    {"id": "kama", "name": "KAMA", "price": 432.39, "total_price": 432.39,
+                     "rooms": [{"title": "Queen", "price_total": 432.39}], "provider": "skiplagged"},
+                    {"id": "pod", "name": "Pod", "price": 41.74, "rooms": [], "provider": "skiplagged"},
+                    {"id": "new", "name": "New Fallback", "price": None, "price_per_night": 60.0,
+                     "rooms": [], "provider": "skiplagged"},
+                ]
+            },
+        },
+    )
+
+
+def test_snapshot_to_response_prices_hotels_as_stay_totals_only():
+    """Nightly-only hotel offers are not priced, and the stored hotel minimum
+    and total are recomputed from the stay-total offers that remain."""
+    response = trips_module._snapshot_to_response(_mixed_basis_snapshot())
+
+    assert [o.id for o in response.hotel_offers] == ["kama"]
+    assert response.hotel_price == Decimal("432.39")
+    assert response.total_price == Decimal("749.39")
+    assert response.flight_price == Decimal("317")
+
+
+def test_build_trip_response_recomputes_mixed_basis_hotel_price():
+    """The trip list reads the same corrected prices as trip detail."""
+    trip = Trip(
+        id=uuid.uuid4(), user_id=uuid.uuid4(), name="NYC", origin_airport="SFO",
+        destination_code="JFK", depart_date=date(2027, 1, 20), return_date=date(2027, 1, 27),
+    )
+    response = trips_module._build_trip_response(trip, _mixed_basis_snapshot())
+
+    assert response.current_hotel_price == Decimal("432.39")
+    assert response.total_price == Decimal("749.39")
+
+
+def test_snapshot_prices_unchanged_without_nightly_only_offers():
+    """Snapshots with no nightly-only offer keep their stored columns."""
+    snapshot = _mixed_basis_snapshot()
+    snapshot.raw_data["hotels"]["data"] = snapshot.raw_data["hotels"]["data"][:1]
+    snapshot.hotel_price = Decimal("400")
+    snapshot.total_price = Decimal("717")
+
+    response = trips_module._snapshot_to_response(snapshot)
+
+    assert response.hotel_price == Decimal("400")
+    assert response.total_price == Decimal("717")
+
+
+def test_snapshot_prices_hotel_none_when_only_nightly_offers():
+    """If every hotel offer is nightly-only, the hotel side is unpriced and the
+    total falls back to the flight alone, as the worker does for a missing side."""
+    snapshot = _mixed_basis_snapshot()
+    snapshot.raw_data["hotels"]["data"] = snapshot.raw_data["hotels"]["data"][1:]
+
+    response = trips_module._snapshot_to_response(snapshot)
+
+    assert response.hotel_offers == []
+    assert response.hotel_price is None
+    assert response.total_price == Decimal("317")
+
+
 def test_snapshot_to_response_with_skiplagged_data(test_session):
     """Test _snapshot_to_response extracts Skiplagged-shaped flight and hotel data."""
     snapshot = PriceSnapshot(
