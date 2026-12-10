@@ -50,6 +50,7 @@ export type FlightSegment = components["schemas"]["FlightSegment"];
 export type FlightItinerary = components["schemas"]["FlightItinerary"];
 export type FlightOffer = components["schemas"]["FlightOffer"];
 export type HotelOffer = components["schemas"]["HotelOffer"];
+export type RouteInsights = components["schemas"]["RouteInsights"];
 
 // Refresh types
 export type RefreshStartResponse = components["schemas"]["RefreshStartResponse"];

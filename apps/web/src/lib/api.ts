@@ -37,6 +37,7 @@ export type {
   FlightItinerary as ApiFlightItinerary,
   FlightOffer as ApiFlightOffer,
   HotelOffer as ApiHotelOffer,
+  RouteInsights,
 } from "./api/index";
 
 import type {

@@ -137,7 +137,7 @@ const snapshotTotal = (snapshot: PriceSnapshot): number | null => {
  * cheapest-total one — matching only there would show a stale carried-forward
  * value even though the offer WAS quoted that day.
  */
-function selectedOfferDailyMin<T>(
+export function selectedOfferDailyMin<T>(
   snapshots: PriceSnapshot[],
   offersOf: (snapshot: PriceSnapshot) => T[],
   keyOf: (offer: T) => string,
