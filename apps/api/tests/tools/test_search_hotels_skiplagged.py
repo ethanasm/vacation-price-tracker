@@ -261,6 +261,28 @@ class TestSearchHotelsSkiplaggedTool:
         assert "City not found" in result.error
 
     @pytest.mark.asyncio
+    async def test_execute_budget_exceeded_is_a_search_failure(self, mock_skiplagged_client, mock_db, caplog):
+        """A spent budget reads as a failed search, not an unexpected error."""
+        from app.core.errors import GlobalBudgetExceeded
+
+        mock_skiplagged_client.search_hotels = AsyncMock(
+            side_effect=GlobalBudgetExceeded("daily ceiling reached")
+        )
+
+        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        with caplog.at_level("WARNING"):
+            result = await tool.execute(
+                args={"city": "Paris", "checkin": "2026-06-15", "checkout": "2026-06-18"},
+                user_id="test-user",
+                db=mock_db,
+            )
+
+        assert result.success is False
+        assert result.error.startswith("Hotel search failed:")
+        assert "daily ceiling reached" in result.error
+        assert not any(r.exc_info for r in caplog.records)
+
+    @pytest.mark.asyncio
     async def test_execute_unexpected_error(self, mock_skiplagged_client, mock_db):
         """Test handling of unexpected exceptions."""
         mock_skiplagged_client.search_hotels = AsyncMock(

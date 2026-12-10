@@ -52,6 +52,11 @@ CABIN_CLASS_TO_FARE_CLASS = {
     "first": "first",
 }
 MAX_TRANSIENT_RETRIES = 2
+
+# `sk_hotels_search` only serves the first 100 results of a query. Its tools/list
+# schema caps `limit` at 100 and `offset` at 99, and refuses any request where
+# limit + offset exceeds 100 (confirmed live 2026-12-10).
+HOTEL_SEARCH_RESULT_CAP = 100
 BASE_BACKOFF_SECONDS = 0.5
 MAX_BACKOFF_SECONDS = 4.0
 
@@ -727,7 +732,27 @@ class SkiplaggedClient:
         limit: int = 75,
         offset: int = 0,
     ) -> tuple[HotelSearchResult, dict[str, Any]]:
-        """Internal: search one page of hotels, returning (result, pagination)."""
+        """Internal: search one page of hotels, returning (result, pagination).
+
+        The window is clamped to HOTEL_SEARCH_RESULT_CAP so the request is never
+        one the provider refuses. An offset at or past the cap has nothing left
+        to serve, so it returns an empty page without a call.
+        """
+        offset = max(offset, 0)
+        if offset >= HOTEL_SEARCH_RESULT_CAP:
+            empty = HotelSearchResult(
+                hotels=[],
+                city=city,
+                checkin=checkin,
+                checkout=checkout,
+                provider="skiplagged",
+                total_results=0,
+                currency="USD",
+                success=True,
+                error=None,
+            )
+            return empty, {"hasMoreResults": False}
+        limit = max(1, min(limit, HOTEL_SEARCH_RESULT_CAP - offset))
         params: dict[str, Any] = {
             "city": city,
             "checkin": checkin,
@@ -741,7 +766,7 @@ class SkiplaggedClient:
 
         try:
             response = await self._call_mcp("sk_hotels_search", params)
-        except SkiplaggedMCPError:
+        except (SkiplaggedMCPError, GlobalBudgetExceeded):
             raise
         except Exception as e:
             logger.exception(
@@ -791,39 +816,39 @@ class SkiplaggedClient:
         """
         all_hotels: list[HotelSearchHotel] = []
         offset = 0
+        limit = max(1, min(limit, HOTEL_SEARCH_RESULT_CAP))
 
         for page in range(max_pages):
-            result, pagination = await self._search_hotels_page(
-                city=city,
-                checkin=checkin,
-                checkout=checkout,
-                adults=adults,
-                rooms=rooms,
-                sort=sort,
-                limit=limit,
-                offset=offset,
-            )
-
-            if not result.success:
-                return HotelSearchResult(
-                    hotels=all_hotels,
+            page_limit = min(limit, HOTEL_SEARCH_RESULT_CAP - offset)
+            try:
+                result, pagination = await self._search_hotels_page(
                     city=city,
                     checkin=checkin,
                     checkout=checkout,
-                    provider="skiplagged",
-                    total_results=len(all_hotels),
-                    currency="USD",
-                    success=len(all_hotels) > 0,
-                    error=result.error,
+                    adults=adults,
+                    rooms=rooms,
+                    sort=sort,
+                    limit=page_limit,
+                    offset=offset,
+                )
+            except SkiplaggedMCPError as exc:
+                if page == 0:
+                    raise
+                return self._partial_hotels_result(all_hotels, page, str(exc), city, checkin, checkout)
+
+            if not result.success:
+                if page == 0:
+                    return result
+                return self._partial_hotels_result(
+                    all_hotels, page, result.error or "unknown error", city, checkin, checkout
                 )
 
             all_hotels.extend(result.hotels)
 
+            offset += page_limit
             has_more = pagination.get("hasMoreResults", False)
-            if not has_more or page >= max_pages - 1:
+            if not has_more or offset >= HOTEL_SEARCH_RESULT_CAP:
                 break
-
-            offset += limit
 
         return HotelSearchResult(
             hotels=all_hotels,
@@ -835,6 +860,40 @@ class SkiplaggedClient:
             currency="USD",
             success=True,
             error=None,
+        )
+
+    @staticmethod
+    def _partial_hotels_result(
+        hotels: list[HotelSearchHotel],
+        pages_fetched: int,
+        error: str,
+        city: str,
+        checkin: str,
+        checkout: str,
+    ) -> HotelSearchResult:
+        """Keep the pages already fetched when a later page fails."""
+        logger.warning(
+            "Skiplagged hotel page %d failed; keeping %d hotels from %d earlier page(s)",
+            pages_fetched + 1,
+            len(hotels),
+            pages_fetched,
+            extra={
+                "event": "skiplagged.hotels.partial_pages",
+                "pages_fetched": pages_fetched,
+                "hotels_kept": len(hotels),
+                "error": error,
+            },
+        )
+        return HotelSearchResult(
+            hotels=hotels,
+            city=city,
+            checkin=checkin,
+            checkout=checkout,
+            provider="skiplagged",
+            total_results=len(hotels),
+            currency="USD",
+            success=True,
+            error=error,
         )
 
     async def get_hotel_details(
