@@ -448,6 +448,17 @@
 .tripCardName {
   font-weight: 700;
   color: var(--aurora-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Trip name with its (non-active only) status chip alongside. */
+.tripName {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .tripCardMeta {
@@ -455,26 +466,6 @@
   align-items: center;
   gap: 0.5rem;
   font-size: 0.8125rem;
-  color: var(--aurora-muted);
-}
-
-.tripCardStats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-  margin-top: 0.25rem;
-}
-
-.tripCardStat {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-
-.tripCardStatLabel {
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--aurora-muted);
 }
 
@@ -492,12 +483,6 @@
 /* Date display */
 .dates {
   font-size: 0.875rem;
-}
-
-/* Last updated timestamp */
-.timestamp {
-  font-size: 0.75rem;
-  color: var(--ink-muted);
 }
 
 /* Loading state */

@@ -69,7 +69,7 @@ jest.mock("@/hooks/use-sse", () => ({
 
 // Mock chat toggle with localStorage simulation
 jest.mock("@/components/dashboard/chat-toggle", () => ({
-  useChatExpanded: (defaultValue: boolean) => ({
+  useChatExpanded: (defaultValue = false) => ({
     isExpanded: defaultValue,
     setExpanded: jest.fn(),
     isHydrated: true,
@@ -258,10 +258,11 @@ describe("DashboardPage", () => {
       expect(screen.getByText("NYC Weekend")).toBeInTheDocument();
     });
 
-    it("renders the chat panel", async () => {
+    it("mounts the chat panel collapsed by default", async () => {
       render(<DashboardPage />);
 
-      expect(screen.getByText("Travel Assistant")).toBeInTheDocument();
+      // Mounted (so the conversation survives toggling) but hidden.
+      expect(screen.getByText("Travel Assistant")).not.toBeVisible();
       await waitFor(() => {
         expect(api.trips.list).toHaveBeenCalled();
       });
@@ -281,7 +282,7 @@ describe("DashboardPage", () => {
       expect(screen.getByText("LAX")).toBeInTheDocument();
     });
 
-    it("renders trip status badges with uppercase display", async () => {
+    it("renders a status chip, uppercased, only for non-active trips", async () => {
       render(<DashboardPage />);
 
       // Check for status badges (API returns lowercase, displayed as uppercase).
@@ -289,22 +290,19 @@ describe("DashboardPage", () => {
       // list call resolving doesn't guarantee the resulting state update has
       // flushed to the DOM yet.
       await waitFor(() => {
-        expect(screen.getAllByText("ACTIVE")).toHaveLength(2);
+        expect(screen.getByText("PAUSED")).toBeInTheDocument();
       });
-      expect(screen.getByText("PAUSED")).toBeInTheDocument();
+      // Active is the normal state and gets no chip.
+      expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
     });
 
     it("renders table headers", async () => {
       render(<DashboardPage />);
 
-      expect(screen.getByText("Trip Name")).toBeInTheDocument();
-      expect(screen.getByText("Route")).toBeInTheDocument();
-      expect(screen.getByText("Dates")).toBeInTheDocument();
-      expect(screen.getByText("Flight")).toBeInTheDocument();
-      expect(screen.getByText("Hotel")).toBeInTheDocument();
-      expect(screen.getByText("Total")).toBeInTheDocument();
-      expect(screen.getByText("Status")).toBeInTheDocument();
-      expect(screen.getByText("Updated")).toBeInTheDocument();
+      const headers = screen
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent?.trim());
+      expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
 
       await waitFor(() => {
         expect(api.trips.list).toHaveBeenCalled();
@@ -349,10 +347,12 @@ describe("DashboardPage", () => {
       // doesn't guarantee the resulting state update has flushed to the
       // DOM yet.
       await waitFor(() => {
-        expect(screen.getByText("$893")).toBeInTheDocument();
+        expect(screen.getByText("$2,138")).toBeInTheDocument();
       });
-      expect(screen.getByText("$1,245")).toBeInTheDocument();
-      expect(screen.getByText("$2,138")).toBeInTheDocument();
+      expect(screen.getByText("$2,754")).toBeInTheDocument();
+      // The flight/hotel breakdown lives on the trip page, not the dashboard.
+      expect(screen.queryByText("$893")).not.toBeInTheDocument();
+      expect(screen.queryByText("$1,245")).not.toBeInTheDocument();
     });
 
     it("renders a table with proper structure after loading", async () => {
@@ -1078,7 +1078,7 @@ describe("DashboardPage", () => {
 
       // Price should be updated
       await waitFor(() => {
-        expect(screen.getByText("$750")).toBeInTheDocument();
+        expect(screen.getByText("$1,850")).toBeInTheDocument();
       });
     });
 
@@ -1234,8 +1234,8 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      // Initial price should be displayed
-      expect(screen.getByText("$893")).toBeInTheDocument();
+      // Initial total should be displayed
+      expect(screen.getByText("$2,138")).toBeInTheDocument();
 
       // Simulate SSE price update
       await act(async () => {
@@ -1252,7 +1252,7 @@ describe("DashboardPage", () => {
 
       // New price should be displayed
       await waitFor(() => {
-        expect(screen.getByText("$999")).toBeInTheDocument();
+        expect(screen.getByText("$2,499")).toBeInTheDocument();
       });
     });
 
@@ -1302,7 +1302,7 @@ describe("DashboardPage", () => {
 
       // Price should be updated
       await waitFor(() => {
-        expect(screen.getByText("$800")).toBeInTheDocument();
+        expect(screen.getByText("$1,800")).toBeInTheDocument();
       });
     });
   });

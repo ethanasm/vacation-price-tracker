@@ -58,7 +58,7 @@ jest.mock("@/components/chat/elicitation-drawer", () => ({
 }));
 
 jest.mock("@/components/dashboard/chat-toggle", () => ({
-  useChatExpanded: (defaultValue: boolean) => ({
+  useChatExpanded: (defaultValue = false) => ({
     isExpanded: defaultValue,
     setExpanded: jest.fn(),
     isHydrated: true,
@@ -109,19 +109,19 @@ jest.mock("@/lib/api", () => ({
 }));
 
 describe("Dashboard (Aurora)", () => {
-  it("renders the trip columns, violet ACTIVE + amber PAUSED chips, and the pinned footer", async () => {
+  it("renders the five trip columns, an amber chip only for the paused trip, and the pinned footer", async () => {
     render(<DashboardPage />);
     await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());
-    for (const h of ["Trip", "Route", "Dates", "Flight", "Hotel", "Total", "Status"]) {
-      expect(
-        screen.getAllByText(new RegExp(`^${h}`, "i")).length,
-      ).toBeGreaterThan(0);
-    }
-    expect(screen.getByText("ACTIVE")).toHaveClass("aurora-chip-active");
+    const headers = screen
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent?.trim());
+    expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
+    // Active is the normal state, so it gets no chip; paused calls attention.
+    expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
     expect(screen.getByText("PAUSED")).toHaveClass("aurora-chip-paused");
     expect(screen.getByText("$789")).toBeInTheDocument();
     expect(screen.getByText(/Showing 2 of 2 trips/i)).toBeInTheDocument();
-    expect(screen.getByText(/refresh daily at 6:00 AM/i)).toBeInTheDocument();
+    expect(screen.getByText(/Last refreshed .* · daily at 6:00 AM/i)).toBeInTheDocument();
   });
 
   describe("compact viewport (≤820px)", () => {
@@ -154,21 +154,22 @@ describe("Dashboard (Aurora)", () => {
       });
     });
 
-    it("renders stacked trip cards with status chips and Flight/Hotel/Total mini-stats", async () => {
+    it("renders stacked trip cards with the total only and a chip only for non-active trips", async () => {
       render(<DashboardPage />);
       await waitFor(() =>
         expect(screen.getByText("Test 2")).toBeInTheDocument(),
       );
 
-      // Stacked cards, not the table: the Aurora status chips still render…
-      expect(screen.getByText("ACTIVE")).toHaveClass("aurora-chip-active");
+      // Stacked cards, not the table.
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
       expect(screen.getByText("PAUSED")).toHaveClass("aurora-chip-paused");
-      // …each card shows the three mini-stats…
-      expect(screen.getAllByText("Flight").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("Hotel").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("Total").length).toBeGreaterThan(0);
-      // …and the violet/bold per-trip total.
+      // The Flight/Hotel breakdown lives on the trip page now…
+      expect(screen.queryByText("Flight")).not.toBeInTheDocument();
+      expect(screen.queryByText("Hotel")).not.toBeInTheDocument();
+      // …each card keeps just the violet/bold per-trip total.
       expect(screen.getByText("$789")).toBeInTheDocument();
+      expect(screen.getByText("$2,022")).toBeInTheDocument();
     });
   });
 });

@@ -63,10 +63,9 @@ interface DisplayTrip {
   return_date: string | null;
   is_round_trip: boolean;
   status: DisplayStatus;
-  flight_price: number | null;
-  hotel_price: number | null;
   total_price: number | null;
-  updated_at: string;
+  /** Last price refresh; null until the first refresh lands. */
+  updated_at: string | null;
 }
 
 function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
@@ -82,11 +81,20 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
     return_date: trip.return_date || null,
     is_round_trip: isRoundTrip,
     status: trip.status.toUpperCase() as DisplayStatus,
-    flight_price: trip.current_flight_price ? Number.parseFloat(trip.current_flight_price) : null,
-    hotel_price: trip.current_hotel_price ? Number.parseFloat(trip.current_hotel_price) : null,
     total_price: trip.total_price ? Number.parseFloat(trip.total_price) : null,
-    updated_at: trip.last_refreshed || new Date().toISOString(),
+    updated_at: trip.last_refreshed || null,
   };
+}
+
+/** Most recent refresh across all trips, or null if none has refreshed yet. */
+function latestRefresh(trips: DisplayTrip[]): string | null {
+  let latest: string | null = null;
+  for (const trip of trips) {
+    if (trip.updated_at && (!latest || Date.parse(trip.updated_at) > Date.parse(latest))) {
+      latest = trip.updated_at;
+    }
+  }
+  return latest;
 }
 
 /**
@@ -124,6 +132,16 @@ function getStatusVariant(
   }
 }
 
+/**
+ * Status chip shown next to the trip name. Active is the normal state, so it
+ * gets no chip: only paused, errored or expired trips call attention to
+ * themselves.
+ */
+function StatusChip({ status }: { status: DisplayStatus }) {
+  if (status === "ACTIVE") return null;
+  return <Badge variant={getStatusVariant(status)}>{status}</Badge>;
+}
+
 function TripTableSkeleton() {
   return (
     <>
@@ -139,19 +157,7 @@ function TripTableSkeleton() {
             <Skeleton className="h-4 w-28" />
           </TableCell>
           <TableCell>
-            <Skeleton className="h-4 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-5 w-16 rounded-full" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-12" />
+            <Skeleton className="ml-auto h-4 w-16" />
           </TableCell>
           <TableCell>
             <Skeleton className="h-8 w-8 rounded" />
@@ -330,11 +336,15 @@ export default function DashboardPage() {
     [pendingRefreshes]
   );
 
-  // Chat panel state with localStorage persistence
-  const { isExpanded: isChatExpanded, setExpanded: setChatExpanded, isHydrated } = useChatExpanded(true);
+  // Chat starts collapsed on every new visit; opening it is remembered for
+  // the browser tab only (sessionStorage).
+  const { isExpanded: isChatExpanded, setExpanded: setChatExpanded, isHydrated } = useChatExpanded();
 
   // Below 820px the table is swapped for a stacked card list.
   const isCompact = useMediaQuery("(max-width: 820px)");
+
+  // Shown once in the table footer instead of an Updated column on every row.
+  const lastRefreshed = useMemo(() => latestRefresh(trips), [trips]);
 
   // Handle SSE price updates - update trip table when new prices arrive
   const handlePriceUpdate = useCallback((update: PriceUpdateEvent) => {
@@ -344,8 +354,6 @@ export default function DashboardPage() {
         if (trip.id === update.trip_id) {
           return {
             ...trip,
-            flight_price: update.flight_price ? Number.parseFloat(update.flight_price) : null,
-            hotel_price: update.hotel_price ? Number.parseFloat(update.hotel_price) : null,
             total_price: update.total_price ? Number.parseFloat(update.total_price) : null,
             updated_at: update.updated_at,
           };
@@ -685,14 +693,10 @@ export default function DashboardPage() {
               <Table className={styles.tripTable} noWrapper>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Trip Name</TableHead>
+                    <TableHead>Trip</TableHead>
                     <TableHead>Route</TableHead>
                     <TableHead>Dates</TableHead>
-                    <TableHead className="text-right">Flight</TableHead>
-                    <TableHead className="text-right">Hotel</TableHead>
                     <TableHead className="text-right">Total</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Updated</TableHead>
                     <TableHead className="w-10"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -712,10 +716,13 @@ export default function DashboardPage() {
                   className={styles.tripCard}
                 >
                   <div className={styles.tripCardHead}>
-                    <span className={styles.tripCardName}>{trip.name}</span>
-                    <Badge variant={getStatusVariant(trip.status)}>
-                      {trip.status}
-                    </Badge>
+                    <span className={styles.tripName}>
+                      <span className={styles.tripCardName}>{trip.name}</span>
+                      <StatusChip status={trip.status} />
+                    </span>
+                    <span className={`${styles.price} ${styles.priceTotal}`}>
+                      {formatPrice(trip.total_price)}
+                    </span>
                   </div>
                   <div className={styles.tripCardMeta}>
                     <span className={styles.route}>
@@ -732,26 +739,6 @@ export default function DashboardPage() {
                         ` – ${formatShortDate(trip.return_date)}`}
                     </span>
                   </div>
-                  <div className={styles.tripCardStats}>
-                    <div className={styles.tripCardStat}>
-                      <span className={styles.tripCardStatLabel}>Flight</span>
-                      <span className={styles.price}>
-                        {formatPrice(trip.flight_price)}
-                      </span>
-                    </div>
-                    <div className={styles.tripCardStat}>
-                      <span className={styles.tripCardStatLabel}>Hotel</span>
-                      <span className={styles.price}>
-                        {formatPrice(trip.hotel_price)}
-                      </span>
-                    </div>
-                    <div className={styles.tripCardStat}>
-                      <span className={styles.tripCardStatLabel}>Total</span>
-                      <span className={`${styles.price} ${styles.priceTotal}`}>
-                        {formatPrice(trip.total_price)}
-                      </span>
-                    </div>
-                  </div>
                 </Link>
               ))}
             </div>
@@ -760,14 +747,10 @@ export default function DashboardPage() {
               <Table className={styles.tripTable} noWrapper>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Trip Name</TableHead>
+                    <TableHead>Trip</TableHead>
                     <TableHead>Route</TableHead>
                     <TableHead>Dates</TableHead>
-                    <TableHead className="text-right">Flight</TableHead>
-                    <TableHead className="text-right">Hotel</TableHead>
                     <TableHead className="text-right">Total</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Updated</TableHead>
                     <TableHead className="w-10"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -785,9 +768,12 @@ export default function DashboardPage() {
                     >
                       <TableRow className={styles.clickableRow}>
                         <TableCell className="font-medium">
-                          <Link href={`/trips/${trip.id}`} className={styles.rowLink}>
-                            {trip.name}
-                          </Link>
+                          <span className={styles.tripName}>
+                            <Link href={`/trips/${trip.id}`} className={styles.rowLink}>
+                              {trip.name}
+                            </Link>
+                            <StatusChip status={trip.status} />
+                          </span>
                         </TableCell>
                         <TableCell>
                           <div className={styles.route}>
@@ -802,24 +788,10 @@ export default function DashboardPage() {
                           {formatShortDate(trip.depart_date)}
                           {trip.return_date && ` – ${formatShortDate(trip.return_date)}`}
                         </TableCell>
-                        <TableCell className={`text-right ${styles.price}`}>
-                          {formatPrice(trip.flight_price)}
-                        </TableCell>
-                        <TableCell className={`text-right ${styles.price}`}>
-                          {formatPrice(trip.hotel_price)}
-                        </TableCell>
                         <TableCell
                           className={`text-right ${styles.price} ${styles.priceTotal}`}
                         >
                           {formatPrice(trip.total_price)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={getStatusVariant(trip.status)}>
-                            {trip.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className={styles.timestamp}>
-                          {formatTimestamp(trip.updated_at)}
                         </TableCell>
                         <TripRowKebab
                           tripId={trip.id}
@@ -843,7 +815,11 @@ export default function DashboardPage() {
                 Showing {trips.length} of {trips.length} trip
                 {trips.length === 1 ? "" : "s"}
               </span>
-              <span>Prices refresh daily at 6:00 AM</span>
+              <span>
+                {lastRefreshed
+                  ? `Last refreshed ${formatTimestamp(lastRefreshed).toLowerCase()} · daily at 6:00 AM`
+                  : "Prices refresh daily at 6:00 AM"}
+              </span>
             </div>
           )}
         </div>
