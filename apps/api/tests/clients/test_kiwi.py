@@ -746,3 +746,12 @@ class TestStopsCountBothLegs:
         flight = result.flights[0]
         assert flight.stops == 2
         assert flight.stops_text == "Direct out, 2 stops back"
+
+    def test_max_stops_filter_counts_segments_when_stops_is_missing(self):
+        itin = _itinerary(outbound_stops=1, inbound_stops=0)
+        del itin["outbound"]["stops"]  # two outbound segments, no count
+        flight = KiwiClient._normalize_itinerary(itin, "USD", round_trip=True)
+        assert flight.stops_text == "1 stop out, Direct back"
+        assert _apply_max_stops([flight], "none") == []
+        assert _apply_max_stops([flight], "one") == [flight]
+

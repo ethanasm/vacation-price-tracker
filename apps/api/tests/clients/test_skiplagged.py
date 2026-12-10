@@ -1097,3 +1097,27 @@ class TestSkiplaggedStopsCountBothLegs:
         flight = result.flights[0]
         assert flight.stops == 1
         assert flight.stops_text == "Direct out, 1 stop back"
+
+    def test_id_segments_win_when_layovers_undercount_the_return(self):
+        # Trip detail counts the id's segments; a provider count of 0 must not
+        # make chat call a two-segment return "Direct".
+        data = self._flight(
+            "SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81-AF82",
+            returnFlight={"layovers": 0},
+        )
+        flight = SkiplaggedClient()._normalize_flight(data, round_trip=True)
+        assert flight.return_stops == 1
+        assert flight.stops_text == "Direct out, 1 stop back"
+
+    def test_id_segments_win_when_layovers_undercount_the_outbound(self):
+        data = self._flight("SFO-CDG-2026-06-15-trip=AF80-AF81", layovers=0)
+        flight = SkiplaggedClient()._normalize_flight(data)
+        assert flight.outbound_stops == 1
+        assert flight.stops_text == "1 stop"
+
+    def test_bad_layover_counts_do_not_leak_into_the_text(self):
+        for bad in (True, None, -1, "2"):
+            flight = SkiplaggedClient()._normalize_flight(self._flight(layovers=bad))
+            assert flight is not None
+            assert flight.stops == 0
+            assert flight.stops_text == "Direct"

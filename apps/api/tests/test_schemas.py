@@ -359,3 +359,11 @@ class TestLegStops:
         from app.schemas.flight_search import leg_stops
 
         assert leg_stops(0, 1, round_trip=False)["stops_text"] == "Direct out, 1 stop back"
+
+    def test_leg_stops_cleans_bad_counts(self):
+        from app.schemas.flight_search import leg_stops
+
+        assert leg_stops(True, False, round_trip=True)["stops_text"] == "Direct out, return stops unknown"
+        assert leg_stops(-2, -1, round_trip=True)["stops_text"] == "Direct"
+        assert leg_stops(None, "1", round_trip=False)["stops"] == 0
+

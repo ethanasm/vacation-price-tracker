@@ -764,10 +764,10 @@ def _apply_max_stops(
         for key in ("outbound", "inbound"):
             leg = raw.get(key)
             if isinstance(leg, dict):
-                legs.append(leg.get("stops", 0))
+                legs.append(_leg_stops(leg) or 0)
         if not legs:
             legs = [flight.stops]
-        return all(isinstance(s, int) and s <= ceiling for s in legs)
+        return all(s <= ceiling for s in legs)
 
     return [f for f in flights if _within(f)]
 

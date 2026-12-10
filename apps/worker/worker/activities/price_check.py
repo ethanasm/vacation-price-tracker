@@ -311,7 +311,6 @@ def _flight_to_offer_dict(flight: Any) -> dict[str, Any]:
         "departure_time": flight.departure_time.isoformat() if flight.departure_time else None,
         "arrival_time": flight.arrival_time.isoformat() if flight.arrival_time else None,
         "duration_minutes": flight.duration_minutes,
-        "stops": flight.stops,
         "price": str(flight.price_amount) if flight.price_amount is not None else None,
         "price_currency": flight.price_currency,
         "booking_link": flight.booking_link,
@@ -319,6 +318,11 @@ def _flight_to_offer_dict(flight: Any) -> dict[str, Any]:
         # Keep raw for downstream use (a raw `provider` key, when present,
         # matches flight.provider — the Kiwi client stamps it in raw_data)
         **(flight.raw_data or {}),
+        # After the spread: fast-flights' raw data has its own outbound-only
+        # `stops`, and the stored offer must carry the client's worst-leg count.
+        "stops": flight.stops,
+        "outbound_stops": flight.outbound_stops,
+        "return_stops": flight.return_stops,
     }
 
 

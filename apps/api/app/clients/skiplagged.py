@@ -1019,7 +1019,7 @@ class SkiplaggedClient:
             carrier_code=carrier_code,
             duration_minutes=duration_minutes,
             **leg_stops(
-                layovers_count,
+                _larger_count(layovers_count, outbound_segs),
                 _return_layovers(data.get("returnFlight"), return_segs),
                 round_trip=round_trip,
             ),
@@ -1173,16 +1173,24 @@ class SkiplaggedClient:
 skiplagged_client = SkiplaggedClient()
 
 
+def _larger_count(layovers: Any, segments: list[Any]) -> int | None:
+    """The larger of a provider ``layovers`` count and the leg's id segments.
+
+    Trip detail counts a Skiplagged leg from the segments in the offer id, so
+    a provider count that disagrees must not make the chat call it shorter.
+    None when neither source says anything.
+    """
+    counts = [len(segments) - 1] if segments else []
+    if isinstance(layovers, int) and not isinstance(layovers, bool):
+        counts.append(max(0, layovers))
+    return max(counts) if counts else None
+
+
 def _return_layovers(return_flight: Any, return_segs: list[Any]) -> int | None:
     """Stops on a Skiplagged offer's return leg, or None when it isn't itemized.
 
-    ``returnFlight.layovers`` when the provider sends it, else the return
-    segments parsed from the offer ``id``.
+    The larger of ``returnFlight.layovers`` and the return segments parsed
+    from the offer ``id``.
     """
-    if isinstance(return_flight, dict):
-        layovers = return_flight.get("layovers")
-        if isinstance(layovers, int) and not isinstance(layovers, bool):
-            return max(0, layovers)
-    if return_segs:
-        return len(return_segs) - 1
-    return None
+    layovers = return_flight.get("layovers") if isinstance(return_flight, dict) else None
+    return _larger_count(layovers, return_segs)

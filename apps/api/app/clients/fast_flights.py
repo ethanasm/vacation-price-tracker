@@ -643,7 +643,9 @@ def _normalize_itinerary(
         carrier_code=carrier_codes[0] if carrier_codes else None,
         duration_minutes=duration_minutes,
         # The return is attached later, if at all (``_attach_return_options``);
-        # until then it is unknown, not nonstop.
+        # until then it is unknown, not nonstop. That holds even when the
+        # query asked Google for nonstop on both legs: the page never shows
+        # the paired return, so we don't vouch for it.
         **leg_stops(stops, None, round_trip=is_round_trip),
         layovers=_build_layovers(segments),
         price_amount=price_amount,

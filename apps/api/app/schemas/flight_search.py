@@ -84,14 +84,25 @@ def describe_stops(outbound: int, return_stops: int | None, *, round_trip: bool)
     return f"{out} out, {stops_label(return_stops)} back"
 
 
-def leg_stops(outbound: int, return_stops: int | None, *, round_trip: bool) -> dict[str, Any]:
+def _stop_count(value: Any) -> int | None:
+    """A provider's stop count as a non-negative int, or None if it isn't one."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return max(0, value)
+    return None
+
+
+def leg_stops(outbound: Any, return_stops: Any, *, round_trip: bool) -> dict[str, Any]:
     """The ``FlightSearchFlight`` stop fields for an offer's legs.
 
     Every provider client builds its stop fields here, so ``stops`` means the
     same thing whichever provider answered: the most stops on any known leg.
     An offer is nonstop only when every leg is. ``round_trip`` is true when
-    the search was a round trip or the offer carries a return leg.
+    the search was a round trip or the offer carries a return leg. Counts
+    that aren't non-negative ints are cleaned here, once for every provider:
+    a bad outbound count reads as 0, a bad return count as unknown.
     """
+    outbound = _stop_count(outbound) or 0
+    return_stops = _stop_count(return_stops)
     return {
         "stops": max(outbound, return_stops or 0),
         "outbound_stops": outbound,
