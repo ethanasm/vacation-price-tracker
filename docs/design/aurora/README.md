@@ -119,7 +119,7 @@ Card padding `14–20px`; grid/section gaps `12–18px`; row gaps `8–11px`. Tw
 - **Portrait:** trip detail — back chevron + title, three stat cards, chart, flights (non-stop + 1-stop).
 
 ### Phone
-- **iOS:** Sign in (centered hero + Continue with Google), Trips (cards + FAB + 3-tab bar Trips/Alerts/Chat), Trip detail (stat trio, chart, cheapest flight), Create (grouped form + toggles), **Price-drop alert** (lock-screen notification: "📉 Test 2 just dropped below $750 … $724 total"), Assistant (chat with quick-reply chips + tool-call chip). Dynamic-island status bar, 44px+ hit targets.
+- **iOS:** Sign in (centered hero + Continue with Google), Trips (cards + FAB + 3-tab bar Trips/Alerts/Chat; the app ships a 2-tab bar Trips/Chat, since an Alerts tab only re-listed trips), Trip detail (stat trio, chart, cheapest flight), Create (grouped form + toggles), **Price-drop alert** (lock-screen notification: "📉 Test 2 just dropped below $750 … $724 total"), Assistant (chat with quick-reply chips + tool-call chip). Dynamic-island status bar, 44px+ hit targets.
 - **Android (Material):** Trips (extended FAB "New trip", pill nav bar), Trip detail (collapsing gradient app bar with the total), Create (Material text fields with violet underlines, pill primary button), **Heads-up notification** (Material card with VIEW TRIP / DISMISS actions).
 
 ---

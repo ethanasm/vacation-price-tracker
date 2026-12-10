@@ -3,7 +3,9 @@
  * Notification preferences for every user, plus the operator feature-flag card
  * for admins. Fresh user state (email toggle + is_admin) comes from
  * GET /v1/auth/me rather than the cached sign-in session, so an admin promoted
- * after sign-in still sees the Admin card.
+ * after sign-in still sees the Admin card. Dev builds also get a "Preview
+ * price-drop" card that fires a local notification, so the lock-screen /
+ * heads-up rendering can be checked without waiting on a real drop.
  */
 import React from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
@@ -14,9 +16,10 @@ import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
 
 import { useTheme } from '@/lib/theme';
 import { useApiClient } from '@/lib/api/provider';
-import { AuroraCard } from '@/components/aurora';
+import { AuroraCard, GradientButton } from '@/components/aurora';
 import { ToggleRow } from '@/components/aurora/toggle-row';
-import type { AppSettingItem, FeatureFlagItem, UserResponse } from '@/lib/api/client';
+import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
+import { presentLocalPriceDrop } from '@/lib/notifications';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 function flagLabel(name: string): string {
@@ -222,6 +225,37 @@ function AdminFlagsCard(): React.JSX.Element {
   );
 }
 
+/**
+ * Dev-only: schedule a local price-drop notification. Points it at the first
+ * cached trip (if the Trips tab has loaded) so tapping it deep-links somewhere
+ * real.
+ */
+function DevNotificationPreviewCard(): React.JSX.Element {
+  const queryClient = useQueryClient();
+  const onPreview = React.useCallback(() => {
+    const trips = queryClient.getQueryData<TripSummary[]>(['trips']);
+    void presentLocalPriceDrop({
+      tripName: 'Test 2',
+      threshold: 750,
+      total: 724,
+      tripId: trips?.[0]?.id ?? 'preview',
+    });
+  }, [queryClient]);
+
+  return (
+    <AuroraCard style={styles.card} testID="settings-dev-card">
+      <SectionTitle>Developer</SectionTitle>
+      <SectionCaption>Fire a local price-drop notification to check how it renders.</SectionCaption>
+      <GradientButton
+        label="Preview price-drop"
+        variant="secondary"
+        onPress={onPreview}
+        testID="settings-preview-notification"
+      />
+    </AuroraCard>
+  );
+}
+
 export default function SettingsScreen(): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -308,6 +342,8 @@ export default function SettingsScreen(): React.JSX.Element {
         </AuroraCard>
 
         {meQuery.data?.is_admin ? <AdminFlagsCard /> : null}
+
+        {__DEV__ ? <DevNotificationPreviewCard /> : null}
       </ScrollView>
     </SafeAreaView>
   );
