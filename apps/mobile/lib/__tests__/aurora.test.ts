@@ -13,6 +13,7 @@ import {
   initialSelection,
   selectReducer,
   computeTripTotal,
+  pairPriceAsReturned,
   buildChartSeries,
   PROVIDER_META,
   providersInChart,
@@ -132,6 +133,16 @@ test('computeTripTotal reproduces the three verified totals (total = flightPrice
   assert.equal(computeTripTotal(asF, river, NIGHTS), 789); // 177 + 612
   assert.equal(computeTripTotal(uaF, river, NIGHTS), 754); // 142 + 612
   assert.equal(computeTripTotal(dlF, eviva, NIGHTS), 680); // 142 + 538
+});
+
+test('pairPriceAsReturned adds the offer prices exactly as the API returns them', () => {
+  const asF = (flights as FlightOffer[]).find((f) => f.id === 'f-as')!;
+  const hotel = { id: 'h', name: 'H', price: '188' } as HotelOffer;
+  // No nights multiplier: the same basis as the history points and the verdict.
+  assert.equal(pairPriceAsReturned(asF, hotel), 177 + 188);
+  assert.equal(pairPriceAsReturned(asF, null), 177);
+  assert.equal(pairPriceAsReturned(null, hotel), 188);
+  assert.equal(pairPriceAsReturned(null, null), 0);
 });
 
 test('flightSummaryLine builds a departure→arrival + stop count label', () => {

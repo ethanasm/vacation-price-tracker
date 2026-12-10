@@ -27,6 +27,7 @@ import {
   initialSelection,
   selectReducer,
   computeTripTotal,
+  pairPriceAsReturned,
   buildChartSeries,
   flightStableKey,
   hotelStableKey,
@@ -264,12 +265,13 @@ function TripDetailBody({
   const chartViews = availableChartViews({ trackFlights, trackHotels });
   const [requestedView, setRequestedView] = React.useState<ChartView>('total');
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
-  const chart = buildChartSeries(history, tripTotal, hotelTotal, {
+  // The chart extends the price history, so its Now point uses the history's
+  // basis (offer prices as returned), not the per-night x nights hero total.
+  const chartNowTotal = pairPriceAsReturned(selectedFlight, selectedHotel);
+  const chart = buildChartSeries(history, chartNowTotal, hotelPerNight, {
     selectedFlightKey,
     selectedHotelKey,
     nowSelectedFlight: selectedFlight ? flightPrice : null,
-    // Chart Now values use the hotel offer price as the API returns it, the same
-    // basis as the history points (hotelTotal is per-night x nights).
     nowSelectedHotel: selectedHotel ? hotelPerNight : null,
     nowCheapestHotel: cheapestHotelOffer,
     view: chartView,

@@ -319,6 +319,17 @@ export function selectReducer(state: Selection, action: SelectAction): Selection
   };
 }
 
+/**
+ * The pair's price on the same basis as the price history and the pair verdict:
+ * each offer's `price` exactly as the API returns it, with no nights multiplier.
+ * The chart's Now point uses this so it lines up with the history it extends.
+ */
+export function pairPriceAsReturned(flight: FlightOffer | null, hotel: HotelOffer | null): number {
+  const f = flight ? parsePrice(flight.price) ?? 0 : 0;
+  const h = hotel ? parsePrice(hotel.price) ?? 0 : 0;
+  return Math.round(f + h);
+}
+
 /** total = flightPrice + hotelTotal, where hotelTotal = hotel.price (per-night) * nights. */
 export function computeTripTotal(
   flight: FlightOffer | null,
