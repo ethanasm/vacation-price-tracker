@@ -8,8 +8,8 @@ mobile app.
 ## Layout
 
 - `app/` — Expo Router routes. `(auth)/sign-in.tsx` is the Google sign-in gate;
-  `(tabs)/` is the 3-tab shell **Trips** (`index.tsx`) · **Alerts**
-  (`alerts.tsx`) · **Chat** (`chat.tsx`). Stack routes `trip/[id].tsx` (detail)
+  `(tabs)/` is the 2-tab shell **Trips** (`index.tsx`) · **Chat**
+  (`chat.tsx`). Stack routes `trip/[id].tsx` (detail)
   and `trip/new.tsx` (create) live alongside the tab group. The root
   `_layout.tsx` mounts the provider chain (theme → auth → query client → api
   client) and the auth gate that redirects signed-out users to `(auth)/sign-in`.
@@ -90,8 +90,8 @@ pnpm --filter mobile test:coverage   # writes coverage/mobile-unit.info
 
 ## Navigation map
 
-3-tab bar **Trips · Alerts · Chat** (`app/(tabs)/_layout.tsx`, lucide
-`Plane`/`Bell`/`MessageCircle`, active tint Aurora violet `#7C3AED`). Stack:
+2-tab bar **Trips · Chat** (`app/(tabs)/_layout.tsx`, lucide
+`Plane`/`MessageCircle`, active tint Aurora violet `#7C3AED`). Stack:
 `trip/[id]` (detail, card), `trip/new` (create, modal), `settings` (card),
 `(auth)/sign-in`. Every signed-in screen except the form modals (`trip/new`,
 `trip/[id]/edit` — their headers carry only the ✕ close control) renders a
