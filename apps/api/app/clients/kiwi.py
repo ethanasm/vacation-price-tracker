@@ -45,7 +45,7 @@ from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
 from app.core.telemetry import langfuse_context, observe
-from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
+from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 
 logger = logging.getLogger(__name__)
 
@@ -464,7 +464,9 @@ class KiwiClient:
             )
 
         currency = str(response.get("currency") or "USD")
-        flights = self._parse_flights_response(response, currency)
+        flights = self._parse_flights_response(
+            response, currency, round_trip=return_date is not None
+        )
         flights = _apply_max_stops(flights, max_stops)
         flights = _apply_sort(flights, sort)
         total_results = len(flights)  # full post-filter count, before the page slice
@@ -634,7 +636,7 @@ class KiwiClient:
     # -------------------------------------------------------------------------
 
     def _parse_flights_response(
-        self, response: dict[str, Any], currency: str
+        self, response: dict[str, Any], currency: str, round_trip: bool = False
     ) -> list[FlightSearchFlight]:
         itineraries = response.get("itineraries")
         if not isinstance(itineraries, list):
@@ -643,21 +645,22 @@ class KiwiClient:
         for itinerary in itineraries:
             if not isinstance(itinerary, dict):
                 continue
-            flight = self._normalize_itinerary(itinerary, currency)
+            flight = self._normalize_itinerary(itinerary, currency, round_trip)
             if flight is not None:
                 flights.append(flight)
         return flights
 
     @staticmethod
     def _normalize_itinerary(
-        itinerary: dict[str, Any], currency: str
+        itinerary: dict[str, Any], currency: str, round_trip: bool = False
     ) -> FlightSearchFlight | None:
         """Normalize one Kiwi itinerary to a FlightSearchFlight.
 
-        Top-level fields describe the **outbound** leg (matching how the
-        Skiplagged normalizer treats round trips); the full structured
-        itinerary — including inbound segments — rides along in ``raw_data``
-        for downstream itinerary building and airline filtering.
+        Routing, times and duration describe the **outbound** leg (matching
+        how the Skiplagged normalizer treats round trips); ``stops`` counts
+        both legs (see ``leg_stops``). The full structured itinerary,
+        inbound segments included, rides along in ``raw_data`` for downstream
+        itinerary building and airline filtering.
         """
         try:
             price_amount = Decimal(str(itinerary.get("price")))
@@ -677,9 +680,8 @@ class KiwiClient:
         duration_minutes = (
             int(duration_seconds) // 60 if isinstance(duration_seconds, (int, float)) else None
         )
-        stops = outbound.get("stops", 0)
-        stops = stops if isinstance(stops, int) else 0
-        stops_text = "Direct" if stops == 0 else f"{stops} stop{'s' if stops > 1 else ''}"
+        inbound = itinerary.get("inbound")
+        outbound_stops = _leg_stops(outbound)
 
         raw_data = dict(itinerary)
         raw_data["provider"] = "kiwi"
@@ -692,8 +694,11 @@ class KiwiClient:
             airline_name=airline_display_name(carrier_code),
             carrier_code=carrier_code,
             duration_minutes=duration_minutes,
-            stops=stops,
-            stops_text=stops_text,
+            **leg_stops(
+                0 if outbound_stops is None else outbound_stops,
+                _leg_stops(inbound) if isinstance(inbound, dict) else None,
+                round_trip=round_trip,
+            ),
             layovers=[],
             price_amount=price_amount,
             price_currency=currency,
@@ -702,6 +707,17 @@ class KiwiClient:
             provider="kiwi",
             raw_data=raw_data,
         )
+
+
+def _leg_stops(leg: dict[str, Any]) -> int | None:
+    """Stops on one Kiwi leg: its own ``stops``, else its segment count."""
+    stops = leg.get("stops")
+    if isinstance(stops, int) and not isinstance(stops, bool):
+        return max(0, stops)
+    segments = leg.get("segments")
+    if isinstance(segments, list) and segments:
+        return len(segments) - 1
+    return None
 
 
 def _flight_fingerprint(flight: FlightSearchFlight) -> str:

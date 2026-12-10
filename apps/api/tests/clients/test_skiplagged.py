@@ -1028,3 +1028,72 @@ class TestSkiplaggedGlobalBudget:
             await client._call_mcp("sk_flights_search", {"origin": "SFO"})
 
         send.assert_not_called()
+
+
+class TestSkiplaggedStopsCountBothLegs:
+    """An offer is nonstop only when every leg is (2026-12-10 decision)."""
+
+    @staticmethod
+    def _flight(flight_id: str = "SFO-CDG-2026-06-15-trip=AF80", layovers: int = 0, **extra) -> dict:
+        return {
+            "id": flight_id,
+            "airlines": "Air France",
+            "departure": {"airport": "SFO", "dateTime": "2026-06-15T20:10:00-07:00"},
+            "arrival": {"airport": "CDG", "dateTime": "2026-06-16T15:50:00+02:00"},
+            "duration": "10h 40m",
+            "layovers": layovers,
+            "price": {"amount": 1200, "currency": "USD"},
+            "deepLink": "https://skiplagged.com/flights/test",
+            **extra,
+        }
+
+    def test_connecting_return_flight_is_not_direct(self):
+        data = self._flight(
+            "SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81-AF82",
+            returnFlight={"layovers": 1},
+        )
+        flight = SkiplaggedClient()._normalize_flight(data, round_trip=True)
+        assert flight.stops == 1
+        assert flight.outbound_stops == 0
+        assert flight.return_stops == 1
+        assert flight.stops_text == "Direct out, 1 stop back"
+
+    def test_return_stops_fall_back_to_id_segments(self):
+        data = self._flight("SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81-AF82-AF83")
+        flight = SkiplaggedClient()._normalize_flight(data, round_trip=True)
+        assert flight.return_stops == 2
+        assert flight.stops == 2
+        assert flight.stops_text == "Direct out, 2 stops back"
+
+    def test_nonstop_both_ways_is_direct(self):
+        data = self._flight(
+            "SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81", returnFlight={"layovers": 0}
+        )
+        flight = SkiplaggedClient()._normalize_flight(data, round_trip=True)
+        assert flight.stops == 0
+        assert flight.stops_text == "Direct"
+
+    def test_round_trip_without_return_data_says_return_unknown(self):
+        flight = SkiplaggedClient()._normalize_flight(self._flight(), round_trip=True)
+        assert flight.stops == 0
+        assert flight.return_stops is None
+        assert flight.stops_text == "Direct out, return stops unknown"
+
+    def test_one_way_keeps_outbound_count(self):
+        flight = SkiplaggedClient()._normalize_flight(self._flight(layovers=1))
+        assert flight.stops == 1
+        assert flight.return_stops is None
+        assert flight.stops_text == "1 stop"
+
+    def test_search_passes_round_trip_to_the_normalizer(self):
+        data = self._flight(
+            "SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81-AF82",
+            returnFlight={"layovers": 1},
+        )
+        client = SkiplaggedClient()
+        result, _ = client._parse_flights_response(
+            {"flights": [data], "pagination": {}}, "SFO", "CDG", "2026-06-15", "2026-06-22"
+        )
+        flight = result.flights[0]
+        assert flight.stops == 1
+        assert flight.stops_text == "Direct out, 1 stop back"

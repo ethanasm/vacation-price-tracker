@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -31,10 +32,20 @@ class FlightSearchFlight(BaseModel):
     airline_name: str | None = Field(default=None, description="Airline name (e.g., 'Ryanair')")
     carrier_code: str | None = Field(default=None, description="Airline IATA code (e.g., 'FR')")
 
-    # Duration and stops
+    # Duration and stops. Routing, times and duration describe the outbound
+    # leg; ``stops`` covers every known leg, because an offer is nonstop only
+    # when every leg is (see ``leg_stops``).
     duration_minutes: int | None = Field(default=None, description="Total flight duration in minutes")
-    stops: int = Field(default=0, description="Number of stops (0 = direct)")
-    stops_text: str | None = Field(default=None, description="Human-readable stops (e.g., 'Direct', '1 stop')")
+    stops: int = Field(default=0, description="Most stops on any known leg (0 = every known leg direct)")
+    outbound_stops: int | None = Field(default=None, description="Stops on the outbound leg")
+    return_stops: int | None = Field(
+        default=None,
+        description="Stops on the return leg; None for one-way or when the provider did not itemize the return",
+    )
+    stops_text: str | None = Field(
+        default=None,
+        description="Human-readable stops (e.g., 'Direct', '1 stop', 'Direct out, 1 stop back')",
+    )
 
     # Layover details
     layovers: list[FlightLayover] = Field(default_factory=list, description="Detailed layover information")
@@ -50,6 +61,45 @@ class FlightSearchFlight(BaseModel):
     # Provider metadata
     provider: str = Field(description="Data source provider (e.g., 'skiplagged')")
     raw_data: dict | None = Field(default=None, description="Original response data for debugging")
+
+
+def stops_label(count: int) -> str:
+    """'Direct' / '1 stop' / '2 stops' for one leg."""
+    return "Direct" if count == 0 else f"{count} stop{'s' if count > 1 else ''}"
+
+
+def describe_stops(outbound: int, return_stops: int | None, *, round_trip: bool) -> str:
+    """Human-readable stops for an offer, naming each leg on a round trip.
+
+    A round trip whose return the provider did not itemize says so rather
+    than reading as direct.
+    """
+    out = stops_label(outbound)
+    if not round_trip:
+        return out
+    if return_stops is None:
+        return f"{out} out, return stops unknown"
+    if return_stops == outbound:
+        return out if outbound == 0 else f"{out} each way"
+    return f"{out} out, {stops_label(return_stops)} back"
+
+
+def leg_stops(outbound: int, return_stops: int | None, *, round_trip: bool) -> dict[str, Any]:
+    """The ``FlightSearchFlight`` stop fields for an offer's legs.
+
+    Every provider client builds its stop fields here, so ``stops`` means the
+    same thing whichever provider answered: the most stops on any known leg.
+    An offer is nonstop only when every leg is. ``round_trip`` is true when
+    the search was a round trip or the offer carries a return leg.
+    """
+    return {
+        "stops": max(outbound, return_stops or 0),
+        "outbound_stops": outbound,
+        "return_stops": return_stops,
+        "stops_text": describe_stops(
+            outbound, return_stops, round_trip=round_trip or return_stops is not None
+        ),
+    }
 
 
 class FlightSearchResult(BaseModel):

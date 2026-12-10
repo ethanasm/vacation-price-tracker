@@ -592,3 +592,76 @@ class TestHelpers:
         assert _apply_sort(flights, "value") == flights
         by_duration = _apply_sort(flights, "duration")
         assert [f.duration_minutes for f in by_duration] == [120, 300, None]
+
+
+class TestStopsCountBothLegs:
+    """An offer is nonstop only when every leg is (2026-12-10 decision)."""
+
+    @pytest.mark.asyncio
+    async def test_chat_round_trip_return_is_unknown_not_direct(self):
+        # The chat path is single-query: Google lists outbound options priced
+        # at the round-trip total and never itemizes the return.
+        with _patch_fetch(return_value=page_html(best=[_as_direct()])):
+            result = await _client().search_flights(
+                "SFO", "OGG", "2026-12-11", return_date="2026-12-18"
+            )
+        flight = result.flights[0]
+        assert flight.stops == 0
+        assert flight.outbound_stops == 0
+        assert flight.return_stops is None
+        assert flight.stops_text == "Direct out, return stops unknown"
+
+    @pytest.mark.asyncio
+    async def test_one_way_has_no_return_leg(self):
+        with _patch_fetch(return_value=page_html(best=[_as_direct()])):
+            result = await _client().search_flights("SFO", "OGG", "2026-12-11")
+        flight = result.flights[0]
+        assert flight.return_stops is None
+        assert flight.stops_text == "Direct"
+
+    @pytest.mark.asyncio
+    async def test_attached_return_sets_worst_leg_stops(self):
+        connecting_return = page_html(best=[
+            itin_array(253, [
+                seg_array(frm="OGG", to="HNL", carrier="AS", number="1001",
+                          dep=((2026, 12, 18), (9, 0)), arr=((2026, 12, 18), (9, 40)),
+                          duration=40),
+                seg_array(frm="HNL", to="SFO", carrier="AS", number="1002",
+                          dep=((2026, 12, 18), (12, 0)), arr=((2026, 12, 18), (20, 0)),
+                          duration=300),
+            ], ["Alaska"]),
+        ])
+
+        def fetcher(query, proxy=None):
+            if query.flight_data[0].from_airport.airport == "OGG":
+                return connecting_return
+            return page_html(best=[_as_direct(1585)])
+
+        with _patch_fetch(side_effect=fetcher):
+            result = await _client().search_flights_all(
+                "SFO", "OGG", "2026-12-11", return_date="2026-12-18"
+            )
+        flight = result.flights[0]
+        assert flight.outbound_stops == 0
+        assert flight.return_stops == 1
+        assert flight.stops == 1
+        assert flight.stops_text == "Direct out, 1 stop back"
+
+    @pytest.mark.asyncio
+    async def test_unmatched_return_stays_unknown(self):
+        outbound_page = page_html(
+            best=[itin_array(900, [seg_array(carrier="HA", number="11", airline="Hawaiian")], ["Hawaiian"])]
+        )
+
+        def fetcher(query, proxy=None):
+            if query.flight_data[0].from_airport.airport == "OGG":
+                return RETURN_PAGE  # AS/UA only: no Hawaiian match
+            return outbound_page
+
+        with _patch_fetch(side_effect=fetcher):
+            result = await _client().search_flights_all(
+                "SFO", "OGG", "2026-12-11", return_date="2026-12-18"
+            )
+        flight = result.flights[0]
+        assert flight.return_stops is None
+        assert flight.stops_text == "Direct out, return stops unknown"

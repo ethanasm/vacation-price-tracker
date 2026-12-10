@@ -21,7 +21,7 @@ from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
 from app.core.telemetry import langfuse_context, observe
-from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
+from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
 from app.schemas.skiplagged import SkiplaggedHotelDetail
 
@@ -947,7 +947,7 @@ class SkiplaggedClient:
         flights: list[FlightSearchFlight] = []
         for flight_data in flights_data:
             try:
-                parsed = self._normalize_flight(flight_data)
+                parsed = self._normalize_flight(flight_data, round_trip=return_date is not None)
                 if parsed:
                     flights.append(parsed)
             except Exception as e:
@@ -973,8 +973,14 @@ class SkiplaggedClient:
         )
         return result, pagination
 
-    def _normalize_flight(self, data: dict[str, Any]) -> FlightSearchFlight | None:
-        """Normalize a single Skiplagged flight dict to FlightSearchFlight."""
+    def _normalize_flight(
+        self, data: dict[str, Any], round_trip: bool = False
+    ) -> FlightSearchFlight | None:
+        """Normalize a single Skiplagged flight dict to FlightSearchFlight.
+
+        Routing, times and duration describe the outbound leg; ``stops``
+        counts both legs (see ``leg_stops``).
+        """
         price_data = data.get("price", {})
         price_amount_raw = price_data.get("amount")
         if price_amount_raw is None:
@@ -994,14 +1000,13 @@ class SkiplaggedClient:
 
         # Parse flight number from ID
         flight_id = data.get("id", "")
-        outbound_segs, _ = parse_flight_segments(flight_id)
+        outbound_segs, return_segs = parse_flight_segments(flight_id)
         carrier_code = outbound_segs[0].carrier_code if outbound_segs else None
 
         # Duration — Skiplagged gives human-readable string like "10h 40m"
         duration_minutes = self._parse_duration(data.get("duration", ""))
 
         layovers_count = data.get("layovers", 0)
-        stops_text = "Direct" if layovers_count == 0 else f"{layovers_count} stop{'s' if layovers_count > 1 else ''}"
 
         currency = price_data.get("currency", "USD")
 
@@ -1013,8 +1018,11 @@ class SkiplaggedClient:
             airline_name=data.get("airlines"),
             carrier_code=carrier_code,
             duration_minutes=duration_minutes,
-            stops=layovers_count,
-            stops_text=stops_text,
+            **leg_stops(
+                layovers_count,
+                _return_layovers(data.get("returnFlight"), return_segs),
+                round_trip=round_trip,
+            ),
             layovers=[],
             price_amount=price_amount,
             price_currency=currency,
@@ -1163,3 +1171,18 @@ class SkiplaggedClient:
 
 # Singleton instance for shared use
 skiplagged_client = SkiplaggedClient()
+
+
+def _return_layovers(return_flight: Any, return_segs: list[Any]) -> int | None:
+    """Stops on a Skiplagged offer's return leg, or None when it isn't itemized.
+
+    ``returnFlight.layovers`` when the provider sends it, else the return
+    segments parsed from the offer ``id``.
+    """
+    if isinstance(return_flight, dict):
+        layovers = return_flight.get("layovers")
+        if isinstance(layovers, int) and not isinstance(layovers, bool):
+            return max(0, layovers)
+    if return_segs:
+        return len(return_segs) - 1
+    return None

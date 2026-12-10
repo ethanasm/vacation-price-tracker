@@ -151,9 +151,17 @@ class SearchFlightsSkiplaggedTool(BaseTool):
 
     @staticmethod
     def _format_results(result: FlightSearchResult) -> dict[str, Any]:
-        """Format FlightSearchResult for LLM consumption."""
+        """Format FlightSearchResult for LLM consumption.
+
+        Stops follow the clients' per-leg fields: ``stops`` is the most stops
+        on any leg, so an offer reads as direct only when every leg is. A
+        round trip whose return the provider did not itemize (fast-flights'
+        single-query chat search) gets ``stops: None`` and a ``stops_text``
+        that says the return is unknown, never a nonstop it can't vouch for.
+        """
         flights = []
         for f in result.flights:
+            return_unknown = result.is_round_trip and f.return_stops is None
             flights.append({
                 "departure_airport": f.departure_airport,
                 "arrival_airport": f.arrival_airport,
@@ -162,7 +170,9 @@ class SearchFlightsSkiplaggedTool(BaseTool):
                 "airline_name": f.airline_name,
                 "carrier_code": f.carrier_code,
                 "duration_minutes": f.duration_minutes,
-                "stops": f.stops,
+                "stops": None if return_unknown else f.stops,
+                "outbound_stops": f.stops if f.outbound_stops is None else f.outbound_stops,
+                "return_stops": f.return_stops,
                 "stops_text": f.stops_text,
                 "price": str(f.price_amount),
                 "price_display": f.price_display,

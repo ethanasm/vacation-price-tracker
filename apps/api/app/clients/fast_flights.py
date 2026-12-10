@@ -48,7 +48,12 @@ from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
 from app.core.telemetry import langfuse_context, observe
-from app.schemas.flight_search import FlightLayover, FlightSearchFlight, FlightSearchResult
+from app.schemas.flight_search import (
+    FlightLayover,
+    FlightSearchFlight,
+    FlightSearchResult,
+    leg_stops,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -489,6 +494,10 @@ class FastFlightsClient:
             raw["return_segments"] = chosen["segments"]
             raw["return_duration_minutes"] = chosen["duration_minutes"]
             raw["return_stops"] = chosen["stops"]
+            for field, value in leg_stops(
+                flight.outbound_stops or 0, chosen["stops"], round_trip=True
+            ).items():
+                setattr(flight, field, value)
             raw["return_options"] = matches
             # Return carriers participate in the airline preference filter,
             # mirroring how Kiwi offers match on both legs.
@@ -599,7 +608,6 @@ def _normalize_itinerary(
     first, last = segments[0], segments[-1]
 
     stops = max(0, len(segments) - 1)
-    stops_text = "Direct" if stops == 0 else f"{stops} stop{'s' if stops > 1 else ''}"
 
     duration_minutes = _itinerary_duration_minutes(segments)
     if (
@@ -634,8 +642,9 @@ def _normalize_itinerary(
         airline_name=", ".join(airline_names) if airline_names else None,
         carrier_code=carrier_codes[0] if carrier_codes else None,
         duration_minutes=duration_minutes,
-        stops=stops,
-        stops_text=stops_text,
+        # The return is attached later, if at all (``_attach_return_options``);
+        # until then it is unknown, not nonstop.
+        **leg_stops(stops, None, round_trip=is_round_trip),
         layovers=_build_layovers(segments),
         price_amount=price_amount,
         price_currency="USD",
