@@ -32,6 +32,7 @@ import {
   durationLabel,
   airlineLogoUrl,
   yAxisTicks,
+  fittedTicks,
   routeHistoryPoints,
   viewSeriesKeys,
   routeBand,
@@ -794,4 +795,13 @@ test('fittedDomain returns undefined with nothing to fit and ignores non-positiv
   assert.equal(fittedDomain([], ['minFlight']), undefined);
   const zero: ChartPoint[] = [{ label: 'Now', total: 0, hotel: 0, minFlight: 0 }];
   assert.equal(fittedDomain(zero, ['minFlight', 'selectedFlight']), undefined);
+});
+
+test('fittedTicks anchors clean steps inside the fitted domain', () => {
+  assert.deepEqual(fittedTicks([412, 588]), [450, 500, 550]);
+  assert.deepEqual(fittedTicks([0, 300]), [0, 100, 200, 300]);
+});
+
+test('fittedTicks degrades to the lower bound for a degenerate domain', () => {
+  assert.deepEqual(fittedTicks([200, 200]), [200]);
 });

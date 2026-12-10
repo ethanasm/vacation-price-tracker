@@ -662,6 +662,22 @@ export function yAxisTicks(maxValue: number): number[] {
 }
 
 /**
+ * Clean y-axis ticks inside a fitted [lo, hi] domain (see fittedDomain): same
+ * 1/2/2.5/5 × power-of-ten steps as yAxisTicks, but anchored to multiples of
+ * the step within the domain instead of $0.
+ */
+export function fittedTicks([lo, hi]: [number, number]): number[] {
+  const span = hi - lo;
+  if (!Number.isFinite(span) || span <= 0) return [lo];
+  const rawStep = span / 4;
+  const pow = 10 ** Math.floor(Math.log10(rawStep));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= rawStep) ?? 10 * pow;
+  const ticks: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
+  return ticks;
+}
+
+/**
  * Window after creation during which a snapshot-less trip is assumed to have
  * its initial server-side price fetch still in flight (trip creation starts a
  * PriceCheckWorkflow). Mirrors the web trip-detail page.

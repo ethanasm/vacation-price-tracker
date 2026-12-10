@@ -179,3 +179,12 @@ export function routeLevelWord(insights: RouteInsights): 'low' | 'typical' | nul
   if (insights.price_level_code === 3) return 'typical';
   return null;
 }
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Jan 15" from YYYY-MM-DD or an ISO timestamp; "—" when unparseable. Mirrors web formatShortDate. */
+export function formatShortDate(dateString: string): string {
+  const [year, month, day] = dateString.split('T')[0].split('-').map(Number);
+  if (!year || !month || !day || month > 12) return '—';
+  return `${SHORT_MONTHS[month - 1]} ${day}`;
+}

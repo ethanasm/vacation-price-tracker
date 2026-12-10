@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computePairVerdict,
+  formatShortDate,
   latestRouteInsights,
   pairLabels,
   routeLevelWord,
@@ -246,4 +247,11 @@ test('pairLabels falls back to generic names when nothing is selected', () => {
     flightLabel: null,
     hotelLabel: 'Your hotel',
   });
+});
+
+test('formatShortDate formats dates and timestamps, and rejects junk', () => {
+  assert.equal(formatShortDate('2026-01-15'), 'Jan 15');
+  assert.equal(formatShortDate('2026-12-09T08:30:00Z'), 'Dec 9');
+  assert.equal(formatShortDate('nope'), '—');
+  assert.equal(formatShortDate('2026-13-01'), '—');
 });

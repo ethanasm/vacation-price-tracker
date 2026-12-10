@@ -11,7 +11,21 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { useTheme } from '@/lib/theme';
-import { PROVIDER_META, providersInChart, yAxisTicks, type ChartPoint } from '@/lib/aurora';
+import type { components } from '@/lib/api/types';
+import {
+  PROVIDER_META,
+  providersInChart,
+  yAxisTicks,
+  fittedDomain,
+  fittedTicks,
+  routeBand,
+  routeHistoryPoints,
+  mergeRouteHistory,
+  type ChartPoint,
+  type ChartView,
+} from '@/lib/aurora';
+
+type RouteInsights = components['schemas']['RouteInsights'];
 
 /** Display label for a provider marker ("fast_flights" → "Fast Flights"). */
 function providerLabel(provider: string): string {
@@ -71,11 +85,20 @@ function ProviderMarker({
  * point and shows a crosshair + popup with each visible series' exact price
  * (mirroring the web chart's hover tooltip). Hand-rolled with
  * react-native-svg (no chart lib dependency).
+ *
+ * `view` picks the plotted series like the web Total | Flight | Hotel switch.
+ * 'total' (default) is the layout above. 'flight' and 'hotel' plot only that
+ * leg's cheapest + selected lines on a y-axis fitted to them (no $0 baseline);
+ * a flights-only trip (`showHotel` false) is always the flight layout. The
+ * Flight view also draws Google's typical-range band and its pre-tracking
+ * route history (dotted) from `routeInsights`.
  */
 export function PriceChart({
-  points,
+  points: trackedPoints,
   nowLabel,
   showHotel = true,
+  view = 'total',
+  routeInsights = null,
   selectedFlightLabel,
   selectedHotelLabel,
   height = 160,
@@ -83,6 +106,8 @@ export function PriceChart({
   points: ChartPoint[];
   nowLabel: string;
   showHotel?: boolean;
+  view?: ChartView;
+  routeInsights?: RouteInsights | null;
   selectedFlightLabel?: string | null;
   selectedHotelLabel?: string | null;
   height?: number;
@@ -93,24 +118,54 @@ export function PriceChart({
   const [activeIdx, setActiveIdx] = React.useState<number | null>(null);
   const [tipW, setTipW] = React.useState(0);
 
-  const hasSelectedFlight = points.some((p) => p.selectedFlight !== undefined);
-  const hasSelectedHotel = showHotel && points.some((p) => p.selectedHotel !== undefined);
+  // 'total' = today's layout; 'flight' also covers flights-only trips; 'hotel'
+  // plots the hotel leg alone.
+  const mode: 'total' | 'flight' | 'hotel' =
+    view === 'hotel' ? 'hotel' : view === 'flight' || !showHotel ? 'flight' : 'total';
+
+  // Google's pre-tracking route history and typical range: Flight view only.
+  const firstTrackedDay = trackedPoints.find((p) => p.day !== undefined)?.day ?? null;
+  const routePoints =
+    view === 'flight' ? routeHistoryPoints(routeInsights, firstTrackedDay) : [];
+  const band = view === 'flight' ? routeBand(routeInsights) : null;
+  const points = routePoints.length > 0 ? mergeRouteHistory(trackedPoints, routePoints) : trackedPoints;
+  // Merged Google-only rows carry placeholder zeros for the tracked series.
+  const isTracked = (p: ChartPoint) => p.routeHistory === undefined;
+
+  const hasSelectedFlight =
+    mode !== 'hotel' && points.some((p) => isTracked(p) && p.selectedFlight !== undefined);
+  const hasSelectedHotel =
+    mode !== 'flight' && showHotel && points.some((p) => p.selectedHotel !== undefined);
 
   const plottedValues = points.flatMap((p) => [
-    ...(showHotel ? [p.total, p.hotel] : []),
-    p.minFlight,
+    ...(mode === 'total' ? [p.total, p.hotel] : []),
+    ...(mode === 'hotel' ? [p.hotel] : []),
+    ...(mode !== 'hotel' ? [p.minFlight] : []),
     ...(hasSelectedFlight && p.selectedFlight !== undefined ? [p.selectedFlight] : []),
     ...(hasSelectedHotel && p.selectedHotel !== undefined ? [p.selectedHotel] : []),
   ]);
-  const ticks = yAxisTicks(Math.max(...plottedValues, 0));
-  const yMax = ticks[ticks.length - 1];
+  // The Total view keeps the $0-based scale; Flight/Hotel fit their own series.
+  const fitted =
+    view === 'total'
+      ? undefined
+      : fittedDomain(
+          points,
+          mode === 'flight'
+            ? ['minFlight', 'selectedFlight', 'routeHistory']
+            : ['hotel', 'selectedHotel'],
+          band,
+        );
+  const ticks = fitted ? fittedTicks(fitted) : yAxisTicks(Math.max(...plottedValues, 0));
+  const yLo = fitted ? fitted[0] : 0;
+  const yMax = fitted ? fitted[1] : ticks[ticks.length - 1];
 
   const pad = { l: 34, r: 8, t: 12, b: 18 };
   const innerW = Math.max(w - pad.l - pad.r, 1);
   const innerH = height - pad.t - pad.b;
   const n = Math.max(points.length - 1, 1);
   const x = (i: number) => pad.l + (innerW * i) / n;
-  const y = (v: number) => pad.t + innerH * (1 - Math.min(v, yMax) / Math.max(yMax, 1));
+  const y = (v: number) =>
+    pad.t + innerH * (1 - (Math.min(Math.max(v, yLo), yMax) - yLo) / Math.max(yMax - yLo, 1));
 
   const linePath = (value: (p: ChartPoint) => number | undefined): string =>
     points
@@ -119,43 +174,81 @@ export function PriceChart({
       .map((d, idx) => `${idx === 0 ? 'M' : 'L'} ${x(d.i)} ${y(d.v)}`)
       .join(' ');
 
-  // The hero series carries the gradient area and the "current" dot: Total for
-  // hotel-tracking trips, the selected flight (falling back to the flight
-  // minimum) for flights-only trips.
-  const heroValue = (p: ChartPoint): number =>
-    showHotel ? p.total : (p.selectedFlight ?? p.minFlight);
-  const heroLine = linePath((p) => heroValue(p));
-  const area = points.length
-    ? `${heroLine} L ${x(points.length - 1)} ${pad.t + innerH} L ${x(0)} ${pad.t + innerH} Z`
-    : '';
+  // The hero series carries the gradient area and the "current" dot: Total in
+  // the total layout; otherwise the leg's selected offer (falling back to its
+  // minimum). Merged Google-only rows have no hero value.
+  const heroColor = mode === 'total' ? c.primary : mode === 'flight' ? c.accentCyan : c.accentPink;
+  const heroValue = (p: ChartPoint): number | undefined => {
+    if (!isTracked(p)) return undefined;
+    if (mode === 'total') return p.total;
+    return mode === 'flight' ? (p.selectedFlight ?? p.minFlight) : (p.selectedHotel ?? p.hotel);
+  };
+  const heroLine = linePath(heroValue);
+  const heroIdx = points.flatMap((p, i) => (heroValue(p) === undefined ? [] : [i]));
+  const area =
+    heroIdx.length > 0
+      ? `${heroLine} L ${x(heroIdx[heroIdx.length - 1])} ${pad.t + innerH} L ${x(heroIdx[0])} ${pad.t + innerH} Z`
+      : '';
 
-  // Flights-only with nothing selected: the hero line IS the flight minimum,
-  // so a separate dashed min line would just overdraw the same values.
-  const soloMinLine = !showHotel && !hasSelectedFlight;
-  const minFlightLine = soloMinLine ? '' : linePath((p) => p.minFlight);
+  // Nothing selected on a single-leg layout: the hero line IS the leg's
+  // minimum, so a separate dashed min line would just overdraw the same values.
+  const soloMinLine =
+    (mode === 'flight' && !hasSelectedFlight) || (mode === 'hotel' && !hasSelectedHotel);
+  const minFlightLine =
+    mode === 'hotel' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined));
   const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight) : '';
-  const hotelLine = showHotel ? linePath((p) => p.hotel) : '';
+  const hotelLine = mode === 'total' || (mode === 'hotel' && !soloMinLine) ? linePath((p) => p.hotel) : '';
   const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel) : '';
+  // Google's route history, continued into the first tracked cheapest-flight
+  // point so the dotted run reads as attached to that line.
+  const firstTrackedIdx = points.findIndex((p) => isTracked(p) && p.minFlight > 0);
+  const routeLine =
+    routePoints.length > 0
+      ? linePath((p) =>
+          p.routeHistory !== undefined
+            ? p.routeHistory
+            : p === points[firstTrackedIdx]
+              ? p.minFlight
+              : undefined,
+        )
+      : '';
 
   const last = points[points.length - 1];
 
   // One entry per visible series: drives the legend, the scrub popup rows,
   // and the snapped markers.
-  const series: {
+  type SeriesDef = {
     label: string;
     color: string;
     dashed: boolean;
+    dotted?: boolean;
     valueOf: (p: ChartPoint) => number | undefined;
-  }[] = [
-    ...(showHotel
+  };
+  const series: SeriesDef[] = [
+    ...(mode === 'total'
       ? [{ label: 'Total', color: c.primary, dashed: false, valueOf: (p: ChartPoint) => p.total }]
       : []),
-    {
-      label: 'Flight (min)',
-      color: c.accentCyan,
-      dashed: !soloMinLine,
-      valueOf: (p: ChartPoint) => p.minFlight,
-    },
+    ...(mode !== 'hotel'
+      ? [
+          {
+            label: 'Flight (min)',
+            color: c.accentCyan,
+            dashed: !soloMinLine,
+            valueOf: (p: ChartPoint) => (isTracked(p) ? p.minFlight : undefined),
+          },
+        ]
+      : []),
+    ...(routeLine
+      ? [
+          {
+            label: 'Route history (Google)',
+            color: c.accentCyan,
+            dashed: false,
+            dotted: true,
+            valueOf: (p: ChartPoint) => p.routeHistory,
+          },
+        ]
+      : []),
     ...(hasSelectedFlight
       ? [
           {
@@ -166,8 +259,15 @@ export function PriceChart({
           },
         ]
       : []),
-    ...(showHotel
-      ? [{ label: 'Hotel (min)', color: c.accentPink, dashed: true, valueOf: (p: ChartPoint) => p.hotel }]
+    ...(mode !== 'flight'
+      ? [
+          {
+            label: 'Hotel (min)',
+            color: c.accentPink,
+            dashed: !soloMinLine,
+            valueOf: (p: ChartPoint) => p.hotel,
+          },
+        ]
       : []),
     ...(hasSelectedHotel
       ? [
@@ -185,7 +285,7 @@ export function PriceChart({
 
   // Providers present in the plotted data — drives the per-point hero-line
   // markers and the "Source" legend row.
-  const chartProviders = providersInChart(points);
+  const chartProviders = mode === 'hotel' ? [] : providersInChart(points);
 
   // Day labels for every point, evenly thinned (keeping both ends) once the
   // width can't fit them all without crowding. The end labels are clamped
@@ -247,16 +347,8 @@ export function PriceChart({
           <Svg width={w} height={height}>
             <Defs>
               <SvgGradient id="heroFill" x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0"
-                  stopColor={showHotel ? c.primary : c.accentCyan}
-                  stopOpacity={0.22}
-                />
-                <Stop
-                  offset="1"
-                  stopColor={showHotel ? c.primary : c.accentCyan}
-                  stopOpacity={0.02}
-                />
+                <Stop offset="0" stopColor={heroColor} stopOpacity={0.22} />
+                <Stop offset="1" stopColor={heroColor} stopOpacity={0.02} />
               </SvgGradient>
             </Defs>
             {ticks.map((g) => (
@@ -270,7 +362,28 @@ export function PriceChart({
                 strokeWidth={1}
               />
             ))}
+            {/* Google's typical fare range for the route (Flight view only). */}
+            {band ? (
+              <Rect
+                x={pad.l}
+                y={y(band.high)}
+                width={innerW}
+                height={Math.max(y(band.low) - y(band.high), 0)}
+                fill={c.accentCyan}
+                fillOpacity={0.12}
+              />
+            ) : null}
             {area ? <Path d={area} fill="url(#heroFill)" /> : null}
+            {routeLine ? (
+              <Path
+                d={routeLine}
+                stroke={c.accentCyan}
+                strokeWidth={1.5}
+                strokeDasharray="1 4"
+                strokeLinecap="round"
+                fill="none"
+              />
+            ) : null}
             {minFlightLine ? (
               <Path
                 d={minFlightLine}
@@ -295,12 +408,12 @@ export function PriceChart({
               <Path
                 d={selectedHotelLine}
                 stroke={c.accentPink}
-                strokeWidth={2}
+                strokeWidth={mode === 'hotel' ? 2.5 : 2}
                 strokeLinecap="round"
                 fill="none"
               />
             ) : null}
-            {showHotel && heroLine ? (
+            {mode === 'total' && heroLine ? (
               <Path d={heroLine} stroke={c.primary} strokeWidth={2.5} strokeLinecap="round" fill="none" />
             ) : null}
             {selectedFlightLine ? (
@@ -312,29 +425,30 @@ export function PriceChart({
                 fill="none"
               />
             ) : null}
-            {!showHotel && !selectedFlightLine && heroLine ? (
-              <Path d={heroLine} stroke={c.accentCyan} strokeWidth={2.5} strokeLinecap="round" fill="none" />
+            {soloMinLine && heroLine ? (
+              <Path d={heroLine} stroke={heroColor} strokeWidth={2.5} strokeLinecap="round" fill="none" />
             ) : null}
             {/* Per-day provider markers on the hero line: the shape names the
                 provider the day's snapshot came from (Source legend below). */}
-            {points.map((p, i) =>
-              p.provider ? (
+            {points.map((p, i) => {
+              const hv = heroValue(p);
+              return p.provider && mode !== 'hotel' && hv !== undefined ? (
                 <ProviderMarker
                   key={`prov-${i}`}
                   cx={x(i)}
-                  cy={y(heroValue(p))}
+                  cy={y(hv)}
                   provider={p.provider}
-                  color={showHotel ? c.primary : c.accentCyan}
+                  color={heroColor}
                   r={3.5}
                 />
-              ) : null,
-            )}
-            {last ? (
+              ) : null;
+            })}
+            {last && heroValue(last) !== undefined ? (
               <Circle
                 cx={x(points.length - 1)}
-                cy={y(heroValue(last))}
+                cy={y(heroValue(last) as number)}
                 r={5}
-                fill={showHotel ? c.primary : c.accentCyan}
+                fill={heroColor}
                 stroke="#FFFFFF"
                 strokeWidth={2}
               />
@@ -451,7 +565,13 @@ export function PriceChart({
       <View style={styles.legendRow}>
         {series.map((item) => (
           <View key={item.label} style={styles.legendItem}>
-            {item.dashed ? (
+            {item.dotted ? (
+              <View style={styles.legendKeyDashed}>
+                {[0, 1, 2].map((k) => (
+                  <View key={k} style={[styles.legendDot, { backgroundColor: item.color }]} />
+                ))}
+              </View>
+            ) : item.dashed ? (
               <View style={styles.legendKeyDashed}>
                 <View style={[styles.legendDash, { backgroundColor: item.color }]} />
                 <View style={[styles.legendDash, { backgroundColor: item.color }]} />
@@ -467,6 +587,17 @@ export function PriceChart({
             </Text>
           </View>
         ))}
+        {band ? (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendBand, { backgroundColor: c.accentCyan }]} />
+            <Text
+              numberOfLines={1}
+              style={[styles.legendLabel, { color: c.textMuted, fontFamily: tokens.font[600] }]}
+            >
+              Route typical range
+            </Text>
+          </View>
+        ) : null}
       </View>
       {chartProviders.length > 0 ? (
         <View style={styles.legendRow} testID="provider-legend">
@@ -515,6 +646,8 @@ const styles = StyleSheet.create({
   legendKey: { width: 14, height: 2, borderRadius: 1 },
   legendKeyDashed: { width: 14, height: 2, flexDirection: 'row', justifyContent: 'space-between' },
   legendDash: { width: 5, height: 2, borderRadius: 1 },
+  legendDot: { width: 2, height: 2, borderRadius: 1 },
+  legendBand: { width: 10, height: 8, borderRadius: 2, opacity: 0.25 },
   legendLabel: { fontSize: 10 },
   legendSourceTitle: { fontSize: 8, letterSpacing: 0.5 },
 });

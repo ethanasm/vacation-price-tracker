@@ -19,6 +19,8 @@ import { useTheme, formatUsd } from '@/lib/theme';
 import { StatusChip, PriceChart, GradientButton } from '@/components/aurora';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { StatTrio } from '@/components/aurora/stat-trio';
+import { PairVerdictCard } from '@/components/aurora/pair-verdict-card';
+import { ChartViewSwitch } from '@/components/aurora/chart-view-switch';
 import { FlightRow } from '@/components/aurora/flight-row';
 import { HotelRow } from '@/components/aurora/hotel-row';
 import {
@@ -30,12 +32,15 @@ import {
   hotelStableKey,
   flightDisplayLabel,
   parsePrice,
+  availableChartViews,
+  type ChartView,
   isAwaitingInitialFetch,
   initialFetchPollBudgetMs,
   type FlightOffer,
   type HotelOffer,
   type PriceSnapshot,
 } from '@/lib/aurora';
+import { computePairVerdict, latestRouteInsights, pairLabels } from '@/lib/pair-verdict';
 import type { TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
@@ -248,12 +253,29 @@ function TripDetailBody({
   const tripTotal = computeTripTotal(selectedFlight, selectedHotel, nights);
   // Mirrors the web trip detail: hotel series/tile only when the trip tracks hotels.
   const hasHotelTracking = trip.hotel_prefs !== null && trip.hotel_prefs !== undefined;
+  // What the pair verdict and chart views track (the web page's definitions).
+  const trackFlights = trip.track_flights !== false;
+  const trackHotels = trip.hotel_prefs != null && trip.track_hotels !== false;
+  const selectedFlightKey = selectedFlight ? flightStableKey(selectedFlight) : null;
+  const selectedHotelKey = selectedHotel ? hotelStableKey(selectedHotel) : null;
+  const chartViews = availableChartViews({ trackFlights, trackHotels });
+  const [requestedView, setRequestedView] = React.useState<ChartView>('total');
+  const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
   const chart = buildChartSeries(history, tripTotal, hotelTotal, {
-    selectedFlightKey: selectedFlight ? flightStableKey(selectedFlight) : null,
-    selectedHotelKey: selectedHotel ? hotelStableKey(selectedHotel) : null,
+    selectedFlightKey,
+    selectedHotelKey,
     nowSelectedFlight: selectedFlight ? flightPrice : null,
     nowSelectedHotel: selectedHotel ? hotelTotal : null,
+    view: chartView,
   });
+  const verdict = computePairVerdict(history, {
+    selectedFlightKey,
+    selectedHotelKey,
+    trackFlights,
+    trackHotels,
+    now: new Date(),
+  });
+  const routeInsights = latestRouteInsights(history);
 
   const [showAllFlights, setShowAllFlights] = React.useState(false);
   const [showAllHotels, setShowAllHotels] = React.useState(false);
@@ -306,11 +328,29 @@ function TripDetailBody({
         />
       </View>
 
+      <PairVerdictCard
+        verdict={verdict}
+        insights={routeInsights}
+        {...pairLabels({
+          trackFlights,
+          trackHotels,
+          flightLabel: selectedFlight ? flightDisplayLabel(selectedFlight) : null,
+          hotelLabel: selectedHotel?.name ?? null,
+        })}
+      />
+
       <View style={styles.chartWrap}>
+        {chartViews.length > 1 ? (
+          <View style={styles.chartSwitch}>
+            <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
+          </View>
+        ) : null}
         <PriceChart
           points={chart.points}
           nowLabel={chart.nowLabel}
-          showHotel={hasHotelTracking}
+          showHotel={trackHotels}
+          view={chartView}
+          routeInsights={routeInsights}
           selectedFlightLabel={selectedFlight ? flightDisplayLabel(selectedFlight) : null}
           selectedHotelLabel={selectedHotel?.name ?? null}
         />
@@ -517,6 +557,7 @@ const styles = StyleSheet.create({
   actionBtn: { flex: 1 },
   statTrioWrap: { marginTop: 2 },
   chartWrap: { marginTop: 4 },
+  chartSwitch: { marginBottom: 8 },
   scrollBody: { padding: 16, paddingBottom: 40, gap: 20 },
   appBar: {
     flexDirection: 'row',

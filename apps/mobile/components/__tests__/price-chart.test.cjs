@@ -276,3 +276,43 @@ describe('PriceChart provider markers', () => {
     assert.ok(labels.some((t) => t.includes('via Skiplagged')));
   });
 });
+
+describe('PriceChart (views)', () => {
+  const rows = [
+    { day: '2026-12-01', label: 'Dec 1', total: 900, hotel: 500, minFlight: 400, selectedFlight: 410, selectedHotel: 505 },
+    { day: '2026-12-02', label: 'Dec 2', total: 880, hotel: 490, minFlight: 390, selectedFlight: 400, selectedHotel: 500 },
+    { label: 'Now', total: 880, hotel: 490, minFlight: 390, selectedFlight: 400, selectedHotel: 500 },
+  ];
+  const insights = {
+    typical_low: 350,
+    typical_high: 450,
+    history: [['2026-11-29', 420], ['2026-11-30', 430], ['2026-12-05', 999]],
+  };
+  const make = (view) =>
+    React.createElement(PriceChart, { points: rows, nowLabel: 'Now', showHotel: true, view, routeInsights: insights });
+
+  it('flight view draws the route band, dotted history, and their legend entries', () => {
+    const r = render(make('flight'));
+    assert.equal(r.root.findAllByType('svg-rect').length, 1);
+    assert.equal(paths(r).filter((p) => p.props.strokeDasharray === '1 4').length, 1);
+    const labels = texts(r);
+    assert.ok(labels.includes('Route history (Google)'));
+    assert.ok(labels.includes('Route typical range'));
+    assert.ok(!labels.includes('Total'));
+    assert.ok(!labels.includes('Hotel (min)'));
+  });
+
+  it('total view ignores route insights and plots every series', () => {
+    const r = render(make('total'));
+    assert.equal(r.root.findAllByType('svg-rect').length, 0);
+    assert.equal(paths(r).filter((p) => p.props.strokeDasharray === '1 4').length, 0);
+    const labels = texts(r);
+    assert.ok(labels.includes('Total') && labels.includes('Flight (min)') && labels.includes('Hotel (min)'));
+  });
+
+  it('hotel view plots only the hotel series', () => {
+    const labels = texts(render(make('hotel')));
+    assert.ok(labels.includes('Hotel (min)'));
+    assert.ok(!labels.includes('Flight (min)') && !labels.includes('Total'));
+  });
+});
