@@ -50,6 +50,7 @@ function Gauge({ verdict }: { verdict: PairVerdict }) {
   return (
     <div data-testid="verdict-gauge">
       <div className={styles.gauge}>
+        <span className={styles.srOnly}>Now {formatPrice(current)}</span>
         <div className={styles.dot} style={{ left: `${clamped}%` }} />
       </div>
       <div className={styles.ends}>
@@ -61,11 +62,14 @@ function Gauge({ verdict }: { verdict: PairVerdict }) {
   );
 }
 
+function hasRouteContent(insights: RouteInsights): boolean {
+  return routeLevelWord(insights) !== null || (insights.typical_low != null && insights.typical_high != null);
+}
+
 function RouteLine({ insights }: { insights: RouteInsights }) {
   const level = routeLevelWord(insights);
   const { typical_low: lo, typical_high: hi } = insights;
   const hasRange = lo != null && hi != null;
-  if (!level && !hasRange) return null;
   return (
     <div className={styles.route} data-testid="route-line">
       <span aria-hidden="true">✈</span>
@@ -115,7 +119,7 @@ export function PairVerdictStrip({
           <Gauge verdict={verdict} />
         </div>
       )}
-      {insights && (
+      {insights && hasRouteContent(insights) && (
         <div className={styles.routeCol}>
           <RouteLine insights={insights} />
         </div>

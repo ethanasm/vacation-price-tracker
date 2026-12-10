@@ -67,7 +67,7 @@ import {
 import { AirlineChip } from "@/components/aurora/airline-chip";
 import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
-import { computePairVerdict, latestRouteInsights } from "@/lib/pair-verdict";
+import { computePairVerdict, latestRouteInsights, pairLabels } from "@/lib/pair-verdict";
 import styles from "./page.module.css";
 
 /**
@@ -1268,22 +1268,23 @@ export default function TripDetailPage({
     router.push("/trips");
   }, [router]);
 
+  const verdictTrackFlights = trip?.track_flights !== false;
+  const verdictTrackHotels = trip?.hotel_prefs != null && trip?.track_hotels !== false;
   const pairVerdict = useMemo(
     () =>
       computePairVerdict(priceHistory, {
         selectedFlightKey: selection.selectedFlightId,
         selectedHotelKey: selection.selectedHotelId,
-        trackFlights: trip?.track_flights !== false,
-        trackHotels: trip?.hotel_prefs != null && trip?.track_hotels !== false,
+        trackFlights: verdictTrackFlights,
+        trackHotels: verdictTrackHotels,
         now: new Date(),
       }),
     [
       priceHistory,
       selection.selectedFlightId,
       selection.selectedHotelId,
-      trip?.track_flights,
-      trip?.track_hotels,
-      trip?.hotel_prefs,
+      verdictTrackFlights,
+      verdictTrackHotels,
     ]
   );
   const routeInsights = useMemo(() => latestRouteInsights(priceHistory), [priceHistory]);
@@ -1496,8 +1497,12 @@ export default function TripDetailPage({
       <PairVerdictStrip
         verdict={pairVerdict}
         insights={routeInsights}
-        flightLabel={selectedFlightLabel ?? "Your flight"}
-        hotelLabel={hasHotelTracking ? (selectedHotelLabel ?? "Your hotel") : null}
+        {...pairLabels({
+          trackFlights: verdictTrackFlights,
+          trackHotels: verdictTrackHotels,
+          flightLabel: selectedFlightLabel,
+          hotelLabel: selectedHotelLabel,
+        })}
       />
 
       {/* Main Content Grid — chart left, offers right */}

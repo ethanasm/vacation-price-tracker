@@ -2,6 +2,7 @@ import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot, RouteInsights } from
 import {
   computePairVerdict,
   latestRouteInsights,
+  pairLabels,
   routeLevelWord,
   type VerdictInput,
 } from "../../lib/pair-verdict";
@@ -195,5 +196,38 @@ describe("routeLevelWord", () => {
     [undefined, null],
   ])("code %s -> %s", (code, word) => {
     expect(routeLevelWord({ price_level_code: code } as RouteInsights)).toBe(word);
+  });
+});
+
+describe("pairLabels", () => {
+  const labels = { flightLabel: "Delta 9:00", hotelLabel: "Hotel Lumen" };
+
+  it("names both sides on a flight + hotel trip", () => {
+    expect(pairLabels({ trackFlights: true, trackHotels: true, ...labels })).toEqual(labels);
+  });
+
+  it("hides the hotel on a flight-only trip", () => {
+    expect(pairLabels({ trackFlights: true, trackHotels: false, ...labels })).toEqual({
+      flightLabel: "Delta 9:00",
+      hotelLabel: null,
+    });
+  });
+
+  it("hides the flight on a hotel-only trip", () => {
+    expect(pairLabels({ trackFlights: false, trackHotels: true, ...labels })).toEqual({
+      flightLabel: null,
+      hotelLabel: "Hotel Lumen",
+    });
+  });
+
+  it("falls back to generic names when nothing is selected", () => {
+    expect(pairLabels({ trackFlights: true, trackHotels: true })).toEqual({
+      flightLabel: "Your flight",
+      hotelLabel: "Your hotel",
+    });
+    expect(pairLabels({ trackFlights: false, trackHotels: true })).toEqual({
+      flightLabel: null,
+      hotelLabel: "Your hotel",
+    });
   });
 });

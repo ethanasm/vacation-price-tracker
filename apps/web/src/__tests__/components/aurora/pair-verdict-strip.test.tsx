@@ -111,6 +111,37 @@ describe("PairVerdictStrip", () => {
     expect(line).not.toHaveTextContent("Route fares are");
   });
 
+  it("renders no route column when insights have neither a level nor a range", () => {
+    const { container } = render(
+      <PairVerdictStrip
+        verdict={verdict()}
+        insights={{ price_level: "high", price_level_code: 2, history: [] }}
+        flightLabel="F"
+        hotelLabel="H"
+      />
+    );
+    expect(screen.queryByTestId("route-line")).toBeNull();
+    expect(container.querySelector('[class*="routeCol"]')).toBeNull();
+  });
+
+  it("exposes today's pair price to assistive tech via the gauge", () => {
+    render(
+      <PairVerdictStrip
+        verdict={verdict({ state: "above", current: 1490, aboveLow: 119 })}
+        insights={null}
+        flightLabel="F"
+        hotelLabel="H"
+      />
+    );
+    expect(screen.getByTestId("verdict-gauge")).toHaveTextContent("Now $1,490");
+  });
+
+  it("names only the hotel on a hotel-only trip", () => {
+    render(<PairVerdictStrip verdict={verdict()} insights={null} flightLabel={null} hotelLabel="Your hotel" />);
+    expect(screen.getByText("Your hotel")).toBeInTheDocument();
+    expect(screen.queryByText(/your flight/i)).toBeNull();
+  });
+
   it("shows the last-checked line only when stale", () => {
     const { rerender } = render(
       <PairVerdictStrip verdict={verdict()} insights={null} flightLabel="F" hotelLabel="H" />

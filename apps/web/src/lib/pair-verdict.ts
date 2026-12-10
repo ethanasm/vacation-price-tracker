@@ -144,6 +144,22 @@ export function latestRouteInsights(history: PriceSnapshot[]): RouteInsights | n
   return age > INSIGHTS_MAX_AGE_MS ? null : withInsights.route_insights;
 }
 
+/**
+ * Pick names for the strip: a null label means that side is not tracked and is
+ * not shown. Tracked-but-unselected sides fall back to "Your flight"/"Your hotel".
+ */
+export function pairLabels(input: {
+  trackFlights: boolean;
+  trackHotels: boolean;
+  flightLabel?: string | null;
+  hotelLabel?: string | null;
+}): { flightLabel: string | null; hotelLabel: string | null } {
+  return {
+    flightLabel: input.trackFlights ? (input.flightLabel ?? "Your flight") : null,
+    hotelLabel: input.trackHotels ? (input.hotelLabel ?? "Your hotel") : null,
+  };
+}
+
 export function routeLevelWord(insights: RouteInsights): "low" | "typical" | null {
   if (insights.price_level_code === 1) return "low";
   if (insights.price_level_code === 3) return "typical";
