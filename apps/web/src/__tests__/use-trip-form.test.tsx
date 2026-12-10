@@ -91,7 +91,6 @@ describe("useTripForm", () => {
             thresholdType: "trip_total",
             thresholdValue: "",
             emailEnabled: false,
-            smsEnabled: false,
           },
         }}
       />
@@ -108,7 +107,7 @@ describe("useTripForm", () => {
       expect(hookRef.current?.errors.originAirport).toBeDefined();
       expect(hookRef.current?.errors.destinationCode).toBeDefined();
       expect(hookRef.current?.errors.departDate).toBeDefined();
-      // thresholdValue error only shown when email/sms enabled
+      // thresholdValue error only shown when email enabled
       expect(hookRef.current?.errors.thresholdValue).toBeUndefined();
     });
   });
@@ -196,13 +195,11 @@ describe("useTripForm", () => {
       hookRef.current?.setters.setThresholdType("flight_only");
       hookRef.current?.setters.setThresholdValue("500");
       hookRef.current?.setters.setEmailEnabled(false);
-      hookRef.current?.setters.setSmsEnabled(true);
     });
 
     expect(hookRef.current?.formData.notificationPrefs.thresholdType).toBe("flight_only");
     expect(hookRef.current?.formData.notificationPrefs.thresholdValue).toBe("500");
     expect(hookRef.current?.formData.notificationPrefs.emailEnabled).toBe(false);
-    expect(hookRef.current?.formData.notificationPrefs.smsEnabled).toBe(true);
   });
 
   it("handles section toggle setters", () => {
@@ -325,7 +322,6 @@ describe("useTripForm", () => {
             thresholdType: "trip_total",
             thresholdValue: "100",
             emailEnabled: false,
-            smsEnabled: false,
           },
         }}
       />
@@ -524,7 +520,6 @@ describe("tripDetailToFormData", () => {
         threshold_value: "1000",
         notify_without_threshold: false,
         email_enabled: true,
-        sms_enabled: true,
       },
     };
 
@@ -533,7 +528,6 @@ describe("tripDetailToFormData", () => {
     expect(formData.notificationPrefs.thresholdType).toBe("flight_total");
     expect(formData.notificationPrefs.thresholdValue).toBe("1000");
     expect(formData.notificationPrefs.emailEnabled).toBe(true);
-    expect(formData.notificationPrefs.smsEnabled).toBe(true);
   });
 
   it("uses default values when preferences are null", () => {
@@ -557,7 +551,6 @@ describe("tripDetailToFormData", () => {
     expect(formData.notificationPrefs.thresholdType).toBe("trip_total");
     expect(formData.notificationPrefs.thresholdValue).toBe("");
     expect(formData.notificationPrefs.emailEnabled).toBe(false);
-    expect(formData.notificationPrefs.smsEnabled).toBe(false);
   });
 
   it("handles one-way trips", () => {

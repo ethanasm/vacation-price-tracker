@@ -78,7 +78,11 @@ function useTripActions({ tripId, tripName, tripStatus, onRefresh, onDeleted, on
             if (pollRef.current) clearInterval(pollRef.current);
             pollRef.current = null;
             setIsRefreshing(false);
-            onUpdatedAtChange(tripId, new Date().toISOString());
+            // Only a completed refresh moves "last refreshed"; on failure or
+            // poll timeout the refetch below reports the server's real value.
+            if (status.status === "completed") {
+              onUpdatedAtChange(tripId, new Date().toISOString());
+            }
             onRefresh();
           }
         } catch {

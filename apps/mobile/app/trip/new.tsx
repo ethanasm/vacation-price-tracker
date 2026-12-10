@@ -206,7 +206,6 @@ export default function NewTripScreen(): React.JSX.Element {
           threshold_value: Number.isFinite(thresholdValue) ? thresholdValue : 0,
           notify_without_threshold: !Number.isFinite(thresholdValue) || thresholdValue <= 0,
           email_enabled: true,
-          sms_enabled: false,
         },
       };
       const created = await api.createTrip(body, makeIdempotencyKey());

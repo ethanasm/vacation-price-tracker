@@ -37,11 +37,9 @@ tags:
     id: "sign-in-google-button"
 
 # After the bypass writes the cached session and re-renders, the auth gate
-# routes to the tab shell. Assert the three Aurora tabs + the create-trip FAB.
+# routes to the tab shell. Assert the two Aurora tabs + the create-trip FAB.
 - assertVisible:
     text: "Trips"
-- assertVisible:
-    text: "Alerts"
 - assertVisible:
     text: "Chat"
 - assertVisible:

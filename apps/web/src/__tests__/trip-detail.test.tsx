@@ -218,7 +218,6 @@ const baseTripData = {
     threshold_type: "trip_total",
     threshold_value: "2000.00",
     email_enabled: true,
-    sms_enabled: false,
   },
   created_at: "2025-01-15T08:00:00Z",
   updated_at: "2025-01-21T10:30:00Z",

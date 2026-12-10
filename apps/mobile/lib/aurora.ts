@@ -580,3 +580,18 @@ export function initialFetchPollBudgetMs(
   const remaining = INITIAL_FETCH_WINDOW_MS - (now - created);
   return Math.min(Math.max(remaining, INITIAL_FETCH_POLL_MIN_MS), INITIAL_FETCH_WINDOW_MS);
 }
+
+/**
+ * Prices refresh daily, so an active trip with no refresh for longer than a
+ * day (plus slack for the run itself) is stuck: a failing nightly refresh
+ * leaves the trip `active`. Web twin: STALE_AFTER_MS in
+ * apps/web/src/app/trips/page.tsx.
+ */
+export const STALE_REFRESH_MS = 26 * 60 * 60 * 1000;
+
+/** True when a refresh happened but is older than STALE_REFRESH_MS. Never-refreshed trips are new, not stale. */
+export function isRefreshStale(lastRefreshed?: string | null, now: number = Date.now()): boolean {
+  if (!lastRefreshed) return false;
+  const ms = Date.parse(lastRefreshed);
+  return Number.isFinite(ms) && now - ms > STALE_REFRESH_MS;
+}
