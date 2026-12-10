@@ -10,6 +10,7 @@ from sqlalchemy.orm import aliased
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services.snapshot_prices import snapshot_prices
 from app.tools.base import BaseTool
 
 
@@ -86,8 +87,9 @@ class ListTripsTool(BaseTool):
                 "current_price": None,
             }
 
-            if snapshot and snapshot.total_price is not None:
-                trip_data["current_price"] = float(snapshot.total_price)
+            total = snapshot_prices(snapshot)[2] if snapshot else None
+            if total is not None:
+                trip_data["current_price"] = float(total)
 
             trips.append(trip_data)
 

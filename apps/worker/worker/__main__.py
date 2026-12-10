@@ -24,6 +24,7 @@ from worker.activities.notifications import (
 from worker.activities.price_check import (
     fetch_flights_activity,
     fetch_hotels_activity,
+    fetch_route_insights_activity,
     filter_results_activity,
     load_trip_details,
     save_snapshot_activity,
@@ -79,6 +80,7 @@ async def main() -> None:
             load_trip_details,
             fetch_flights_activity,
             fetch_hotels_activity,
+            fetch_route_insights_activity,
             filter_results_activity,
             save_snapshot_activity,
             evaluate_notifications_activity,

@@ -80,9 +80,17 @@ Single trip, saga-style (Temporal handles retries/compensation):
    setting, so a change applies to the next refresh with no worker restart).
 2. `search_hotels_all(max_pages=4)`, then `get_hotel_details` for the top 20
    cheapest hotels (parallel) for room-level data.
+   Alongside steps 1-2 (same `gather`), when the trip tracks flights:
+   `fetch_route_insights_activity` asks Google Flights for the route's price
+   insights (verdict, typical band, history). It is always a separate
+   fast-flights request, whichever provider serves fares. Best-effort: one attempt, 60s
+   timeout, any failure leaves the insights `None` and the run carries on.
+   Behind `workflow.patched("route-insights-v1")`; recorded histories in
+   `tests/fixtures/price_check_history_*.json` are replayed by
+   `test_price_check_route_insights_replays_recorded_history`.
 3. `filter_results_activity` applies post-fetch filters (see below).
-4. Save `PriceSnapshot` (with `raw_data` JSONB for debugging and a `provider`
-   marker naming the flight provider the data came from).
+4. Save `PriceSnapshot` (with `raw_data` JSONB for debugging, a `provider`
+   marker naming the flight provider the data came from, and `route_insights`).
 5. Check `NotificationRule` thresholds, queue notification events.
 6. Push the update to the UI over SSE.
 

@@ -122,6 +122,20 @@ describe("Trip detail selection → total (verified)", () => {
     expect(screen.getByTestId("now-badge")).toHaveTextContent("Now $789");
   });
 
+  it("the Now badge shows the chart view's own price", async () => {
+    await renderPage();
+    await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());
+    await selectFlight(/Alaska/i);
+    await selectHotel(/Riverhouse/i);
+    const views = screen.getByRole("group", { name: "Chart view" });
+    await userEvent.click(within(views).getByRole("button", { name: "Flight" }));
+    expect(screen.getByTestId("now-badge")).toHaveTextContent("Now $177");
+    await userEvent.click(within(views).getByRole("button", { name: "Hotel" }));
+    expect(screen.getByTestId("now-badge")).toHaveTextContent("Now $612");
+    await userEvent.click(within(views).getByRole("button", { name: "Total" }));
+    expect(screen.getByTestId("now-badge")).toHaveTextContent("Now $789");
+  });
+
   it("United (1-stop) + Riverhouse = $754", async () => {
     await renderPage();
     await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());

@@ -6,6 +6,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
+from app.clients.fast_flights_parser import ParsedPriceInsights, price_insights_to_json
 from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims, TripStatus
 from app.core.errors import PriceCheckWorkflowStartFailed
@@ -408,6 +409,123 @@ async def test_list_trips_empty_returns_meta(client_with_csrf, test_session, moc
     body = response.json()
     assert body["data"] == []
     assert body["meta"]["total"] == 0
+
+
+async def _detail_with_snapshot(client_with_csrf, test_session, mock_redis, monkeypatch, email, **snapshot_kwargs):
+    user = await _create_user(test_session, email=email)
+    _authorize_client(client_with_csrf, user)
+    monkeypatch.setattr(trips_module, "redis_client", mock_redis)
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock())
+    trip_id = _create_trip(client_with_csrf, _build_trip_payload(name="Insights Trip"), f"ins-{email}").json()["data"][
+        "id"
+    ]
+    test_session.add(
+        PriceSnapshot(
+            trip_id=uuid.UUID(trip_id),
+            flight_price=Decimal("150.00"),
+            total_price=Decimal("150.00"),
+            created_at=datetime.now(UTC),
+            **snapshot_kwargs,
+        )
+    )
+    await test_session.commit()
+    response = client_with_csrf.get(f"/v1/trips/{trip_id}")
+    assert response.status_code == 200
+    return response.json()["data"]["price_history"][0]
+
+
+@pytest.mark.asyncio
+async def test_trip_detail_returns_route_insights(client_with_csrf, test_session, mock_redis, monkeypatch):
+    insights = price_insights_to_json(
+        ParsedPriceInsights(
+            price_level="low",
+            price_level_code=1,
+            lowest_price=88,
+            typical_low=90,
+            typical_high=140,
+            history=[(date(2026, 10, 10), 120), (date(2026, 10, 11), 115)],
+        )
+    )
+    snap = await _detail_with_snapshot(
+        client_with_csrf, test_session, mock_redis, monkeypatch, "ri@example.com", route_insights=insights
+    )
+    assert snap["route_insights"]["typical_low"] == 90
+    assert snap["route_insights"]["price_level"] == "low"
+    assert snap["route_insights"]["history"][0] == ["2026-10-10", 120]
+
+
+@pytest.mark.asyncio
+async def test_trip_detail_route_insights_empty_history_round_trips(
+    client_with_csrf, test_session, mock_redis, monkeypatch
+):
+    insights = {
+        "price_level": None,
+        "price_level_code": None,
+        "lowest_price": None,
+        "typical_low": 90,
+        "typical_high": 140,
+        "history": [],
+    }
+    snap = await _detail_with_snapshot(
+        client_with_csrf, test_session, mock_redis, monkeypatch, "rie@example.com", route_insights=insights
+    )
+    assert snap["route_insights"]["history"] == []
+    assert snap["route_insights"]["typical_high"] == 140
+
+
+@pytest.mark.asyncio
+async def test_trip_detail_route_insights_null_when_absent(client_with_csrf, test_session, mock_redis, monkeypatch):
+    snap = await _detail_with_snapshot(client_with_csrf, test_session, mock_redis, monkeypatch, "ria@example.com")
+    assert snap["route_insights"] is None
+
+
+@pytest.mark.asyncio
+async def test_malformed_route_insights_degrade_to_null(client_with_csrf, test_session, mock_redis, monkeypatch):
+    snap = await _detail_with_snapshot(
+        client_with_csrf,
+        test_session,
+        mock_redis,
+        monkeypatch,
+        "rim@example.com",
+        route_insights={"typical_low": "cheap", "history": "x"},
+    )
+    assert snap["route_insights"] is None
+
+
+def test_malformed_route_insights_warning_carries_an_event(caplog):
+    """Only records with an ``event`` field ship to Axiom."""
+    import logging
+
+    snapshot = PriceSnapshot(
+        id=uuid.uuid4(), trip_id=uuid.uuid4(), created_at=datetime.now(UTC), raw_data={},
+        route_insights={"typical_low": "cheap"},
+    )
+    with caplog.at_level(logging.WARNING):
+        trips_module._snapshot_to_response(snapshot)
+    [record] = [r for r in caplog.records if "route_insights" in r.getMessage()]
+    assert record.event == "trips.route_insights.malformed"
+    assert record.snapshot_id == str(snapshot.id)
+
+
+@pytest.mark.asyncio
+async def test_missing_route_insights_store_as_sql_null(test_session):
+    """A snapshot without insights matches ``route_insights IS NULL``, not JSON null."""
+    trip = Trip(
+        id=uuid.uuid4(), user_id=uuid.uuid4(), name="Null insights", origin_airport="SFO",
+        destination_code="JFK", depart_date=date(2027, 1, 20), return_date=date(2027, 1, 27),
+    )
+    snapshot = PriceSnapshot(trip_id=trip.id, created_at=datetime.now(UTC), route_insights=None)
+    test_session.add(snapshot)
+    await test_session.commit()
+
+    found = (
+        await test_session.execute(
+            select(PriceSnapshot.id).where(
+                PriceSnapshot.id == snapshot.id, PriceSnapshot.route_insights.is_(None)
+            )
+        )
+    ).first()
+    assert found is not None
 
 
 @pytest.mark.asyncio
@@ -1094,6 +1212,85 @@ def test_snapshot_to_response_drops_zero_priced_offers(test_session):
 
     assert response.flight_offers == []
     assert response.hotel_offers == []
+
+
+def _mixed_basis_snapshot() -> PriceSnapshot:
+    """A stored snapshot whose hotel minimum came from a nightly-only offer.
+
+    Before 2026-12-09 the worker priced a hotel whose detail call failed at its
+    search-level nightly rate (no ``total_price`` key, empty ``rooms``), next to
+    detailed offers priced as the whole stay. The stored hotel minimum ($42)
+    is therefore one night of one room, not a stay.
+    """
+    return PriceSnapshot(
+        id=uuid.uuid4(),
+        trip_id=uuid.uuid4(),
+        flight_price=Decimal("317"),
+        hotel_price=Decimal("42"),
+        total_price=Decimal("359"),
+        created_at=datetime.now(UTC),
+        raw_data={
+            "flights": {"data": []},
+            "hotels": {
+                "data": [
+                    {"id": "kama", "name": "KAMA", "price": 432.39, "total_price": 432.39,
+                     "rooms": [{"title": "Queen", "price_total": 432.39}], "provider": "skiplagged"},
+                    {"id": "pod", "name": "Pod", "price": 41.74, "rooms": [], "provider": "skiplagged"},
+                    {"id": "new", "name": "New Fallback", "price": None, "price_per_night": 60.0,
+                     "rooms": [], "provider": "skiplagged"},
+                ]
+            },
+        },
+    )
+
+
+def test_snapshot_to_response_prices_hotels_as_stay_totals_only():
+    """Nightly-only hotel offers are not priced, and the stored hotel minimum
+    and total are recomputed from the stay-total offers that remain."""
+    response = trips_module._snapshot_to_response(_mixed_basis_snapshot())
+
+    assert [o.id for o in response.hotel_offers] == ["kama"]
+    assert response.hotel_price == Decimal("432.39")
+    assert response.total_price == Decimal("749.39")
+    assert response.flight_price == Decimal("317")
+
+
+def test_build_trip_response_recomputes_mixed_basis_hotel_price():
+    """The trip list reads the same corrected prices as trip detail."""
+    trip = Trip(
+        id=uuid.uuid4(), user_id=uuid.uuid4(), name="NYC", origin_airport="SFO",
+        destination_code="JFK", depart_date=date(2027, 1, 20), return_date=date(2027, 1, 27),
+    )
+    response = trips_module._build_trip_response(trip, _mixed_basis_snapshot())
+
+    assert response.current_hotel_price == Decimal("432.39")
+    assert response.total_price == Decimal("749.39")
+
+
+def test_snapshot_prices_unchanged_without_nightly_only_offers():
+    """Snapshots with no nightly-only offer keep their stored columns."""
+    snapshot = _mixed_basis_snapshot()
+    snapshot.raw_data["hotels"]["data"] = snapshot.raw_data["hotels"]["data"][:1]
+    snapshot.hotel_price = Decimal("400")
+    snapshot.total_price = Decimal("717")
+
+    response = trips_module._snapshot_to_response(snapshot)
+
+    assert response.hotel_price == Decimal("400")
+    assert response.total_price == Decimal("717")
+
+
+def test_snapshot_prices_hotel_none_when_only_nightly_offers():
+    """If every hotel offer is nightly-only, the hotel side is unpriced and the
+    total falls back to the flight alone, as the worker does for a missing side."""
+    snapshot = _mixed_basis_snapshot()
+    snapshot.raw_data["hotels"]["data"] = snapshot.raw_data["hotels"]["data"][1:]
+
+    response = trips_module._snapshot_to_response(snapshot)
+
+    assert response.hotel_offers == []
+    assert response.hotel_price is None
+    assert response.total_price == Decimal("317")
 
 
 def test_snapshot_to_response_with_skiplagged_data(test_session):

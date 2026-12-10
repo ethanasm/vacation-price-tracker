@@ -13,11 +13,13 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from app.models.conversation import Conversation
 from app.models.message import Message
+from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.user import User
 from app.routers.chat import (
@@ -126,17 +128,12 @@ class TestGetUserTripsForContext:
         trip_result = MagicMock()
         trip_result.scalars.return_value.all.return_value = [trip1, trip2]
 
-        # Mock price query result
-        price_row1 = MagicMock()
-        price_row1.trip_id = trip1.id
-        price_row1.total_price = 1500.00
-
-        price_row2 = MagicMock()
-        price_row2.trip_id = trip2.id
-        price_row2.total_price = 2000.00
+        # Mock price query result: the latest snapshot per trip
+        snapshot1 = PriceSnapshot(trip_id=trip1.id, total_price=Decimal("1500.00"), raw_data={})
+        snapshot2 = PriceSnapshot(trip_id=trip2.id, total_price=Decimal("2000.00"), raw_data={})
 
         price_result = MagicMock()
-        price_result.__iter__ = lambda self: iter([price_row1, price_row2])
+        price_result.scalars.return_value.all.return_value = [snapshot1, snapshot2]
 
         # Configure execute to return different results
         db.execute = AsyncMock(side_effect=[trip_result, price_result])

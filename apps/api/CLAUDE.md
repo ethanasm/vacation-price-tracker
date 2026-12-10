@@ -76,7 +76,10 @@ the SQLite test DB.
 - `PriceSnapshot.raw_data` is a JSONB column kept for debugging — query it when a
   tracked price looks wrong. `PriceSnapshot.provider` marks which flight
   provider the snapshot was fetched from (backfilled from
-  `raw_data->flights->provider` for older rows).
+  `raw_data->flights->provider` for older rows). `PriceSnapshot.route_insights`
+  is nullable JSON holding Google's route price insights for the trip query
+  (`price_insights_to_json` shape), written by the worker's price check and
+  `NULL` for older rows or when the insights fetch failed.
 
 ## Error handling
 
@@ -285,13 +288,14 @@ verified empirically 2026-07), so `FlightSegment.flight_number` is a real
 designator on this provider too. It also reads Google's **price insights**
 (`payload[5]` → `ParsedPage.price_insights`: price level, current lowest,
 typical range, ~61 days of daily price history for the exact search; verified
-2026-12 against the page's own price-history panel). Only level codes 1=low
-and 3=typical have been observed; unknown codes parse as `None` with the raw
-value kept in `price_level_code`. History points are midnights in the
+2026-12 against the page's own price-history panel). Observed level codes are
+1=low and both 3 and 4=typical (4 on a 2026-12-09 SFO-JFK round trip whose page
+read "is typical"); unknown codes parse as `None` with the raw value kept in
+`price_level_code`. History points are midnights in the
 **origin airport's** zone; dates are exact for origins from UTC-10 to UTC+13
 (see `_ORIGIN_MIDNIGHT_SHIFT`). The block is optional: any failure parsing it
 logs `fast_flights.price_insights_unparsed` (WARNING) and yields `None`, never
-costing the page its fares. Nothing consumes it yet. Payload indexes are Google's obfuscated
+costing the page its fares. `FastFlightsClient.fetch_route_insights` fetches it for one trip query (one metered call; provider errors give `None`, budget exhaustion still raises) and `price_insights_to_json` serializes it. Insights are priced for the whole party, not per person (live probe 2026-12-09, SFO-JFK one-way, 2 adults: `lowest_price` 317 matched the cheapest offer 317, vs 159 for 1 adult), so no per-adult scaling; the 2-adult page came back with an empty history. Payload indexes are Google's obfuscated
 structure — every read is guarded so drift degrades to missing fields, not a
 crash.
 

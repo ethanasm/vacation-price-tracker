@@ -16,6 +16,7 @@ from app.db.deps import get_db
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.routers.auth import UserResponse, get_current_user
+from app.services.snapshot_prices import snapshot_prices
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -31,13 +32,14 @@ async def _get_latest_snapshot_for_trip(db: AsyncSession, trip_id: uuid.UUID) ->
 
 def _format_snapshot_update(trip: Trip, snapshot: PriceSnapshot) -> dict:
     """Format a trip snapshot as an update dictionary."""
+    flight_price, hotel_price, total_price = snapshot_prices(snapshot)
     return {
         "type": "price_update",
         "trip_id": str(trip.id),
         "trip_name": trip.name,
-        "flight_price": str(snapshot.flight_price) if snapshot.flight_price else None,
-        "hotel_price": str(snapshot.hotel_price) if snapshot.hotel_price else None,
-        "total_price": str(snapshot.total_price) if snapshot.total_price else None,
+        "flight_price": str(flight_price) if flight_price else None,
+        "hotel_price": str(hotel_price) if hotel_price else None,
+        "total_price": str(total_price) if total_price else None,
         "updated_at": snapshot.created_at.isoformat(),
     }
 

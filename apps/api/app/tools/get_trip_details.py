@@ -11,6 +11,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.schemas.mcp import ToolResult
+from app.services.snapshot_prices import snapshot_prices
 from app.tools.base import BaseTool
 
 
@@ -132,14 +133,16 @@ class GetTripDetailsTool(BaseTool):
             }
 
         # Add price history
-        data["price_history"] = [
-            {
-                "date": str(s.created_at),
-                "flight": float(s.flight_price) if s.flight_price else None,
-                "hotel": float(s.hotel_price) if s.hotel_price else None,
-                "total": float(s.total_price) if s.total_price else None,
-            }
-            for s in snapshots
-        ]
+        data["price_history"] = []
+        for s in snapshots:
+            flight, hotel, total = snapshot_prices(s)
+            data["price_history"].append(
+                {
+                    "date": str(s.created_at),
+                    "flight": float(flight) if flight else None,
+                    "hotel": float(hotel) if hotel else None,
+                    "total": float(total) if total else None,
+                }
+            )
 
         return self.success(data)

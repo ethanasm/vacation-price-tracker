@@ -28,6 +28,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.user import User
 from app.services.email_render import DigestTrip, render_daily_digest
+from app.services.snapshot_prices import snapshot_prices
 from sqlalchemy import delete
 from sqlmodel import select
 from temporalio import activity
@@ -44,11 +45,43 @@ _THRESHOLD_LABELS = {
 
 
 def _price_for(snapshot: PriceSnapshot, threshold_type: ThresholdType) -> Decimal | None:
+    # Read through snapshot_prices, not the stored columns: older snapshots can
+    # hold a hotel priced at one night, and comparing against that would hide
+    # real drops (app/services/snapshot_prices.py).
+    flight, hotel, total = snapshot_prices(snapshot)
     if threshold_type == ThresholdType.FLIGHT_TOTAL:
-        return snapshot.flight_price
+        return flight
     if threshold_type == ThresholdType.HOTEL_TOTAL:
-        return snapshot.hotel_price
-    return snapshot.total_price
+        return hotel
+    return total
+
+
+def _is_partial_total(snapshot: PriceSnapshot, trip: Trip) -> bool:
+    """True when the trip tracks both sides but only one of them has a price.
+
+    The worker stores the priced side alone as the total (e.g. every hotel
+    detail call failed), which is not a trip total: compared with a full one it
+    reads as a drop the size of the missing side. Snapshots with neither side
+    broken out (only a total) are not judged partial.
+    """
+    if not (trip.track_flights and trip.track_hotels):
+        return False
+    flight, hotel, _ = snapshot_prices(snapshot)
+    return (flight is None) != (hotel is None)
+
+
+async def _is_partial_trip_total(session, snapshot: PriceSnapshot, threshold_type: ThresholdType) -> bool:
+    """A trip-total rule never judges a total that is missing a tracked side."""
+    if threshold_type != ThresholdType.TRIP_TOTAL:
+        return False
+    trip = await session.get(Trip, snapshot.trip_id)
+    if trip is None or not _is_partial_total(snapshot, trip):
+        return False
+    logger.info(
+        "Skipping notification on a partial trip total",
+        extra={"event": "notifications.evaluate.partial_total", "trip_id": str(snapshot.trip_id)},
+    )
+    return True
 
 
 def _comparable_previous_price(
@@ -139,7 +172,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
             return False
 
         price = _price_for(snapshot, rule.threshold_type)
-        if price is None:
+        if price is None or await _is_partial_trip_total(session, snapshot, rule.threshold_type):
             return False
 
         previous = (

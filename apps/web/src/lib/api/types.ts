@@ -1180,6 +1180,7 @@ export interface components {
             flight_offers?: components["schemas"]["FlightOffer"][];
             /** Hotel Offers */
             hotel_offers?: components["schemas"]["HotelOffer"][];
+            route_insights?: components["schemas"]["RouteInsights"] | null;
         };
         /**
          * RefreshStartResponse
@@ -1215,6 +1216,27 @@ export interface components {
          * @enum {string}
          */
         RoomSelectionMode: "cheapest" | "preferred";
+        /**
+         * RouteInsights
+         * @description Google's price verdict for a route: level, typical band and history.
+         */
+        RouteInsights: {
+            /** Price Level */
+            price_level?: string | null;
+            /** Price Level Code */
+            price_level_code?: number | null;
+            /** Lowest Price */
+            lowest_price?: number | null;
+            /** Typical Low */
+            typical_low?: number | null;
+            /** Typical High */
+            typical_high?: number | null;
+            /** History */
+            history?: [
+                string,
+                number
+            ][];
+        };
         /**
          * StopsMode
          * @description Flight stops preference modes.
