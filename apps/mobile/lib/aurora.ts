@@ -13,6 +13,8 @@ export type FlightSegment = components['schemas']['FlightSegment'];
 export type HotelOffer = components['schemas']['HotelOffer'];
 export type PriceSnapshot = components['schemas']['PriceSnapshotResponse'];
 
+type RouteInsights = components['schemas']['RouteInsights'];
+
 export type AirlineCode = 'AS' | 'UA' | 'DL';
 
 const AIRLINE: Record<AirlineCode, { colors: readonly [string, string]; label: string }> = {
@@ -329,7 +331,11 @@ export function computeTripTotal(
 }
 
 export interface ChartPoint {
+  /** YYYY-MM-DD of a tracked day (or a merged Google day); absent on the synthetic "Now" point. */
+  day?: string;
   label: string;
+  /** Google's route-history price on a day before tracking began (see mergeRouteHistory). */
+  routeHistory?: number;
   total: number;
   hotel: number;
   /** Cheapest flight seen that day (the dashed "Flight (min)" series). */
@@ -399,7 +405,7 @@ function dayLabel(day: string): string {
  * selected offer's best quote may live in a snapshot other than the day's
  * cheapest-total one. Mirrors the web app's matching.
  */
-function selectedOfferDailyMin<T>(
+export function selectedOfferDailyMin<T>(
   snapshots: PriceSnapshot[],
   offersOf: (snapshot: PriceSnapshot) => T[],
   keyOf: (offer: T) => string,
@@ -430,6 +436,7 @@ export function buildChartSeries(
   currentTotal: number,
   currentHotel: number,
   options: ChartSeriesOptions = {},
+  view: ChartView = 'total',
 ): { points: ChartPoint[]; nowLabel: string } {
   const { selectedFlightKey, selectedHotelKey, nowSelectedFlight, nowSelectedHotel } = options;
   const cheapestByDay = new Map<
@@ -499,6 +506,7 @@ export function buildChartSeries(
     }
 
     return {
+      day,
       label: dayLabel(day),
       total: v.total,
       hotel: v.hotel,
@@ -518,7 +526,103 @@ export function buildChartSeries(
     selectedFlight: nowSelectedFlight ?? lastSelectedFlight ?? undefined,
     selectedHotel: nowSelectedHotel ?? lastSelectedHotel ?? undefined,
   });
-  return { points, nowLabel: `Now $${Math.round(currentTotal).toLocaleString('en-US')}` };
+  return {
+    points: view === 'total' ? points : points.map((p) => forView(p, view)),
+    nowLabel: `Now $${Math.round(currentTotal).toLocaleString('en-US')}`,
+  };
+}
+
+/**
+ * Narrow a total-view point to one leg. The excluded leg's fields are neutral
+ * (0 / undefined) and `total` carries the view's hero value (the leg's cheapest
+ * price), so the shape stays a ChartPoint; the chart reads only the view's own
+ * series, mirroring the web PriceHistoryChart.
+ */
+function forView(p: ChartPoint, view: 'flight' | 'hotel'): ChartPoint {
+  if (view === 'flight') {
+    return { ...p, total: p.minFlight, hotel: 0, selectedHotel: undefined };
+  }
+  return { ...p, total: p.hotel, minFlight: 0, selectedFlight: undefined };
+}
+
+export type ChartView = 'total' | 'flight' | 'hotel';
+
+/**
+ * Google's route history, cut to the days strictly before the chart's own
+ * tracked data starts so the two series never overlap.
+ */
+export function routeHistoryPoints(
+  insights: RouteInsights | null,
+  firstTrackedDay: string | null,
+): { day: string; routeHistory: number }[] {
+  if (!insights) return [];
+  return (insights.history ?? [])
+    .filter(([day]) => firstTrackedDay === null || day < firstTrackedDay)
+    .map(([day, price]) => ({ day, routeHistory: price }))
+    .sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** Google's typical price range; null unless both ends are present. */
+export function routeBand(insights: RouteInsights | null): { low: number; high: number } | null {
+  const low = insights?.typical_low;
+  const high = insights?.typical_high;
+  return low != null && high != null ? { low, high } : null;
+}
+
+/**
+ * Merge Google history points into the chart rows on one ordered x-axis,
+ * labelled like tracked days. Dated rows are ordered by day; undated rows (the
+ * synthetic "Now" point) stay at the end.
+ */
+export function mergeRouteHistory(
+  rows: ChartPoint[],
+  points: { day: string; routeHistory: number }[],
+): ChartPoint[] {
+  const google: ChartPoint[] = points.map((p) => ({
+    day: p.day,
+    label: dayLabel(p.day),
+    routeHistory: p.routeHistory,
+    total: 0,
+    hotel: 0,
+    minFlight: 0,
+  }));
+  const dated = [...google, ...rows.filter((r) => r.day !== undefined)].sort((a, b) =>
+    (a.day as string).localeCompare(b.day as string),
+  );
+  return [...dated, ...rows.filter((r) => r.day === undefined)];
+}
+
+/** Views that make sense for a trip; a single entry means hide the switch. */
+export function availableChartViews(opts: {
+  trackFlights: boolean;
+  trackHotels: boolean;
+}): ChartView[] {
+  if (opts.trackFlights && opts.trackHotels) return ['total', 'flight', 'hotel'];
+  return opts.trackHotels && !opts.trackFlights ? ['hotel'] : ['flight'];
+}
+
+/**
+ * Y-axis domain fitted to the given series (plus an optional band), padded so
+ * lines do not touch the edges. A $0 baseline squashes a single leg's movement.
+ */
+export function fittedDomain(
+  rows: ChartPoint[],
+  keys: (keyof ChartPoint)[],
+  band?: { low: number; high: number } | null,
+): [number, number] | undefined {
+  const values: number[] = [];
+  for (const row of rows) {
+    for (const key of keys) {
+      const v = row[key];
+      if (typeof v === 'number' && v > 0) values.push(v);
+    }
+  }
+  if (band) values.push(band.low, band.high);
+  if (values.length === 0) return undefined;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const pad = Math.max((max - min) * 0.1, max * 0.03, 1);
+  return [Math.max(0, Math.floor(min - pad)), Math.ceil(max + pad)];
 }
 
 /**

@@ -1,0 +1,181 @@
+/**
+ * Pair verdict: is the picked flight + hotel pair at, near, or above its
+ * lowest tracked price? Pure and React-free. Port of
+ * apps/web/src/lib/pair-verdict.ts, with identical semantics and constants.
+ */
+import type { components } from './api/types';
+import {
+  flightStableKey,
+  hotelStableKey,
+  selectedOfferDailyMin,
+  type FlightOffer,
+  type HotelOffer,
+  type PriceSnapshot,
+} from './aurora';
+
+type RouteInsights = components['schemas']['RouteInsights'];
+
+export type VerdictState = 'learning' | 'lowest' | 'near_low' | 'above';
+
+export interface PairVerdict {
+  state: VerdictState;
+  /** Days where every tracked side was found. */
+  countedDays: number;
+  /** Pair price on the latest counted day. */
+  current: number | null;
+  low: number | null;
+  high: number | null;
+  /** YYYY-MM-DD (UTC, created_at.slice(0, 10)). */
+  firstDay: string | null;
+  /** Inclusive days from firstDay to the latest counted day: the N in "Lowest in N days". */
+  daysTracked: number;
+  /** current - low */
+  aboveLow: number | null;
+  /** Newest snapshot created_at. */
+  lastCheckedAt: string | null;
+  /** now - lastCheckedAt > STALE_MS */
+  stale: boolean;
+}
+
+export interface VerdictInput {
+  selectedFlightKey: string | null;
+  selectedHotelKey: string | null;
+  trackFlights: boolean;
+  trackHotels: boolean;
+  now: Date;
+}
+
+export const VERDICT_MIN_DAYS = 5;
+export const NEAR_LOW_PCT = 0.03;
+export const NEAR_LOW_FLOOR = 25;
+export const STALE_MS = 36 * 3600_000;
+/** Insights older than this (relative to the newest snapshot) are not shown. */
+const INSIGHTS_MAX_AGE_MS = 48 * 3600_000;
+const DAY_MS = 86_400_000;
+
+export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput): PairVerdict {
+  const { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels, now } = input;
+
+  const byDay = new Map<string, PriceSnapshot[]>();
+  let lastCheckedAt: string | null = null;
+  for (const snapshot of history) {
+    const day = snapshot.created_at.slice(0, 10);
+    if (!day) continue;
+    byDay.set(day, [...(byDay.get(day) ?? []), snapshot]);
+    if (lastCheckedAt === null || Date.parse(snapshot.created_at) > Date.parse(lastCheckedAt)) {
+      lastCheckedAt = snapshot.created_at;
+    }
+  }
+
+  const prices: { day: string; price: number }[] = [];
+  for (const day of [...byDay.keys()].sort((a, b) => a.localeCompare(b))) {
+    const snapshots = byDay.get(day) ?? [];
+    let total = 0;
+    let counted = trackFlights || trackHotels;
+    if (trackFlights) {
+      const flight = selectedFlightKey
+        ? selectedOfferDailyMin(
+            snapshots,
+            (s) => (s.flight_offers ?? []) as FlightOffer[],
+            flightStableKey,
+            selectedFlightKey,
+          )
+        : null;
+      if (flight === null) counted = false;
+      else total += flight;
+    }
+    if (trackHotels) {
+      const hotel = selectedHotelKey
+        ? selectedOfferDailyMin(
+            snapshots,
+            (s) => (s.hotel_offers ?? []) as HotelOffer[],
+            hotelStableKey,
+            selectedHotelKey,
+          )
+        : null;
+      if (hotel === null) counted = false;
+      else total += hotel;
+    }
+    if (counted) prices.push({ day, price: total });
+  }
+
+  const stale = lastCheckedAt !== null && now.getTime() - Date.parse(lastCheckedAt) > STALE_MS;
+
+  if (prices.length === 0) {
+    return {
+      state: 'learning',
+      countedDays: 0,
+      current: null,
+      low: null,
+      high: null,
+      firstDay: null,
+      daysTracked: 0,
+      aboveLow: null,
+      lastCheckedAt,
+      stale,
+    };
+  }
+
+  const all = prices.map((p) => p.price);
+  const low = Math.min(...all);
+  const high = Math.max(...all);
+  const latest = prices[prices.length - 1];
+  const firstDay = prices[0].day;
+  const daysTracked = Math.round((Date.parse(latest.day) - Date.parse(firstDay)) / DAY_MS) + 1;
+  const current = latest.price;
+  const aboveLow = current - low;
+
+  let state: VerdictState;
+  if (prices.length < VERDICT_MIN_DAYS) state = 'learning';
+  else if (current <= low) state = 'lowest';
+  else if (aboveLow <= Math.max(low * NEAR_LOW_PCT, NEAR_LOW_FLOOR)) state = 'near_low';
+  else state = 'above';
+
+  return {
+    state,
+    countedDays: prices.length,
+    current,
+    low,
+    high,
+    firstDay,
+    daysTracked,
+    aboveLow,
+    lastCheckedAt,
+    stale,
+  };
+}
+
+/**
+ * Route insights from the newest snapshot that has them, unless that snapshot
+ * is more than 48h older than the newest snapshot overall.
+ */
+export function latestRouteInsights(history: PriceSnapshot[]): RouteInsights | null {
+  if (history.length === 0) return null;
+  const sorted = [...history].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const withInsights = sorted.find((s) => s.route_insights != null);
+  if (!withInsights?.route_insights) return null;
+  const age = Date.parse(sorted[0].created_at) - Date.parse(withInsights.created_at);
+  return age > INSIGHTS_MAX_AGE_MS ? null : withInsights.route_insights;
+}
+
+/**
+ * Pick names for the strip: a null label means that side is not tracked and is
+ * not shown. Tracked-but-unselected sides fall back to "Your flight"/"Your hotel".
+ */
+export function pairLabels(input: {
+  trackFlights: boolean;
+  trackHotels: boolean;
+  flightLabel?: string | null;
+  hotelLabel?: string | null;
+}): { flightLabel: string | null; hotelLabel: string | null } {
+  return {
+    flightLabel: input.trackFlights ? (input.flightLabel ?? 'Your flight') : null,
+    hotelLabel: input.trackHotels ? (input.hotelLabel ?? 'Your hotel') : null,
+  };
+}
+
+export function routeLevelWord(insights: RouteInsights): 'low' | 'typical' | null {
+  if (insights.price_level_code === 1) return 'low';
+  if (insights.price_level_code === 3) return 'typical';
+  return null;
+}

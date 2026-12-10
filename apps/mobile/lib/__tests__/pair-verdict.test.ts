@@ -1,0 +1,249 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computePairVerdict,
+  latestRouteInsights,
+  pairLabels,
+  routeLevelWord,
+  type VerdictInput,
+} from '../pair-verdict';
+import {
+  flightStableKey,
+  hotelStableKey,
+  type FlightOffer,
+  type HotelOffer,
+  type PriceSnapshot,
+} from '../aurora';
+import type { components } from '../api/types';
+
+type RouteInsights = components['schemas']['RouteInsights'];
+
+const HOUR = 3600_000;
+const FLIGHT = {
+  carrier_code: 'UA',
+  flight_number: '100',
+  departure_airport: 'SFO',
+  arrival_airport: 'LAX',
+  departure_time: '2026-08-01T08:00:00Z',
+};
+const flightOffer = (price: number): FlightOffer =>
+  ({ price: String(price), itineraries: [{ segments: [FLIGHT] }] }) as unknown as FlightOffer;
+const hotelOffer = (price: number): HotelOffer =>
+  ({ name: 'Hotel Test', price: String(price) }) as unknown as HotelOffer;
+
+const FLIGHT_KEY = flightStableKey(flightOffer(0));
+const HOTEL_KEY = hotelStableKey(hotelOffer(0));
+
+const dayIso = (n: number, hour = 12) =>
+  `2026-07-${String(n).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`;
+
+function snap(
+  created_at: string,
+  flight: number | null,
+  hotel: number | null,
+  extra: Partial<PriceSnapshot> = {},
+): PriceSnapshot {
+  return {
+    id: `snap-${created_at}-${flight}-${hotel}`,
+    created_at,
+    flight_price: null,
+    hotel_price: null,
+    total_price: null,
+    flight_offers: flight === null ? [] : [flightOffer(flight)],
+    hotel_offers: hotel === null ? [] : [hotelOffer(hotel)],
+    ...extra,
+  } as PriceSnapshot;
+}
+
+/** One snapshot per day (days 1..n); pair price = flight 1000 + hotel remainder. */
+const pairDays = (pairs: number[]): PriceSnapshot[] =>
+  pairs.map((p, i) => snap(dayIso(i + 1), 1000, p - 1000));
+
+const NOW = new Date('2026-07-20T12:00:00Z');
+const both = (now: Date = NOW): VerdictInput => ({
+  selectedFlightKey: FLIGHT_KEY,
+  selectedHotelKey: HOTEL_KEY,
+  trackFlights: true,
+  trackHotels: true,
+  now,
+});
+
+const cases: { name: string; pairs: number[]; expected: Record<string, unknown> }[] = [
+  { name: 'learning under 5 days', pairs: [1400, 1380, 1349, 1390], expected: { state: 'learning', countedDays: 4 } },
+  {
+    name: 'near low',
+    pairs: [1400, 1380, 1349, 1390, 1371],
+    expected: { state: 'near_low', current: 1371, low: 1349, high: 1400, aboveLow: 22 },
+  },
+  { name: 'lowest', pairs: [1400, 1390, 1380, 1370, 1349], expected: { state: 'lowest', daysTracked: 5 } },
+  { name: 'above', pairs: [1349, 1360, 1380, 1400, 1450], expected: { state: 'above', aboveLow: 101 } },
+  { name: 'floor: within $25 of a $500 low', pairs: [500, 530, 540, 560, 524], expected: { state: 'near_low' } },
+  { name: 'floor: beyond $25 of a $500 low', pairs: [500, 530, 540, 560, 526], expected: { state: 'above' } },
+  {
+    name: 'pct: exactly 3% above a $1000 low is near low',
+    pairs: [1000, 1100, 1100, 1100, 1030],
+    expected: { state: 'near_low', aboveLow: 30 },
+  },
+  {
+    name: 'pct: just over 3% above a $1000 low is above',
+    pairs: [1000, 1100, 1100, 1100, 1031],
+    expected: { state: 'above', aboveLow: 31 },
+  },
+];
+
+const dayCases: { name: string; createdAts: string[]; expected: Record<string, unknown> }[] = [
+  {
+    name: 'buckets by UTC day, not by 24h windows',
+    createdAts: ['2026-12-01T23:30:00Z', '2026-12-02T00:30:00Z'],
+    expected: { countedDays: 2, firstDay: '2026-12-01', daysTracked: 2 },
+  },
+  {
+    name: 'gapped history: daysTracked is calendar-inclusive',
+    createdAts: ['2026-12-01T12:00:00Z', '2026-12-02T12:00:00Z', '2026-12-06T12:00:00Z'],
+    expected: { countedDays: 3, daysTracked: 6 },
+  },
+];
+
+function assertMatches(actual: object, expected: Record<string, unknown>) {
+  for (const [k, v] of Object.entries(expected)) {
+    assert.deepEqual((actual as Record<string, unknown>)[k], v, k);
+  }
+}
+
+for (const { name, createdAts, expected } of dayCases) {
+  test(`computePairVerdict states: ${name}`, () => {
+    const history = createdAts.map((at) => snap(at, 200, 100));
+    assertMatches(computePairVerdict(history, both()), expected);
+  });
+}
+
+for (const { name, pairs, expected } of cases) {
+  test(`computePairVerdict states: ${name}`, () => {
+    assertMatches(computePairVerdict(pairDays(pairs), both()), expected);
+  });
+}
+
+test('does not count a day where the hotel is missing', () => {
+  const history = pairDays([1400, 1380, 1349, 1390, 1371]);
+  history[2] = snap(dayIso(3), 1000, null);
+  const v = computePairVerdict(history, both());
+  assert.equal(v.countedDays, 4);
+  assert.equal(v.state, 'learning');
+});
+
+test('uses the cheaper of two same-day snapshots and counts the day once', () => {
+  const history = [snap(dayIso(1, 9), 200, 100), snap(dayIso(1, 18), 180, 100)];
+  const v = computePairVerdict(history, both());
+  assert.equal(v.countedDays, 1);
+  assert.equal(v.current, 280);
+});
+
+test('tracks flights alone and hotels alone', () => {
+  const history = [snap(dayIso(1), 200, null), snap(dayIso(2), 190, null), snap(dayIso(3), null, 90)];
+  const flightOnly = computePairVerdict(history, { ...both(), trackHotels: false });
+  assert.equal(flightOnly.countedDays, 2);
+  assert.equal(flightOnly.current, 190);
+  const hotelOnly = computePairVerdict(history, { ...both(), trackFlights: false });
+  assert.equal(hotelOnly.countedDays, 1);
+  assert.equal(hotelOnly.current, 90);
+});
+
+test('is learning with no data when a tracked selection is missing', () => {
+  const v = computePairVerdict(pairDays([1, 2, 3, 4, 5]), { ...both(), selectedHotelKey: null });
+  assertMatches(v, { state: 'learning', countedDays: 0, current: null, firstDay: null });
+});
+
+test('is learning with no data and not stale for empty history', () => {
+  const v = computePairVerdict([], both());
+  assertMatches(v, { state: 'learning', countedDays: 0, lastCheckedAt: null, stale: false });
+});
+
+test('flags stale after 36h', () => {
+  const history = pairDays([1400, 1380]);
+  const newest = Date.parse(dayIso(2));
+  assert.equal(computePairVerdict(history, both(new Date(newest + 37 * HOUR))).stale, true);
+  const fresh = computePairVerdict(history, both(new Date(newest + 35 * HOUR)));
+  assert.equal(fresh.stale, false);
+  assert.equal(fresh.lastCheckedAt, dayIso(2));
+});
+
+test('is not stale at exactly 36h (rule is more than 36h)', () => {
+  const history = pairDays([1400]);
+  const newest = Date.parse(dayIso(1));
+  assert.equal(computePairVerdict(history, both(new Date(newest + 36 * HOUR))).stale, false);
+  assert.equal(computePairVerdict(history, both(new Date(newest + 36 * HOUR + 1))).stale, true);
+});
+
+const insights: RouteInsights = { price_level: 'low', price_level_code: 1, history: [] };
+
+test('latestRouteInsights falls back to an older snapshot within 48h', () => {
+  const history = [
+    snap(dayIso(2), 1, 1, { route_insights: null }),
+    snap(dayIso(1), 1, 1, { route_insights: insights }),
+  ];
+  assert.equal(latestRouteInsights(history), insights);
+});
+
+test('latestRouteInsights returns null when the insights are 49h older than the newest snapshot', () => {
+  const history = [
+    snap(dayIso(4, 13), 1, 1, { route_insights: null }),
+    snap(dayIso(2, 12), 1, 1, { route_insights: insights }),
+  ];
+  assert.equal(latestRouteInsights(history), null);
+});
+
+test('latestRouteInsights still returns insights exactly 48h older than the newest snapshot', () => {
+  const history = [
+    snap(dayIso(4, 12), 1, 1, { route_insights: null }),
+    snap(dayIso(2, 12), 1, 1, { route_insights: insights }),
+  ];
+  assert.equal(latestRouteInsights(history), insights);
+});
+
+test('latestRouteInsights returns null for empty history and when no snapshot has insights', () => {
+  assert.equal(latestRouteInsights([]), null);
+  assert.equal(latestRouteInsights([snap(dayIso(1), 1, 1)]), null);
+});
+
+for (const [code, word] of [
+  [1, 'low'],
+  [3, 'typical'],
+  [2, null],
+  [null, null],
+  [undefined, null],
+] as const) {
+  test(`routeLevelWord: code ${code} -> ${word}`, () => {
+    assert.equal(routeLevelWord({ price_level_code: code } as RouteInsights), word);
+  });
+}
+
+const labels = { flightLabel: 'Delta 9:00', hotelLabel: 'Hotel Lumen' };
+
+test('pairLabels names both sides on a flight + hotel trip', () => {
+  assert.deepEqual(pairLabels({ trackFlights: true, trackHotels: true, ...labels }), labels);
+});
+
+test('pairLabels hides the hotel on a flight-only trip', () => {
+  assert.deepEqual(pairLabels({ trackFlights: true, trackHotels: false, ...labels }), {
+    flightLabel: 'Delta 9:00',
+    hotelLabel: null,
+  });
+});
+
+test('pairLabels hides the flight on a hotel-only trip', () => {
+  assert.deepEqual(pairLabels({ trackFlights: false, trackHotels: true, ...labels }), {
+    flightLabel: null,
+    hotelLabel: 'Hotel Lumen',
+  });
+});
+
+test('pairLabels falls back to generic names when nothing is selected', () => {
+  assert.deepEqual(pairLabels({ trackFlights: true, trackHotels: true }), {
+    flightLabel: 'Your flight',
+    hotelLabel: 'Your hotel',
+  });
+  assert.deepEqual(pairLabels({ trackFlights: false, trackHotels: true }), {
+    flightLabel: null,
+    hotelLabel: 'Your hotel',
+  });
+});

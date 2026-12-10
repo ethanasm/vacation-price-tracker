@@ -32,6 +32,12 @@ import {
   durationLabel,
   airlineLogoUrl,
   yAxisTicks,
+  routeHistoryPoints,
+  routeBand,
+  mergeRouteHistory,
+  availableChartViews,
+  fittedDomain,
+  type ChartPoint,
   type FlightSegment,
   type Selection,
   type FlightOffer,
@@ -608,4 +614,151 @@ test('isRefreshStale: only a real refresh older than the threshold is stale', ()
   assert.equal(isRefreshStale(null, now), false);
   assert.equal(isRefreshStale(undefined, now), false);
   assert.equal(isRefreshStale('not-a-date', now), false);
+});
+
+// --- Chart views + Google route helpers (mirrors apps/web price-history tests) ---
+
+type RouteInsights = import('../api/types').components['schemas']['RouteInsights'];
+
+const viewFlight = {
+  id: 'vf',
+  price: '300',
+  itineraries: [{ segments: [
+    { carrier_code: 'UA', flight_number: 'UA1', departure_airport: 'SFO', arrival_airport: 'LAX', departure_time: '2025-08-01T08:00:00Z' }] }],
+} as unknown as FlightOffer;
+const viewHotel = { id: 'vh', name: 'Hotel Test', price: '120' } as unknown as HotelOffer;
+const viewHistory = [
+  { created_at: '2025-08-01T10:00:00Z', flight_price: '300', hotel_price: '120', flight_offers: [viewFlight], hotel_offers: [viewHotel] },
+  { created_at: '2025-08-02T10:00:00Z', flight_price: '280', hotel_price: '130', flight_offers: [], hotel_offers: [] },
+] as never[];
+const viewOpts = {
+  selectedFlightKey: flightStableKey(viewFlight),
+  selectedHotelKey: hotelStableKey(viewHotel),
+  nowSelectedFlight: 290,
+  nowSelectedHotel: 125,
+};
+
+test('buildChartSeries defaults to the total view', () => {
+  const implicit = buildChartSeries(viewHistory, 415, 125, viewOpts);
+  assert.deepEqual(buildChartSeries(viewHistory, 415, 125, viewOpts, 'total'), implicit);
+  assert.equal(implicit.points[0].total, 420);
+  assert.equal(implicit.points[0].hotel, 120);
+  assert.equal(implicit.points[0].selectedHotel, 120);
+});
+
+test('buildChartSeries flight view carries flight series only and keeps the Now point', () => {
+  const { points, nowLabel } = buildChartSeries(viewHistory, 415, 125, viewOpts, 'flight');
+  assert.equal(nowLabel, 'Now $415');
+  assert.equal(points.length, 3);
+  assert.equal(points[0].minFlight, 300);
+  assert.equal(points[0].selectedFlight, 300);
+  for (const p of points) {
+    assert.equal(p.hotel, 0);
+    assert.equal(p.selectedHotel, undefined);
+  }
+  const now = points[2];
+  assert.equal(now.label, 'Now');
+  assert.equal(now.minFlight, 280);
+  assert.equal(now.selectedFlight, 290);
+});
+
+test('buildChartSeries hotel view carries hotel series only and keeps the Now point', () => {
+  const { points, nowLabel } = buildChartSeries(viewHistory, 415, 125, viewOpts, 'hotel');
+  assert.equal(nowLabel, 'Now $415');
+  assert.equal(points.length, 3);
+  assert.equal(points[0].hotel, 120);
+  assert.equal(points[0].selectedHotel, 120);
+  for (const p of points) {
+    assert.equal(p.minFlight, 0);
+    assert.equal(p.selectedFlight, undefined);
+  }
+  const now = points[2];
+  assert.equal(now.label, 'Now');
+  assert.equal(now.hotel, 125);
+  assert.equal(now.selectedHotel, 125);
+});
+
+test('buildChartSeries tags tracked day points with their day, not the Now point', () => {
+  const { points } = buildChartSeries(viewHistory, 415, 125);
+  assert.equal(points[0].day, '2025-08-01');
+  assert.equal(points[2].day, undefined);
+});
+
+const googleInsights = {
+  history: [
+    ['2026-01-01', 300],
+    ['2026-01-03', 280],
+    ['2026-01-05', 260],
+  ],
+} as unknown as RouteInsights;
+
+test('routeHistoryPoints keeps only points strictly before the first tracked day', () => {
+  assert.deepEqual(routeHistoryPoints(googleInsights, '2026-01-03'), [{ day: '2026-01-01', routeHistory: 300 }]);
+});
+
+test('routeHistoryPoints keeps everything when nothing is tracked yet', () => {
+  assert.equal(routeHistoryPoints(googleInsights, null).length, 3);
+});
+
+test('routeHistoryPoints returns [] for null insights or empty history', () => {
+  assert.deepEqual(routeHistoryPoints(null, '2026-01-03'), []);
+  assert.deepEqual(routeHistoryPoints({ history: [] } as unknown as RouteInsights, '2026-01-03'), []);
+  assert.deepEqual(routeHistoryPoints({} as RouteInsights, null), []);
+});
+
+test('routeHistoryPoints sorts by day', () => {
+  const unsorted = { history: [['2026-01-05', 1], ['2026-01-01', 2]] } as unknown as RouteInsights;
+  assert.deepEqual(routeHistoryPoints(unsorted, null).map((p) => p.day), ['2026-01-01', '2026-01-05']);
+});
+
+test('routeBand returns the band only when both ends are present', () => {
+  assert.deepEqual(routeBand({ typical_low: 200, typical_high: 400 } as RouteInsights), { low: 200, high: 400 });
+  assert.equal(routeBand({ typical_low: 200 } as RouteInsights), null);
+  assert.equal(routeBand({ typical_high: 400 } as RouteInsights), null);
+  assert.equal(routeBand(null), null);
+});
+
+test('mergeRouteHistory puts Google days before tracked days with the axis label format, Now stays last', () => {
+  const { points } = buildChartSeries(
+    [{ created_at: '2026-01-05T10:00:00Z', flight_price: '250', hotel_price: '100' }] as never[],
+    350,
+    100,
+  );
+  const merged = mergeRouteHistory(points, [{ day: '2026-01-02', routeHistory: 300 }]);
+  assert.deepEqual(merged.map((r) => r.label), ['Jan 2', 'Jan 5', 'Now']);
+  assert.equal(merged[0].routeHistory, 300);
+  assert.equal(merged[0].day, '2026-01-02');
+  assert.equal(merged[1].label, points[0].label);
+});
+
+test('mergeRouteHistory orders dated rows by day even when Google days come later', () => {
+  const rows: ChartPoint[] = [
+    { day: '2026-01-05', label: 'Jan 5', total: 1, hotel: 0, minFlight: 1 },
+    { label: 'Now', total: 1, hotel: 0, minFlight: 1 },
+  ];
+  const merged = mergeRouteHistory(rows, [{ day: '2026-01-07', routeHistory: 9 }]);
+  assert.deepEqual(merged.map((r) => r.label), ['Jan 5', 'Jan 7', 'Now']);
+});
+
+test('availableChartViews offers all views only when both legs are tracked', () => {
+  assert.deepEqual(availableChartViews({ trackFlights: true, trackHotels: true }), ['total', 'flight', 'hotel']);
+  assert.deepEqual(availableChartViews({ trackFlights: true, trackHotels: false }), ['flight']);
+  assert.deepEqual(availableChartViews({ trackFlights: false, trackHotels: true }), ['hotel']);
+});
+
+test('fittedDomain fits to the data and band instead of starting at zero', () => {
+  const rows: ChartPoint[] = [
+    { day: '2026-01-01', label: 'Jan 1', total: 400, hotel: 0, minFlight: 400 },
+    { day: '2026-01-02', label: 'Jan 2', total: 420, hotel: 0, minFlight: 420 },
+  ];
+  const [lo, hi] = fittedDomain(rows, ['minFlight'], { low: 380, high: 500 }) ?? [0, 0];
+  assert.ok(lo > 300);
+  assert.ok(lo <= 380);
+  assert.ok(hi >= 500);
+});
+
+test('fittedDomain returns undefined with nothing to fit and ignores non-positive values', () => {
+  assert.equal(fittedDomain([], ['minFlight']), undefined);
+  const zero: ChartPoint[] = [{ label: 'Now', total: 0, hotel: 0, minFlight: 0 }];
+  assert.equal(fittedDomain(zero, ['minFlight', 'selectedFlight']), undefined);
 });
