@@ -16,6 +16,8 @@ from app.clients.fast_flights import (
     FastFlightsTransientError,
     _apply_sort,
 )
+from app.clients.fast_flights_parser import ParsedPage, ParsedPriceInsights
+from app.core.errors import GlobalBudgetExceeded
 from fast_flights.fetcher import URL as GOOGLE_FLIGHTS_URL
 
 from tests.clients.ff_fixtures import error_page_html, itin_array, page_html, seg_array
@@ -102,6 +104,61 @@ class TestQueryConstruction:
     def test_unknown_cabin_defaults_to_economy(self):
         query = _client()._build_query("SFO", "LAX", "2026-09-15", None, 1, None, "suite")
         assert query.get_seat_type() == "economy"
+
+    def test_build_query_passes_preferred_airlines(self):
+        query = _client()._build_query(
+            "SFO", "CDG", "2026-09-15", "2026-09-22", 1, None, None, airlines=["DL", "AS"]
+        )
+        assert [list(leg.airlines) for leg in query.flight_data] == [["DL", "AS"], ["DL", "AS"]]
+        for airlines in (None, []):
+            query = _client()._build_query(
+                "SFO", "CDG", "2026-09-15", "2026-09-22", 1, None, None, airlines=airlines
+            )
+            assert all(len(leg.airlines) == 0 for leg in query.flight_data)
+
+
+class TestRouteInsights:
+    async def test_fetch_route_insights_returns_parsed_insights(self):
+        insights = ParsedPriceInsights(price_level="typical", lowest_price=159)
+        client = _client()
+        with patch.object(
+            client, "_fetch_page", AsyncMock(return_value=ParsedPage(price_insights=insights))
+        ) as fetch:
+            result = await client.fetch_route_insights(
+                "SFO", "JFK", "2026-09-15", None, 1, None, None, ["DL"]
+            )
+        assert result == insights
+        fetch.assert_awaited_once()
+
+    async def test_fetch_route_insights_swallows_provider_errors(self):
+        client = _client()
+        with patch.object(
+            client, "_fetch_page", AsyncMock(side_effect=FastFlightsTransientError("blocked"))
+        ):
+            assert (
+                await client.fetch_route_insights(
+                    "SFO", "JFK", "2026-09-15", None, 1, None, None, None
+                )
+                is None
+            )
+        with patch.object(
+            client, "_fetch_page", AsyncMock(side_effect=GlobalBudgetExceeded("over"))
+        ), pytest.raises(GlobalBudgetExceeded):
+            await client.fetch_route_insights(
+                "SFO", "JFK", "2026-09-15", None, 1, None, None, None
+            )
+
+
+    async def test_fetch_route_insights_returns_none_on_a_query_build_error(self):
+        """A bad trip query degrades to no insights, as the docstring promises."""
+        client = _client()
+        with patch.object(client, "_build_query", side_effect=ValueError("bad date")):
+            assert (
+                await client.fetch_route_insights(
+                    "SFO", "JFK", "not-a-date", None, 1, None, None, None
+                )
+                is None
+            )
 
 
 class TestSearchFlights:

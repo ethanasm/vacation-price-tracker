@@ -87,7 +87,7 @@ async def _seed_trip(factory, *, email_enabled=True, threshold=Decimal("2000"), 
 
 
 async def _add_snapshot(
-    factory, trip_id, *, total, created_at, flight=None, hotel=None, provider=None
+    factory, trip_id, *, total, created_at, flight=None, hotel=None, provider=None, raw_data=None
 ):
     async with factory() as session:
         snap = PriceSnapshot(
@@ -97,6 +97,7 @@ async def _add_snapshot(
             hotel_price=Decimal(str(hotel)) if hotel is not None else None,
             created_at=created_at,
             provider=provider,
+            raw_data=raw_data,
         )
         session.add(snap)
         await session.commit()
@@ -456,6 +457,71 @@ async def test_send_user_digest_records_failure(session_factory, monkeypatch):
 async def test_send_user_digest_flag_off(session_factory):
     await _set_email_flag(session_factory, False)
     assert await wn.send_user_digest_activity(str(uuid.uuid4())) == {"sent": False, "count": 0}
+
+
+# ── Hotel price basis and partial totals ─────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_flight_only_total_is_not_a_drop(session_factory):
+    """Every hotel detail call failed, so the total is the flight alone.
+
+    The trip tracks hotels too, so that number is not a trip total, and a
+    "notify on any drop" rule must not report the missing hotel as a drop.
+    """
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("100"), notify_without_threshold=True
+    )
+    await _add_snapshot(
+        session_factory, trip_id, total=505, flight=317, hotel=188, created_at=BASE_TIME
+    )
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=317, flight=317, hotel=None,
+        created_at=BASE_TIME + timedelta(hours=1),
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_flight_only_total_under_threshold_is_not_an_alert(session_factory):
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("400"))
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=317, flight=317, hotel=None, created_at=BASE_TIME
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_drop_is_judged_against_the_previous_stay_total(session_factory):
+    """The previous snapshot's stored total ($359) counted one night of one room.
+
+    Read as a stay ($432.39 hotel, $749.39 total), today's $700 is a real drop.
+    """
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("100"), notify_without_threshold=True
+    )
+    nightly_basis = {
+        "hotels": {
+            "data": [
+                {"id": "kama", "price": 432.39, "total_price": 432.39, "provider": "skiplagged"},
+                {"id": "pod", "price": 41.74, "rooms": [], "provider": "skiplagged"},
+            ]
+        }
+    }
+    await _add_snapshot(
+        session_factory, trip_id, total=359, flight=317, hotel=42, created_at=BASE_TIME,
+        raw_data=nightly_basis,
+    )
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=700, flight=317, hotel=383,
+        created_at=BASE_TIME + timedelta(hours=1),
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is True
 
 
 # ── Provider-aware drop comparison ───────────────────────────────────────

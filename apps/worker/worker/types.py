@@ -1,4 +1,4 @@
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 
 class FlightPrefsData(TypedDict):
@@ -56,6 +56,8 @@ class SaveSnapshotInput(TypedDict):
     flights: list[dict[str, Any]]
     hotels: list[dict[str, Any]]
     raw_data: dict[str, Any]
+    # Absent on payloads scheduled before route insights existed.
+    route_insights: NotRequired[dict[str, Any] | None]
 
 
 class PriceCheckResult(TypedDict):

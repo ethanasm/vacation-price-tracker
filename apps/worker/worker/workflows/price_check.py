@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable
 from datetime import timedelta
+from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
@@ -25,10 +26,18 @@ with workflow.unsafe.imports_passed_through():
     from worker.activities.price_check import (
         fetch_flights_activity,
         fetch_hotels_activity,
+        fetch_route_insights_activity,
         filter_results_activity,
         load_trip_details,
         save_snapshot_activity,
     )
+
+# Route insights go through FastFlightsClient._fetch_page: up to 3 Google
+# fetches with 1s + 2s backoff between them. The HTTP fetch itself has no
+# client-side timeout, so this budget is the only bound: ~19s per attempt plus
+# the 3s of backoff. Same ceiling as the flight fetch, which makes the same
+# Google calls.
+ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
 
 
 @workflow.defn
@@ -67,14 +76,45 @@ class PriceCheckWorkflow:
                 )
             )
 
+        # Route insights ride alongside the fetches but are not one of them: a
+        # best-effort single attempt whose failure only leaves the snapshot's
+        # insights empty. Patched so runs started before this existed replay
+        # without scheduling it.
+        insights: Awaitable[dict[str, Any] | None] | None = None
+        if trip["track_flights"] and workflow.patched("route-insights-v1"):
+            insights = workflow.execute_activity(
+                fetch_route_insights_activity,
+                trip,
+                start_to_close_timeout=ROUTE_INSIGHTS_TIMEOUT,
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+
         # `return_exceptions=True` lets us observe which side failed. A partial
         # failure (e.g. flights throttled with 429 while hotels succeed) should
         # still persist a snapshot from the side that worked, with the failure
         # recorded. Only when EVERY tracked fetch fails do we abort without a
         # snapshot so the run can be retried later.
         results = await asyncio.gather(
-            *(coro for _, coro in tasks), return_exceptions=True
+            *(coro for _, coro in tasks),
+            *([insights] if insights is not None else []),
+            return_exceptions=True,
         )
+        route_insights: dict[str, Any] | None = None
+        if insights is not None:
+            insights_result = results.pop()
+            if isinstance(insights_result, BaseException):
+                # Structured fields only: the trip id and the exception text stay
+                # out of the message (CWE-117). The activity logs its own detail.
+                wf_logger(logger).warning(
+                    "Route insights unavailable; saving the snapshot without them",
+                    extra={
+                        "event": "workflow.price_check.route_insights_failed",
+                        "trip_id": trip_id,
+                        "error_type": type(insights_result).__name__,
+                    },
+                )
+            else:
+                route_insights = insights_result
         by_label: dict[str, FetchResult | BaseException] = dict(
             zip((label for label, _ in tasks), results, strict=True)
         )
@@ -129,6 +169,7 @@ class PriceCheckWorkflow:
                 "flights": filtered["flights"],
                 "hotels": filtered["hotels"],
                 "raw_data": filtered["raw_data"],
+                "route_insights": route_insights,
             },
             start_to_close_timeout=timedelta(seconds=10),
             retry_policy=RetryPolicy(maximum_attempts=1),  # Prevent duplicate snapshots

@@ -148,3 +148,31 @@ def test_revision_chain_is_linear_and_complete() -> None:
         f"revision chain from root {roots[0]!r} covers {walked} of "
         f"{len(by_rev)} scripts — disconnected or cyclic revisions exist"
     )
+
+
+def test_snapshot_route_insights_migration_adds_and_drops_column() -> None:
+    """Run 015's upgrade/downgrade against a throwaway SQLite table."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261209_000100_snapshot_route_insights.py"
+    spec = importlib.util.spec_from_file_location("snapshot_route_insights", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "015_snapshot_route_insights"
+    assert module.down_revision == "014_drop_sms_options"
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE price_snapshots (id INTEGER PRIMARY KEY)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            columns = {c["name"]: c for c in sa.inspect(conn).get_columns("price_snapshots")}
+            assert "route_insights" in columns
+            assert columns["route_insights"]["nullable"] is True
+            module.downgrade()
+            assert "route_insights" not in {c["name"] for c in sa.inspect(conn).get_columns("price_snapshots")}
