@@ -1120,8 +1120,8 @@ export default function TripDetailPage({
       const loadedTrip = response.data.trip;
       const { flightId, hotelId } = cheapestSelection(
         offerSnapshot(response.data.price_history, {
-          trackFlights: loadedTrip.track_flights !== false,
-          trackHotels: loadedTrip.hotel_prefs != null && loadedTrip.track_hotels !== false,
+          trackFlights: loadedTrip?.track_flights !== false,
+          trackHotels: loadedTrip?.hotel_prefs != null && loadedTrip?.track_hotels !== false,
         }),
       );
       dispatchSelection({ type: "preselect", flightId, hotelId });
