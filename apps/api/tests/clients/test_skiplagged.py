@@ -622,6 +622,138 @@ class TestSkiplaggedHotelPagination:
         assert len(result.hotels) == 4
 
 
+def _hotels_page(start: int, count: int, has_more: bool) -> dict:
+    """An `sk_hotels_search` structuredContent payload, as `_call_mcp` returns it."""
+    return {
+        "results": [
+            {
+                "id": f"hotel_{start + i}",
+                "name": f"Test Hotel {start + i}",
+                "rating": {"stars": 4},
+                "price": {"amount": 100.0 + i, "currency": "USD"},
+            }
+            for i in range(count)
+        ],
+        "pagination": {"totalAvailable": 500, "currentlyShowing": count, "hasMoreResults": has_more},
+    }
+
+
+class TestSkiplaggedHotelPageWindow:
+    """`sk_hotels_search` refuses limit + offset > 100 (tools/list: limit <= 100,
+    offset <= 99, "limit + offset must not exceed 100")."""
+
+    @pytest.mark.anyio
+    async def test_search_hotels_all_never_requests_past_the_cap(self):
+        client = SkiplaggedClient()
+        calls: list[dict] = []
+
+        async def fake_call(tool, params):
+            calls.append(dict(params))
+            return _hotels_page(params["offset"], params["limit"], has_more=True)
+
+        with patch.object(client, "_call_mcp", side_effect=fake_call):
+            result = await client.search_hotels_all(
+                "Paris", "2026-06-15", "2026-06-18", limit=75, max_pages=4,
+            )
+
+        assert [(c["limit"], c["offset"]) for c in calls] == [(75, 0), (25, 75)]
+        assert all(c["limit"] + c["offset"] <= 100 for c in calls)
+        assert len(result.hotels) == 100
+        assert result.success is True
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("limit", "offset", "expected"),
+        [
+            (80, 50, (50, 50)),
+            (150, 0, (100, 0)),
+            (75, 120, (1, 99)),
+        ],
+    )
+    async def test_single_page_window_is_clamped(self, limit, offset, expected):
+        client = SkiplaggedClient()
+        mock_call = AsyncMock(return_value=_hotels_page(0, 1, has_more=False))
+
+        with patch.object(client, "_call_mcp", mock_call):
+            await client.search_hotels("Paris", "2026-06-15", "2026-06-18", limit=limit, offset=offset)
+
+        params = mock_call.call_args.args[1]
+        assert (params["limit"], params["offset"]) == expected
+
+
+class TestSkiplaggedHotelPartialPages:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "page_two_error",
+        [
+            SkiplaggedRequestError("sk_hotels_search refused the request"),
+            RuntimeError("parser refused the request"),
+        ],
+        ids=["mcp_error", "unexpected_error"],
+    )
+    async def test_later_page_failure_keeps_earlier_pages(self, caplog, page_two_error):
+        client = SkiplaggedClient()
+        mock_call = AsyncMock(side_effect=[_hotels_page(0, 50, has_more=True), page_two_error])
+
+        with patch.object(client, "_call_mcp", mock_call), caplog.at_level("WARNING"):
+            result = await client.search_hotels_all(
+                "Paris", "2026-06-15", "2026-06-18", limit=50, max_pages=4,
+            )
+
+        assert mock_call.await_count == 2
+        assert [h.id for h in result.hotels] == [f"hotel_{i}" for i in range(50)]
+        assert result.success is True
+        assert "refused" in (result.error or "")
+        partial = [r for r in caplog.records if getattr(r, "event", None) == "skiplagged.hotels.partial_pages"]
+        assert len(partial) == 1
+        assert partial[0].levelname == "WARNING"
+        assert partial[0].pages_fetched == 1
+        assert partial[0].hotels_kept == 50
+
+    @pytest.mark.anyio
+    async def test_first_page_unexpected_error_returns_failed_result(self):
+        client = SkiplaggedClient()
+        with patch.object(client, "_call_mcp", side_effect=RuntimeError("boom")):
+            result = await client.search_hotels_all("Paris", "2026-06-15", "2026-06-18")
+        assert result.success is False
+        assert result.hotels == []
+        assert "boom" in (result.error or "")
+
+    @pytest.mark.anyio
+    async def test_first_page_failure_still_raises(self):
+        client = SkiplaggedClient()
+        with (
+            patch.object(client, "_call_mcp", side_effect=SkiplaggedRequestError("down")),
+            pytest.raises(SkiplaggedRequestError),
+        ):
+            await client.search_hotels_all("Paris", "2026-06-15", "2026-06-18")
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("trip_on_call", [1, 2])
+    async def test_spent_budget_raises_on_any_page(self, monkeypatch, trip_on_call):
+        import app.clients.skiplagged as sk_module
+        from app.core.errors import GlobalBudgetExceeded
+
+        seen = {"n": 0}
+
+        async def budget(metric, amount, limit, **kwargs):
+            seen["n"] += 1
+            return seen["n"] < trip_on_call, seen["n"]
+
+        monkeypatch.setattr(sk_module, "incr_and_check_global_budget", budget)
+
+        client = SkiplaggedClient()
+        client._initialized = True
+        client._session_id = "test-session"
+        send = AsyncMock(side_effect=[_hotels_response(2, has_more=True), _hotels_response(2, has_more=True)])
+        monkeypatch.setattr(client, "_send_request", send)
+
+        with pytest.raises(GlobalBudgetExceeded):
+            await client.search_hotels_all("Paris", "2026-06-15", "2026-06-18", limit=50, max_pages=4)
+
+        assert send.await_count == trip_on_call - 1
+
+
 class TestSkiplaggedHotelDetails:
     @pytest.mark.anyio
     async def test_get_hotel_details_success(self):
