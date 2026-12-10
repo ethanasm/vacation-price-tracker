@@ -242,7 +242,7 @@ function PriceHistoryChart({
   selectedHotelLabel,
   selectedFlightKey,
   selectedFlightLabel,
-  nowTotal,
+  nowValue,
 }: {
   /** Daily aggregated tracked data; can be empty (e.g. only degraded snapshots). */
   chartData: DailyPricePoint[];
@@ -255,16 +255,16 @@ function PriceHistoryChart({
   selectedHotelLabel?: string;
   selectedFlightKey: string | null;
   selectedFlightLabel?: string;
-  nowTotal?: number | null;
+  nowValue?: number | null;
 }) {
   if (trackedData.length === 0) {
     return (
       <div className={styles.emptyChart}>
         <TrendingUp className={styles.emptyChartIcon} />
         <p>No price history yet</p>
-        {nowTotal != null && (
+        {nowValue != null && (
           <span data-testid="now-badge" className={styles.nowBadge}>
-            Now {formatPrice(nowTotal)}
+            Now {formatPrice(nowValue)}
           </span>
         )}
       </div>
@@ -330,9 +330,9 @@ function PriceHistoryChart({
 
   return (
     <div className={styles.chartWrap}>
-      {nowTotal != null && (
+      {nowValue != null && (
         <span data-testid="now-badge" className={styles.nowBadge}>
-          Now {formatPrice(nowTotal)}
+          Now {formatPrice(nowValue)}
         </span>
       )}
       <ChartContainer config={chartConfig} className={styles.chartContainer}>
@@ -1671,7 +1671,13 @@ export default function TripDetailPage({
               selectedHotelLabel={selectedHotelLabel}
               selectedFlightKey={selectedFlightKey}
               selectedFlightLabel={selectedFlightLabel}
-              nowTotal={effectiveTotalPrice}
+              nowValue={
+                chartView === "flight"
+                  ? effectiveFlightPrice
+                  : chartView === "hotel"
+                    ? effectiveHotelPrice
+                    : effectiveTotalPrice
+              }
             />
           </CardContent>
         </Card>
