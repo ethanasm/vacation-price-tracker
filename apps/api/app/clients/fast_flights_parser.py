@@ -71,9 +71,11 @@ class ParsedItinerary:
     is_best: bool = False
 
 
-# ``payload[5][0]`` codes matched to the page's wording. "high" has not been
-# observed yet, so its code (and any other) maps to None rather than a guess.
-PRICE_LEVEL_CODES: dict[int, str] = {1: "low", 3: "typical"}
+# ``payload[5][0]`` codes matched to the page's wording. Google uses more than
+# one code for "typical": 3 (first probe) and 4 (2026-12-09, SFO-JFK round
+# trip, whose page read "$317 is typical", usual $200–340). "high" has not
+# been observed yet, so its code (and any other) maps to None, not a guess.
+PRICE_LEVEL_CODES: dict[int, str] = {1: "low", 3: "typical", 4: "typical"}
 
 
 @dataclass

@@ -134,10 +134,10 @@ def test_price_history_points_become_local_dates():
 
 @pytest.mark.parametrize(
     ("code", "level"),
-    [(1, "low"), (3, "typical"), (2, None), (None, None), ("high", None), (True, None)],
+    [(1, "low"), (3, "typical"), (4, "typical"), (2, None), (None, None), ("high", None), (True, None)],
 )
 def test_price_level_codes(code, level):
-    # 1 and 3 were matched to the page's own wording; anything else is unknown.
+    # 1, 3 and 4 were matched to the page's own wording; anything else is unknown.
     page = parse_flights_page(page_html(insights=insights_array(level=code)))
     assert page.price_insights.price_level == level
 
