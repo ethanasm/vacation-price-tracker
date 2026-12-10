@@ -76,6 +76,7 @@ import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels } from "@/lib/pair-verdict";
+import { offerSnapshot } from "@/lib/offer-snapshot";
 import styles from "./page.module.css";
 
 /**
@@ -593,7 +594,7 @@ function priceOrInfinity(value: string | null | undefined): number {
   return parsePrice(value) ?? Number.POSITIVE_INFINITY;
 }
 
-/** Compute the cheapest flight/hotel stable keys from the latest snapshot. */
+/** Compute the cheapest flight/hotel stable keys from the snapshot the offers are read from. */
 function cheapestSelection(
   latest: PriceSnapshot | undefined,
 ): { flightId: string | null; hotelId: string | null } {
@@ -1116,7 +1117,13 @@ export default function TripDetailPage({
       const response = await api.trips.getDetails(tripId);
       setTrip(response.data.trip);
       setPriceHistory(response.data.price_history);
-      const { flightId, hotelId } = cheapestSelection(response.data.price_history[0]);
+      const loadedTrip = response.data.trip;
+      const { flightId, hotelId } = cheapestSelection(
+        offerSnapshot(response.data.price_history, {
+          trackFlights: loadedTrip.track_flights !== false,
+          trackHotels: loadedTrip.hotel_prefs != null && loadedTrip.track_hotels !== false,
+        }),
+      );
       dispatchSelection({ type: "preselect", flightId, hotelId });
     } catch (err) {
       setError(resolveTripErrorMessage(err));
@@ -1387,11 +1394,11 @@ export default function TripDetailPage({
   const flightPriceValue = parsePrice(trip.current_flight_price);
   const hotelPriceValue = parsePrice(trip.current_hotel_price);
 
-  // Get offers from the latest snapshot (moved up for price derivation)
-  const latestSnapshot = priceHistory[0];
+  // Offers come from the newest check that found every tracked side (see offerSnapshot).
+  const offersSnapshot = offerSnapshot(priceHistory, { trackFlights, trackHotels });
   const latestOffers = {
-    flights: (latestSnapshot?.flight_offers ?? []) as ApiFlightOffer[],
-    hotels: (latestSnapshot?.hotel_offers ?? []) as ApiHotelOffer[],
+    flights: (offersSnapshot?.flight_offers ?? []) as ApiFlightOffer[],
+    hotels: (offersSnapshot?.hotel_offers ?? []) as ApiHotelOffer[],
   };
 
   // Derive effective prices from selections (fall back to aggregate minimum)
