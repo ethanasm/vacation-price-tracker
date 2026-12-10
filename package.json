@@ -77,11 +77,11 @@
     "e2e:health:ready": "curl -fsS --retry 12 --retry-delay 5 --retry-all-errors http://127.0.0.1:8010/ready"
   },
   "devDependencies": {
-    "@nx/next": "24.1.0",
+    "@nx/next": "24.1.1",
     "@nxlv/python": "^23.6.0",
-    "nx": "24.1.0",
+    "nx": "24.1.1",
     "sonarqube-scanner": "^5.1.0",
-    "vite": "8.4.0"
+    "vite": "8.4.1"
   },
   "pnpm": {
     "auditConfig": {
