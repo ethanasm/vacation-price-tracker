@@ -33,10 +33,9 @@ with workflow.unsafe.imports_passed_through():
     )
 
 # Route insights go through FastFlightsClient._fetch_page: up to 3 Google
-# fetches with 1s + 2s backoff between them. The HTTP fetch itself has no
-# client-side timeout, so this budget is the only bound: ~19s per attempt plus
-# the 3s of backoff. Same ceiling as the flight fetch, which makes the same
-# Google calls.
+# fetches, each capped by FETCH_TIMEOUT_SECONDS (10s), with 1s + 2s backoff
+# between them, so ~33s worst case. Same ceiling as the flight fetch, which
+# makes the same Google calls.
 ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
 
 

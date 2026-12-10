@@ -311,9 +311,18 @@ paired return can't be fetched. The tracking path
 data → a real return itinerary on `FlightOffer`); such offers carry
 `FlightOffer.round_trip_total=true` and clients render a "same-airline return
 option" qualifier (or "return included in price" when no airline match
-exists). The chat path stays single-query. The sync fetcher runs in a worker
-thread; transient scrape failures (blocked/unparseable page) retry briefly
-then raise `FastFlightsTransientError`. Optional `FAST_FLIGHTS_PROXY` env
+exists). The chat path stays single-query. The fetch is synchronous and runs
+in a worker thread, which a cancelled caller (e.g. a timed-out Temporal
+activity) cannot stop. So we don't call the library's `fetch_flights_html`
+(it builds a `primp.Client` with no timeout and takes none): `_fetch_page_html`
+makes the same request with `timeout=FETCH_TIMEOUT_SECONDS` (10s, total, connect
+through body; a mid-body stall surfaces as `primp.DecodeError`). Transient
+failures (timeout, blocked/unparseable page) retry briefly then raise
+`FastFlightsTransientError`. The return-leg page gets one attempt, no retries,
+so a round-trip tracking search stays at 33s + 10s = 43s worst case, under
+`fetch_flights_activity`'s 60s. A test asserts `_fetch_page_html`'s request
+matches upstream's apart from the timeout, so a fast-flights bump that changes
+the request fails CI. Optional `FAST_FLIGHTS_PROXY` env
 routes its requests through a proxy.
 
 **Flight numbers are not structured** — they are encoded in the Skiplagged `id`

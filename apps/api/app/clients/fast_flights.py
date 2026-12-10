@@ -1,8 +1,9 @@
 """fast-flights client (Google Flights scraper) for flight search.
 
 Third flight-provider option next to the Skiplagged and Kiwi MCPs. Pages are
-fetched with the ``fast-flights`` library's fetcher (protobuf ``tfs`` query,
-Chrome-impersonating ``primp`` client, no API key) and parsed by our extended
+fetched with the same request as the ``fast-flights`` library's fetcher
+(protobuf ``tfs`` query, Chrome-impersonating ``primp`` client, no API key),
+plus an HTTP timeout the library's fetcher can't take, and parsed by our extended
 parser (``fast_flights_parser``), which reads both itinerary sections of the
 page and the per-segment carrier/flight-number identity that the upstream
 library drops.
@@ -18,7 +19,10 @@ Provider characteristics, normalized here at the source (never in clients):
   second **reverse one-way query** for the return date and attach the
   same-airline return options to each outbound offer (``round_trip_total``
   marks the offer so clients can qualify the pairing).
-- The library's fetcher is synchronous — calls run in a worker thread.
+- The fetch is synchronous — calls run in a worker thread. Cancelling the
+  awaiting coroutine can't stop that thread, so the HTTP request carries its
+  own timeout (``FETCH_TIMEOUT_SECONDS``) to bound how long a hung Google
+  call holds an executor slot.
 """
 
 from __future__ import annotations
@@ -28,8 +32,9 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fast_flights import FlightQuery, FlightsNotFound, Passengers, create_query
-from fast_flights.fetcher import fetch_flights_html
+from fast_flights import FlightQuery, FlightsNotFound, Passengers, Query, create_query
+from fast_flights.fetcher import URL as GOOGLE_FLIGHTS_URL
+from primp import Client
 
 from app.clients.fast_flights_parser import (
     ParsedItinerary,
@@ -54,6 +59,14 @@ PROVIDER_NAME = "fast_flights"
 MAX_TRANSIENT_RETRIES = 2
 BASE_BACKOFF_SECONDS = 1.0
 MAX_BACKOFF_SECONDS = 4.0
+
+# Total deadline for one Google request (connect through body). The fetch runs
+# in a worker thread that outlives a cancelled activity, so this is what
+# actually frees the thread. A stall before the response raises
+# primp.TimeoutError; a stall mid-body raises primp.DecodeError. Budget for
+# fetch_flights_activity (60s): a round-trip tracking search is the outbound
+# page (3 x 10s + 3s backoff) plus a single-attempt return-leg page (10s) = 43s.
+FETCH_TIMEOUT_SECONDS = 10.0
 
 # How many same-airline return options ride along on each round-trip offer.
 MAX_RETURN_OPTIONS = 3
@@ -80,6 +93,25 @@ class FastFlightsRequestError(FastFlightsError):
 
 class FastFlightsTransientError(FastFlightsRequestError):
     """Raised for failures worth retrying (blocked/parse-failed page)."""
+
+
+def _fetch_page_html(query: Query, *, proxy: str | None) -> str:
+    """GET one Google Flights page, bounded by ``FETCH_TIMEOUT_SECONDS``.
+
+    The same request ``fast_flights.fetcher.fetch_flights_html`` makes (same
+    endpoint, impersonation and client options), which builds its own
+    ``primp.Client`` with no timeout and takes none. A timeout raises a
+    ``primp`` error, which ``_fetch_page`` treats as transient.
+    """
+    client = Client(
+        impersonate="chrome_145",
+        impersonate_os="macos",
+        referer=True,
+        proxy=proxy,
+        cookie_store=True,
+        timeout=FETCH_TIMEOUT_SECONDS,
+    )
+    return client.get(GOOGLE_FLIGHTS_URL, params=query.params()).text
 
 
 class FastFlightsClient:
@@ -148,12 +180,14 @@ class FastFlightsClient:
         )
 
     @observe(name="fast_flights.query")
-    async def _fetch_page(self, query: Any, route_label: str) -> ParsedPage:
+    async def _fetch_page(
+        self, query: Any, route_label: str, *, max_retries: int = MAX_TRANSIENT_RETRIES
+    ) -> ParsedPage:
         """Run one Google Flights query, returning the parsed page.
 
         Returns an empty page when Google reports no flights for the
-        route/dates. Transient scrape failures (blocked or unparseable page)
-        are retried a couple of times, then raised.
+        route/dates. Transient failures (HTTP timeout, blocked or unparseable
+        page) are retried ``max_retries`` times, then raised.
         """
         langfuse_context.update_current_observation(
             name="fast_flights.get_flights",
@@ -163,7 +197,7 @@ class FastFlightsClient:
         await self._enforce_global_budget()
 
         last_error: Exception | None = None
-        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+        for attempt in range(max_retries + 1):
             if attempt:
                 delay = min(BASE_BACKOFF_SECONDS * (2 ** (attempt - 1)), MAX_BACKOFF_SECONDS)
                 logger.warning(
@@ -172,16 +206,17 @@ class FastFlightsClient:
                     last_error,
                     delay,
                     attempt,
-                    MAX_TRANSIENT_RETRIES,
+                    max_retries,
                     extra={
                         "event": "fast_flights.request.retry",
                         "delay_ms": int(delay * 1000),
                         "attempt": attempt,
+                        "error_type": type(last_error).__name__,
                     },
                 )
                 await asyncio.sleep(delay)
             try:
-                html = await asyncio.to_thread(fetch_flights_html, query, proxy=self._proxy)
+                html = await asyncio.to_thread(_fetch_page_html, query, proxy=self._proxy)
                 page = parse_flights_page(html)
             except FlightsNotFound:
                 # Google's explicit "no flights" answer — a legitimate empty
@@ -189,8 +224,8 @@ class FastFlightsClient:
                 langfuse_context.update_current_observation(output={"count": 0})
                 return ParsedPage()
             except Exception as exc:  # noqa: BLE001 - scraper failures come in many shapes
-                # Anything else (connection error, consent page breaking the
-                # parser, payload drift) is treated as transient: Google
+                # Anything else (connection error, HTTP timeout, consent page
+                # breaking the parser, payload drift) is treated as transient: Google
                 # blocks are intermittent and usually recover on retry.
                 last_error = exc
                 continue
@@ -203,7 +238,10 @@ class FastFlightsClient:
             "fast-flights query failed after retries for %s",
             route_label,
             exc_info=last_error,
-            extra={"event": "fast_flights.request.failed"},
+            extra={
+                "event": "fast_flights.request.failed",
+                "error_type": type(last_error).__name__,
+            },
         )
         raise FastFlightsTransientError(
             f"Google Flights query failed after retries: {last_error}"
@@ -406,14 +444,16 @@ class FastFlightsClient:
         return-leg flights. Each outbound offer gets the return options whose
         carriers all appear on the outbound (round-trip fares pair within an
         airline), best-ranked first. A failure here degrades gracefully — the
-        outbound data (and its prices) stands on its own.
+        outbound data (and its prices) stands on its own. So the return page
+        gets one attempt, no retries: the outbound page may already have used
+        most of the activity's time budget (see ``FETCH_TIMEOUT_SECONDS``).
         """
         route_label = f"{destination.upper()}-{origin.upper()} {return_date}"
         try:
             query = self._build_query(
                 destination, origin, return_date, None, adults, max_stops, cabin
             )
-            page = await self._fetch_page(query, route_label)
+            page = await self._fetch_page(query, route_label, max_retries=0)
         except GlobalBudgetExceeded:
             raise
         except FastFlightsError as exc:
