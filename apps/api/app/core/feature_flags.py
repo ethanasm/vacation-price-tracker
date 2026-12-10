@@ -19,7 +19,6 @@ class FeatureFlags:
     """Known feature-flag names (namespace only)."""
 
     EMAIL_NOTIFICATIONS = "email_notifications"
-    SMS_NOTIFICATIONS = "sms_notifications"
     PUSH_NOTIFICATIONS = "push_notifications"
     BETA_OPTIMIZER = "beta_optimizer"
 
@@ -35,11 +34,6 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
     FeatureFlagSpec(
         FeatureFlags.EMAIL_NOTIFICATIONS,
         "Send daily price-drop email digests to users.",
-        False,
-    ),
-    FeatureFlagSpec(
-        FeatureFlags.SMS_NOTIFICATIONS,
-        "Send SMS price alerts (requires an SMS provider).",
         False,
     ),
     FeatureFlagSpec(

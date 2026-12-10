@@ -664,7 +664,6 @@ async def test_update_trip_notification_prefs(client_with_csrf, test_session, mo
                 "threshold_value": "500.00",
                 "notify_without_threshold": True,
                 "email_enabled": False,
-                "sms_enabled": True,
             }
         },
     )
@@ -675,7 +674,7 @@ async def test_update_trip_notification_prefs(client_with_csrf, test_session, mo
     assert data["notification_prefs"]["threshold_value"] == "500.00"
     assert data["notification_prefs"]["notify_without_threshold"] is True
     assert data["notification_prefs"]["email_enabled"] is False
-    assert data["notification_prefs"]["sms_enabled"] is True
+    assert "sms_enabled" not in data["notification_prefs"]
 
 
 @pytest.mark.asyncio

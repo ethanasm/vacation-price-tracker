@@ -73,7 +73,6 @@ export default function EditTripPage({
         setters.setThresholdType(formInitialData.notificationPrefs.thresholdType);
         setters.setThresholdValue(formInitialData.notificationPrefs.thresholdValue);
         setters.setEmailEnabled(formInitialData.notificationPrefs.emailEnabled);
-        setters.setSmsEnabled(formInitialData.notificationPrefs.smsEnabled);
         setters.setFlightPrefsOpen(formInitialData.flightPrefsOpen);
         setters.setHotelPrefsOpen(formInitialData.hotelPrefsOpen);
       } catch (error) {
@@ -251,12 +250,10 @@ export default function EditTripPage({
           thresholdType={formData.notificationPrefs.thresholdType}
           thresholdValue={formData.notificationPrefs.thresholdValue}
           emailEnabled={formData.notificationPrefs.emailEnabled}
-          smsEnabled={formData.notificationPrefs.smsEnabled}
           errors={errors}
           onThresholdTypeChange={setters.setThresholdType}
           onThresholdValueChange={setters.setThresholdValue}
           onEmailEnabledChange={setters.setEmailEnabled}
-          onSmsEnabledChange={setters.setSmsEnabled}
         />
 
         {/* Actions */}

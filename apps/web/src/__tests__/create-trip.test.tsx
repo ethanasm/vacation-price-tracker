@@ -111,7 +111,6 @@ const createTripFormSetters = (): TripFormSetters => ({
   setThresholdType: jest.fn(),
   setThresholdValue: jest.fn(),
   setEmailEnabled: jest.fn(),
-  setSmsEnabled: jest.fn(),
   setFlightPrefsOpen: jest.fn(),
   setHotelPrefsOpen: jest.fn(),
 });

@@ -39,7 +39,6 @@ function makeTrip(overrides: Partial<TripDetail> = {}): TripDetail {
       threshold_value: '1500.00',
       notify_without_threshold: false,
       email_enabled: false,
-      sms_enabled: true,
     },
     created_at: '2026-07-01T00:00:00Z',
     updated_at: '2026-07-01T00:00:00Z',
@@ -90,7 +89,6 @@ test('a rename-only edit preserves every pref field the form does not expose', (
     threshold_value: 1500,
     notify_without_threshold: false,
     email_enabled: false,
-    sms_enabled: true,
   });
 });
 
@@ -130,7 +128,6 @@ test('a trip without saved prefs gets the create-form defaults', () => {
     threshold_value: 0,
     notify_without_threshold: true,
     email_enabled: true,
-    sms_enabled: false,
   });
 });
 
@@ -173,7 +170,6 @@ test('seedThreshold: blank for notify-on-every-refresh or missing prefs, numeric
       threshold_value: '0.00',
       notify_without_threshold: true,
       email_enabled: true,
-      sms_enabled: false,
     },
   });
   assert.equal(seedThreshold(notifyAlways), '');

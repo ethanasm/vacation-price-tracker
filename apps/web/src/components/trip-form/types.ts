@@ -25,7 +25,6 @@ export interface NotificationPrefsData {
   thresholdType: string;
   thresholdValue: string;
   emailEnabled: boolean;
-  smsEnabled: boolean;
 }
 
 export interface TripFormData {
@@ -94,7 +93,6 @@ export interface TripFormSetters {
   setThresholdType: (value: string) => void;
   setThresholdValue: (value: string) => void;
   setEmailEnabled: (value: boolean) => void;
-  setSmsEnabled: (value: boolean) => void;
   setFlightPrefsOpen: (value: boolean) => void;
   setHotelPrefsOpen: (value: boolean) => void;
 }
@@ -134,6 +132,5 @@ export interface TripPayload {
     threshold_value: number;
     notify_without_threshold: boolean;
     email_enabled: boolean;
-    sms_enabled: boolean;
   };
 }

@@ -12,14 +12,13 @@ jest.mock("@/context/AuthContext", () => ({
 jest.mock("@/lib/api", () => ({ api: { users: { updatePreferences: jest.fn() } } }));
 
 describe("Settings (Aurora)", () => {
-  it("shows Email (on) and SMS (off) toggles and no Trip members section", () => {
+  it("shows the Email toggle (on), no SMS option, and no Trip members section", () => {
     render(<SettingsPage />);
     expect(screen.getByText("Notifications")).toBeInTheDocument();
     const email = screen.getByRole("switch", { name: /email/i });
     expect(email).toBeChecked();
-    const sms = screen.getByRole("switch", { name: /sms/i });
-    expect(sms).not.toBeChecked();
-    expect(sms).toBeDisabled();
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(screen.queryByText(/sms/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/trip members/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/sharing/i)).not.toBeInTheDocument();
   });

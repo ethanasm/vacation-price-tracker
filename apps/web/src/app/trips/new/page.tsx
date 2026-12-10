@@ -155,12 +155,10 @@ export default function CreateTripPage() {
           thresholdType={formData.notificationPrefs.thresholdType}
           thresholdValue={formData.notificationPrefs.thresholdValue}
           emailEnabled={formData.notificationPrefs.emailEnabled}
-          smsEnabled={formData.notificationPrefs.smsEnabled}
           errors={errors}
           onThresholdTypeChange={setters.setThresholdType}
           onThresholdValueChange={setters.setThresholdValue}
           onEmailEnabledChange={setters.setEmailEnabled}
-          onSmsEnabledChange={setters.setSmsEnabled}
         />
 
         {/* Actions */}

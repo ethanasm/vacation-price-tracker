@@ -101,7 +101,6 @@ def _notification_prefs_to_schema(prefs: NotificationRule | None) -> Notificatio
         threshold_value=prefs.threshold_value,
         notify_without_threshold=prefs.notify_without_threshold,
         email_enabled=prefs.email_enabled,
-        sms_enabled=prefs.sms_enabled,
     )
 
 
