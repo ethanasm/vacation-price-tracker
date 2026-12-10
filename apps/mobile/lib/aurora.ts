@@ -252,12 +252,31 @@ export function flightSummaryLine(offer: FlightOffer): string {
 }
 
 /**
- * First connecting airport on whichever leg has a connection (outbound first),
- * for the stops badge's "via". `null` when every leg is a single segment.
+ * First connecting airport on the leg with the most stops (outbound wins a
+ * tie), for the stops badge's "via", so the airport belongs to the leg the
+ * count describes. `null` when every leg is a single segment.
  */
 export function connectionAirport(legs: FlightLeg[]): string | null {
-  const connecting = legs.find((l) => l.segments.length > 1);
-  return connecting?.segments[0]?.arrival_airport ?? null;
+  let worst: FlightLeg | undefined;
+  for (const leg of legs) {
+    if (leg.segments.length > 1 && (!worst || leg.stops > worst.stops)) worst = leg;
+  }
+  return worst?.segments[0]?.arrival_airport ?? null;
+}
+
+/**
+ * The stops badge for a whole offer. `offer.stops` is the most stops on any
+ * known leg (API-normalized), so 0 means nonstop both ways, unless the price
+ * covers a return the provider didn't itemize: then only the outbound is
+ * known to be nonstop.
+ */
+export function offerStopsBadge(offer: FlightOffer): { tone: 'nonstop' | 'stop'; label: string } {
+  const legs = displayLegs(offer);
+  if (offer.stops <= 0) {
+    const returnUnknown = offer.round_trip_total && !legs.some((l) => l.label === 'RETURN');
+    return returnUnknown ? { tone: 'nonstop', label: 'NON-STOP OUT' } : stopsBadge(0);
+  }
+  return stopsBadge(offer.stops, connectionAirport(legs));
 }
 
 /**

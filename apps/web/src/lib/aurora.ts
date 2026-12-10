@@ -78,12 +78,25 @@ export function multiCarrierSubtitle(flight: ApiFlightOffer): string | null {
 export function stopsBadge(
   flight: ApiFlightOffer,
 ): { label: string; tone: "success" | "warning" } {
-  // `stops` is the most stops on any leg (API-normalized), so 0 means nonstop
-  // both ways. The via airport is the first connection on whichever leg has one.
+  // `stops` is the most stops on any known leg (API-normalized), so 0 means
+  // nonstop both ways, unless the price covers a return the provider didn't
+  // itemize: then only the outbound is known to be nonstop.
   const stops = flight.stops ?? 0;
-  if (stops === 0) return { label: "NON-STOP", tone: "success" };
-  const connecting = flight.itineraries?.find((it) => (it.segments?.length ?? 0) > 1);
-  const via = connecting?.segments?.[0]?.arrival_airport ?? null;
+  const itineraries = flight.itineraries ?? [];
+  if (stops === 0) {
+    const returnUnknown =
+      flight.round_trip_total &&
+      !itineraries.some((it) => it.direction === "return" && (it.segments?.length ?? 0) > 0);
+    return { label: returnUnknown ? "NON-STOP OUT" : "NON-STOP", tone: "success" };
+  }
+  // The via airport comes from the leg the count describes: the one with the
+  // most stops (outbound wins a tie).
+  const worst = itineraries.reduce<(typeof itineraries)[number] | undefined>(
+    (best, it) =>
+      (it.segments?.length ?? 0) > 1 && (!best || (it.stops ?? 0) > (best.stops ?? 0)) ? it : best,
+    undefined,
+  );
+  const via = worst?.segments?.[0]?.arrival_airport ?? null;
   const base = `${stops} STOP${stops > 1 ? "S" : ""}`;
   return { label: via ? `${base} · ${via}` : base, tone: "warning" };
 }

@@ -2371,6 +2371,23 @@ def test_offer_stops_counts_the_return_leg_on_every_provider():
     )
     assert nonstop.stops == 0
 
+    # fast-flights: a direct outbound with an attached one-stop return option.
+    direct_out = _fast_flights_offer(stops=0)
+    direct_out["segments"] = direct_out["segments"][:1]
+    direct_out["return_segments"] = [
+        {"carrier": "AS", "flightNumber": "10", "from": "JFK", "to": "ORD"},
+        {"carrier": "AS", "flightNumber": "11", "from": "ORD", "to": "SFO"},
+    ]
+    assert trips_module._parse_flight_offer(direct_out, 0, {}).stops == 1
+    # ...and with no return attached, only the outbound is known.
+    del direct_out["return_segments"]
+    unknown_return = trips_module._parse_flight_offer(direct_out, 0, {})
+    assert unknown_return.stops == 0
+    assert unknown_return.round_trip_total is True
+    assert [it.direction for it in unknown_return.itineraries] == ["outbound"]
+
     # A return payload without an itinerary still counts.
     assert trips_module._round_trip_stops(0, [], {"stops": 1}) == 1
     assert trips_module._round_trip_stops(0, [], {"stops": None}) == 0
+    # A JSON boolean is not a stop count.
+    assert trips_module._round_trip_stops(0, [], {"stops": True}) == 0

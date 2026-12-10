@@ -17,6 +17,7 @@ import {
   PROVIDER_META,
   flightSummaryLine,
   connectionAirport,
+  offerStopsBadge,
   returnSummaryLine,
   displayLegs,
   clockLabel,
@@ -821,4 +822,17 @@ test('a nonstop outbound with a connecting return: summary says nonstop, via is 
   assert.ok(flightSummaryLine(offer).endsWith('· nonstop'));
   assert.equal(connectionAirport(displayLegs(offer)), 'HNL');
   assert.equal(connectionAirport(displayLegs((flights as FlightOffer[])[0])), null);
+  assert.deepEqual(offerStopsBadge(offer), { tone: 'stop', label: '2 STOPS · HNL' });
+
+  // The via airport belongs to the leg with the most stops; outbound wins a tie.
+  const outVia = { direction: 'outbound', stops: 1, segments: [seg('SFO', 'SEA'), seg('SEA', 'KOA')] };
+  const tie = { ...offer, stops: 1, itineraries: [outVia, { direction: 'return', stops: 1, segments: [seg('KOA', 'HNL'), seg('HNL', 'SFO')] }] } as unknown as FlightOffer;
+  assert.equal(offerStopsBadge(tie).label, '1 STOP · SEA');
+  const worseBack = { ...offer, itineraries: [outVia, offer.itineraries![1]] } as unknown as FlightOffer;
+  assert.equal(offerStopsBadge(worseBack).label, '2 STOPS · HNL');
+
+  // Nonstop both ways, and a round-trip price whose return isn't itemized.
+  const direct = { ...offer, stops: 0, itineraries: [offer.itineraries![0]] } as unknown as FlightOffer;
+  assert.deepEqual(offerStopsBadge(direct), { tone: 'nonstop', label: 'NON-STOP' });
+  assert.deepEqual(offerStopsBadge({ ...direct, round_trip_total: true }), { tone: 'nonstop', label: 'NON-STOP OUT' });
 });
