@@ -76,6 +76,8 @@ export type TripDetail = Omit<GeneratedTripDetail, "hotel_prefs"> & {
 import { airports, type Airport } from "../data/airports";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000";
+/** Snapshot history window for trip detail: the API maximum (kept equal to mobile). */
+export const TRIP_HISTORY_LIMIT = 100;
 const CSRF_COOKIE_NAME = "csrf_token";
 const CSRF_HEADER_NAME = "X-CSRF-Token";
 
@@ -656,7 +658,7 @@ export const api = {
     async getDetails(
       tripId: string,
       page = 1,
-      limit = 50
+      limit = TRIP_HISTORY_LIMIT
     ): Promise<GeneratedGetTripDetailsResponse> {
       const response = await fetchWithAuth(
         `/v1/trips/${tripId}?page=${page}&limit=${limit}`

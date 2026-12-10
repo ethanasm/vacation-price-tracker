@@ -226,6 +226,21 @@ test('deleteTrip surfaces failures as ApiError with telemetry', async () => {
   assert.equal(reportedEvents.at(-1)?.event, 'api.request.failed');
 });
 
+test('getTrip requests the full 100-snapshot history window (parity with web)', async () => {
+  let seenUrl = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url) => {
+      seenUrl = String(url);
+      return jsonResponse({ data: { id: 't1' }, meta: null });
+    },
+  });
+  await client.getTrip('t1');
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t1?page=1&limit=100');
+});
+
 test('refreshTrip POSTs and returns the refresh group id', async () => {
   let seenUrl = '';
   let seenMethod = '';
