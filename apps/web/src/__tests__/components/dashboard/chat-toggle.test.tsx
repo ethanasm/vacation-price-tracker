@@ -7,9 +7,9 @@ import {
   FloatingChatToggle,
 } from "../../../components/dashboard/chat-toggle";
 
-// Mock localStorage
+// Mock sessionStorage (the hook's store) and localStorage (its old store)
 let mockStore: Record<string, string> = {};
-const mockLocalStorage = {
+const mockSessionStorage = {
   getItem: jest.fn((key: string) => mockStore[key] ?? null),
   setItem: jest.fn((key: string, value: string) => {
     mockStore[key] = value;
@@ -19,13 +19,21 @@ const mockLocalStorage = {
   },
   reset: () => {
     mockStore = {};
-    mockLocalStorage.getItem.mockClear();
-    mockLocalStorage.setItem.mockClear();
+    mockSessionStorage.getItem.mockClear();
+    mockSessionStorage.setItem.mockClear();
   },
 };
 
+Object.defineProperty(window, "sessionStorage", {
+  value: mockSessionStorage,
+});
+
+const legacyLocalStorage = {
+  getItem: jest.fn(() => "true"),
+  setItem: jest.fn(),
+};
 Object.defineProperty(window, "localStorage", {
-  value: mockLocalStorage,
+  value: legacyLocalStorage,
 });
 
 describe("ChatToggle", () => {
@@ -70,16 +78,49 @@ describe("ChatToggle", () => {
 
 describe("useChatExpanded", () => {
   beforeEach(() => {
-    mockLocalStorage.reset();
+    mockSessionStorage.reset();
   });
 
-  it("initializes with default value when localStorage is empty", () => {
+  it("defaults to collapsed for a new visit", async () => {
+    const { result } = renderHook(() => useChatExpanded());
+
+    await act(async () => {});
+
+    expect(result.current.isExpanded).toBe(false);
+  });
+
+  it("ignores the expanded state the old localStorage key pinned open", async () => {
+    const { result } = renderHook(() => useChatExpanded());
+
+    await act(async () => {});
+
+    expect(legacyLocalStorage.getItem).not.toHaveBeenCalled();
+    expect(result.current.isExpanded).toBe(false);
+  });
+
+  it("falls back to the default when storage throws", async () => {
+    mockSessionStorage.getItem.mockImplementationOnce(() => {
+      throw new Error("SecurityError");
+    });
+    mockSessionStorage.setItem.mockImplementationOnce(() => {
+      throw new Error("SecurityError");
+    });
+
+    const { result } = renderHook(() => useChatExpanded());
+
+    await act(async () => {});
+
+    expect(result.current.isExpanded).toBe(false);
+    expect(result.current.isHydrated).toBe(true);
+  });
+
+  it("initializes with default value when sessionStorage is empty", () => {
     const { result } = renderHook(() => useChatExpanded(true));
 
     expect(result.current.isExpanded).toBe(true);
   });
 
-  it("loads state from localStorage on mount", async () => {
+  it("loads state from sessionStorage on mount", async () => {
     mockStore["vacation-tracker-chat-expanded"] = "false";
 
     const { result } = renderHook(() => useChatExpanded(true));
@@ -87,13 +128,13 @@ describe("useChatExpanded", () => {
     // Wait for useEffect to run
     await act(async () => {});
 
-    expect(mockLocalStorage.getItem).toHaveBeenCalledWith(
+    expect(mockSessionStorage.getItem).toHaveBeenCalledWith(
       "vacation-tracker-chat-expanded"
     );
     expect(result.current.isExpanded).toBe(false);
   });
 
-  it("persists state to localStorage when changed", async () => {
+  it("persists state to sessionStorage when changed", async () => {
     const { result } = renderHook(() => useChatExpanded(true));
 
     // Wait for hydration
@@ -104,7 +145,7 @@ describe("useChatExpanded", () => {
       result.current.toggle();
     });
 
-    expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
+    expect(mockSessionStorage.setItem).toHaveBeenCalledWith(
       "vacation-tracker-chat-expanded",
       "false"
     );

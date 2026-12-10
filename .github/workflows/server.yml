@@ -119,8 +119,8 @@ jobs:
       # The step above runs on an empty database, so 013's enum→varchar
       # conversion only exercises its skip path there. This one rebuilds the
       # create_all-era shape (native enum types storing member NAMES, incl.
-      # the ONE_STOP → '1-stop' mapping) at revision 012 and verifies
-      # `upgrade head` converts columns and data and drops the types.
+      # the ONE_STOP → '1-stop' mapping) at revision 012 and verifies that
+      # upgrading to 013 converts columns and data and drops the types.
       - name: Migration 013 conversion path (legacy enum fixture)
         env:
           PGURL: postgresql://postgres:postgres@localhost:5432

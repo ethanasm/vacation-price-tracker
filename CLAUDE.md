@@ -183,7 +183,7 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 `LANGFUSE_*` (LLM/MCP tracing).
 
 **Feature flags:** boolean feature gates (`email_notifications`,
-`sms_notifications`, `beta_optimizer`) live in the DB `feature_flags` table
+`push_notifications`, `beta_optimizer`) live in the DB `feature_flags` table
 (`app/core/feature_flags.py`), seeded disabled on startup and toggled at runtime
 (no redeploy) — not env vars. String-valued operator settings (currently
 `flight_provider`) live in the sibling `app_settings` table

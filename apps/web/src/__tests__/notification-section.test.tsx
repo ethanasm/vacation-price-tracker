@@ -33,7 +33,6 @@ const renderNotification = (errors: TripFormErrors) => {
     onThresholdTypeChange: jest.fn(),
     onThresholdValueChange: jest.fn(),
     onEmailEnabledChange: jest.fn(),
-    onSmsEnabledChange: jest.fn(),
   };
 
   render(
@@ -41,12 +40,10 @@ const renderNotification = (errors: TripFormErrors) => {
       thresholdType={baseTripFormData.notificationPrefs.thresholdType}
       thresholdValue={baseTripFormData.notificationPrefs.thresholdValue}
       emailEnabled={baseTripFormData.notificationPrefs.emailEnabled}
-      smsEnabled={baseTripFormData.notificationPrefs.smsEnabled}
       errors={errors}
       onThresholdTypeChange={handlers.onThresholdTypeChange}
       onThresholdValueChange={handlers.onThresholdValueChange}
       onEmailEnabledChange={handlers.onEmailEnabledChange}
-      onSmsEnabledChange={handlers.onSmsEnabledChange}
     />
   );
 
@@ -61,7 +58,7 @@ describe("NotificationSection", () => {
     expect(screen.getByText("Alert me when")).toBeInTheDocument();
     expect(screen.getByText("Drops below")).toBeInTheDocument();
     expect(screen.getByText("Email Notifications")).toBeInTheDocument();
-    expect(screen.getByText("SMS Notifications")).toBeInTheDocument();
+    expect(screen.queryByText(/sms/i)).not.toBeInTheDocument();
   });
 
   it("shows threshold validation errors", () => {

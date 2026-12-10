@@ -7,7 +7,7 @@ Vacation Price Tracker is a full-stack web application designed for travelers to
 - **Flexible Tracking**: Track flights only, hotels only (up to 3 per trip), or both combined.
 - **AI-Powered Chat**: Natural language interface using Groq (GPT OSS 120B) and MCP for conversational trip management.
 - **Distributed Reliability**: Orchestrated workflows via **Temporal** for reliable price fetching.
-- **Smart Notifications**: Automated alerts via Email (MVP) and optional SMS (Future).
+- **Smart Notifications**: Price-drop alerts via daily email digest and mobile push.
 - **Flexible Date Optimizer** (Phase 4): Survey date ranges to find cheaper travel windows.
 
 ## Tech Stack
