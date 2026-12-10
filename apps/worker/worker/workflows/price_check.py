@@ -103,11 +103,15 @@ class PriceCheckWorkflow:
         if insights is not None:
             insights_result = results.pop()
             if isinstance(insights_result, BaseException):
+                # Structured fields only: the trip id and the exception text stay
+                # out of the message (CWE-117). The activity logs its own detail.
                 wf_logger(logger).warning(
-                    "Route insights unavailable for trip_id=%s: %s",
-                    trip_id,
-                    insights_result,
-                    extra={"event": "workflow.price_check.route_insights_failed", "trip_id": trip_id},
+                    "Route insights unavailable; saving the snapshot without them",
+                    extra={
+                        "event": "workflow.price_check.route_insights_failed",
+                        "trip_id": trip_id,
+                        "error_type": type(insights_result).__name__,
+                    },
                 )
             else:
                 route_insights = insights_result

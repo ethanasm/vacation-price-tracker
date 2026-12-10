@@ -386,6 +386,32 @@ async def test_price_check_route_insights_failure_still_saves_snapshot(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_price_check_route_insights_failure_log_keeps_input_out_of_message(monkeypatch, caplog):
+    """The failure is logged as structured fields; the message itself never
+    echoes the workflow input or the exception text (CWE-117)."""
+    import logging
+
+    import worker.workflows.price_check as price_check_module
+
+    async def insights_fail():
+        raise RuntimeError("activity timed out\nforged line")
+
+    monkeypatch.setattr(
+        price_check_module.workflow,
+        "execute_activity",
+        _fake_activities(_route_insights_trip(), {}, insights_fail),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        await PriceCheckWorkflow().run("trip-insights\nforged")
+
+    [record] = [r for r in caplog.records if getattr(r, "event", None) == "workflow.price_check.route_insights_failed"]
+    assert record.trip_id == "trip-insights\nforged"
+    assert record.error_type == "RuntimeError"
+    assert "forged" not in record.getMessage()
+
+
+@pytest.mark.asyncio
 async def test_price_check_route_insights_runs_concurrently_with_fetches(monkeypatch):
     """The insights call overlaps the flight fetch instead of queueing behind it.
 
