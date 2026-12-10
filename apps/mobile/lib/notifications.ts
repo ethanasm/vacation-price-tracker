@@ -120,6 +120,18 @@ export function configureNotificationHandler(): void {
 }
 
 /**
+ * Ask for notification permission if it hasn't been granted yet. Resolves true
+ * when notifications may be shown.
+ */
+export async function ensureNotificationPermissionAsync(): Promise<boolean> {
+  const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+  const existing = await Notifications.getPermissionsAsync();
+  if (existing.status === 'granted') return true;
+  const requested = await Notifications.requestPermissionsAsync();
+  return requested.status === 'granted';
+}
+
+/**
  * Request notification permission and resolve the Expo push token. Best-effort:
  * returns null on web, when permission is denied, or when no project id is
  * available. Does NOT send the token anywhere — see `registerDeviceToken`.
@@ -132,13 +144,7 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
   const Constants = (require('expo-constants') as { default: typeof import('expo-constants').default })
     .default;
 
-  const existing = await Notifications.getPermissionsAsync();
-  let status = existing.status;
-  if (status !== 'granted') {
-    const requested = await Notifications.requestPermissionsAsync();
-    status = requested.status;
-  }
-  if (status !== 'granted') return null;
+  if (!(await ensureNotificationPermissionAsync())) return null;
 
   const projectId =
     Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;

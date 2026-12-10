@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Platform } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plane, Bell, MessageCircle } from 'lucide-react-native';
+import { Plane, MessageCircle } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
 
 export default function TabsLayout(): React.JSX.Element {
@@ -40,10 +40,6 @@ export default function TabsLayout(): React.JSX.Element {
       <Tabs.Screen
         name="index"
         options={{ title: 'Trips', tabBarIcon: ({ color, size }) => <Plane size={size} color={color} strokeWidth={2} /> }}
-      />
-      <Tabs.Screen
-        name="alerts"
-        options={{ title: 'Alerts', tabBarIcon: ({ color, size }) => <Bell size={size} color={color} strokeWidth={2} /> }}
       />
       <Tabs.Screen
         name="chat"
