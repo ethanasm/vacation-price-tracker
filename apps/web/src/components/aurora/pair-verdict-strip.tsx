@@ -1,0 +1,128 @@
+import type { RouteInsights } from "@/lib/api";
+import { formatPrice, formatShortDate } from "@/lib/format";
+import { type PairVerdict, routeLevelWord } from "@/lib/pair-verdict";
+import styles from "./pair-verdict-strip.module.css";
+
+const TONE_CLASS = {
+  learning: "toneLearning",
+  lowest: "toneGood",
+  near_low: "toneGood",
+  above: "toneWarn",
+} as const;
+
+function chipText(v: PairVerdict): string {
+  switch (v.state) {
+    case "learning":
+      return "◌ Still learning";
+    case "lowest":
+      return `● Lowest in ${v.daysTracked} days`;
+    case "near_low":
+      return "● Near its low";
+    case "above":
+      return "▲ Above usual";
+  }
+}
+
+function Headline({ verdict }: { verdict: PairVerdict }) {
+  if (verdict.state === "learning") {
+    return (
+      <>
+        <div className={styles.headline}>Tracking this pair for {verdict.daysTracked} days.</div>
+        <div className={styles.sub}>A verdict needs about 5 days of prices.</div>
+      </>
+    );
+  }
+  if (verdict.state === "lowest") {
+    return <div className={styles.headline}>A good time to book this pair.</div>;
+  }
+  return (
+    <div className={styles.headline}>
+      {formatPrice(verdict.aboveLow)} above its low of {formatPrice(verdict.low)}.
+    </div>
+  );
+}
+
+function Gauge({ verdict }: { verdict: PairVerdict }) {
+  const { current, low, high, firstDay } = verdict;
+  const span = (high ?? 0) - (low ?? 0);
+  const pct = span > 0 && current !== null && low !== null ? ((current - low) / span) * 100 : 0;
+  const clamped = Math.min(100, Math.max(0, pct));
+  return (
+    <div data-testid="verdict-gauge">
+      <div className={styles.gauge}>
+        <div className={styles.dot} style={{ left: `${clamped}%` }} />
+      </div>
+      <div className={styles.ends}>
+        <span>Low {formatPrice(low)}</span>
+        {firstDay && <span>since {formatShortDate(firstDay)}</span>}
+        <span>High {formatPrice(high)}</span>
+      </div>
+    </div>
+  );
+}
+
+function RouteLine({ insights }: { insights: RouteInsights }) {
+  const level = routeLevelWord(insights);
+  const { typical_low: lo, typical_high: hi } = insights;
+  const hasRange = lo != null && hi != null;
+  if (!level && !hasRange) return null;
+  return (
+    <div className={styles.route} data-testid="route-line">
+      <span aria-hidden="true">✈</span>
+      <span>
+        {level && (
+          <>
+            Route fares are <strong className={styles.level}>{level}</strong> right now
+          </>
+        )}
+        {level && hasRange && " · "}
+        {hasRange && `usually ${formatPrice(lo)}–${hi.toLocaleString("en-US")}`}
+        {" · "}
+        <span className={styles.src}>via Google</span>
+      </span>
+    </div>
+  );
+}
+
+export function PairVerdictStrip({
+  verdict,
+  insights,
+  flightLabel,
+  hotelLabel,
+}: Readonly<{
+  verdict: PairVerdict;
+  insights: RouteInsights | null;
+  flightLabel: string | null;
+  hotelLabel: string | null;
+}>) {
+  const names = [flightLabel, hotelLabel].filter(Boolean).join(" + ");
+  const showGauge = verdict.state !== "learning" && verdict.low !== null && verdict.high !== null;
+  return (
+    <section className={styles.strip} aria-label="Pair price verdict" data-testid="pair-verdict-strip">
+      <div className={styles.verdictCol}>
+        <div className={styles.kickerRow}>
+          <span className={styles.kicker}>Your pick right now</span>
+          <span className={`${styles.chip} ${styles[TONE_CLASS[verdict.state]]}`}>{chipText(verdict)}</span>
+        </div>
+        <Headline verdict={verdict} />
+        {names && <div className={styles.src}>{names}</div>}
+        {verdict.stale && verdict.lastCheckedAt && (
+          <div className={styles.src}>Last checked {formatShortDate(verdict.lastCheckedAt)}</div>
+        )}
+      </div>
+      {showGauge && (
+        <div className={styles.gaugeCol}>
+          <Gauge verdict={verdict} />
+        </div>
+      )}
+      {insights && (
+        <div className={styles.routeCol}>
+          <RouteLine insights={insights} />
+        </div>
+      )}
+      <div className={`${styles.src} ${styles.footnote}`}>
+        Pair range from your tracking · route fares via Google Flights
+      </div>
+    </section>
+  );
+}
