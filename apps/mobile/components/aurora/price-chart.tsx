@@ -199,19 +199,10 @@ export function PriceChart({
   const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight) : '';
   const hotelLine = mode === 'total' || (mode === 'hotel' && !soloMinLine) ? linePath((p) => p.hotel) : '';
   const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel) : '';
-  // Google's route history, continued into the first tracked cheapest-flight
-  // point so the dotted run reads as attached to that line.
-  const firstTrackedIdx = points.findIndex((p) => isTracked(p) && p.minFlight > 0);
-  const routeLine =
-    routePoints.length > 0
-      ? linePath((p) =>
-          p.routeHistory !== undefined
-            ? p.routeHistory
-            : p === points[firstTrackedIdx]
-              ? p.minFlight
-              : undefined,
-        )
-      : '';
+  // Google's route history ends where tracking starts and is NOT joined to the
+  // tracked line: the two providers' cheapest fares can differ, and a joined
+  // segment would draw that difference as a fake jump.
+  const routeLine = routePoints.length > 0 ? linePath((p) => p.routeHistory) : '';
 
   const last = points[points.length - 1];
 

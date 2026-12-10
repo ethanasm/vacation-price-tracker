@@ -302,6 +302,34 @@ describe('PriceChart (views)', () => {
     assert.ok(!labels.includes('Hotel (min)'));
   });
 
+  it('keeps Google route history separate: the dotted path has no vertex at the first tracked row', () => {
+    const r = render(make('flight'));
+    const dotted = paths(r).find((p) => p.props.strokeDasharray === '1 4');
+    // Two Google days precede tracking (the Dec 5 row is after it and cut).
+    assert.equal(dotted.props.d.match(/[ML]/g).length, 2);
+  });
+
+  const scrub = (view, locationX) => {
+    const r = render(make(view));
+    const chart = r.root.findAll(
+      (node) => node.type === 'rn-view' && typeof node.props.onResponderGrant === 'function',
+    )[0];
+    TestRenderer.act(() => {
+      chart.props.onResponderGrant({ nativeEvent: { locationX } });
+    });
+    return texts(r);
+  };
+
+  it('scrub popup lists only the active view series', () => {
+    // Points (flight view): 2 Google rows, Dec 1, Dec 2, Now; locationX 300 snaps to a tracked row.
+    const flight = scrub('flight', 300);
+    assert.ok(flight.includes('Flight (min)') && !flight.includes('Hotel (min)') && !flight.includes('Total'));
+    const hotel = scrub('hotel', 300);
+    assert.ok(hotel.includes('Hotel (min)') && !hotel.includes('Flight (min)'));
+    const total = scrub('total', 300);
+    assert.ok(total.includes('Total') && total.includes('Flight (min)') && total.includes('Hotel (min)'));
+  });
+
   it('total view ignores route insights and plots every series', () => {
     const r = render(make('total'));
     assert.equal(r.root.findAllByType('svg-rect').length, 0);

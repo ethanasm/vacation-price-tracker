@@ -251,8 +251,6 @@ function TripDetailBody({
   const hotelPerNight = selectedHotel ? parsePrice(selectedHotel.price) ?? 0 : 0;
   const hotelTotal = Math.round(hotelPerNight * nights);
   const tripTotal = computeTripTotal(selectedFlight, selectedHotel, nights);
-  // Mirrors the web trip detail: hotel series/tile only when the trip tracks hotels.
-  const hasHotelTracking = trip.hotel_prefs !== null && trip.hotel_prefs !== undefined;
   // What the pair verdict and chart views track (the web page's definitions).
   const trackFlights = trip.track_flights !== false;
   const trackHotels = trip.hotel_prefs != null && trip.track_hotels !== false;
@@ -324,7 +322,7 @@ function TripDetailBody({
           hotelTotal={hotelTotal}
           hotelPerNight={hotelPerNight}
           tripTotal={tripTotal}
-          showHotel={hasHotelTracking}
+          showHotel={trackHotels}
         />
       </View>
 

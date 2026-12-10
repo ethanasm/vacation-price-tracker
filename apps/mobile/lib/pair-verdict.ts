@@ -186,5 +186,6 @@ const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 export function formatShortDate(dateString: string): string {
   const [year, month, day] = dateString.split('T')[0].split('-').map(Number);
   if (!year || !month || !day || month > 12) return '—';
+  if (day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return '—';
   return `${SHORT_MONTHS[month - 1]} ${day}`;
 }

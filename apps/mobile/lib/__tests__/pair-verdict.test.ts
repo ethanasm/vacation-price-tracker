@@ -254,4 +254,7 @@ test('formatShortDate formats dates and timestamps, and rejects junk', () => {
   assert.equal(formatShortDate('2026-12-09T08:30:00Z'), 'Dec 9');
   assert.equal(formatShortDate('nope'), '—');
   assert.equal(formatShortDate('2026-13-01'), '—');
+  assert.equal(formatShortDate('2026-02-45'), '—');
+  assert.equal(formatShortDate('2026-02-30'), '—');
+  assert.equal(formatShortDate('2028-02-29'), 'Feb 29');
 });
