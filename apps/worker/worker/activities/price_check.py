@@ -501,12 +501,22 @@ def _normalize_hotel_detail(detail: Any, hotel: Any) -> dict[str, Any]:
 
 
 def _hotel_to_offer_dict(hotel: Any) -> dict[str, Any]:
-    """Convert HotelSearchHotel (no detail) to offer dict."""
+    """Convert HotelSearchHotel (no detail) to an unpriced offer dict.
+
+    A hotel offer's ``price`` is the stay total the detail call reports (every
+    night, every room, taxes and fees included). Search data has only a nightly
+    rate for one room without taxes, which measured 2026-12-09 at about two
+    thirds of the real stay total once multiplied out (KAMA Central Park, 7
+    nights: $41.74/night vs $432.39 total). Priced as-is it would undercut every
+    detailed offer, so the rate is kept as ``price_per_night`` and the offer
+    stays unpriced.
+    """
     return {
         "id": hotel.id,
         "name": hotel.name,
         "star_rating": hotel.star_rating,
-        "price": float(hotel.price_per_night),
+        "price": None,
+        "price_per_night": float(hotel.price_per_night),
         "amenities": hotel.amenities,
         "rooms": [],
         "provider": "skiplagged",

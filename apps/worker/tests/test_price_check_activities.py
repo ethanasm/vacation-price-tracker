@@ -1100,6 +1100,13 @@ async def test_fetch_hotels_details_failure_falls_back_to_search_data(monkeypatc
     assert offer["name"] == "Fallback Hotel"
     # Fallback offer is built from search data (no rooms list populated)
     assert offer["rooms"] == []
+    # Search data carries only a nightly room rate, without taxes, nights or
+    # rooms, while detail offers are priced as the stay total. The nightly rate
+    # is kept for reference but the offer is not priced, so it can't undercut
+    # real stay totals.
+    assert offer["price"] is None
+    assert offer["price_per_night"] == 120.0
+    assert pc._extract_min_price([offer]) is None
 
 
 # ---------------------------------------------------------------------------
