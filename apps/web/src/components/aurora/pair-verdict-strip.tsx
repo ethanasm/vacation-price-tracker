@@ -25,9 +25,14 @@ function chipText(v: PairVerdict): string {
 
 function Headline({ verdict }: { verdict: PairVerdict }) {
   if (verdict.state === "learning") {
+    const days = verdict.countedDays;
     return (
       <>
-        <div className={styles.headline}>Tracking this pair for {verdict.daysTracked} days.</div>
+        <div className={styles.headline}>
+          {days === 0
+            ? "Waiting for the first full check of this pair."
+            : `Tracking this pair for ${days} ${days === 1 ? "day" : "days"}.`}
+        </div>
         <div className={styles.sub}>A verdict needs about 5 days of prices.</div>
       </>
     );
@@ -100,6 +105,7 @@ export function PairVerdictStrip({
   hotelLabel: string | null;
 }>) {
   const names = [flightLabel, hotelLabel].filter(Boolean).join(" + ");
+  const showRoute = insights !== null && hasRouteContent(insights);
   const showGauge = verdict.state !== "learning" && verdict.low !== null && verdict.high !== null;
   return (
     <section className={styles.strip} aria-label="Pair price verdict" data-testid="pair-verdict-strip">
@@ -119,13 +125,13 @@ export function PairVerdictStrip({
           <Gauge verdict={verdict} />
         </div>
       )}
-      {insights && hasRouteContent(insights) && (
+      {insights && showRoute && (
         <div className={styles.routeCol}>
           <RouteLine insights={insights} />
         </div>
       )}
       <div className={`${styles.src} ${styles.footnote}`}>
-        Pair range from your tracking · route fares via Google Flights
+        {showRoute ? "Pair range from your tracking · route fares via Google Flights" : "Pair range from your tracking"}
       </div>
     </section>
   );

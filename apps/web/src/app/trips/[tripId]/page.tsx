@@ -1319,23 +1319,24 @@ export default function TripDetailPage({
     router.push("/trips");
   }, [router]);
 
-  const verdictTrackFlights = trip?.track_flights !== false;
-  const verdictTrackHotels = trip?.hotel_prefs != null && trip?.track_hotels !== false;
+  // One tracking definition for the whole page (verdict, chart views, summary, legend, tabs).
+  const trackFlights = trip?.track_flights !== false;
+  const trackHotels = trip?.hotel_prefs != null && trip?.track_hotels !== false;
   const pairVerdict = useMemo(
     () =>
       computePairVerdict(priceHistory, {
         selectedFlightKey: selection.selectedFlightId,
         selectedHotelKey: selection.selectedHotelId,
-        trackFlights: verdictTrackFlights,
-        trackHotels: verdictTrackHotels,
+        trackFlights: trackFlights,
+        trackHotels: trackHotels,
         now: new Date(),
       }),
     [
       priceHistory,
       selection.selectedFlightId,
       selection.selectedHotelId,
-      verdictTrackFlights,
-      verdictTrackHotels,
+      trackFlights,
+      trackHotels,
     ]
   );
   const routeInsights = useMemo(() => latestRouteInsights(priceHistory), [priceHistory]);
@@ -1356,8 +1357,8 @@ export default function TripDetailPage({
   );
   const routeTypicalBand = useMemo(() => routeBand(routeInsights), [routeInsights]);
   const chartViews = availableChartViews({
-    trackFlights: verdictTrackFlights,
-    trackHotels: trip?.hotel_prefs != null,
+    trackFlights: trackFlights,
+    trackHotels,
   });
   const chartView: ChartView = chartViews.includes(requestedChartView)
     ? requestedChartView
@@ -1413,7 +1414,6 @@ export default function TripDetailPage({
       : effectiveFlightPrice ?? effectiveHotelPrice;
 
   const isActive = trip.status.toLowerCase() === "active";
-  const hasHotelTracking = trip.hotel_prefs !== null && trip.hotel_prefs !== undefined;
 
   // Calculate trend from price history (API returns descending order - newest first)
   const hasTrend = priceHistory.length >= 2;
@@ -1525,7 +1525,7 @@ export default function TripDetailPage({
             {formatPrice(effectiveFlightPrice)}
           </span>
         </div>
-        {hasHotelTracking && (
+        {trackHotels && (
           <>
             <span className={styles.pricePlus}>+</span>
             <div className={styles.priceItem}>
@@ -1551,7 +1551,7 @@ export default function TripDetailPage({
             </div>
           </>
         )}
-        {!hasHotelTracking && (
+        {!trackHotels && (
           <div className={`${styles.priceTotal} ${styles.auroraTotalCard}`}>
             <span className={styles.priceTotalValue} data-testid="trip-total">
               {formatPrice(effectiveTotalPrice)}
@@ -1572,8 +1572,8 @@ export default function TripDetailPage({
         verdict={pairVerdict}
         insights={routeInsights}
         {...pairLabels({
-          trackFlights: verdictTrackFlights,
-          trackHotels: verdictTrackHotels,
+          trackFlights: trackFlights,
+          trackHotels: trackHotels,
           flightLabel: selectedFlightLabel,
           hotelLabel: selectedHotelLabel,
         })}
@@ -1679,7 +1679,7 @@ export default function TripDetailPage({
         {/* Offers panel — tabs when tracking both, plain list when flights-only */}
         <Card className={styles.listCard}>
           <CardContent className={styles.listCardContent}>
-            {hasHotelTracking ? (
+            {trackHotels ? (
               <>
                 <div className={styles.offersTabs}>
                   <button

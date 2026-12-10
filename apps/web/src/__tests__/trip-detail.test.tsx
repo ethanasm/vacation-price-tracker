@@ -1550,7 +1550,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Flight (min)")).toBeInTheDocument();
         expect(screen.getByText("Hotel (min)")).toBeInTheDocument();
       });
-      expect(screen.getByRole("radio", { name: "Total" })).toBeChecked();
+      expect(screen.getByRole("button", { name: "Total" })).toHaveAttribute("aria-pressed", "true");
       expect(screen.queryByText("Route typical range")).not.toBeInTheDocument();
       expect(screen.queryByTestId("reference-area")).not.toBeInTheDocument();
     });
@@ -1585,22 +1585,32 @@ describe("TripDetailPage", () => {
         const user = userEvent.setup();
         await renderTrip();
 
-        await user.click(screen.getByRole("radio", { name: "Flight" }));
-        expect(screen.getByRole("radio", { name: "Flight" })).toBeChecked();
+        await user.click(screen.getByRole("button", { name: "Flight" }));
+        expect(screen.getByRole("button", { name: "Flight" })).toHaveAttribute("aria-pressed", "true");
         expect(screen.getByText("Route typical range")).toBeInTheDocument();
         expect(screen.getByText("Route history (Google)")).toBeInTheDocument();
         expect(screen.getByTestId("reference-area")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("radio", { name: "Hotel" }));
+        await user.click(screen.getByRole("button", { name: "Hotel" }));
         expect(screen.queryByText("Route typical range")).not.toBeInTheDocument();
         expect(screen.queryByTestId("reference-area")).not.toBeInTheDocument();
         expect(screen.queryByText("Flight (min)")).not.toBeInTheDocument();
         expect(screen.getByText("Hotel (min)")).toBeInTheDocument();
       });
 
+      it("treats track_hotels=false with hotel_prefs as flight-only everywhere", async () => {
+        await renderTrip({ ...baseTripData, track_hotels: false });
+        expect(screen.queryByRole("group", { name: "Chart view" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Hotel" })).not.toBeInTheDocument();
+        expect(screen.queryByText("Hotel (min)")).not.toBeInTheDocument();
+        expect(screen.getByText("Flight (min)")).toBeInTheDocument();
+        // No Hotel tile in the summary bar.
+        expect(screen.queryByText("Hotel")).not.toBeInTheDocument();
+      });
+
       it("hides the switch on a flight-only trip and shows the flight view", async () => {
         await renderTrip({ ...baseTripData, hotel_prefs: null });
-        expect(screen.queryByRole("radiogroup", { name: "Chart view" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("group", { name: "Chart view" })).not.toBeInTheDocument();
         expect(screen.getByText("Flight (min)")).toBeInTheDocument();
         expect(screen.queryByText("Hotel (min)")).not.toBeInTheDocument();
       });

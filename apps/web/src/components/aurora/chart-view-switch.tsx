@@ -7,7 +7,7 @@ const LABELS: Record<ChartView, string> = {
   hotel: "Hotel",
 };
 
-/** Segmented Total | Flight | Hotel control for the price chart (radio group). */
+/** Segmented Total | Flight | Hotel control for the price chart (toggle-button group). */
 export function ChartViewSwitch({
   views,
   value,
@@ -18,13 +18,12 @@ export function ChartViewSwitch({
   onChange: (view: ChartView) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label="Chart view" className={styles.track}>
+    <div role="group" aria-label="Chart view" className={styles.track}>
       {views.map((view) => (
         <button
           key={view}
           type="button"
-          role="radio"
-          aria-checked={view === value}
+          aria-pressed={view === value}
           className={view === value ? `${styles.seg} ${styles.on}` : styles.seg}
           onClick={() => onChange(view)}
         >

@@ -31,7 +31,7 @@ describe("PairVerdictStrip", () => {
   it("renders the learning state without a gauge", () => {
     const { container } = render(
       <PairVerdictStrip
-        verdict={verdict({ state: "learning", countedDays: 2, daysTracked: 3, low: 1400, high: 1450 })}
+        verdict={verdict({ state: "learning", countedDays: 3, daysTracked: 9, low: 1400, high: 1450 })}
         insights={null}
         flightLabel="Delta 9:00 nonstop"
         hotelLabel="Hotel Lumen"
@@ -41,6 +41,36 @@ describe("PairVerdictStrip", () => {
     expect(screen.getByText("Tracking this pair for 3 days.")).toBeInTheDocument();
     expect(screen.getByText("A verdict needs about 5 days of prices.")).toBeInTheDocument();
     expect(container.querySelector('[data-testid="verdict-gauge"]')).toBeNull();
+  });
+
+  it("pluralizes counted days and shows a waiting headline at zero", () => {
+    const { rerender } = render(
+      <PairVerdictStrip
+        verdict={verdict({ state: "learning", countedDays: 1, daysTracked: 4 })}
+        insights={null}
+        flightLabel="F"
+        hotelLabel="H"
+      />
+    );
+    expect(screen.getByText("Tracking this pair for 1 day.")).toBeInTheDocument();
+    rerender(
+      <PairVerdictStrip
+        verdict={verdict({
+          state: "learning",
+          countedDays: 0,
+          daysTracked: 0,
+          current: null,
+          low: null,
+          high: null,
+          firstDay: null,
+        })}
+        insights={null}
+        flightLabel="F"
+        hotelLabel="H"
+      />
+    );
+    expect(screen.getByText("Waiting for the first full check of this pair.")).toBeInTheDocument();
+    expect(screen.getByText("A verdict needs about 5 days of prices.")).toBeInTheDocument();
   });
 
   it("renders the lowest state with the gauge and its range", () => {
@@ -54,6 +84,13 @@ describe("PairVerdictStrip", () => {
     expect(screen.getByText("High $1,540")).toBeInTheDocument();
     expect(screen.getByText("since Nov 16")).toBeInTheDocument();
     expect(screen.getByText("Delta 9:00 nonstop + Hotel Lumen")).toBeInTheDocument();
+    // No route line here, so the footnote must not credit Google Flights.
+    expect(screen.getByText("Pair range from your tracking")).toBeInTheDocument();
+    expect(screen.queryByText(/Google Flights/)).toBeNull();
+  });
+
+  it("credits Google Flights in the footnote only when the route line renders", () => {
+    render(<PairVerdictStrip verdict={verdict()} insights={typical} flightLabel="F" hotelLabel="H" />);
     expect(
       screen.getByText("Pair range from your tracking · route fares via Google Flights")
     ).toBeInTheDocument();
