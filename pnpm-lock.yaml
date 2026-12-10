@@ -144,7 +144,7 @@ importers:
         version: 57.0.3(expo@57.0.34)(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))
       lucide-react-native:
         specifier: ^1.47.0
-        version: 1.47.0(react-native-svg@15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
+        version: 1.47.0(react-native-svg@15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -167,8 +167,8 @@ importers:
         specifier: 4.25.2
         version: 4.25.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
       react-native-svg:
-        specifier: 15.16.1
-        version: 15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
+        specifier: 15.16.2
+        version: 15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
       react-native-web:
         specifier: ~0.21.4
         version: 0.21.4(encoding@0.1.13)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -5557,8 +5557,8 @@ packages:
     resolution: {integrity: sha512-PPnnSJq3azKOIewXR/uppBV/6h98dprBJ/WaQ9Qgj10xX1lJLNfg+XShpbsrSqcDSy2yYYyhfXM1wWhftqgyzw==}
     engines: {node: '>=10.13.0'}
 
-  enhanced-resolve@5.27.1:
-    resolution: {integrity: sha512-QnT3ioXm47iCbUZ4yz+I04XStINU9hslvd0XuifFqp9VjkEP3tOAhmhfbRCn4W5uFlpP76XqzFh4eQ8wRGRWMQ==}
+  enhanced-resolve@5.27.2:
+    resolution: {integrity: sha512-Cpp3nuaI7ZdgEsvVP6zzk08uxrfGTSUnDwijv6PZfe8qHjcUYv5X9bJF71WTt5HwOeaeVandf9zACK4jcWroNw==}
     engines: {node: '>=10.13.0'}
 
   entities@4.5.0:
@@ -6274,6 +6274,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@14.0.7:
     resolution: {integrity: sha512-ob8P0VbyEjcLG2ycNYmzYhZj65kkcN5b7tt5moGhTq3rkXtuU8MB+i0GIzPtLnSHVF2DkK4M+nQRojDvsOGVJw==}
@@ -8042,8 +8043,8 @@ packages:
       react: 19.2.3
       react-native: '>=0.82.0'
 
-  react-native-svg@15.16.1:
-    resolution: {integrity: sha512-Y4hCfg0o9ovGJYnNIySph5xWGqzawhW7MB2AjMUTpqJkrtPAx5XCeSk+jRMux2hanUvi9KvdVf2aZu0OFWtjgw==}
+  react-native-svg@15.16.2:
+    resolution: {integrity: sha512-rmTypF/Sdmy71MUUdKLgwSe2YgjWHbSLmM1+r1/QY24zpwVI5NMrbljs27zmXyy+tYAMtq6VnUuNwmnjNF71Tw==}
     peerDependencies:
       react: 19.2.3
       react-native: '*'
@@ -8459,6 +8460,16 @@ packages:
       webpack:
         optional: true
 
+  schema-utils@4.8.7:
+    resolution: {integrity: sha512-TL0+BLZQMYoG5cSl7jn7SnQKYXMZPrffVBvvQHI47awo/mYo708xdEepGvK6LZ+Y1in9lo7EfcrO7R//OQifZQ==}
+    engines: {node: '>= 10.13.0'}
+    hasBin: true
+    peerDependencies:
+      webpack: ^5.0.0
+    peerDependenciesMeta:
+      webpack:
+        optional: true
+
   secure-compare@3.0.1:
     resolution: {integrity: sha512-AckIIV90rPDcBcglUwXPF3kg0P0qmPsPXAj6BBEENQE1p5yA1xfmDJzfi1Tappj37Pv2mVbKpL3Z1T+Nn7k1Qw==}
 
@@ -8822,8 +8833,8 @@ packages:
     resolution: {integrity: sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==}
     engines: {node: '>=6'}
 
-  tapable@2.3.4:
-    resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
+  tapable@2.3.6:
+    resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
 
   tar-stream@2.2.0:
@@ -15409,10 +15420,10 @@ snapshots:
       graceful-fs: 4.2.11
       tapable: 2.3.3
 
-  enhanced-resolve@5.27.1:
+  enhanced-resolve@5.27.2:
     dependencies:
       graceful-fs: 4.2.12
-      tapable: 2.3.4
+      tapable: 2.3.6
 
   entities@4.5.0: {}
 
@@ -17445,11 +17456,11 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react-native@1.47.0(react-native-svg@15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
+  lucide-react-native@1.47.0(react-native-svg@15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
     dependencies:
       react: 19.2.3
       react-native: 0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3)
-      react-native-svg: 15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
+      react-native-svg: 15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
 
   lucide-react@1.46.0(react@19.2.3):
     dependencies:
@@ -18854,7 +18865,7 @@ snapshots:
       react-native: 0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3)
       warn-once: 0.1.1
 
-  react-native-svg@15.16.1(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
+  react-native-svg@15.16.2(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3):
     dependencies:
       css-select: 5.2.2
       css-tree: 1.1.3
@@ -19366,6 +19377,15 @@ snapshots:
     optionalDependencies:
       webpack: 5.105.2(esbuild@0.28.2)
 
+  schema-utils@4.8.7(webpack@5.105.2(esbuild@0.28.2)):
+    dependencies:
+      '@types/json-schema': 7.0.15
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      ajv-keywords: 5.1.0(ajv@8.20.0)
+    optionalDependencies:
+      webpack: 5.105.2(esbuild@0.28.2)
+
   secure-compare@3.0.1: {}
 
   secure-json-parse@4.1.1: {}
@@ -19779,7 +19799,7 @@ snapshots:
 
   tapable@2.3.3: {}
 
-  tapable@2.3.4: {}
+  tapable@2.3.6: {}
 
   tar-stream@2.2.0:
     dependencies:
@@ -19827,7 +19847,7 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       jest-worker: 27.5.1
-      schema-utils: 4.8.5(webpack@5.105.2(esbuild@0.28.2))
+      schema-utils: 4.8.7(webpack@5.105.2(esbuild@0.28.2))
       terser: 5.51.4
       webpack: 5.105.2(esbuild@0.28.2)
     optionalDependencies:
@@ -20266,7 +20286,7 @@ snapshots:
       acorn-import-phases: 1.0.4(acorn@8.19.0)
       browserslist: 4.29.6
       chrome-trace-event: 1.0.4
-      enhanced-resolve: 5.27.1
+      enhanced-resolve: 5.27.2
       es-module-lexer: 2.3.2
       eslint-scope: 5.1.1
       events: 3.3.0
@@ -20276,8 +20296,8 @@ snapshots:
       loader-runner: 4.3.2
       mime-types: 2.1.35
       neo-async: 2.6.2
-      schema-utils: 4.8.5(webpack@5.105.2(esbuild@0.28.2))
-      tapable: 2.3.4
+      schema-utils: 4.8.7(webpack@5.105.2(esbuild@0.28.2))
+      tapable: 2.3.6
       terser-webpack-plugin: 5.6.1(esbuild@0.28.2)(webpack@5.105.2(esbuild@0.28.2))
       watchpack: 2.6.4
       webpack-sources: 3.7.1
