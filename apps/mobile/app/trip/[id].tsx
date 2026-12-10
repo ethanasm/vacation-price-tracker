@@ -41,6 +41,7 @@ import {
   type PriceSnapshot,
 } from '@/lib/aurora';
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
+import { trackedSides, tripOffers } from '@/lib/offer-snapshot';
 import type { TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
@@ -195,10 +196,9 @@ export default function TripDetailScreen(): React.JSX.Element {
   }
 
   const history = query.data.price_history ?? [];
-  const flights = (history.find((s) => (s.flight_offers ?? []).length > 0)?.flight_offers ??
-    []) as FlightOffer[];
-  const hotels = (history.find((s) => (s.hotel_offers ?? []).length > 0)?.hotel_offers ??
-    []) as HotelOffer[];
+  // Both lists come from one check (see offerSnapshot), so the picked pair's
+  // total was quoted together.
+  const { flights, hotels } = tripOffers(history, query.data.trip);
   // Re-mount the interactive body (re-seeding the cheapest selection) whenever
   // the offer set changes — e.g. after a Refresh brings a fresh snapshot.
   const seedKey = `${flights.map((f) => f.id).join(',')}|${hotels.map((h) => h.id).join(',')}`;
@@ -256,8 +256,7 @@ function TripDetailBody({
   });
   const cheapestHotelOffer = hotelOfferPrices.length > 0 ? Math.min(...hotelOfferPrices) : null;
   // What the pair verdict and chart views track (the web page's definitions).
-  const trackFlights = trip.track_flights !== false;
-  const trackHotels = trip.hotel_prefs != null && trip.track_hotels !== false;
+  const { trackFlights, trackHotels } = trackedSides(trip);
   // Only tracked sides count, so the total always matches the hero's breakdown.
   const tripTotal = computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);
   const selectedFlightKey = selectedFlight ? flightStableKey(selectedFlight) : null;

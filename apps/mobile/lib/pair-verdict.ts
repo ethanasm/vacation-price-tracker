@@ -21,7 +21,7 @@ export interface PairVerdict {
   state: VerdictState;
   /** Days where every tracked side was found. */
   countedDays: number;
-  /** Pair price in the newest snapshot (the latest check); falls back to the latest counted day's minimum. */
+  /** Pair price in the newest check that priced the pair (where trip detail reads its offers); falls back to the latest counted day's minimum. */
   current: number | null;
   low: number | null;
   high: number | null;
@@ -89,6 +89,21 @@ function newestPairPrice(
   return total;
 }
 
+/**
+ * The selected pair's price in the newest check that priced it (every tracked
+ * side of the pick present). That is the check trip detail reads its offers
+ * from (`offerSnapshot` in lib/offer-snapshot.ts), so the verdict's "today"
+ * matches the hero's total. Null when no check priced the pair.
+ */
+function latestPairPrice(history: PriceSnapshot[], input: Omit<VerdictInput, 'now'>): number | null {
+  const newestFirst = [...history].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  for (const snapshot of newestFirst) {
+    const price = newestPairPrice(snapshot, input);
+    if (price !== null) return price;
+  }
+  return null;
+}
+
 /** Smallest |change| the trend chip shows; anything less would read "0.0%". */
 const TREND_MIN_PCT = 0.05;
 
@@ -117,14 +132,12 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
 
   const byDay = new Map<string, PriceSnapshot[]>();
   let lastCheckedAt: string | null = null;
-  let newest: PriceSnapshot | null = null;
   for (const snapshot of history) {
     const day = snapshot.created_at.slice(0, 10);
     if (!day) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), snapshot]);
     if (lastCheckedAt === null || Date.parse(snapshot.created_at) > Date.parse(lastCheckedAt)) {
       lastCheckedAt = snapshot.created_at;
-      newest = snapshot;
     }
   }
 
@@ -183,9 +196,11 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
   const latest = prices[prices.length - 1];
   const firstDay = prices[0].day;
   const daysTracked = Math.round((Date.parse(latest.day) - Date.parse(firstDay)) / DAY_MS) + 1;
-  // "Today" is the latest check: the pair's price in the newest snapshot, so a
-  // cheaper earlier-today quote still counts toward `low` but not `current`.
-  const current = newestPairPrice(newest, input) ?? latest.price;
+  // "Today" is the latest check that priced the pair, so a cheaper
+  // earlier-today quote still counts toward `low` but not `current`. A newer
+  // check that missed a tracked side is skipped rather than falling back to
+  // the day's per-side minimums, which can mix prices from two checks.
+  const current = latestPairPrice(history, input) ?? latest.price;
   const aboveLow = current - low;
 
   let state: VerdictState;
