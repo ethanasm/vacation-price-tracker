@@ -492,6 +492,42 @@ async def test_malformed_route_insights_degrade_to_null(client_with_csrf, test_s
     assert snap["route_insights"] is None
 
 
+def test_malformed_route_insights_warning_carries_an_event(caplog):
+    """Only records with an ``event`` field ship to Axiom."""
+    import logging
+
+    snapshot = PriceSnapshot(
+        id=uuid.uuid4(), trip_id=uuid.uuid4(), created_at=datetime.now(UTC), raw_data={},
+        route_insights={"typical_low": "cheap"},
+    )
+    with caplog.at_level(logging.WARNING):
+        trips_module._snapshot_to_response(snapshot)
+    [record] = [r for r in caplog.records if "route_insights" in r.getMessage()]
+    assert record.event == "trips.route_insights.malformed"
+    assert record.snapshot_id == str(snapshot.id)
+
+
+@pytest.mark.asyncio
+async def test_missing_route_insights_store_as_sql_null(test_session):
+    """A snapshot without insights matches ``route_insights IS NULL``, not JSON null."""
+    trip = Trip(
+        id=uuid.uuid4(), user_id=uuid.uuid4(), name="Null insights", origin_airport="SFO",
+        destination_code="JFK", depart_date=date(2027, 1, 20), return_date=date(2027, 1, 27),
+    )
+    snapshot = PriceSnapshot(trip_id=trip.id, created_at=datetime.now(UTC), route_insights=None)
+    test_session.add(snapshot)
+    await test_session.commit()
+
+    found = (
+        await test_session.execute(
+            select(PriceSnapshot.id).where(
+                PriceSnapshot.id == snapshot.id, PriceSnapshot.route_insights.is_(None)
+            )
+        )
+    ).first()
+    assert found is not None
+
+
 @pytest.mark.asyncio
 async def test_get_trip_details_includes_history(client_with_csrf, test_session, mock_redis, monkeypatch):
     user = await _create_user(test_session, email="detail@example.com")
