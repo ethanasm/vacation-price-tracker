@@ -143,6 +143,18 @@ class TestRouteInsights:
             )
 
 
+    async def test_fetch_route_insights_returns_none_on_a_query_build_error(self):
+        """A bad trip query degrades to no insights, as the docstring promises."""
+        client = _client()
+        with patch.object(client, "_build_query", side_effect=ValueError("bad date")):
+            assert (
+                await client.fetch_route_insights(
+                    "SFO", "JFK", "not-a-date", None, 1, None, None, None
+                )
+                is None
+            )
+
+
 class TestSearchFlights:
     @pytest.mark.asyncio
     async def test_normalizes_direct_flight_with_designators(self):

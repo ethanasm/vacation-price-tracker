@@ -151,7 +151,7 @@ def test_revision_chain_is_linear_and_complete() -> None:
 
 
 def test_snapshot_route_insights_migration_adds_and_drops_column() -> None:
-    """Run 014's upgrade/downgrade against a throwaway SQLite table."""
+    """Run 015's upgrade/downgrade against a throwaway SQLite table."""
     import importlib.util
 
     import sqlalchemy as sa

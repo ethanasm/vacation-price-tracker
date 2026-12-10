@@ -40,10 +40,11 @@ class PriceSnapshot(SQLModel, table=True):
     )
     # Google route price insights (verdict, typical band, history) as produced
     # by price_insights_to_json. Nullable: absent for older rows and for
-    # providers that don't expose insights.
+    # providers that don't expose insights. none_as_null: a missing value is SQL
+    # NULL, so ``route_insights IS NULL`` finds it (not a JSON ``null``).
     route_insights: dict[str, Any] | None = Field(
         default=None,
-        sa_column=Column(JSON, nullable=True),
+        sa_column=Column(JSON(none_as_null=True), nullable=True),
     )
     # Which flight provider the snapshot's data was fetched from
     # ("skiplagged" / "kiwi" / "fast_flights" / "skiplagged_mock"). Nullable:

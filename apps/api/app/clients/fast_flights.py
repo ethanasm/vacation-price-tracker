@@ -339,12 +339,18 @@ class FastFlightsClient:
                 airlines,
             )
             page = await self._fetch_page(query, route_label)
-        except FastFlightsError as exc:
+        except GlobalBudgetExceeded:
+            raise
+        except Exception as exc:
+            # Any failure, a bad query included, means no insights; the fares
+            # come from their own search, so nothing else is lost.
             logger.warning(
-                "fast-flights route insights failed for %s: %s",
-                route_label,
-                exc,
-                extra={"event": "fast_flights.route_insights_failed"},
+                "fast-flights route insights failed",
+                extra={
+                    "event": "fast_flights.route_insights_failed",
+                    "route": route_label,
+                    "error_type": type(exc).__name__,
+                },
             )
             return None
         return page.price_insights
