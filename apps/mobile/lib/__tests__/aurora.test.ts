@@ -16,6 +16,7 @@ import {
   buildChartSeries,
   PROVIDER_META,
   flightSummaryLine,
+  connectionAirport,
   returnSummaryLine,
   displayLegs,
   clockLabel,
@@ -803,4 +804,21 @@ test('fittedTicks anchors clean steps inside the fitted domain', () => {
 
 test('fittedTicks degrades to the lower bound for a degenerate domain', () => {
   assert.deepEqual(fittedTicks([200, 200]), [200]);
+});
+
+test('a nonstop outbound with a connecting return: summary says nonstop, via is the return connection', () => {
+  const seg = (from: string, to: string) =>
+    ({ carrier_code: 'AS', flight_number: 'AS1', departure_airport: from, arrival_airport: to,
+       departure_time: '2026-12-20T07:00:00', arrival_time: '2026-12-20T10:38:00' });
+  // The API's `stops` is the worst leg, so 2 here though outbound is nonstop.
+  const offer = {
+    id: 'as-koa', price: '4895', stops: 2, round_trip_total: false,
+    itineraries: [
+      { direction: 'outbound', stops: 0, segments: [seg('SFO', 'KOA')] },
+      { direction: 'return', stops: 2, segments: [seg('KOA', 'HNL'), seg('HNL', 'LIH'), seg('LIH', 'SFO')] },
+    ],
+  } as unknown as FlightOffer;
+  assert.ok(flightSummaryLine(offer).endsWith('· nonstop'));
+  assert.equal(connectionAirport(displayLegs(offer)), 'HNL');
+  assert.equal(connectionAirport(displayLegs((flights as FlightOffer[])[0])), null);
 });

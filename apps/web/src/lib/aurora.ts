@@ -78,10 +78,12 @@ export function multiCarrierSubtitle(flight: ApiFlightOffer): string | null {
 export function stopsBadge(
   flight: ApiFlightOffer,
 ): { label: string; tone: "success" | "warning" } {
+  // `stops` is the most stops on any leg (API-normalized), so 0 means nonstop
+  // both ways. The via airport is the first connection on whichever leg has one.
   const stops = flight.stops ?? 0;
   if (stops === 0) return { label: "NON-STOP", tone: "success" };
-  const outbound = flight.itineraries?.[0]?.segments ?? [];
-  const via = outbound.length > 1 ? outbound[0]?.arrival_airport ?? null : null;
+  const connecting = flight.itineraries?.find((it) => (it.segments?.length ?? 0) > 1);
+  const via = connecting?.segments?.[0]?.arrival_airport ?? null;
   const base = `${stops} STOP${stops > 1 ? "S" : ""}`;
   return { label: via ? `${base} · ${via}` : base, tone: "warning" };
 }

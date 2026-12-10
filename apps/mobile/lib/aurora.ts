@@ -246,7 +246,18 @@ export function flightSummaryLine(offer: FlightOffer): string {
   const arr = last?.arrival_airport ?? '';
   const depT = clockLabel(first?.departure_time ?? offer.departure_time);
   const arrT = clockLabel(last?.arrival_time ?? offer.arrival_time);
-  return `${depT} ${dep} → ${arrT} ${arr} · ${stopsWord(offer.stops)}`.trim();
+  // This line describes the outbound leg only; `offer.stops` is the worst leg
+  // of the round trip, so it would mislabel a nonstop outbound.
+  return `${depT} ${dep} → ${arrT} ${arr} · ${stopsWord(outbound?.stops ?? offer.stops)}`.trim();
+}
+
+/**
+ * First connecting airport on whichever leg has a connection (outbound first),
+ * for the stops badge's "via". `null` when every leg is a single segment.
+ */
+export function connectionAirport(legs: FlightLeg[]): string | null {
+  const connecting = legs.find((l) => l.segments.length > 1);
+  return connecting?.segments[0]?.arrival_airport ?? null;
 }
 
 /**

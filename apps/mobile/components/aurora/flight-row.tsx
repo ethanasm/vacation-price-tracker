@@ -6,6 +6,7 @@ import { useTheme } from '@/lib/theme';
 import {
   airlineChip,
   stopsBadge,
+  connectionAirport,
   layoverLabel,
   multiCarrierSubtitle,
   flightSummaryLine,
@@ -55,11 +56,12 @@ export function FlightRow({
   const { tokens } = useTheme();
   const c = tokens.color;
   const legs = displayLegs(offer);
-  const outbound = legs.find((l) => l.label === 'OUTBOUND')?.segments ?? [];
   // Carrier codes span every leg so a return-only codeshare still reads as multi-carrier.
   const codes = carrierCodes(legs.flatMap((l) => l.segments));
   const multiCarrier = codes.length > 1;
-  const viaCode = offer.stops > 0 ? outbound[0]?.arrival_airport ?? null : null;
+  // `offer.stops` is the worst leg (0 = nonstop both ways), so the via airport
+  // comes from whichever leg actually connects.
+  const viaCode = offer.stops > 0 ? connectionAirport(legs) : null;
   const badge = stopsBadge(offer.stops, viaCode);
   const price = formatMoneyString(offer.price);
   const returnLine = returnSummaryLine(offer);

@@ -440,7 +440,38 @@ def _parse_fast_flights_offer_safe(item: dict, index: int) -> FlightOffer | None
         return None
 
 
+def _round_trip_stops(
+    stops: int, itineraries: list[FlightItinerary], return_flight: dict | None
+) -> int:
+    """The most stops on any leg of an offer.
+
+    Providers report a top-level ``stops`` for the outbound leg only, so a
+    nonstop outbound paired with a connecting return read as nonstop. In VPT
+    an offer is nonstop only when *every* leg is, so ``FlightOffer.stops`` is
+    the worst leg's count and ``stops == 0`` means nonstop both ways.
+    """
+    legs = [stops, *(it.stops for it in itineraries)]
+    return_stops = (return_flight or {}).get("stops")
+    if isinstance(return_stops, int):
+        legs.append(return_stops)
+    return max(0, *legs)
+
+
 def _parse_flight_offer(item: dict, index: int, flights_data: dict) -> FlightOffer | None:
+    """Parse one stored flight offer, whichever provider it came from.
+
+    ``stops`` is normalized here, once, for every provider: see
+    ``_round_trip_stops``.
+    """
+    offer = _parse_provider_flight_offer(item, index, flights_data)
+    if offer is not None:
+        offer.stops = _round_trip_stops(offer.stops, offer.itineraries, offer.return_flight)
+    return offer
+
+
+def _parse_provider_flight_offer(
+    item: dict, index: int, flights_data: dict
+) -> FlightOffer | None:
     """Parse a single Skiplagged-shaped flight offer from raw data.
 
     Skiplagged offers have flattened fields:
