@@ -812,8 +812,7 @@ export default function DashboardPage() {
           {!error && !isLoading && trips.length > 0 && (
             <div className={styles.tableFooter}>
               <span>
-                Showing {trips.length} of {trips.length} trip
-                {trips.length === 1 ? "" : "s"}
+                {trips.length} trip{trips.length === 1 ? "" : "s"}
               </span>
               <span>
                 {lastRefreshed

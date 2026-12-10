@@ -472,7 +472,9 @@
 /* Pinned table footer */
 .tableFooter {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 0.25rem 1rem;
   padding: 10px 16px;
   border-top: 1px solid var(--aurora-hairline);
   font-size: 12px;

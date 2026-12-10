@@ -120,7 +120,7 @@ describe("Dashboard (Aurora)", () => {
     expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
     expect(screen.getByText("PAUSED")).toHaveClass("aurora-chip-paused");
     expect(screen.getByText("$789")).toBeInTheDocument();
-    expect(screen.getByText(/Showing 2 of 2 trips/i)).toBeInTheDocument();
+    expect(screen.getByText(/^2 trips$/)).toBeInTheDocument();
     expect(screen.getByText(/Last refreshed .* · daily at 6:00 AM/i)).toBeInTheDocument();
   });
 

@@ -144,6 +144,7 @@ export function FloatingChatToggle({
       onClick={() => onToggle(true)}
       className="fixed bottom-4 right-4 z-50 h-14 w-14 rounded-full shadow-lg"
       aria-label="Open chat"
+      data-floating-chat-toggle
     >
       <MessageSquare className="h-6 w-6" />
       {unreadCount > 0 && (
