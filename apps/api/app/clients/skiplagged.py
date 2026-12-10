@@ -735,9 +735,23 @@ class SkiplaggedClient:
         """Internal: search one page of hotels, returning (result, pagination).
 
         The window is clamped to HOTEL_SEARCH_RESULT_CAP so the request is never
-        one the provider refuses.
+        one the provider refuses. An offset at or past the cap has nothing left
+        to serve, so it returns an empty page without a call.
         """
-        offset = min(max(offset, 0), HOTEL_SEARCH_RESULT_CAP - 1)
+        offset = max(offset, 0)
+        if offset >= HOTEL_SEARCH_RESULT_CAP:
+            empty = HotelSearchResult(
+                hotels=[],
+                city=city,
+                checkin=checkin,
+                checkout=checkout,
+                provider="skiplagged",
+                total_results=0,
+                currency="USD",
+                success=True,
+                error=None,
+            )
+            return empty, {"hasMoreResults": False}
         limit = max(1, min(limit, HOTEL_SEARCH_RESULT_CAP - offset))
         params: dict[str, Any] = {
             "city": city,
@@ -802,6 +816,7 @@ class SkiplaggedClient:
         """
         all_hotels: list[HotelSearchHotel] = []
         offset = 0
+        limit = max(1, min(limit, HOTEL_SEARCH_RESULT_CAP))
 
         for page in range(max_pages):
             page_limit = min(limit, HOTEL_SEARCH_RESULT_CAP - offset)

@@ -1109,6 +1109,45 @@ async def test_fetch_hotels_details_failure_falls_back_to_search_data(monkeypatc
     assert pc._extract_min_price([offer]) is None
 
 
+@pytest.mark.asyncio
+async def test_fetch_hotels_partial_search_is_recorded_as_an_error(monkeypatch):
+    """A search that kept earlier pages after a later page failed still returns
+    its offers, but carries the error so the snapshot counts as degraded."""
+    from decimal import Decimal
+    from unittest.mock import AsyncMock, patch
+
+    from app.schemas.hotel_search import HotelSearchHotel, HotelSearchResult
+
+    monkeypatch.setattr(pc.settings, "mock_skiplagged_api", False)
+
+    hotel = HotelSearchHotel(
+        id="hotel-1",
+        name="Page One Hotel",
+        star_rating=3,
+        price_per_night=Decimal("120"),
+        price_currency="USD",
+    )
+    mock_client = AsyncMock()
+    mock_client.search_hotels_all = AsyncMock(
+        return_value=HotelSearchResult(
+            hotels=[hotel],
+            city="YYZ",
+            checkin="2026-09-10",
+            checkout="2026-09-15",
+            total_results=1,
+            success=True,
+            error="page 2 refused",
+        )
+    )
+    mock_client.get_hotel_details = AsyncMock(side_effect=RuntimeError("no details"))
+
+    with patch("worker.activities.price_check.SkiplaggedClient", return_value=mock_client):
+        result = await pc.fetch_hotels_activity(sample_trip_details)
+
+    assert [o["id"] for o in result["offers"]] == ["hotel-1"]
+    assert result["error"] == "page 2 refused"
+
+
 # ---------------------------------------------------------------------------
 # Coverage: helper branches for carrier extraction and hotel matching
 # ---------------------------------------------------------------------------
@@ -1170,7 +1209,7 @@ async def test_fetch_hotels_activity_uses_city_field(monkeypatch):
     class FakeClient:
         async def search_hotels_all(self, *, city, checkin, checkout, adults, rooms, max_pages):
             captured["city"] = city
-            return SimpleNamespace(hotels=[], total_results=0)
+            return SimpleNamespace(hotels=[], total_results=0, error=None)
 
         async def get_hotel_details(self, **kwargs):
             raise AssertionError("Should not be called when no hotels are returned")
@@ -1214,7 +1253,7 @@ async def test_fetch_hotels_activity_falls_back_to_destination_code(monkeypatch,
     class FakeClient:
         async def search_hotels_all(self, *, city, checkin, checkout, adults, rooms, max_pages):
             captured["city"] = city
-            return SimpleNamespace(hotels=[], total_results=0)
+            return SimpleNamespace(hotels=[], total_results=0, error=None)
 
     monkeypatch.setattr(pc, "SkiplaggedClient", lambda: FakeClient())
     monkeypatch.setattr(pc.settings, "mock_skiplagged_api", False)

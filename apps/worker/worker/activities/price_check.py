@@ -461,7 +461,9 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
     return {
         "offers": offers,
         "raw": {"provider": "skiplagged", "total_results": hotel_result.total_results},
-        "error": None,
+        # Set when a later search page failed and only earlier pages came back,
+        # so the snapshot is marked degraded and a retry can replace it.
+        "error": hotel_result.error,
     }
 
 

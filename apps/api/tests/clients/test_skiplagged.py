@@ -667,7 +667,8 @@ class TestSkiplaggedHotelPageWindow:
         [
             (80, 50, (50, 50)),
             (150, 0, (100, 0)),
-            (75, 120, (1, 99)),
+            (0, 0, (1, 0)),
+            (75, -5, (75, 0)),
         ],
     )
     async def test_single_page_window_is_clamped(self, limit, offset, expected):
@@ -679,6 +680,37 @@ class TestSkiplaggedHotelPageWindow:
 
         params = mock_call.call_args.args[1]
         assert (params["limit"], params["offset"]) == expected
+
+
+    @pytest.mark.anyio
+    async def test_offset_past_the_cap_returns_empty_without_a_call(self):
+        client = SkiplaggedClient()
+        mock_call = AsyncMock()
+
+        with patch.object(client, "_call_mcp", mock_call):
+            result = await client.search_hotels("Paris", "2026-06-15", "2026-06-18", offset=100)
+
+        mock_call.assert_not_awaited()
+        assert result.success is True
+        assert result.hotels == []
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("limit", [0, -10])
+    async def test_non_positive_limit_still_advances(self, limit):
+        client = SkiplaggedClient()
+        calls: list[tuple[int, int]] = []
+
+        async def fake_call(tool, params):
+            calls.append((params["limit"], params["offset"]))
+            return _hotels_page(params["offset"], params["limit"], has_more=True)
+
+        with patch.object(client, "_call_mcp", side_effect=fake_call):
+            result = await client.search_hotels_all(
+                "Paris", "2026-06-15", "2026-06-18", limit=limit, max_pages=3,
+            )
+
+        assert calls == [(1, 0), (1, 1), (1, 2)]
+        assert [h.id for h in result.hotels] == ["hotel_0", "hotel_1", "hotel_2"]
 
 
 class TestSkiplaggedHotelPartialPages:
