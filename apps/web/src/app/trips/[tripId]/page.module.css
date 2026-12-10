@@ -4,7 +4,10 @@
   flex-direction: column;
   gap: 0.5rem;
   height: 100%;
-  overflow: hidden;
+  /* Scrolls only when the window is too short for the header, verdict strip
+     and the offers grid's minimum height; otherwise everything fits. */
+  overflow-x: hidden;
+  overflow-y: auto;
   /* Bottom gutter so the panels' soft shadow fully fades before this boundary
      clips, instead of cutting off hard at the panel's bottom edge. */
   padding-bottom: 0.75rem;
@@ -268,13 +271,15 @@
   }
 }
 
-/* Aurora offers layout — chart left, offers right; stacks below 820px. */
+/* Aurora offers layout — chart left, offers right; stacks below 820px.
+   The floor keeps the chart readable on short windows (e.g. 900x700, where
+   the verdict strip wraps to two rows); the page scrolls instead. */
 .offersGrid {
   display: grid;
   grid-template-columns: 1.05fr 0.95fr;
   gap: 16px;
   flex: 1;
-  min-height: 0;
+  min-height: 300px;
 }
 
 @media (max-width: 820px) {

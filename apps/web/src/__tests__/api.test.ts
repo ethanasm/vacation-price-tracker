@@ -389,7 +389,7 @@ describe("API Client", () => {
 
       expect(result).toEqual(mockTripResponse);
       expect(mockFetch).toHaveBeenCalledWith(
-        "https://localhost:8000/v1/trips/1?page=1&limit=50",
+        "https://localhost:8000/v1/trips/1?page=1&limit=100",
         expect.objectContaining({
           credentials: "include",
         })

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from app.clients.fast_flights_parser import parse_flights_page
+from app.clients.fast_flights_parser import parse_flights_page, price_insights_to_json
 from fast_flights import FlightsNotFound
 
 from tests.clients.ff_fixtures import (
@@ -134,10 +134,10 @@ def test_price_history_points_become_local_dates():
 
 @pytest.mark.parametrize(
     ("code", "level"),
-    [(1, "low"), (3, "typical"), (2, None), (None, None), ("high", None), (True, None)],
+    [(1, "low"), (3, "typical"), (4, "typical"), (2, None), (None, None), ("high", None), (True, None)],
 )
 def test_price_level_codes(code, level):
-    # 1 and 3 were matched to the page's own wording; anything else is unknown.
+    # 1, 3 and 4 were matched to the page's own wording; anything else is unknown.
     page = parse_flights_page(page_html(insights=insights_array(level=code)))
     assert page.price_insights.price_level == level
 
@@ -238,3 +238,15 @@ def test_unknown_level_code_is_kept_raw():
     page = parse_flights_page(page_html(insights=insights_array(level=2)))
     assert page.price_insights.price_level is None
     assert page.price_insights.price_level_code == 2
+
+
+def test_price_insights_to_json_round_trips_fields():
+    page = parse_flights_page(page_html(insights=insights_array()))
+    assert price_insights_to_json(page.price_insights) == {
+        "price_level": "typical",
+        "price_level_code": 3,
+        "lowest_price": 159,
+        "typical_low": 90,
+        "typical_high": 210,
+        "history": [["2026-10-10", 189], ["2026-10-11", 159]],
+    }

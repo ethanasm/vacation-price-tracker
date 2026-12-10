@@ -1,8 +1,8 @@
 import logging
 import uuid
-from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +46,7 @@ from app.schemas.trip import (
     PriceSnapshotResponse,
     RefreshStartResponse,
     RefreshStatusResponse,
+    RouteInsights,
     TripCreate,
     TripDetail,
     TripDetailResponse,
@@ -53,6 +54,10 @@ from app.schemas.trip import (
     TripStatusUpdate,
     TripUpdate,
 )
+from app.services.snapshot_prices import coerce_positive_price as _coerce_positive_price
+from app.services.snapshot_prices import extract_price as _extract_price
+from app.services.snapshot_prices import is_nightly_only_hotel as _is_nightly_only_hotel
+from app.services.snapshot_prices import snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
     start_refresh_all_workflow,
@@ -105,6 +110,7 @@ def _notification_prefs_to_schema(prefs: NotificationRule | None) -> Notificatio
 
 
 def _build_trip_response(trip: Trip, snapshot: PriceSnapshot | None) -> TripResponse:
+    flight_price, hotel_price, total_price = snapshot_prices(snapshot) if snapshot else (None, None, None)
     return TripResponse(
         id=trip.id,
         name=trip.name,
@@ -115,9 +121,9 @@ def _build_trip_response(trip: Trip, snapshot: PriceSnapshot | None) -> TripResp
         status=trip.status,
         track_flights=trip.track_flights,
         track_hotels=trip.track_hotels,
-        current_flight_price=snapshot.flight_price if snapshot else None,
-        current_hotel_price=snapshot.hotel_price if snapshot else None,
-        total_price=snapshot.total_price if snapshot else None,
+        current_flight_price=flight_price,
+        current_hotel_price=hotel_price,
+        total_price=total_price,
         last_refreshed=snapshot.created_at if snapshot else None,
     )
 
@@ -149,49 +155,6 @@ async def _get_latest_snapshot(db: AsyncSession, trip_id: uuid.UUID) -> PriceSna
         .limit(1)
     )
     return result.scalars().first()
-
-
-def _extract_price(item: dict) -> str | None:
-    """Extract price from various API response formats."""
-    if "price" in item:
-        price_val = item["price"]
-        if isinstance(price_val, dict):
-            # `amount` may legitimately be 0 — use an explicit None check so a
-            # zero price isn't silently swallowed by an `or` and mistaken for a
-            # missing one. `_coerce_positive_price` rejects the zero downstream.
-            # `amount` is authoritative: a present `amount` (even 0) intentionally
-            # shadows `total`; `total` is only the fallback when `amount` is
-            # absent. Don't "fix" this into an `amount or total` fallback — that
-            # reintroduces the falsy-zero bug this change exists to kill.
-            amount = price_val.get("amount")
-            return amount if amount is not None else price_val.get("total")
-        return str(price_val)
-    if "total_price" in item:
-        return str(item["total_price"])
-    # Hotel offers may nest cheapest room pricing
-    rooms = item.get("rooms")
-    if isinstance(rooms, list) and rooms:
-        prices = [r.get("price_total") for r in rooms if isinstance(r, dict) and r.get("price_total") is not None]
-        if prices:
-            return str(min(prices))
-    return None
-
-
-def _coerce_positive_price(raw: object) -> Decimal | None:
-    """Coerce an extracted price to a positive Decimal, else None.
-
-    A missing, unparseable, zero, or negative price means the provider returned
-    an unpriced/degraded offer (e.g. Skiplagged occasionally returns itineraries
-    with ``amount: 0``). Such offers must not render as a real $0 fare, so they
-    are dropped from the offer list.
-    """
-    if raw is None:
-        return None
-    try:
-        value = Decimal(str(raw))
-    except (InvalidOperation, ValueError, TypeError):
-        return None
-    return value if value > 0 else None
 
 
 def _parse_skiplagged_trip_segments(flight_id: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -622,7 +585,7 @@ def _parse_hotel_offer(item: dict, index: int) -> HotelOffer | None:
     Hotel offers include rooms array with per-room pricing; we take the cheapest
     room total as the representative price.
     """
-    if not isinstance(item, dict):
+    if not isinstance(item, dict) or _is_nightly_only_hotel(item):
         return None
     price = _coerce_positive_price(_extract_price(item))
     if price is None:
@@ -685,15 +648,28 @@ def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
         raw_provider = flights_data.get("provider")
         provider = raw_provider if isinstance(raw_provider, str) else None
 
+    # A malformed stored blob must not 500 the whole trip page.
+    route_insights: RouteInsights | None = None
+    if snapshot.route_insights is not None:
+        try:
+            route_insights = RouteInsights.model_validate(snapshot.route_insights)
+        except ValidationError:
+            logger.warning(
+                "Dropping malformed route_insights on a snapshot",
+                extra={"event": "trips.route_insights.malformed", "snapshot_id": str(snapshot.id)},
+            )
+
+    flight_price, hotel_price, total_price = snapshot_prices(snapshot)
     return PriceSnapshotResponse(
         id=snapshot.id,
-        flight_price=snapshot.flight_price,
-        hotel_price=snapshot.hotel_price,
-        total_price=snapshot.total_price,
+        flight_price=flight_price,
+        hotel_price=hotel_price,
+        total_price=total_price,
         created_at=snapshot.created_at,
         provider=provider,
         flight_offers=flight_offers,
         hotel_offers=hotel_offers,
+        route_insights=route_insights,
     )
 
 

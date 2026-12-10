@@ -1,0 +1,29 @@
+.track {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--aurora-surface);
+}
+
+.seg {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--aurora-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.seg:focus-visible {
+  outline: 2px solid var(--aurora-violet);
+  outline-offset: 1px;
+}
+
+.on {
+  background: var(--aurora-card);
+  color: var(--aurora-on-chip);
+  box-shadow: 0 1px 4px rgba(60, 40, 120, 0.12);
+}

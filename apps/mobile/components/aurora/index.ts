@@ -5,6 +5,8 @@ export { HotelPhoto } from './hotel-photo';
 export { GradientButton } from './gradient-button';
 export { SegmentedControl, type SegmentedOption } from './segmented-control';
 export { PriceChart } from './price-chart';
+export { ChartViewSwitch } from './chart-view-switch';
+export { PairVerdictCard } from './pair-verdict-card';
 // NOTE: settings-cog is deliberately NOT re-exported here — it imports
 // expo-router, and this barrel is consumed by node-run component tests that
 // stub react-native only. Import it directly from './settings-cog'.
