@@ -114,6 +114,8 @@ Card padding `14–20px`; grid/section gaps `12–18px`; row gaps `8–11px`. Tw
 - **Purpose:** Notification preferences.
 - **Layout:** "Settings" title; **Notifications** card with one toggle row — **Email notifications** (on, "Daily digest when a tracked trip drops below your price target"). Centered ~720px column on the full frame. *(Note: the mockups also show an **SMS alerts** row; it was removed because the app has no SMS channel. Don't build it.)* *(Note: an earlier "Trip members" section was intentionally removed — sharing is not part of this product.)*
 
+> **Implementation note:** the shipped apps have no Alerts screen. The mobile tab bar is Trips · Chat, since an Alerts tab only re-listed trips; thresholds live on the trip edit form and price drops arrive as email digests / notifications. The tablet sidebar's "Alerts" entry is likewise not built.
+
 ### Tablet (iPad)
 - **Landscape:** persistent left **sidebar** (Trips / Alerts / Settings + user), center trips list, right assistant pane (three-column).
 - **Portrait:** trip detail — back chevron + title, three stat cards, chart, flights (non-stop + 1-stop).
