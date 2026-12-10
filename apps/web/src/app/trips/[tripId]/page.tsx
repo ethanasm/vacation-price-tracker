@@ -75,7 +75,7 @@ import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
-import { offerSnapshot } from "@/lib/offer-snapshot";
+import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
 import styles from "./page.module.css";
 
 /**
@@ -1020,12 +1020,8 @@ export default function TripDetailPage({
       const response = await api.trips.getDetails(tripId);
       setTrip(response.data.trip);
       setPriceHistory(response.data.price_history);
-      const loadedTrip = response.data.trip;
       const { flightId, hotelId } = cheapestSelection(
-        offerSnapshot(response.data.price_history, {
-          trackFlights: loadedTrip?.track_flights !== false,
-          trackHotels: loadedTrip?.hotel_prefs != null && loadedTrip?.track_hotels !== false,
-        }),
+        offerSnapshot(response.data.price_history, trackedSides(response.data.trip)),
       );
       dispatchSelection({ type: "preselect", flightId, hotelId });
     } catch (err) {
@@ -1230,8 +1226,7 @@ export default function TripDetailPage({
   }, [router]);
 
   // One tracking definition for the whole page (verdict, chart views, summary, legend, tabs).
-  const trackFlights = trip?.track_flights !== false;
-  const trackHotels = trip?.hotel_prefs != null && trip?.track_hotels !== false;
+  const { trackFlights, trackHotels } = trackedSides(trip);
   const pairVerdict = useMemo(
     () =>
       computePairVerdict(priceHistory, {
@@ -1297,12 +1292,8 @@ export default function TripDetailPage({
   const flightPriceValue = parsePrice(trip.current_flight_price);
   const hotelPriceValue = parsePrice(trip.current_hotel_price);
 
-  // Offers come from the newest check that found every tracked side (see offerSnapshot).
-  const offersSnapshot = offerSnapshot(priceHistory, { trackFlights, trackHotels });
-  const latestOffers = {
-    flights: (offersSnapshot?.flight_offers ?? []) as ApiFlightOffer[],
-    hotels: (offersSnapshot?.hotel_offers ?? []) as ApiHotelOffer[],
-  };
+  // Both lists come from one check, the one the selection was seeded from (see offerSnapshot).
+  const latestOffers = tripOffers(priceHistory, trip);
 
   // Derive effective prices from selections (fall back to aggregate minimum)
   const selectedHotelKey = selection.selectedHotelId;

@@ -132,11 +132,19 @@ describe("computePairVerdict states", () => {
     expect(v.aboveLow).toBe(20);
   });
 
-  it("falls back to the latest counted day's minimum when the newest snapshot lacks a tracked side", () => {
+  it("judges the newest check that priced the pair when the newest check lacks a tracked side", () => {
     const history = [snap(dayIso(1, 8), 180, 100), snap(dayIso(1, 15), 200, null)];
     const v = computePairVerdict(history, both());
     expect(v.current).toBe(280);
     expect(v.low).toBe(280);
+  });
+
+  it("does not mix a newer flight-only check into current", () => {
+    // Trip detail reads both offers from the 08:00 check (offerSnapshot), so the
+    // hero is $680; current must not add the 14:00 flight to the 08:00 hotel.
+    const history = [snap(dayIso(1, 8), 142, 538), snap(dayIso(1, 14), 120, null)];
+    const v = computePairVerdict(history, both());
+    expect(v.current).toBe(680);
   });
 
   it("tracks flights alone and hotels alone", () => {

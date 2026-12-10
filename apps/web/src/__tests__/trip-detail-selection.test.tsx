@@ -196,4 +196,26 @@ describe("Trip detail offers come from one check", () => {
     await selectHotel(/Riverhouse/i);
     expect(within(screen.getByTestId("trip-total")).getByText("$754")).toBeInTheDocument();
   });
+  it("reads both sides from the older complete check when the newest one missed the flight", async () => {
+    const hotelOnly = {
+      ...snapshot,
+      id: "s2",
+      created_at: "2025-08-02T00:00:00Z",
+      flight_price: null,
+      hotel_price: "400",
+      total_price: "400",
+      flight_offers: [],
+      hotel_offers: snapshot.hotel_offers.map((h) => ({ ...h, price: "400" })),
+    };
+    (api.trips.getDetails as jest.Mock).mockResolvedValueOnce({
+      data: {
+        trip: { ...trip, current_flight_price: null, current_hotel_price: "400", total_price: "400" },
+        price_history: [hotelOnly, snapshot],
+      },
+    });
+    await renderPage();
+    await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());
+    // Cheapest pair in s1: $142 flight + $538 Eviva, not s2's $400 hotel alone.
+    expect(within(screen.getByTestId("trip-total")).getByText("$680")).toBeInTheDocument();
+  });
 });
