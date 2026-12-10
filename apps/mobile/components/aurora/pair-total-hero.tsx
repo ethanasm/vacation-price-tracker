@@ -44,6 +44,7 @@ export function PairTotalHero({
         {trend ? (
           <Text
             testID="pair-total-trend"
+            accessibilityLabel={`${trend.down ? 'Down' : 'Up'} ${trend.percent.replace(/^[-+]/, '')} since the previous check`}
             style={[styles.trend, { color: trend.down ? c.success : c.destructive, fontFamily: tokens.font[700] }]}
           >
             {`${trend.down ? '▼' : '▲'} ${trend.percent}`}
@@ -56,7 +57,7 @@ export function PairTotalHero({
             <Plane size={13} color={c.textMuted} strokeWidth={2} />
             <Text
               testID="trip-detail-flight-stat"
-              accessibilityLabel={`Flight ${formatUsd(flight)}`}
+              accessibilityLabel={`Flight ${formatUsd(flight)}, ${flightLabel}`}
               style={[styles.partPrice, price]}
             >
               {formatUsd(flight)}
@@ -66,15 +67,13 @@ export function PairTotalHero({
             </Text>
           </View>
         ) : null}
-        {flightLabel !== null && hotelLabel !== null ? (
-          <Text style={[styles.plus, muted]}>+</Text>
-        ) : null}
         {hotelLabel !== null ? (
           <View style={styles.part}>
+            {flightLabel !== null ? <Text style={[styles.plus, muted]}>+</Text> : null}
             <Building2 size={13} color={c.textMuted} strokeWidth={2} />
             <Text
               testID="trip-detail-hotel-stat"
-              accessibilityLabel={`Hotel ${formatUsd(hotel)}`}
+              accessibilityLabel={`Hotel ${formatUsd(hotel)}, ${hotelLabel}`}
               style={[styles.partPrice, price]}
             >
               {formatUsd(hotel)}
@@ -99,5 +98,5 @@ const styles = StyleSheet.create({
   part: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, maxWidth: '100%' },
   partPrice: { fontSize: 14 },
   partName: { fontSize: 12, flexShrink: 1 },
-  plus: { fontSize: 13 },
+  plus: { fontSize: 13, marginRight: 4 },
 });

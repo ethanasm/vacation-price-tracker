@@ -74,7 +74,7 @@ import { AirlineChip } from "@/components/aurora/airline-chip";
 import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
-import { computePairVerdict, latestRouteInsights, pairLabels } from "@/lib/pair-verdict";
+import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
 import styles from "./page.module.css";
 
 /**
@@ -322,7 +322,7 @@ function PriceHistoryChart({
               type="monotone"
               stroke="var(--color-total)"
               strokeWidth={2.5}
-              dot={{ r: 3 }}
+              dot={{ r: 3, fill: "var(--color-total)", strokeWidth: 0 }}
             />
           )}
           {/* Google's route history before tracking began — dotted. */}
@@ -347,7 +347,7 @@ function PriceHistoryChart({
               stroke="var(--color-minFlight)"
               strokeWidth={1.5}
               strokeDasharray="4 4"
-              dot={isFlight ? { r: 3 } : false}
+              dot={isFlight ? { r: 3, fill: "var(--color-minFlight)", strokeWidth: 0 } : false}
             />
           )}
           {!isFlight && (
@@ -387,35 +387,18 @@ function PriceHistoryChart({
   );
 }
 
-function PriceTrend({
-  currentPrice,
-  previousPrice,
-}: {
-  currentPrice: number;
-  previousPrice: number;
-}) {
-  if (
-    !Number.isFinite(previousPrice) ||
-    previousPrice <= 0 ||
-    !Number.isFinite(currentPrice)
-  ) {
-    return null;
-  }
-  const diff = currentPrice - previousPrice;
-  const percentChange = ((diff / previousPrice) * 100).toFixed(1);
-  const isDown = diff < 0;
-
+function PriceTrend({ trend }: { trend: { percent: string; down: boolean } }) {
   return (
     <span
-      className={`${styles.trendInline} ${isDown ? styles.trendDown : styles.trendUp}`}
+      className={`${styles.trendInline} ${trend.down ? styles.trendDown : styles.trendUp}`}
+      aria-label={`${trend.down ? "Down" : "Up"} ${trend.percent.replace(/^[-+]/, "")} since the previous check`}
     >
-      {isDown ? (
-        <TrendingDown className="h-3 w-3" />
+      {trend.down ? (
+        <TrendingDown className="h-3 w-3" aria-hidden="true" />
       ) : (
-        <TrendingUp className="h-3 w-3" />
+        <TrendingUp className="h-3 w-3" aria-hidden="true" />
       )}
-      {isDown ? "" : "+"}
-      {percentChange}%
+      {trend.percent}
     </span>
   );
 }
@@ -1343,11 +1326,13 @@ export default function TripDetailPage({
   const isActive = trip.status.toLowerCase() === "active";
 
   // Calculate trend from price history (API returns descending order - newest first)
-  const hasTrend = priceHistory.length >= 2;
-  const currentTotal = effectiveTotalPrice ?? 0;
-  const previousTotal = hasTrend
-    ? parsePrice(priceHistory[1]?.total_price)
-    : null;
+  // The picked pair's price in the newest check vs. the check before.
+  const trend = pairTrend(priceHistory, {
+    selectedFlightKey: selection.selectedFlightId,
+    selectedHotelKey: selection.selectedHotelId,
+    trackFlights,
+    trackHotels,
+  });
 
   return (
     <div className={styles.containerCompact}>
@@ -1445,16 +1430,16 @@ export default function TripDetailPage({
 
       {/* Pair total hero: the picked flight + hotel's total leads the page,
           with the two prices it adds up from on one quieter line. */}
-      <section className={styles.pairHero} data-testid="pair-hero">
+      <section className={styles.pairHero} data-testid="pair-hero" aria-labelledby="pair-hero-label">
         <div className={styles.pairHeroLead}>
-          <span className={styles.pairHeroLabel}>Your pick</span>
+          <span id="pair-hero-label" className={styles.pairHeroLabel}>
+            Your pick
+          </span>
           <div className={styles.pairHeroTotalRow}>
             <span className={styles.pairHeroTotal} data-testid="trip-total">
               {formatPrice(effectiveTotalPrice)}
             </span>
-            {hasTrend && previousTotal !== null && currentTotal !== previousTotal && (
-              <PriceTrend currentPrice={currentTotal} previousPrice={previousTotal} />
-            )}
+            {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
           </div>
         </div>
         <div className={styles.pairBreakdown} data-testid="pair-breakdown">
@@ -1462,19 +1447,23 @@ export default function TripDetailPage({
             <span className={styles.pairPart}>
               <Plane className={styles.pairPartIcon} aria-label="Flight" role="img" />
               <span className={styles.pairPartPrice}>{formatPrice(effectiveFlightPrice)}</span>
-              <span className={styles.pairPartName}>{pair.flightLabel}</span>
-            </span>
-          )}
-          {pair.flightLabel !== null && pair.hotelLabel !== null && (
-            <span className={styles.pairPlus} aria-hidden="true">
-              +
+              <span className={styles.pairPartName} title={pair.flightLabel}>
+                {pair.flightLabel}
+              </span>
             </span>
           )}
           {pair.hotelLabel !== null && (
             <span className={styles.pairPart}>
+              {pair.flightLabel !== null && (
+                <span className={styles.pairPlus} aria-hidden="true">
+                  +
+                </span>
+              )}
               <Hotel className={styles.pairPartIcon} aria-label="Hotel" role="img" />
               <span className={styles.pairPartPrice}>{formatPrice(effectiveHotelPrice)}</span>
-              <span className={styles.pairPartName}>{pair.hotelLabel}</span>
+              <span className={styles.pairPartName} title={pair.hotelLabel}>
+                {pair.hotelLabel}
+              </span>
             </span>
           )}
         </div>

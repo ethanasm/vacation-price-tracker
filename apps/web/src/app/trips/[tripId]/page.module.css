@@ -192,6 +192,14 @@
   color: transparent;
 }
 
+/* The light-mode violets sit near 3.4:1 on the dark glass; lighter stops keep
+   the headline number well clear of the large-text contrast floor. */
+:global(.dark) .pairHeroTotal {
+  background: linear-gradient(135deg, #a78bfa, #c4b5fd);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
 .pairBreakdown {
   display: flex;
   align-items: center;

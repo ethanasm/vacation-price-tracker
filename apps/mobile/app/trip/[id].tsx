@@ -28,7 +28,6 @@ import {
   selectReducer,
   computeTripTotal,
   buildChartSeries,
-  pairTotalTrend,
   flightStableKey,
   hotelStableKey,
   flightDisplayLabel,
@@ -41,7 +40,7 @@ import {
   type HotelOffer,
   type PriceSnapshot,
 } from '@/lib/aurora';
-import { computePairVerdict, latestRouteInsights, pairLabels } from '@/lib/pair-verdict';
+import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import type { TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
@@ -256,10 +255,11 @@ function TripDetailBody({
     return price === null ? [] : [price];
   });
   const cheapestHotelOffer = hotelOfferPrices.length > 0 ? Math.min(...hotelOfferPrices) : null;
-  const tripTotal = computeTripTotal(selectedFlight, selectedHotel);
   // What the pair verdict and chart views track (the web page's definitions).
   const trackFlights = trip.track_flights !== false;
   const trackHotels = trip.hotel_prefs != null && trip.track_hotels !== false;
+  // Only tracked sides count, so the total always matches the hero's breakdown.
+  const tripTotal = computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);
   const selectedFlightKey = selectedFlight ? flightStableKey(selectedFlight) : null;
   const selectedHotelKey = selectedHotel ? hotelStableKey(selectedHotel) : null;
   const chartViews = availableChartViews({ trackFlights, trackHotels });
@@ -336,7 +336,7 @@ function TripDetailBody({
           hotel={hotelTotal}
           total={tripTotal}
           {...pair}
-          trend={pairTotalTrend(tripTotal, history)}
+          trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
         />
       </View>
 

@@ -67,4 +67,28 @@ describe('PairTotalHero', () => {
   it('omits the change chip when there is no previous check', () => {
     assert.equal(byTestId(render(base), 'pair-total-trend').length, 0);
   });
+
+  it('reads the change chip out in words', () => {
+    const r = render({ ...base, trend: { percent: '-2.5%', down: true } });
+    const [chip] = byTestId(r, 'pair-total-trend');
+    assert.equal(chip.props.accessibilityLabel, 'Down 2.5% since the previous check');
+    const up = render({ ...base, trend: { percent: '+1.0%', down: false } });
+    assert.equal(byTestId(up, 'pair-total-trend')[0].props.accessibilityLabel, 'Up 1.0% since the previous check');
+  });
+
+  it('leaves the flight out of a hotel-only trip', () => {
+    const r = render({ ...base, flightLabel: null, total: 432 });
+    assert.equal(byTestId(r, 'trip-detail-flight-stat').length, 0);
+    assert.equal(byTestId(r, 'trip-detail-hotel-stat').length, 1);
+    assert.ok(!texts(r).includes('+'));
+  });
+
+  it('speaks each pick name with its price, since a long name is cut off on screen', () => {
+    const r = render({ ...base, hotelLabel: 'The Very Long Riverside Hotel And Spa' });
+    assert.equal(byTestId(r, 'trip-detail-flight-stat')[0].props.accessibilityLabel, 'Flight $317, UA523');
+    assert.equal(
+      byTestId(r, 'trip-detail-hotel-stat')[0].props.accessibilityLabel,
+      'Hotel $432, The Very Long Riverside Hotel And Spa',
+    );
+  });
 });

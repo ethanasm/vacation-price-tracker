@@ -1673,48 +1673,58 @@ describe("TripDetailPage", () => {
   });
 
   describe("price trend", () => {
-    it("shows negative trend when prices decrease", async () => {
-      mockGetDetails.mockResolvedValue({
-        data: {
-          trip: baseTripData,
-          price_history: basePriceHistory, // Goes from 1300 to 1200
+    // The chip prices the picked pair (the same flight + hotel) in the newest
+    // check against the check before, so both checks carry the same offers.
+    const samePair = (prevFlight: string, prevHotel: string, curFlight: string, curHotel: string) => {
+      const [cur, prev] = basePriceHistory;
+      return [
+        {
+          ...cur,
+          flight_offers: [{ ...cur.flight_offers[0], price: curFlight }],
+          hotel_offers: [{ ...cur.hotel_offers[0], price: curHotel }],
         },
+        {
+          ...prev,
+          flight_offers: [{ ...cur.flight_offers[0], price: prevFlight }],
+          hotel_offers: [{ ...cur.hotel_offers[0], price: prevHotel }],
+        },
+      ];
+    };
+
+    it("shows a drop when the picked pair got cheaper", async () => {
+      mockGetDetails.mockResolvedValue({
+        data: { trip: baseTripData, price_history: samePair("300.00", "700.00", "250.00", "700.00") },
       });
 
       await act(async () => {
         render(<TestWrapper tripId="test-trip" />);
       });
 
-      await waitFor(() => {
-        const trendElement = screen.queryByText(/-\d+\.\d+%/);
-        expect(trendElement).toBeInTheDocument();
-      });
+      // 1000 -> 950
+      const chip = await screen.findByLabelText("Down 5.0% since the previous check");
+      expect(chip).toHaveTextContent("-5.0%");
     });
 
-    it("shows positive trend when prices increase", async () => {
-      // Price history in descending order (newest first)
-      // Current total from trip = 1200, previous (index 1) = 1100
-      // diff = 1200 - 1100 = +100 = +9.1% (positive trend)
+    it("shows a rise when the picked pair got pricier", async () => {
       mockGetDetails.mockResolvedValue({
-        data: {
-          trip: baseTripData, // total_price: "1200.00"
-          price_history: [
-            {
-              id: "ph2",
-              flight_price: "500.00",
-              hotel_price: "700.00",
-              total_price: "1200.00",
-              created_at: "2025-01-21T10:30:00Z",
-            },
-            {
-              id: "ph1",
-              flight_price: "450.00",
-              hotel_price: "650.00",
-              total_price: "1100.00",
-              created_at: "2025-01-19T10:00:00Z",
-            },
-          ],
-        },
+        data: { trip: baseTripData, price_history: samePair("250.00", "700.00", "250.00", "750.00") },
+      });
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+
+      // 950 -> 1000
+      const chip = await screen.findByLabelText("Up 5.3% since the previous check");
+      expect(chip).toHaveTextContent("+5.3%");
+    });
+
+    it("shows no change when the picked pair was not in the previous check", async () => {
+      // basePriceHistory's two checks carry different offers, so the pick
+      // (Delta + City Hotel) has no earlier price, even though the cheapest
+      // total fell from 1300 to 1200.
+      mockGetDetails.mockResolvedValue({
+        data: { trip: baseTripData, price_history: basePriceHistory },
       });
 
       await act(async () => {
@@ -1722,9 +1732,9 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        const trendElement = screen.queryByText(/\+\d+\.\d+%/);
-        expect(trendElement).toBeInTheDocument();
+        expect(within(screen.getByTestId("pair-hero")).getByTestId("trip-total")).toBeInTheDocument();
       });
+      expect(screen.queryByText(/[-+]\d+\.\d+%/)).not.toBeInTheDocument();
     });
 
     it("does not show trend when only one data point", async () => {

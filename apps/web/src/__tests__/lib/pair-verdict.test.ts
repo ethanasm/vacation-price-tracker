@@ -3,6 +3,7 @@ import {
   computePairVerdict,
   latestRouteInsights,
   pairLabels,
+  pairTrend,
   routeLevelWord,
   type VerdictInput,
 } from "../../lib/pair-verdict";
@@ -248,5 +249,47 @@ describe("pairLabels", () => {
       flightLabel: null,
       hotelLabel: "Your hotel",
     });
+  });
+});
+
+describe("pairTrend", () => {
+  // Newest-first, like the API; the pick is flight 1000 + "Hotel Test".
+  const otherHotel = { name: "Cheaper Inn", price: "100" } as unknown as ApiHotelOffer;
+
+  it("compares the pick's price in the newest check with the check before", () => {
+    const down = [snap(dayIso(2), 1000, 560), snap(dayIso(1), 1000, 600)];
+    expect(pairTrend(down, both())).toEqual({ percent: "-2.5%", down: true });
+    const up = [snap(dayIso(2), 1000, 640), snap(dayIso(1), 1000, 600)];
+    expect(pairTrend(up, both())).toEqual({ percent: "+2.5%", down: false });
+  });
+
+  it("reads the two newest checks whatever order the history arrives in", () => {
+    const oldestFirst = [snap(dayIso(1), 1000, 600), snap(dayIso(2), 1000, 560)];
+    expect(pairTrend(oldestFirst, both())).toEqual({ percent: "-2.5%", down: true });
+  });
+
+  it("follows the pick, not the cheapest pair", () => {
+    // A cheaper hotel appears in the newest check; the pick did not move.
+    const history = [
+      snap(dayIso(2), 1000, 600, { hotel_offers: [hotelOffer(600), otherHotel] }),
+      snap(dayIso(1), 1000, 600),
+    ];
+    expect(pairTrend(history, both())).toBeNull();
+  });
+
+  it("shows nothing when a tracked side of the pick is missing from either check", () => {
+    expect(pairTrend([snap(dayIso(2), 1000, null), snap(dayIso(1), 1000, 600)], both())).toBeNull();
+    expect(pairTrend([snap(dayIso(2), 1000, 600), snap(dayIso(1), null, 600)], both())).toBeNull();
+  });
+
+  it("shows nothing with fewer than two checks or a change that rounds to 0.0%", () => {
+    expect(pairTrend([snap(dayIso(1), 1000, 600)], both())).toBeNull();
+    expect(pairTrend([snap(dayIso(2), 1000, 600.4), snap(dayIso(1), 1000, 600)], both())).toBeNull();
+  });
+
+  it("prices only the tracked side of a flight-only trip", () => {
+    const flightOnly = { ...both(), selectedHotelKey: null, trackHotels: false };
+    const history = [snap(dayIso(2), 975, null), snap(dayIso(1), 1000, null)];
+    expect(pairTrend(history, flightOnly)).toEqual({ percent: "-2.5%", down: true });
   });
 });

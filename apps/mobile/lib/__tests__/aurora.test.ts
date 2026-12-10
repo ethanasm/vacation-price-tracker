@@ -15,7 +15,6 @@ import {
   computeTripTotal,
   buildChartSeries,
   PROVIDER_META,
-  pairTotalTrend,
   flightSummaryLine,
   returnSummaryLine,
   displayLegs,
@@ -293,19 +292,6 @@ test('buildChartSeries provider follows the day-cheapest snapshot', () => {
   const { points } = buildChartSeries(history, 700, 500);
   assert.equal(points[0].total, 750);
   assert.equal(points[0].provider, 'fast_flights');
-});
-
-test('pairTotalTrend compares the total with the previous check (newest-first history)', () => {
-  const history = [{ total_price: '780' }, { total_price: '800' }] as never[];
-  assert.deepEqual(pairTotalTrend(780, history), { percent: '-2.5%', down: true });
-  assert.deepEqual(pairTotalTrend(820, history), { percent: '+2.5%', down: false });
-});
-
-test('pairTotalTrend shows nothing without a usable previous check', () => {
-  assert.equal(pairTotalTrend(780, [{ total_price: '780' }] as never[]), null);
-  assert.equal(pairTotalTrend(800, [{ total_price: '780' }, { total_price: '800' }] as never[]), null);
-  assert.equal(pairTotalTrend(780, [{ total_price: '780' }, { total_price: null }] as never[]), null);
-  assert.equal(pairTotalTrend(780, [{ total_price: '780' }, { total_price: '0' }] as never[]), null);
 });
 
 test('PROVIDER_META names each known provider for the scrub popup', () => {

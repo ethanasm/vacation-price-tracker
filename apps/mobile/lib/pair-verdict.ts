@@ -54,7 +54,10 @@ const INSIGHTS_MAX_AGE_MS = 48 * 3600_000;
 const DAY_MS = 86_400_000;
 
 /** The selected pair's price in one snapshot, or null if a tracked side is absent. */
-function newestPairPrice(snapshot: PriceSnapshot | null, input: VerdictInput): number | null {
+function newestPairPrice(
+  snapshot: PriceSnapshot | null,
+  input: Omit<VerdictInput, 'now'>,
+): number | null {
   if (!snapshot) return null;
   const { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels } = input;
   if (!trackFlights && !trackHotels) return null;
@@ -84,6 +87,29 @@ function newestPairPrice(snapshot: PriceSnapshot | null, input: VerdictInput): n
     total += hotel;
   }
   return total;
+}
+
+/** Smallest |change| the trend chip shows; anything less would read "0.0%". */
+const TREND_MIN_PCT = 0.05;
+
+/**
+ * The change chip beside the pair total: the picked pair's price in the newest
+ * check against its price in the check before, both priced the way the verdict
+ * prices a day (the selected offers, every tracked side present). Null when
+ * either check lacks a tracked side of the pick, there is only one check, or
+ * the change rounds to 0.0%.
+ */
+export function pairTrend(
+  history: PriceSnapshot[],
+  input: Omit<VerdictInput, 'now'>,
+): { percent: string; down: boolean } | null {
+  const [newest, previous] = [...history].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const current = newestPairPrice(newest ?? null, input);
+  const before = newestPairPrice(previous ?? null, input);
+  if (current === null || before === null || before <= 0) return null;
+  const pct = ((current - before) / before) * 100;
+  if (Math.abs(pct) < TREND_MIN_PCT) return null;
+  return { percent: `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`, down: pct < 0 };
 }
 
 export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput): PairVerdict {

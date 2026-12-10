@@ -330,24 +330,6 @@ export function computeTripTotal(flight: FlightOffer | null, hotel: HotelOffer |
   return Math.round(f + h);
 }
 
-/**
- * The change chip beside the pair total: the total against the previous
- * check's stored total (`history` is newest-first, so that is `history[1]`).
- * Same math as the web trip detail's PriceTrend; null when there is no usable
- * previous check or nothing moved.
- */
-export function pairTotalTrend(
-  total: number,
-  history: Pick<PriceSnapshot, 'total_price'>[],
-): { percent: string; down: boolean } | null {
-  if (history.length < 2) return null;
-  const previous = parsePrice(history[1]?.total_price);
-  if (previous === null || previous <= 0 || total === previous) return null;
-  const diff = total - previous;
-  const percent = ((diff / previous) * 100).toFixed(1);
-  return { percent: diff < 0 ? `${percent}%` : `+${percent}%`, down: diff < 0 };
-}
-
 export interface ChartPoint {
   /** YYYY-MM-DD of a tracked day (or a merged Google day); absent on the synthetic "Now" point. */
   day?: string;
