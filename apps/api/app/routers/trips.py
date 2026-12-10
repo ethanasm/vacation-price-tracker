@@ -3,6 +3,7 @@ import uuid
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +47,7 @@ from app.schemas.trip import (
     PriceSnapshotResponse,
     RefreshStartResponse,
     RefreshStatusResponse,
+    RouteInsights,
     TripCreate,
     TripDetail,
     TripDetailResponse,
@@ -686,6 +688,14 @@ def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
         raw_provider = flights_data.get("provider")
         provider = raw_provider if isinstance(raw_provider, str) else None
 
+    # A malformed stored blob must not 500 the whole trip page.
+    route_insights: RouteInsights | None = None
+    if snapshot.route_insights is not None:
+        try:
+            route_insights = RouteInsights.model_validate(snapshot.route_insights)
+        except ValidationError:
+            logger.warning("Dropping malformed route_insights on snapshot %s", snapshot.id)
+
     return PriceSnapshotResponse(
         id=snapshot.id,
         flight_price=snapshot.flight_price,
@@ -695,6 +705,7 @@ def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
         provider=provider,
         flight_offers=flight_offers,
         hotel_offers=hotel_offers,
+        route_insights=route_insights,
     )
 
 

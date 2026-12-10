@@ -306,6 +306,17 @@ class HotelOffer(BaseModel):
     description: str | None = None
 
 
+class RouteInsights(BaseModel):
+    """Google's price verdict for a route: level, typical band and history."""
+
+    price_level: str | None = None
+    price_level_code: int | None = None
+    lowest_price: int | None = None
+    typical_low: int | None = None
+    typical_high: int | None = None
+    history: list[tuple[date, int]] = Field(default_factory=list)
+
+
 class PriceSnapshotResponse(BaseModel):
     """Schema for price snapshot in trip history."""
 
@@ -319,6 +330,7 @@ class PriceSnapshotResponse(BaseModel):
     provider: str | None = None
     flight_offers: list[FlightOffer] = Field(default_factory=list)
     hotel_offers: list[HotelOffer] = Field(default_factory=list)
+    route_insights: RouteInsights | None = None
 
     model_config = {"from_attributes": True}
 

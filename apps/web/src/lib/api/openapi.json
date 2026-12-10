@@ -2385,6 +2385,16 @@
             },
             "type": "array",
             "title": "Hotel Offers"
+          },
+          "route_insights": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteInsights"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -2467,6 +2477,86 @@
         ],
         "title": "RoomSelectionMode",
         "description": "Hotel room selection preference modes."
+      },
+      "RouteInsights": {
+        "properties": {
+          "price_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Level"
+          },
+          "price_level_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Level Code"
+          },
+          "lowest_price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowest Price"
+          },
+          "typical_low": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical Low"
+          },
+          "typical_high": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical High"
+          },
+          "history": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "History"
+          }
+        },
+        "type": "object",
+        "title": "RouteInsights",
+        "description": "Google's price verdict for a route: level, typical band and history."
       },
       "StopsMode": {
         "type": "string",

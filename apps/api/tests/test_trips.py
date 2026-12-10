@@ -6,6 +6,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
+from app.clients.fast_flights_parser import ParsedPriceInsights, price_insights_to_json
 from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims, TripStatus
 from app.core.errors import PriceCheckWorkflowStartFailed
@@ -408,6 +409,87 @@ async def test_list_trips_empty_returns_meta(client_with_csrf, test_session, moc
     body = response.json()
     assert body["data"] == []
     assert body["meta"]["total"] == 0
+
+
+async def _detail_with_snapshot(client_with_csrf, test_session, mock_redis, monkeypatch, email, **snapshot_kwargs):
+    user = await _create_user(test_session, email=email)
+    _authorize_client(client_with_csrf, user)
+    monkeypatch.setattr(trips_module, "redis_client", mock_redis)
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock())
+    trip_id = _create_trip(client_with_csrf, _build_trip_payload(name="Insights Trip"), f"ins-{email}").json()["data"][
+        "id"
+    ]
+    test_session.add(
+        PriceSnapshot(
+            trip_id=uuid.UUID(trip_id),
+            flight_price=Decimal("150.00"),
+            total_price=Decimal("150.00"),
+            created_at=datetime.now(UTC),
+            **snapshot_kwargs,
+        )
+    )
+    await test_session.commit()
+    response = client_with_csrf.get(f"/v1/trips/{trip_id}")
+    assert response.status_code == 200
+    return response.json()["data"]["price_history"][0]
+
+
+@pytest.mark.asyncio
+async def test_trip_detail_returns_route_insights(client_with_csrf, test_session, mock_redis, monkeypatch):
+    insights = price_insights_to_json(
+        ParsedPriceInsights(
+            price_level="low",
+            price_level_code=1,
+            lowest_price=88,
+            typical_low=90,
+            typical_high=140,
+            history=[(date(2026, 10, 10), 120), (date(2026, 10, 11), 115)],
+        )
+    )
+    snap = await _detail_with_snapshot(
+        client_with_csrf, test_session, mock_redis, monkeypatch, "ri@example.com", route_insights=insights
+    )
+    assert snap["route_insights"]["typical_low"] == 90
+    assert snap["route_insights"]["price_level"] == "low"
+    assert snap["route_insights"]["history"][0] == ["2026-10-10", 120]
+
+
+@pytest.mark.asyncio
+async def test_trip_detail_route_insights_empty_history_round_trips(
+    client_with_csrf, test_session, mock_redis, monkeypatch
+):
+    insights = {
+        "price_level": None,
+        "price_level_code": None,
+        "lowest_price": None,
+        "typical_low": 90,
+        "typical_high": 140,
+        "history": [],
+    }
+    snap = await _detail_with_snapshot(
+        client_with_csrf, test_session, mock_redis, monkeypatch, "rie@example.com", route_insights=insights
+    )
+    assert snap["route_insights"]["history"] == []
+    assert snap["route_insights"]["typical_high"] == 140
+
+
+@pytest.mark.asyncio
+async def test_trip_detail_route_insights_null_when_absent(client_with_csrf, test_session, mock_redis, monkeypatch):
+    snap = await _detail_with_snapshot(client_with_csrf, test_session, mock_redis, monkeypatch, "ria@example.com")
+    assert snap["route_insights"] is None
+
+
+@pytest.mark.asyncio
+async def test_malformed_route_insights_degrade_to_null(client_with_csrf, test_session, mock_redis, monkeypatch):
+    snap = await _detail_with_snapshot(
+        client_with_csrf,
+        test_session,
+        mock_redis,
+        monkeypatch,
+        "rim@example.com",
+        route_insights={"typical_low": "cheap", "history": "x"},
+    )
+    assert snap["route_insights"] is None
 
 
 @pytest.mark.asyncio
