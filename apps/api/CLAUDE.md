@@ -76,7 +76,10 @@ the SQLite test DB.
 - `PriceSnapshot.raw_data` is a JSONB column kept for debugging — query it when a
   tracked price looks wrong. `PriceSnapshot.provider` marks which flight
   provider the snapshot was fetched from (backfilled from
-  `raw_data->flights->provider` for older rows).
+  `raw_data->flights->provider` for older rows). `PriceSnapshot.route_insights`
+  is nullable JSON holding Google's route price insights for the trip query
+  (`price_insights_to_json` shape), written by the worker's price check and
+  `NULL` for older rows or when the insights fetch failed.
 
 ## Error handling
 

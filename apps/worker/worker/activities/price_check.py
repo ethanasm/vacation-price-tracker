@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.clients.fast_flights import FastFlightsClient, FastFlightsError
+from app.clients.fast_flights_parser import price_insights_to_json
 from app.clients.kiwi import KiwiClient, KiwiMCPError
 from app.clients.skiplagged import SkiplaggedClient, SkiplaggedMCPError
 from app.clients.skiplagged_mock import mock_flight_search, mock_hotel_search
@@ -144,15 +145,13 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
             trip["trip_id"],
             extra={"event": "activity.fetch_flights.start", "trip_id": trip["trip_id"], "mock": True},
         )
-        non_stop = trip["flight_prefs"]["stops_mode"] == "nonstop"
-        max_stops = "none" if non_stop else None
         response = mock_flight_search(
             origin=trip["origin_airport"],
             destination=trip["destination_code"],
             departure_date=trip["depart_date"],
             return_date=trip["return_date"] if trip["is_round_trip"] else None,
             adults=trip["adults"],
-            max_stops=max_stops,
+            max_stops=_trip_max_stops(trip),
         )
         # mock_flight_search returns raw Skiplagged-shaped dict; normalize to offers
         offers = _extract_skiplagged_flight_offers(response)
@@ -179,8 +178,6 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
             "provider": provider,
         },
     )
-    non_stop = trip["flight_prefs"]["stops_mode"] == "nonstop"
-    max_stops = "none" if non_stop else None
 
     # One request shape, one dispatch. Which arguments each provider actually
     # accepts is described once in `app.services.flight_provider` — including
@@ -191,7 +188,7 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
         departure_date=trip["depart_date"],
         return_date=trip["return_date"] if trip["is_round_trip"] else None,
         adults=trip["adults"],
-        max_stops=max_stops,
+        max_stops=_trip_max_stops(trip),
         cabin=trip["flight_prefs"].get("cabin"),
     )
 
@@ -250,6 +247,56 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
         "raw": {"provider": provider, "total_results": result.total_results},
         "error": None,
     }
+
+
+def _trip_max_stops(trip: TripDetails) -> str | None:
+    """The trip's stops preference as a provider ``max_stops`` filter value."""
+    return "none" if trip["flight_prefs"]["stops_mode"] == "nonstop" else None
+
+
+@activity.defn
+async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | None:
+    """Google's route price insights for the trip's flight query, as JSON.
+
+    Always a Google Flights request, whichever provider serves the fares.
+    Best-effort and never raises: insights are context on a snapshot, so any
+    failure (including a tripped global budget) yields ``None`` and the price
+    check carries on.
+    """
+    if not trip["track_flights"] or settings.mock_skiplagged_api:
+        return None
+    prefs = trip["flight_prefs"]
+    try:
+        insights = await FastFlightsClient().fetch_route_insights(
+            origin=trip["origin_airport"],
+            destination=trip["destination_code"],
+            departure_date=trip["depart_date"],
+            return_date=trip["return_date"] if trip["is_round_trip"] else None,
+            adults=trip["adults"],
+            max_stops=_trip_max_stops(trip),
+            cabin=prefs.get("cabin"),
+            airlines=prefs.get("airlines") or None,
+        )
+    except Exception as exc:  # noqa: BLE001 - best-effort; never fail the price check
+        logger.warning(
+            "Route insights fetch failed for trip_id=%s: %s",
+            trip["trip_id"],
+            exc,
+            extra={"event": "activity.route_insights.failed", "trip_id": trip["trip_id"]},
+        )
+        return None
+    if insights is None:
+        return None
+    logger.info(
+        "Fetched route insights for trip_id=%s",
+        trip["trip_id"],
+        extra={
+            "event": "activity.route_insights.ok",
+            "trip_id": trip["trip_id"],
+            "price_level": insights.price_level,
+        },
+    )
+    return price_insights_to_json(insights)
 
 
 def _flight_to_offer_dict(flight: Any) -> dict[str, Any]:
@@ -657,6 +704,7 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str:
             hotel_price=hotel_price,
             total_price=total_price,
             raw_data=raw_data,
+            route_insights=payload.get("route_insights"),
             provider=provider if isinstance(provider, str) else None,
         )
         session.add(snapshot)

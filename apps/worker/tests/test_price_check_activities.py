@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from app.core.constants import CabinClass, RoomSelectionMode, StopsMode
+from app.core.errors import GlobalBudgetExceeded
 from worker.activities import price_check as pc
 from worker.types import TripDetails
 
@@ -1609,3 +1610,139 @@ def _all_providers_failing(monkeypatch, exc):
         stub = AsyncMock()
         stub.search_flights_all = AsyncMock(side_effect=exc)
         monkeypatch.setattr(pc, attr, lambda *_a, _s=stub, **_k: _s)
+
+
+# ---------------------------------------------------------------------------
+# fetch_route_insights_activity
+# ---------------------------------------------------------------------------
+
+
+def _route_insights_stub(monkeypatch, **method_kwargs):
+    """Point the activity's FastFlightsClient at a stub; returns (stub, ctor)."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    stub = MagicMock()
+    stub.fetch_route_insights = AsyncMock(**method_kwargs)
+    ctor = MagicMock(return_value=stub)
+    monkeypatch.setattr(pc, "FastFlightsClient", ctor)
+    return stub, ctor
+
+
+@pytest.mark.asyncio
+async def test_fetch_route_insights_activity_passes_trip_query(monkeypatch):
+    from app.clients.fast_flights_parser import ParsedPriceInsights
+
+    insights = ParsedPriceInsights(
+        price_level="low",
+        price_level_code=1,
+        lowest_price=640,
+        typical_low=700,
+        typical_high=950,
+        history=[(date(2026, 1, 10), 720), (date(2026, 1, 11), 640)],
+    )
+    stub, _ = _route_insights_stub(monkeypatch, return_value=insights)
+    trip = _trip_details()
+    trip["flight_prefs"] = {
+        "airlines": ["DL"],
+        "stops_mode": "nonstop",
+        "max_stops": None,
+        "cabin": "business",
+    }
+
+    result = await pc.fetch_route_insights_activity(trip)
+
+    stub.fetch_route_insights.assert_awaited_once_with(
+        origin="SFO",
+        destination="MCO",
+        departure_date="2026-02-01",
+        return_date="2026-02-08",
+        adults=2,
+        max_stops="none",
+        cabin="business",
+        airlines=["DL"],
+    )
+    assert result == {
+        "price_level": "low",
+        "price_level_code": 1,
+        "lowest_price": 640,
+        "typical_low": 700,
+        "typical_high": 950,
+        "history": [["2026-01-10", 720], ["2026-01-11", 640]],
+    }
+
+
+@pytest.mark.asyncio
+async def test_fetch_route_insights_activity_one_way_any_stops(monkeypatch):
+    """One-way trips send no return date; 'any' stops sends no stop ceiling."""
+    stub, _ = _route_insights_stub(monkeypatch, return_value=None)
+    trip = _trip_details()
+    trip["is_round_trip"] = False
+    trip["flight_prefs"]["airlines"] = []
+
+    assert await pc.fetch_route_insights_activity(trip) is None
+
+    kwargs = stub.fetch_route_insights.call_args.kwargs
+    assert kwargs["return_date"] is None
+    assert kwargs["max_stops"] is None
+    assert kwargs["airlines"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [RuntimeError("scraper exploded"), GlobalBudgetExceeded("daily ceiling reached")],
+    ids=["runtime_error", "global_budget_exceeded"],
+)
+async def test_fetch_route_insights_activity_returns_none_on_any_error(monkeypatch, caplog, exc):
+    _route_insights_stub(monkeypatch, side_effect=exc)
+    trip = _trip_details()
+
+    with caplog.at_level("WARNING", logger=pc.logger.name):
+        result = await pc.fetch_route_insights_activity(trip)
+
+    assert result is None
+    records = [
+        r for r in caplog.records if getattr(r, "event", None) == "activity.route_insights.failed"
+    ]
+    assert len(records) == 1
+    assert records[0].levelname == "WARNING"
+    assert records[0].trip_id == trip["trip_id"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_route_insights_activity_skips_hotel_only_trip(monkeypatch):
+    _, ctor = _route_insights_stub(monkeypatch, return_value=None)
+    trip = _trip_details()
+    trip["track_flights"] = False
+
+    assert await pc.fetch_route_insights_activity(trip) is None
+    ctor.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_fetch_route_insights_activity_skips_in_mock_mode(monkeypatch):
+    """Mock mode makes no real provider calls, so no Google scrape either."""
+    _, ctor = _route_insights_stub(monkeypatch, return_value=None)
+    monkeypatch.setattr(pc.settings, "mock_skiplagged_api", True)
+
+    assert await pc.fetch_route_insights_activity(_trip_details()) is None
+    ctor.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_save_snapshot_stores_route_insights(monkeypatch):
+    insights = {"price_level": "typical", "typical_low": 700, "typical_high": 950, "history": []}
+    base = {"flights": [{"price": "100.00"}], "hotels": [], "raw_data": {}}
+
+    session = DummySessionWithDedup(None, [], recent_snapshot=None)
+    monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManagerWithDedup(session))
+    assert await pc.save_snapshot_activity(
+        {**base, "trip_id": str(uuid.uuid4()), "route_insights": insights}
+    )
+    assert session.added.route_insights == insights
+
+    # Payloads scheduled before the field existed carry no key at all.
+    session = DummySessionWithDedup(None, [], recent_snapshot=None)
+    monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManagerWithDedup(session))
+    assert await pc.save_snapshot_activity({**base, "trip_id": str(uuid.uuid4())})
+    assert session.added.route_insights is None
