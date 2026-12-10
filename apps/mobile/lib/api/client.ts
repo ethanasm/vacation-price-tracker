@@ -26,6 +26,9 @@ export type FeatureFlagsResponse = components['schemas']['FeatureFlagsResponse']
 export type AppSettingItem = components['schemas']['AppSettingItem'];
 export type AppSettingsResponse = components['schemas']['AppSettingsResponse'];
 
+/** Snapshot history window for trip detail: the API maximum (kept equal to web). */
+export const TRIP_HISTORY_LIMIT = 100;
+
 /** Editable per-user notification preferences; omitted fields stay unchanged. */
 export interface UserPreferencesUpdate {
   email_notifications_enabled?: boolean;
@@ -190,7 +193,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     },
 
     async getTrip(id) {
-      const env = await requestJson<Envelope<TripDetailResponse>>(`/v1/trips/${encodeURIComponent(id)}`, {
+      const env = await requestJson<Envelope<TripDetailResponse>>(`/v1/trips/${encodeURIComponent(id)}?page=1&limit=${TRIP_HISTORY_LIMIT}`, {
         method: 'GET',
         headers: buildHeaders(),
       });

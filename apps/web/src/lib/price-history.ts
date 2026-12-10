@@ -1,4 +1,4 @@
-import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot } from "@/lib/api";
+import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot, RouteInsights } from "@/lib/api";
 
 /**
  * Build a stable flight key from carrier, flight number, route, and date.
@@ -61,7 +61,7 @@ const MONTHS = [
 ];
 
 /** Format an ISO "YYYY-MM-DD" day key into a short label like "Jul 15". */
-const formatDayLabel = (day: string): string => {
+export const formatDayLabel = (day: string): string => {
   const [, month, dom] = day.split("-");
   const monthIdx = Number.parseInt(month, 10) - 1;
   const name = MONTHS[monthIdx];
@@ -137,7 +137,7 @@ const snapshotTotal = (snapshot: PriceSnapshot): number | null => {
  * cheapest-total one — matching only there would show a stale carried-forward
  * value even though the offer WAS quoted that day.
  */
-function selectedOfferDailyMin<T>(
+export function selectedOfferDailyMin<T>(
   snapshots: PriceSnapshot[],
   offersOf: (snapshot: PriceSnapshot) => T[],
   keyOf: (offer: T) => string,
@@ -249,4 +249,86 @@ export function aggregateDailyPriceHistory(
       provider: snapshot.provider ?? null,
     };
   });
+}
+
+export type ChartView = "total" | "flight" | "hotel";
+
+/** A chart row: a tracked day, or a Google route-history day before tracking began. */
+export interface ChartRow extends Partial<Omit<DailyPricePoint, "day" | "label">> {
+  day: string;
+  label: string;
+  routeHistory?: number;
+}
+
+/**
+ * Google's route history, cut to the days strictly before the chart's own
+ * tracked data starts so the two series never overlap.
+ */
+export function routeHistoryPoints(
+  insights: RouteInsights | null,
+  firstTrackedDay: string | null
+): { day: string; routeHistory: number }[] {
+  if (!insights) return [];
+  return (insights.history ?? [])
+    .filter(([day]) => firstTrackedDay === null || day < firstTrackedDay)
+    .map(([day, price]) => ({ day, routeHistory: price }))
+    .sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** Google's typical price range; null unless both ends are present. */
+export function routeBand(
+  insights: RouteInsights | null
+): { low: number; high: number } | null {
+  const low = insights?.typical_low;
+  const high = insights?.typical_high;
+  return low != null && high != null ? { low, high } : null;
+}
+
+/**
+ * Merge Google history points into the tracked rows on one ordered x-axis,
+ * labelling them with the same format as tracked days.
+ */
+export function mergeRouteHistory(
+  rows: DailyPricePoint[],
+  points: { day: string; routeHistory: number }[]
+): ChartRow[] {
+  const merged: ChartRow[] = [
+    ...points.map((p) => ({ ...p, label: formatDayLabel(p.day) })),
+    ...rows,
+  ];
+  return merged.sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** Views that make sense for a trip; a single entry means hide the switch. */
+export function availableChartViews(opts: {
+  trackFlights: boolean;
+  trackHotels: boolean;
+}): ChartView[] {
+  if (opts.trackFlights && opts.trackHotels) return ["total", "flight", "hotel"];
+  return opts.trackHotels && !opts.trackFlights ? ["hotel"] : ["flight"];
+}
+
+/**
+ * Y-axis domain fitted to the given series (plus an optional band), padded so
+ * lines do not touch the edges. Recharts' default starts at $0, which squashes
+ * a single leg's movement.
+ */
+export function fittedDomain(
+  rows: ChartRow[],
+  keys: (keyof ChartRow)[],
+  band?: { low: number; high: number } | null
+): [number, number] | undefined {
+  const values: number[] = [];
+  for (const row of rows) {
+    for (const key of keys) {
+      const v = row[key];
+      if (typeof v === "number" && v > 0) values.push(v);
+    }
+  }
+  if (band) values.push(band.low, band.high);
+  if (values.length === 0) return undefined;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const pad = Math.max((max - min) * 0.1, max * 0.03, 1);
+  return [Math.max(0, Math.floor(min - pad)), Math.ceil(max + pad)];
 }

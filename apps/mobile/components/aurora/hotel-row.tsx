@@ -3,7 +3,7 @@ import { Pressable, View, Text, StyleSheet } from 'react-native';
 import { ChevronDown, ChevronUp, Star } from 'lucide-react-native';
 import { AuroraCard, HotelPhoto } from '@/components/aurora';
 import { useTheme, formatUsd } from '@/lib/theme';
-import { parsePrice, type HotelOffer } from '@/lib/aurora';
+import { hotelPerNight, parsePrice, type HotelOffer } from '@/lib/aurora';
 
 /** Collapsed: photo + name + star row + descriptor + `$X/night · $Y total` +
  * radio + chevron. Expanded: an address / cancellation info line. */
@@ -22,8 +22,9 @@ export function HotelRow({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
-  const perNight = parsePrice(offer.price) ?? 0;
-  const total = perNight * Math.max(nights, 0);
+  // The offer's price is the whole stay; the nightly figure is derived from it.
+  const total = parsePrice(offer.price) ?? 0;
+  const perNight = hotelPerNight(total, nights);
   const stars = Math.max(0, Math.min(5, Math.round(offer.rating ?? 0)));
 
   return (
