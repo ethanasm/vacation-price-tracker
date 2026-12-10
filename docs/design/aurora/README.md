@@ -114,12 +114,14 @@ Card padding `14–20px`; grid/section gaps `12–18px`; row gaps `8–11px`. Tw
 - **Purpose:** Notification preferences.
 - **Layout:** "Settings" title; **Notifications** card with two toggle rows — **Email notifications** (on, "Daily digest when a tracked trip drops below your price target") and **SMS alerts** (off, "Instant text on a major price drop"). Centered ~720px column on the full frame. *(Note: an earlier "Trip members" section was intentionally removed — sharing is not part of this product.)*
 
+> **Implementation note:** the shipped apps have no Alerts screen. The mobile tab bar is Trips · Chat, since an Alerts tab only re-listed trips; thresholds live on the trip edit form and price drops arrive as email digests / notifications. The tablet sidebar's "Alerts" entry is likewise not built.
+
 ### Tablet (iPad)
 - **Landscape:** persistent left **sidebar** (Trips / Alerts / Settings + user), center trips list, right assistant pane (three-column).
 - **Portrait:** trip detail — back chevron + title, three stat cards, chart, flights (non-stop + 1-stop).
 
 ### Phone
-- **iOS:** Sign in (centered hero + Continue with Google), Trips (cards + FAB + 3-tab bar Trips/Alerts/Chat; the app ships a 2-tab bar Trips/Chat, since an Alerts tab only re-listed trips), Trip detail (stat trio, chart, cheapest flight), Create (grouped form + toggles), **Price-drop alert** (lock-screen notification: "📉 Test 2 just dropped below $750 … $724 total"), Assistant (chat with quick-reply chips + tool-call chip). Dynamic-island status bar, 44px+ hit targets.
+- **iOS:** Sign in (centered hero + Continue with Google), Trips (cards + FAB + 3-tab bar Trips/Alerts/Chat), Trip detail (stat trio, chart, cheapest flight), Create (grouped form + toggles), **Price-drop alert** (lock-screen notification: "📉 Test 2 just dropped below $750 … $724 total"), Assistant (chat with quick-reply chips + tool-call chip). Dynamic-island status bar, 44px+ hit targets.
 - **Android (Material):** Trips (extended FAB "New trip", pill nav bar), Trip detail (collapsing gradient app bar with the total), Create (Material text fields with violet underlines, pill primary button), **Heads-up notification** (Material card with VIEW TRIP / DISMISS actions).
 
 ---

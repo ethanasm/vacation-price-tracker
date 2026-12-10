@@ -19,7 +19,7 @@ import { useApiClient } from '@/lib/api/provider';
 import { AuroraCard, GradientButton } from '@/components/aurora';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
-import { presentLocalPriceDrop } from '@/lib/notifications';
+import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 function flagLabel(name: string): string {
@@ -226,21 +226,33 @@ function AdminFlagsCard(): React.JSX.Element {
 }
 
 /**
- * Dev-only: schedule a local price-drop notification. Points it at the first
- * cached trip (if the Trips tab has loaded) so tapping it deep-links somewhere
- * real.
+ * Dev-only: schedule a local price-drop notification for the user's first trip,
+ * so the copy names a real trip and tapping it opens that trip. The numbers are
+ * made up; only the rendering is being checked.
  */
 function DevNotificationPreviewCard(): React.JSX.Element {
   const queryClient = useQueryClient();
-  const onPreview = React.useCallback(() => {
-    const trips = queryClient.getQueryData<TripSummary[]>(['trips']);
-    void presentLocalPriceDrop({
-      tripName: 'Test 2',
-      threshold: 750,
-      total: 724,
-      tripId: trips?.[0]?.id ?? 'preview',
-    });
-  }, [queryClient]);
+  const api = useApiClient();
+  const onPreview = React.useCallback(async () => {
+    try {
+      const trips = await queryClient.fetchQuery<TripSummary[]>({
+        queryKey: ['trips'],
+        queryFn: () => api.listTrips(),
+      });
+      const trip = trips[0];
+      if (!trip) {
+        Alert.alert('No trips yet', 'Add a trip first so the preview has something to open.');
+        return;
+      }
+      if (!(await ensureNotificationPermissionAsync())) {
+        Alert.alert('Notifications are off', 'Allow notifications for this app to see the preview.');
+        return;
+      }
+      await presentLocalPriceDrop({ tripName: trip.name, threshold: 750, total: 724, tripId: trip.id });
+    } catch {
+      Alert.alert('Preview failed', 'Could not schedule the notification.');
+    }
+  }, [api, queryClient]);
 
   return (
     <AuroraCard style={styles.card} testID="settings-dev-card">
@@ -249,7 +261,7 @@ function DevNotificationPreviewCard(): React.JSX.Element {
       <GradientButton
         label="Preview price-drop"
         variant="secondary"
-        onPress={onPreview}
+        onPress={() => void onPreview()}
         testID="settings-preview-notification"
       />
     </AuroraCard>
