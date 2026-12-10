@@ -12,6 +12,15 @@
   background: transparent;
 }
 
+/* The dashboard's floating chat button (shown while chat is collapsed) is
+   fixed bottom-right. On phones the page scrolls as one document, so give
+   the footer room to end above it instead of under it. */
+@media (max-width: 820px) {
+  :global(body:has([data-floating-chat-toggle])) .footer {
+    padding-bottom: 5.5rem;
+  }
+}
+
 .divider {
   color: var(--aurora-hairline);
 }

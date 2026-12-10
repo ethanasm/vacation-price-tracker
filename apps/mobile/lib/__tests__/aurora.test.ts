@@ -7,6 +7,8 @@ import {
   multiCarrierSubtitle,
   parsePrice,
   formatMoneyString,
+  isRefreshStale,
+  STALE_REFRESH_MS,
   hotelPerNight,
   initialSelection,
   selectReducer,
@@ -594,4 +596,16 @@ test('segmentMetaLabel falls back to the carrier code and drops empty parts', ()
     'AS3360',
   );
   assert.equal(segmentMetaLabel({} as FlightSegment), '');
+});
+
+test('isRefreshStale: only a real refresh older than the threshold is stale', () => {
+  const now = Date.parse('2025-01-21T12:30:00Z');
+  assert.equal(isRefreshStale('2025-01-18T06:00:00Z', now), true);
+  assert.equal(isRefreshStale('2025-01-21T06:00:00Z', now), false);
+  assert.equal(isRefreshStale(new Date(now - STALE_REFRESH_MS).toISOString(), now), false);
+  assert.equal(isRefreshStale(new Date(now - STALE_REFRESH_MS - 1).toISOString(), now), true);
+  // Never refreshed (new trip) and unparseable values are not flagged.
+  assert.equal(isRefreshStale(null, now), false);
+  assert.equal(isRefreshStale(undefined, now), false);
+  assert.equal(isRefreshStale('not-a-date', now), false);
 });
