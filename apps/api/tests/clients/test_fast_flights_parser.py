@@ -160,3 +160,81 @@ def test_malformed_insight_fields_degrade_individually():
 def test_absent_or_empty_insights_are_none(block):
     page = parse_flights_page(page_html(insights=block))
     assert page.price_insights is None
+
+
+@pytest.mark.parametrize(
+    ("stamp", "expected"),
+    [
+        (1796727600000, date(2026, 12, 9)),  # AKL local midnight, UTC+13 (11:00Z on the 8th, seen live)
+        (1796810400000, date(2026, 12, 9)),  # HNL local midnight, UTC-10 (10:00Z)
+    ],
+)
+def test_history_dates_cover_origin_offsets_from_hawaii_to_new_zealand(stamp, expected):
+    # Google stamps each point at midnight in the *origin airport's* zone.
+    page = parse_flights_page(page_html(insights=insights_array(history=[[stamp, 500]])))
+    assert page.price_insights.history == [(expected, 500)]
+
+
+def test_broken_insights_never_cost_the_itineraries():
+    block = insights_array()
+    block[10] = [42]  # truthy non-list where the history series should be
+    page = parse_flights_page(
+        page_html(best=[itin_array(524, [seg_array(carrier="AA", number="2211")])], insights=block)
+    )
+    assert [i.price for i in page.itineraries] == [524]
+    assert page.price_insights.lowest_price == 159
+    assert page.price_insights.history == []
+
+
+def test_unexpected_insights_failure_degrades_to_none(monkeypatch):
+    import app.clients.fast_flights_parser as parser_module
+
+    def explode(_block):
+        raise RuntimeError("payload drift")
+
+    monkeypatch.setattr(parser_module, "_parse_price_insights", explode)
+    page = parse_flights_page(
+        page_html(best=[itin_array(524, [seg_array()])], insights=insights_array())
+    )
+    assert [i.price for i in page.itineraries] == [524]
+    assert page.price_insights is None
+
+
+def test_history_timestamps_outside_plausible_range_are_skipped():
+    history = [
+        [1796875527427300, 111],  # microseconds (the unit block[11] uses)
+        [1791615600, 222],        # seconds: would read as 1970-01-21
+        [10**20, 333],
+        [-(10**15), 444],
+        [1791615600000, 189],     # the one real point
+    ]
+    page = parse_flights_page(page_html(insights=insights_array(history=history)))
+    assert page.price_insights.history == [(date(2026, 10, 10), 189)]
+
+
+def test_history_is_sorted_oldest_first():
+    history = [[1791702000000, 159], [1791615600000, 189]]
+    page = parse_flights_page(page_html(insights=insights_array(history=history)))
+    assert page.price_insights.history == [(date(2026, 10, 10), 189), (date(2026, 10, 11), 159)]
+
+
+def test_inverted_typical_range_is_dropped():
+    page = parse_flights_page(page_html(insights=insights_array(typical_low=210, typical_high=90)))
+    assert page.price_insights.typical_low is None
+    assert page.price_insights.typical_high is None
+    assert page.price_insights.lowest_price == 159
+
+
+@pytest.mark.parametrize("bad_price", [0, -5])
+def test_non_positive_prices_are_rejected(bad_price):
+    block = insights_array(lowest=bad_price, history=[[1791615600000, bad_price], [1791702000000, 159]])
+    page = parse_flights_page(page_html(insights=block))
+    assert page.price_insights.lowest_price is None
+    assert page.price_insights.history == [(date(2026, 10, 11), 159)]
+
+
+def test_unknown_level_code_is_kept_raw():
+    # Lets the "high" code be read off stored data once it shows up.
+    page = parse_flights_page(page_html(insights=insights_array(level=2)))
+    assert page.price_insights.price_level is None
+    assert page.price_insights.price_level_code == 2

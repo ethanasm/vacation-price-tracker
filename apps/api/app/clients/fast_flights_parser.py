@@ -26,12 +26,15 @@ guarded so a shape change degrades to missing fields, not a crash.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fast_flights import FlightsNotFound
 from selectolax.lexbor import LexborHTMLParser
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -81,11 +84,13 @@ class ParsedPriceInsights:
     """
 
     price_level: str | None = None
+    price_level_code: int | None = None
+    """Raw ``payload[5][0]``, kept so unmapped codes (e.g. "high") can be read later."""
     lowest_price: int | None = None
     typical_low: int | None = None
     typical_high: int | None = None
     history: list[tuple[date, int]] = field(default_factory=list)
-    """Daily ``(date, price)`` points for this exact search, oldest first."""
+    """Daily ``(date, price)`` points for this exact search, sorted oldest first."""
 
 
 @dataclass
@@ -137,36 +142,73 @@ def _int_or_none(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _history_date(epoch_ms: int) -> date:
-    """Calendar date of a history point.
+def _price_or_none(value: Any) -> int | None:
+    price = _int_or_none(value)
+    return price if price is not None and price > 0 else None
 
-    Points are local midnights as epoch ms (07:00Z for a Pacific search).
-    Rounding to the nearest UTC midnight recovers the local date for any
-    offset inside +/-12h, so the reader's timezone never shifts a point a day.
-    """
-    moment = datetime.fromtimestamp(epoch_ms / 1000, UTC) + timedelta(hours=12)
-    return moment.date()
+
+# History stamps outside this window are a unit or index drift (seconds,
+# microseconds), not a date: skipped rather than parsed into 1970 or year 58910.
+_HISTORY_MS_MIN = int(datetime(2000, 1, 1, tzinfo=UTC).timestamp() * 1000)
+_HISTORY_MS_MAX = int(datetime(2100, 1, 1, tzinfo=UTC).timestamp() * 1000)
+
+# Each point is midnight in the *origin airport's* zone (verified live
+# 2026-12: SFO 07:00Z, LHR 00:00Z, AKL 11:00Z). Shifting by 13h before taking
+# the UTC date recovers that local date for any origin from UTC-10 (Hawaii)
+# through UTC+13 (New Zealand summer, Tonga, Samoa). Origins at UTC-11
+# (American Samoa, Niue) or UTC+14 (Kiribati Line Islands) land a day late or
+# early; exact handling would need an airport time-zone table.
+_ORIGIN_MIDNIGHT_SHIFT = timedelta(hours=13)
+
+
+def _history_date(epoch_ms: int) -> date | None:
+    """Origin-local calendar date of a history point, or None if implausible."""
+    if not _HISTORY_MS_MIN <= epoch_ms < _HISTORY_MS_MAX:
+        return None
+    return (datetime.fromtimestamp(epoch_ms / 1000, UTC) + _ORIGIN_MIDNIGHT_SHIFT).date()
 
 
 def _parse_price_insights(block: Any) -> ParsedPriceInsights | None:
     if not isinstance(block, list):
         return None
     level_code = _int_or_none(_at(block, 0))
+    series = _at(block, 10, 0)
     history: list[tuple[date, int]] = []
-    for point in _at(block, 10, 0) or []:
-        stamp, price = _int_or_none(_at(point, 0)), _int_or_none(_at(point, 1))
-        if stamp is not None and price is not None:
-            history.append((_history_date(stamp), price))
+    for point in series if isinstance(series, list) else []:
+        stamp, price = _int_or_none(_at(point, 0)), _price_or_none(_at(point, 1))
+        day = _history_date(stamp) if stamp is not None else None
+        if day is not None and price is not None:
+            history.append((day, price))
+    history.sort(key=lambda point: point[0])
+    typical_low = _price_or_none(_at(block, 4, 1))
+    typical_high = _price_or_none(_at(block, 5, 1))
+    if typical_low is not None and typical_high is not None and typical_low > typical_high:
+        # An inverted range means the indexes moved, not a real range.
+        typical_low = typical_high = None
     insights = ParsedPriceInsights(
         price_level=PRICE_LEVEL_CODES.get(level_code) if level_code is not None else None,
-        lowest_price=_int_or_none(_at(block, 1, 1)),
-        typical_low=_int_or_none(_at(block, 4, 1)),
-        typical_high=_int_or_none(_at(block, 5, 1)),
+        price_level_code=level_code,
+        lowest_price=_price_or_none(_at(block, 1, 1)),
+        typical_low=typical_low,
+        typical_high=typical_high,
         history=history,
     )
     if insights == ParsedPriceInsights():
         return None
     return insights
+
+
+def _safe_price_insights(block: Any) -> ParsedPriceInsights | None:
+    """Optional extra: a failure here must never cost the page its fares."""
+    try:
+        return _parse_price_insights(block)
+    except Exception as exc:  # noqa: BLE001 - payload drift comes in many shapes
+        logger.warning(
+            "Google price insights unparseable; fares kept",
+            exc_info=exc,
+            extra={"event": "fast_flights.price_insights_unparsed"},
+        )
+        return None
 
 
 def _parse_segment(seg: Any) -> ParsedSegment | None:
@@ -238,5 +280,5 @@ def parse_flights_page(html: str) -> ParsedPage:
     return ParsedPage(
         itineraries=itineraries,
         airline_code_to_name=code_to_name,
-        price_insights=_parse_price_insights(_at(payload, 5)),
+        price_insights=_safe_price_insights(_at(payload, 5)),
     )

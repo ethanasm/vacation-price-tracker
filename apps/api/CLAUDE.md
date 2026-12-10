@@ -286,8 +286,12 @@ designator on this provider too. It also reads Google's **price insights**
 (`payload[5]` → `ParsedPage.price_insights`: price level, current lowest,
 typical range, ~61 days of daily price history for the exact search; verified
 2026-12 against the page's own price-history panel). Only level codes 1=low
-and 3=typical have been observed; unknown codes parse as `None`. Nothing
-consumes it yet. Payload indexes are Google's obfuscated
+and 3=typical have been observed; unknown codes parse as `None` with the raw
+value kept in `price_level_code`. History points are midnights in the
+**origin airport's** zone; dates are exact for origins from UTC-10 to UTC+13
+(see `_ORIGIN_MIDNIGHT_SHIFT`). The block is optional: any failure parsing it
+logs `fast_flights.price_insights_unparsed` (WARNING) and yields `None`, never
+costing the page its fares. Nothing consumes it yet. Payload indexes are Google's obfuscated
 structure — every read is guarded so drift degrades to missing fields, not a
 crash.
 
