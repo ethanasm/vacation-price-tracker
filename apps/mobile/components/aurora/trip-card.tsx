@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { AuroraCard, StatusChip, type ChipTone } from '@/components/aurora';
 import { useTheme } from '@/lib/theme';
-import { formatMoneyString } from '@/lib/aurora';
+import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
 import type { TripSummary } from '@/lib/api/client';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -20,58 +20,26 @@ function dateRange(depart: string, ret?: string | null): string {
   return end ? `${start} – ${end}` : start;
 }
 
-/** active/error -> "active" tone+chip; paused/expired -> "paused". */
-function statusChip(status: TripSummary['status']): { tone: ChipTone; label: string } {
-  if (status === 'active') return { tone: 'active', label: 'ACTIVE' };
-  return { tone: 'paused', label: status.toUpperCase() };
-}
-
-function MiniStat({
-  label,
-  value,
-  valueColor,
-  testID,
-}: {
-  label: string;
-  value: string;
-  valueColor: string;
-  testID?: string;
-}): React.JSX.Element {
-  const { tokens } = useTheme();
-  return (
-    <View style={styles.stat}>
-      <Text
-        style={{
-          color: tokens.color.textMuted,
-          fontFamily: tokens.font[700],
-          fontSize: tokens.type.label.fontSize,
-          letterSpacing: tokens.type.label.letterSpacing,
-        }}
-      >
-        {label}
-      </Text>
-      <Text
-        testID={testID}
-        style={{
-          color: valueColor,
-          fontFamily: tokens.font[800],
-          fontSize: 18,
-          letterSpacing: -0.3,
-          marginTop: 3,
-        }}
-      >
-        {value}
-      </Text>
-    </View>
-  );
+/**
+ * Chip for a trip that needs attention. A healthy active trip gets none;
+ * paused / error / expired, and active trips whose prices have gone stale,
+ * render a "paused"-tone chip (web twin: StatusChip in the trips dashboard).
+ */
+function statusChip(trip: TripSummary): { tone: ChipTone; label: string } | null {
+  if (trip.status !== 'active') return { tone: 'paused', label: trip.status.toUpperCase() };
+  if (isRefreshStale(trip.last_refreshed)) return { tone: 'paused', label: 'STALE' };
+  return null;
 }
 
 /**
- * A single trip row on the Trips list: name + status chip, a `${origin} ↔
- * ${destination} · ${dateRange}` meta line, and a three-up Flight / Hotel /
- * Total mini-stat row. Money via formatMoneyString; absent component prices
- * render "—" (full numbers live on Trip detail). The whole card is pressable;
- * a long press opens the trip action sheet (web's right-click menu twin).
+ * A single trip row on the Trips list: name (+ a chip only when the trip is
+ * not active, or active with stale prices) with the trip Total on the right, and a
+ * `${origin} ↔ ${destination} · ${dateRange}` meta line below. The
+ * Flight / Hotel breakdown lives on Trip detail, keeping the list scannable
+ * (web dashboard twin: apps/web/src/app/trips/page.tsx). Money via
+ * formatMoneyString; an absent total renders "—". The whole card is
+ * pressable; a long press opens the trip action sheet (web's right-click
+ * menu twin).
  */
 export function TripCard({
   trip,
@@ -83,18 +51,15 @@ export function TripCard({
   onLongPress?: () => void;
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  const chip = statusChip(trip.status);
-  const dash = '—';
-  const flight = trip.current_flight_price != null ? formatMoneyString(trip.current_flight_price) : dash;
-  const hotel = trip.current_hotel_price != null ? formatMoneyString(trip.current_hotel_price) : dash;
-  const total = trip.total_price != null ? formatMoneyString(trip.total_price) : dash;
+  const chip = statusChip(trip);
+  const total = trip.total_price != null ? formatMoneyString(trip.total_price) : '—';
 
   return (
     <Pressable
       // Bare canonical row testID the Maestro flows match (they tap/assert the
       // first `trip-card`). A `trip-card-${id}` form would NOT full-match Maestro's
       // bare `id: "trip-card"`, and a `trip-card.*` regex would collide with the
-      // always-present `trip-card-total` stat below — so the row stays bare and
+      // always-present `trip-card-total` below — so the row stays bare and
       // per-trip targeting uses accessibilityLabel.
       testID="trip-card"
       accessibilityRole="button"
@@ -104,18 +69,31 @@ export function TripCard({
     >
       <AuroraCard>
         <View style={styles.topRow}>
+          <View style={styles.nameRow}>
+            <Text
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                color: tokens.color.textStrong,
+                fontFamily: tokens.font[700],
+                fontSize: 16,
+              }}
+            >
+              {trip.name}
+            </Text>
+            {chip ? <StatusChip tone={chip.tone} label={chip.label} /> : null}
+          </View>
           <Text
-            numberOfLines={1}
+            testID="trip-card-total"
             style={{
-              flex: 1,
-              color: tokens.color.textStrong,
-              fontFamily: tokens.font[700],
-              fontSize: 16,
+              color: tokens.color.primary,
+              fontFamily: tokens.font[800],
+              fontSize: 18,
+              letterSpacing: -0.3,
             }}
           >
-            {trip.name}
+            {total}
           </Text>
-          <StatusChip tone={chip.tone} label={chip.label} />
         </View>
 
         <Text
@@ -129,24 +107,12 @@ export function TripCard({
         >
           {`${trip.origin_airport} ↔ ${trip.destination_code} · ${dateRange(trip.depart_date, trip.return_date)}`}
         </Text>
-
-        <View style={styles.statRow}>
-          <MiniStat label="FLIGHT" value={flight} valueColor={tokens.color.textStrong} />
-          <MiniStat label="HOTEL" value={hotel} valueColor={tokens.color.textStrong} />
-          <MiniStat
-            label="TOTAL"
-            value={total}
-            valueColor={tokens.color.primary}
-            testID="trip-card-total"
-          />
-        </View>
       </AuroraCard>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statRow: { flexDirection: 'row', marginTop: 14, gap: 12 },
-  stat: { flex: 1 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  nameRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

@@ -31,7 +31,6 @@ class NotificationPrefs(BaseModel):
     threshold_value: float
     notify_without_threshold: bool = False
     email_enabled: bool = True
-    sms_enabled: bool = False
 
 class FlightPrefs(BaseModel):
     airlines: List[str] = Field(default_factory=list, description="IATA codes (e.g., ['UA', 'NH'])")

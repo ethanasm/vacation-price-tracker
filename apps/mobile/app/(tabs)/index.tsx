@@ -43,11 +43,6 @@ function SkeletonCard(): React.JSX.Element {
         {block(64, 18)}
       </View>
       {block('70%', 12, 8)}
-      <View style={styles.statRow}>
-        {block('28%', 26)}
-        {block('28%', 26)}
-        {block('28%', 26)}
-      </View>
     </AuroraCard>
   );
 }
@@ -275,7 +270,6 @@ const styles = StyleSheet.create({
   headerText: { flex: 1 },
   listContent: { paddingHorizontal: 20, paddingBottom: 96 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  statRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   centerTitle: { fontSize: 18, textAlign: 'center' },
   centerBody: { fontSize: 14, textAlign: 'center', marginTop: 6, lineHeight: 20 },
