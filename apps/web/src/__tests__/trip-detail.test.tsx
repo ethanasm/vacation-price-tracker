@@ -61,6 +61,7 @@ jest.mock("recharts", () => ({
     return null;
   },
   CartesianGrid: () => null,
+  ReferenceArea: () => <div data-testid="reference-area" />,
 }));
 
 // Mock chart component. ChartTooltip renders its `content` element and
@@ -1544,9 +1545,64 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Total")).toBeInTheDocument();
-        expect(screen.getAllByText("Flight").length).toBeGreaterThan(0);
-        expect(screen.getAllByText("Hotel").length).toBeGreaterThan(0);
+        // Total appears as both the legend entry and the view switch segment.
+        expect(screen.getAllByText("Total").length).toBeGreaterThan(1);
+        expect(screen.getByText("Flight (min)")).toBeInTheDocument();
+        expect(screen.getByText("Hotel (min)")).toBeInTheDocument();
+      });
+      expect(screen.getByRole("radio", { name: "Total" })).toBeChecked();
+      expect(screen.queryByText("Route typical range")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("reference-area")).not.toBeInTheDocument();
+    });
+
+    describe("view switch", () => {
+      const insights = {
+        price_level: "low",
+        price_level_code: 1,
+        lowest_price: 480,
+        typical_low: 450,
+        typical_high: 650,
+        history: [
+          ["2025-01-10", 600],
+          ["2025-01-12", 580],
+        ],
+      };
+      const withInsights = basePriceHistory.map((s, i) =>
+        i === 0 ? { ...s, route_insights: insights } : s
+      );
+
+      async function renderTrip(trip: Record<string, unknown> = baseTripData, history: unknown[] = withInsights) {
+        mockGetDetails.mockResolvedValue({ data: { trip, price_history: history } });
+        await act(async () => {
+          render(<TestWrapper tripId="test-trip" />);
+        });
+        await waitFor(() => {
+          expect(screen.getByTestId("chart-container")).toBeInTheDocument();
+        });
+      }
+
+      it("shows Google route data only in the Flight view", async () => {
+        const user = userEvent.setup();
+        await renderTrip();
+
+        await user.click(screen.getByRole("radio", { name: "Flight" }));
+        expect(screen.getByRole("radio", { name: "Flight" })).toBeChecked();
+        expect(screen.getByText("Route typical range")).toBeInTheDocument();
+        expect(screen.getByText("Route history (Google)")).toBeInTheDocument();
+        expect(screen.getByTestId("reference-area")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("radio", { name: "Hotel" }));
+        expect(screen.queryByText("Route typical range")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("reference-area")).not.toBeInTheDocument();
+        expect(screen.queryByText("Flight (min)")).not.toBeInTheDocument();
+        expect(screen.getByText("Hotel (min)")).toBeInTheDocument();
+      });
+
+      it("hides the switch on a flight-only trip and shows the flight view", async () => {
+        await renderTrip({ ...baseTripData, hotel_prefs: null });
+        expect(screen.queryByRole("radiogroup", { name: "Chart view" })).not.toBeInTheDocument();
+        expect(screen.getByText("Flight (min)")).toBeInTheDocument();
+        expect(screen.queryByText("Hotel (min)")).not.toBeInTheDocument();
       });
     });
 

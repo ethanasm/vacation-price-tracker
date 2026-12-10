@@ -18,7 +18,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -55,6 +55,13 @@ import {
   hotelStableKey,
   parsePrice,
   providersInHistory,
+  availableChartViews,
+  fittedDomain,
+  mergeRouteHistory,
+  routeBand,
+  routeHistoryPoints,
+  type ChartRow,
+  type ChartView,
   type DailyPricePoint,
 } from "@/lib/price-history";
 import {
@@ -67,6 +74,7 @@ import {
 import { AirlineChip } from "@/components/aurora/airline-chip";
 import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
+import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels } from "@/lib/pair-verdict";
 import styles from "./page.module.css";
 
@@ -226,32 +234,30 @@ function ProviderLegend({ points }: { points: DailyPricePoint[] }) {
 }
 
 function PriceHistoryChart({
-  priceHistory,
+  chartData: trackedData,
+  view,
+  routePoints,
+  band,
   selectedHotelKey,
   selectedHotelLabel,
   selectedFlightKey,
   selectedFlightLabel,
-  showHotel = true,
   nowTotal,
 }: {
-  priceHistory: PriceSnapshot[];
+  /** Daily aggregated tracked data; can be empty (e.g. only degraded snapshots). */
+  chartData: DailyPricePoint[];
+  view: ChartView;
+  /** Google route history strictly before the first tracked day (Flight view only). */
+  routePoints: { day: string; routeHistory: number }[];
+  /** Google typical range (Flight view only). */
+  band: { low: number; high: number } | null;
   selectedHotelKey: string | null;
   selectedHotelLabel?: string;
   selectedFlightKey: string | null;
   selectedFlightLabel?: string;
-  showHotel?: boolean;
   nowTotal?: number | null;
 }) {
-  // Collapse to one point per calendar day (cheapest total that day) so long
-  // tracking windows stay readable. Carry-forward for selected offers is handled
-  // inside aggregateDailyPriceHistory. Degraded snapshots (no priced offers) are
-  // dropped here, so this can be empty even when priceHistory has rows.
-  const chartData = aggregateDailyPriceHistory(priceHistory, {
-    selectedFlightKey,
-    selectedHotelKey,
-  });
-
-  if (chartData.length === 0) {
+  if (trackedData.length === 0) {
     return (
       <div className={styles.emptyChart}>
         <TrendingUp className={styles.emptyChartIcon} />
@@ -265,12 +271,29 @@ function PriceHistoryChart({
     );
   }
 
+  const isTotal = view === "total";
+  const isFlight = view === "flight";
+  const isHotel = view === "hotel";
+  // Google's data lives in the Flight view only; other views plot tracked days.
+  const chartData: ChartRow[] = isFlight ? mergeRouteHistory(trackedData, routePoints) : trackedData;
+  const showRoute = isFlight && routePoints.length > 0;
+  const showBand = isFlight && band !== null;
+  // Total keeps Recharts' default scale (unchanged); Flight/Hotel fit their own.
+  const domain = isTotal
+    ? undefined
+    : fittedDomain(
+        chartData,
+        isFlight ? ["minFlight", "selectedFlight", "routeHistory"] : ["minHotel", "selectedHotel"],
+        showBand ? band : null
+      );
+  // Provider markers sit on the hero line: total, or the flight min line.
+  const heroKey = isTotal ? "total" : isFlight ? "minFlight" : null;
+
   const selectedFlightLineLabel = selectedFlightLabel ?? "Selected Flight";
   const selectedHotelLineLabel = selectedHotelLabel ?? "Selected Hotel";
 
   // Per-point marker on the hero line, shaped by the provider the day's
-  // snapshot came from (see ProviderMarker). The hero line is `total` when the
-  // hotel series is shown, otherwise the flight min line.
+  // snapshot came from (see ProviderMarker).
   const renderProviderDot =
     (color: string) =>
     (props: unknown) => {
@@ -300,6 +323,7 @@ function PriceHistoryChart({
     total: { label: "Total", color: "hsl(var(--chart-1))" },
     minFlight: { label: "Flight (min)", color: "hsl(var(--chart-2))" },
     selectedFlight: { label: selectedFlightLineLabel, color: "hsl(var(--chart-2))" },
+    routeHistory: { label: "Route history (Google)", color: "hsl(var(--chart-2))" },
     minHotel: { label: "Hotel (min)", color: "hsl(var(--chart-3))" },
     selectedHotel: { label: selectedHotelLineLabel, color: "hsl(var(--chart-3))" },
   } satisfies ChartConfig;
@@ -334,13 +358,14 @@ function PriceHistoryChart({
             tickFormatter={(v) => `$${v}`}
             fontSize={11}
             width={45}
+            domain={domain}
           />
           <ChartTooltip
             cursor={false}
             content={
               <ChartTooltipContent
                 formatter={(value, name, item) => {
-                  const isHero = name === (showHotel ? "total" : "minFlight");
+                  const isHero = name === heroKey;
                   const provider = isHero
                     ? ((item as { payload?: DailyPricePoint })?.payload?.provider ?? null)
                     : null;
@@ -360,9 +385,19 @@ function PriceHistoryChart({
               />
             }
           />
+          {/* Google's typical range for this route (Flight view only). */}
+          {showBand && band && (
+            <ReferenceArea
+              y1={band.low}
+              y2={band.high}
+              fill="hsl(var(--chart-2))"
+              fillOpacity={0.12}
+              ifOverflow="extendDomain"
+            />
+          )}
           {/* Total — bold solid line, stands out from the pairs. Point markers
               are shaped by the provider the day's snapshot came from. */}
-          {showHotel && (
+          {isTotal && (
             <Line
               dataKey="total"
               type="monotone"
@@ -371,17 +406,32 @@ function PriceHistoryChart({
               dot={renderProviderDot("var(--color-total)")}
             />
           )}
-          {/* Mins (flight + hotel) — thin dashed lines. Flight min carries the
-              provider markers when it is the hero line (no hotel series). */}
-          <Line
-            dataKey="minFlight"
-            type="monotone"
-            stroke="var(--color-minFlight)"
-            strokeWidth={1.5}
-            strokeDasharray="4 4"
-            dot={showHotel ? false : renderProviderDot("var(--color-minFlight)")}
-          />
-          {showHotel && (
+          {/* Google's route history before tracking began — dotted. */}
+          {showRoute && (
+            <Line
+              dataKey="routeHistory"
+              type="monotone"
+              stroke="var(--color-routeHistory)"
+              strokeWidth={1.5}
+              strokeDasharray="1 4"
+              strokeLinecap="round"
+              dot={false}
+              connectNulls
+            />
+          )}
+          {/* Mins — thin dashed lines. Flight min carries the provider markers
+              when it is the hero line (Flight view). */}
+          {!isHotel && (
+            <Line
+              dataKey="minFlight"
+              type="monotone"
+              stroke="var(--color-minFlight)"
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+              dot={isFlight ? renderProviderDot("var(--color-minFlight)") : false}
+            />
+          )}
+          {!isFlight && (
             <Line
               dataKey="minHotel"
               type="monotone"
@@ -392,7 +442,7 @@ function PriceHistoryChart({
             />
           )}
           {/* Selected (flight + hotel) — same color as min, but solid + dots */}
-          {selectedFlightKey && (
+          {!isHotel && selectedFlightKey && (
             <Line
               dataKey="selectedFlight"
               type="monotone"
@@ -402,7 +452,7 @@ function PriceHistoryChart({
               connectNulls
             />
           )}
-          {showHotel && selectedHotelKey && (
+          {!isFlight && selectedHotelKey && (
             <Line
               dataKey="selectedHotel"
               type="monotone"
@@ -414,7 +464,7 @@ function PriceHistoryChart({
           )}
         </LineChart>
       </ChartContainer>
-      <ProviderLegend points={chartData} />
+      {!isHotel && <ProviderLegend points={trackedData} />}
     </div>
   );
 }
@@ -1055,6 +1105,7 @@ export default function TripDetailPage({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selection, dispatchSelection] = useReducer(selectionReducer, INITIAL_SELECTION);
   const [offersTab, setOffersTab] = useState<"flights" | "hotels">("flights");
+  const [requestedChartView, setRequestedChartView] = useState<ChartView>("total");
 
   const fetchTripDetails = useCallback(async (showLoading = true) => {
     try {
@@ -1289,6 +1340,29 @@ export default function TripDetailPage({
   );
   const routeInsights = useMemo(() => latestRouteInsights(priceHistory), [priceHistory]);
 
+  // Price-history chart data. Tracked days are aggregated once here so the
+  // header legend and the chart agree on what Google's data adds to the Flight view.
+  const trackedChartData = useMemo(
+    () =>
+      aggregateDailyPriceHistory(priceHistory, {
+        selectedFlightKey: selection.selectedFlightId,
+        selectedHotelKey: selection.selectedHotelId,
+      }),
+    [priceHistory, selection.selectedFlightId, selection.selectedHotelId]
+  );
+  const routePoints = useMemo(
+    () => routeHistoryPoints(routeInsights, trackedChartData[0]?.day ?? null),
+    [routeInsights, trackedChartData]
+  );
+  const routeTypicalBand = useMemo(() => routeBand(routeInsights), [routeInsights]);
+  const chartViews = availableChartViews({
+    trackFlights: verdictTrackFlights,
+    trackHotels: trip?.hotel_prefs != null,
+  });
+  const chartView: ChartView = chartViews.includes(requestedChartView)
+    ? requestedChartView
+    : chartViews[0];
+
   if (isLoading) {
     return <LoadingSkeleton />;
   }
@@ -1512,8 +1586,15 @@ export default function TripDetailPage({
           <CardContent className={styles.chartCardContent}>
             <div className={styles.chartHeader}>
               <span className={styles.chartTitle}>Price History</span>
+              {chartViews.length > 1 && (
+                <ChartViewSwitch
+                  views={chartViews}
+                  value={chartView}
+                  onChange={setRequestedChartView}
+                />
+              )}
               <div className={styles.chartLegendCompact}>
-                {hasHotelTracking && (
+                {chartView === "total" && (
                   <span>
                     <span
                       className={`${styles.legendLine} ${styles.legendLineThick}`}
@@ -1522,14 +1603,37 @@ export default function TripDetailPage({
                     Total
                   </span>
                 )}
-                <span>
-                  <span
-                    className={`${styles.legendLine} ${styles.legendLineDashed}`}
-                    style={{ borderTopColor: "hsl(var(--chart-2))" }}
-                  />{" "}
-                  Flight (min)
-                </span>
-                {selectedFlightKey && (
+                {chartView !== "hotel" && (
+                  <span>
+                    <span
+                      className={`${styles.legendLine} ${styles.legendLineDashed}`}
+                      style={{ borderTopColor: "hsl(var(--chart-2))" }}
+                    />{" "}
+                    Flight (min)
+                  </span>
+                )}
+                {chartView === "flight" && routePoints.length > 0 && (
+                  <span>
+                    <span
+                      className={styles.legendLine}
+                      style={{
+                        borderTopColor: "hsl(var(--chart-2))",
+                        borderTopStyle: "dotted",
+                      }}
+                    />{" "}
+                    Route history (Google)
+                  </span>
+                )}
+                {chartView === "flight" && routeTypicalBand && (
+                  <span>
+                    <span
+                      className={styles.legendDot}
+                      style={{ background: "hsl(var(--chart-2) / 0.25)" }}
+                    />{" "}
+                    Route typical range
+                  </span>
+                )}
+                {chartView !== "hotel" && selectedFlightKey && (
                   <span>
                     <span
                       className={styles.legendLine}
@@ -1538,7 +1642,7 @@ export default function TripDetailPage({
                     {selectedFlightLabel ?? "Selected Flight"}
                   </span>
                 )}
-                {hasHotelTracking && (
+                {chartView !== "flight" && (
                   <span>
                     <span
                       className={`${styles.legendLine} ${styles.legendLineDashed}`}
@@ -1547,7 +1651,7 @@ export default function TripDetailPage({
                     Hotel (min)
                   </span>
                 )}
-                {hasHotelTracking && selectedHotelKey && (
+                {chartView !== "flight" && selectedHotelKey && (
                   <span>
                     <span
                       className={styles.legendLine}
@@ -1559,12 +1663,14 @@ export default function TripDetailPage({
               </div>
             </div>
             <PriceHistoryChart
-              priceHistory={priceHistory}
+              chartData={trackedChartData}
+              view={chartView}
+              routePoints={routePoints}
+              band={routeTypicalBand}
               selectedHotelKey={selectedHotelKey}
               selectedHotelLabel={selectedHotelLabel}
               selectedFlightKey={selectedFlightKey}
               selectedFlightLabel={selectedFlightLabel}
-              showHotel={hasHotelTracking}
               nowTotal={effectiveTotalPrice}
             />
           </CardContent>

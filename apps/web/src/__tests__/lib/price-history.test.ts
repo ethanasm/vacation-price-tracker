@@ -1,4 +1,4 @@
-import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot } from "../../lib/api";
+import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot, RouteInsights } from "../../lib/api";
 import {
   PROVIDER_META,
   aggregateDailyPriceHistory,
@@ -6,6 +6,11 @@ import {
   hotelStableKey,
   parsePrice,
   providersInHistory,
+  routeHistoryPoints,
+  routeBand,
+  mergeRouteHistory,
+  availableChartViews,
+  fittedDomain,
 } from "../../lib/price-history";
 
 function snapshot(overrides: Partial<PriceSnapshot> & { created_at: string }): PriceSnapshot {
@@ -300,5 +305,77 @@ describe("provider metadata", () => {
       }),
     ]);
     expect(providersInHistory(points)).toEqual(["kiwi", "mystery_provider"]);
+  });
+});
+
+describe("routeHistoryPoints", () => {
+  const insights = {
+    history: [
+      ["2026-01-01", 300],
+      ["2026-01-03", 280],
+      ["2026-01-05", 260],
+    ],
+  } as unknown as RouteInsights;
+
+  it("keeps only points strictly before the first tracked day", () => {
+    expect(routeHistoryPoints(insights, "2026-01-03")).toEqual([
+      { day: "2026-01-01", routeHistory: 300 },
+    ]);
+  });
+
+  it("keeps everything when nothing is tracked yet", () => {
+    expect(routeHistoryPoints(insights, null)).toHaveLength(3);
+  });
+
+  it("returns [] for null insights or empty history", () => {
+    expect(routeHistoryPoints(null, "2026-01-03")).toEqual([]);
+    expect(routeHistoryPoints({ history: [] } as unknown as RouteInsights, "2026-01-03")).toEqual([]);
+  });
+});
+
+describe("routeBand", () => {
+  it("returns the band only when both ends are present", () => {
+    expect(routeBand({ typical_low: 200, typical_high: 400 } as RouteInsights)).toEqual({ low: 200, high: 400 });
+    expect(routeBand({ typical_low: 200 } as RouteInsights)).toBeNull();
+    expect(routeBand({ typical_high: 400 } as RouteInsights)).toBeNull();
+    expect(routeBand(null)).toBeNull();
+  });
+});
+
+describe("mergeRouteHistory", () => {
+  it("interleaves Google days with tracked days using the axis label format", () => {
+    const tracked = aggregateDailyPriceHistory([
+      snapshot({ created_at: "2026-01-05T10:00:00Z", flight_price: "250", hotel_price: "100" }),
+    ]);
+    const merged = mergeRouteHistory(tracked, [{ day: "2026-01-02", routeHistory: 300 }]);
+    expect(merged.map((r) => r.day)).toEqual(["2026-01-02", "2026-01-05"]);
+    expect(merged[0].label).toBe("Jan 2");
+    expect(merged[0].routeHistory).toBe(300);
+    expect(merged[1].label).toBe(tracked[0].label);
+  });
+});
+
+describe("availableChartViews", () => {
+  it("offers all views only when both legs are tracked", () => {
+    expect(availableChartViews({ trackFlights: true, trackHotels: true })).toEqual(["total", "flight", "hotel"]);
+    expect(availableChartViews({ trackFlights: true, trackHotels: false })).toEqual(["flight"]);
+    expect(availableChartViews({ trackFlights: false, trackHotels: true })).toEqual(["hotel"]);
+  });
+});
+
+describe("fittedDomain", () => {
+  it("fits to the data and band instead of starting at zero", () => {
+    const rows = [
+      { day: "2026-01-01", label: "Jan 1", minFlight: 400 },
+      { day: "2026-01-02", label: "Jan 2", minFlight: 420 },
+    ];
+    const [lo, hi] = fittedDomain(rows, ["minFlight"], { low: 380, high: 500 }) ?? [0, 0];
+    expect(lo).toBeGreaterThan(300);
+    expect(lo).toBeLessThanOrEqual(380);
+    expect(hi).toBeGreaterThanOrEqual(500);
+  });
+
+  it("returns undefined when there is nothing to fit", () => {
+    expect(fittedDomain([], ["minFlight"])).toBeUndefined();
   });
 });
