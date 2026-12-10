@@ -34,6 +34,7 @@ from fast_flights.fetcher import fetch_flights_html
 from app.clients.fast_flights_parser import (
     ParsedItinerary,
     ParsedPage,
+    ParsedPriceInsights,
     ParsedSegment,
     parse_flights_page,
 )
@@ -114,7 +115,9 @@ class FastFlightsClient:
         adults: int,
         max_stops: str | None,
         cabin: str | None,
+        airlines: list[str] | None = None,
     ) -> Any:
+        preferred_airlines = airlines or None
         stops_ceiling = MAX_STOPS_TO_INT.get(max_stops or "")
         flights = [
             FlightQuery(
@@ -122,6 +125,7 @@ class FastFlightsClient:
                 from_airport=origin.upper(),
                 to_airport=destination.upper(),
                 max_stops=stops_ceiling,
+                airlines=preferred_airlines,
             )
         ]
         if return_date:
@@ -131,6 +135,7 @@ class FastFlightsClient:
                     from_airport=destination.upper(),
                     to_airport=origin.upper(),
                     max_stops=stops_ceiling,
+                    airlines=preferred_airlines,
                 )
             )
         return create_query(
@@ -303,6 +308,46 @@ class FastFlightsClient:
             success=True,
             error=None,
         )
+
+    async def fetch_route_insights(
+        self,
+        origin: str,
+        destination: str,
+        departure_date: str,
+        return_date: str | None,
+        adults: int,
+        max_stops: str | None,
+        cabin: str | None,
+        airlines: list[str] | None,
+    ) -> ParsedPriceInsights | None:
+        """Fetch Google's route-level price insights for one trip query.
+
+        One Google call (metered by ``_fetch_page``). Provider failures degrade
+        to ``None``; an exhausted global budget still raises, as on every other
+        provider path.
+        """
+        route_label = f"{origin.upper()}-{destination.upper()} {departure_date}"
+        try:
+            query = self._build_query(
+                origin,
+                destination,
+                departure_date,
+                return_date,
+                adults,
+                max_stops,
+                cabin,
+                airlines,
+            )
+            page = await self._fetch_page(query, route_label)
+        except FastFlightsError as exc:
+            logger.warning(
+                "fast-flights route insights failed for %s: %s",
+                route_label,
+                exc,
+                extra={"event": "fast_flights.route_insights_failed"},
+            )
+            return None
+        return page.price_insights
 
     async def search_flights_all(
         self,

@@ -93,6 +93,18 @@ class ParsedPriceInsights:
     """Daily ``(date, price)`` points for this exact search, sorted oldest first."""
 
 
+def price_insights_to_json(insights: ParsedPriceInsights) -> dict[str, Any]:
+    """JSON-safe form of the insights (history dates as ISO strings)."""
+    return {
+        "price_level": insights.price_level,
+        "price_level_code": insights.price_level_code,
+        "lowest_price": insights.lowest_price,
+        "typical_low": insights.typical_low,
+        "typical_high": insights.typical_high,
+        "history": [[day.isoformat(), price] for day, price in insights.history],
+    }
+
+
 @dataclass
 class ParsedPage:
     itineraries: list[ParsedItinerary] = field(default_factory=list)
