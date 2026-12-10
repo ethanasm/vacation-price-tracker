@@ -222,7 +222,7 @@ describe('PriceChart (hotel-tracking)', () => {
   });
 });
 
-describe('PriceChart provider markers', () => {
+describe('PriceChart day dots and provider', () => {
   const providerPoints = [
     { label: 'Jul 6', total: 185, hotel: 0, minFlight: 185, provider: 'skiplagged' },
     { label: 'Jul 7', total: 262, hotel: 0, minFlight: 262, provider: 'fast_flights' },
@@ -235,18 +235,15 @@ describe('PriceChart provider markers', () => {
     showHotel: false,
   });
 
-  it('draws one marker per provider-stamped point, shaped by provider', () => {
+  it('draws a plain dot per tracked day, with no provider shapes', () => {
     const r = render(el);
-    // Kiwi day → square, Fast Flights day → triangle (legend adds one of each
-    // shape too, so require at least one plot marker + one legend glyph).
-    assert.ok(r.root.findAllByType('svg-rect').length >= 2);
-    assert.ok(r.root.findAllByType('svg-polygon').length >= 2);
-    // The synthetic Now point carries no provider — no marker for it beyond
-    // the hero "current" dot; circles = skiplagged marker + legend + hero dot.
-    assert.ok(r.root.findAllByType('svg-circle').length >= 3);
+    assert.equal(r.root.findAllByType('svg-rect').length, 0);
+    assert.equal(r.root.findAllByType('svg-polygon').length, 0);
+    // Jul 6, 7, 8 get day dots; the Now point gets the larger "current" dot.
+    assert.equal(r.root.findAllByType('svg-circle').filter((n) => n.props.r === 3).length, 3);
   });
 
-  it('Flight view rides the provider markers on the cheapest-flight line, not the selected one', () => {
+  it('Flight view rides the day dots on the cheapest-flight line, not the selected one', () => {
     const pts = [
       { label: 'Jul 6', total: 185, hotel: 0, minFlight: 185, selectedFlight: 400, provider: 'skiplagged' },
       { label: 'Jul 7', total: 262, hotel: 0, minFlight: 262, selectedFlight: 420, provider: 'skiplagged' },
@@ -262,27 +259,16 @@ describe('PriceChart provider markers', () => {
     const [, mx, my] = minLine.props.d.match(/^M ([\d.]+) ([\d.]+)/);
     const marker = r.root
       .findAllByType('svg-circle')
-      .find((n) => n.props.r === 3.5 && Math.abs(n.props.cx - Number(mx)) < 0.01);
-    assert.ok(marker, 'a provider marker sits at the first day');
+      .find((n) => n.props.r === 3 && Math.abs(n.props.cx - Number(mx)) < 0.01);
+    assert.ok(marker, 'a day dot sits at the first day');
     assert.ok(Math.abs(marker.props.cy - Number(my)) < 0.01);
   });
 
-  it('renders a Source legend naming every provider present', () => {
+  it('draws no Source legend', () => {
     const labels = texts(render(el));
-    assert.ok(labels.includes('SOURCE'));
-    assert.ok(labels.includes('Skiplagged'));
-    assert.ok(labels.includes('Kiwi'));
-    assert.ok(labels.includes('Fast Flights'));
-  });
-
-  it('omits the Source legend when no point carries a provider', () => {
-    const bare = providerPoints.map((p) => ({ ...p, provider: undefined }));
-    const r = render(
-      React.createElement(PriceChart, { points: bare, nowLabel: 'Now $240', showHotel: false }),
-    );
-    const labels = texts(r);
     assert.ok(!labels.includes('SOURCE'));
-    assert.equal(r.root.findAllByType('svg-polygon').length, 0);
+    assert.ok(!labels.includes('Kiwi'));
+    assert.ok(!labels.includes('Fast Flights'));
   });
 
   it('scrub popup names the provider the day was fetched from', () => {

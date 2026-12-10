@@ -18,7 +18,7 @@ import { useApiClient } from '@/lib/api/provider';
 import { useTheme, formatUsd } from '@/lib/theme';
 import { StatusChip, PriceChart, GradientButton } from '@/components/aurora';
 import { SettingsCog } from '@/components/aurora/settings-cog';
-import { StatTrio } from '@/components/aurora/stat-trio';
+import { PairTotalHero } from '@/components/aurora/pair-total-hero';
 import { PairVerdictCard } from '@/components/aurora/pair-verdict-card';
 import { ChartViewSwitch } from '@/components/aurora/chart-view-switch';
 import { FlightRow } from '@/components/aurora/flight-row';
@@ -27,8 +27,8 @@ import {
   initialSelection,
   selectReducer,
   computeTripTotal,
-  hotelPerNight,
   buildChartSeries,
+  pairTotalTrend,
   flightStableKey,
   hotelStableKey,
   flightDisplayLabel,
@@ -251,7 +251,6 @@ function TripDetailBody({
   const flightPrice = selectedFlight ? parsePrice(selectedFlight.price) ?? 0 : 0;
   // A hotel offer's price is the whole stay; the per-night figure is derived.
   const hotelTotal = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : 0;
-  const hotelNightly = hotelPerNight(hotelTotal, nights);
   const hotelOfferPrices = hotels.flatMap((h) => {
     const price = parsePrice(h.price);
     return price === null ? [] : [price];
@@ -282,6 +281,13 @@ function TripDetailBody({
     now: new Date(),
   });
   const routeInsights = latestRouteInsights(history);
+  // One set of pick names for the hero breakdown and the verdict card.
+  const pair = pairLabels({
+    trackFlights,
+    trackHotels,
+    flightLabel: selectedFlight ? flightDisplayLabel(selectedFlight) : null,
+    hotelLabel: selectedHotel?.name ?? null,
+  });
 
   const [showAllFlights, setShowAllFlights] = React.useState(false);
   const [showAllHotels, setShowAllHotels] = React.useState(false);
@@ -324,25 +330,20 @@ function TripDetailBody({
         </View>
       </View>
 
-      <View style={styles.statTrioWrap}>
-        <StatTrio
+      <View style={styles.heroWrap}>
+        <PairTotalHero
           flight={flightPrice}
-          hotelTotal={hotelTotal}
-          hotelPerNight={hotelNightly}
-          tripTotal={tripTotal}
-          showHotel={trackHotels}
+          hotel={hotelTotal}
+          total={tripTotal}
+          {...pair}
+          trend={pairTotalTrend(tripTotal, history)}
         />
       </View>
 
       <PairVerdictCard
         verdict={verdict}
         insights={routeInsights}
-        {...pairLabels({
-          trackFlights,
-          trackHotels,
-          flightLabel: selectedFlight ? flightDisplayLabel(selectedFlight) : null,
-          hotelLabel: selectedHotel?.name ?? null,
-        })}
+        {...pair}
       />
 
       <View style={styles.chartWrap}>
@@ -561,7 +562,7 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13 },
   actions: { flexDirection: 'row', gap: 10 },
   actionBtn: { flex: 1 },
-  statTrioWrap: { marginTop: 2 },
+  heroWrap: { marginTop: 2 },
   chartWrap: { marginTop: 4 },
   chartSwitch: { marginBottom: 8 },
   scrollBody: { padding: 16, paddingBottom: 40, gap: 20 },

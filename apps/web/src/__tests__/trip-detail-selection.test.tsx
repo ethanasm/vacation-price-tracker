@@ -120,6 +120,8 @@ describe("Trip detail selection → total (verified)", () => {
     const total = screen.getByTestId("trip-total");
     expect(within(total).getByText("$789")).toBeInTheDocument();
     expect(screen.getByTestId("now-badge")).toHaveTextContent("Now $789");
+    // The breakdown under the total names the hotel the total is for.
+    expect(screen.getByTestId("pair-breakdown")).toHaveTextContent(/Riverhouse/);
   });
 
   it("the Now badge shows the chart view's own price", async () => {

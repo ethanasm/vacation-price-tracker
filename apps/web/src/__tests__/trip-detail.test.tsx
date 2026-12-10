@@ -1,4 +1,4 @@
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { Suspense } from "react";
@@ -1616,7 +1616,7 @@ describe("TripDetailPage", () => {
       });
     });
 
-    it("shows a Source legend naming each provider present in the history", async () => {
+    it("draws no Source legend, even when snapshots carry a provider", async () => {
       mockGetDetails.mockResolvedValue({
         data: {
           trip: baseTripData,
@@ -1632,30 +1632,43 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        const legend = screen.getByTestId("provider-legend");
-        expect(legend).toHaveTextContent("Source");
-        expect(legend).toHaveTextContent("Skiplagged");
-        expect(legend).toHaveTextContent("Fast Flights");
-        expect(legend).not.toHaveTextContent("Kiwi");
-      });
-    });
-
-    it("omits the Source legend when no snapshot carries a provider marker", async () => {
-      mockGetDetails.mockResolvedValue({
-        data: {
-          trip: baseTripData,
-          price_history: basePriceHistory,
-        },
-      });
-
-      await act(async () => {
-        render(<TestWrapper tripId="test-trip" />);
-      });
-
-      await waitFor(() => {
         expect(screen.getByTestId("chart-container")).toBeInTheDocument();
       });
       expect(screen.queryByTestId("provider-legend")).not.toBeInTheDocument();
+      expect(screen.queryByText("Source")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("pair total hero", () => {
+    async function renderTrip(trip: Record<string, unknown>) {
+      mockGetDetails.mockResolvedValue({ data: { trip, price_history: basePriceHistory } });
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId("pair-hero")).toBeInTheDocument();
+      });
+    }
+
+    it("leads with the pair's total under a Your pick label", async () => {
+      await renderTrip(baseTripData);
+      const hero = screen.getByTestId("pair-hero");
+      expect(within(hero).getByText("Your pick")).toBeInTheDocument();
+      expect(within(hero).getByTestId("trip-total")).toBeInTheDocument();
+    });
+
+    it("breaks the total into the tracked flight and hotel", async () => {
+      await renderTrip(baseTripData);
+      const breakdown = screen.getByTestId("pair-breakdown");
+      expect(within(breakdown).getByLabelText("Flight")).toBeInTheDocument();
+      expect(within(breakdown).getByLabelText("Hotel")).toBeInTheDocument();
+    });
+
+    it("leaves the hotel out of a flight-only trip's breakdown", async () => {
+      await renderTrip({ ...baseTripData, track_hotels: false });
+      const breakdown = screen.getByTestId("pair-breakdown");
+      expect(within(breakdown).getByLabelText("Flight")).toBeInTheDocument();
+      expect(within(breakdown).queryByLabelText("Hotel")).not.toBeInTheDocument();
     });
   });
 

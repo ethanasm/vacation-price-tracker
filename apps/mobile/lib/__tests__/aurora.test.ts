@@ -15,7 +15,7 @@ import {
   computeTripTotal,
   buildChartSeries,
   PROVIDER_META,
-  providersInChart,
+  pairTotalTrend,
   flightSummaryLine,
   returnSummaryLine,
   displayLegs,
@@ -295,23 +295,23 @@ test('buildChartSeries provider follows the day-cheapest snapshot', () => {
   assert.equal(points[0].provider, 'fast_flights');
 });
 
-test('PROVIDER_META maps each known provider to a distinct marker shape', () => {
-  const shapes = Object.values(PROVIDER_META).map((meta) => meta.shape);
-  assert.equal(new Set(shapes).size, shapes.length);
+test('pairTotalTrend compares the total with the previous check (newest-first history)', () => {
+  const history = [{ total_price: '780' }, { total_price: '800' }] as never[];
+  assert.deepEqual(pairTotalTrend(780, history), { percent: '-2.5%', down: true });
+  assert.deepEqual(pairTotalTrend(820, history), { percent: '+2.5%', down: false });
+});
+
+test('pairTotalTrend shows nothing without a usable previous check', () => {
+  assert.equal(pairTotalTrend(780, [{ total_price: '780' }] as never[]), null);
+  assert.equal(pairTotalTrend(800, [{ total_price: '780' }, { total_price: '800' }] as never[]), null);
+  assert.equal(pairTotalTrend(780, [{ total_price: '780' }, { total_price: null }] as never[]), null);
+  assert.equal(pairTotalTrend(780, [{ total_price: '780' }, { total_price: '0' }] as never[]), null);
+});
+
+test('PROVIDER_META names each known provider for the scrub popup', () => {
   assert.equal(PROVIDER_META.skiplagged.label, 'Skiplagged');
   assert.equal(PROVIDER_META.kiwi.label, 'Kiwi');
   assert.equal(PROVIDER_META.fast_flights.label, 'Fast Flights');
-});
-
-test('providersInChart lists present providers in registry order, unknown last', () => {
-  const points = [
-    { label: 'Aug 1', total: 1, hotel: 0, minFlight: 1, provider: 'fast_flights' },
-    { label: 'Aug 2', total: 1, hotel: 0, minFlight: 1, provider: 'skiplagged' },
-    { label: 'Aug 3', total: 1, hotel: 0, minFlight: 1, provider: 'mystery' },
-    { label: 'Now', total: 1, hotel: 0, minFlight: 1 },
-  ];
-  assert.deepEqual(providersInChart(points), ['skiplagged', 'fast_flights', 'mystery']);
-  assert.deepEqual(providersInChart([{ label: 'Now', total: 1, hotel: 0, minFlight: 1 }]), []);
 });
 
 test('buildChartSeries skips snapshots without a created_at date', () => {

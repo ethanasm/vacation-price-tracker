@@ -5,7 +5,6 @@ import {
   flightStableKey,
   hotelStableKey,
   parsePrice,
-  providersInHistory,
   routeHistoryPoints,
   routeBand,
   mergeRouteHistory,
@@ -265,46 +264,10 @@ describe("aggregateDailyPriceHistory", () => {
 });
 
 describe("provider metadata", () => {
-  it("maps each known provider to a distinct marker shape", () => {
-    const shapes = Object.values(PROVIDER_META).map((meta) => meta.shape);
-    expect(new Set(shapes).size).toBe(shapes.length);
+  it("names each known provider for the tooltip", () => {
     expect(PROVIDER_META.skiplagged.label).toBe("Skiplagged");
     expect(PROVIDER_META.kiwi.label).toBe("Kiwi");
     expect(PROVIDER_META.fast_flights.label).toBe("Fast Flights");
-  });
-
-  it("lists providers present in chart data in fixed registry order", () => {
-    const points = aggregateDailyPriceHistory([
-      snapshot({
-        created_at: "2026-07-14T10:00:00Z",
-        flight_price: "100",
-        provider: "fast_flights",
-      }),
-      snapshot({
-        created_at: "2026-07-15T10:00:00Z",
-        flight_price: "90",
-        provider: "skiplagged",
-      }),
-      snapshot({ created_at: "2026-07-16T10:00:00Z", flight_price: "95" }),
-    ]);
-    // Registry order (not appearance order); null providers are excluded.
-    expect(providersInHistory(points)).toEqual(["skiplagged", "fast_flights"]);
-  });
-
-  it("appends unknown providers after the known ones", () => {
-    const points = aggregateDailyPriceHistory([
-      snapshot({
-        created_at: "2026-07-14T10:00:00Z",
-        flight_price: "100",
-        provider: "mystery_provider",
-      }),
-      snapshot({
-        created_at: "2026-07-15T10:00:00Z",
-        flight_price: "90",
-        provider: "kiwi",
-      }),
-    ]);
-    expect(providersInHistory(points)).toEqual(["kiwi", "mystery_provider"]);
   });
 });
 
