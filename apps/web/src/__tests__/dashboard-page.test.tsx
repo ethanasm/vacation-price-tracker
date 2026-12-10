@@ -100,7 +100,7 @@ jest.mock("../hooks/use-sse", () => ({
 
 // Mock chat toggle with localStorage simulation
 jest.mock("../components/dashboard/chat-toggle", () => ({
-  useChatExpanded: (defaultValue: boolean) => ({
+  useChatExpanded: (defaultValue = false) => ({
     isExpanded: defaultValue,
     setExpanded: jest.fn(),
     isHydrated: true,
@@ -216,12 +216,13 @@ describe("DashboardPage", () => {
   });
 
   describe("status badge variants", () => {
-    it("renders ACTIVE status with default variant", async () => {
+    it("renders no chip for ACTIVE trips", async () => {
       render(<DashboardPage />);
 
       await waitFor(() => {
-        expect(screen.getAllByText("ACTIVE").length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByText("Hawaii Vacation")).toBeInTheDocument();
       });
+      expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
     });
 
     it("renders PAUSED status with secondary variant", async () => {

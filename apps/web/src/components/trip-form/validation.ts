@@ -110,7 +110,7 @@ export function validateTripForm(data: TripFormData): TripFormErrors {
     if (cityError) errors.hotelCity = cityError;
   }
 
-  if (data.notificationPrefs.emailEnabled || data.notificationPrefs.smsEnabled) {
+  if (data.notificationPrefs.emailEnabled) {
     const thresholdError = validateThresholdValue(
       data.notificationPrefs.thresholdValue
     );

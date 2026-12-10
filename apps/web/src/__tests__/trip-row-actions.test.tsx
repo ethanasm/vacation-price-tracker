@@ -171,6 +171,31 @@ describe("TripRowKebab", () => {
     }, { timeout: 5000 });
   });
 
+  it("does not stamp a new refresh time when the refresh fails", async () => {
+    jest.useRealTimers();
+    const user = setupUser();
+    mockRefresh.mockResolvedValue({ data: { refresh_group_id: "rg-1" } });
+    mockGetRefreshStatus.mockResolvedValue({
+      data: { status: "failed", total: 1, completed: 0, failed: 1 },
+    });
+
+    render(
+      <table><tbody><tr>
+        <TripRowKebab {...defaultProps} />
+      </tr></tbody></table>
+    );
+    await user.click(screen.getByLabelText("Trip actions"));
+    await waitFor(() => screen.getByText("Refresh"));
+    await user.click(screen.getByText("Refresh"));
+
+    // The refetch still runs and reports the server's real last_refreshed…
+    await waitFor(() => {
+      expect(defaultProps.onRefresh).toHaveBeenCalled();
+    }, { timeout: 5000 });
+    // …but the dashboard is not told the trip just refreshed.
+    expect(defaultProps.onUpdatedAtChange).not.toHaveBeenCalled();
+  });
+
   it("handles poll error gracefully and calls onRefresh", async () => {
     jest.useRealTimers();
     const user = setupUser();
