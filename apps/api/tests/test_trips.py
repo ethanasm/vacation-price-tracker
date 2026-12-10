@@ -664,6 +664,9 @@ async def test_update_trip_notification_prefs(client_with_csrf, test_session, mo
                 "threshold_value": "500.00",
                 "notify_without_threshold": True,
                 "email_enabled": False,
+                # Installed mobile builds still send this; it must be ignored,
+                # not rejected.
+                "sms_enabled": True,
             }
         },
     )
@@ -2121,3 +2124,20 @@ def test_snapshot_to_response_provider_absent_is_none():
         raw_data={"flights": {"provider": 42, "data": []}},
     )
     assert trips_module._snapshot_to_response(snapshot).provider is None
+
+
+@pytest.mark.asyncio
+async def test_create_trip_ignores_legacy_sms_enabled(client_with_csrf, test_session, mock_redis, monkeypatch):
+    """Older mobile builds send ``sms_enabled`` on create; the API must accept it."""
+    user = await _create_user(test_session, email="legacy-sms@example.com")
+    _authorize_client(client_with_csrf, user)
+
+    monkeypatch.setattr(trips_module, "redis_client", mock_redis)
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock())
+
+    payload = _build_trip_payload(name="Legacy SMS Trip")
+    payload["notification_prefs"] = {"threshold_value": "2000.00", "sms_enabled": False}
+    response = _create_trip(client_with_csrf, payload, "trip-legacy-sms-1")
+
+    assert response.status_code == 201
+    assert "sms_enabled" not in response.json()["data"]["notification_prefs"]

@@ -5,10 +5,10 @@
 # which only exercises 013's skip path (columns already VARCHAR). This script
 # rebuilds the create_all-era shape the migration actually exists for — native
 # enum types whose labels and stored data are the StrEnum member NAMES, as
-# verified on prod — at revision 012, then runs `upgrade 013_enum_cols_to_varchar`
-# and asserts the
-# columns became VARCHAR, the data was normalized (including the one mapping
-# where lower(name) != value: ONE_STOP -> '1-stop'), and the types are gone.
+# verified on prod — at revision 012, then runs
+# `upgrade 013_enum_cols_to_varchar` and asserts the columns became VARCHAR,
+# the data was normalized (including the one mapping where lower(name) !=
+# value: ONE_STOP -> '1-stop'), and the types are gone.
 set -euo pipefail
 
 PGURL="${PGURL:-postgresql://postgres:postgres@localhost:5432}"

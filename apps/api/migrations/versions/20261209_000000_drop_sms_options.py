@@ -13,6 +13,21 @@ gated nothing. Both only suggested a channel that does not exist.
 3. Delete the ``sms_notifications`` flag row. It is no longer in the code
    registry, so ``ensure_feature_flags`` will not reseed it.
 
+Deploy window (accepted): deploy.yml starts the new images before it runs
+migrations. On prod, ``sms_enabled`` is NOT NULL with no server default
+(create_all only knew the Python-side default), so until this revision runs,
+inserting a notification rule fails: ``POST /v1/trips`` answers 409, and
+the PATCH upsert and the ``create_trip`` / ``set_notification`` tools error.
+Reads are unaffected. The window lasts from ``prod:up`` until
+``prod:db:migrate`` finishes. Avoiding it would need two deploys (set a
+server default first, drop the column later), which a single-user app does
+not justify.
+
+Rollback: reverting the image alone does not recover. The previous model
+selects ``sms_enabled``, so trip reads and the worker's notification check
+fail until the column is back. Run
+``alembic downgrade 013_enum_cols_to_varchar`` before rolling the image back.
+
 Revision ID: 014_drop_sms_options
 Revises: 013_enum_cols_to_varchar
 Create Date: 2026-12-09 00:00:00.000000
