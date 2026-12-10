@@ -29,9 +29,13 @@ export interface E2EBuildEnv {
  * falls through to the real OAuth path).
  *
  * The mint step only carries `id` + `email`, and there is no refresh token in
- * the e2e env — the flows are short-lived and never exercise a real refresh
- * round-trip, so the access token is reused as the refresh placeholder and
- * `email_notifications_enabled` defaults to false.
+ * the e2e env, so the access token is reused as the refresh placeholder and
+ * `email_notifications_enabled` defaults to false. A refresh therefore always
+ * fails and signs the app out: the access token has to outlive the whole run
+ * (mint → Gradle build → emulator lock wait → flows). The e2e backend sets
+ * ACCESS_TOKEN_EXPIRE_MINUTES=180 for that (infra/docker-compose.e2e.yml).
+ * Baking in the real refresh token wouldn't help: every flow re-signs in with
+ * the same baked token, and rotation invalidates it after the first refresh.
  */
 export function buildE2ESession(env: E2EBuildEnv): SessionData | null {
   if (env.mode !== '1') return null;
