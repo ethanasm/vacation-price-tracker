@@ -19,11 +19,13 @@ export default function TripDetailLoading() {
         </div>
       </div>
 
-      {/* Price Summary Bar */}
-      <div className={styles.priceSummaryBar}>
-        <Skeleton className="h-6 w-24" />
-        <Skeleton className="h-6 w-24" />
-        <Skeleton className="h-6 w-32" />
+      {/* Pair total hero */}
+      <div className={styles.pairHero}>
+        <div className={styles.pairHeroLead}>
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="h-10 w-36" />
+        </div>
+        <Skeleton className="h-5 w-64" />
       </div>
 
       {/* Main Content Grid */}

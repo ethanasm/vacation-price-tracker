@@ -5,6 +5,7 @@ import {
   formatShortDate,
   latestRouteInsights,
   pairLabels,
+  pairTrend,
   routeLevelWord,
   type VerdictInput,
 } from '../pair-verdict';
@@ -277,4 +278,43 @@ test('formatShortDate formats dates and timestamps, and rejects junk', () => {
   assert.equal(formatShortDate('2026-02-45'), '—');
   assert.equal(formatShortDate('2026-02-30'), '—');
   assert.equal(formatShortDate('2028-02-29'), 'Feb 29');
+});
+
+// pairTrend: newest-first like the API; the pick is flight 1000 + 'Hotel Test'.
+const otherHotel = { name: 'Cheaper Inn', price: '100' } as unknown as HotelOffer;
+
+test('pairTrend compares the pick in the newest check with the check before', () => {
+  const down = [snap(dayIso(2), 1000, 560), snap(dayIso(1), 1000, 600)];
+  assert.deepEqual(pairTrend(down, both()), { percent: '-2.5%', down: true });
+  const up = [snap(dayIso(2), 1000, 640), snap(dayIso(1), 1000, 600)];
+  assert.deepEqual(pairTrend(up, both()), { percent: '+2.5%', down: false });
+});
+
+test('pairTrend reads the two newest checks whatever order the history arrives in', () => {
+  const oldestFirst = [snap(dayIso(1), 1000, 600), snap(dayIso(2), 1000, 560)];
+  assert.deepEqual(pairTrend(oldestFirst, both()), { percent: '-2.5%', down: true });
+});
+
+test('pairTrend follows the pick, not the cheapest pair', () => {
+  const history = [
+    snap(dayIso(2), 1000, 600, { hotel_offers: [hotelOffer(600), otherHotel] }),
+    snap(dayIso(1), 1000, 600),
+  ];
+  assert.equal(pairTrend(history, both()), null);
+});
+
+test('pairTrend shows nothing when a tracked side of the pick is missing from either check', () => {
+  assert.equal(pairTrend([snap(dayIso(2), 1000, null), snap(dayIso(1), 1000, 600)], both()), null);
+  assert.equal(pairTrend([snap(dayIso(2), 1000, 600), snap(dayIso(1), null, 600)], both()), null);
+});
+
+test('pairTrend shows nothing with fewer than two checks or a change that rounds to 0.0%', () => {
+  assert.equal(pairTrend([snap(dayIso(1), 1000, 600)], both()), null);
+  assert.equal(pairTrend([snap(dayIso(2), 1000, 600.4), snap(dayIso(1), 1000, 600)], both()), null);
+});
+
+test('pairTrend prices only the tracked side of a flight-only trip', () => {
+  const flightOnly = { ...both(), selectedHotelKey: null, trackHotels: false };
+  const history = [snap(dayIso(2), 975, null), snap(dayIso(1), 1000, null)];
+  assert.deepEqual(pairTrend(history, flightOnly), { percent: '-2.5%', down: true });
 });

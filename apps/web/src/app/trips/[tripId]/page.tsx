@@ -54,7 +54,6 @@ import {
   flightStableKey,
   hotelStableKey,
   parsePrice,
-  providersInHistory,
   availableChartViews,
   fittedDomain,
   mergeRouteHistory,
@@ -75,7 +74,7 @@ import { AirlineChip } from "@/components/aurora/airline-chip";
 import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
-import { computePairVerdict, latestRouteInsights, pairLabels } from "@/lib/pair-verdict";
+import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
 import styles from "./page.module.css";
 
 /**
@@ -180,59 +179,6 @@ function providerLabel(provider: string): string {
     .join(" ");
 }
 
-/**
- * Per-provider point marker (shape, not color, carries provider identity so it
- * stays legible next to the series colors and for colorblind readers).
- * Skiplagged = circle, Kiwi = square, Fast Flights = triangle.
- */
-function ProviderMarker({
-  cx,
-  cy,
-  provider,
-  color,
-  r,
-}: {
-  cx: number;
-  cy: number;
-  provider: string | null;
-  color: string;
-  r: number;
-}) {
-  const shape = provider ? PROVIDER_META[provider]?.shape : undefined;
-  // 2px surface ring so overlapping marks stay separable.
-  const ring = { stroke: "var(--background)", strokeWidth: 1.5 } as const;
-  if (shape === "square") {
-    return (
-      <rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} fill={color} {...ring} />
-    );
-  }
-  if (shape === "triangle") {
-    const points = `${cx},${cy - r - 1} ${cx + r + 1},${cy + r} ${cx - r - 1},${cy + r}`;
-    return <polygon points={points} fill={color} {...ring} />;
-  }
-  // Circle for Skiplagged and the default for unknown/legacy providers.
-  return <circle cx={cx} cy={cy} r={r} fill={color} {...ring} />;
-}
-
-/** "Source" legend mapping each provider present in the data to its marker. */
-function ProviderLegend({ points }: { points: DailyPricePoint[] }) {
-  const providers = providersInHistory(points);
-  if (providers.length === 0) return null;
-  return (
-    <div className={styles.providerLegend} data-testid="provider-legend">
-      <span className={styles.providerLegendTitle}>Source</span>
-      {providers.map((provider) => (
-        <span key={provider} className={styles.providerLegendItem}>
-          <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true">
-            <ProviderMarker cx={6} cy={6} provider={provider} color="currentColor" r={4} />
-          </svg>
-          {providerLabel(provider)}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function PriceHistoryChart({
   chartData: trackedData,
   view,
@@ -286,37 +232,11 @@ function PriceHistoryChart({
         isFlight ? ["minFlight", "selectedFlight", "routeHistory"] : ["minHotel", "selectedHotel"],
         showBand ? band : null
       );
-  // Provider markers sit on the hero line: total, or the flight min line.
+  // The tooltip names the provider on the hero line: total, or the flight min line.
   const heroKey = isTotal ? "total" : isFlight ? "minFlight" : null;
 
   const selectedFlightLineLabel = selectedFlightLabel ?? "Selected Flight";
   const selectedHotelLineLabel = selectedHotelLabel ?? "Selected Hotel";
-
-  // Per-point marker on the hero line, shaped by the provider the day's
-  // snapshot came from (see ProviderMarker).
-  const renderProviderDot =
-    (color: string) =>
-    (props: unknown) => {
-      // Recharts' DotType props aren't exported; pull out the handful we use.
-      const { key, cx, cy, payload } = props as {
-        key?: string | number;
-        cx?: number;
-        cy?: number;
-        payload?: DailyPricePoint;
-      };
-      const dotKey = key ?? payload?.day ?? "dot";
-      if (cx == null || cy == null) return <g key={dotKey} />;
-      return (
-        <ProviderMarker
-          key={dotKey}
-          cx={cx}
-          cy={cy}
-          provider={payload?.provider ?? null}
-          color={color}
-          r={4}
-        />
-      );
-    };
 
   // Paired lines share a color; line style differentiates min vs. selected.
   const chartConfig = {
@@ -395,15 +315,14 @@ function PriceHistoryChart({
               ifOverflow="extendDomain"
             />
           )}
-          {/* Total — bold solid line, stands out from the pairs. Point markers
-              are shaped by the provider the day's snapshot came from. */}
+          {/* Total — bold solid line, stands out from the pairs. */}
           {isTotal && (
             <Line
               dataKey="total"
               type="monotone"
               stroke="var(--color-total)"
               strokeWidth={2.5}
-              dot={renderProviderDot("var(--color-total)")}
+              dot={{ r: 3, fill: "var(--color-total)", strokeWidth: 0 }}
             />
           )}
           {/* Google's route history before tracking began — dotted. */}
@@ -419,8 +338,8 @@ function PriceHistoryChart({
               connectNulls
             />
           )}
-          {/* Mins — thin dashed lines. Flight min carries the provider markers
-              when it is the hero line (Flight view). */}
+          {/* Mins — thin dashed lines. Flight min carries the day dots when it
+              is the hero line (Flight view). */}
           {!isHotel && (
             <Line
               dataKey="minFlight"
@@ -428,7 +347,7 @@ function PriceHistoryChart({
               stroke="var(--color-minFlight)"
               strokeWidth={1.5}
               strokeDasharray="4 4"
-              dot={isFlight ? renderProviderDot("var(--color-minFlight)") : false}
+              dot={isFlight ? { r: 3, fill: "var(--color-minFlight)", strokeWidth: 0 } : false}
             />
           )}
           {!isFlight && (
@@ -464,40 +383,22 @@ function PriceHistoryChart({
           )}
         </LineChart>
       </ChartContainer>
-      {!isHotel && <ProviderLegend points={trackedData} />}
     </div>
   );
 }
 
-function PriceTrend({
-  currentPrice,
-  previousPrice,
-}: {
-  currentPrice: number;
-  previousPrice: number;
-}) {
-  if (
-    !Number.isFinite(previousPrice) ||
-    previousPrice <= 0 ||
-    !Number.isFinite(currentPrice)
-  ) {
-    return null;
-  }
-  const diff = currentPrice - previousPrice;
-  const percentChange = ((diff / previousPrice) * 100).toFixed(1);
-  const isDown = diff < 0;
-
+function PriceTrend({ trend }: { trend: { percent: string; down: boolean } }) {
   return (
     <span
-      className={`${styles.trendInline} ${isDown ? styles.trendDown : styles.trendUp}`}
+      className={`${styles.trendInline} ${trend.down ? styles.trendDown : styles.trendUp}`}
+      aria-label={`${trend.down ? "Down" : "Up"} ${trend.percent.replace(/^[-+]/, "")} since the previous check`}
     >
-      {isDown ? (
-        <TrendingDown className="h-3 w-3" />
+      {trend.down ? (
+        <TrendingDown className="h-3 w-3" aria-hidden="true" />
       ) : (
-        <TrendingUp className="h-3 w-3" />
+        <TrendingUp className="h-3 w-3" aria-hidden="true" />
       )}
-      {isDown ? "" : "+"}
-      {percentChange}%
+      {trend.percent}
     </span>
   );
 }
@@ -1052,10 +953,12 @@ function LoadingSkeleton() {
           <Skeleton className="h-8 w-8" />
         </div>
       </div>
-      <div className={styles.priceSummaryBar}>
-        <Skeleton className="h-6 w-24" />
-        <Skeleton className="h-6 w-24" />
-        <Skeleton className="h-6 w-32" />
+      <div className={styles.pairHero}>
+        <div className={styles.pairHeroLead}>
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="h-10 w-36" />
+        </div>
+        <Skeleton className="h-5 w-64" />
       </div>
       <div className={styles.gridCompact}>
         <Card className={styles.chartCard}>
@@ -1408,6 +1311,13 @@ export default function TripDetailPage({
   const effectiveFlightPrice = selectedFlight ? parsePrice(selectedFlight.price) : flightPriceValue;
   const selectedFlightLabel = selectedFlight ? flightDisplayLabel(selectedFlight) : undefined;
   const selectedHotelLabel = selectedHotel ? selectedHotel.name ?? undefined : undefined;
+  // One set of pick names for the hero breakdown and the verdict strip.
+  const pair = pairLabels({
+    trackFlights,
+    trackHotels,
+    flightLabel: selectedFlightLabel,
+    hotelLabel: selectedHotelLabel,
+  });
   const effectiveTotalPrice =
     effectiveFlightPrice != null && effectiveHotelPrice != null
       ? effectiveFlightPrice + effectiveHotelPrice
@@ -1416,11 +1326,13 @@ export default function TripDetailPage({
   const isActive = trip.status.toLowerCase() === "active";
 
   // Calculate trend from price history (API returns descending order - newest first)
-  const hasTrend = priceHistory.length >= 2;
-  const currentTotal = effectiveTotalPrice ?? 0;
-  const previousTotal = hasTrend
-    ? parsePrice(priceHistory[1]?.total_price)
-    : null;
+  // The picked pair's price in the newest check vs. the check before.
+  const trend = pairTrend(priceHistory, {
+    selectedFlightKey: selection.selectedFlightId,
+    selectedHotelKey: selection.selectedHotelId,
+    trackFlights,
+    trackHotels,
+  });
 
   return (
     <div className={styles.containerCompact}>
@@ -1516,68 +1428,48 @@ export default function TripDetailPage({
         </div>
       </div>
 
-      {/* Price Summary Bar */}
-      <div className={styles.priceSummaryBar}>
-        <div className={styles.priceItem}>
-          <Plane className="h-4 w-4" />
-          <span className={styles.priceItemLabel}>Flight</span>
-          <span className={styles.priceItemValue}>
-            {formatPrice(effectiveFlightPrice)}
+      {/* Pair total hero: the picked flight + hotel's total leads the page,
+          with the two prices it adds up from on one quieter line. */}
+      <section className={styles.pairHero} data-testid="pair-hero" aria-labelledby="pair-hero-label">
+        <div className={styles.pairHeroLead}>
+          <span id="pair-hero-label" className={styles.pairHeroLabel}>
+            Your pick
           </span>
-        </div>
-        {trackHotels && (
-          <>
-            <span className={styles.pricePlus}>+</span>
-            <div className={styles.priceItem}>
-              <Hotel className="h-4 w-4" />
-              <span className={styles.priceItemLabel}>Hotel</span>
-              <span className={styles.priceItemValue}>
-                {formatPrice(effectiveHotelPrice)}
-              </span>
-            </div>
-            <span className={styles.priceEquals}>=</span>
-            <div className={`${styles.priceTotal} ${styles.auroraTotalCard}`}>
-              <span className={styles.priceTotalValue} data-testid="trip-total">
-                {formatPrice(effectiveTotalPrice)}
-              </span>
-              {hasTrend &&
-                previousTotal !== null &&
-                currentTotal !== previousTotal && (
-                  <PriceTrend
-                    currentPrice={currentTotal}
-                    previousPrice={previousTotal}
-                  />
-                )}
-            </div>
-          </>
-        )}
-        {!trackHotels && (
-          <div className={`${styles.priceTotal} ${styles.auroraTotalCard}`}>
-            <span className={styles.priceTotalValue} data-testid="trip-total">
+          <div className={styles.pairHeroTotalRow}>
+            <span className={styles.pairHeroTotal} data-testid="trip-total">
               {formatPrice(effectiveTotalPrice)}
             </span>
-            {hasTrend &&
-              previousTotal !== null &&
-              currentTotal !== previousTotal && (
-                <PriceTrend
-                  currentPrice={currentTotal}
-                  previousPrice={previousTotal}
-                />
-              )}
+            {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
           </div>
-        )}
-      </div>
+        </div>
+        <div className={styles.pairBreakdown} data-testid="pair-breakdown">
+          {pair.flightLabel !== null && (
+            <span className={styles.pairPart}>
+              <Plane className={styles.pairPartIcon} aria-label="Flight" role="img" />
+              <span className={styles.pairPartPrice}>{formatPrice(effectiveFlightPrice)}</span>
+              <span className={styles.pairPartName} title={pair.flightLabel}>
+                {pair.flightLabel}
+              </span>
+            </span>
+          )}
+          {pair.hotelLabel !== null && (
+            <span className={styles.pairPart}>
+              {pair.flightLabel !== null && (
+                <span className={styles.pairPlus} aria-hidden="true">
+                  +
+                </span>
+              )}
+              <Hotel className={styles.pairPartIcon} aria-label="Hotel" role="img" />
+              <span className={styles.pairPartPrice}>{formatPrice(effectiveHotelPrice)}</span>
+              <span className={styles.pairPartName} title={pair.hotelLabel}>
+                {pair.hotelLabel}
+              </span>
+            </span>
+          )}
+        </div>
+      </section>
 
-      <PairVerdictStrip
-        verdict={pairVerdict}
-        insights={routeInsights}
-        {...pairLabels({
-          trackFlights: trackFlights,
-          trackHotels: trackHotels,
-          flightLabel: selectedFlightLabel,
-          hotelLabel: selectedHotelLabel,
-        })}
-      />
+      <PairVerdictStrip verdict={pairVerdict} insights={routeInsights} {...pair} />
 
       {/* Main Content Grid — chart left, offers right */}
       <div className={styles.offersGrid}>

@@ -86,9 +86,10 @@ switch — no redeploy):
   refresh). Optional `FAST_FLIGHTS_PROXY` env for its outbound requests.
 
 Every `price_snapshots` row carries a `provider` marker naming the flight
-provider it was fetched from, exposed on `/v1/trips/{id}` snapshots; the web
-and mobile price charts shape the plotted point markers per provider (circle =
-Skiplagged, square = Kiwi, triangle = Fast Flights) with a "Source" legend.
+provider it was fetched from, exposed on `/v1/trips/{id}` snapshots. The web
+and mobile price charts plot plain day dots and name a day's provider only in
+the point's tooltip / scrub popup ("via Kiwi"). Per-provider marker shapes and a
+"Source" legend were dropped in 2026-12 to declutter trip detail.
 
 Client details: [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md).
 

@@ -353,34 +353,16 @@ export interface ChartPoint {
 }
 
 /**
- * Display metadata for the known flight providers, keyed by the provider
- * marker stored on each snapshot. `shape` drives the per-provider point marker
- * on the price chart — a non-color channel, so provider identity stays legible
- * alongside the series colors (and for colorblind readers). Mirrors
+ * Display names for the known flight providers, keyed by the provider marker
+ * stored on each snapshot. The chart's scrub popup names the day's provider
+ * ("via Kiwi"), so a failover stays findable without a legend. Mirrors
  * apps/web/src/lib/price-history.ts PROVIDER_META.
  */
-export const PROVIDER_META: Record<
-  string,
-  { label: string; shape: 'circle' | 'square' | 'triangle' }
-> = {
-  skiplagged: { label: 'Skiplagged', shape: 'circle' },
-  kiwi: { label: 'Kiwi', shape: 'square' },
-  fast_flights: { label: 'Fast Flights', shape: 'triangle' },
+export const PROVIDER_META: Record<string, { label: string }> = {
+  skiplagged: { label: 'Skiplagged' },
+  kiwi: { label: 'Kiwi' },
+  fast_flights: { label: 'Fast Flights' },
 };
-
-/** Providers present in chart points, in fixed registry order. */
-export function providersInChart(points: ChartPoint[]): string[] {
-  const present = new Set(
-    points.map((p) => p.provider).filter((p): p is string => p != null),
-  );
-  return Object.keys(PROVIDER_META)
-    .filter((name) => present.has(name))
-    .concat(
-      [...present]
-        .filter((name) => !(name in PROVIDER_META))
-        .sort((a, b) => a.localeCompare(b)),
-    );
-}
 
 export interface ChartSeriesOptions {
   selectedFlightKey?: string | null;
