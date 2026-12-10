@@ -294,6 +294,7 @@ async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | N
             "event": "activity.route_insights.ok",
             "trip_id": trip["trip_id"],
             "price_level": insights.price_level,
+            "history_points": len(insights.history),
         },
     )
     return price_insights_to_json(insights)

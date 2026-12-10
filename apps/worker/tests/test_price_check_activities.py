@@ -1672,6 +1672,28 @@ async def test_fetch_route_insights_activity_passes_trip_query(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_fetch_route_insights_activity_logs_history_length(monkeypatch, caplog):
+    from app.clients.fast_flights_parser import ParsedPriceInsights
+
+    insights = ParsedPriceInsights(
+        price_level="high",
+        price_level_code=3,
+        lowest_price=640,
+        typical_low=700,
+        typical_high=950,
+        history=[(date(2026, 1, 10), 720), (date(2026, 1, 11), 640), (date(2026, 1, 12), 650)],
+    )
+    _route_insights_stub(monkeypatch, return_value=insights)
+
+    with caplog.at_level("INFO", logger=pc.logger.name):
+        await pc.fetch_route_insights_activity(_trip_details())
+
+    record = next(r for r in caplog.records if getattr(r, "event", "") == "activity.route_insights.ok")
+    assert record.history_points == 3
+    assert record.price_level == "high"
+
+
+@pytest.mark.asyncio
 async def test_fetch_route_insights_activity_one_way_any_stops(monkeypatch):
     """One-way trips send no return date; 'any' stops sends no stop ceiling."""
     stub, _ = _route_insights_stub(monkeypatch, return_value=None)
