@@ -197,8 +197,13 @@ export function pairLabels(input: {
   };
 }
 
+/**
+ * The route-level word to show. The API normalizes Google's level codes into
+ * `price_level`; read that, never the raw code (Google uses several codes for
+ * one level). Only the words the strip has copy for are returned.
+ */
 export function routeLevelWord(insights: RouteInsights): "low" | "typical" | null {
-  if (insights.price_level_code === 1) return "low";
-  if (insights.price_level_code === 3) return "typical";
+  if (insights.price_level === "low") return "low";
+  if (insights.price_level === "typical") return "typical";
   return null;
 }

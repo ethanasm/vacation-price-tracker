@@ -221,15 +221,20 @@ test('latestRouteInsights returns null for empty history and when no snapshot ha
   assert.equal(latestRouteInsights([snap(dayIso(1), 1, 1)]), null);
 });
 
-for (const [code, word] of [
-  [1, 'low'],
-  [3, 'typical'],
-  [2, null],
-  [null, null],
-  [undefined, null],
+for (const [level, code, word] of [
+  ['low', 1, 'low'],
+  ['typical', 3, 'typical'],
+  ['typical', 4, 'typical'],
+  [null, 4, null],
+  [null, 1, null],
+  ['high', 5, null],
+  [undefined, undefined, null],
 ] as const) {
-  test(`routeLevelWord: code ${code} -> ${word}`, () => {
-    assert.equal(routeLevelWord({ price_level_code: code } as RouteInsights), word);
+  test(`routeLevelWord: price_level ${level} (code ${code}) -> ${word}`, () => {
+    assert.equal(
+      routeLevelWord({ price_level: level, price_level_code: code } as RouteInsights),
+      word,
+    );
   });
 }
 

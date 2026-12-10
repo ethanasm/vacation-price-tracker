@@ -204,13 +204,17 @@ describe("latestRouteInsights", () => {
 
 describe("routeLevelWord", () => {
   it.each([
-    [1, "low"],
-    [3, "typical"],
-    [2, null],
-    [null, null],
-    [undefined, null],
-  ])("code %s -> %s", (code, word) => {
-    expect(routeLevelWord({ price_level_code: code } as RouteInsights)).toBe(word);
+    ["low", 1, "low"],
+    ["typical", 3, "typical"],
+    ["typical", 4, "typical"],
+    [null, 4, null],
+    [null, 1, null],
+    ["high", 5, null],
+    [undefined, undefined, null],
+  ])("price_level %s (code %s) -> %s", (level, code, word) => {
+    expect(
+      routeLevelWord({ price_level: level, price_level_code: code } as RouteInsights),
+    ).toBe(word);
   });
 });
 
