@@ -246,6 +246,27 @@ describe('PriceChart provider markers', () => {
     assert.ok(r.root.findAllByType('svg-circle').length >= 3);
   });
 
+  it('Flight view rides the provider markers on the cheapest-flight line, not the selected one', () => {
+    const pts = [
+      { label: 'Jul 6', total: 185, hotel: 0, minFlight: 185, selectedFlight: 400, provider: 'skiplagged' },
+      { label: 'Jul 7', total: 262, hotel: 0, minFlight: 262, selectedFlight: 420, provider: 'skiplagged' },
+      { label: 'Now', total: 262, hotel: 0, minFlight: 262, selectedFlight: 420 },
+    ];
+    const r = render(
+      React.createElement(PriceChart, { points: pts, nowLabel: 'Now $262', showHotel: false, view: 'flight' }),
+    );
+    const minLine = r.root
+      .findAllByType('svg-path')
+      .find((n) => n.props.strokeDasharray === '5 4');
+    assert.ok(minLine, 'dashed cheapest-flight line is drawn');
+    const [, mx, my] = minLine.props.d.match(/^M ([\d.]+) ([\d.]+)/);
+    const marker = r.root
+      .findAllByType('svg-circle')
+      .find((n) => n.props.r === 3.5 && Math.abs(n.props.cx - Number(mx)) < 0.01);
+    assert.ok(marker, 'a provider marker sits at the first day');
+    assert.ok(Math.abs(marker.props.cy - Number(my)) < 0.01);
+  });
+
   it('renders a Source legend naming every provider present', () => {
     const labels = texts(render(el));
     assert.ok(labels.includes('SOURCE'));

@@ -697,6 +697,18 @@ test('buildChartSeries nowLabel falls back to the cheapest leg without a live se
   assert.equal(buildChartSeries(viewHistory, 415, 125, { view: 'hotel' }).nowLabel, 'Now $125');
 });
 
+test('buildChartSeries Hotel view Now point uses the raw hotel offer price, not per-night x nights', () => {
+  // The newest snapshot's hotel offer is priced 120; a 3-night total would be 360.
+  const opts = { ...viewOpts, nowSelectedHotel: 120, nowCheapestHotel: 120, view: 'hotel' as const };
+  const { points, nowLabel } = buildChartSeries(viewHistory, 700, 360, opts);
+  const now = points[points.length - 1];
+  assert.equal(now.selectedHotel, 120);
+  assert.equal(now.hotel, 120);
+  assert.equal(nowLabel, 'Now $120');
+  // The flight fallback still subtracts the per-stay hotel total, untouched.
+  assert.equal(buildChartSeries([], 700, 360, opts).points[0].minFlight, 340);
+});
+
 test('viewSeriesKeys lists the series each view plots', () => {
   const both = { trackFlights: true, trackHotels: true };
   assert.deepEqual(viewSeriesKeys('total', both), ['total', 'selectedFlight', 'minFlight', 'selectedHotel', 'hotel']);

@@ -11,8 +11,8 @@ const LABELS: Record<ChartView, string> = {
 
 /**
  * Aurora pill switch for the price chart's Total | Flight | Hotel views: a
- * light-surface track with a white active segment in violet. A radio group,
- * like the web ChartViewSwitch.
+ * light-surface track with a white active segment in violet. A group of
+ * toggle buttons, like the web ChartViewSwitch.
  */
 export function ChartViewSwitch({
   views,
@@ -27,7 +27,6 @@ export function ChartViewSwitch({
   const c = tokens.color;
   return (
     <View
-      accessibilityRole="radiogroup"
       accessibilityLabel="Chart view"
       style={[styles.track, { backgroundColor: c.surface, borderRadius: tokens.radius.badge }]}
     >
@@ -36,8 +35,8 @@ export function ChartViewSwitch({
         return (
           <Pressable
             key={view}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: active }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             accessibilityLabel={LABELS[view]}
             onPress={() => onChange(view)}
             style={[

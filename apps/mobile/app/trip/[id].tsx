@@ -250,6 +250,11 @@ function TripDetailBody({
   const flightPrice = selectedFlight ? parsePrice(selectedFlight.price) ?? 0 : 0;
   const hotelPerNight = selectedHotel ? parsePrice(selectedHotel.price) ?? 0 : 0;
   const hotelTotal = Math.round(hotelPerNight * nights);
+  const hotelOfferPrices = hotels.flatMap((h) => {
+    const price = parsePrice(h.price);
+    return price === null ? [] : [price];
+  });
+  const cheapestHotelOffer = hotelOfferPrices.length > 0 ? Math.min(...hotelOfferPrices) : null;
   const tripTotal = computeTripTotal(selectedFlight, selectedHotel, nights);
   // What the pair verdict and chart views track (the web page's definitions).
   const trackFlights = trip.track_flights !== false;
@@ -263,7 +268,10 @@ function TripDetailBody({
     selectedFlightKey,
     selectedHotelKey,
     nowSelectedFlight: selectedFlight ? flightPrice : null,
-    nowSelectedHotel: selectedHotel ? hotelTotal : null,
+    // Chart Now values use the hotel offer price as the API returns it, the same
+    // basis as the history points (hotelTotal is per-night x nights).
+    nowSelectedHotel: selectedHotel ? hotelPerNight : null,
+    nowCheapestHotel: cheapestHotelOffer,
     view: chartView,
   });
   const verdict = computePairVerdict(history, {

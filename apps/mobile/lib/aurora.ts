@@ -387,8 +387,14 @@ export interface ChartSeriesOptions {
   selectedHotelKey?: string | null;
   /** Live price of the currently selected flight, for the synthetic Now point. */
   nowSelectedFlight?: number | null;
-  /** Live price of the currently selected hotel, for the synthetic Now point. */
+  /**
+   * Live price of the currently selected hotel, for the synthetic Now point.
+   * Pass the offer's `price` exactly as the API returns it (the same basis as
+   * the history points), not a per-night x nights total.
+   */
   nowSelectedHotel?: number | null;
+  /** Cheapest hotel offer price on the same raw basis; defaults to `currentHotel`. */
+  nowCheapestHotel?: number | null;
   /**
    * Which series the chart plots (see viewSeriesKeys). Default 'total'. Points
    * are identical in every view; only the Now badge label follows the view.
@@ -447,6 +453,7 @@ export function buildChartSeries(
     selectedHotelKey,
     nowSelectedFlight,
     nowSelectedHotel,
+    nowCheapestHotel,
     view = 'total',
   } = options;
   const cheapestByDay = new Map<
@@ -531,7 +538,7 @@ export function buildChartSeries(
   points.push({
     label: 'Now',
     total: currentTotal,
-    hotel: currentHotel,
+    hotel: nowCheapestHotel ?? currentHotel,
     minFlight: lastDay ? lastDay.minFlight : Math.max(currentTotal - currentHotel, 0),
     selectedFlight: nowSelectedFlight ?? lastSelectedFlight ?? undefined,
     selectedHotel: nowSelectedHotel ?? lastSelectedHotel ?? undefined,

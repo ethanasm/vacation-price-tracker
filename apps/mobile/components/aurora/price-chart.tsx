@@ -175,13 +175,14 @@ export function PriceChart({
       .join(' ');
 
   // The hero series carries the gradient area and the "current" dot: Total in
-  // the total layout; otherwise the leg's selected offer (falling back to its
-  // minimum). Merged Google-only rows have no hero value.
+  // the total layout, the cheapest flight in the Flight view (as on web, where
+  // the provider markers ride that line), the selected hotel (falling back to
+  // the cheapest) in the Hotel view. Merged Google-only rows have no hero value.
   const heroColor = mode === 'total' ? c.primary : mode === 'flight' ? c.accentCyan : c.accentPink;
   const heroValue = (p: ChartPoint): number | undefined => {
     if (!isTracked(p)) return undefined;
     if (mode === 'total') return p.total;
-    return mode === 'flight' ? (p.selectedFlight ?? p.minFlight) : (p.selectedHotel ?? p.hotel);
+    return mode === 'flight' ? p.minFlight : (p.selectedHotel ?? p.hotel);
   };
   const heroLine = linePath(heroValue);
   const heroIdx = points.flatMap((p, i) => (heroValue(p) === undefined ? [] : [i]));

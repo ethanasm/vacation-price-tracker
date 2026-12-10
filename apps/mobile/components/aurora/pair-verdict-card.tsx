@@ -48,6 +48,7 @@ export function PairVerdictCard({
   const { tokens } = useTheme();
   const c = tokens.color;
   const names = [flightLabel, hotelLabel].filter(Boolean).join(' + ');
+  const showRoute = insights !== null && hasRouteContent(insights);
   const showGauge = verdict.state !== 'learning' && verdict.low !== null && verdict.high !== null;
   const good = verdict.state === 'lowest' || verdict.state === 'near_low';
   const tone =
@@ -82,7 +83,9 @@ export function PairVerdictCard({
       {verdict.state === 'learning' ? (
         <>
           <Text style={[styles.headline, { color: c.textStrong, fontFamily: tokens.font[800] }]}>
-            {`Tracking this pair for ${verdict.daysTracked} days.`}
+            {verdict.countedDays === 0
+              ? 'Waiting for the first full check of this pair.'
+              : `Tracking this pair for ${verdict.countedDays} ${verdict.countedDays === 1 ? 'day' : 'days'}.`}
           </Text>
           <Text style={[styles.sub, { color: c.textBodyAlt, fontFamily: tokens.font[600] }]}>
             A verdict needs about 5 days of prices.
@@ -105,10 +108,12 @@ export function PairVerdictCard({
 
       {showGauge ? <Gauge verdict={verdict} /> : null}
 
-      {insights && hasRouteContent(insights) ? <RouteLine insights={insights} /> : null}
+      {insights && showRoute ? <RouteLine insights={insights} /> : null}
 
       <Text style={[faint, styles.footnote]}>
-        Pair range from your tracking · route fares via Google Flights
+        {showRoute
+          ? 'Pair range from your tracking · route fares via Google Flights'
+          : 'Pair range from your tracking'}
       </Text>
     </View>
   );
