@@ -12,7 +12,12 @@ against live pages, 2026-07):
 - per-segment **carrier code and flight number** (``segment[22]`` =
   ``[carrier, number, ..., airline name]``), which the library ignores
   entirely;
-- the page's airline code->name metadata (``payload[7][1][1]``).
+- the page's airline code->name metadata (``payload[7][1][1]``);
+- Google's **price insights** block (``payload[5]``, verified 2026-12 against
+  the page's own "Prices are currently typical ... usually cost between $90-210"
+  panel): price level, current lowest price, typical range, and a daily price
+  history for the exact search. The library only exposes this through its
+  paid SearchAPI integration.
 
 Payload indexes are Google's obfuscated structure and can drift; every read is
 guarded so a shape change degrades to missing fields, not a crash.
@@ -21,12 +26,15 @@ guarded so a shape change degrades to missing fields, not a crash.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fast_flights import FlightsNotFound
 from selectolax.lexbor import LexborHTMLParser
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -63,10 +71,33 @@ class ParsedItinerary:
     is_best: bool = False
 
 
+# ``payload[5][0]`` codes matched to the page's wording. "high" has not been
+# observed yet, so its code (and any other) maps to None rather than a guess.
+PRICE_LEVEL_CODES: dict[int, str] = {1: "low", 3: "typical"}
+
+
+@dataclass
+class ParsedPriceInsights:
+    """Google's price insights for one search (``payload[5]``).
+
+    ``payload[5][2]`` / ``[3]`` are left out: they are not decoded yet.
+    """
+
+    price_level: str | None = None
+    price_level_code: int | None = None
+    """Raw ``payload[5][0]``, kept so unmapped codes (e.g. "high") can be read later."""
+    lowest_price: int | None = None
+    typical_low: int | None = None
+    typical_high: int | None = None
+    history: list[tuple[date, int]] = field(default_factory=list)
+    """Daily ``(date, price)`` points for this exact search, sorted oldest first."""
+
+
 @dataclass
 class ParsedPage:
     itineraries: list[ParsedItinerary] = field(default_factory=list)
     airline_code_to_name: dict[str, str] = field(default_factory=dict)
+    price_insights: ParsedPriceInsights | None = None
 
 
 def _extract_payload(html: str) -> Any:
@@ -103,6 +134,80 @@ def _to_datetime(date_part: Any, time_part: Any) -> datetime | None:
     try:
         return datetime(date_part[0], date_part[1], date_part[2], hour, minute)
     except (TypeError, ValueError):
+        return None
+
+
+def _int_or_none(value: Any) -> int | None:
+    # bool is an int subclass; a stray True/False is not a price.
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _price_or_none(value: Any) -> int | None:
+    price = _int_or_none(value)
+    return price if price is not None and price > 0 else None
+
+
+# History stamps outside this window are a unit or index drift (seconds,
+# microseconds), not a date: skipped rather than parsed into 1970 or year 58910.
+_HISTORY_MS_MIN = int(datetime(2000, 1, 1, tzinfo=UTC).timestamp() * 1000)
+_HISTORY_MS_MAX = int(datetime(2100, 1, 1, tzinfo=UTC).timestamp() * 1000)
+
+# Each point is midnight in the *origin airport's* zone (verified live
+# 2026-12: SFO 07:00Z, LHR 00:00Z, AKL 11:00Z). Shifting by 13h before taking
+# the UTC date recovers that local date for any origin from UTC-10 (Hawaii)
+# through UTC+13 (New Zealand summer, Tonga, Samoa). Origins at UTC-11
+# (American Samoa, Niue) or UTC+14 (Kiribati Line Islands) land a day late or
+# early; exact handling would need an airport time-zone table.
+_ORIGIN_MIDNIGHT_SHIFT = timedelta(hours=13)
+
+
+def _history_date(epoch_ms: int) -> date | None:
+    """Origin-local calendar date of a history point, or None if implausible."""
+    if not _HISTORY_MS_MIN <= epoch_ms < _HISTORY_MS_MAX:
+        return None
+    return (datetime.fromtimestamp(epoch_ms / 1000, UTC) + _ORIGIN_MIDNIGHT_SHIFT).date()
+
+
+def _parse_price_insights(block: Any) -> ParsedPriceInsights | None:
+    if not isinstance(block, list):
+        return None
+    level_code = _int_or_none(_at(block, 0))
+    series = _at(block, 10, 0)
+    history: list[tuple[date, int]] = []
+    for point in series if isinstance(series, list) else []:
+        stamp, price = _int_or_none(_at(point, 0)), _price_or_none(_at(point, 1))
+        day = _history_date(stamp) if stamp is not None else None
+        if day is not None and price is not None:
+            history.append((day, price))
+    history.sort(key=lambda point: point[0])
+    typical_low = _price_or_none(_at(block, 4, 1))
+    typical_high = _price_or_none(_at(block, 5, 1))
+    if typical_low is not None and typical_high is not None and typical_low > typical_high:
+        # An inverted range means the indexes moved, not a real range.
+        typical_low = typical_high = None
+    insights = ParsedPriceInsights(
+        price_level=PRICE_LEVEL_CODES.get(level_code) if level_code is not None else None,
+        price_level_code=level_code,
+        lowest_price=_price_or_none(_at(block, 1, 1)),
+        typical_low=typical_low,
+        typical_high=typical_high,
+        history=history,
+    )
+    if insights == ParsedPriceInsights():
+        return None
+    return insights
+
+
+def _safe_price_insights(block: Any) -> ParsedPriceInsights | None:
+    """Optional extra: a failure here must never cost the page its fares."""
+    try:
+        return _parse_price_insights(block)
+    except Exception as exc:  # noqa: BLE001 - payload drift comes in many shapes
+        logger.warning(
+            "Google price insights unparseable; fares kept",
+            exc_info=exc,
+            extra={"event": "fast_flights.price_insights_unparsed"},
+        )
         return None
 
 
@@ -172,4 +277,8 @@ def parse_flights_page(html: str) -> ParsedPage:
             if parsed is not None:
                 itineraries.append(parsed)
 
-    return ParsedPage(itineraries=itineraries, airline_code_to_name=code_to_name)
+    return ParsedPage(
+        itineraries=itineraries,
+        airline_code_to_name=code_to_name,
+        price_insights=_safe_price_insights(_at(payload, 5)),
+    )
