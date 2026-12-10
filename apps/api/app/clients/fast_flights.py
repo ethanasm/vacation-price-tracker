@@ -32,7 +32,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fast_flights import FlightQuery, FlightsNotFound, Passengers, create_query
+from fast_flights import FlightQuery, FlightsNotFound, Passengers, Query, create_query
 from fast_flights.fetcher import URL as GOOGLE_FLIGHTS_URL
 from primp import Client
 
@@ -62,8 +62,10 @@ MAX_BACKOFF_SECONDS = 4.0
 
 # Total deadline for one Google request (connect through body). The fetch runs
 # in a worker thread that outlives a cancelled activity, so this is what
-# actually frees the thread. Every attempt can time out: 3 x 10s plus 3s of
-# backoff stays well under the price-check activity's 60s timeout.
+# actually frees the thread. A stall before the response raises
+# primp.TimeoutError; a stall mid-body raises primp.DecodeError. Budget for
+# fetch_flights_activity (60s): a round-trip tracking search is the outbound
+# page (3 x 10s + 3s backoff) plus a single-attempt return-leg page (10s) = 43s.
 FETCH_TIMEOUT_SECONDS = 10.0
 
 # How many same-airline return options ride along on each round-trip offer.
@@ -93,7 +95,7 @@ class FastFlightsTransientError(FastFlightsRequestError):
     """Raised for failures worth retrying (blocked/parse-failed page)."""
 
 
-def _fetch_page_html(query: Any, *, proxy: str | None) -> str:
+def _fetch_page_html(query: Query, *, proxy: str | None) -> str:
     """GET one Google Flights page, bounded by ``FETCH_TIMEOUT_SECONDS``.
 
     The same request ``fast_flights.fetcher.fetch_flights_html`` makes (same
@@ -178,12 +180,14 @@ class FastFlightsClient:
         )
 
     @observe(name="fast_flights.query")
-    async def _fetch_page(self, query: Any, route_label: str) -> ParsedPage:
+    async def _fetch_page(
+        self, query: Any, route_label: str, *, max_retries: int = MAX_TRANSIENT_RETRIES
+    ) -> ParsedPage:
         """Run one Google Flights query, returning the parsed page.
 
         Returns an empty page when Google reports no flights for the
-        route/dates. Transient scrape failures (blocked or unparseable page)
-        are retried a couple of times, then raised.
+        route/dates. Transient failures (HTTP timeout, blocked or unparseable
+        page) are retried ``max_retries`` times, then raised.
         """
         langfuse_context.update_current_observation(
             name="fast_flights.get_flights",
@@ -193,7 +197,7 @@ class FastFlightsClient:
         await self._enforce_global_budget()
 
         last_error: Exception | None = None
-        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+        for attempt in range(max_retries + 1):
             if attempt:
                 delay = min(BASE_BACKOFF_SECONDS * (2 ** (attempt - 1)), MAX_BACKOFF_SECONDS)
                 logger.warning(
@@ -202,11 +206,12 @@ class FastFlightsClient:
                     last_error,
                     delay,
                     attempt,
-                    MAX_TRANSIENT_RETRIES,
+                    max_retries,
                     extra={
                         "event": "fast_flights.request.retry",
                         "delay_ms": int(delay * 1000),
                         "attempt": attempt,
+                        "error_type": type(last_error).__name__,
                     },
                 )
                 await asyncio.sleep(delay)
@@ -233,7 +238,10 @@ class FastFlightsClient:
             "fast-flights query failed after retries for %s",
             route_label,
             exc_info=last_error,
-            extra={"event": "fast_flights.request.failed"},
+            extra={
+                "event": "fast_flights.request.failed",
+                "error_type": type(last_error).__name__,
+            },
         )
         raise FastFlightsTransientError(
             f"Google Flights query failed after retries: {last_error}"
@@ -436,14 +444,16 @@ class FastFlightsClient:
         return-leg flights. Each outbound offer gets the return options whose
         carriers all appear on the outbound (round-trip fares pair within an
         airline), best-ranked first. A failure here degrades gracefully — the
-        outbound data (and its prices) stands on its own.
+        outbound data (and its prices) stands on its own. So the return page
+        gets one attempt, no retries: the outbound page may already have used
+        most of the activity's time budget (see ``FETCH_TIMEOUT_SECONDS``).
         """
         route_label = f"{destination.upper()}-{origin.upper()} {return_date}"
         try:
             query = self._build_query(
                 destination, origin, return_date, None, adults, max_stops, cabin
             )
-            page = await self._fetch_page(query, route_label)
+            page = await self._fetch_page(query, route_label, max_retries=0)
         except GlobalBudgetExceeded:
             raise
         except FastFlightsError as exc:
