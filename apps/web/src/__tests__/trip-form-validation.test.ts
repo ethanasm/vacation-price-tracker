@@ -39,7 +39,6 @@ function baseFormData(overrides: Partial<TripFormData> = {}): TripFormData {
       thresholdType: "trip_total",
       thresholdValue: "",
       emailEnabled: false,
-      smsEnabled: false,
     },
     flightPrefsOpen: false,
     hotelPrefsOpen: false,
@@ -213,7 +212,6 @@ describe("validateTripForm and hasErrors", () => {
         ...baseTripFormData.notificationPrefs,
         thresholdValue: "",
         emailEnabled: false,
-        smsEnabled: false,
       },
     });
 
@@ -227,21 +225,6 @@ describe("validateTripForm and hasErrors", () => {
         ...baseTripFormData.notificationPrefs,
         thresholdValue: "",
         emailEnabled: true,
-        smsEnabled: false,
-      },
-    });
-
-    expect(errors.thresholdValue).toBeDefined();
-  });
-
-  it("validates threshold when SMS notifications are enabled", () => {
-    const errors = validateTripForm({
-      ...baseTripFormData,
-      notificationPrefs: {
-        ...baseTripFormData.notificationPrefs,
-        thresholdValue: "",
-        emailEnabled: false,
-        smsEnabled: true,
       },
     });
 

@@ -288,9 +288,10 @@ verified empirically 2026-07), so `FlightSegment.flight_number` is a real
 designator on this provider too. It also reads Google's **price insights**
 (`payload[5]` → `ParsedPage.price_insights`: price level, current lowest,
 typical range, ~61 days of daily price history for the exact search; verified
-2026-12 against the page's own price-history panel). Only level codes 1=low
-and 3=typical have been observed; unknown codes parse as `None` with the raw
-value kept in `price_level_code`. History points are midnights in the
+2026-12 against the page's own price-history panel). Observed level codes are
+1=low and both 3 and 4=typical (4 on a 2026-12-09 SFO-JFK round trip whose page
+read "is typical"); unknown codes parse as `None` with the raw value kept in
+`price_level_code`. History points are midnights in the
 **origin airport's** zone; dates are exact for origins from UTC-10 to UTC+13
 (see `_ORIGIN_MIDNIGHT_SHIFT`). The block is optional: any failure parsing it
 logs `fast_flights.price_insights_unparsed` (WARNING) and yields `None`, never

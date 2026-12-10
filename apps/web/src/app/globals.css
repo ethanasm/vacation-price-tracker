@@ -534,6 +534,12 @@ button[class*="btn-primary"] {
   color: white !important;
 }
 
+/* Icons on violet primary buttons stay white. Without this the light-mode
+   "button svg" grey rule above wins and the icon all but disappears. */
+.btn-primary svg {
+  color: white !important;
+}
+
 /* Chevron icons in selects */
 button[role="combobox"] svg {
   color: #6b7280 !important;

@@ -92,10 +92,7 @@ class Settings(BaseSettings):
     # check still runs and logs, but emails nobody.
     admin_emails: str = ""
 
-    # SMS Notifications
-    notification_api_key: str = ""
-
-    # Limits. Boolean feature gates (email/sms/optimizer) live in the DB
+    # Limits. Boolean feature gates (email/push/optimizer) live in the DB
     # `feature_flags` table (see app.core.feature_flags), not here.
     max_trips_per_user: int = 10
     default_refresh_frequency: str = "daily"

@@ -2259,12 +2259,6 @@
             "title": "Email Enabled",
             "description": "Enable email notifications",
             "default": true
-          },
-          "sms_enabled": {
-            "type": "boolean",
-            "title": "Sms Enabled",
-            "description": "Enable SMS notifications",
-            "default": false
           }
         },
         "type": "object",
@@ -2298,12 +2292,6 @@
             "title": "Email Enabled",
             "description": "Enable email notifications",
             "default": true
-          },
-          "sms_enabled": {
-            "type": "boolean",
-            "title": "Sms Enabled",
-            "description": "Enable SMS notifications",
-            "default": false
           }
         },
         "type": "object",

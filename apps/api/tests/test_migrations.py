@@ -158,13 +158,13 @@ def test_snapshot_route_insights_migration_adds_and_drops_column() -> None:
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    path = VERSIONS_DIR / "20261209_000000_snapshot_route_insights.py"
+    path = VERSIONS_DIR / "20261209_000100_snapshot_route_insights.py"
     spec = importlib.util.spec_from_file_location("snapshot_route_insights", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.revision == "014_snapshot_route_insights"
-    assert module.down_revision == "013_enum_cols_to_varchar"
+    assert module.revision == "015_snapshot_route_insights"
+    assert module.down_revision == "014_drop_sms_options"
 
     engine = sa.create_engine("sqlite://")
     with engine.begin() as conn:
