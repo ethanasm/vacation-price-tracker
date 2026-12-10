@@ -192,7 +192,6 @@ describe("EditTripPage", () => {
           threshold_type: "trip_total",
           threshold_value: "1000",
           email_enabled: true,
-          sms_enabled: false,
         },
         created_at: "2026-01-15T10:00:00Z",
         updated_at: "2026-01-20T15:30:00Z",

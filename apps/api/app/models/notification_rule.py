@@ -31,7 +31,6 @@ class NotificationRule(SQLModel, table=True):
     threshold_value: Decimal = Field(sa_column=Column(Numeric(10, 2), nullable=False))
     notify_without_threshold: bool = Field(default=False, nullable=False)
     email_enabled: bool = Field(default=True, nullable=False)
-    sms_enabled: bool = Field(default=False, nullable=False)
 
     # Price-drop dedup: the price at which the most recent alert fired. A new
     # alert only enqueues when the price drops below this, and it is reset to

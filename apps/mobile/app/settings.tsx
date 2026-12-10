@@ -3,7 +3,9 @@
  * Notification preferences for every user, plus the operator feature-flag card
  * for admins. Fresh user state (email toggle + is_admin) comes from
  * GET /v1/auth/me rather than the cached sign-in session, so an admin promoted
- * after sign-in still sees the Admin card.
+ * after sign-in still sees the Admin card. Dev builds also get a "Preview
+ * price-drop" card that fires a local notification, so the lock-screen /
+ * heads-up rendering can be checked without waiting on a real drop.
  */
 import React from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
@@ -14,9 +16,10 @@ import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
 
 import { useTheme } from '@/lib/theme';
 import { useApiClient } from '@/lib/api/provider';
-import { AuroraCard } from '@/components/aurora';
+import { AuroraCard, GradientButton } from '@/components/aurora';
 import { ToggleRow } from '@/components/aurora/toggle-row';
-import type { AppSettingItem, FeatureFlagItem, UserResponse } from '@/lib/api/client';
+import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
+import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 function flagLabel(name: string): string {
@@ -222,6 +225,49 @@ function AdminFlagsCard(): React.JSX.Element {
   );
 }
 
+/**
+ * Dev-only: schedule a local price-drop notification for the user's first trip,
+ * so the copy names a real trip and tapping it opens that trip. The numbers are
+ * made up; only the rendering is being checked.
+ */
+function DevNotificationPreviewCard(): React.JSX.Element {
+  const queryClient = useQueryClient();
+  const api = useApiClient();
+  const onPreview = React.useCallback(async () => {
+    try {
+      const trips = await queryClient.fetchQuery<TripSummary[]>({
+        queryKey: ['trips'],
+        queryFn: () => api.listTrips(),
+      });
+      const trip = trips[0];
+      if (!trip) {
+        Alert.alert('No trips yet', 'Add a trip first so the preview has something to open.');
+        return;
+      }
+      if (!(await ensureNotificationPermissionAsync())) {
+        Alert.alert('Notifications are off', 'Allow notifications for this app to see the preview.');
+        return;
+      }
+      await presentLocalPriceDrop({ tripName: trip.name, threshold: 750, total: 724, tripId: trip.id });
+    } catch {
+      Alert.alert('Preview failed', 'Could not schedule the notification.');
+    }
+  }, [api, queryClient]);
+
+  return (
+    <AuroraCard style={styles.card} testID="settings-dev-card">
+      <SectionTitle>Developer</SectionTitle>
+      <SectionCaption>Fire a local price-drop notification to check how it renders.</SectionCaption>
+      <GradientButton
+        label="Preview price-drop"
+        variant="secondary"
+        onPress={() => void onPreview()}
+        testID="settings-preview-notification"
+      />
+    </AuroraCard>
+  );
+}
+
 export default function SettingsScreen(): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -284,30 +330,20 @@ export default function SettingsScreen(): React.JSX.Element {
           ) : meQuery.isLoading || !meQuery.data ? (
             <ActivityIndicator color={c.primary} style={styles.cardSpinner} testID="settings-loading" />
           ) : (
-            <>
-              <ToggleRow
-                title="Email notifications"
-                subtitle="Get a daily digest when a tracked trip drops below your price target."
-                value={meQuery.data.email_notifications_enabled}
-                disabled={emailMutation.isPending}
-                onValueChange={(next) => emailMutation.mutate(next)}
-                testID="settings-email-toggle"
-              />
-              <View style={[styles.rowDivider, { borderTopColor: c.hairline }]}>
-                <ToggleRow
-                  title="SMS alerts"
-                  subtitle="Instant text on a major price drop."
-                  value={false}
-                  disabled
-                  onValueChange={() => undefined}
-                  testID="settings-sms-toggle"
-                />
-              </View>
-            </>
+            <ToggleRow
+              title="Email notifications"
+              subtitle="Get a daily digest when a tracked trip drops below your price target."
+              value={meQuery.data.email_notifications_enabled}
+              disabled={emailMutation.isPending}
+              onValueChange={(next) => emailMutation.mutate(next)}
+              testID="settings-email-toggle"
+            />
           )}
         </AuroraCard>
 
         {meQuery.data?.is_admin ? <AdminFlagsCard /> : null}
+
+        {__DEV__ ? <DevNotificationPreviewCard /> : null}
       </ScrollView>
     </SafeAreaView>
   );

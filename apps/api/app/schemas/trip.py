@@ -101,10 +101,6 @@ class NotificationPrefs(BaseModel):
         default=True,
         description="Enable email notifications",
     )
-    sms_enabled: bool = Field(
-        default=False,
-        description="Enable SMS notifications",
-    )
 
 
 class TripCreate(BaseModel):

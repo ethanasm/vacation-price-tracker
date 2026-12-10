@@ -69,7 +69,7 @@ jest.mock("@/hooks/use-sse", () => ({
 
 // Mock chat toggle with localStorage simulation
 jest.mock("@/components/dashboard/chat-toggle", () => ({
-  useChatExpanded: (defaultValue: boolean) => ({
+  useChatExpanded: (defaultValue = false) => ({
     isExpanded: defaultValue,
     setExpanded: jest.fn(),
     isHydrated: true,
@@ -258,10 +258,11 @@ describe("DashboardPage", () => {
       expect(screen.getByText("NYC Weekend")).toBeInTheDocument();
     });
 
-    it("renders the chat panel", async () => {
+    it("mounts the chat panel collapsed by default", async () => {
       render(<DashboardPage />);
 
-      expect(screen.getByText("Travel Assistant")).toBeInTheDocument();
+      // Mounted (so the conversation survives toggling) but hidden.
+      expect(screen.getByText("Travel Assistant")).not.toBeVisible();
       await waitFor(() => {
         expect(api.trips.list).toHaveBeenCalled();
       });
@@ -281,7 +282,7 @@ describe("DashboardPage", () => {
       expect(screen.getByText("LAX")).toBeInTheDocument();
     });
 
-    it("renders trip status badges with uppercase display", async () => {
+    it("renders a status chip, uppercased, only for non-active trips", async () => {
       render(<DashboardPage />);
 
       // Check for status badges (API returns lowercase, displayed as uppercase).
@@ -289,22 +290,19 @@ describe("DashboardPage", () => {
       // list call resolving doesn't guarantee the resulting state update has
       // flushed to the DOM yet.
       await waitFor(() => {
-        expect(screen.getAllByText("ACTIVE")).toHaveLength(2);
+        expect(screen.getByText("PAUSED")).toBeInTheDocument();
       });
-      expect(screen.getByText("PAUSED")).toBeInTheDocument();
+      // Active is the normal state and gets no chip.
+      expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
     });
 
     it("renders table headers", async () => {
       render(<DashboardPage />);
 
-      expect(screen.getByText("Trip Name")).toBeInTheDocument();
-      expect(screen.getByText("Route")).toBeInTheDocument();
-      expect(screen.getByText("Dates")).toBeInTheDocument();
-      expect(screen.getByText("Flight")).toBeInTheDocument();
-      expect(screen.getByText("Hotel")).toBeInTheDocument();
-      expect(screen.getByText("Total")).toBeInTheDocument();
-      expect(screen.getByText("Status")).toBeInTheDocument();
-      expect(screen.getByText("Updated")).toBeInTheDocument();
+      const headers = screen
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent?.trim());
+      expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
 
       await waitFor(() => {
         expect(api.trips.list).toHaveBeenCalled();
@@ -349,10 +347,12 @@ describe("DashboardPage", () => {
       // doesn't guarantee the resulting state update has flushed to the
       // DOM yet.
       await waitFor(() => {
-        expect(screen.getByText("$893")).toBeInTheDocument();
+        expect(screen.getByText("$2,138")).toBeInTheDocument();
       });
-      expect(screen.getByText("$1,245")).toBeInTheDocument();
-      expect(screen.getByText("$2,138")).toBeInTheDocument();
+      expect(screen.getByText("$2,754")).toBeInTheDocument();
+      // The flight/hotel breakdown lives on the trip page, not the dashboard.
+      expect(screen.queryByText("$893")).not.toBeInTheDocument();
+      expect(screen.queryByText("$1,245")).not.toBeInTheDocument();
     });
 
     it("renders a table with proper structure after loading", async () => {
@@ -799,6 +799,102 @@ describe("DashboardPage", () => {
     });
   });
 
+  describe("Freshness (footer + stale chip)", () => {
+    const NOW = new Date("2025-01-21T12:30:00Z");
+    const at = (iso: string | null) => ({ ...mockApiTrips[0], last_refreshed: iso });
+
+    beforeEach(() => {
+      // advanceTimers keeps waitFor polling in real time while Date is pinned.
+      jest.useFakeTimers({ now: NOW, advanceTimers: true });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("reports the newest refresh regardless of order, skipping missing and invalid timestamps", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [
+          { ...at("2025-01-21T09:15:00Z"), id: "a", name: "A" },
+          { ...at("2025-01-21T11:30:00Z"), id: "b", name: "B" },
+          { ...at(null), id: "c", name: "C" },
+          { ...at("not-a-date"), id: "d", name: "D" },
+        ],
+        meta: { page: 1, total: 4 },
+      });
+
+      render(<DashboardPage />);
+
+      expect(
+        await screen.findByText("Last refreshed 1h ago · daily at 6:00 AM"),
+      ).toBeInTheDocument();
+    });
+
+    it("falls back to the schedule when no trip has refreshed yet", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [{ ...at(null), id: "a", name: "A" }],
+        meta: { page: 1, total: 1 },
+      });
+
+      render(<DashboardPage />);
+
+      expect(await screen.findByText("Prices refresh daily at 6:00 AM")).toBeInTheDocument();
+      expect(screen.queryByText(/Last refreshed/)).not.toBeInTheDocument();
+      // A trip that has never refreshed is new, not stuck.
+      expect(screen.queryByText("STALE")).not.toBeInTheDocument();
+    });
+
+    it("flags an active trip whose prices have not refreshed in over a day", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [
+          { ...at("2025-01-18T06:00:00Z"), id: "stuck", name: "Stuck Trip" },
+          { ...at("2025-01-21T06:00:00Z"), id: "fresh", name: "Fresh Trip" },
+          {
+            ...at("2025-01-10T06:00:00Z"),
+            id: "paused",
+            name: "Paused Trip",
+            status: "paused",
+          },
+        ],
+        meta: { page: 1, total: 3 },
+      });
+
+      render(<DashboardPage />);
+
+      const stale = await screen.findByText("STALE");
+      expect(stale).toHaveAttribute("title", "Prices last refreshed 3d ago");
+      expect(screen.getAllByText("STALE")).toHaveLength(1);
+      // Paused trips aren't refreshed, so they keep their own chip instead.
+      expect(screen.getByText("PAUSED")).toBeInTheDocument();
+    });
+
+    it("moves the footer forward when an SSE price update arrives", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({
+        data: [{ ...at("2025-01-20T06:00:00Z"), id: "1", name: "Orlando Family Vacation" }],
+        meta: { page: 1, total: 1 },
+      });
+
+      render(<DashboardPage />);
+      expect(
+        await screen.findByText("Last refreshed 1d ago · daily at 6:00 AM"),
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        capturedOnPriceUpdate?.({
+          trip_id: "1",
+          flight_price: "800.00",
+          hotel_price: "1000.00",
+          total_price: "1800.00",
+          updated_at: "2025-01-21T12:25:00Z",
+        });
+      });
+
+      expect(
+        await screen.findByText("Last refreshed 5m ago · daily at 6:00 AM"),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe("Status handling", () => {
     it("handles error status from API", async () => {
       (api.trips.list as jest.Mock).mockResolvedValue({
@@ -1078,7 +1174,7 @@ describe("DashboardPage", () => {
 
       // Price should be updated
       await waitFor(() => {
-        expect(screen.getByText("$750")).toBeInTheDocument();
+        expect(screen.getByText("$1,850")).toBeInTheDocument();
       });
     });
 
@@ -1234,8 +1330,8 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      // Initial price should be displayed
-      expect(screen.getByText("$893")).toBeInTheDocument();
+      // Initial total should be displayed
+      expect(screen.getByText("$2,138")).toBeInTheDocument();
 
       // Simulate SSE price update
       await act(async () => {
@@ -1252,7 +1348,7 @@ describe("DashboardPage", () => {
 
       // New price should be displayed
       await waitFor(() => {
-        expect(screen.getByText("$999")).toBeInTheDocument();
+        expect(screen.getByText("$2,499")).toBeInTheDocument();
       });
     });
 
@@ -1302,7 +1398,7 @@ describe("DashboardPage", () => {
 
       // Price should be updated
       await waitFor(() => {
-        expect(screen.getByText("$800")).toBeInTheDocument();
+        expect(screen.getByText("$1,800")).toBeInTheDocument();
       });
     });
   });
