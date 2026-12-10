@@ -3,7 +3,8 @@
 Fabricates Google Flights result pages with the same embedded-JS payload
 shape the live site serves (verified 2026-07): itinerary sections at
 ``payload[3][0]`` (best) and ``payload[2][0]`` (other), airline metadata at
-``payload[7][1][1]``, and per-segment identity at ``segment[22]``.
+``payload[7][1][1]``, per-segment identity at ``segment[22]``, and the price
+insights block at ``payload[5]`` (verified 2026-12).
 """
 
 from __future__ import annotations
@@ -43,10 +44,43 @@ def itin_array(price: int | None, segs: list[list], names: list[str] | None = No
     return [flight, [[None, price]]]
 
 
+def insights_array(
+    level: Any = 3,
+    lowest: int | None = 159,
+    typical_low: int | None = 90,
+    typical_high: int | None = 210,
+    history: list | None = None,
+) -> list:
+    """``payload[5]`` price-insights block, shaped like the live page (2026-12).
+
+    Indexes 2 and 3 (undecoded, e.g. ``110`` / ``-50``) and the trailing
+    booking-window entries are carried along so the parser sees the full shape.
+    """
+    if history is None:
+        history = [[1791615600000, 189], [1791702000000, 159]]
+    return [
+        level,
+        [None, lowest],
+        [None, 110],
+        [None, -50],
+        [None, typical_low],
+        [None, typical_high],
+        1,
+        None,
+        None,
+        None,
+        [history],
+        [[1796875527427300, 16327636, 537882428], None, None, None, None, [[22]]],
+        "New York",
+        [[[2026, 10, 23], 104, [3, 3]], [[2027, 1, 21], 14, [3, 1]], [[2026, 12, 9], 57], [None, 32]],
+    ]
+
+
 def page_html(
     best: list | None = None,
     other: list | None = None,
     airlines: list[tuple[str, str]] | None = None,
+    insights: Any = None,
 ) -> str:
     best = best or []
     other = other or []
@@ -55,6 +89,7 @@ def page_html(
     payload: list[Any] = [None] * 8
     payload[2] = [other or None]
     payload[3] = [best or None, len(best) + len(other)]
+    payload[5] = insights
     payload[7] = [None, [[], [list(a) for a in airlines]]]
     data = json.dumps(payload)
     return (

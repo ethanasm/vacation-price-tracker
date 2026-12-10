@@ -12,7 +12,12 @@ against live pages, 2026-07):
 - per-segment **carrier code and flight number** (``segment[22]`` =
   ``[carrier, number, ..., airline name]``), which the library ignores
   entirely;
-- the page's airline code->name metadata (``payload[7][1][1]``).
+- the page's airline code->name metadata (``payload[7][1][1]``);
+- Google's **price insights** block (``payload[5]``, verified 2026-12 against
+  the page's own "Prices are currently typical ... usually cost between $90-210"
+  panel): price level, current lowest price, typical range, and a daily price
+  history for the exact search. The library only exposes this through its
+  paid SearchAPI integration.
 
 Payload indexes are Google's obfuscated structure and can drift; every read is
 guarded so a shape change degrades to missing fields, not a crash.
@@ -22,7 +27,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fast_flights import FlightsNotFound
@@ -63,10 +68,31 @@ class ParsedItinerary:
     is_best: bool = False
 
 
+# ``payload[5][0]`` codes matched to the page's wording. "high" has not been
+# observed yet, so its code (and any other) maps to None rather than a guess.
+PRICE_LEVEL_CODES: dict[int, str] = {1: "low", 3: "typical"}
+
+
+@dataclass
+class ParsedPriceInsights:
+    """Google's price insights for one search (``payload[5]``).
+
+    ``payload[5][2]`` / ``[3]`` are left out: they are not decoded yet.
+    """
+
+    price_level: str | None = None
+    lowest_price: int | None = None
+    typical_low: int | None = None
+    typical_high: int | None = None
+    history: list[tuple[date, int]] = field(default_factory=list)
+    """Daily ``(date, price)`` points for this exact search, oldest first."""
+
+
 @dataclass
 class ParsedPage:
     itineraries: list[ParsedItinerary] = field(default_factory=list)
     airline_code_to_name: dict[str, str] = field(default_factory=dict)
+    price_insights: ParsedPriceInsights | None = None
 
 
 def _extract_payload(html: str) -> Any:
@@ -104,6 +130,43 @@ def _to_datetime(date_part: Any, time_part: Any) -> datetime | None:
         return datetime(date_part[0], date_part[1], date_part[2], hour, minute)
     except (TypeError, ValueError):
         return None
+
+
+def _int_or_none(value: Any) -> int | None:
+    # bool is an int subclass; a stray True/False is not a price.
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _history_date(epoch_ms: int) -> date:
+    """Calendar date of a history point.
+
+    Points are local midnights as epoch ms (07:00Z for a Pacific search).
+    Rounding to the nearest UTC midnight recovers the local date for any
+    offset inside +/-12h, so the reader's timezone never shifts a point a day.
+    """
+    moment = datetime.fromtimestamp(epoch_ms / 1000, UTC) + timedelta(hours=12)
+    return moment.date()
+
+
+def _parse_price_insights(block: Any) -> ParsedPriceInsights | None:
+    if not isinstance(block, list):
+        return None
+    level_code = _int_or_none(_at(block, 0))
+    history: list[tuple[date, int]] = []
+    for point in _at(block, 10, 0) or []:
+        stamp, price = _int_or_none(_at(point, 0)), _int_or_none(_at(point, 1))
+        if stamp is not None and price is not None:
+            history.append((_history_date(stamp), price))
+    insights = ParsedPriceInsights(
+        price_level=PRICE_LEVEL_CODES.get(level_code) if level_code is not None else None,
+        lowest_price=_int_or_none(_at(block, 1, 1)),
+        typical_low=_int_or_none(_at(block, 4, 1)),
+        typical_high=_int_or_none(_at(block, 5, 1)),
+        history=history,
+    )
+    if insights == ParsedPriceInsights():
+        return None
+    return insights
 
 
 def _parse_segment(seg: Any) -> ParsedSegment | None:
@@ -172,4 +235,8 @@ def parse_flights_page(html: str) -> ParsedPage:
             if parsed is not None:
                 itineraries.append(parsed)
 
-    return ParsedPage(itineraries=itineraries, airline_code_to_name=code_to_name)
+    return ParsedPage(
+        itineraries=itineraries,
+        airline_code_to_name=code_to_name,
+        price_insights=_parse_price_insights(_at(payload, 5)),
+    )

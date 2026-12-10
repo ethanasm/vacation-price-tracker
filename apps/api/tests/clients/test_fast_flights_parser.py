@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from app.clients.fast_flights_parser import parse_flights_page
 from fast_flights import FlightsNotFound
 
-from tests.clients.ff_fixtures import error_page_html, itin_array, page_html, seg_array
+from tests.clients.ff_fixtures import (
+    error_page_html,
+    insights_array,
+    itin_array,
+    page_html,
+    seg_array,
+)
 
 
 def test_parses_both_sections_best_first():
@@ -93,3 +101,62 @@ def test_error_page_raises_flights_not_found():
 def test_missing_script_raises_value_error():
     with pytest.raises(ValueError, match="payload script"):
         parse_flights_page("<html><body>blocked</body></html>")
+
+
+# --- price insights (payload[5]) ------------------------------------------------
+
+
+def test_price_insights_fields():
+    # Live SFO-JFK page, 2026-12-09: Google's panel read "$159 is typical",
+    # "usually cost between $90-210".
+    page = parse_flights_page(page_html(insights=insights_array()))
+    insights = page.price_insights
+    assert insights is not None
+    assert insights.price_level == "typical"
+    assert insights.lowest_price == 159
+    assert insights.typical_low == 90
+    assert insights.typical_high == 210
+
+
+def test_price_history_points_become_local_dates():
+    history = [
+        [1791615600000, 189],  # 2026-10-10 00:00 at UTC-7 (07:00Z)
+        [1791583200000, 175],  # 2026-10-10 00:00 at UTC+2 (22:00Z on the 9th)
+        [1791702000000, 159],  # 2026-10-11 00:00 at UTC-7
+    ]
+    page = parse_flights_page(page_html(insights=insights_array(history=history)))
+    assert page.price_insights.history == [
+        (date(2026, 10, 10), 189),
+        (date(2026, 10, 10), 175),
+        (date(2026, 10, 11), 159),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("code", "level"),
+    [(1, "low"), (3, "typical"), (2, None), (None, None), ("high", None), (True, None)],
+)
+def test_price_level_codes(code, level):
+    # 1 and 3 were matched to the page's own wording; anything else is unknown.
+    page = parse_flights_page(page_html(insights=insights_array(level=code)))
+    assert page.price_insights.price_level == level
+
+
+def test_malformed_insight_fields_degrade_individually():
+    block = insights_array(
+        history=[[1791615600000, 189], ["junk", 1], [1791702000000], None, [1791702000000, 159]]
+    )
+    block[1] = "junk"          # lowest price
+    block[5] = [None, "210"]   # typical high not an int
+    page = parse_flights_page(page_html(insights=block))
+    insights = page.price_insights
+    assert insights.lowest_price is None
+    assert insights.typical_low == 90
+    assert insights.typical_high is None
+    assert insights.history == [(date(2026, 10, 10), 189), (date(2026, 10, 11), 159)]
+
+
+@pytest.mark.parametrize("block", [None, [], "junk", [None] * 14])
+def test_absent_or_empty_insights_are_none(block):
+    page = parse_flights_page(page_html(insights=block))
+    assert page.price_insights is None
