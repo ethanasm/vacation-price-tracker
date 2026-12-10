@@ -389,6 +389,11 @@ export interface ChartSeriesOptions {
   nowSelectedFlight?: number | null;
   /** Live price of the currently selected hotel, for the synthetic Now point. */
   nowSelectedHotel?: number | null;
+  /**
+   * Which series the chart plots (see viewSeriesKeys). Default 'total'. Points
+   * are identical in every view; only the Now badge label follows the view.
+   */
+  view?: ChartView;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -436,9 +441,14 @@ export function buildChartSeries(
   currentTotal: number,
   currentHotel: number,
   options: ChartSeriesOptions = {},
-  view: ChartView = 'total',
-): { points: ChartPoint[]; nowLabel: string } {
-  const { selectedFlightKey, selectedHotelKey, nowSelectedFlight, nowSelectedHotel } = options;
+): { points: ChartPoint[]; nowLabel: string; view: ChartView } {
+  const {
+    selectedFlightKey,
+    selectedHotelKey,
+    nowSelectedFlight,
+    nowSelectedHotel,
+    view = 'total',
+  } = options;
   const cheapestByDay = new Map<
     string,
     { total: number; hotel: number; flight: number; provider: string | null }
@@ -526,23 +536,32 @@ export function buildChartSeries(
     selectedFlight: nowSelectedFlight ?? lastSelectedFlight ?? undefined,
     selectedHotel: nowSelectedHotel ?? lastSelectedHotel ?? undefined,
   });
-  return {
-    points: view === 'total' ? points : points.map((p) => forView(p, view)),
-    nowLabel: `Now $${Math.round(currentTotal).toLocaleString('en-US')}`,
-  };
+  const nowPoint = points[points.length - 1];
+  // The badge shows the view's hero value: the live selected price, else the cheapest.
+  const heroNow =
+    view === 'flight'
+      ? (nowSelectedFlight ?? nowPoint.minFlight)
+      : view === 'hotel'
+        ? (nowSelectedHotel ?? nowPoint.hotel)
+        : currentTotal;
+  return { points, nowLabel: `Now $${Math.round(heroNow).toLocaleString('en-US')}`, view };
 }
 
 /**
- * Narrow a total-view point to one leg. The excluded leg's fields are neutral
- * (0 / undefined) and `total` carries the view's hero value (the leg's cheapest
- * price), so the shape stays a ChartPoint; the chart reads only the view's own
- * series, mirroring the web PriceHistoryChart.
+ * ChartPoint keys the chart plots for a view, mirroring the web
+ * PriceHistoryChart: Total plots the trip total plus each tracked leg's
+ * cheapest and selected lines; Flight and Hotel plot only that leg's selected
+ * and cheapest series. Points themselves are identical in every view.
  */
-function forView(p: ChartPoint, view: 'flight' | 'hotel'): ChartPoint {
-  if (view === 'flight') {
-    return { ...p, total: p.minFlight, hotel: 0, selectedHotel: undefined };
-  }
-  return { ...p, total: p.hotel, minFlight: 0, selectedFlight: undefined };
+export function viewSeriesKeys(
+  view: ChartView,
+  opts: { trackFlights: boolean; trackHotels: boolean },
+): (keyof ChartPoint)[] {
+  const flight: (keyof ChartPoint)[] = opts.trackFlights ? ['selectedFlight', 'minFlight'] : [];
+  const hotel: (keyof ChartPoint)[] = opts.trackHotels ? ['selectedHotel', 'hotel'] : [];
+  if (view === 'flight') return flight;
+  if (view === 'hotel') return hotel;
+  return ['total', ...flight, ...hotel];
 }
 
 export type ChartView = 'total' | 'flight' | 'hotel';

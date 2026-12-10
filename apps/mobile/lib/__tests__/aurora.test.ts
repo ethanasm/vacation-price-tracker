@@ -33,6 +33,7 @@ import {
   airlineLogoUrl,
   yAxisTicks,
   routeHistoryPoints,
+  viewSeriesKeys,
   routeBand,
   mergeRouteHistory,
   availableChartViews,
@@ -638,44 +639,76 @@ const viewOpts = {
   nowSelectedHotel: 125,
 };
 
-test('buildChartSeries defaults to the total view', () => {
-  const implicit = buildChartSeries(viewHistory, 415, 125, viewOpts);
-  assert.deepEqual(buildChartSeries(viewHistory, 415, 125, viewOpts, 'total'), implicit);
-  assert.equal(implicit.points[0].total, 420);
-  assert.equal(implicit.points[0].hotel, 120);
-  assert.equal(implicit.points[0].selectedHotel, 120);
+test('buildChartSeries defaults to the total view and pins the full point shape', () => {
+  const { points, nowLabel, view } = buildChartSeries(viewHistory, 415, 125, viewOpts);
+  assert.equal(view, 'total');
+  assert.equal(nowLabel, 'Now $415');
+  assert.deepEqual(points, [
+    {
+      day: '2025-08-01',
+      label: 'Aug 1',
+      total: 420,
+      hotel: 120,
+      minFlight: 300,
+      selectedFlight: 300,
+      selectedHotel: 120,
+      provider: null,
+    },
+    {
+      day: '2025-08-02',
+      label: 'Aug 2',
+      total: 410,
+      hotel: 130,
+      minFlight: 280,
+      selectedFlight: 300,
+      selectedHotel: 120,
+      provider: null,
+    },
+    {
+      label: 'Now',
+      total: 415,
+      hotel: 125,
+      minFlight: 280,
+      selectedFlight: 290,
+      selectedHotel: 125,
+    },
+  ]);
 });
 
-test('buildChartSeries flight view carries flight series only and keeps the Now point', () => {
-  const { points, nowLabel } = buildChartSeries(viewHistory, 415, 125, viewOpts, 'flight');
-  assert.equal(nowLabel, 'Now $415');
-  assert.equal(points.length, 3);
-  assert.equal(points[0].minFlight, 300);
-  assert.equal(points[0].selectedFlight, 300);
-  for (const p of points) {
-    assert.equal(p.hotel, 0);
-    assert.equal(p.selectedHotel, undefined);
-  }
-  const now = points[2];
-  assert.equal(now.label, 'Now');
-  assert.equal(now.minFlight, 280);
-  assert.equal(now.selectedFlight, 290);
+for (const view of ['flight', 'hotel'] as const) {
+  test(`buildChartSeries ${view} view keeps every point field identical to the total view`, () => {
+    const total = buildChartSeries(viewHistory, 415, 125, viewOpts);
+    const other = buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view });
+    assert.equal(other.view, view);
+    assert.deepEqual(other.points, total.points);
+  });
+}
+
+test('buildChartSeries nowLabel follows the view: selected live price', () => {
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view: 'flight' }).nowLabel, 'Now $290');
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view: 'hotel' }).nowLabel, 'Now $125');
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view: 'total' }).nowLabel, 'Now $415');
 });
 
-test('buildChartSeries hotel view carries hotel series only and keeps the Now point', () => {
-  const { points, nowLabel } = buildChartSeries(viewHistory, 415, 125, viewOpts, 'hotel');
-  assert.equal(nowLabel, 'Now $415');
-  assert.equal(points.length, 3);
-  assert.equal(points[0].hotel, 120);
-  assert.equal(points[0].selectedHotel, 120);
-  for (const p of points) {
-    assert.equal(p.minFlight, 0);
-    assert.equal(p.selectedFlight, undefined);
-  }
-  const now = points[2];
-  assert.equal(now.label, 'Now');
-  assert.equal(now.hotel, 125);
-  assert.equal(now.selectedHotel, 125);
+test('buildChartSeries nowLabel falls back to the cheapest leg without a live selection', () => {
+  const noSel = { view: 'flight' as const };
+  assert.equal(buildChartSeries(viewHistory, 415, 125, noSel).nowLabel, 'Now $280');
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { view: 'hotel' }).nowLabel, 'Now $125');
+});
+
+test('viewSeriesKeys lists the series each view plots', () => {
+  const both = { trackFlights: true, trackHotels: true };
+  assert.deepEqual(viewSeriesKeys('total', both), ['total', 'selectedFlight', 'minFlight', 'selectedHotel', 'hotel']);
+  assert.deepEqual(viewSeriesKeys('flight', both), ['selectedFlight', 'minFlight']);
+  assert.deepEqual(viewSeriesKeys('hotel', both), ['selectedHotel', 'hotel']);
+});
+
+test('viewSeriesKeys drops an untracked leg', () => {
+  assert.deepEqual(viewSeriesKeys('flight', { trackFlights: true, trackHotels: false }), ['selectedFlight', 'minFlight']);
+  assert.deepEqual(viewSeriesKeys('hotel', { trackFlights: false, trackHotels: true }), ['selectedHotel', 'hotel']);
+  assert.deepEqual(viewSeriesKeys('flight', { trackFlights: false, trackHotels: true }), []);
+  assert.deepEqual(viewSeriesKeys('hotel', { trackFlights: true, trackHotels: false }), []);
+  assert.deepEqual(viewSeriesKeys('total', { trackFlights: true, trackHotels: false }), ['total', 'selectedFlight', 'minFlight']);
 });
 
 test('buildChartSeries tags tracked day points with their day, not the Now point', () => {
