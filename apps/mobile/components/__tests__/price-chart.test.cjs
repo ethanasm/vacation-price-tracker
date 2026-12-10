@@ -246,6 +246,27 @@ describe('PriceChart provider markers', () => {
     assert.ok(r.root.findAllByType('svg-circle').length >= 3);
   });
 
+  it('Flight view rides the provider markers on the cheapest-flight line, not the selected one', () => {
+    const pts = [
+      { label: 'Jul 6', total: 185, hotel: 0, minFlight: 185, selectedFlight: 400, provider: 'skiplagged' },
+      { label: 'Jul 7', total: 262, hotel: 0, minFlight: 262, selectedFlight: 420, provider: 'skiplagged' },
+      { label: 'Now', total: 262, hotel: 0, minFlight: 262, selectedFlight: 420 },
+    ];
+    const r = render(
+      React.createElement(PriceChart, { points: pts, nowLabel: 'Now $262', showHotel: false, view: 'flight' }),
+    );
+    const minLine = r.root
+      .findAllByType('svg-path')
+      .find((n) => n.props.strokeDasharray === '5 4');
+    assert.ok(minLine, 'dashed cheapest-flight line is drawn');
+    const [, mx, my] = minLine.props.d.match(/^M ([\d.]+) ([\d.]+)/);
+    const marker = r.root
+      .findAllByType('svg-circle')
+      .find((n) => n.props.r === 3.5 && Math.abs(n.props.cx - Number(mx)) < 0.01);
+    assert.ok(marker, 'a provider marker sits at the first day');
+    assert.ok(Math.abs(marker.props.cy - Number(my)) < 0.01);
+  });
+
   it('renders a Source legend naming every provider present', () => {
     const labels = texts(render(el));
     assert.ok(labels.includes('SOURCE'));
@@ -274,5 +295,73 @@ describe('PriceChart provider markers', () => {
     });
     const labels = texts(r);
     assert.ok(labels.some((t) => t.includes('via Skiplagged')));
+  });
+});
+
+describe('PriceChart (views)', () => {
+  const rows = [
+    { day: '2026-12-01', label: 'Dec 1', total: 900, hotel: 500, minFlight: 400, selectedFlight: 410, selectedHotel: 505 },
+    { day: '2026-12-02', label: 'Dec 2', total: 880, hotel: 490, minFlight: 390, selectedFlight: 400, selectedHotel: 500 },
+    { label: 'Now', total: 880, hotel: 490, minFlight: 390, selectedFlight: 400, selectedHotel: 500 },
+  ];
+  const insights = {
+    typical_low: 350,
+    typical_high: 450,
+    history: [['2026-11-29', 420], ['2026-11-30', 430], ['2026-12-05', 999]],
+  };
+  const make = (view) =>
+    React.createElement(PriceChart, { points: rows, nowLabel: 'Now', showHotel: true, view, routeInsights: insights });
+
+  it('flight view draws the route band, dotted history, and their legend entries', () => {
+    const r = render(make('flight'));
+    assert.equal(r.root.findAllByType('svg-rect').length, 1);
+    assert.equal(paths(r).filter((p) => p.props.strokeDasharray === '1 4').length, 1);
+    const labels = texts(r);
+    assert.ok(labels.includes('Route history (Google)'));
+    assert.ok(labels.includes('Route typical range'));
+    assert.ok(!labels.includes('Total'));
+    assert.ok(!labels.includes('Hotel (min)'));
+  });
+
+  it('keeps Google route history separate: the dotted path has no vertex at the first tracked row', () => {
+    const r = render(make('flight'));
+    const dotted = paths(r).find((p) => p.props.strokeDasharray === '1 4');
+    // Two Google days precede tracking (the Dec 5 row is after it and cut).
+    assert.equal(dotted.props.d.match(/[ML]/g).length, 2);
+  });
+
+  const scrub = (view, locationX) => {
+    const r = render(make(view));
+    const chart = r.root.findAll(
+      (node) => node.type === 'rn-view' && typeof node.props.onResponderGrant === 'function',
+    )[0];
+    TestRenderer.act(() => {
+      chart.props.onResponderGrant({ nativeEvent: { locationX } });
+    });
+    return texts(r);
+  };
+
+  it('scrub popup lists only the active view series', () => {
+    // Points (flight view): 2 Google rows, Dec 1, Dec 2, Now; locationX 300 snaps to a tracked row.
+    const flight = scrub('flight', 300);
+    assert.ok(flight.includes('Flight (min)') && !flight.includes('Hotel (min)') && !flight.includes('Total'));
+    const hotel = scrub('hotel', 300);
+    assert.ok(hotel.includes('Hotel (min)') && !hotel.includes('Flight (min)'));
+    const total = scrub('total', 300);
+    assert.ok(total.includes('Total') && total.includes('Flight (min)') && total.includes('Hotel (min)'));
+  });
+
+  it('total view ignores route insights and plots every series', () => {
+    const r = render(make('total'));
+    assert.equal(r.root.findAllByType('svg-rect').length, 0);
+    assert.equal(paths(r).filter((p) => p.props.strokeDasharray === '1 4').length, 0);
+    const labels = texts(r);
+    assert.ok(labels.includes('Total') && labels.includes('Flight (min)') && labels.includes('Hotel (min)'));
+  });
+
+  it('hotel view plots only the hotel series', () => {
+    const labels = texts(render(make('hotel')));
+    assert.ok(labels.includes('Hotel (min)'));
+    assert.ok(!labels.includes('Flight (min)') && !labels.includes('Total'));
   });
 });

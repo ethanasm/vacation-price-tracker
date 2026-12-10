@@ -19,23 +19,29 @@ import { useTheme, formatUsd } from '@/lib/theme';
 import { StatusChip, PriceChart, GradientButton } from '@/components/aurora';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { StatTrio } from '@/components/aurora/stat-trio';
+import { PairVerdictCard } from '@/components/aurora/pair-verdict-card';
+import { ChartViewSwitch } from '@/components/aurora/chart-view-switch';
 import { FlightRow } from '@/components/aurora/flight-row';
 import { HotelRow } from '@/components/aurora/hotel-row';
 import {
   initialSelection,
   selectReducer,
   computeTripTotal,
+  hotelPerNight,
   buildChartSeries,
   flightStableKey,
   hotelStableKey,
   flightDisplayLabel,
   parsePrice,
+  availableChartViews,
+  type ChartView,
   isAwaitingInitialFetch,
   initialFetchPollBudgetMs,
   type FlightOffer,
   type HotelOffer,
   type PriceSnapshot,
 } from '@/lib/aurora';
+import { computePairVerdict, latestRouteInsights, pairLabels } from '@/lib/pair-verdict';
 import type { TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
@@ -243,17 +249,39 @@ function TripDetailBody({
   const selectedFlight = flights.find((f) => f.id === sel.selectedFlightId) ?? null;
   const selectedHotel = hotels.find((h) => h.id === sel.selectedHotelId) ?? null;
   const flightPrice = selectedFlight ? parsePrice(selectedFlight.price) ?? 0 : 0;
-  const hotelPerNight = selectedHotel ? parsePrice(selectedHotel.price) ?? 0 : 0;
-  const hotelTotal = Math.round(hotelPerNight * nights);
-  const tripTotal = computeTripTotal(selectedFlight, selectedHotel, nights);
-  // Mirrors the web trip detail: hotel series/tile only when the trip tracks hotels.
-  const hasHotelTracking = trip.hotel_prefs !== null && trip.hotel_prefs !== undefined;
+  // A hotel offer's price is the whole stay; the per-night figure is derived.
+  const hotelTotal = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : 0;
+  const hotelNightly = hotelPerNight(hotelTotal, nights);
+  const hotelOfferPrices = hotels.flatMap((h) => {
+    const price = parsePrice(h.price);
+    return price === null ? [] : [price];
+  });
+  const cheapestHotelOffer = hotelOfferPrices.length > 0 ? Math.min(...hotelOfferPrices) : null;
+  const tripTotal = computeTripTotal(selectedFlight, selectedHotel);
+  // What the pair verdict and chart views track (the web page's definitions).
+  const trackFlights = trip.track_flights !== false;
+  const trackHotels = trip.hotel_prefs != null && trip.track_hotels !== false;
+  const selectedFlightKey = selectedFlight ? flightStableKey(selectedFlight) : null;
+  const selectedHotelKey = selectedHotel ? hotelStableKey(selectedHotel) : null;
+  const chartViews = availableChartViews({ trackFlights, trackHotels });
+  const [requestedView, setRequestedView] = React.useState<ChartView>('total');
+  const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
   const chart = buildChartSeries(history, tripTotal, hotelTotal, {
-    selectedFlightKey: selectedFlight ? flightStableKey(selectedFlight) : null,
-    selectedHotelKey: selectedHotel ? hotelStableKey(selectedHotel) : null,
+    selectedFlightKey,
+    selectedHotelKey,
     nowSelectedFlight: selectedFlight ? flightPrice : null,
     nowSelectedHotel: selectedHotel ? hotelTotal : null,
+    nowCheapestHotel: cheapestHotelOffer,
+    view: chartView,
   });
+  const verdict = computePairVerdict(history, {
+    selectedFlightKey,
+    selectedHotelKey,
+    trackFlights,
+    trackHotels,
+    now: new Date(),
+  });
+  const routeInsights = latestRouteInsights(history);
 
   const [showAllFlights, setShowAllFlights] = React.useState(false);
   const [showAllHotels, setShowAllHotels] = React.useState(false);
@@ -300,17 +328,35 @@ function TripDetailBody({
         <StatTrio
           flight={flightPrice}
           hotelTotal={hotelTotal}
-          hotelPerNight={hotelPerNight}
+          hotelPerNight={hotelNightly}
           tripTotal={tripTotal}
-          showHotel={hasHotelTracking}
+          showHotel={trackHotels}
         />
       </View>
 
+      <PairVerdictCard
+        verdict={verdict}
+        insights={routeInsights}
+        {...pairLabels({
+          trackFlights,
+          trackHotels,
+          flightLabel: selectedFlight ? flightDisplayLabel(selectedFlight) : null,
+          hotelLabel: selectedHotel?.name ?? null,
+        })}
+      />
+
       <View style={styles.chartWrap}>
+        {chartViews.length > 1 ? (
+          <View style={styles.chartSwitch}>
+            <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
+          </View>
+        ) : null}
         <PriceChart
           points={chart.points}
           nowLabel={chart.nowLabel}
-          showHotel={hasHotelTracking}
+          showHotel={trackHotels}
+          view={chartView}
+          routeInsights={routeInsights}
           selectedFlightLabel={selectedFlight ? flightDisplayLabel(selectedFlight) : null}
           selectedHotelLabel={selectedHotel?.name ?? null}
         />
@@ -517,6 +563,7 @@ const styles = StyleSheet.create({
   actionBtn: { flex: 1 },
   statTrioWrap: { marginTop: 2 },
   chartWrap: { marginTop: 4 },
+  chartSwitch: { marginBottom: 8 },
   scrollBody: { padding: 16, paddingBottom: 40, gap: 20 },
   appBar: {
     flexDirection: 'row',

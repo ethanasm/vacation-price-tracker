@@ -32,6 +32,14 @@ import {
   durationLabel,
   airlineLogoUrl,
   yAxisTicks,
+  fittedTicks,
+  routeHistoryPoints,
+  viewSeriesKeys,
+  routeBand,
+  mergeRouteHistory,
+  availableChartViews,
+  fittedDomain,
+  type ChartPoint,
   type FlightSegment,
   type Selection,
   type FlightOffer,
@@ -53,10 +61,10 @@ const flights = [
       { carrier_code: 'DL', flight_number: '900', departure_airport: 'SFO', arrival_airport: 'RDM', departure_time: '2025-08-22T08:00:00', arrival_time: '2025-08-22T10:00:00' }] }] },
 ] as never[];
 const hotels = [
-  { id: 'h-river', name: 'Riverhouse', price: '153.00', rating: 4 },     // $153/night * 4 nights = $612 total
-  { id: 'h-eviva', name: 'Eviva', price: '134.50', rating: 3 },          // $134.50 * 4 = $538 total
+  // Hotel offer prices are whole-stay totals (every night, taxes included).
+  { id: 'h-river', name: 'Riverhouse', price: '612.00', rating: 4 },
+  { id: 'h-eviva', name: 'Eviva', price: '538.00', rating: 3 },
 ] as never[];
-const NIGHTS = 4;
 
 test('airlineChip maps known carriers and falls back to null', () => {
   assert.deepEqual(airlineChip('AS').colors, ['#10617F', '#093247']);
@@ -114,16 +122,17 @@ test('selectReducer: selecting expands; re-tapping selected collapses but stays 
   assert.equal(s.selectedFlightId, 'f-ua');     // flight untouched
 });
 
-test('computeTripTotal reproduces the three verified totals (total = flightPrice + hotelTotal)', () => {
+test('computeTripTotal adds the flight and the hotel stay total (total = flightPrice + hotel.price)', () => {
   const asF = (flights as FlightOffer[]).find((f) => f.id === 'f-as')!;
   const uaF = (flights as FlightOffer[]).find((f) => f.id === 'f-ua')!;
   const dlF = (flights as FlightOffer[]).find((f) => f.id === 'f-dl')!;
-  const river = { id: 'h-river', name: 'Riverhouse', price: String(612 / NIGHTS) } as HotelOffer;
-  const eviva = { id: 'h-eviva', name: 'Eviva', price: String(538 / NIGHTS) } as HotelOffer;
-  // computeTripTotal takes hotel TOTAL via a {total} accessor; the screen passes nights.
-  assert.equal(computeTripTotal(asF, river, NIGHTS), 789); // 177 + 612
-  assert.equal(computeTripTotal(uaF, river, NIGHTS), 754); // 142 + 612
-  assert.equal(computeTripTotal(dlF, eviva, NIGHTS), 680); // 142 + 538
+  // A hotel offer's price is the whole stay (every night, taxes included), the
+  // same basis as the price history and the pair verdict: no nights multiplier.
+  const river = { id: 'h-river', name: 'Riverhouse', price: '612' } as HotelOffer;
+  const eviva = { id: 'h-eviva', name: 'Eviva', price: '538' } as HotelOffer;
+  assert.equal(computeTripTotal(asF, river), 789); // 177 + 612
+  assert.equal(computeTripTotal(uaF, river), 754); // 142 + 612
+  assert.equal(computeTripTotal(dlF, eviva), 680); // 142 + 538
 });
 
 test('flightSummaryLine builds a departure→arrival + stop count label', () => {
@@ -232,8 +241,8 @@ test('hotelPerNight edge: zero nights returns total', () => {
 
 test('computeTripTotal handles null flight or hotel', () => {
   const hotel = { id: 'h-x', name: 'X', price: '100.00' } as HotelOffer;
-  assert.equal(computeTripTotal(null, hotel, 3), 300);
-  assert.equal(computeTripTotal(null, null, 3), 0);
+  assert.equal(computeTripTotal(null, hotel), 100);
+  assert.equal(computeTripTotal(null, null), 0);
 });
 
 test('buildChartSeries appends a Now point at the current total and labels it', () => {
@@ -608,4 +617,204 @@ test('isRefreshStale: only a real refresh older than the threshold is stale', ()
   assert.equal(isRefreshStale(null, now), false);
   assert.equal(isRefreshStale(undefined, now), false);
   assert.equal(isRefreshStale('not-a-date', now), false);
+});
+
+// --- Chart views + Google route helpers (mirrors apps/web price-history tests) ---
+
+type RouteInsights = import('../api/types').components['schemas']['RouteInsights'];
+
+const viewFlight = {
+  id: 'vf',
+  price: '300',
+  itineraries: [{ segments: [
+    { carrier_code: 'UA', flight_number: 'UA1', departure_airport: 'SFO', arrival_airport: 'LAX', departure_time: '2025-08-01T08:00:00Z' }] }],
+} as unknown as FlightOffer;
+const viewHotel = { id: 'vh', name: 'Hotel Test', price: '120' } as unknown as HotelOffer;
+const viewHistory = [
+  { created_at: '2025-08-01T10:00:00Z', flight_price: '300', hotel_price: '120', flight_offers: [viewFlight], hotel_offers: [viewHotel] },
+  { created_at: '2025-08-02T10:00:00Z', flight_price: '280', hotel_price: '130', flight_offers: [], hotel_offers: [] },
+] as never[];
+const viewOpts = {
+  selectedFlightKey: flightStableKey(viewFlight),
+  selectedHotelKey: hotelStableKey(viewHotel),
+  nowSelectedFlight: 290,
+  nowSelectedHotel: 125,
+};
+
+test('buildChartSeries defaults to the total view and pins the full point shape', () => {
+  const { points, nowLabel, view } = buildChartSeries(viewHistory, 415, 125, viewOpts);
+  assert.equal(view, 'total');
+  assert.equal(nowLabel, 'Now $415');
+  assert.deepEqual(points, [
+    {
+      day: '2025-08-01',
+      label: 'Aug 1',
+      total: 420,
+      hotel: 120,
+      minFlight: 300,
+      selectedFlight: 300,
+      selectedHotel: 120,
+      provider: null,
+    },
+    {
+      day: '2025-08-02',
+      label: 'Aug 2',
+      total: 410,
+      hotel: 130,
+      minFlight: 280,
+      selectedFlight: 300,
+      selectedHotel: 120,
+      provider: null,
+    },
+    {
+      label: 'Now',
+      total: 415,
+      hotel: 125,
+      minFlight: 280,
+      selectedFlight: 290,
+      selectedHotel: 125,
+    },
+  ]);
+});
+
+for (const view of ['flight', 'hotel'] as const) {
+  test(`buildChartSeries ${view} view keeps every point field identical to the total view`, () => {
+    const total = buildChartSeries(viewHistory, 415, 125, viewOpts);
+    const other = buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view });
+    assert.equal(other.view, view);
+    assert.deepEqual(other.points, total.points);
+  });
+}
+
+test('buildChartSeries nowLabel follows the view: selected live price', () => {
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view: 'flight' }).nowLabel, 'Now $290');
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view: 'hotel' }).nowLabel, 'Now $125');
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { ...viewOpts, view: 'total' }).nowLabel, 'Now $415');
+});
+
+test('buildChartSeries nowLabel falls back to the cheapest leg without a live selection', () => {
+  const noSel = { view: 'flight' as const };
+  assert.equal(buildChartSeries(viewHistory, 415, 125, noSel).nowLabel, 'Now $280');
+  assert.equal(buildChartSeries(viewHistory, 415, 125, { view: 'hotel' }).nowLabel, 'Now $125');
+});
+
+test('buildChartSeries Hotel view Now point uses the raw hotel offer price, not per-night x nights', () => {
+  // The newest snapshot's hotel offer is priced 120; a 3-night total would be 360.
+  const opts = { ...viewOpts, nowSelectedHotel: 120, nowCheapestHotel: 120, view: 'hotel' as const };
+  const { points, nowLabel } = buildChartSeries(viewHistory, 700, 360, opts);
+  const now = points[points.length - 1];
+  assert.equal(now.selectedHotel, 120);
+  assert.equal(now.hotel, 120);
+  assert.equal(nowLabel, 'Now $120');
+  // The flight fallback still subtracts the per-stay hotel total, untouched.
+  assert.equal(buildChartSeries([], 700, 360, opts).points[0].minFlight, 340);
+});
+
+test('viewSeriesKeys lists the series each view plots', () => {
+  const both = { trackFlights: true, trackHotels: true };
+  assert.deepEqual(viewSeriesKeys('total', both), ['total', 'selectedFlight', 'minFlight', 'selectedHotel', 'hotel']);
+  assert.deepEqual(viewSeriesKeys('flight', both), ['selectedFlight', 'minFlight']);
+  assert.deepEqual(viewSeriesKeys('hotel', both), ['selectedHotel', 'hotel']);
+});
+
+test('viewSeriesKeys drops an untracked leg', () => {
+  assert.deepEqual(viewSeriesKeys('flight', { trackFlights: true, trackHotels: false }), ['selectedFlight', 'minFlight']);
+  assert.deepEqual(viewSeriesKeys('hotel', { trackFlights: false, trackHotels: true }), ['selectedHotel', 'hotel']);
+  assert.deepEqual(viewSeriesKeys('flight', { trackFlights: false, trackHotels: true }), []);
+  assert.deepEqual(viewSeriesKeys('hotel', { trackFlights: true, trackHotels: false }), []);
+  assert.deepEqual(viewSeriesKeys('total', { trackFlights: true, trackHotels: false }), ['total', 'selectedFlight', 'minFlight']);
+});
+
+test('buildChartSeries tags tracked day points with their day, not the Now point', () => {
+  const { points } = buildChartSeries(viewHistory, 415, 125);
+  assert.equal(points[0].day, '2025-08-01');
+  assert.equal(points[2].day, undefined);
+});
+
+const googleInsights = {
+  history: [
+    ['2026-01-01', 300],
+    ['2026-01-03', 280],
+    ['2026-01-05', 260],
+  ],
+} as unknown as RouteInsights;
+
+test('routeHistoryPoints keeps only points strictly before the first tracked day', () => {
+  assert.deepEqual(routeHistoryPoints(googleInsights, '2026-01-03'), [{ day: '2026-01-01', routeHistory: 300 }]);
+});
+
+test('routeHistoryPoints keeps everything when nothing is tracked yet', () => {
+  assert.equal(routeHistoryPoints(googleInsights, null).length, 3);
+});
+
+test('routeHistoryPoints returns [] for null insights or empty history', () => {
+  assert.deepEqual(routeHistoryPoints(null, '2026-01-03'), []);
+  assert.deepEqual(routeHistoryPoints({ history: [] } as unknown as RouteInsights, '2026-01-03'), []);
+  assert.deepEqual(routeHistoryPoints({} as RouteInsights, null), []);
+});
+
+test('routeHistoryPoints sorts by day', () => {
+  const unsorted = { history: [['2026-01-05', 1], ['2026-01-01', 2]] } as unknown as RouteInsights;
+  assert.deepEqual(routeHistoryPoints(unsorted, null).map((p) => p.day), ['2026-01-01', '2026-01-05']);
+});
+
+test('routeBand returns the band only when both ends are present', () => {
+  assert.deepEqual(routeBand({ typical_low: 200, typical_high: 400 } as RouteInsights), { low: 200, high: 400 });
+  assert.equal(routeBand({ typical_low: 200 } as RouteInsights), null);
+  assert.equal(routeBand({ typical_high: 400 } as RouteInsights), null);
+  assert.equal(routeBand(null), null);
+});
+
+test('mergeRouteHistory puts Google days before tracked days with the axis label format, Now stays last', () => {
+  const { points } = buildChartSeries(
+    [{ created_at: '2026-01-05T10:00:00Z', flight_price: '250', hotel_price: '100' }] as never[],
+    350,
+    100,
+  );
+  const merged = mergeRouteHistory(points, [{ day: '2026-01-02', routeHistory: 300 }]);
+  assert.deepEqual(merged.map((r) => r.label), ['Jan 2', 'Jan 5', 'Now']);
+  assert.equal(merged[0].routeHistory, 300);
+  assert.equal(merged[0].day, '2026-01-02');
+  assert.equal(merged[1].label, points[0].label);
+});
+
+test('mergeRouteHistory orders dated rows by day even when Google days come later', () => {
+  const rows: ChartPoint[] = [
+    { day: '2026-01-05', label: 'Jan 5', total: 1, hotel: 0, minFlight: 1 },
+    { label: 'Now', total: 1, hotel: 0, minFlight: 1 },
+  ];
+  const merged = mergeRouteHistory(rows, [{ day: '2026-01-07', routeHistory: 9 }]);
+  assert.deepEqual(merged.map((r) => r.label), ['Jan 5', 'Jan 7', 'Now']);
+});
+
+test('availableChartViews offers all views only when both legs are tracked', () => {
+  assert.deepEqual(availableChartViews({ trackFlights: true, trackHotels: true }), ['total', 'flight', 'hotel']);
+  assert.deepEqual(availableChartViews({ trackFlights: true, trackHotels: false }), ['flight']);
+  assert.deepEqual(availableChartViews({ trackFlights: false, trackHotels: true }), ['hotel']);
+});
+
+test('fittedDomain fits to the data and band instead of starting at zero', () => {
+  const rows: ChartPoint[] = [
+    { day: '2026-01-01', label: 'Jan 1', total: 400, hotel: 0, minFlight: 400 },
+    { day: '2026-01-02', label: 'Jan 2', total: 420, hotel: 0, minFlight: 420 },
+  ];
+  const [lo, hi] = fittedDomain(rows, ['minFlight'], { low: 380, high: 500 }) ?? [0, 0];
+  assert.ok(lo > 300);
+  assert.ok(lo <= 380);
+  assert.ok(hi >= 500);
+});
+
+test('fittedDomain returns undefined with nothing to fit and ignores non-positive values', () => {
+  assert.equal(fittedDomain([], ['minFlight']), undefined);
+  const zero: ChartPoint[] = [{ label: 'Now', total: 0, hotel: 0, minFlight: 0 }];
+  assert.equal(fittedDomain(zero, ['minFlight', 'selectedFlight']), undefined);
+});
+
+test('fittedTicks anchors clean steps inside the fitted domain', () => {
+  assert.deepEqual(fittedTicks([412, 588]), [450, 500, 550]);
+  assert.deepEqual(fittedTicks([0, 300]), [0, 100, 200, 300]);
+});
+
+test('fittedTicks degrades to the lower bound for a degenerate domain', () => {
+  assert.deepEqual(fittedTicks([200, 200]), [200]);
 });
