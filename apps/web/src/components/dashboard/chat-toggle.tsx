@@ -125,8 +125,9 @@ export function useChatExpanded(defaultExpanded = false) {
 }
 
 /**
- * Floating chat toggle button for mobile/collapsed views.
- * Fixed position at bottom right of screen.
+ * Floating chat toggle button for narrow screens while chat is collapsed.
+ * Fixed position at bottom right; hidden from lg up, where the header's
+ * ChatToggle covers it.
  */
 export function FloatingChatToggle({
   isExpanded,
@@ -142,7 +143,10 @@ export function FloatingChatToggle({
       variant="default"
       size="icon"
       onClick={() => onToggle(true)}
-      className="fixed bottom-4 right-4 z-50 h-14 w-14 rounded-full shadow-lg"
+      // From lg up the chat is a side panel and the header's Show Chat
+      // button opens it, so the floating button is only for narrower screens.
+      // Important: the global .btn-modern display rule outranks utilities.
+      className="fixed bottom-4 right-4 z-50 h-14 w-14 rounded-full shadow-lg lg:!hidden"
       aria-label="Open chat"
       data-floating-chat-toggle
     >
