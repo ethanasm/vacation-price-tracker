@@ -183,6 +183,19 @@ authenticated via the `X-E2E-Token` header checked against
 ignores any request body, and returns `{ access_token, user }`. P4 owns the
 compose file + the workflow that calls it; the endpoint implementation is P5's.
 
+**The minted access token must outlive the whole job.** It is minted before the
+Gradle build (Metro inlines it into the APK), and the app has no usable refresh
+token in e2e mode, so an expired token signs the app out mid-suite. The e2e api
+service therefore sets `ACCESS_TOKEN_EXPIRE_MINUTES=180` (prod keeps 15).
+
+**The emulator phase is serialized with showbook's.** Both repos' runners share
+this box, its single adb server (port 5037, which Maestro 2.x requires) and
+Maestro's driver port (7001). Booting one emulator while the other repo's suite
+was running reset the adb server and failed both jobs. Both workflows now hold
+the host-wide flock `/home/ethan/.android-e2e-emulator.lock` from emulator boot
+to shutdown. Gradle builds still overlap; only the emulator phase is
+serialized. The lock path must stay identical in both repos.
+
 **Dependency on P5:** the minted token is attached as `Authorization: Bearer`,
 which authenticates only once P5's Bearer-header support lands in
 `get_current_user`. Until then the e2e read/write flows 401 (the sign-in bypass

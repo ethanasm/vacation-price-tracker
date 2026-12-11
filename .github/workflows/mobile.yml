@@ -41,9 +41,10 @@ on:
     # Known limitation: this stagger only serializes nightly-vs-nightly. GHA
     # `concurrency` groups are repo-scoped, so a `mobile-visual` PR run or a
     # manual dispatch can still land while a showbook job holds the box; the
-    # port/serial/dir isolation below makes such overlap survivable, but the
-    # OOM risk remains. Durable fix would be a cross-repo host mutex (flock)
-    # adopted by both runners.
+    # port/serial/dir isolation below wasn't enough on its own, so both repos
+    # now serialize the emulator phase with a cross-repo flock (see "Acquire
+    # shared emulator lock"). Gradle builds can still overlap, so the memory
+    # contention remains — keep the stagger.
     - cron: "0 11 * * *"
   workflow_dispatch: {}
 
@@ -186,6 +187,10 @@ jobs:
       # OTHER repo's live adb session too (this bit us on 2026-07-07).
       ANDROID_EMULATOR_PORT: "5554"
       ANDROID_SERIAL: emulator-5554
+      # Host-wide lock that serializes the emulator phase (boot → Maestro →
+      # shutdown) with showbook's e2e job on this box. MUST be the same path
+      # in both repos' workflows. See the "Acquire shared emulator lock" step.
+      ANDROID_E2E_HOST_LOCK: /home/ethan/.android-e2e-emulator.lock
       # Gradle in CI: no daemon, single worker, 2 GB heap — the WSL runner OOMs
       # at higher caps when the 2 GB AVD + Metro run alongside.
       GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -Dorg.gradle.parallel=false -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m"'
@@ -374,6 +379,54 @@ jobs:
           fi
           echo "APK backend URL verified: http://10.0.2.2:8010"
 
+      # Only one repo's emulator may be up on this box at a time. Pinning
+      # serials and ports was not enough: both repos share the one adb server
+      # on 5037 (Maestro 2.x only talks to 5037, so a per-repo
+      # ANDROID_ADB_SERVER_PORT is not an option) and Maestro's driver forward
+      # on host port 7001. Booting our emulator while showbook's was mid-run
+      # reset that adb server — run 48647670446's `adb wait-for-device` died
+      # with "protocol fault (couldn't read status)" seconds after launch, and
+      # showbook run 48647609512 lost emulator-5600 in the same second. So
+      # hold a host-wide flock from emulator boot until shutdown. Gradle builds
+      # still overlap; only the emulator phase is serialized.
+      #
+      # The lock is held by a background flock process because an fd can't
+      # outlive a step. It lets go when the release step at the end of the job
+      # removes the hold file, when the runner reaps orphan processes at job
+      # end (cancel/crash), or after a 45-min backstop, so a dead job can't
+      # wedge the other repo forever.
+      - name: Acquire shared emulator lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v flock >/dev/null || { echo "::error::flock (util-linux) is not installed on the runner"; exit 1; }
+          HOLD="$RUNNER_TEMP/emulator-lock.hold"
+          HELD="$RUNNER_TEMP/emulator-lock.held"
+          touch "$HOLD"
+          rm -f "$HELD"
+          # flock -w: give up after 25 min (the sibling's emulator phase
+          # normally takes under 10).
+          # shellcheck disable=SC2016 # the inner script expands its own $1/$2
+          nohup flock -w 1500 "$ANDROID_E2E_HOST_LOCK" bash -c '
+            touch "$1"
+            end=$((SECONDS + 2700))
+            while [ -e "$2" ] && [ "$SECONDS" -lt "$end" ]; do sleep 2; done
+          ' _ "$HELD" "$HOLD" >/dev/null 2>&1 &
+          HOLDER=$!
+          start=$SECONDS
+          until [ -e "$HELD" ]; do
+            if ! kill -0 "$HOLDER" 2>/dev/null; then
+              rc=0; wait "$HOLDER" || rc=$?  # set -e would exit on a bare failing wait
+              echo "::error::could not take the shared emulator lock ($ANDROID_E2E_HOST_LOCK) after $((SECONDS - start))s (flock exit $rc; 1 = still held by the other repo's e2e job after 25 min)"
+              exit 1
+            fi
+            if [ $(( (SECONDS - start) % 60 )) -lt 2 ] && [ $((SECONDS - start)) -ge 60 ]; then
+              echo "  waiting for the shared emulator lock ($((SECONDS - start))s)…"
+            fi
+            sleep 2
+          done
+          echo "acquired shared emulator lock after $((SECONDS - start))s (holder pid $HOLDER)"
+
       - name: Start Android emulator (background)
         shell: bash
         run: |
@@ -424,6 +477,12 @@ jobs:
               adb shell settings put global window_animation_scale 0 || true
               adb shell settings put global transition_animation_scale 0 || true
               adb shell settings put global animator_duration_scale 0 || true
+              # Suppress system crash/ANR dialogs: a post-boot "Pixel
+              # Launcher isn't responding" dialog covered the app for every
+              # flow in showbook run 48603765293 on this same box. With
+              # dialogs hidden the system kills the stalled process instead;
+              # if OUR app is the one that ANRs, the flow still fails.
+              adb shell settings put global hide_error_dialogs 1 || true
               exit 0
             fi
             if [ $((i % 3)) -eq 0 ]; then
@@ -500,6 +559,44 @@ jobs:
           done
           exit $RC
 
+      # Shut down and hand the box over as soon as Maestro is done: none of the
+      # log / artifact / PR-comment steps below touch the emulator, so holding
+      # the shared lock through them only delays showbook.
+      - name: Shut down emulator
+        if: always()
+        shell: bash
+        run: |
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          # `adb emu kill` only targets OUR emulator ($ANDROID_SERIAL). Do NOT
+          # `adb kill-server` here: the adb server is shared with showbook's
+          # runner on this box, and killing it nukes their live e2e session.
+          adb emu kill || true
+          # "-avd <name>" (not "emulator -avd") — the launcher execs into
+          # qemu-system-* which drops the `emulator` argv prefix.
+          for _ in $(seq 1 30); do
+            pgrep -f -- "-avd ${ANDROID_AVD_NAME}( |$)" >/dev/null || break
+            sleep 1
+          done
+          # Fallback if the console kill didn't land — scoped to OUR AVD name,
+          # never a broad pkill on emulator/qemu/java/gradle (shared box).
+          if pgrep -f -- "-avd ${ANDROID_AVD_NAME}( |$)" >/dev/null; then
+            pkill -f -- "-avd ${ANDROID_AVD_NAME}( |$)" 2>/dev/null || true
+            # Wait for it to exit before the shared lock is released.
+            for _ in $(seq 1 15); do
+              pgrep -f -- "-avd ${ANDROID_AVD_NAME}( |$)" >/dev/null || break
+              sleep 1
+            done
+            pkill -9 -f -- "-avd ${ANDROID_AVD_NAME}( |$)" 2>/dev/null || true
+          fi
+          rm -f "$ANDROID_AVD_HOME/${ANDROID_AVD_NAME}.avd"/*.lock 2>/dev/null || true
+
+      # After the emulator is gone, hand the box to showbook. Removing the hold
+      # file makes the background flock holder exit within ~2s; a no-op if the
+      # acquire step never ran.
+      - name: Release shared emulator lock
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/emulator-lock.hold"
       - name: Capture vpt-e2e backend logs
         if: failure()
         shell: bash
@@ -638,22 +735,3 @@ jobs:
           } > "$BODY_FILE"
           gh pr comment "$PR_NUMBER" --body-file "$BODY_FILE" || echo "::warning::gh pr comment failed"
 
-      - name: Shut down emulator
-        if: always()
-        shell: bash
-        run: |
-          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
-          # `adb emu kill` only targets OUR emulator ($ANDROID_SERIAL). Do NOT
-          # `adb kill-server` here: the adb server is shared with showbook's
-          # runner on this box, and killing it nukes their live e2e session.
-          adb emu kill || true
-          # "-avd <name>" (not "emulator -avd") — the launcher execs into
-          # qemu-system-* which drops the `emulator` argv prefix.
-          for _ in $(seq 1 30); do
-            pgrep -f -- "-avd ${ANDROID_AVD_NAME}( |$)" >/dev/null || break
-            sleep 1
-          done
-          # Fallback if the console kill didn't land — scoped to OUR AVD name,
-          # never a broad pkill on emulator/qemu/java/gradle (shared box).
-          pkill -f -- "-avd ${ANDROID_AVD_NAME}( |$)" 2>/dev/null || true
-          rm -f "$ANDROID_AVD_HOME/${ANDROID_AVD_NAME}.avd"/*.lock 2>/dev/null || true

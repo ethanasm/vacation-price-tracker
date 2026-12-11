@@ -100,6 +100,14 @@ services:
       # (also the mobile.yml workflow secret).
       E2E_MODE: "1"
       VPT_E2E_BACKEND_TOKEN: ${VPT_E2E_BACKEND_TOKEN:?VPT_E2E_BACKEND_TOKEN is required}
+      # mobile.yml mints the e2e access token BEFORE the ~12-min Gradle build
+      # (Metro inlines it into the APK), then may wait for the shared emulator
+      # lock before Maestro runs. With prod's 15-min TTL the token expired
+      # mid-suite: run 48643808665 passed create-trip, then every later flow
+      # got 401 and was bounced back to sign-in, because the e2e session has
+      # no usable refresh token. Three hours covers build + lock wait + flows.
+      # Loopback-only stack with a throwaway user, so the longer TTL is safe.
+      ACCESS_TOKEN_EXPIRE_MINUTES: "180"
       # Don't call the live Skiplagged provider during create-trip.
       MOCK_SKIPLAGGED_API: "true"
     ports:
