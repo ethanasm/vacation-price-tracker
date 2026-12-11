@@ -49,6 +49,7 @@ import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
 import { SelectField } from '@/components/aurora/select-field';
+import { invalidateTripLists } from '@/lib/trip-queries';
 
 type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
 const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
@@ -212,7 +213,7 @@ export default function NewTripScreen(): React.JSX.Element {
       return { id: created.id };
     },
     onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ['trips'] });
+      void invalidateTripLists(queryClient);
       router.replace(`/trip/${created.id}`);
     },
   });

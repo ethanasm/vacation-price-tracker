@@ -1,0 +1,249 @@
+/* Home page insights: a panel like the table's, holding the summary and one
+   card per active trip. The page decides where it sits (grid area) and how
+   tall it may get; here it only scrolls on its own when it has to. */
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  background: var(--aurora-card);
+  border: 1px solid var(--aurora-hairline);
+  border-radius: var(--aurora-radius-card);
+  box-shadow: var(--aurora-shadow-panel);
+  color: var(--aurora-ink);
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+/* Summary: a soft violet wash, the kicker says who wrote it. */
+.summary {
+  padding: 12px 14px;
+  border-radius: var(--aurora-radius-inner);
+  background: var(--aurora-surface-2);
+  border: 1px solid var(--aurora-hairline-2);
+}
+
+.kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--aurora-muted);
+}
+
+.kickerAi {
+  color: var(--aurora-on-chip);
+}
+
+.summaryText {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--aurora-body);
+}
+
+.list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+
+/* A card is one link to its trip: the name's link stretches over the card. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--aurora-card);
+  border: 1px solid var(--aurora-hairline-2);
+  border-radius: var(--aurora-radius-inner);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.card:hover,
+.card:focus-within {
+  border-color: var(--aurora-selected-border);
+  box-shadow: var(--aurora-shadow-soft);
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cardName {
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.cardLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.cardLink:focus-visible {
+  outline: none;
+}
+
+.card:has(.cardLink:focus-visible) {
+  outline: 2px solid var(--aurora-violet);
+  outline-offset: 2px;
+}
+
+.cardDates {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--aurora-muted);
+}
+
+.headline {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  color: var(--aurora-violet-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--aurora-hairline);
+}
+
+.sideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sideLabel {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--aurora-muted);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.toneGood { background: var(--aurora-success-bg); color: var(--aurora-success); }
+.toneWarn { background: var(--aurora-warn-bg); color: var(--aurora-warn); }
+.toneNeutral { background: var(--aurora-chip); color: var(--aurora-muted); }
+
+.sideBody {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sideText {
+  min-width: 0;
+}
+
+.line {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aurora-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.detail {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--aurora-body-2);
+}
+
+.spark {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.sparkLine {
+  fill: none;
+  stroke: var(--aurora-violet);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+
+.sparkDot {
+  fill: var(--aurora-violet);
+  stroke: var(--aurora-card);
+  stroke-width: 1.5;
+}
+
+.footnote {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--aurora-faint);
+}
+
+.error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 8px;
+  text-align: center;
+}
+
+.errorIcon {
+  width: 28px;
+  height: 28px;
+  color: hsl(0 84% 60%);
+  opacity: 0.7;
+}
+
+.errorText {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aurora-body);
+}

@@ -26,6 +26,15 @@ tags:
 - assertVisible:
     text: "Trips"
 
+# The insights section is the list's header, so the first trip card can sit
+# below the fold: scroll to it first.
+- scrollUntilVisible:
+    element:
+      id: "trip-card"
+    direction: DOWN
+    visibilityPercentage: 60
+    waitToSettleTimeoutMs: 500
+    timeout: 30000
 - tapOn:
     id: "trip-card"
 

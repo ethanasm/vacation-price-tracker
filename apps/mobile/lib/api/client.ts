@@ -35,6 +35,12 @@ export type PurchaseCreate = components['schemas']['PurchaseCreate'];
 /** How the trip's alert applies now that a side is bought (read-time, display only). */
 export type AlertAdjustment = components['schemas']['AlertAdjustment'];
 
+export type InsightsResponse = components['schemas']['InsightsResponse'];
+export type TripInsight = components['schemas']['TripInsight'];
+export type SideInsight = components['schemas']['SideInsight'];
+export type SparkPoint = components['schemas']['SparkPoint'];
+export type InsightsSummary = components['schemas']['InsightsSummary'];
+
 /** Snapshot history window for trip detail: the API maximum (kept equal to web). */
 export const TRIP_HISTORY_LIMIT = 100;
 
@@ -76,6 +82,8 @@ export interface ApiClient {
   restoreOffer(tripId: string, exclusionId: string): Promise<void>;
   markBought(tripId: string, body: PurchaseCreate): Promise<Purchase>;
   undoPurchase(tripId: string, purchaseId: string): Promise<void>;
+  getInsights(): Promise<InsightsResponse>;
+  getInsightsSummary(): Promise<InsightsSummary>;
   sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
@@ -315,6 +323,25 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       const path = `/v1/trips/${encodeURIComponent(tripId)}/purchases/${encodeURIComponent(purchaseId)}`;
       const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
       await ensureOk(res, path);
+    },
+
+    async getInsights() {
+      // Home insight cards: one per active upcoming trip, copy written by the API.
+      const env = await requestJson<Envelope<InsightsResponse>>('/v1/insights', {
+        method: 'GET',
+        headers: buildHeaders(),
+      });
+      return env.data;
+    },
+
+    async getInsightsSummary() {
+      // Its own call so the cards never wait on the LLM. An LLM problem is
+      // still a 200 with the fallback text.
+      const env = await requestJson<Envelope<InsightsSummary>>('/v1/insights/summary', {
+        method: 'GET',
+        headers: buildHeaders(),
+      });
+      return env.data;
     },
 
     async sendChatMessage(body) {

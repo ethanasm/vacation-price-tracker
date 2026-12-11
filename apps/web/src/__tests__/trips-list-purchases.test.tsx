@@ -88,6 +88,11 @@ jest.mock("@/lib/api", () => ({
     trips: {
       list: jest.fn(),
     },
+    insights: {
+      // The column needs an answer; these tests are about the trip list.
+      get: () => Promise.resolve({ data: { trips: [], generated_at: "2026-01-01T00:00:00Z" }, meta: null }),
+      summary: () => new Promise(() => {}),
+    },
   },
 }));
 

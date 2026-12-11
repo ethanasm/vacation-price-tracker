@@ -44,6 +44,12 @@ export type {
   PurchaseCreate,
   PurchaseKind,
   AlertAdjustment,
+  InsightsResponse,
+  TripInsight,
+  SideInsight,
+  SparkPoint,
+  RouteBand,
+  InsightsSummary,
 } from "./api/index";
 
 import type {
@@ -69,6 +75,8 @@ import type {
   ExcludedOfferKind as GeneratedExcludedOfferKind,
   Purchase as GeneratedPurchase,
   PurchaseCreate as GeneratedPurchaseCreate,
+  InsightsResponse as GeneratedInsightsResponse,
+  InsightsSummary as GeneratedInsightsSummary,
 } from "./api/index";
 
 /**
@@ -1002,6 +1010,38 @@ export const api = {
           error.title || "Failed to start refresh",
           error.detail
         );
+      }
+
+      return response.json();
+    },
+  },
+
+  insights: {
+    /**
+     * Per-trip buy-now-or-wait cards for the home page. Every piece of copy
+     * on a card comes from the API; render it as text.
+     */
+    async get(): Promise<ApiResponse<GeneratedInsightsResponse>> {
+      const response = await fetchWithAuth("/v1/insights");
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, "Failed to load insights", error.detail);
+      }
+
+      return response.json();
+    },
+
+    /**
+     * The summary above the cards: the assistant's text, or a plain fallback.
+     * Its own call so the cards never wait on the model.
+     */
+    async summary(): Promise<ApiResponse<GeneratedInsightsSummary>> {
+      const response = await fetchWithAuth("/v1/insights/summary");
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, "Failed to load the insights summary", error.detail);
       }
 
       return response.json();

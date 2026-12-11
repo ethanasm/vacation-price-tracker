@@ -85,17 +85,41 @@ jest.mock("../lib/chat-provider", () => ({
   }),
 }));
 
+// The insights column is tested on its own; here it reports what the page hands it.
+jest.mock("../components/insights/insights-column", () => ({
+  InsightsColumn: ({
+    version,
+    listState,
+    tripIds,
+  }: {
+    version: number;
+    listState: string;
+    tripIds?: string[];
+  }) => (
+    <div
+      data-testid="insights"
+      data-version={version}
+      data-list-state={listState}
+      data-trip-ids={tripIds?.join(",")}
+    />
+  ),
+}));
+
 // Mock SSE hook
+let mockOnPriceUpdate: ((update: unknown) => void) | undefined;
 jest.mock("../hooks/use-sse", () => ({
-  useSSE: () => ({
-    connectionState: "connected",
-    isConnected: true,
-    priceUpdates: [],
-    error: null,
-    connect: jest.fn(),
-    disconnect: jest.fn(),
-    clearUpdates: jest.fn(),
-  }),
+  useSSE: (options?: { onPriceUpdate?: (update: unknown) => void }) => {
+    mockOnPriceUpdate = options?.onPriceUpdate;
+    return {
+      connectionState: "connected",
+      isConnected: true,
+      priceUpdates: [],
+      error: null,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      clearUpdates: jest.fn(),
+    };
+  },
 }));
 
 // Mock chat toggle with localStorage simulation
@@ -703,6 +727,135 @@ describe("DashboardPage", () => {
       await waitFor(() => {
         expect(screen.getByText("ERROR")).toBeInTheDocument();
       });
+    });
+  });
+
+  describe("insights column", () => {
+    const column = () => screen.getByTestId("insights");
+
+    it("is handed the list's state: loading, then ready, version unchanged by the first load", async () => {
+      jest.useRealTimers();
+      render(<DashboardPage />);
+      expect(column()).toHaveAttribute("data-list-state", "loading");
+
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", "ready"));
+      expect(column()).toHaveAttribute("data-version", "0");
+    });
+
+    it.each([
+      ["empty", () => mockList.mockResolvedValueOnce({ data: [], meta: { page: 1, total: 0 } })],
+      ["error", () => mockList.mockRejectedValueOnce(new Error("Network error"))],
+    ])("is handed %s when the list loads that way", async (state, arrange) => {
+      jest.useRealTimers();
+      arrange();
+      render(<DashboardPage />);
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", state));
+    });
+
+    it("bumps the version when a retried list load succeeds", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockList.mockRejectedValueOnce(new Error("Network error"));
+      render(<DashboardPage />);
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", "error"));
+
+      await user.click(screen.getByRole("button", { name: /retry/i }));
+
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", "ready"));
+      expect(column()).toHaveAttribute("data-version", "1");
+    });
+
+    it("bumps the version when a trip is deleted", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockDeleteTrip.mockResolvedValue(undefined);
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(await screen.findByText("Delete"));
+      await screen.findByText(/permanently delete/i);
+      await user.click(screen.getByRole("button", { name: /delete$/i }));
+
+      await waitFor(() => expect(screen.queryByText("Hawaii Vacation")).not.toBeInTheDocument());
+      expect(column()).toHaveAttribute("data-version", "1");
+    });
+
+    it("bumps the version when a trip's status changes", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockUpdateStatus.mockResolvedValue(undefined);
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(await screen.findByText("Pause"));
+
+      await waitFor(() => expect(mockUpdateStatus).toHaveBeenCalledWith("trip-1", "paused"));
+      await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"));
+    });
+
+    it("is handed the ids of the trips in the list", async () => {
+      jest.useRealTimers();
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+      expect(column().getAttribute("data-trip-ids")).toContain("trip-1");
+    });
+
+    const priceUpdate = () => ({
+      trip_id: "trip-1",
+      total_price: "1500.00",
+      updated_at: "2026-12-11T06:00:00Z",
+    });
+
+    it("bumps the version for a price update outside a refresh-all", async () => {
+      jest.useRealTimers();
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+
+      expect(column()).toHaveAttribute("data-version", "1");
+    });
+
+    it("bumps once for a refresh-all, not for each price update during it", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockRefreshAll.mockResolvedValue({ data: { refresh_group_id: "g1" } });
+      mockGetRefreshStatus
+        .mockResolvedValueOnce({ data: { status: "in_progress", total: 2, completed: 0, failed: 0 } })
+        .mockResolvedValue({ data: { status: "completed", total: 2, completed: 2, failed: 0 } });
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      await user.click(screen.getByRole("button", { name: /refresh all/i }));
+      await screen.findByText(/Refreshing 0\/2/);
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+      expect(column()).toHaveAttribute("data-version", "0");
+
+      await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"), { timeout: 6000 });
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+      expect(column()).toHaveAttribute("data-version", "2");
+    }, 15000);
+
+    it("bumps the version when a single-trip refresh completes", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockRefreshTrip.mockResolvedValue({ data: { refresh_group_id: "g1" } });
+      mockGetRefreshStatus.mockResolvedValue({
+        data: { status: "completed", total: 1, completed: 1, failed: 0 },
+      });
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+      // The list reload after the refresh fails, so only the refresh itself bumps.
+      mockList.mockRejectedValueOnce(new Error("Network error"));
+
+      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(await screen.findByText("Refresh"));
+
+      await waitFor(() => expect(mockGetRefreshStatus).toHaveBeenCalledWith("g1"), { timeout: 4000 });
+      await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"));
     });
   });
 

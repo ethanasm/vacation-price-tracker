@@ -149,6 +149,32 @@ Assistant: "I'll set up an alert to notify you when your Hawaii Vacation trip to
 
 
 # =============================================================================
+# HOME PAGE INSIGHTS SUMMARY
+# =============================================================================
+
+# The user message is a JSON object built by ``services/insights_summary.summary_facts``:
+# refs, airport codes, dates and pre-formatted money only. Nothing is interpolated
+# here, and no user text (trip names, purchase labels, hotels) ever reaches the model.
+INSIGHTS_SUMMARY_PROMPT = """You write the short summary at the top of a travel price tracker's home page.
+
+The user message is a JSON object of facts about the user's upcoming trips. Each trip has a ref such as T1, \
+a route of airport codes, a departure date, and a read for its flights and its hotel. A side's "action" is \
+its read: buy_now and good_price mean the price is good now; wait and above_low mean it is above its low; \
+learning means there isn't enough history yet; booked means it is already bought.
+
+Rules:
+- Write 1 to 3 sentences, at most 60 words in total, using only the facts.
+- Refer to a trip only by its ref in square brackets, exactly like [T1]. Never name a trip, and use square \
+brackets for nothing else.
+- Copy every number and price exactly as it is written in the facts. Never compute, round, add or compare \
+numbers yourself. A date may be written as a month and day, such as 2027-03-03 as Mar 3.
+- Describe only what prices have done. Never say what they will, could, may or should do, and give no \
+predictions.
+- Lead with the sides whose action is buy_now or good_price.
+- Plain words only: no markdown, lists, headings or emoji."""
+
+
+# =============================================================================
 # USER CONTEXT BUILDER
 # =============================================================================
 
