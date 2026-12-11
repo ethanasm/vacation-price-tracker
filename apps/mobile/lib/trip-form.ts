@@ -114,6 +114,10 @@ export interface TripFormValues {
   flightEnabled: boolean;
   hotelEnabled: boolean;
   hotelCity: string;
+  /** The trip's flights are bought: they count as covered for the tracking rule (edit form only). */
+  flightBought?: boolean;
+  /** The trip's hotel is booked: it counts as covered for the tracking rule (edit form only). */
+  hotelBought?: boolean;
 }
 
 /** Per-field validation errors; a key is present only when that field is invalid. */
@@ -169,7 +173,9 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
     else if (ret > maxIso) errors.returnDate = `Return date cannot be more than ${MAX_DATE_DAYS_OUT} days out.`;
   }
 
-  if (!values.flightEnabled && !values.hotelEnabled) {
+  // A bought side satisfies the rule, so a fully booked trip can still be
+  // renamed or have its alert edited.
+  if (!(values.flightEnabled || values.flightBought) && !(values.hotelEnabled || values.hotelBought)) {
     errors.tracking = 'Track at least flights or hotels.';
   }
   if (values.hotelEnabled) {

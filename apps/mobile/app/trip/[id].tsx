@@ -43,10 +43,31 @@ import {
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import { trackedSides, tripOffers } from '@/lib/offer-snapshot';
 import { offerSelectionReducer, offerSetKey } from '@/lib/offer-selection';
-import type { ExcludedOfferKind, TripDetail, TripDetailResponse } from '@/lib/api/client';
+import type { ExcludedOfferKind, Purchase, PurchaseKind, TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { OFFER_REMOVED_MESSAGE, REMOVED_NOTICE_MS, removedNoticePlacement } from '@/lib/removed-offers';
+import {
+  MARK_FAILED_TITLE,
+  MARKED_MESSAGE,
+  UNDO_FAILED_TITLE,
+  UNDONE_MESSAGE,
+  buildPurchaseBody,
+  closesMarkSheet,
+  everythingBookedLine,
+  formatMoney,
+  isUndoGone,
+  markPrefill,
+  markableSides,
+  nothingLeftToTrack,
+  orderedPurchases,
+  paidTotal,
+  purchaseMarkerLabel,
+  type PurchaseForm,
+} from '@/lib/purchases';
+import { todayIso } from '@/lib/trip-form';
+import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
+import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
 
 const MAX_VISIBLE = 4;
 
@@ -291,6 +312,55 @@ function TripDetailBody({
   const onRemoveOffer = (kind: ExcludedOfferKind, offerKey: string | null | undefined) =>
     offerKey ? () => removeOffer.mutate({ kind, offerKey }) : undefined;
 
+  // Mark a side as bought / undo it. Same shape as remove: an inline
+  // confirmation, both queries invalidated, failures in an Alert.
+  const [purchaseNotice, setPurchaseNotice] = React.useState<{ message: string; at: number } | null>(null);
+  React.useEffect(() => {
+    if (!purchaseNotice) return;
+    const timer = setTimeout(() => setPurchaseNotice(null), REMOVED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [purchaseNotice]);
+  const refetchPurchases = async () => {
+    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+    await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+  };
+  const confirmPurchaseChange = async (message: string) => {
+    setPurchaseNotice({ message, at: Date.now() });
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+    await refetchPurchases();
+  };
+  const [markRequest, setMarkRequest] = React.useState<(MarkBoughtRequest & { offerKey: string | null }) | null>(null);
+  const markBought = useMutation({
+    mutationFn: ({ kind, form, offerKey }: { kind: PurchaseKind; form: PurchaseForm; offerKey: string | null }) =>
+      api.markBought(trip.id, buildPurchaseBody(kind, form, offerKey)),
+    onSuccess: async (_data, { kind }) => {
+      setMarkRequest(null);
+      await confirmPurchaseChange(MARKED_MESSAGE[kind]);
+    },
+    onError: (err) => {
+      Alert.alert(MARK_FAILED_TITLE, err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+      // 409/422: the trip changed elsewhere (already bought, side not
+      // tracked), so a retry can't succeed: close and show the trip as it is.
+      // Other failures keep the sheet open to retry.
+      if (closesMarkSheet(err)) {
+        setMarkRequest(null);
+        void refetchPurchases();
+      }
+    },
+  });
+  const undoPurchase = useMutation({
+    mutationFn: (purchase: Purchase) => api.undoPurchase(trip.id, purchase.id),
+    onSuccess: (_data, purchase) => confirmPurchaseChange(UNDONE_MESSAGE[purchase.kind]),
+    onError: (err) => {
+      // 404: already undone elsewhere. Nothing to confirm; just catch up.
+      if (isUndoGone(err)) {
+        void refetchPurchases();
+        return;
+      }
+      Alert.alert(UNDO_FAILED_TITLE, err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+    },
+  });
+
   const selectedFlight = flights.find((f) => f.id === sel.selectedFlightId) ?? null;
   const selectedHotel = hotels.find((h) => h.id === sel.selectedHotelId) ?? null;
   const flightPrice = selectedFlight ? parsePrice(selectedFlight.price) ?? 0 : 0;
@@ -325,7 +395,8 @@ function TripDetailBody({
     trackHotels,
     now: new Date(),
   });
-  const routeInsights = latestRouteInsights(history);
+  // Google's flight-route band is about flights: hidden once they aren't tracked.
+  const routeInsights = latestRouteInsights(history, { trackFlights });
   // One set of pick names for the hero breakdown and the verdict card.
   const pair = pairLabels({
     trackFlights,
@@ -334,13 +405,55 @@ function TripDetailBody({
     hotelLabel: selectedHotel?.name ?? null,
   });
 
+  // Bought or never-tracked sides have no list; everything below reads these.
+  const purchases = orderedPurchases(trip.purchases);
+  const nothingLeft = nothingLeftToTrack(trip);
+  const listedFlights = trackFlights && !nothingLeft ? flights : [];
+  const listedHotels = trackHotels && !nothingLeft ? hotels : [];
+  const openMark = (kind: PurchaseKind) => {
+    const pick = kind === 'flight' ? selectedFlight : selectedHotel;
+    // No pick: the hero's figure for that side ($0 leaves the price blank).
+    const heroPrice = kind === 'flight' ? flightPrice : hotelTotal;
+    // The label the hero shows for the pick: the flights label or the hotel name.
+    const label = kind === 'flight' ? (selectedFlight ? pair.flightLabel : null) : (selectedHotel?.name ?? null);
+    setMarkRequest({
+      kind,
+      initial: markPrefill(label, pick?.price ?? heroPrice, todayIso()),
+      offerKey: pick?.stable_key ?? null,
+    });
+  };
+
   const [showAllFlights, setShowAllFlights] = React.useState(false);
   const [showAllHotels, setShowAllHotels] = React.useState(false);
-  const visibleFlights = showAllFlights ? flights : flights.slice(0, MAX_VISIBLE);
-  const visibleHotels = showAllHotels ? hotels : hotels.slice(0, MAX_VISIBLE);
+  const visibleFlights = showAllFlights ? listedFlights : listedFlights.slice(0, MAX_VISIBLE);
+  const visibleHotels = showAllHotels ? listedHotels : listedHotels.slice(0, MAX_VISIBLE);
 
   const statusTone = trip.status === 'active' ? 'active' : 'paused';
   const route = `${trip.origin_airport} → ${trip.destination_code}`;
+
+  const markable = markableSides({ trackFlights, trackHotels }, purchases);
+  // Each bought side's record with Undo, then the mark/undo confirmation.
+  const purchaseRecords = (
+    <>
+      {purchases.map((p) => (
+        <PurchaseRecord
+          key={p.id}
+          purchase={p}
+          onUndo={() => undoPurchase.mutate(p)}
+          undoing={undoPurchase.isPending}
+        />
+      ))}
+      {purchaseNotice ? (
+        <Text
+          testID="purchase-notice"
+          accessibilityLiveRegion="polite"
+          style={[styles.purchaseNotice, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}
+        >
+          {purchaseNotice.message}
+        </Text>
+      ) : null}
+    </>
+  );
 
   // The pinned-header content (shared by both platforms — Android collapses it).
   const headerInner = (
@@ -365,54 +478,89 @@ function TripDetailBody({
         {`${route} · ${formatDateRange(trip.depart_date, trip.return_date)} · ${nights} night${nights === 1 ? '' : 's'} · ${adults} adult${adults === 1 ? '' : 's'}`}
       </Text>
 
-      <View style={styles.actions}>
-        <View style={styles.actionBtn}>
-          <GradientButton
-            label={isRefreshing ? 'Refreshing…' : 'Refresh'}
-            loading={isRefreshing}
-            onPress={onRefresh}
-          />
+      {nothingLeft ? (
+        // Nothing left to track: the records and what was paid, with no
+        // refresh, prices, verdict or chart.
+        <View style={styles.purchases}>
+          <Text
+            testID="all-booked"
+            style={[styles.booked, { color: c.textStrong, fontFamily: tokens.font[800] }]}
+          >
+            {everythingBookedLine(purchases)}
+          </Text>
+          {purchaseRecords}
         </View>
-      </View>
-
-      <View style={styles.heroWrap}>
-        <PairTotalHero
-          flight={flightPrice}
-          hotel={hotelTotal}
-          total={tripTotal}
-          {...pair}
-          trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
-        />
-      </View>
-
-      <PairVerdictCard
-        verdict={verdict}
-        insights={routeInsights}
-        {...pair}
-      />
-
-      <View style={styles.chartWrap}>
-        {chartViews.length > 1 ? (
-          <View style={styles.chartSwitch}>
-            <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
+      ) : (
+        <>
+          <View style={styles.actions}>
+            <View style={styles.actionBtn}>
+              <GradientButton
+                label={isRefreshing ? 'Refreshing…' : 'Refresh'}
+                loading={isRefreshing}
+                onPress={onRefresh}
+              />
+            </View>
           </View>
-        ) : null}
-        <PriceChart
-          points={chart.points}
-          nowLabel={chart.nowLabel}
-          showHotel={trackHotels}
-          view={chartView}
-          routeInsights={routeInsights}
-          selectedFlightLabel={selectedFlight ? flightDisplayLabel(selectedFlight) : null}
-          selectedHotelLabel={selectedHotel?.name ?? null}
-        />
-      </View>
+
+          <View style={styles.heroWrap}>
+            <PairTotalHero
+              flight={flightPrice}
+              hotel={hotelTotal}
+              total={tripTotal}
+              {...pair}
+              trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
+            />
+          </View>
+
+          {markable.length > 0 || purchases.length > 0 || purchaseNotice ? (
+            <View style={styles.purchases}>
+              {markable.length > 0 ? (
+                <View style={styles.markRow}>
+                  {markable.map((kind) => (
+                    <MarkBoughtButton
+                      key={kind}
+                      kind={kind}
+                      onPress={() => openMark(kind)}
+                      disabled={markBought.isPending}
+                    />
+                  ))}
+                </View>
+              ) : null}
+              {purchaseRecords}
+            </View>
+          ) : null}
+
+          <PairVerdictCard
+            verdict={verdict}
+            insights={routeInsights}
+            {...pair}
+          />
+
+          <View style={styles.chartWrap}>
+            {chartViews.length > 1 ? (
+              <View style={styles.chartSwitch}>
+                <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
+              </View>
+            ) : null}
+            <PriceChart
+              points={chart.points}
+              nowLabel={chart.nowLabel}
+              showHotel={trackHotels}
+              view={chartView}
+              routeInsights={routeInsights}
+              selectedFlightLabel={selectedFlight ? flightDisplayLabel(selectedFlight) : null}
+              selectedHotelLabel={selectedHotel?.name ?? null}
+              markers={purchases.map((p) => ({ kind: p.kind, day: p.purchased_on, label: purchaseMarkerLabel(p) }))}
+            />
+          </View>
+        </>
+      )}
     </>
   );
 
   const noticeKind = removedNoticePlacement(removedNotice?.kind ?? null, {
-    flights: flights.length,
-    hotels: hotels.length,
+    flights: listedFlights.length,
+    hotels: listedHotels.length,
   });
   const removedNoticeLine = (
     <Text
@@ -427,7 +575,7 @@ function TripDetailBody({
   // The scrollable flight/hotel sections (shared by both platforms).
   const sections = (
     <>
-      {flights.length > 0 ? (
+      {listedFlights.length > 0 ? (
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
             Flights
@@ -444,14 +592,14 @@ function TripDetailBody({
               removing={removeOffer.isPending}
             />
           ))}
-          {flights.length > MAX_VISIBLE && !showAllFlights ? (
-            <ShowMore count={flights.length - MAX_VISIBLE} onPress={() => setShowAllFlights(true)} />
+          {listedFlights.length > MAX_VISIBLE && !showAllFlights ? (
+            <ShowMore count={listedFlights.length - MAX_VISIBLE} onPress={() => setShowAllFlights(true)} />
           ) : null}
           {noticeKind === 'flight' ? removedNoticeLine : null}
         </View>
       ) : null}
 
-      {hotels.length > 0 ? (
+      {listedHotels.length > 0 ? (
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
             Hotels
@@ -468,14 +616,14 @@ function TripDetailBody({
               removing={removeOffer.isPending}
             />
           ))}
-          {hotels.length > MAX_VISIBLE && !showAllHotels ? (
-            <ShowMore count={hotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
+          {listedHotels.length > MAX_VISIBLE && !showAllHotels ? (
+            <ShowMore count={listedHotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
           ) : null}
           {noticeKind === 'hotel' ? removedNoticeLine : null}
         </View>
       ) : null}
 
-      {flights.length === 0 && hotels.length === 0 ? (
+      {!nothingLeft && listedFlights.length === 0 && listedHotels.length === 0 ? (
         awaitingInitialFetch ? (
           <View style={styles.fetchingWrap} testID="initial-fetch-indicator">
             <ActivityIndicator color={c.primary} />
@@ -493,22 +641,36 @@ function TripDetailBody({
     </>
   );
 
+  const markSheet = (
+    <MarkBoughtSheet
+      request={markRequest}
+      today={todayIso()}
+      submitting={markBought.isPending}
+      onSubmit={(form) => {
+        if (markRequest) markBought.mutate({ kind: markRequest.kind, form, offerKey: markRequest.offerKey });
+      }}
+      onCancel={() => setMarkRequest(null)}
+    />
+  );
+
   // Android: a scroll-driven collapsing gradient app bar that surfaces the trip
   // total when the title region scrolls away. iOS keeps the Task-4 sticky region.
   if (Platform.OS === 'android') {
     return (
       <AndroidCollapsingDetail
         trip={trip}
-        tripTotal={tripTotal}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : formatUsd(tripTotal)}
         onBack={() => router.back()}
         headerInner={headerInner}
         sections={sections}
+        overlay={markSheet}
       />
     );
   }
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: c.pageBg }]} edges={['top']}>
+      {markSheet}
       {/* Sticky top region — stays pinned while the lists scroll beneath. */}
       <View style={[styles.header, { backgroundColor: c.pageBg, borderBottomColor: c.hairline }]}>
         {headerInner}
@@ -529,16 +691,19 @@ function TripDetailBody({
  */
 function AndroidCollapsingDetail({
   trip,
-  tripTotal,
+  totalLabel,
   onBack,
   headerInner,
   sections,
+  overlay,
 }: {
   trip: TripDetail;
-  tripTotal: number;
+  /** The trip total, or what was paid once nothing is left to track. */
+  totalLabel: string;
   onBack: () => void;
   headerInner: React.ReactNode;
   sections: React.ReactNode;
+  overlay?: React.ReactNode;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -555,6 +720,7 @@ function AndroidCollapsingDetail({
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: c.pageBg }]} edges={['top']}>
+      {overlay}
       <LinearGradient
         colors={tokens.gradient.totalCard}
         start={{ x: 0, y: 0 }}
@@ -572,7 +738,7 @@ function AndroidCollapsingDetail({
             {trip.status === 'active' ? 'ACTIVE' : 'PAUSED'}
           </Text>
           <Text style={[styles.appBarTotalValue, { fontFamily: tokens.font[800] }]}>
-            {formatUsd(tripTotal)}
+            {totalLabel}
           </Text>
         </Animated.View>
       </LinearGradient>
@@ -657,6 +823,10 @@ const styles = StyleSheet.create({
   },
   empty: { fontSize: 14, textAlign: 'center', paddingVertical: 30 },
   removedNotice: { fontSize: 13, textAlign: 'center', paddingTop: 8 },
+  purchases: { gap: 8 },
+  markRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  booked: { fontSize: 20, letterSpacing: -0.3 },
+  purchaseNotice: { fontSize: 13 },
   fetchingWrap: { alignItems: 'center', gap: 10, paddingVertical: 30 },
   fetchingText: { fontSize: 14, textAlign: 'center' },
 });

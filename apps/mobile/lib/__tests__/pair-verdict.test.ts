@@ -206,7 +206,7 @@ test('latestRouteInsights falls back to an older snapshot within 48h', () => {
     snap(dayIso(2), 1, 1, { route_insights: null }),
     snap(dayIso(1), 1, 1, { route_insights: insights }),
   ];
-  assert.equal(latestRouteInsights(history), insights);
+  assert.equal(latestRouteInsights(history, { trackFlights: true }), insights);
 });
 
 test('latestRouteInsights returns null when the insights are 49h older than the newest snapshot', () => {
@@ -214,7 +214,7 @@ test('latestRouteInsights returns null when the insights are 49h older than the 
     snap(dayIso(4, 13), 1, 1, { route_insights: null }),
     snap(dayIso(2, 12), 1, 1, { route_insights: insights }),
   ];
-  assert.equal(latestRouteInsights(history), null);
+  assert.equal(latestRouteInsights(history, { trackFlights: true }), null);
 });
 
 test('latestRouteInsights still returns insights exactly 48h older than the newest snapshot', () => {
@@ -222,12 +222,17 @@ test('latestRouteInsights still returns insights exactly 48h older than the newe
     snap(dayIso(4, 12), 1, 1, { route_insights: null }),
     snap(dayIso(2, 12), 1, 1, { route_insights: insights }),
   ];
-  assert.equal(latestRouteInsights(history), insights);
+  assert.equal(latestRouteInsights(history, { trackFlights: true }), insights);
 });
 
 test('latestRouteInsights returns null for empty history and when no snapshot has insights', () => {
-  assert.equal(latestRouteInsights([]), null);
-  assert.equal(latestRouteInsights([snap(dayIso(1), 1, 1)]), null);
+  assert.equal(latestRouteInsights([], { trackFlights: true }), null);
+  assert.equal(latestRouteInsights([snap(dayIso(1), 1, 1)], { trackFlights: true }), null);
+});
+
+test('latestRouteInsights is null once flights are not tracked (bought, or never tracked)', () => {
+  const history = [snap(dayIso(1), 1, 1, { route_insights: insights })];
+  assert.equal(latestRouteInsights(history, { trackFlights: false }), null);
 });
 
 for (const [level, code, word] of [

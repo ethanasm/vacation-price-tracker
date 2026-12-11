@@ -509,6 +509,27 @@ test('isAwaitingInitialFetch: false when snapshots exist', () => {
   assert.equal(isAwaitingInitialFetch(trip, [{}], now), false);
 });
 
+test('isAwaitingInitialFetch: false once nothing is left to track', () => {
+  const now = Date.parse('2026-07-06T12:00:00Z');
+  const purchase = {
+    id: 'p1',
+    kind: 'flight' as const,
+    price: '1.00',
+    purchased_on: '2026-07-06',
+    label: 'x',
+    created_at: '2026-07-06T11:58:00Z',
+  };
+  const trip = {
+    status: 'active',
+    created_at: '2026-07-06T11:55:00Z',
+    track_flights: false,
+    track_hotels: false,
+    purchases: [purchase],
+  };
+  assert.equal(isAwaitingInitialFetch(trip, [], now), false);
+  assert.equal(isAwaitingInitialFetch({ ...trip, track_hotels: true }, [], now), true);
+});
+
 test('isAwaitingInitialFetch: false for paused trips', () => {
   const now = Date.parse('2026-07-06T12:00:00Z');
   const trip = { status: 'paused', created_at: '2026-07-06T11:55:00Z' };

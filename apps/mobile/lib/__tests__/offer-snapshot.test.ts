@@ -105,6 +105,26 @@ describe('trackedSides', () => {
     });
   });
 
+  it('counts a bought side as untracked even when its stored flag is stale', () => {
+    const bought = (kind: 'flight' | 'hotel') => ({
+      id: `p-${kind}`,
+      kind,
+      price: '1.00',
+      purchased_on: '2026-12-09',
+      label: 'x',
+      created_at: '2026-12-10T12:00:00Z',
+    });
+    assert.deepEqual(
+      trackedSides({ track_flights: true, track_hotels: true, hotel_prefs: { rooms: 1 }, purchases: [bought('flight')] }),
+      { trackFlights: false, trackHotels: true },
+    );
+    assert.deepEqual(
+      trackedSides({ track_flights: true, track_hotels: true, hotel_prefs: { rooms: 1 }, purchases: [bought('hotel')] }),
+      { trackFlights: true, trackHotels: false },
+    );
+    assert.deepEqual(trackedSides({ hotel_prefs: { rooms: 1 }, purchases: [] }), BOTH);
+  });
+
   it('treats a missing trip as flights only', () => {
     assert.deepEqual(trackedSides(null), { trackFlights: true, trackHotels: false });
     assert.deepEqual(trackedSides(undefined), { trackFlights: true, trackHotels: false });

@@ -8,6 +8,9 @@
  * disabling flight/hotel tracking omits the prefs object entirely so the
  * saved preferences survive a re-enable. The "Removed from tracking" section
  * lists the trip's removed flights and hotels; Restore acts at once, not on Save.
+ * A bought side shows its purchase record with Undo in place of its tracking
+ * switch; Undo also acts at once and turns that switch back on, and a purchase
+ * that appears on reload turns it off, so Save never fights the purchase.
  */
 import React from 'react';
 import {
@@ -20,6 +23,7 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  AccessibilityInfo,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -27,10 +31,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/lib/theme';
 import { useApiClient } from '@/lib/api/provider';
-import type { ExcludedOffer, TripDetail } from '@/lib/api/client';
+import type { ExcludedOffer, Purchase, PurchaseKind, TripDetail } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { buildTripUpdate, seedThreshold } from '@/lib/trip-edit';
-import { isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
+import { REMOVED_NOTICE_MS, isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
+import {
+  UNDO_FAILED_TITLE,
+  UNDONE_MESSAGE,
+  boughtSides,
+  isUndoGone,
+  purchaseFor,
+  syncTrackingSwitches,
+  type BoughtSides,
+} from '@/lib/purchases';
 import {
   MAX_DATE_DAYS_OUT,
   addDaysIso,
@@ -49,6 +62,7 @@ import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
 import { SelectField } from '@/components/aurora/select-field';
 import { RemovedOffersSection } from '@/components/aurora/removed-offers-section';
+import { PurchaseRecord } from '@/components/aurora/purchase-record';
 
 type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
 const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
@@ -138,12 +152,33 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   const [returnDate, setReturnDate] = React.useState(trip.return_date ?? '');
   const [adults, setAdults] = React.useState(String(Math.min(9, Math.max(1, trip.adults))));
 
-  const [flightEnabled, setFlightEnabled] = React.useState(trip.track_flights);
+  // Purchases undone here, hidden before the trip refetch lands.
+  const [undoneIds, setUndoneIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const purchases = (trip.purchases ?? []).filter((p) => !undoneIds.has(p.id));
+  // An undo landed but the refetch hasn't: the loaded alert reason is stale.
+  const undoAwaitingRefetch = (trip.purchases ?? []).some((p) => undoneIds.has(p.id));
+  const bought = boughtSides(purchases);
+  const flightPurchase = purchaseFor(purchases, 'flight');
+  const hotelPurchase = purchaseFor(purchases, 'hotel');
+
+  // A bought side's switch is off, whatever its stored flag says.
+  const [flightEnabled, setFlightEnabled] = React.useState(trip.track_flights && !bought.flight);
   const [flightExpanded, setFlightExpanded] = React.useState(false);
   const [cabin, setCabin] = React.useState<Cabin>(trip.flight_prefs?.cabin ?? 'economy');
   const [nonStopOnly, setNonStopOnly] = React.useState(trip.flight_prefs?.stops_mode === 'nonstop');
 
-  const [hotelEnabled, setHotelEnabled] = React.useState(trip.track_hotels);
+  const [hotelEnabled, setHotelEnabled] = React.useState(trip.track_hotels && !bought.hotel);
+
+  // Keep the switches in step with the purchases: Undo turns a side back on,
+  // a purchase made elsewhere and reloaded turns it off. Adjusted during
+  // render so Save never sends a stale switch.
+  const [seenBought, setSeenBought] = React.useState<BoughtSides>(bought);
+  if (seenBought.flight !== bought.flight || seenBought.hotel !== bought.hotel) {
+    const next = syncTrackingSwitches(seenBought, bought, { flight: flightEnabled, hotel: hotelEnabled });
+    setSeenBought(bought);
+    setFlightEnabled(next.flight);
+    setHotelEnabled(next.hotel);
+  }
   const [hotelCity, setHotelCity] = React.useState(trip.hotel_prefs?.city ?? '');
 
   const [threshold, setThreshold] = React.useState(() => seedThreshold(trip));
@@ -231,9 +266,66 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     },
   });
 
+  // Undo acts at once, like Restore: the side is tracked again and its switch
+  // turns on (see the sync above); a 404 means it was already undone.
+  const [undoNotice, setUndoNotice] = React.useState<{ kind: PurchaseKind; at: number } | null>(null);
+  React.useEffect(() => {
+    if (!undoNotice) return;
+    const timer = setTimeout(() => setUndoNotice(null), REMOVED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [undoNotice]);
+  const markUndone = (purchase: Purchase) => {
+    setUndoneIds((prev) => new Set(prev).add(purchase.id));
+    setUndoNotice({ kind: purchase.kind, at: Date.now() });
+    clearError('tracking');
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(UNDONE_MESSAGE[purchase.kind]);
+    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+    void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+  };
+  const undo = useMutation({
+    mutationFn: (purchase: Purchase) => api.undoPurchase(trip.id, purchase.id),
+    onSuccess: (_data, purchase) => markUndone(purchase),
+    onError: (err) => {
+      // 404: already undone elsewhere. Nothing to confirm; the refetch drops
+      // the record and the sync above turns the switch back on.
+      if (isUndoGone(err)) {
+        void queryClient.invalidateQueries({ queryKey: ['trips'] });
+        void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+        return;
+      }
+      Alert.alert(UNDO_FAILED_TITLE, err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+    },
+  });
+  const undoNoticeLine = (kind: PurchaseKind) =>
+    undoNotice?.kind === kind ? (
+      <Text
+        testID="purchase-notice"
+        accessibilityLiveRegion="polite"
+        style={{ color: tokens.color.textBodyAlt, fontFamily: tokens.font[500], fontSize: 13, marginTop: 8 }}
+      >
+        {UNDONE_MESSAGE[kind]}
+      </Text>
+    ) : null;
+  const purchaseTitle = (title: string) => (
+    <Text style={[styles.sectionTitle, { color: tokens.color.textStrong, fontFamily: tokens.font[700] }]}>{title}</Text>
+  );
+
   function onSubmit(): void {
     const next = validateTripFormFields(
-      { name, origin, destination, isRoundTrip, departDate, returnDate, flightEnabled, hotelEnabled, hotelCity },
+      {
+        name,
+        origin,
+        destination,
+        isRoundTrip,
+        departDate,
+        returnDate,
+        flightEnabled,
+        hotelEnabled,
+        hotelCity,
+        // A bought side counts as covered, so a booked trip can still be saved.
+        flightBought: bought.flight,
+        hotelBought: bought.hotel,
+      },
       minDepart,
     );
     setErrors(next);
@@ -377,19 +469,31 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
 
           <View onLayout={(e) => { cardYs.current.flight = e.nativeEvent.layout.y; }}>
             <AuroraCard style={styles.card}>
-              <CollapsibleSection
-                title="Flight preferences"
-                enabled={flightEnabled}
-                onEnabledChange={(v) => { setFlightEnabled(v); clearError('tracking'); }}
-                expanded={flightExpanded}
-                onToggleExpanded={() => setFlightExpanded((e) => !e)}
-                testID="edit-trip-flight-prefs"
-              >
-                <Text style={[styles.subLabel, { color: tokens.color.textBodyAlt, fontFamily: tokens.font[700] }]}>CABIN</Text>
-                <SegmentedControl options={CABIN_OPTIONS} value={cabin} onChange={setCabin} testID="edit-trip-cabin" />
-                <View style={{ height: 6 }} />
-                <ToggleRow title="Non-stop only" subtitle="Only track non-stop flights" value={nonStopOnly} onValueChange={setNonStopOnly} testID="edit-trip-nonstop" />
-              </CollapsibleSection>
+              {flightPurchase ? (
+                <>
+                  {purchaseTitle('Flight preferences')}
+                  <PurchaseRecord
+                    purchase={flightPurchase}
+                    onUndo={() => undo.mutate(flightPurchase)}
+                    undoing={undo.isPending}
+                  />
+                </>
+              ) : (
+                <CollapsibleSection
+                  title="Flight preferences"
+                  enabled={flightEnabled}
+                  onEnabledChange={(v) => { setFlightEnabled(v); clearError('tracking'); }}
+                  expanded={flightExpanded}
+                  onToggleExpanded={() => setFlightExpanded((e) => !e)}
+                  testID="edit-trip-flight-prefs"
+                >
+                  <Text style={[styles.subLabel, { color: tokens.color.textBodyAlt, fontFamily: tokens.font[700] }]}>CABIN</Text>
+                  <SegmentedControl options={CABIN_OPTIONS} value={cabin} onChange={setCabin} testID="edit-trip-cabin" />
+                  <View style={{ height: 6 }} />
+                  <ToggleRow title="Non-stop only" subtitle="Only track non-stop flights" value={nonStopOnly} onValueChange={setNonStopOnly} testID="edit-trip-nonstop" />
+                </CollapsibleSection>
+              )}
+              {undoNoticeLine('flight')}
               {errors.tracking ? (
                 <Text testID="edit-trip-tracking-error" style={{ color: tokens.color.warning, fontFamily: tokens.font[600], fontSize: 12, marginTop: 6 }}>
                   {errors.tracking}
@@ -400,18 +504,30 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
 
           <View onLayout={(e) => { cardYs.current.hotel = e.nativeEvent.layout.y; }}>
             <AuroraCard style={styles.card}>
-              <ToggleRow
-                title="Hotel tracking"
-                subtitle={
-                  hotelEnabled
-                    ? 'Room count, room types, and views keep your saved preferences'
-                    : 'Off — this trip tracks flight prices only'
-                }
-                value={hotelEnabled}
-                onValueChange={(v) => { setHotelEnabled(v); clearError('tracking'); clearError('hotelCity'); }}
-                testID="edit-trip-hotel-prefs"
-              />
-              {hotelEnabled ? (
+              {hotelPurchase ? (
+                <>
+                  {purchaseTitle('Hotel tracking')}
+                  <PurchaseRecord
+                    purchase={hotelPurchase}
+                    onUndo={() => undo.mutate(hotelPurchase)}
+                    undoing={undo.isPending}
+                  />
+                </>
+              ) : (
+                <ToggleRow
+                  title="Hotel tracking"
+                  subtitle={
+                    hotelEnabled
+                      ? 'Room count, room types, and views keep your saved preferences'
+                      : 'Off — this trip tracks flight prices only'
+                  }
+                  value={hotelEnabled}
+                  onValueChange={(v) => { setHotelEnabled(v); clearError('tracking'); clearError('hotelCity'); }}
+                  testID="edit-trip-hotel-prefs"
+                />
+              )}
+              {undoNoticeLine('hotel')}
+              {hotelEnabled && !hotelPurchase ? (
                 <View style={styles.hotelCity} onLayout={(e) => { fieldYs.current.hotelCity = e.nativeEvent.layout.y; }}>
                   <FormField
                     label="Hotel city"
@@ -442,6 +558,17 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
             <Text style={{ color: tokens.color.textMuted, fontFamily: tokens.font[500], fontSize: 12 }}>
               Leave blank to be notified on every price refresh.
             </Text>
+            {/* How the alert applies now that a side is bought (API copy, verbatim). */}
+            {/* Hidden while an undo is in flight or until its refetch lands:
+                the reason describes the purchase that is going away. */}
+            {trip.alert_adjustment?.reason && !undo.isPending && !undoAwaitingRefetch ? (
+              <Text
+                testID="alert-adjustment-reason"
+                style={{ color: tokens.color.textBodyAlt, fontFamily: tokens.font[600], fontSize: 12, marginTop: 8 }}
+              >
+                {trip.alert_adjustment.reason}
+              </Text>
+            ) : null}
           </AuroraCard>
 
           <RemovedOffersSection
@@ -465,6 +592,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                 label="Save changes"
                 onPress={onSubmit}
                 loading={mutation.isPending}
+                disabled={undo.isPending}
                 testID="edit-trip-submit"
                 accessibilityLabel="Save changes"
               />

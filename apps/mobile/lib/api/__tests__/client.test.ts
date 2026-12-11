@@ -581,3 +581,89 @@ test('restoreOffer passes a 404 through with the server detail, not a "trip not 
     (err: unknown) => err instanceof ApiError && err.status === 404 && err.detail === 'Removed option not found',
   );
 });
+
+test('markBought POSTs the purchase to the trip and unwraps it', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  let seenBody = '';
+  let seenType: string | null = null;
+  const purchase = {
+    id: 'p1',
+    kind: 'flight',
+    price: '512.00',
+    purchased_on: '2026-12-09',
+    label: 'UA670 / UA702',
+    offer_key: 'f1:x',
+    created_at: '2026-12-10T12:00:00Z',
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      seenBody = String(init?.body);
+      seenType = new Headers(init?.headers).get('content-type');
+      return jsonResponse({ data: purchase, meta: null }, 201);
+    },
+  });
+  const body = {
+    kind: 'flight' as const,
+    price: '512.00',
+    purchased_on: '2026-12-09',
+    label: 'UA670 / UA702',
+    offer_key: 'f1:x',
+  };
+  const result = await client.markBought('t 1', body);
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t%201/purchases');
+  assert.equal(seenMethod, 'POST');
+  assert.equal(seenType, 'application/json');
+  assert.deepEqual(JSON.parse(seenBody), body);
+  assert.deepEqual(result, purchase);
+});
+
+test('markBought surfaces a 409 as ApiError carrying the server detail', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Conflict', detail: 'Flights are already bought' }, 409),
+  });
+  await assert.rejects(
+    () =>
+      client.markBought('t1', { kind: 'flight', price: '1.00', purchased_on: '2026-12-09', label: 'x' }),
+    (err: unknown) => err instanceof ApiError && err.status === 409 && err.detail === 'Flights are already bought',
+  );
+});
+
+test('undoPurchase DELETEs the purchase and tolerates a 204 empty body', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      return new Response(null, { status: 204 });
+    },
+  });
+  await client.undoPurchase('t1', 'p/1');
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t1/purchases/p%2F1');
+  assert.equal(seenMethod, 'DELETE');
+});
+
+test('undoPurchase passes a 404 through as ApiError', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Not Found', detail: 'Purchase not found' }, 404),
+  });
+  await assert.rejects(
+    () => client.undoPurchase('t1', 'p1'),
+    (err: unknown) => err instanceof ApiError && err.status === 404 && err.detail === 'Purchase not found',
+  );
+});
