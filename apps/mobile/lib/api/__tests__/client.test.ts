@@ -503,3 +503,81 @@ test('getRefreshStatus GETs refresh-status with the group id and unwraps the env
   assert.equal(seenUrl, 'https://api.test/v1/trips/refresh-status?refresh_group_id=rg-42');
   assert.equal(status.status, 'completed');
 });
+
+test('excludeOffer POSTs {kind, offer_key} to the trip and unwraps the exclusion', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  let seenBody = '';
+  let seenType: string | null = null;
+  const exclusion = {
+    id: 'x1',
+    kind: 'hotel',
+    offer_key: 'h1:the grand',
+    label: 'The Grand',
+    created_at: '2026-12-10T12:00:00Z',
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      seenBody = String(init?.body);
+      seenType = new Headers(init?.headers).get('content-type');
+      return jsonResponse({ data: exclusion, meta: null }, 201);
+    },
+  });
+  const result = await client.excludeOffer('t 1', 'hotel', 'h1:the grand');
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t%201/excluded-offers');
+  assert.equal(seenMethod, 'POST');
+  assert.equal(seenType, 'application/json');
+  assert.deepEqual(JSON.parse(seenBody), { kind: 'hotel', offer_key: 'h1:the grand' });
+  assert.deepEqual(result, exclusion);
+});
+
+test('excludeOffer surfaces a 422 as ApiError carrying the server detail', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () =>
+      jsonResponse({ title: 'Unprocessable', detail: 'This trip already has 200 removed options' }, 422),
+  });
+  await assert.rejects(
+    () => client.excludeOffer('t1', 'flight', 'f1:x'),
+    (err: unknown) =>
+      err instanceof ApiError && err.status === 422 && err.detail === 'This trip already has 200 removed options',
+  );
+});
+
+test('restoreOffer DELETEs the exclusion and tolerates a 204 empty body', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      return new Response(null, { status: 204 });
+    },
+  });
+  await client.restoreOffer('t1', 'x/1');
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t1/excluded-offers/x%2F1');
+  assert.equal(seenMethod, 'DELETE');
+});
+
+test('restoreOffer passes a 404 through with the server detail, not a "trip not found" guess', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Not Found', detail: 'Removed option not found' }, 404),
+  });
+  await assert.rejects(
+    () => client.restoreOffer('t1', 'x1'),
+    (err: unknown) => err instanceof ApiError && err.status === 404 && err.detail === 'Removed option not found',
+  );
+});
