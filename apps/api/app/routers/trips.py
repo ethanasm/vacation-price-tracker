@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -14,7 +14,7 @@ from temporalio import exceptions as temporal_exceptions
 
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
-from app.core.constants import TripStatus
+from app.core.constants import NotificationStatus, TripStatus
 from app.core.errors import (
     AlreadyBought,
     ConflictError,
@@ -36,6 +36,7 @@ from app.core.errors import (
 )
 from app.db.deps import get_db
 from app.db.redis import redis_client
+from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
@@ -933,6 +934,23 @@ async def _find_purchase(db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind) 
     return result.scalars().first()
 
 
+async def _drain_pending_alerts(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    """Keep alerts enqueued before a purchase from going out after it.
+
+    A pending row was priced with the side that is now bought, so the digest
+    would report a number that no longer applies. Marked sent, the way the
+    digest drains rows it won't send.
+    """
+    await db.execute(
+        update(NotificationOutbox)
+        .where(
+            NotificationOutbox.trip_id == trip_id,
+            NotificationOutbox.status == NotificationStatus.PENDING,
+        )
+        .values(status=NotificationStatus.SENT, sent_at=func.now())
+    )
+
+
 async def _clear_alert_marker(db: AsyncSession, trip_id: uuid.UUID) -> None:
     """Re-arm the trip's alert against its new number (the price-drop dedup marker)."""
     rule = (
@@ -959,7 +977,8 @@ async def mark_bought(
     That side stops being tracked: its tracking flag turns off and it leaves
     every price. The purchase is kept as a record; undo it to track the side
     again. The alert is adjusted at read time, and its dedup marker cleared so
-    it re-arms against the new number.
+    it re-arms against the new number. Alerts already waiting for the digest
+    were priced with the bought side, so they are dropped.
     """
     trip = await _owned_trip(db, trip_id, current_user)
     trip_uuid = trip.id  # held as a plain value: a rollback expires `trip`
@@ -973,6 +992,7 @@ async def mark_bought(
     # Cleared before the row is added, so the rule's query can't autoflush the
     # insert outside the IntegrityError handling below.
     await _clear_alert_marker(db, trip_uuid)
+    await _drain_pending_alerts(db, trip_uuid)
     setattr(trip, track_field, False)
     row = TripPurchase(
         trip_id=trip_uuid,
@@ -1008,7 +1028,10 @@ async def undo_purchase(
     db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """Undo a purchase: the side is tracked again and the original alert applies."""
+    """Undo a purchase: the side is tracked again and the original alert applies.
+
+    A price check starts so the side is back in the numbers right away.
+    """
     trip = await _owned_trip(db, trip_id, current_user)
     trip_uuid = trip.id
     row = (
@@ -1028,4 +1051,14 @@ async def undo_purchase(
         "Undid a purchase; the side is tracked again",
         extra={"event": "trips.purchase.deleted", "trip_id": str(trip_uuid), "kind": kind},
     )
+    # The latest check left the undone side out, so price it again now rather
+    # than show the other side as the total until the next scheduled sweep.
+    # Best effort: the undo itself has already happened.
+    try:
+        await trigger_price_check_workflow(trip_uuid)
+    except PriceCheckWorkflowStartFailed:
+        logger.warning(
+            "Could not start a price check after undoing a purchase",
+            extra={"event": "trips.purchase.refresh_start_failed", "trip_id": str(trip_uuid), "kind": kind},
+        )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

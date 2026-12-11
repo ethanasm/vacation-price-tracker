@@ -11,12 +11,15 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from app.core.constants import ThresholdType
+from app.core.constants import NotificationStatus, ThresholdType
+from app.core.errors import PriceCheckWorkflowStartFailed
 from app.middleware.csrf import CsrfTokenInvalid
+from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_purchase import TripPurchase
+from app.models.user import User
 from app.routers import trips as trips_module
 from sqlalchemy import event, func
 from sqlmodel import select
@@ -285,6 +288,77 @@ async def test_mark_clears_the_alert_dedup_marker(api, test_session):
     assert rule.threshold_value == Decimal("2000.00")
 
 
+async def _enqueue_alert(test_session, trip_id: str, *, status=NotificationStatus.PENDING) -> NotificationOutbox:
+    """An alert the worker enqueued from a check that still priced both sides."""
+    trip = await _db_trip(test_session, trip_id)
+    snapshot = await _snapshot(test_session, trip_id)
+    row = NotificationOutbox(
+        user_id=trip.user_id,
+        trip_id=trip.id,
+        snapshot_id=snapshot.id,
+        new_price=Decimal("500.00"),
+        threshold_value=Decimal("2000.00"),
+        status=status,
+    )
+    test_session.add(row)
+    await test_session.commit()
+    return row
+
+
+async def _outbox(test_session, trip_id: str) -> list[NotificationOutbox]:
+    rows = (
+        (await test_session.execute(select(NotificationOutbox).where(NotificationOutbox.trip_id == uuid.UUID(trip_id))))
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        await test_session.refresh(row)
+    return list(rows)
+
+
+@pytest.mark.asyncio
+async def test_mark_drains_the_trips_pending_alerts(api, test_session):
+    """An alert priced before the purchase never goes out after it."""
+    trip_id = await _trip(api, test_session, "mark-outbox@example.com")
+    pending = await _enqueue_alert(test_session, trip_id)
+    sent = await _enqueue_alert(test_session, trip_id, status=NotificationStatus.SENT)
+    other_trip = await _trip(api, test_session, "mark-outbox-other@example.com")
+    other = await _enqueue_alert(test_session, other_trip)
+    _authorize_client(api, await test_session.get(User, (await _db_trip(test_session, trip_id)).user_id))
+
+    _bought(api, trip_id, "flight")
+
+    rows = {row.id: row for row in await _outbox(test_session, trip_id)}
+    # Drained the way the digest drains rows it won't send: marked sent.
+    assert rows[pending.id].status == NotificationStatus.SENT
+    assert rows[pending.id].sent_at is not None
+    assert rows[sent.id].status == NotificationStatus.SENT
+    [other_row] = await _outbox(test_session, other_trip)
+    assert (other_row.id, other_row.status) == (other.id, NotificationStatus.PENDING)
+
+
+@pytest.mark.asyncio
+async def test_mark_race_keeps_pending_alerts(api, test_session, monkeypatch):
+    """A mark that loses the race rolls back the drain too."""
+    trip_id = await _trip(api, test_session, "mark-outbox-race@example.com")
+    await _enqueue_alert(test_session, trip_id)
+    real = trips_module._find_purchase
+
+    async def racing(db, trip_uuid, kind):
+        found = await real(db, trip_uuid, kind)
+        test_session.add(
+            TripPurchase(trip_id=trip_uuid, kind=kind, price=Decimal("400"), purchased_on=date.today(), label="won")
+        )
+        await test_session.commit()
+        return found
+
+    monkeypatch.setattr(trips_module, "_find_purchase", racing)
+    assert _mark(api, trip_id, "flight").status_code == 409
+
+    [row] = await _outbox(test_session, trip_id)
+    assert row.status == NotificationStatus.PENDING
+
+
 @pytest.mark.asyncio
 async def test_mark_without_a_rule(api, test_session):
     trip_id = await _trip(api, test_session, "no-rule@example.com")
@@ -335,6 +409,35 @@ async def test_undo_restores_tracking_and_clears_the_marker(api, test_session):
     assert detail["trip"]["total_price"] == "500.00"
     assert len(detail["price_history"][0]["flight_offers"]) == 2
     assert await _purchase_count(test_session, trip_id) == 0
+
+
+@pytest.mark.asyncio
+async def test_undo_starts_a_price_check(api, test_session, refresh_mock):
+    """The latest check left the undone side out; a fresh one prices it again."""
+    trip_id = await _trip(api, test_session, "undo-refresh@example.com")
+    purchase = _bought(api, trip_id, "flight")
+    refresh_mock.reset_mock()
+
+    assert _undo(api, trip_id, purchase["id"]).status_code == 204
+
+    refresh_mock.assert_awaited_once_with(uuid.UUID(trip_id))
+
+
+@pytest.mark.asyncio
+async def test_undo_succeeds_when_the_check_cannot_start(api, test_session, refresh_mock, caplog):
+    trip_id = await _trip(api, test_session, "undo-refresh-fail@example.com")
+    purchase = _bought(api, trip_id, "flight")
+    refresh_mock.side_effect = PriceCheckWorkflowStartFailed(extra={"trip_id": trip_id})
+
+    with caplog.at_level("WARNING", logger=trips_module.__name__):
+        response = _undo(api, trip_id, purchase["id"])
+
+    assert response.status_code == 204
+    assert (await _db_trip(test_session, trip_id)).track_flights is True
+    assert await _purchase_count(test_session, trip_id) == 0
+    [record] = [r for r in caplog.records if getattr(r, "event", None) == "trips.purchase.refresh_start_failed"]
+    assert record.levelname == "WARNING"
+    assert record.trip_id == trip_id
 
 
 @pytest.mark.asyncio
