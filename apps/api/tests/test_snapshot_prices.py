@@ -197,6 +197,20 @@ def test_exclusions_parse_offers_once(monkeypatch):
     assert len(calls) == 1
 
 
+def test_supplied_parsed_offers_are_used_instead_of_parsing(monkeypatch):
+    exclusions = Exclusions(flights=frozenset({FLIGHT_A}), hotels=frozenset({"h1:ritz"}))
+    expected = snapshot_prices(_two_flight_snapshot(), exclusions)
+    snapshot = _two_flight_snapshot()
+    parsed = parse_snapshot_offers(snapshot.raw_data)
+
+    def fail(_raw):
+        raise AssertionError("parsed offers again")
+
+    monkeypatch.setattr(snapshot_prices_module, "parse_snapshot_offers", fail)
+    assert snapshot_prices(snapshot, exclusions, parsed=parsed) == expected
+    assert expected == (Decimal("350.00"), None, Decimal("350.00"))
+
+
 def test_excluded_cheapest_flight_moves_to_next():
     exclusions = Exclusions(flights=frozenset({FLIGHT_A}))
     assert snapshot_prices(_two_flight_snapshot(), exclusions) == (

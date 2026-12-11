@@ -17,6 +17,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 
 from app.models.price_snapshot import PriceSnapshot
+from app.schemas.trip import FlightOffer, HotelOffer
 from app.services.excluded_offers import Exclusions
 from app.services.offer_prices import (
     coerce_positive_price,
@@ -92,7 +93,10 @@ def _touches(offers: Iterable[_KeyedOffer], excluded: frozenset[str]) -> bool:
 
 
 def snapshot_prices(
-    snapshot: PriceSnapshot, exclusions: Exclusions | None = None
+    snapshot: PriceSnapshot,
+    exclusions: Exclusions | None = None,
+    *,
+    parsed: tuple[list[FlightOffer], list[HotelOffer]] | None = None,
 ) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
     """The snapshot's (flight, hotel, total) prices with hotels priced as stays.
 
@@ -102,12 +106,14 @@ def snapshot_prices(
     (see ``_stored_prices``), because the worker's stored minimum and the
     parsed minimum can differ (an offer the parser rejects, ``amount`` vs
     ``total`` precedence, rounding), and a day the removal doesn't touch must
-    not shift. ``raw_data`` is parsed at most once, and only with exclusions.
+    not shift. ``raw_data`` is parsed at most once, and only with exclusions;
+    a caller that already holds ``parse_snapshot_offers(snapshot.raw_data)``
+    passes it as ``parsed`` so it isn't parsed again.
     """
     flight, hotel, total = _stored_prices(snapshot)
     if not exclusions:
         return flight, hotel, total
-    flight_offers, hotel_offers = parse_snapshot_offers(snapshot.raw_data)
+    flight_offers, hotel_offers = parsed if parsed is not None else parse_snapshot_offers(snapshot.raw_data)
     recomputed = False
     if _touches(flight_offers, exclusions.flights):
         flight = _min_to_cents(o.price for o in filter_offers(flight_offers, exclusions.flights))
