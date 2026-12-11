@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AuroraCard } from './aurora-card';
 import { TripInsightCard } from './trip-insight-card';
 import { useTheme } from '@/lib/theme';
@@ -14,7 +14,7 @@ import {
   reportInsightsLoadFailed,
   summaryKicker,
 } from '@/lib/insights';
-import { INSIGHTS_KEY, INSIGHTS_SUMMARY_KEY } from '@/lib/trip-queries';
+import { INSIGHTS_KEY, insightsSummaryKey } from '@/lib/trip-queries';
 
 export type InsightsApi = Pick<ApiClient, 'getInsights' | 'getInsightsSummary'>;
 
@@ -40,9 +40,11 @@ export function InsightsSection({
   const cards = useQuery({ queryKey: INSIGHTS_KEY, queryFn: () => api.getInsights() });
   const showCards = hasInsightCards(cards.data);
   const summary = useQuery({
-    queryKey: INSIGHTS_SUMMARY_KEY,
+    // Keyed on the cards' load so it refetches after them; the old text stays up meanwhile.
+    queryKey: insightsSummaryKey(cards.dataUpdatedAt),
     queryFn: () => api.getInsightsSummary(),
     enabled: showCards,
+    placeholderData: keepPreviousData,
     // A garnish: one quick retry, then hide it rather than hold a skeleton.
     retry: 1,
   });

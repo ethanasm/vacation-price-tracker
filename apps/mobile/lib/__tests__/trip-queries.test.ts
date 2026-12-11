@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { QueryClient } from '@tanstack/react-query';
-import { invalidateTrip, invalidateTripLists, purchaseChanged, refetchInsights } from '../trip-queries';
+import {
+  insightsSummaryKey,
+  invalidateTrip,
+  invalidateTripLists,
+  purchaseChanged,
+  refetchInsights,
+} from '../trip-queries';
 
 function seeded(): QueryClient {
   const qc = new QueryClient();
@@ -15,12 +21,12 @@ function seeded(): QueryClient {
 const invalidated = (qc: QueryClient, key: unknown[]) => qc.getQueryState(key)?.isInvalidated ?? false;
 
 describe('invalidateTripLists', () => {
-  it('invalidates the trip list, the insight cards and the summary', async () => {
+  it('invalidates the trip list and the insight cards, not the summary (it follows the cards)', async () => {
     const qc = seeded();
     await invalidateTripLists(qc);
     assert.equal(invalidated(qc, ['trips']), true);
     assert.equal(invalidated(qc, ['insights']), true);
-    assert.equal(invalidated(qc, ['insights', 'summary']), true);
+    assert.equal(invalidated(qc, ['insights', 'summary']), false);
     assert.equal(invalidated(qc, ['trip', 't1']), false);
   });
 });
@@ -31,26 +37,33 @@ describe('invalidateTrip', () => {
     await invalidateTrip(qc, 't1');
     assert.equal(invalidated(qc, ['trips']), true);
     assert.equal(invalidated(qc, ['insights']), true);
-    assert.equal(invalidated(qc, ['insights', 'summary']), true);
+    assert.equal(invalidated(qc, ['insights', 'summary']), false);
     assert.equal(invalidated(qc, ['trip', 't1']), true);
     assert.equal(invalidated(qc, ['trip', 't2']), false);
   });
 });
 
 describe('purchaseChanged', () => {
-  it('refreshes the list, the insight cards, the summary and that trip after a mark-bought or undo', async () => {
+  it('refreshes the list, the insight cards and that trip after a mark-bought or undo', async () => {
     const qc = seeded();
     await purchaseChanged(qc, 't2');
     assert.equal(invalidated(qc, ['trips']), true);
     assert.equal(invalidated(qc, ['insights']), true);
-    assert.equal(invalidated(qc, ['insights', 'summary']), true);
+    assert.equal(invalidated(qc, ['insights', 'summary']), false);
     assert.equal(invalidated(qc, ['trip', 't2']), true);
     assert.equal(invalidated(qc, ['trip', 't1']), false);
   });
 });
 
+describe('insightsSummaryKey', () => {
+  it('changes with each cards load, so the summary refetches after the cards do', () => {
+    assert.deepEqual(insightsSummaryKey(100), ['insights', 'summary', 100]);
+    assert.notDeepEqual(insightsSummaryKey(100), insightsSummaryKey(200));
+  });
+});
+
 describe('refetchInsights', () => {
-  it('refetches the cards and the summary, not the trip list', async () => {
+  it('refetches the cards only: the summary follows them, the trip list refetches itself', async () => {
     const qc = new QueryClient();
     const fetched: string[] = [];
     const observe = (key: string[]) =>
@@ -58,7 +71,7 @@ describe('refetchInsights', () => {
     await Promise.all([observe(['trips']), observe(['insights']), observe(['insights', 'summary'])]);
     fetched.length = 0;
     await refetchInsights(qc);
-    assert.deepEqual(fetched.sort(), ['insights', 'insights/summary']);
+    assert.deepEqual(fetched, ['insights']);
   });
 });
 

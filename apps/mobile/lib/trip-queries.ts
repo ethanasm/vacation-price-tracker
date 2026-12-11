@@ -6,15 +6,23 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 export const TRIPS_KEY = ['trips'] as const;
-/** Cards. The summary, `['insights', 'summary']`, sits under it. */
+/** Cards. Always matched exactly: the summary's keys sit under it. */
 export const INSIGHTS_KEY = ['insights'] as const;
-export const INSIGHTS_SUMMARY_KEY = ['insights', 'summary'] as const;
 
-/** Invalidates the trip list, the insight cards and the summary. */
+/**
+ * The summary's key carries the cards' `dataUpdatedAt`, so it refetches once
+ * the cards have (both are built server-side, and a model call is not free)
+ * rather than racing them when `['insights']` is invalidated.
+ */
+export function insightsSummaryKey(cardsUpdatedAt: number): readonly ['insights', 'summary', number] {
+  return ['insights', 'summary', cardsUpdatedAt];
+}
+
+/** Invalidates the trip list and the insight cards; the summary follows the cards. */
 export async function invalidateTripLists(queryClient: QueryClient): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: TRIPS_KEY }),
-    queryClient.invalidateQueries({ queryKey: INSIGHTS_KEY }),
+    queryClient.invalidateQueries({ queryKey: INSIGHTS_KEY, exact: true }),
   ]);
 }
 
@@ -37,7 +45,7 @@ export function purchaseChanged(queryClient: QueryClient, tripId: string): Promi
   return invalidateTrip(queryClient, tripId);
 }
 
-/** Pull to refresh on the home list: the trips refetch themselves; this refetches the cards and summary. */
+/** Pull to refresh on the home list: the trips refetch themselves; this refetches the cards, and the summary follows. */
 export function refetchInsights(queryClient: QueryClient): Promise<void> {
-  return queryClient.refetchQueries({ queryKey: INSIGHTS_KEY });
+  return queryClient.refetchQueries({ queryKey: INSIGHTS_KEY, exact: true });
 }
