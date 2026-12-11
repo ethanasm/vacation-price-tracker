@@ -109,11 +109,10 @@ async def test_expo_error_is_swallowed_returns_zero():
     assert sent == 0  # delivery failure never fails the workflow
 
 
-
 def test_push_for_a_trip_total_names_the_trip():
     title, body = notif._format_push("Maui", Decimal("1900"), notif.ThresholdType.TRIP_TOTAL)
     assert title == "Price drop"
-    assert body == "Maui is now $1900. Tap to see the latest prices."
+    assert body == "Maui is now $1,900. Tap to see the latest prices."
 
 
 @pytest.mark.parametrize(

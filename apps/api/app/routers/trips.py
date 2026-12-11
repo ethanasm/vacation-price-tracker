@@ -85,7 +85,7 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
     hotel_offer_label,
     parse_snapshot_offers,
 )
-from app.services.purchases import effective_alert
+from app.services.purchases import effective_alert, has_side_to_track
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
@@ -262,9 +262,11 @@ def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None
         raw_provider = flights_data.get("provider")
         provider = raw_provider if isinstance(raw_provider, str) else None
 
-    # A malformed stored blob must not 500 the whole trip page.
+    # Route insights are Google's flight-route prices: once flights are bought
+    # they must not show. A malformed stored blob must not 500 the trip page.
     route_insights: RouteInsights | None = None
-    if snapshot.route_insights is not None:
+    flights_bought = exclusions is not None and exclusions.bought_kind("flight") is not None
+    if snapshot.route_insights is not None and not flights_bought:
         try:
             route_insights = RouteInsights.model_validate(snapshot.route_insights)
         except ValidationError:
@@ -754,8 +756,8 @@ async def refresh_trip(
         raise TripNotFound()
 
     # A bought side counts as untracked whatever its stored flag says.
-    bought = {row.kind for row in await _purchase_rows(db, trip.id)}
-    if not any(getattr(trip, field) and kind not in bought for kind, field in _TRACK_FIELD.items()):
+    exclusions = await load_trip_exclusions(db, trip.id)
+    if not has_side_to_track(trip, exclusions.bought):
         raise NothingToTrack()
 
     # Return the real workflow id so the UI can poll `/v1/trips/refresh-status`

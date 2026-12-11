@@ -355,7 +355,6 @@ def test_system_prompt_no_extra_format_placeholders():
     assert "{" not in test_prompt or "}" not in test_prompt.split("{")[-1]
 
 
-
 # =============================================================================
 # PURCHASES IN THE USER CONTEXT
 # =============================================================================
