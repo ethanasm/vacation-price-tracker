@@ -40,6 +40,9 @@ export interface TripFormData {
   // Tracking
   trackFlights: boolean;
   trackHotels: boolean;
+  /** The side is bought (edit form only): not tracked, and its switch is replaced by the record. */
+  boughtFlights?: boolean;
+  boughtHotels?: boolean;
 
   // Flight preferences
   flightPrefs: FlightPrefsData;
@@ -95,6 +98,8 @@ export interface TripFormSetters {
   setEmailEnabled: (value: boolean) => void;
   setFlightPrefsOpen: (value: boolean) => void;
   setHotelPrefsOpen: (value: boolean) => void;
+  /** Bring the tracking switches in step with the trip's purchases (see syncFormPurchases). */
+  syncPurchases: (bought: Record<"flight" | "hotel", boolean>) => void;
 }
 
 /**

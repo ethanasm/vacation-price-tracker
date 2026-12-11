@@ -56,6 +56,20 @@ export type RouteInsights = components["schemas"]["RouteInsights"];
 export type ExcludedOffer = components["schemas"]["ExcludedOffer"];
 export type ExcludedOfferKind = ExcludedOffer["kind"];
 
+// A side of a trip the user bought, and how the alert applies around it
+export type Purchase = components["schemas"]["Purchase"];
+export type PurchaseCreate = components["schemas"]["PurchaseCreate"];
+export type PurchaseKind = Purchase["kind"];
+export type AlertAdjustment = components["schemas"]["AlertAdjustment"];
+
+// Home page insights: per-trip buy-now-or-wait cards and the summary above them
+export type InsightsResponse = components["schemas"]["InsightsResponse"];
+export type TripInsight = components["schemas"]["TripInsight"];
+export type SideInsight = components["schemas"]["SideInsight"];
+export type SparkPoint = components["schemas"]["SparkPoint"];
+export type RouteBand = components["schemas"]["RouteBand"];
+export type InsightsSummary = components["schemas"]["InsightsSummary"];
+
 // Refresh types
 export type RefreshStartResponse = components["schemas"]["RefreshStartResponse"];
 export type RefreshStatusResponse = components["schemas"]["RefreshStatusResponse"];

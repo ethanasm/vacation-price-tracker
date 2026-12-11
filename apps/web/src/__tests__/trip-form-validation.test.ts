@@ -276,6 +276,21 @@ describe("validateTripForm — track flags and city", () => {
     expect(errors.tracking).toBeDefined();
   });
 
+  it("counts a bought side as satisfying the track-at-least-one rule", () => {
+    expect(
+      validateTripForm(baseFormData({ trackFlights: false, trackHotels: true, boughtFlights: true })).tracking
+    ).toBeUndefined();
+    // Both booked: the trip can still be renamed or have its alert edited.
+    expect(
+      validateTripForm(
+        baseFormData({ trackFlights: false, trackHotels: false, boughtFlights: true, boughtHotels: true })
+      ).tracking
+    ).toBeUndefined();
+    expect(
+      validateTripForm(baseFormData({ trackFlights: false, trackHotels: false, boughtHotels: true })).tracking
+    ).toBeUndefined();
+  });
+
   it("accepts flights-only selection", () => {
     const errors = validateTripForm(
       baseFormData({ trackFlights: true, trackHotels: false })

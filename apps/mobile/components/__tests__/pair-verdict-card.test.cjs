@@ -147,6 +147,32 @@ describe('PairVerdictCard', () => {
     assert.ok(!flight.some((x) => x.includes(' + ')));
   });
 
+  it('names the one side left instead of the pair', () => {
+    const hotelOnly = { ...base, flightLabel: null, hotelLabel: 'Hotel Lumen' };
+    const hotel = render({ ...hotelOnly, verdict: verdict() });
+    assert.equal(byTestId(hotel, 'pair-verdict-card')[0].props.accessibilityLabel, 'Hotel price verdict');
+    const ht = texts(hotel);
+    assert.ok(ht.includes('A good time to book this hotel.'));
+    assert.ok(ht.includes('Hotel range from your tracking'));
+    assert.ok(!ht.some((x) => /pair/i.test(x)));
+    assert.ok(
+      texts(render({ ...hotelOnly, verdict: verdict({ state: 'learning', countedDays: 2 }) })).includes(
+        'Tracking this hotel for 2 days.',
+      ),
+    );
+    const flightOnly = { ...base, flightLabel: 'Delta 9:00 nonstop', hotelLabel: null };
+    const flight = render({ ...flightOnly, verdict: verdict(), insights: typical });
+    assert.equal(byTestId(flight, 'pair-verdict-card')[0].props.accessibilityLabel, 'Flight price verdict');
+    const ft = texts(flight);
+    assert.ok(ft.includes('A good time to book these flights.'));
+    assert.ok(ft.includes('Flight range from your tracking · route fares via Google Flights'));
+    assert.ok(
+      texts(render({ ...flightOnly, verdict: verdict({ state: 'learning', countedDays: 0 }) })).includes(
+        'Waiting for the first full check of these flights.',
+      ),
+    );
+  });
+
   it('hides the route line when insights are null or empty', () => {
     assert.equal(byTestId(render({ ...base, verdict: verdict() }), 'route-line').length, 0);
     const empty = render({

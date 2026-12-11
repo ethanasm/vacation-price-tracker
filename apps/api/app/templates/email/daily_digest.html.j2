@@ -42,6 +42,9 @@
                         {{ trip.threshold_label }} target: {{ format_price(trip.threshold_value) }}
                       </p>
                       {% endif %}
+                      {% if trip.threshold_note %}
+                      <p style="margin:4px 0 0; font-size:13px; color:#6b7280;">{{ trip.threshold_note }}</p>
+                      {% endif %}
                     </td>
                   </tr>
                 </table>

@@ -1,0 +1,404 @@
+"""Load the home page's insight cards: one per active, upcoming trip.
+
+Two Redis caches keep a page load cheap:
+
+- **The price memo** (``insights:memo:{trip_id}:{removed_digest}``): each
+  snapshot's flight and hotel price, with removed offers applied and bought
+  sides kept, and the search signature it answered. A snapshot's ``raw_data``
+  is parsed once, when it is first seen; later loads read the memo. Bought
+  sides are nulled when reading, so mark-bought and undo never invalidate it;
+  removing an offer changes the key.
+- **The card cache** (``insights:card:{trip_id}:{fingerprint}``): a built
+  card, keyed by everything it depends on (see :func:`card_fingerprint`), so a
+  change to one trip rebuilds that trip's card alone.
+
+Both fail open: a Redis error is logged once per request and the cards are
+built uncached.
+"""
+
+import dataclasses
+import hashlib
+import json
+import logging
+import uuid
+from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from pydantic import ValidationError
+from redis.exceptions import RedisError
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.cache_keys import CacheKeys
+from app.core.constants import TripStatus
+from app.db.redis import redis_client
+from app.models.price_snapshot import PriceSnapshot
+from app.models.trip import Trip
+from app.schemas.insights import InsightsResponse, SideInsight, SparkPoint, TripInsight
+from app.services.excluded_offers import EMPTY_EXCLUSIONS, BoughtSide, Exclusions, OfferKind, load_exclusions
+from app.services.insights import (
+    CARD_TTL,
+    HISTORY_SNAPSHOTS,
+    INSIGHTS_VERSION,
+    MEMO_TTL,
+    STALE,
+    SidePoint,
+    Signature,
+    as_utc,
+    current_run,
+    latest_route_band,
+    side_read,
+    snapshot_signature,
+    trip_signature,
+)
+from app.services.offers import parse_snapshot_offers
+from app.services.purchases import format_money, has_side_to_track
+from app.services.snapshot_prices import snapshot_prices
+
+logger = logging.getLogger(__name__)
+
+# (created_at, flight, hotel, signature, route_insights), bought sides not nulled.
+HistoryRow = tuple[datetime, Decimal | None, Decimal | None, Signature, dict | None]
+
+
+class _Cache:
+    """Redis for one request: the first error is logged and the rest are skipped."""
+
+    def __init__(self) -> None:
+        self.available = True
+        self.memo_misses = 0
+
+    async def call(self, command: str, *args: Any, **kwargs: Any) -> Any:
+        if not self.available:
+            return None
+        try:
+            return await getattr(redis_client, command)(*args, **kwargs)
+        except (RedisError, OSError) as exc:
+            self.available = False
+            logger.warning(
+                "Insights cache unavailable; building uncached",
+                extra={"event": "insights.cache.unavailable", "error": type(exc).__name__},
+            )
+            return None
+
+
+def _digest(payload: object) -> str:
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def removed_digest(exclusions: Exclusions) -> str:
+    """A hash of a trip's removed offers (not its purchases), naming its price memo."""
+    return _digest({"flights": sorted(exclusions.flights), "hotels": sorted(exclusions.hotels)})
+
+
+# --- The price memo ------------------------------------------------------------
+
+
+def _part(value: Decimal | date | str | None) -> str:
+    if value is None:
+        return ""
+    return value.isoformat() if isinstance(value, date) else str(value)
+
+
+def _encode(flight: Decimal | None, hotel: Decimal | None, sig: Signature) -> str:
+    """``{flight}|{hotel}|{origin},{destination},{depart},{return}``; empty is None or unknown."""
+    fields = ",".join(_part(v) for v in (sig.origin, sig.destination, sig.depart, sig.return_))
+    return f"{_part(flight)}|{_part(hotel)}|{fields}"
+
+
+def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] | None:
+    """A memo value, or None when absent or not in the expected shape (a miss)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        flight, hotel, fields = value.split("|")
+        origin, destination, depart, return_ = fields.split(",")
+        return (
+            Decimal(flight) if flight else None,
+            Decimal(hotel) if hotel else None,
+            Signature(
+                origin or None,
+                destination or None,
+                date.fromisoformat(depart) if depart else None,
+                date.fromisoformat(return_) if return_ else None,
+            ),
+        )
+    except (ValueError, InvalidOperation):
+        return None
+
+
+def _removed_only(exclusions: Exclusions) -> Exclusions:
+    return Exclusions(flights=exclusions.flights, hotels=exclusions.hotels)
+
+
+async def side_points(
+    session: AsyncSession,
+    trips: Sequence[Trip],
+    exclusions: Mapping[uuid.UUID, Exclusions],
+    *,
+    cache: _Cache | None = None,
+) -> dict[uuid.UUID, list[HistoryRow]]:
+    """Each trip's newest ``HISTORY_SNAPSHOTS`` snapshots as side prices, newest first.
+
+    Prices have removed offers applied; bought sides are **not** nulled (the
+    caller does that). A trip with no snapshots is absent. ``raw_data`` is
+    loaded, in one query, only for snapshots the memo doesn't hold.
+    """
+    cache = cache if cache is not None else _Cache()
+    if not trips:
+        return {}
+
+    ranked = (
+        select(
+            PriceSnapshot.id,
+            PriceSnapshot.trip_id,
+            PriceSnapshot.created_at,
+            PriceSnapshot.route_insights,
+            func.row_number()
+            .over(partition_by=PriceSnapshot.trip_id, order_by=PriceSnapshot.created_at.desc())
+            .label("rank"),
+        )
+        .where(PriceSnapshot.trip_id.in_([trip.id for trip in trips]))  # type: ignore[attr-defined]
+        .subquery()
+    )
+    history = await session.execute(
+        select(ranked.c.id, ranked.c.trip_id, ranked.c.created_at, ranked.c.route_insights)
+        .where(ranked.c.rank <= HISTORY_SNAPSHOTS)
+        .order_by(ranked.c.created_at.desc())
+    )
+    by_trip: dict[uuid.UUID, list[Any]] = {}
+    for row in history.all():
+        by_trip.setdefault(row.trip_id, []).append(row)
+
+    removed = {trip.id: _removed_only(exclusions.get(trip.id, EMPTY_EXCLUSIONS)) for trip in trips}
+    keys = {trip.id: CacheKeys.insights_memo(str(trip.id), removed_digest(removed[trip.id])) for trip in trips}
+
+    memo: dict[uuid.UUID, tuple[Decimal | None, Decimal | None, Signature]] = {}
+    for trip_id, rows in by_trip.items():
+        values = await cache.call("hmget", keys[trip_id], *(str(row.id) for row in rows)) or []
+        for row, value in zip(rows, values, strict=False):
+            if (decoded := _decode(value)) is not None:
+                memo[row.id] = decoded
+
+    misses = [row.id for rows in by_trip.values() for row in rows if row.id not in memo]
+    cache.memo_misses += len(misses)
+    if misses:
+        loaded = await session.execute(
+            select(PriceSnapshot).where(PriceSnapshot.id.in_(misses))  # type: ignore[attr-defined]
+        )
+        fresh: dict[uuid.UUID, dict[str, str]] = {}
+        for snapshot in loaded.scalars().all():
+            parsed = parse_snapshot_offers(snapshot.raw_data)
+            flight, hotel, _ = snapshot_prices(snapshot, removed[snapshot.trip_id], parsed=parsed)
+            sig = snapshot_signature(snapshot.raw_data, parsed[0])
+            memo[snapshot.id] = (flight, hotel, sig)
+            fresh.setdefault(snapshot.trip_id, {})[str(snapshot.id)] = _encode(flight, hotel, sig)
+        for trip_id, mapping in fresh.items():
+            await cache.call("hset", keys[trip_id], mapping=mapping)
+            await cache.call("expire", keys[trip_id], int(MEMO_TTL.total_seconds()))
+
+    return {
+        trip_id: [(row.created_at, *memo[row.id], row.route_insights) for row in rows if row.id in memo]
+        for trip_id, rows in by_trip.items()
+    }
+
+
+# --- Cards -----------------------------------------------------------------------
+
+
+def card_fingerprint(
+    trip: Trip,
+    latest: tuple[uuid.UUID, datetime] | None,
+    exclusions: Exclusions,
+    *,
+    now: datetime,
+) -> str:
+    """A hash of everything a trip's card depends on, today."""
+    latest_id, latest_at = latest if latest is not None else (None, None)
+    stale = latest_at is not None and now - as_utc(latest_at) > STALE
+    return _digest(
+        {
+            "version": INSIGHTS_VERSION,
+            "today": now.date().isoformat(),
+            "trip": {
+                "id": str(trip.id),
+                "name": trip.name,
+                "updated_at": as_utc(trip.updated_at).isoformat() if trip.updated_at else None,
+                "status": str(trip.status),
+                "track_flights": trip.track_flights,
+                "track_hotels": trip.track_hotels,
+                "origin_airport": trip.origin_airport,
+                "destination_code": trip.destination_code,
+                "depart_date": trip.depart_date.isoformat(),
+                "return_date": trip.return_date.isoformat() if trip.return_date else None,
+                "is_round_trip": trip.is_round_trip,
+            },
+            "latest": {
+                "id": str(latest_id) if latest_id else None,
+                "created_at": as_utc(latest_at).isoformat() if latest_at else None,
+                "stale": stale,
+            },
+            "removed": removed_digest(exclusions),
+            "purchases": sorted([str(side.id), str(side.price)] for side in exclusions.bought),
+        }
+    )
+
+
+async def _latest_snapshots(
+    session: AsyncSession, trip_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, tuple[uuid.UUID, datetime]]:
+    """Each trip's newest snapshot ``(id, created_at)``, without ``raw_data``."""
+    latest_at = (
+        select(PriceSnapshot.trip_id, func.max(PriceSnapshot.created_at).label("latest_at"))
+        .where(PriceSnapshot.trip_id.in_(trip_ids))  # type: ignore[attr-defined]
+        .group_by(PriceSnapshot.trip_id)
+        .subquery()
+    )
+    rows = await session.execute(
+        select(PriceSnapshot.id, PriceSnapshot.trip_id, PriceSnapshot.created_at)
+        .join(
+            latest_at,
+            (latest_at.c.trip_id == PriceSnapshot.trip_id) & (latest_at.c.latest_at == PriceSnapshot.created_at),
+        )
+        .order_by(PriceSnapshot.id)
+    )
+    return {row.trip_id: (row.id, row.created_at) for row in rows.all()}
+
+
+def _cached_card(value: object) -> TripInsight | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return TripInsight.model_validate_json(value)
+    except ValidationError:
+        return None
+
+
+def _total(flight: Decimal | None, hotel: Decimal | None) -> Decimal | None:
+    if flight is None and hotel is None:
+        return None
+    return (flight or Decimal(0)) + (hotel or Decimal(0))
+
+
+def _side(
+    kind: OfferKind,
+    rows: Sequence[HistoryRow],
+    trip: Trip,
+    bought: BoughtSide | None,
+    *,
+    now: datetime,
+) -> SideInsight:
+    """One side's read from the trip's rows (newest first), cut at a search change."""
+    newest_at = rows[0][0] if rows else None
+    run: list[SidePoint] = []
+    route = None
+    if bought is None:
+        price_at = 1 if kind == "flight" else 2
+        run = current_run([(row[0], row[price_at], row[3]) for row in rows], trip_signature(trip), kind)
+        if kind == "flight" and run and newest_at is not None:
+            # The run is the newest len(run) rows: Google's band is read from those only.
+            route = latest_route_band([(row[0], row[4]) for row in rows[: len(run)]], newest_at)
+    read = side_read(kind, run, bought=bought, route=route, depart_date=trip.depart_date, newest_at=newest_at, now=now)
+    fields = dataclasses.asdict(read)
+    fields["points"] = [SparkPoint(day=day, price=price) for day, price in read.points]
+    return SideInsight.model_validate(fields)
+
+
+def _build_card(trip: Trip, rows: Sequence[HistoryRow], exclusions: Exclusions, *, now: datetime) -> TripInsight:
+    rows = sorted(rows, key=lambda row: as_utc(row[0]), reverse=True)
+    bought = exclusions.bought
+    flight_bought = exclusions.bought_kind("flight")
+    hotel_bought = exclusions.bought_kind("hotel")
+    paid_total = sum((side.price for side in bought), Decimal(0)) if bought else None
+    all_booked = bool(bought) and not has_side_to_track(trip, bought)
+
+    cheapest_now = None
+    if rows:
+        _, flight, hotel, _, _ = rows[0]
+        cheapest_now = _total(None if flight_bought else flight, None if hotel_bought else hotel)
+
+    flights = hotels = None
+    if not all_booked:
+        if trip.track_flights or flight_bought:
+            flights = _side("flight", rows, trip, flight_bought, now=now)
+        if trip.track_hotels or hotel_bought:
+            hotels = _side("hotel", rows, trip, hotel_bought, now=now)
+
+    if all_booked and paid_total is not None:
+        headline = f"Everything's booked · {format_money(paid_total)} paid"
+    elif cheapest_now is None:
+        headline = "No prices yet"
+    else:
+        headline = f"Cheapest now {format_money(cheapest_now)}"
+
+    return TripInsight(
+        trip_id=trip.id,
+        name=trip.name,
+        origin_airport=trip.origin_airport,
+        destination_code=trip.destination_code,
+        depart_date=trip.depart_date,
+        return_date=trip.return_date,
+        all_booked=all_booked,
+        cheapest_now=cheapest_now,
+        paid_total=paid_total,
+        headline=headline,
+        flights=flights,
+        hotels=hotels,
+    )
+
+
+async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: datetime | None = None) -> InsightsResponse:
+    """The user's insight cards: active trips departing today (UTC) or later, soonest first."""
+    now = as_utc(now) if now is not None else datetime.now(UTC)
+    trips = list(
+        (
+            await session.execute(
+                select(Trip)
+                .where(Trip.user_id == user_id, Trip.status == TripStatus.ACTIVE, Trip.depart_date >= now.date())
+                .order_by(Trip.depart_date, Trip.name, Trip.id)  # type: ignore[arg-type]
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not trips:
+        return InsightsResponse(trips=[], generated_at=now)
+
+    cache = _Cache()
+    trip_ids = [trip.id for trip in trips]
+    latest = await _latest_snapshots(session, trip_ids)
+    exclusions = await load_exclusions(session, trip_ids)
+    keys = {
+        trip.id: CacheKeys.insights_card(
+            str(trip.id),
+            card_fingerprint(trip, latest.get(trip.id), exclusions.get(trip.id, EMPTY_EXCLUSIONS), now=now),
+        )
+        for trip in trips
+    }
+
+    cached = await cache.call("mget", [keys[trip.id] for trip in trips]) or []
+    cards = {
+        trip.id: card for trip, value in zip(trips, cached, strict=False) if (card := _cached_card(value)) is not None
+    }
+    hits = len(cards)
+
+    misses = [trip for trip in trips if trip.id not in cards]
+    if misses:
+        points = await side_points(session, misses, exclusions, cache=cache)
+        for trip in misses:
+            card = _build_card(trip, points.get(trip.id, []), exclusions.get(trip.id, EMPTY_EXCLUSIONS), now=now)
+            cards[trip.id] = card
+            await cache.call("set", keys[trip.id], card.model_dump_json(), ex=int(CARD_TTL.total_seconds()))
+
+    logger.info(
+        "Built insight cards",
+        extra={
+            "event": "insights.cards.built",
+            "cards": len(trips),
+            "cache_hits": hits,
+            "memo_misses": cache.memo_misses,
+        },
+    )
+    return InsightsResponse(trips=[cards[trip.id] for trip in trips], generated_at=now)

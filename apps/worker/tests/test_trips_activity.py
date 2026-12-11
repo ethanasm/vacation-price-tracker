@@ -122,3 +122,88 @@ async def test_get_all_user_ids_tags_langfuse_trace(monkeypatch):
     assert "scheduled_refresh" in trace_updates[0]["tags"]
     assert observation_updates, "expected update_current_observation to be called"
     assert observation_updates[-1]["output"] == {"user_count": 1}
+
+
+# ── Trips with nothing left to track (real SQLite) ───────────────────────
+
+from decimal import Decimal  # noqa: E402
+
+import pytest_asyncio  # noqa: E402
+from app.models.trip import Trip  # noqa: E402
+from app.models.trip_purchase import TripPurchase  # noqa: E402
+from app.models.user import User  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+from sqlmodel import SQLModel  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def db_factory(monkeypatch):
+    import app.models  # noqa: F401 - register all tables
+
+    engine = create_async_engine(
+        "sqlite+aiosqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.create_all)
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    monkeypatch.setattr(trips_activity, "AsyncSessionLocal", factory)
+    yield factory
+    await engine.dispose()
+
+
+async def _seed(factory, trips: list[tuple[bool, bool, tuple[str, ...]]]):
+    """One user, one trip per (track_flights, track_hotels, bought kinds)."""
+    async with factory() as session:
+        user = User(email="sweep@example.com", google_sub=f"sub-{uuid.uuid4()}")
+        session.add(user)
+        await session.flush()
+        ids = []
+        for index, (flights, hotels, bought) in enumerate(trips):
+            trip = Trip(
+                user_id=user.id,
+                name=f"Trip {index}",
+                origin_airport="SFO",
+                destination_code="OGG",
+                depart_date=date(2026, 12, 1),
+                track_flights=flights,
+                track_hotels=hotels,
+            )
+            session.add(trip)
+            await session.flush()
+            for kind in bought:
+                session.add(
+                    TripPurchase(
+                        trip_id=trip.id, kind=kind, price=Decimal("500"),
+                        purchased_on=date(2026, 6, 1), label=kind,
+                    )
+                )
+            ids.append(str(trip.id))
+        await session.commit()
+        return str(user.id), ids
+
+
+@pytest.mark.asyncio
+async def test_get_active_trips_skips_trips_with_nothing_left_to_track(db_factory):
+    user_id, (both, flights_left, fully_booked, stale_flags_booked, hotel_only_booked) = await _seed(
+        db_factory,
+        [
+            (True, True, ()),
+            (True, False, ("hotel",)),
+            (False, False, ("flight", "hotel")),
+            # Flags left on, but both sides bought: a bought side is untracked.
+            (True, True, ("flight", "hotel")),
+            (False, True, ("hotel",)),
+        ],
+    )
+
+    result = await trips_activity.get_active_trips(user_id)
+
+    assert sorted(result) == sorted([both, flights_left])
+
+
+@pytest.mark.asyncio
+async def test_users_with_only_fully_booked_trips_are_not_swept(db_factory):
+    await _seed(db_factory, [(False, False, ("flight", "hotel"))])
+
+    assert await trips_activity.get_all_user_ids_with_active_trips() == []

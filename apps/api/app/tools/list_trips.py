@@ -11,6 +11,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
+from app.services.purchases import has_side_to_track, purchase_facts
 from app.services.snapshot_prices import snapshot_prices
 from app.tools.base import BaseTool
 
@@ -24,7 +25,8 @@ class ListTripsTool(BaseTool):
     name = "list_trips"
     description = (
         "List all vacation trips being tracked for the current user. "
-        "Returns trip names, routes, dates, status, and current prices."
+        "Returns trip names, routes, dates, status, current prices, and the flights or hotel "
+        "the user already bought (a bought side is no longer tracked or priced)."
     )
 
     async def execute(
@@ -81,6 +83,7 @@ class ListTripsTool(BaseTool):
 
         trips = []
         for trip, snapshot in rows:
+            trip_exclusions = exclusions.get(trip.id, EMPTY_EXCLUSIONS)
             trip_data = {
                 "id": str(trip.id),
                 "name": trip.name,
@@ -88,9 +91,12 @@ class ListTripsTool(BaseTool):
                 "dates": f"{trip.depart_date} - {trip.return_date}",
                 "status": trip.status.value,
                 "current_price": None,
+                # The current price covers only the sides still tracked.
+                "purchases": [purchase_facts(side) for side in trip_exclusions.bought],
+                "everything_booked": not has_side_to_track(trip, trip_exclusions.bought),
             }
 
-            total = snapshot_prices(snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS))[2] if snapshot else None
+            total = snapshot_prices(snapshot, trip_exclusions)[2] if snapshot else None
             if total is not None:
                 trip_data["current_price"] = float(total)
 

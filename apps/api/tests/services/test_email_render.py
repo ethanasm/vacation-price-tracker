@@ -104,3 +104,21 @@ def test_render_handles_missing_old_price_and_threshold():
     # Em dash rendered for the missing previous price; no per-trip threshold line.
     assert "&#8212;" in html or "—" in html
     assert "Trip total target:" not in html
+
+
+def test_render_daily_digest_shows_the_threshold_note_under_the_target():
+    note = "Watching hotels under $1,400: your $2,000 trip budget minus the $600 you paid for flights."
+    trip = {**_trip(), "threshold_label": "Hotel", "threshold_value": Decimal("1400"), "threshold_note": note}
+
+    _, html = render_daily_digest(
+        trips=[trip], app_url="https://app.test", unsubscribe_url="https://u.test", physical_address=""
+    )
+
+    assert html.index("Hotel target: $1,400.00") < html.index(note)
+
+
+def test_render_daily_digest_without_a_note_has_no_note_line():
+    _, html = render_daily_digest(
+        trips=[_trip()], app_url="https://app.test", unsubscribe_url="https://u.test", physical_address=""
+    )
+    assert "Watching" not in html

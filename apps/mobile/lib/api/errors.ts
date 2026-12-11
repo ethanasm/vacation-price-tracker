@@ -10,12 +10,25 @@ export class AuthError extends Error {
 export class ApiError extends Error {
   status: number;
   detail: string;
-  constructor(status: number, message: string, detail?: string) {
+  /** The problem-details `type` URI, when the server sent one. */
+  type?: string;
+  constructor(status: number, message: string, detail?: string, type?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.detail = detail ?? message;
+    this.type = type;
   }
+}
+
+/**
+ * Whether `err` is an API error of the given problem type, by the slug that
+ * ends its `type` URI (`side-bought` for `.../problems/side-bought`). Tells
+ * apart failures that share a status, such as a duplicate name and a bought
+ * side, both 409.
+ */
+export function isProblem(err: unknown, slug: string): boolean {
+  return err instanceof ApiError && (err.type?.endsWith(`/${slug}`) ?? false);
 }
 
 /**

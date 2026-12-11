@@ -11,6 +11,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
+import { PurchaseRecord } from "../aurora/purchase-record";
+import type { Purchase } from "../../lib/api";
+import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
 import { TagInput } from "./tag-input";
 import {
@@ -36,6 +39,10 @@ export interface HotelPrefsSectionProps {
   minStarRating: string;
   onToggle: () => void;
   onTrackEnabledChange?: (value: boolean) => void;
+  /** The side's purchase: its record line and Undo replace the tracking switch. */
+  purchase?: Purchase | null;
+  onUndoPurchase?: (purchase: Purchase) => void;
+  isUndoingPurchase?: boolean;
   onRoomsChange: (value: string) => void;
   onAdultsPerRoomChange: (value: string) => void;
   onCityChange?: (value: string) => void;
@@ -58,6 +65,9 @@ export function HotelPrefsSection({
   minStarRating,
   onToggle,
   onTrackEnabledChange = () => {},
+  purchase = null,
+  onUndoPurchase = () => {},
+  isUndoingPurchase = false,
   onRoomsChange,
   onAdultsPerRoomChange,
   onCityChange = () => {},
@@ -71,20 +81,24 @@ export function HotelPrefsSection({
     <CollapsibleSection
       title="Hotel Preferences"
       icon={<Hotel size={20} />}
-      badge={trackEnabled ? "Tracked" : "Not tracked"}
+      badge={purchase ? PURCHASE_COPY.hotel.chip : trackEnabled ? "Tracked" : "Not tracked"}
       isOpen={isOpen}
       onToggle={onToggle}
     >
-      <div className={styles.checkboxRow}>
-        <Checkbox
-          id="track-hotels"
-          checked={trackEnabled}
-          onCheckedChange={(v) => onTrackEnabledChange(v === true)}
-        />
-        <Label htmlFor="track-hotels" className={styles.checkboxLabel}>
-          Track Hotel Prices
-        </Label>
-      </div>
+      {purchase ? (
+        <PurchaseRecord purchase={purchase} onUndo={onUndoPurchase} isUndoing={isUndoingPurchase} />
+      ) : (
+        <div className={styles.checkboxRow}>
+          <Checkbox
+            id="track-hotels"
+            checked={trackEnabled}
+            onCheckedChange={(v) => onTrackEnabledChange(v === true)}
+          />
+          <Label htmlFor="track-hotels" className={styles.checkboxLabel}>
+            Track Hotel Prices
+          </Label>
+        </div>
+      )}
       <div
         className={styles.fieldStack}
         aria-disabled={disabled}

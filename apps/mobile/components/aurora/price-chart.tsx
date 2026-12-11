@@ -22,8 +22,17 @@ import {
   type ChartPoint,
   type ChartView,
 } from '@/lib/aurora';
+import { markerLabelPlacement, purchaseMarkerIndex, withPurchaseSlots } from '@/lib/purchases';
 
 type RouteInsights = components['schemas']['RouteInsights'];
+
+/** A bought side marked on the chart at its purchase day ("Flights bought · $512"). */
+export interface PurchaseMarker {
+  kind: 'flight' | 'hotel';
+  /** YYYY-MM-DD purchase date. */
+  day: string;
+  label: string;
+}
 
 /** Display label for a provider marker ("fast_flights" → "Fast Flights"). */
 function providerLabel(provider: string): string {
@@ -59,6 +68,11 @@ function providerLabel(provider: string): string {
  * a flights-only trip (`showHotel` false) is always the flight layout. The
  * Flight view also draws Google's typical-range band and its pre-tracking
  * route history (dotted) from `routeInsights`.
+ *
+ * `markers` draws a dashed vertical line where a side was bought, labelled
+ * inside the plot. A purchase date with no check gets its own empty x slot
+ * (see `withPurchaseSlots`), so the line sits on the real date. The bought
+ * side itself is not plotted: its prices are gone from the history.
  */
 export function PriceChart({
   points: trackedPoints,
@@ -68,6 +82,7 @@ export function PriceChart({
   routeInsights = null,
   selectedFlightLabel,
   selectedHotelLabel,
+  markers = [],
   height = 160,
 }: {
   points: ChartPoint[];
@@ -77,6 +92,7 @@ export function PriceChart({
   routeInsights?: RouteInsights | null;
   selectedFlightLabel?: string | null;
   selectedHotelLabel?: string | null;
+  markers?: PurchaseMarker[];
   height?: number;
 }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -95,16 +111,18 @@ export function PriceChart({
   const routePoints =
     view === 'flight' ? routeHistoryPoints(routeInsights, firstTrackedDay) : [];
   const band = view === 'flight' ? routeBand(routeInsights) : null;
-  const points = routePoints.length > 0 ? mergeRouteHistory(trackedPoints, routePoints) : trackedPoints;
-  // Merged Google-only rows carry placeholder zeros for the tracked series.
-  const isTracked = (p: ChartPoint) => p.routeHistory === undefined;
+  const merged = routePoints.length > 0 ? mergeRouteHistory(trackedPoints, routePoints) : trackedPoints;
+  const points = withPurchaseSlots(merged, markers.map((m) => m.day));
+  // Merged Google-only rows and purchase slots carry placeholder zeros for the
+  // tracked series.
+  const isTracked = (p: ChartPoint) => p.routeHistory === undefined && !p.empty;
 
   const hasSelectedFlight =
     mode !== 'hotel' && points.some((p) => isTracked(p) && p.selectedFlight !== undefined);
   const hasSelectedHotel =
     mode !== 'flight' && showHotel && points.some((p) => p.selectedHotel !== undefined);
 
-  const plottedValues = points.flatMap((p) => [
+  const plottedValues = points.filter(isTracked).flatMap((p) => [
     ...(mode === 'total' ? [p.total, p.hotel] : []),
     ...(mode === 'hotel' ? [p.hotel] : []),
     ...(mode !== 'hotel' ? [p.minFlight] : []),
@@ -165,7 +183,10 @@ export function PriceChart({
   const minFlightLine =
     mode === 'hotel' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined));
   const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight) : '';
-  const hotelLine = mode === 'total' || (mode === 'hotel' && !soloMinLine) ? linePath((p) => p.hotel) : '';
+  const hotelLine =
+    mode === 'total' || (mode === 'hotel' && !soloMinLine)
+      ? linePath((p) => (isTracked(p) ? p.hotel : undefined))
+      : '';
   const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel) : '';
   // Google's route history ends where tracking starts and is NOT joined to the
   // tracked line: the two providers' cheapest fares can differ, and a joined
@@ -173,6 +194,13 @@ export function PriceChart({
   const routeLine = routePoints.length > 0 ? linePath((p) => p.routeHistory) : '';
 
   const last = points[points.length - 1];
+
+  const placedMarkers = markers.flatMap((m) => {
+    const index = purchaseMarkerIndex(points, m.day);
+    return index === null
+      ? []
+      : [{ ...m, index, color: m.kind === 'flight' ? c.accentCyan : c.accentPink }];
+  });
 
   // One entry per visible series: drives the legend, the scrub popup rows,
   // and the snapped markers.
@@ -185,7 +213,14 @@ export function PriceChart({
   };
   const series: SeriesDef[] = [
     ...(mode === 'total'
-      ? [{ label: 'Total', color: c.primary, dashed: false, valueOf: (p: ChartPoint) => p.total }]
+      ? [
+          {
+            label: 'Total',
+            color: c.primary,
+            dashed: false,
+            valueOf: (p: ChartPoint) => (isTracked(p) ? p.total : undefined),
+          },
+        ]
       : []),
     ...(mode !== 'hotel'
       ? [
@@ -224,7 +259,7 @@ export function PriceChart({
             label: 'Hotel (min)',
             color: c.accentPink,
             dashed: !soloMinLine,
-            valueOf: (p: ChartPoint) => p.hotel,
+            valueOf: (p: ChartPoint) => (isTracked(p) ? p.hotel : undefined),
           },
         ]
       : []),
@@ -329,6 +364,19 @@ export function PriceChart({
               />
             ) : null}
             {area ? <Path d={area} fill="url(#heroFill)" /> : null}
+            {placedMarkers.map((m) => (
+              <Line
+                key={`marker-${m.kind}`}
+                testID={`chart-marker-${m.kind}`}
+                x1={x(m.index)}
+                x2={x(m.index)}
+                y1={pad.t}
+                y2={pad.t + innerH}
+                stroke={m.color}
+                strokeWidth={1.5}
+                strokeDasharray="2 3"
+              />
+            ))}
             {routeLine ? (
               <Path
                 d={routeLine}
@@ -466,6 +514,28 @@ export function PriceChart({
               </Text>
             ))
           : null}
+        {/* Marker labels sit at the foot of the plot, clear of the Now badge
+            (see markerLabelPlacement). */}
+        {w > 0
+          ? placedMarkers.map((m, k) => (
+              <Text
+                key={`marker-label-${m.kind}`}
+                testID={`chart-marker-label-${m.kind}`}
+                numberOfLines={1}
+                style={[
+                  styles.markerLabel,
+                  markerLabelPlacement(x(m.index), w, k, pad.b),
+                  {
+                    color: m.color,
+                    backgroundColor: c.card,
+                    fontFamily: tokens.font[700],
+                  },
+                ]}
+              >
+                {m.label}
+              </Text>
+            ))
+          : null}
         {activeIdx === null ? (
           <View style={[styles.nowBadge, { backgroundColor: c.primary, borderRadius: tokens.radius.pill }]}>
             <Text style={{ color: '#FFFFFF', fontFamily: tokens.font[800], fontSize: 11 }}>{nowLabel}</Text>
@@ -575,6 +645,7 @@ const styles = StyleSheet.create({
   legendKeyDashed: { width: 14, height: 2, flexDirection: 'row', justifyContent: 'space-between' },
   legendDash: { width: 5, height: 2, borderRadius: 1 },
   legendDot: { width: 2, height: 2, borderRadius: 1 },
+  markerLabel: { position: 'absolute', fontSize: 9, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4, overflow: 'hidden' },
   legendBand: { width: 10, height: 8, borderRadius: 2, opacity: 0.25 },
   legendLabel: { fontSize: 10 },
 });

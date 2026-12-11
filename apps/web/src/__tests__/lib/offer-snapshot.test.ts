@@ -103,6 +103,16 @@ describe("trackedSides", () => {
     });
   });
 
+  it("counts a bought side as untracked even while its stored flag is still on", () => {
+    expect(
+      trackedSides({ track_flights: true, hotel_prefs: { rooms: 1 }, purchases: [{ kind: "flight" }] }),
+    ).toEqual({ trackFlights: false, trackHotels: true });
+    expect(trackedSides({ hotel_prefs: { rooms: 1 }, purchases: [{ kind: "hotel" }] })).toEqual({
+      trackFlights: true,
+      trackHotels: false,
+    });
+  });
+
   it("treats a missing trip as flights only", () => {
     expect(trackedSides(null)).toEqual({ trackFlights: true, trackHotels: false });
     expect(trackedSides(undefined)).toEqual({ trackFlights: true, trackHotels: false });

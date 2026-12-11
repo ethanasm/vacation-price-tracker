@@ -239,6 +239,38 @@ async def test_price_check_workflow_skips_flights_when_track_flights_false(monke
 
 
 @pytest.mark.asyncio
+async def test_price_check_workflow_returns_early_when_nothing_was_saved(monkeypatch):
+    """Nothing left to track: no fetches, no snapshot, so no notifications or push."""
+    import worker.workflows.price_check as price_check_module
+
+    trip = {
+        "trip_id": "trip-booked",
+        "track_flights": False,
+        "track_hotels": False,
+        "flight_prefs": {"airlines": []},
+        "hotel_prefs": None,
+    }
+    called: list = []
+
+    async def fake_execute_activity(activity, *args, **_kwargs):
+        called.append(activity)
+        if activity is load_trip_details:
+            return trip
+        if activity is filter_results_activity:
+            return {"flights": [], "hotels": [], "raw_data": {}}
+        if activity is save_snapshot_activity:
+            return None
+        raise AssertionError(f"Unexpected activity: {activity}")
+
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", fake_execute_activity)
+
+    result = await PriceCheckWorkflow().run("trip-booked")
+
+    assert result == {"success": True, "snapshot_id": None, "flight_error": None, "hotel_error": None}
+    assert called == [load_trip_details, filter_results_activity, save_snapshot_activity]
+
+
+@pytest.mark.asyncio
 async def test_price_check_workflow_skips_hotels_when_track_hotels_false(monkeypatch):
     import worker.workflows.price_check as price_check_module
 

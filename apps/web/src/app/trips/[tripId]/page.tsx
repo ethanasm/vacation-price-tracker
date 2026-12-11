@@ -19,7 +19,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import { CartesianGrid, Line, LineChart, ReferenceArea, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import type { TripDetail, PriceSnapshot, ApiFlightOffer, ApiHotelOffer } from "@/lib/api";
+import type { TripDetail, PriceSnapshot, ApiFlightOffer, ApiHotelOffer, Purchase, PurchaseKind } from "@/lib/api";
 import { api, ApiError } from "@/lib/api";
 import { formatPrice, formatShortDate, formatDuration, formatFlightTime, renderStars, formatDateRange, getAirlineName } from "@/lib/format";
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
@@ -78,6 +78,22 @@ import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
 import { EMPTY_SELECTION, carrySelection, type OfferSelection } from "@/lib/offer-selection";
+import {
+  MARK_FAILED,
+  PURCHASE_COPY,
+  PURCHASE_KINDS,
+  UNDO_FAILED,
+  closesMarkForm,
+  everythingBookedLine,
+  nothingLeftToTrack,
+  purchaseBody,
+  purchaseDraft,
+  withPurchaseDays,
+  purchaseOf,
+  type PurchaseDraft,
+} from "@/lib/purchases";
+import { MarkBoughtDialog, type MarkBoughtRequest } from "@/components/aurora/mark-bought-dialog";
+import { PurchaseRecord } from "@/components/aurora/purchase-record";
 import styles from "./page.module.css";
 
 /**
@@ -176,6 +192,7 @@ function PriceHistoryChart({
   selectedFlightKey,
   selectedFlightLabel,
   nowValue,
+  purchases = [],
 }: {
   /** Daily aggregated tracked data; can be empty (e.g. only degraded snapshots). */
   chartData: DailyPricePoint[];
@@ -189,6 +206,8 @@ function PriceHistoryChart({
   selectedFlightKey: string | null;
   selectedFlightLabel?: string;
   nowValue?: number | null;
+  /** Bought sides, each marked on its own day (see withPurchaseDays). */
+  purchases?: Purchase[];
 }) {
   if (trackedData.length === 0) {
     return (
@@ -208,7 +227,9 @@ function PriceHistoryChart({
   const isFlight = view === "flight";
   const isHotel = view === "hotel";
   // Google's data lives in the Flight view only; other views plot tracked days.
-  const chartData: ChartRow[] = isFlight ? mergeRouteHistory(trackedData, routePoints) : trackedData;
+  const baseRows: ChartRow[] = isFlight ? mergeRouteHistory(trackedData, routePoints) : trackedData;
+  // A purchase day with no check gets an empty slot so its marker sits on its own date.
+  const { rows: chartData, markers } = withPurchaseDays(baseRows, purchases);
   const showRoute = isFlight && routePoints.length > 0;
   const showBand = isFlight && band !== null;
   // Total keeps Recharts' default scale (unchanged); Flight/Hotel fit their own.
@@ -302,6 +323,23 @@ function PriceHistoryChart({
               ifOverflow="extendDomain"
             />
           )}
+          {/* A bought side's purchase day ("Flights bought · $512"). */}
+          {markers.map((marker) => (
+            <ReferenceLine
+              key={marker.label}
+              x={marker.x}
+              stroke="hsl(var(--muted-foreground))"
+              strokeDasharray="3 3"
+              label={{
+                value: marker.label,
+                position: marker.position,
+                // At the foot of the plot, clear of the Now badge; each later label climbs a line.
+                dy: marker.dy,
+                fontSize: 11,
+                fill: "hsl(var(--muted-foreground))",
+              }}
+            />
+          ))}
           {/* Total — bold solid line, stands out from the pairs. */}
           {isTotal && (
             <Line
@@ -310,6 +348,7 @@ function PriceHistoryChart({
               stroke="var(--color-total)"
               strokeWidth={2.5}
               dot={{ r: 3, fill: "var(--color-total)", strokeWidth: 0 }}
+              connectNulls
             />
           )}
           {/* Google's route history before tracking began — dotted. */}
@@ -335,6 +374,7 @@ function PriceHistoryChart({
               strokeWidth={1.5}
               strokeDasharray="4 4"
               dot={isFlight ? { r: 3, fill: "var(--color-minFlight)", strokeWidth: 0 } : false}
+              connectNulls
             />
           )}
           {!isFlight && (
@@ -345,6 +385,7 @@ function PriceHistoryChart({
               strokeWidth={1.5}
               strokeDasharray="4 4"
               dot={false}
+              connectNulls
             />
           )}
           {/* Selected (flight + hotel) — same color as min, but solid + dots */}
@@ -1046,6 +1087,9 @@ export default function TripDetailPage({
   const [offersTab, setOffersTab] = useState<"flights" | "hotels">("flights");
   const [requestedChartView, setRequestedChartView] = useState<ChartView>("total");
   const [isRemovingOffer, setIsRemovingOffer] = useState(false);
+  const [markRequest, setMarkRequest] = useState<MarkBoughtRequest | null>(null);
+  const [isMarking, setIsMarking] = useState(false);
+  const [undoingId, setUndoingId] = useState<string | null>(null);
 
   // showLoading=true is the initial load: a failure replaces the page with
   // ErrorState. false is a background refetch (after a remove, a refresh, an
@@ -1160,6 +1204,46 @@ export default function TripDetailPage({
       }
     } finally {
       setIsRemovingOffer(false);
+    }
+  };
+
+  const handleMarkBought = async (kind: PurchaseKind, draft: PurchaseDraft) => {
+    setIsMarking(true);
+    try {
+      await api.trips.markBought(tripId, purchaseBody(kind, draft, markRequest?.offerKey));
+      toast.success(PURCHASE_COPY[kind].marked);
+      setMarkRequest(null);
+      // The side leaves the trip's prices and offers; refetch, as a remove does.
+      await fetchTripDetails(false);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail || MARK_FAILED : MARK_FAILED);
+      if (err instanceof ApiError && closesMarkForm(err)) {
+        // The trip changed elsewhere (already bought, side no longer
+        // tracked): show what the server has. Otherwise the form stays open
+        // with what was typed, to fix or retry.
+        setMarkRequest(null);
+        await fetchTripDetails(false);
+      }
+    } finally {
+      setIsMarking(false);
+    }
+  };
+
+  const handleUndoPurchase = async (purchase: Purchase) => {
+    setUndoingId(purchase.id);
+    try {
+      await api.trips.undoPurchase(tripId, purchase.id);
+      toast.success(PURCHASE_COPY[purchase.kind].undone);
+      await fetchTripDetails(false);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // Already undone (elsewhere, or a stale page): show what the server has.
+        await fetchTripDetails(false);
+      } else {
+        toast.error(err instanceof ApiError ? err.detail || UNDO_FAILED : UNDO_FAILED);
+      }
+    } finally {
+      setUndoingId(null);
     }
   };
 
@@ -1307,7 +1391,11 @@ export default function TripDetailPage({
       trackHotels,
     ]
   );
-  const routeInsights = useMemo(() => latestRouteInsights(priceHistory), [priceHistory]);
+  // Hidden once flights aren't tracked (never tracked, or bought).
+  const routeInsights = useMemo(
+    () => latestRouteInsights(priceHistory, { trackFlights }),
+    [priceHistory, trackFlights]
+  );
 
   // Price-history chart data. Tracked days are aggregated once here so the
   // header legend and the chart agree on what Google's data adds to the Flight view.
@@ -1331,6 +1419,10 @@ export default function TripDetailPage({
   const chartView: ChartView = chartViews.includes(requestedChartView)
     ? requestedChartView
     : chartViews[0];
+  const purchases = trip?.purchases ?? [];
+  // Every side bought or never tracked: records only, no prices. The API's
+  // rule (raw flags), shared with the trip list and mobile.
+  const allBooked = nothingLeftToTrack(trip);
 
   if (isLoading) {
     return <LoadingSkeleton />;
@@ -1395,6 +1487,30 @@ export default function TripDetailPage({
     trackHotels,
   });
 
+  // The mark form starts from the current pick: the name and price the hero shows.
+  const openMarkBought = (kind: PurchaseKind) => {
+    const pick =
+      kind === "flight"
+        ? { label: selectedFlightLabel, price: selectedFlight?.price ?? effectiveFlightPrice, key: selectedFlight?.stable_key }
+        : { label: selectedHotelLabel, price: selectedHotel?.price ?? effectiveHotelPrice, key: selectedHotel?.stable_key };
+    setMarkRequest({
+      kind,
+      draft: purchaseDraft({ label: pick.label, price: pick.price }, new Date()),
+      offerKey: pick.key ?? null,
+    });
+  };
+  const tracksSide = (kind: PurchaseKind) => (kind === "flight" ? trackFlights : trackHotels);
+  const purchaseLines = PURCHASE_KINDS.map((kind) => purchaseOf(purchases, kind))
+    .filter((purchase): purchase is Purchase => purchase !== null)
+    .map((purchase) => (
+      <PurchaseRecord
+        key={purchase.id}
+        purchase={purchase}
+        onUndo={handleUndoPurchase}
+        isUndoing={undoingId !== null}
+      />
+    ));
+
   return (
     <div className={styles.containerCompact}>
       {/* Header */}
@@ -1439,19 +1555,22 @@ export default function TripDetailPage({
               {trip.status.toUpperCase()}
             </Badge>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            title="Refresh prices"
-          >
-            {isRefreshing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-          </Button>
+          {/* Nothing left to track: the API refuses a refresh (409 nothing-to-track). */}
+          {!allBooked && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              title="Refresh prices"
+            >
+              {isRefreshing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -1491,184 +1610,242 @@ export default function TripDetailPage({
 
       {/* Pair total hero: the picked flight + hotel's total leads the page,
           with the two prices it adds up from on one quieter line. */}
-      <section className={styles.pairHero} data-testid="pair-hero" aria-labelledby="pair-hero-label">
-        <div className={styles.pairHeroLead}>
-          <span id="pair-hero-label" className={styles.pairHeroLabel}>
-            Your pick
-          </span>
-          <div className={styles.pairHeroTotalRow}>
-            <span className={styles.pairHeroTotal} data-testid="trip-total">
-              {formatPrice(effectiveTotalPrice)}
+      {allBooked ? (
+        <section className={styles.pairHero} data-testid="all-booked" aria-labelledby="all-booked-label">
+          <div className={styles.pairHeroLead}>
+            <span id="all-booked-label" className={styles.allBookedLine}>
+              {everythingBookedLine(purchases)}
             </span>
-            {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
           </div>
-        </div>
-        <div className={styles.pairBreakdown} data-testid="pair-breakdown">
-          {pair.flightLabel !== null && (
-            <span className={styles.pairPart}>
-              <Plane className={styles.pairPartIcon} aria-label="Flight" role="img" />
-              <span className={styles.pairPartPrice}>{formatPrice(effectiveFlightPrice)}</span>
-              <span className={styles.pairPartName} title={pair.flightLabel}>
-                {pair.flightLabel}
-              </span>
+          <div className={styles.pairHeroFooter}>
+            <div className={styles.purchaseLines}>{purchaseLines}</div>
+          </div>
+        </section>
+      ) : (
+        <section className={styles.pairHero} data-testid="pair-hero" aria-labelledby="pair-hero-label">
+          <div className={styles.pairHeroLead}>
+            <span id="pair-hero-label" className={styles.pairHeroLabel}>
+              Your pick
             </span>
-          )}
-          {pair.hotelLabel !== null && (
-            <span className={styles.pairPart}>
-              {pair.flightLabel !== null && (
-                <span className={styles.pairPlus} aria-hidden="true">
-                  +
+            <div className={styles.pairHeroTotalRow}>
+              <span className={styles.pairHeroTotal} data-testid="trip-total">
+                {formatPrice(effectiveTotalPrice)}
+              </span>
+              {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
+            </div>
+          </div>
+          <div className={styles.pairBreakdown} data-testid="pair-breakdown">
+            {pair.flightLabel !== null && (
+              <span className={styles.pairPart}>
+                <Plane className={styles.pairPartIcon} aria-label="Flight" role="img" />
+                <span className={styles.pairPartPrice}>{formatPrice(effectiveFlightPrice)}</span>
+                <span className={styles.pairPartName} title={pair.flightLabel}>
+                  {pair.flightLabel}
                 </span>
-              )}
-              <Hotel className={styles.pairPartIcon} aria-label="Hotel" role="img" />
-              <span className={styles.pairPartPrice}>{formatPrice(effectiveHotelPrice)}</span>
-              <span className={styles.pairPartName} title={pair.hotelLabel}>
-                {pair.hotelLabel}
               </span>
-            </span>
-          )}
-        </div>
-      </section>
+            )}
+            {pair.hotelLabel !== null && (
+              <span className={styles.pairPart}>
+                {pair.flightLabel !== null && (
+                  <span className={styles.pairPlus} aria-hidden="true">
+                    +
+                  </span>
+                )}
+                <Hotel className={styles.pairPartIcon} aria-label="Hotel" role="img" />
+                <span className={styles.pairPartPrice}>{formatPrice(effectiveHotelPrice)}</span>
+                <span className={styles.pairPartName} title={pair.hotelLabel}>
+                  {pair.hotelLabel}
+                </span>
+              </span>
+            )}
+          </div>
+          <div className={styles.pairHeroFooter}>
+            {purchaseLines.length > 0 && <div className={styles.purchaseLines}>{purchaseLines}</div>}
+            <div className={styles.markActions}>
+              {PURCHASE_KINDS.filter(tracksSide).map((kind) => (
+                <Button
+                  key={kind}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid={`mark-bought-${kind}`}
+                  onClick={() => openMarkBought(kind)}
+                >
+                  {PURCHASE_COPY[kind].button}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
-      <PairVerdictStrip verdict={pairVerdict} insights={routeInsights} {...pair} />
+      <MarkBoughtDialog
+        request={markRequest}
+        isSubmitting={isMarking}
+        onCancel={() => setMarkRequest(null)}
+        onSubmit={handleMarkBought}
+      />
+
+      {!allBooked && <PairVerdictStrip verdict={pairVerdict} insights={routeInsights} {...pair} />}
 
       {/* Main Content Grid — chart left, offers right */}
-      <div className={styles.offersGrid}>
-        {/* Chart */}
-        <Card className={styles.chartCard}>
-          <CardContent className={styles.chartCardContent}>
-            <div className={styles.chartHeader}>
-              <span className={styles.chartTitle}>Price History</span>
-              {chartViews.length > 1 && (
-                <ChartViewSwitch
-                  views={chartViews}
-                  value={chartView}
-                  onChange={setRequestedChartView}
-                />
-              )}
-              <div className={styles.chartLegendCompact}>
-                {chartView === "total" && (
-                  <span>
-                    <span
-                      className={`${styles.legendLine} ${styles.legendLineThick}`}
-                      style={{ borderTopColor: "hsl(var(--chart-1))" }}
-                    />{" "}
-                    Total
-                  </span>
-                )}
-                {chartView !== "hotel" && (
-                  <span>
-                    <span
-                      className={`${styles.legendLine} ${styles.legendLineDashed}`}
-                      style={{ borderTopColor: "hsl(var(--chart-2))" }}
-                    />{" "}
-                    Flight (min)
-                  </span>
-                )}
-                {chartView === "flight" && routePoints.length > 0 && (
-                  <span>
-                    <span
-                      className={styles.legendLine}
-                      style={{
-                        borderTopColor: "hsl(var(--chart-2))",
-                        borderTopStyle: "dotted",
-                      }}
-                    />{" "}
-                    Route history (Google)
-                  </span>
-                )}
-                {chartView === "flight" && routeTypicalBand && (
-                  <span>
-                    <span
-                      className={styles.legendDot}
-                      style={{ background: "hsl(var(--chart-2) / 0.25)" }}
-                    />{" "}
-                    Route typical range
-                  </span>
-                )}
-                {chartView !== "hotel" && selectedFlightKey && (
-                  <span>
-                    <span
-                      className={styles.legendLine}
-                      style={{ borderTopColor: "hsl(var(--chart-2))" }}
-                    />{" "}
-                    {selectedFlightLabel ?? "Selected Flight"}
-                  </span>
-                )}
-                {chartView !== "flight" && (
-                  <span>
-                    <span
-                      className={`${styles.legendLine} ${styles.legendLineDashed}`}
-                      style={{ borderTopColor: "hsl(var(--chart-3))" }}
-                    />{" "}
-                    Hotel (min)
-                  </span>
-                )}
-                {chartView !== "flight" && selectedHotelKey && (
-                  <span>
-                    <span
-                      className={styles.legendLine}
-                      style={{ borderTopColor: "hsl(var(--chart-3))" }}
-                    />{" "}
-                    {selectedHotelLabel ?? "Selected Hotel"}
-                  </span>
-                )}
-              </div>
-            </div>
-            <PriceHistoryChart
-              chartData={trackedChartData}
-              view={chartView}
-              routePoints={routePoints}
-              band={routeTypicalBand}
-              selectedHotelKey={selectedHotelKey}
-              selectedHotelLabel={selectedHotelLabel}
-              selectedFlightKey={selectedFlightKey}
-              selectedFlightLabel={selectedFlightLabel}
-              nowValue={
-                chartView === "flight"
-                  ? effectiveFlightPrice
-                  : chartView === "hotel"
-                    ? effectiveHotelPrice
-                    : effectiveTotalPrice
-              }
-            />
-          </CardContent>
-        </Card>
-
-        {/* Offers panel — tabs when tracking both, plain list when flights-only */}
-        <Card className={styles.listCard}>
-          <CardContent className={styles.listCardContent}>
-            {trackHotels ? (
-              <>
-                <div className={styles.offersTabs}>
-                  <button
-                    type="button"
-                    className={`${styles.offersTab} ${offersTab === "flights" ? styles.offersTabActive : ""}`}
-                    onClick={() => setOffersTab("flights")}
-                  >
-                    <Plane className="h-4 w-4" />
-                    Flights
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.offersTab} ${offersTab === "hotels" ? styles.offersTabActive : ""}`}
-                    onClick={() => setOffersTab("hotels")}
-                  >
-                    <Hotel className="h-4 w-4" />
-                    Hotels
-                  </button>
-                </div>
-                {offersTab === "flights" ? (
-                  <FlightsList
-                    flights={latestOffers.flights}
-                    selectedFlightKey={selectedFlightKey}
-                    expandedFlightKey={selection.expandedFlightId}
-                    onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
-                    isRemoving={isRemovingOffer}
-                    onRemove={handleRemoveOffer}
-                    isFetching={isRefreshing}
+      {!allBooked && (
+        <div className={styles.offersGrid}>
+          {/* Chart */}
+          <Card className={styles.chartCard}>
+            <CardContent className={styles.chartCardContent}>
+              <div className={styles.chartHeader}>
+                <span className={styles.chartTitle}>Price History</span>
+                {chartViews.length > 1 && (
+                  <ChartViewSwitch
+                    views={chartViews}
+                    value={chartView}
+                    onChange={setRequestedChartView}
                   />
-                ) : (
+                )}
+                <div className={styles.chartLegendCompact}>
+                  {chartView === "total" && (
+                    <span>
+                      <span
+                        className={`${styles.legendLine} ${styles.legendLineThick}`}
+                        style={{ borderTopColor: "hsl(var(--chart-1))" }}
+                      />{" "}
+                      Total
+                    </span>
+                  )}
+                  {chartView !== "hotel" && (
+                    <span>
+                      <span
+                        className={`${styles.legendLine} ${styles.legendLineDashed}`}
+                        style={{ borderTopColor: "hsl(var(--chart-2))" }}
+                      />{" "}
+                      Flight (min)
+                    </span>
+                  )}
+                  {chartView === "flight" && routePoints.length > 0 && (
+                    <span>
+                      <span
+                        className={styles.legendLine}
+                        style={{
+                          borderTopColor: "hsl(var(--chart-2))",
+                          borderTopStyle: "dotted",
+                        }}
+                      />{" "}
+                      Route history (Google)
+                    </span>
+                  )}
+                  {chartView === "flight" && routeTypicalBand && (
+                    <span>
+                      <span
+                        className={styles.legendDot}
+                        style={{ background: "hsl(var(--chart-2) / 0.25)" }}
+                      />{" "}
+                      Route typical range
+                    </span>
+                  )}
+                  {chartView !== "hotel" && selectedFlightKey && (
+                    <span>
+                      <span
+                        className={styles.legendLine}
+                        style={{ borderTopColor: "hsl(var(--chart-2))" }}
+                      />{" "}
+                      {selectedFlightLabel ?? "Selected Flight"}
+                    </span>
+                  )}
+                  {chartView !== "flight" && (
+                    <span>
+                      <span
+                        className={`${styles.legendLine} ${styles.legendLineDashed}`}
+                        style={{ borderTopColor: "hsl(var(--chart-3))" }}
+                      />{" "}
+                      Hotel (min)
+                    </span>
+                  )}
+                  {chartView !== "flight" && selectedHotelKey && (
+                    <span>
+                      <span
+                        className={styles.legendLine}
+                        style={{ borderTopColor: "hsl(var(--chart-3))" }}
+                      />{" "}
+                      {selectedHotelLabel ?? "Selected Hotel"}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <PriceHistoryChart
+                chartData={trackedChartData}
+                view={chartView}
+                routePoints={routePoints}
+                band={routeTypicalBand}
+                selectedHotelKey={selectedHotelKey}
+                selectedHotelLabel={selectedHotelLabel}
+                selectedFlightKey={selectedFlightKey}
+                selectedFlightLabel={selectedFlightLabel}
+                nowValue={
+                  chartView === "flight"
+                    ? effectiveFlightPrice
+                    : chartView === "hotel"
+                      ? effectiveHotelPrice
+                      : effectiveTotalPrice
+                }
+                purchases={purchases}
+              />
+            </CardContent>
+          </Card>
+
+          {/* Offers panel — tabs when tracking both, a plain list of the one side tracked */}
+          <Card className={styles.listCard}>
+            <CardContent className={styles.listCardContent}>
+              {trackFlights && trackHotels && (
+                <>
+                  <div className={styles.offersTabs}>
+                    <button
+                      type="button"
+                      className={`${styles.offersTab} ${offersTab === "flights" ? styles.offersTabActive : ""}`}
+                      onClick={() => setOffersTab("flights")}
+                    >
+                      <Plane className="h-4 w-4" />
+                      Flights
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.offersTab} ${offersTab === "hotels" ? styles.offersTabActive : ""}`}
+                      onClick={() => setOffersTab("hotels")}
+                    >
+                      <Hotel className="h-4 w-4" />
+                      Hotels
+                    </button>
+                  </div>
+                  {offersTab === "flights" ? (
+                    <FlightsList
+                      flights={latestOffers.flights}
+                      selectedFlightKey={selectedFlightKey}
+                      expandedFlightKey={selection.expandedFlightId}
+                      onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
+                      isRemoving={isRemovingOffer}
+                      onRemove={handleRemoveOffer}
+                      isFetching={isRefreshing}
+                    />
+                  ) : (
+                    <HotelsList
+                      hotels={latestOffers.hotels}
+                      selectedHotelKey={selectedHotelKey}
+                      expandedHotelKey={selection.expandedHotelId}
+                      onSelectHotel={(id) => dispatchSelection({ type: "selectHotel", id })}
+                      isRemoving={isRemovingOffer}
+                      onRemove={handleRemoveOffer}
+                      nights={nights}
+                      isFetching={isRefreshing}
+                    />
+                  )}
+                </>
+              )}
+              {trackHotels && !trackFlights && (
+                <>
+                  <div className={styles.listHeader}>
+                    <Hotel className="h-4 w-4" />
+                    <span>Hotels</span>
+                  </div>
                   <HotelsList
                     hotels={latestOffers.hotels}
                     selectedHotelKey={selectedHotelKey}
@@ -1679,28 +1856,29 @@ export default function TripDetailPage({
                     nights={nights}
                     isFetching={isRefreshing}
                   />
-                )}
-              </>
-            ) : (
-              <>
-                <div className={styles.listHeader}>
-                  <Plane className="h-4 w-4" />
-                  <span>Flights</span>
-                </div>
-                <FlightsList
-                  flights={latestOffers.flights}
-                  selectedFlightKey={selectedFlightKey}
-                  expandedFlightKey={selection.expandedFlightId}
-                  onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
-                  isRemoving={isRemovingOffer}
-                  onRemove={handleRemoveOffer}
-                  isFetching={isRefreshing}
-                />
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                </>
+              )}
+              {trackFlights && !trackHotels && (
+                <>
+                  <div className={styles.listHeader}>
+                    <Plane className="h-4 w-4" />
+                    <span>Flights</span>
+                  </div>
+                  <FlightsList
+                    flights={latestOffers.flights}
+                    selectedFlightKey={selectedFlightKey}
+                    expandedFlightKey={selection.expandedFlightId}
+                    onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
+                    isRemoving={isRemovingOffer}
+                    onRemove={handleRemoveOffer}
+                    isFetching={isRefreshing}
+                  />
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

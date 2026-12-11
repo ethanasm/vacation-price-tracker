@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from app.core.constants import (
     CabinClass,
@@ -216,6 +216,68 @@ class TripUpdate(BaseModel):
         return v
 
 
+_EARLIEST_PURCHASE = date(2020, 1, 1)
+
+
+class PurchaseCreate(BaseModel):
+    """Mark a trip's flights or hotel as bought."""
+
+    kind: Literal["flight", "hotel"]
+    price: Decimal = Field(
+        gt=0,
+        le=100000,
+        decimal_places=2,
+        description="What was paid, for the whole party, in USD",
+    )
+    purchased_on: date = Field(description="When it was bought (2020-01-01 to tomorrow)")
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] = Field(
+        description="What was bought: the flights or the hotel's name",
+    )
+    offer_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=512,
+        description="The stable_key of the offer it was bought from, when there was one",
+    )
+
+    @field_validator("purchased_on")
+    @classmethod
+    def validate_purchased_on(cls, v: date) -> date:
+        # A day of slack past today for a client ahead of the server's zone.
+        latest = date.today() + timedelta(days=1)
+        if not _EARLIEST_PURCHASE <= v <= latest:
+            raise ValueError(f"purchased_on must be from {_EARLIEST_PURCHASE} to {latest}")
+        return v
+
+
+class Purchase(BaseModel):
+    """A side of a trip the user bought: no longer tracked, kept as a record."""
+
+    id: uuid.UUID
+    kind: Literal["flight", "hotel"]
+    price: Decimal
+    purchased_on: date
+    label: str
+    offer_key: str | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AlertAdjustment(BaseModel):
+    """How the trip's alert applies now that a side is bought.
+
+    Derived at read time; the stored ``notification_prefs`` are unchanged. A
+    ``threshold_type`` of None means the alert is off. ``reason`` is display
+    copy, rendered verbatim.
+    """
+
+    threshold_type: ThresholdType | None = None
+    threshold_value: Decimal | None = None
+    notify_without_threshold: bool = False
+    reason: str
+
+
 class TripResponse(BaseModel):
     """Schema for trip list response."""
 
@@ -232,6 +294,9 @@ class TripResponse(BaseModel):
     current_hotel_price: Decimal | None = None
     total_price: Decimal | None = None
     last_refreshed: datetime | None = None
+    # The sides bought, flights before hotel. A bought side is untracked and
+    # absent from the prices above.
+    purchases: list[Purchase] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -271,6 +336,9 @@ class TripDetail(TripResponse):
     updated_at: datetime
     # Offers removed from tracking, newest first.
     excluded_offers: list[ExcludedOffer] = Field(default_factory=list)
+    # The alert in force once a side is bought, with why; None when the
+    # stored notification_prefs apply as they are.
+    alert_adjustment: AlertAdjustment | None = None
 
 
 class FlightSegment(BaseModel):

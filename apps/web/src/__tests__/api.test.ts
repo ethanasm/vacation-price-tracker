@@ -1399,6 +1399,114 @@ describe("API Client", () => {
     });
   });
 
+  describe("api.trips.markBought", () => {
+    const body = {
+      kind: "flight" as const,
+      price: "512",
+      purchased_on: "2026-12-10",
+      label: "UA1809 / UA1810",
+      offer_key: "f1:UA1809",
+    };
+    const purchase = { id: "p1", ...body, created_at: "2026-12-10T12:00:00Z" };
+
+    it("posts the purchase with a CSRF token and returns it", async () => {
+      setCookie("csrf_token", "csrf-abc");
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ data: purchase }) });
+
+      const result = await api.trips.markBought("t1", body);
+
+      expect(result).toEqual({ data: purchase });
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe("https://localhost:8000/v1/trips/t1/purchases");
+      expect(options.method).toBe("POST");
+      expect(JSON.parse(options.body)).toEqual(body);
+      expect(new Headers(options.headers).get("X-CSRF-Token")).toBe("csrf-abc");
+      expect(new Headers(options.headers).get("Content-Type")).toBe("application/json");
+    });
+
+    it("surfaces the problem type and detail on 409 already-bought", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          type: "https://vacation-price-tracker.dev/problems/already-bought",
+          title: "Conflict",
+          detail: "That side of the trip is already marked as bought.",
+        }),
+      });
+
+      await expect(api.trips.markBought("t1", body)).rejects.toMatchObject({
+        status: 409,
+        type: "https://vacation-price-tracker.dev/problems/already-bought",
+        detail: "That side of the trip is already marked as bought.",
+      });
+    });
+
+    it("falls back to a default message when the error body is unreadable", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => {
+          throw new Error("bad json");
+        },
+      });
+
+      await expect(api.trips.markBought("t1", body)).rejects.toThrow("Failed to mark as bought");
+    });
+  });
+
+  describe("api.trips.undoPurchase", () => {
+    it("deletes the purchase with a CSRF token", async () => {
+      setCookie("csrf_token", "csrf-abc");
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 204 });
+
+      await api.trips.undoPurchase("t1", "p1");
+
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe("https://localhost:8000/v1/trips/t1/purchases/p1");
+      expect(options.method).toBe("DELETE");
+      expect(new Headers(options.headers).get("X-CSRF-Token")).toBe("csrf-abc");
+    });
+
+    it("surfaces the status and detail on 404 (trip or purchase gone)", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ title: "Not Found", detail: "Purchase not found." }),
+      });
+
+      await expect(api.trips.undoPurchase("t1", "p1")).rejects.toMatchObject({
+        status: 404,
+        detail: "Purchase not found.",
+      });
+    });
+
+    it("falls back to a default message", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+
+      await expect(api.trips.undoPurchase("t1", "p1")).rejects.toThrow("Failed to undo");
+    });
+  });
+
+  describe("api.trips.update side-bought", () => {
+    it("carries the problem type on a 409 so the edit page can tell it from a duplicate name", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          type: "https://vacation-price-tracker.dev/problems/side-bought",
+          title: "Conflict",
+          detail: "That side of the trip is bought. Undo the purchase to track it again.",
+        }),
+      });
+
+      await expect(api.trips.update("t1", { track_flights: true })).rejects.toMatchObject({
+        status: 409,
+        type: "https://vacation-price-tracker.dev/problems/side-bought",
+      });
+    });
+  });
+
   describe("api.trips.deleteAll", () => {
     it("deletes all trips successfully", async () => {
       const mockResponse = { data: { deleted_count: 3 } };
@@ -2115,6 +2223,61 @@ describe("API Client", () => {
       await expect(api.appSettings.set("flight_provider", "expedia")).rejects.toThrow(
         "Bad Request"
       );
+    });
+  });
+
+  describe("api.insights", () => {
+    const cards = { data: { trips: [], generated_at: "2026-12-11T06:00:00Z" }, meta: null };
+    const summary = {
+      data: { text: "Good prices now: Bend hotel.", source: "fallback", generated_at: "2026-12-11T06:00:00Z" },
+      meta: null,
+    };
+
+    it("gets the per-trip cards", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => cards });
+
+      await expect(api.insights.get()).resolves.toEqual(cards);
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://localhost:8000/v1/insights",
+        expect.objectContaining({ credentials: "include" })
+      );
+    });
+
+    it("gets the summary", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => summary });
+
+      await expect(api.insights.summary()).resolves.toEqual(summary);
+      expect(mockFetch.mock.calls[0][0]).toBe("https://localhost:8000/v1/insights/summary");
+    });
+
+    it.each([
+      ["get", "Failed to load insights"],
+      ["summary", "Failed to load the insights summary"],
+    ] as const)("%s throws an ApiError with the status on failure", async (method, message) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({ detail: "Service unavailable" }),
+      });
+
+      await expect(api.insights[method]()).rejects.toMatchObject({
+        name: "ApiError",
+        status: 503,
+        message,
+        detail: "Service unavailable",
+      });
+    });
+
+    it("keeps the status when the error body isn't JSON", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => {
+          throw new Error("not json");
+        },
+      });
+
+      await expect(api.insights.get()).rejects.toMatchObject({ status: 500 });
     });
   });
 });

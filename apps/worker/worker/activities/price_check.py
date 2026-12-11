@@ -18,6 +18,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
+from app.models.trip_purchase import TripPurchase
 from app.services.flight_provider import (
     PROVIDER_FAST_FLIGHTS,
     PROVIDER_KIWI,
@@ -81,6 +82,13 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             (await session.execute(select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip.id))).scalars().first()
         )
 
+        # A bought side is untracked whatever its stored flag says (the same
+        # rule as HAS_SIDE_TO_TRACK and has_side_to_track), so a stale-true
+        # flag never makes the sweep fetch a side the user already bought.
+        bought_kinds = set(
+            (await session.execute(select(TripPurchase.kind).where(TripPurchase.trip_id == trip.id))).scalars().all()
+        )
+
         logger.info(
             "Loaded trip details for trip_id=%s",
             trip_id,
@@ -94,8 +102,8 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             "depart_date": trip.depart_date.isoformat(),
             "return_date": trip.return_date.isoformat() if trip.return_date else None,
             "adults": trip.adults,
-            "track_flights": trip.track_flights,
-            "track_hotels": trip.track_hotels,
+            "track_flights": trip.track_flights and "flight" not in bought_kinds,
+            "track_hotels": trip.track_hotels and "hotel" not in bought_kinds,
             "flight_prefs": {
                 "airlines": flight_prefs.airlines if flight_prefs else [],
                 "stops_mode": (flight_prefs.stops_mode.value if flight_prefs else "any"),
@@ -576,8 +584,29 @@ async def filter_results_activity(payload: FilterInput) -> FilterOutput:
 SNAPSHOT_DEDUP_WINDOW_SECONDS = 60
 
 
+def _both_sides_skipped(raw_data: dict[str, Any] | None) -> bool:
+    """True when both sides report the 'skipped' marker (neither side was fetched, for any reason)."""
+    raw = raw_data or {}
+    return all(
+        isinstance(raw.get(side), dict) and raw[side].get("status") == "skipped"
+        for side in ("flights", "hotels")
+    )
+
+
 @activity.defn
-async def save_snapshot_activity(payload: SaveSnapshotInput) -> str:
+async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
+    """Save the run's snapshot and return its id.
+
+    Returns None, saving nothing, when both sides were skipped, for any reason:
+    bought or untracked, or a hotels-tracked trip with no hotel prefs or return
+    date. An empty snapshot would blank the trip's numbers.
+    """
+    if _both_sides_skipped(payload["raw_data"]):
+        logger.info(
+            "Both sides skipped; no snapshot saved",
+            extra={"event": "activity.save_snapshot.nothing_tracked", "trip_id": payload["trip_id"]},
+        )
+        return None
     logger.info(
         "Saving price snapshot for trip_id=%s",
         payload["trip_id"],

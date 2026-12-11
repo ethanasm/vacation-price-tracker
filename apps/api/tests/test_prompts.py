@@ -353,3 +353,87 @@ def test_system_prompt_no_extra_format_placeholders():
 
     # Should not contain any other format placeholders
     assert "{" not in test_prompt or "}" not in test_prompt.split("{")[-1]
+
+
+# =============================================================================
+# PURCHASES IN THE USER CONTEXT
+# =============================================================================
+
+
+def _purchase(kind: str, price: str, day: int):
+    from decimal import Decimal
+
+    from app.services.excluded_offers import BoughtSide
+
+    return BoughtSide(
+        id=uuid.uuid4(),
+        kind=kind,  # type: ignore[arg-type]
+        price=Decimal(price),
+        purchased_on=date(2026, 12, day),
+        label="UA 670" if kind == "flight" else "The Ritz",
+        offer_key=None,
+        created_at=datetime(2026, 12, day, tzinfo=UTC),
+    )
+
+
+def test_build_user_context_lists_a_purchase(sample_user: User, sample_trip: Trip):
+    sample_trip.track_flights = False
+    context = build_user_context(
+        sample_user,
+        trips=[sample_trip],
+        trip_prices={str(sample_trip.id): 900.0},
+        trip_purchases={str(sample_trip.id): (_purchase("flight", "512", 10),)},
+    )
+
+    assert "Current price: $900.00" in context
+    assert "Flights bought Dec 10 for $512" in context
+    assert "Everything's booked" not in context
+    # The label is the user's free text; it stays in the tools, not the prompt.
+    assert "UA 670" not in context
+
+
+def test_build_user_context_marks_a_fully_booked_trip(sample_user: User, sample_trip: Trip):
+    sample_trip.track_flights = False
+    sample_trip.track_hotels = False
+    context = build_user_context(
+        sample_user,
+        trips=[sample_trip],
+        trip_purchases={str(sample_trip.id): (_purchase("flight", "512", 10), _purchase("hotel", "1488.50", 11))},
+    )
+
+    assert "Everything's booked: flights bought Dec 10 for $512; hotel booked Dec 11 for $1,488.50" in context
+    assert "Current price" not in context
+
+
+def test_build_user_context_lists_purchases_on_paused_trips(sample_user: User, sample_trip: Trip):
+    sample_trip.status = TripStatus.PAUSED
+    sample_trip.track_hotels = False
+    context = build_user_context(
+        sample_user,
+        trips=[sample_trip],
+        trip_purchases={str(sample_trip.id): (_purchase("hotel", "900", 3),)},
+    )
+
+    assert "Hotel booked Dec 3 for $900" in context
+
+
+def test_system_prompt_explains_purchases(sample_user: User, sample_trip: Trip):
+    prompt = build_system_prompt(
+        sample_user, trips=[sample_trip], trip_purchases={str(sample_trip.id): (_purchase("flight", "512", 10),)}
+    )
+
+    assert "Flights bought Dec 10 for $512" in prompt
+    assert "no longer tracked" in prompt
+
+
+def test_insights_summary_prompt_names_the_ref_format_and_forbids_forecasts():
+    from app.core.prompts import INSIGHTS_SUMMARY_PROMPT
+
+    assert "[T1]" in INSIGHTS_SUMMARY_PROMPT
+    assert "1 to 3 sentences" in INSIGHTS_SUMMARY_PROMPT
+    assert "60 words" in INSIGHTS_SUMMARY_PROMPT
+    assert "Never say what they will, could, may or should do" in INSIGHTS_SUMMARY_PROMPT
+    assert "never compute" in INSIGHTS_SUMMARY_PROMPT.lower()
+    assert "buy_now" in INSIGHTS_SUMMARY_PROMPT and "good_price" in INSIGHTS_SUMMARY_PROMPT
+    assert "no markdown" in INSIGHTS_SUMMARY_PROMPT
+    assert "{" not in INSIGHTS_SUMMARY_PROMPT  # no format placeholders: user text is never interpolated

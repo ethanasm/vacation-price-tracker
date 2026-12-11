@@ -19,6 +19,8 @@ export interface NotificationSectionProps {
   thresholdType: string;
   thresholdValue: string;
   emailEnabled: boolean;
+  /** Why the alert works differently now a side is bought (API copy, shown verbatim). */
+  adjustmentReason?: string | null;
   errors: TripFormErrors;
   onThresholdTypeChange: (value: string) => void;
   onThresholdValueChange: (value: string) => void;
@@ -29,6 +31,7 @@ export function NotificationSection({
   thresholdType,
   thresholdValue,
   emailEnabled,
+  adjustmentReason = null,
   errors,
   onThresholdTypeChange,
   onThresholdValueChange,
@@ -77,6 +80,12 @@ export function NotificationSection({
             )}
           </div>
         </div>
+
+        {adjustmentReason && (
+          <p className={styles.adjustmentReason} data-testid="alert-adjustment-reason">
+            {adjustmentReason}
+          </p>
+        )}
 
         <div>
           <div className={styles.toggleRow}>

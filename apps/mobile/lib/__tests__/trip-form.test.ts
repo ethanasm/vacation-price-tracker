@@ -236,6 +236,17 @@ describe('validateTripFormFields', () => {
     assert.match(errors.tracking ?? '', /at least flights or hotels/);
     assert.equal(errors.hotelCity, undefined);
   });
+
+  it('counts a bought side as tracked, so a booked trip can still be saved', () => {
+    const off = { ...valid, flightEnabled: false, hotelEnabled: false, hotelCity: '' };
+    assert.equal(validateTripFormFields({ ...off, flightBought: true }, today).tracking, undefined);
+    assert.equal(validateTripFormFields({ ...off, hotelBought: true }, today).tracking, undefined);
+    assert.equal(validateTripFormFields({ ...off, flightBought: true, hotelBought: true }, today).tracking, undefined);
+    assert.match(
+      validateTripFormFields({ ...off, flightBought: false, hotelBought: false }, today).tracking ?? '',
+      /at least flights or hotels/,
+    );
+  });
 });
 
 describe('adjustReturnDate', () => {

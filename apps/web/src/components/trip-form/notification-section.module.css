@@ -119,3 +119,11 @@
 .currencyInput input {
   padding-left: 28px;
 }
+
+/* Why the alert works differently now a side is bought. */
+.adjustmentReason {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--aurora-body-2);
+}

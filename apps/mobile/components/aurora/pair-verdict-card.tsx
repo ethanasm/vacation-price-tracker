@@ -3,7 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { components } from '@/lib/api/types';
 import { useTheme, formatUsd } from '@/lib/theme';
-import { formatShortDate, routeLevelWord, type PairVerdict } from '@/lib/pair-verdict';
+import { formatShortDate, routeLevelWord, verdictCopy, type PairVerdict } from '@/lib/pair-verdict';
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
@@ -48,6 +48,8 @@ export function PairVerdictCard({
   const { tokens } = useTheme();
   const c = tokens.color;
   const names = [flightLabel, hotelLabel].filter(Boolean).join(' + ');
+  // A null label is a side that isn't tracked (see pairLabels).
+  const copy = verdictCopy({ trackFlights: flightLabel !== null, trackHotels: hotelLabel !== null });
   const showRoute = insights !== null && hasRouteContent(insights);
   const showGauge = verdict.state !== 'learning' && verdict.low !== null && verdict.high !== null;
   const good = verdict.state === 'lowest' || verdict.state === 'near_low';
@@ -62,7 +64,7 @@ export function PairVerdictCard({
   return (
     <View
       testID="pair-verdict-card"
-      accessibilityLabel="Pair price verdict"
+      accessibilityLabel={copy.label}
       style={[
         styles.card,
         tokens.shadow.cardOnCanvas,
@@ -83,9 +85,7 @@ export function PairVerdictCard({
       {verdict.state === 'learning' ? (
         <>
           <Text style={[styles.headline, { color: c.textStrong, fontFamily: tokens.font[800] }]}>
-            {verdict.countedDays === 0
-              ? 'Waiting for the first full check of this pair.'
-              : `Tracking this pair for ${verdict.countedDays} ${verdict.countedDays === 1 ? 'day' : 'days'}.`}
+            {verdict.countedDays === 0 ? copy.waiting : copy.tracking(verdict.countedDays)}
           </Text>
           <Text style={[styles.sub, { color: c.textBodyAlt, fontFamily: tokens.font[600] }]}>
             A verdict needs about 5 days of prices.
@@ -93,7 +93,7 @@ export function PairVerdictCard({
         </>
       ) : verdict.state === 'lowest' ? (
         <Text style={[styles.headline, { color: c.textStrong, fontFamily: tokens.font[800] }]}>
-          A good time to book this pair.
+          {copy.goodTime}
         </Text>
       ) : (
         <Text style={[styles.headline, { color: c.textStrong, fontFamily: tokens.font[800] }]}>
@@ -111,9 +111,7 @@ export function PairVerdictCard({
       {insights && showRoute ? <RouteLine insights={insights} /> : null}
 
       <Text style={[faint, styles.footnote]}>
-        {showRoute
-          ? 'Pair range from your tracking · route fares via Google Flights'
-          : 'Pair range from your tracking'}
+        {showRoute ? `${copy.range} · route fares via Google Flights` : copy.range}
       </Text>
     </View>
   );

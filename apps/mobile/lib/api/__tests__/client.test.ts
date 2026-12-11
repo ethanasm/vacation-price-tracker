@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiClient } from '../client';
-import { ApiError, AuthError, NetworkError } from '../errors';
+import { ApiError, AuthError, NetworkError, isProblem } from '../errors';
 import { configureTelemetry } from '../../telemetry';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -580,4 +580,168 @@ test('restoreOffer passes a 404 through with the server detail, not a "trip not 
     () => client.restoreOffer('t1', 'x1'),
     (err: unknown) => err instanceof ApiError && err.status === 404 && err.detail === 'Removed option not found',
   );
+});
+
+test('markBought POSTs the purchase to the trip and unwraps it', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  let seenBody = '';
+  let seenType: string | null = null;
+  const purchase = {
+    id: 'p1',
+    kind: 'flight',
+    price: '512.00',
+    purchased_on: '2026-12-09',
+    label: 'UA670 / UA702',
+    offer_key: 'f1:x',
+    created_at: '2026-12-10T12:00:00Z',
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      seenBody = String(init?.body);
+      seenType = new Headers(init?.headers).get('content-type');
+      return jsonResponse({ data: purchase, meta: null }, 201);
+    },
+  });
+  const body = {
+    kind: 'flight' as const,
+    price: '512.00',
+    purchased_on: '2026-12-09',
+    label: 'UA670 / UA702',
+    offer_key: 'f1:x',
+  };
+  const result = await client.markBought('t 1', body);
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t%201/purchases');
+  assert.equal(seenMethod, 'POST');
+  assert.equal(seenType, 'application/json');
+  assert.deepEqual(JSON.parse(seenBody), body);
+  assert.deepEqual(result, purchase);
+});
+
+test('markBought surfaces a 409 as ApiError carrying the server detail', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Conflict', detail: 'Flights are already bought' }, 409),
+  });
+  await assert.rejects(
+    () =>
+      client.markBought('t1', { kind: 'flight', price: '1.00', purchased_on: '2026-12-09', label: 'x' }),
+    (err: unknown) => err instanceof ApiError && err.status === 409 && err.detail === 'Flights are already bought',
+  );
+});
+
+test('an ApiError carries the problem type, so a caller can tell 409s apart', async () => {
+  const type = 'https://vacation-price-tracker.dev/problems/side-bought';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Conflict', detail: 'That side is bought', type }, 409),
+  });
+  await assert.rejects(
+    () => client.markBought('t1', { kind: 'flight', price: '1.00', purchased_on: '2026-12-09', label: 'x' }),
+    (err: unknown) => err instanceof ApiError && err.type === type && isProblem(err, 'side-bought'),
+  );
+});
+
+test('isProblem matches an ApiError by its problem type slug', () => {
+  const type = (slug: string) => `https://vacation-price-tracker.dev/problems/${slug}`;
+  assert.equal(isProblem(new ApiError(409, 'Conflict', 'x', type('side-bought')), 'side-bought'), true);
+  assert.equal(isProblem(new ApiError(409, 'Conflict', 'x', type('duplicate-trip-name')), 'side-bought'), false);
+  // A slug that only ends the same way is not a match.
+  assert.equal(isProblem(new ApiError(409, 'Conflict', 'x', type('not-side-bought')), 'side-bought'), false);
+  assert.equal(isProblem(new ApiError(409, 'Conflict'), 'side-bought'), false);
+  assert.equal(isProblem(new NetworkError(), 'side-bought'), false);
+  assert.equal(isProblem(undefined, 'side-bought'), false);
+});
+
+test('undoPurchase DELETEs the purchase and tolerates a 204 empty body', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      return new Response(null, { status: 204 });
+    },
+  });
+  await client.undoPurchase('t1', 'p/1');
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t1/purchases/p%2F1');
+  assert.equal(seenMethod, 'DELETE');
+});
+
+test('undoPurchase passes a 404 through as ApiError', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Not Found', detail: 'Purchase not found' }, 404),
+  });
+  await assert.rejects(
+    () => client.undoPurchase('t1', 'p1'),
+    (err: unknown) => err instanceof ApiError && err.status === 404 && err.detail === 'Purchase not found',
+  );
+});
+
+test('getInsights GETs /v1/insights with the bearer token and unwraps the envelope', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  let seenAuth: string | null = null;
+  const insights = { trips: [{ trip_id: 't1', headline: 'Cheapest now $600' }], generated_at: '2026-12-11T08:00:00Z' };
+  const client = createApiClient({
+    baseUrl: 'https://api.test/',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      seenAuth = new Headers(init?.headers).get('authorization');
+      return jsonResponse({ data: insights, meta: null });
+    },
+  });
+  assert.deepEqual(await client.getInsights(), insights);
+  assert.equal(seenUrl, 'https://api.test/v1/insights');
+  assert.equal(seenMethod, 'GET');
+  assert.equal(seenAuth, 'Bearer jwt');
+});
+
+test('getInsightsSummary GETs /v1/insights/summary and unwraps the envelope', async () => {
+  let seenUrl = '';
+  const summary = { text: 'Good prices now: Maui flights.', source: 'fallback', generated_at: '2026-12-11T08:00:00Z' };
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url) => {
+      seenUrl = String(url);
+      return jsonResponse({ data: summary, meta: null });
+    },
+  });
+  assert.deepEqual(await client.getInsightsSummary(), summary);
+  assert.equal(seenUrl, 'https://api.test/v1/insights/summary');
+});
+
+test('the insights calls surface failures as ApiError with the status', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Service Unavailable' }, 503),
+  });
+  await assert.rejects(() => client.getInsights(), (err: unknown) => err instanceof ApiError && err.status === 503);
+  await assert.rejects(
+    () => client.getInsightsSummary(),
+    (err: unknown) => err instanceof ApiError && err.status === 503,
+  );
+  assert.ok(reportedEvents.some((e) => e.event === 'api.request.failed' && e.context?.path === '/v1/insights'));
 });

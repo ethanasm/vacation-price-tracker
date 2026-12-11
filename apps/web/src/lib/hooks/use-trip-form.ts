@@ -9,9 +9,10 @@ import type {
   TripFormTouched,
   TripPayload,
 } from "../../components/trip-form/types";
-import { validateTripForm, hasErrors } from "../../components/trip-form/validation";
+import { validateTripForm, hasErrors, tracksNothing } from "../../components/trip-form/validation";
 import { MIN_STAR_RATING_ANY } from "../../components/trip-form/constants";
 import type { TripDetail, CabinClass, StopsMode, RoomSelectionMode, ThresholdType } from "../api";
+import { boughtSides, syncFormPurchases } from "../purchases";
 
 interface UseTripFormReturn {
   formData: TripFormData;
@@ -74,6 +75,7 @@ const getDefaultFormData = (): TripFormData => ({
 export function tripDetailToFormData(trip: TripDetail): TripFormData {
   const hasFlightPrefs = trip.flight_prefs !== null && trip.flight_prefs !== undefined;
   const hasHotelPrefs = trip.hotel_prefs !== null && trip.hotel_prefs !== undefined;
+  const bought = boughtSides(trip.purchases);
 
   return {
     name: trip.name,
@@ -84,8 +86,11 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
     returnDate: trip.return_date ? parseISO(trip.return_date) : undefined,
     adults: String(trip.adults),
 
-    trackFlights: trip.track_flights ?? hasFlightPrefs,
-    trackHotels: trip.track_hotels ?? hasHotelPrefs,
+    // A bought side is off whatever its stored flag says; Undo turns it back on.
+    trackFlights: !bought.flight && (trip.track_flights ?? hasFlightPrefs),
+    trackHotels: !bought.hotel && (trip.track_hotels ?? hasHotelPrefs),
+    boughtFlights: bought.flight,
+    boughtHotels: bought.hotel,
 
     flightPrefs: {
       cabin: trip.flight_prefs?.cabin ?? "economy",
@@ -326,6 +331,12 @@ export function useTripForm(
     []
   );
 
+  const syncPurchases = useCallback(
+    (bought: Record<"flight" | "hotel", boolean>) =>
+      setFormData((prev) => ({ ...prev, ...syncFormPurchases(prev, bought) })),
+    []
+  );
+
   // Memoize the setters object to keep it stable across renders
   const setters: TripFormSetters = useMemo(
     () => ({
@@ -355,6 +366,7 @@ export function useTripForm(
       setEmailEnabled,
       setFlightPrefsOpen,
       setHotelPrefsOpen,
+      syncPurchases,
     }),
     [
       setName,
@@ -383,6 +395,7 @@ export function useTripForm(
       setEmailEnabled,
       setFlightPrefsOpen,
       setHotelPrefsOpen,
+      syncPurchases,
     ]
   );
 
@@ -405,7 +418,7 @@ export function useTripForm(
   }, [allErrors, touched]);
 
   // TODO(task-10): move into validateTripForm
-  const trackingError = !formData.trackFlights && !formData.trackHotels;
+  const trackingError = tracksNothing(formData);
   const isValid = !hasErrors(allErrors) && !trackingError;
 
   const validate = useCallback((): boolean => {

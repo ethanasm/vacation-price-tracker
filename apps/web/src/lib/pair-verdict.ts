@@ -211,10 +211,15 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
 
 /**
  * Route insights from the newest snapshot that has them, unless that snapshot
- * is more than 48h older than the newest snapshot overall.
+ * is more than 48h older than the newest snapshot overall. None when the trip
+ * doesn't track flights (never tracked, or bought): Google's flight-route band
+ * says nothing about a trip whose flights are settled.
  */
-export function latestRouteInsights(history: PriceSnapshot[]): RouteInsights | null {
-  if (history.length === 0) return null;
+export function latestRouteInsights(
+  history: PriceSnapshot[],
+  { trackFlights = true }: { trackFlights?: boolean } = {},
+): RouteInsights | null {
+  if (!trackFlights || history.length === 0) return null;
   const sorted = [...history].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   const withInsights = sorted.find((s) => s.route_insights != null);
   if (!withInsights?.route_insights) return null;
@@ -235,6 +240,35 @@ export function pairLabels(input: {
   return {
     flightLabel: input.trackFlights ? (input.flightLabel ?? "Your flight") : null,
     hotelLabel: input.trackHotels ? (input.hotelLabel ?? "Your hotel") : null,
+  };
+}
+
+/** The verdict's wording for the sides still tracked. */
+export interface VerdictCopy {
+  waiting: string;
+  tracking: (days: number) => string;
+  goodTime: string;
+  /** Footnote naming where the low/high range comes from. */
+  range: string;
+  /** Accessible name of the verdict region. */
+  label: string;
+}
+
+/**
+ * The verdict names what is still being tracked: "this pair" for flights +
+ * hotel, otherwise the one side left ("this hotel", "these flights"), so a
+ * trip whose flights are bought doesn't talk about a pair it no longer has.
+ */
+export function verdictCopy({ trackFlights, trackHotels }: { trackFlights: boolean; trackHotels: boolean }): VerdictCopy {
+  const oneSide = trackFlights !== trackHotels;
+  const subject = !oneSide ? "this pair" : trackFlights ? "these flights" : "this hotel";
+  const kind = !oneSide ? "Pair" : trackFlights ? "Flight" : "Hotel";
+  return {
+    waiting: `Waiting for the first full check of ${subject}.`,
+    tracking: (days) => `Tracking ${subject} for ${days} ${days === 1 ? "day" : "days"}.`,
+    goodTime: `A good time to book ${subject}.`,
+    range: `${kind} range from your tracking`,
+    label: `${kind} price verdict`,
   };
 }
 

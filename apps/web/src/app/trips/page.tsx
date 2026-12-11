@@ -28,7 +28,8 @@ import {
   TableRow,
 } from "../../components/ui/table";
 import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
-import { api, ApiError, type TripResponse } from "@/lib/api";
+import { api, ApiError, type Purchase, type TripResponse } from "@/lib/api";
+import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, nothingLeftToTrack, purchaseOf } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
 import { TripRowContextMenu, TripRowKebab } from "@/components/trip-row-actions";
 import { ChatPanel } from "@/components/chat/chat-panel";
@@ -38,6 +39,7 @@ import type { TripPayload } from "@/components/trip-form";
 import { ChatToggle, useChatExpanded, FloatingChatToggle } from "@/components/dashboard/chat-toggle";
 import { useSSE, type PriceUpdateEvent } from "@/hooks/use-sse";
 import { ElicitationDrawer } from "@/components/chat/elicitation-drawer";
+import { InsightsColumn, type InsightsListState } from "@/components/insights/insights-column";
 import styles from "./page.module.css";
 
 const REFRESH_POLL_INTERVAL = 2000; // Poll every 2 seconds
@@ -66,11 +68,16 @@ interface DisplayTrip {
   total_price: number | null;
   /** Last price refresh; null until the first refresh lands. */
   updated_at: string | null;
+  /** Bought sides; the total covers only what is still tracked. */
+  purchases: Purchase[];
+  /** Every side bought or never tracked: show what was paid, not a price. */
+  all_booked: boolean;
 }
 
 function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
   // Infer is_round_trip from return_date: if return_date exists and is non-empty, it's a round trip
   const isRoundTrip = Boolean(trip.return_date && trip.return_date.trim() !== "");
+  const purchases = trip.purchases ?? [];
 
   return {
     id: trip.id,
@@ -83,7 +90,27 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
     status: trip.status.toUpperCase() as DisplayStatus,
     total_price: trip.total_price ? Number.parseFloat(trip.total_price) : null,
     updated_at: trip.last_refreshed || null,
+    purchases,
+    all_booked: nothingLeftToTrack(trip),
   };
+}
+
+/** `Flights bought` / `Hotel booked` chips beside the trip name. */
+function PurchaseChips({ trip }: { trip: DisplayTrip }) {
+  return (
+    <>
+      {PURCHASE_KINDS.filter((kind) => purchaseOf(trip.purchases, kind) !== null).map((kind) => (
+        <Badge key={kind} variant="outline">
+          {PURCHASE_COPY[kind].chip}
+        </Badge>
+      ))}
+    </>
+  );
+}
+
+/** The trip's total, or what was paid once nothing is left to track. */
+function tripTotalText(trip: DisplayTrip): string {
+  return trip.all_booked ? bookedLine(trip.purchases) : formatPrice(trip.total_price);
 }
 
 /** Most recent refresh across all trips, or null if none has refreshed yet. */
@@ -355,6 +382,17 @@ export default function DashboardPage() {
   const [isDeletingAll, setIsDeletingAll] = useState(false);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  // The insights column refetches when this changes (it debounces bursts).
+  // Bumped whenever trip data may have moved: a list reload, a price update,
+  // a deleted trip, a status change, a finished single-trip refresh.
+  const [insightsVersion, setInsightsVersion] = useState(0);
+  const bumpInsights = useCallback(() => setInsightsVersion((v) => v + 1), []);
+  // The column loads on mount, alongside the list; only later list loads bump it.
+  const tripsRequestedRef = useRef(false);
+  // A refresh-all sends an SSE update per trip, seconds apart; each would refetch the
+  // insights (a model call). While it runs only its completion reload bumps.
+  const refreshAllActiveRef = useRef(false);
+
   // Track pending refresh tool calls: tool call ID → trip ID
   const [pendingRefreshes, setPendingRefreshes] = useState<PendingRefresh[]>([]);
 
@@ -392,7 +430,8 @@ export default function DashboardPage() {
 
     // Clear any pending refresh indicator for this trip
     setPendingRefreshes((prev) => prev.filter((p) => p.tripId !== update.trip_id));
-  }, []);
+    if (!refreshAllActiveRef.current) bumpInsights();
+  }, [bumpInsights]);
 
   // Subscribe to SSE for real-time price updates
   const { isConnected } = useSSE({
@@ -407,11 +446,14 @@ export default function DashboardPage() {
   const fetchTrips = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    const isFirstLoad = !tripsRequestedRef.current;
+    tripsRequestedRef.current = true;
 
     try {
       const response = await api.trips.list();
       const displayTrips = response.data.map(mapApiTripToDisplayTrip);
       setTrips(displayTrips);
+      if (!isFirstLoad) bumpInsights();
     } catch (err) {
       console.error("Failed to fetch trips:", err);
       logClientEvent("trip.load.failed", {
@@ -427,7 +469,7 @@ export default function DashboardPage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [bumpInsights]);
 
   // Fetch trips on mount
   useEffect(() => {
@@ -460,6 +502,7 @@ export default function DashboardPage() {
           status.completed + status.failed >= status.total
         ) {
           stopPolling();
+          refreshAllActiveRef.current = false;
           setIsRefreshing(false);
           setRefreshProgress(null);
 
@@ -499,14 +542,19 @@ export default function DashboardPage() {
         console.error("Failed to poll refresh status:", err);
         logClientEvent("refresh.poll.failed", { message: errorMessage(err), level: "warn" });
         stopPolling();
+        if (refreshAllActiveRef.current) {
+          refreshAllActiveRef.current = false;
+          bumpInsights();
+        }
         setIsRefreshing(false);
         setRefreshProgress(null);
       }
     },
-    [stopPolling, fetchTrips]
+    [stopPolling, fetchTrips, bumpInsights]
   );
 
   const handleRefreshAll = async () => {
+    refreshAllActiveRef.current = true;
     setIsRefreshing(true);
     setRefreshProgress(null);
 
@@ -525,6 +573,7 @@ export default function DashboardPage() {
       // Do an immediate status check
       await pollRefreshStatus(refreshGroupId);
     } catch (err) {
+      refreshAllActiveRef.current = false;
       setIsRefreshing(false);
       setRefreshProgress(null);
 
@@ -549,8 +598,9 @@ export default function DashboardPage() {
   const handleTripDeleted = useCallback(
     (tripId: string) => {
       setTrips((prev) => prev.filter((t) => t.id !== tripId));
+      bumpInsights();
     },
-    []
+    [bumpInsights]
   );
 
   const handleStatusChange = useCallback(
@@ -558,8 +608,9 @@ export default function DashboardPage() {
       setTrips((prev) =>
         prev.map((t) => (t.id === tripId ? { ...t, status: newStatus } : t))
       );
+      bumpInsights();
     },
-    []
+    [bumpInsights]
   );
 
   const handleUpdatedAtChange = useCallback(
@@ -567,8 +618,9 @@ export default function DashboardPage() {
       setTrips((prev) =>
         prev.map((t) => (t.id === tripId ? { ...t, updated_at: updatedAt } : t))
       );
+      bumpInsights();
     },
-    []
+    [bumpInsights]
   );
 
   const handleDeleteAll = async () => {
@@ -649,6 +701,12 @@ export default function DashboardPage() {
     }
   }, [fetchTrips, pollRefreshStatus]);
 
+  const tripIds = trips.map((t) => t.id);
+  let listState: InsightsListState = "ready";
+  if (error) listState = "error";
+  else if (isLoading) listState = "loading";
+  else if (trips.length === 0) listState = "empty";
+
   return (
     <>
       {/* Page header with title and action buttons */}
@@ -710,8 +768,17 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Two-column layout */}
+      {/* Insights, trip table and chat: named grid areas, see page.module.css */}
       <div className={`${styles.columns} ${!isChatExpanded ? styles.chatCollapsed : ""}`}>
+        {/* Insights: mounted from the start with its own skeleton; hides itself
+            once the list has loaded empty or failed. */}
+        <InsightsColumn
+          version={insightsVersion}
+          listState={listState}
+          tripIds={tripIds}
+          className={styles.insightsPanel}
+        />
+
         {/* Trip table panel */}
         <div className={styles.tablePanel}>
           {error ? (
@@ -747,9 +814,10 @@ export default function DashboardPage() {
                     <div className={styles.tripName}>
                       <span className={styles.tripCardName}>{trip.name}</span>
                       <StatusChip trip={trip} />
+                      <PurchaseChips trip={trip} />
                     </div>
                     <span className={`${styles.price} ${styles.priceTotal}`}>
-                      {formatPrice(trip.total_price)}
+                      {tripTotalText(trip)}
                     </span>
                   </div>
                   <div className={styles.tripCardMeta}>
@@ -793,6 +861,7 @@ export default function DashboardPage() {
                       onDeleted={() => handleTripDeleted(trip.id)}
                       onStatusChange={handleStatusChange}
                       onUpdatedAtChange={handleUpdatedAtChange}
+                      nothingToTrack={trip.all_booked}
                     >
                       <TableRow className={styles.clickableRow}>
                         <TableCell className="font-medium">
@@ -801,6 +870,7 @@ export default function DashboardPage() {
                               {trip.name}
                             </Link>
                             <StatusChip trip={trip} />
+                            <PurchaseChips trip={trip} />
                           </div>
                         </TableCell>
                         <TableCell>
@@ -819,7 +889,7 @@ export default function DashboardPage() {
                         <TableCell
                           className={`text-right ${styles.price} ${styles.priceTotal}`}
                         >
-                          {formatPrice(trip.total_price)}
+                          {tripTotalText(trip)}
                         </TableCell>
                         <TripRowKebab
                           tripId={trip.id}
@@ -829,6 +899,7 @@ export default function DashboardPage() {
                           onDeleted={() => handleTripDeleted(trip.id)}
                           onStatusChange={handleStatusChange}
                           onUpdatedAtChange={handleUpdatedAtChange}
+                          nothingToTrack={trip.all_booked}
                         />
                       </TableRow>
                     </TripRowContextMenu>

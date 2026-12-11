@@ -358,6 +358,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Bought
+         * @description Mark the trip's flights or hotel as bought.
+         *
+         *     That side stops being tracked: its tracking flag turns off and it leaves
+         *     every price. The purchase is kept as a record; undo it to track the side
+         *     again. The alert is adjusted at read time, and its dedup marker cleared so
+         *     it re-arms against the new number. Alerts already waiting for the digest
+         *     were priced with the bought side, so they are dropped.
+         */
+        post: operations["mark_bought_v1_trips__trip_id__purchases_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trips/{trip_id}/purchases/{purchase_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo Purchase
+         * @description Undo a purchase: the side is tracked again and the original alert applies.
+         *
+         *     A price check starts so the side is back in the numbers right away.
+         */
+        delete: operations["undo_purchase_v1_trips__trip_id__purchases__purchase_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Insights
+         * @description The caller's per-trip buy-now-or-wait cards.
+         */
+        get: operations["get_insights_v1_insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/insights/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Insights Summary
+         * @description A short summary across the caller's trips, written by the assistant or a plain fallback.
+         *
+         *     Always 200 for a model, quota or cache problem: the fallback text stands in.
+         */
+        get: operations["get_insights_summary_v1_insights_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/chat/messages": {
         parameters: {
             query?: never;
@@ -714,6 +804,30 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[InsightsResponse] */
+        APIResponse_InsightsResponse_: {
+            data: components["schemas"]["InsightsResponse"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** APIResponse[InsightsSummary] */
+        APIResponse_InsightsSummary_: {
+            data: components["schemas"]["InsightsSummary"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** APIResponse[Purchase] */
+        APIResponse_Purchase_: {
+            data: components["schemas"]["Purchase"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[RefreshStartResponse] */
         APIResponse_RefreshStartResponse_: {
             data: components["schemas"]["RefreshStartResponse"];
@@ -771,6 +885,26 @@ export interface components {
             meta?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * AlertAdjustment
+         * @description How the trip's alert applies now that a side is bought.
+         *
+         *     Derived at read time; the stored ``notification_prefs`` are unchanged. A
+         *     ``threshold_type`` of None means the alert is off. ``reason`` is display
+         *     copy, rendered verbatim.
+         */
+        AlertAdjustment: {
+            threshold_type?: components["schemas"]["ThresholdType"] | null;
+            /** Threshold Value */
+            threshold_value?: string | null;
+            /**
+             * Notify Without Threshold
+             * @default false
+             */
+            notify_without_threshold: boolean;
+            /** Reason */
+            reason: string;
         };
         /** AppSettingItem */
         AppSettingItem: {
@@ -1174,6 +1308,34 @@ export interface components {
              */
             min_star_rating?: number | null;
         };
+        /** InsightsResponse */
+        InsightsResponse: {
+            /** Trips */
+            trips: components["schemas"]["TripInsight"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+        };
+        /**
+         * InsightsSummary
+         * @description A short summary across the user's trips: the assistant's text, or a plain fallback.
+         */
+        InsightsSummary: {
+            /** Text */
+            text: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "ai" | "fallback";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+        };
         /**
          * MobileTokenRequest
          * @description Body the native app POSTs: a Google ID token obtained via Expo AuthSession.
@@ -1279,6 +1441,70 @@ export interface components {
             route_insights?: components["schemas"]["RouteInsights"] | null;
         };
         /**
+         * Purchase
+         * @description A side of a trip the user bought: no longer tracked, kept as a record.
+         */
+        Purchase: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /** Price */
+            price: string;
+            /**
+             * Purchased On
+             * Format: date
+             */
+            purchased_on: string;
+            /** Label */
+            label: string;
+            /** Offer Key */
+            offer_key?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * PurchaseCreate
+         * @description Mark a trip's flights or hotel as bought.
+         */
+        PurchaseCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /**
+             * Price
+             * @description What was paid, for the whole party, in USD
+             */
+            price: number | string;
+            /**
+             * Purchased On
+             * Format: date
+             * @description When it was bought (2020-01-01 to tomorrow)
+             */
+            purchased_on: string;
+            /**
+             * Label
+             * @description What was bought: the flights or the hotel's name
+             */
+            label: string;
+            /**
+             * Offer Key
+             * @description The stable_key of the offer it was bought from, when there was one
+             */
+            offer_key?: string | null;
+        };
+        /**
          * RefreshStartResponse
          * @description Schema for refresh start response.
          */
@@ -1313,6 +1539,18 @@ export interface components {
          */
         RoomSelectionMode: "cheapest" | "preferred";
         /**
+         * RouteBand
+         * @description Google's route fare band for the trip's flights search.
+         */
+        RouteBand: {
+            /** Price Level */
+            price_level: string | null;
+            /** Typical Low */
+            typical_low: number | null;
+            /** Typical High */
+            typical_high: number | null;
+        };
+        /**
          * RouteInsights
          * @description Google's price verdict for a route: level, typical band and history.
          */
@@ -1332,6 +1570,68 @@ export interface components {
                 string,
                 number
             ][];
+        };
+        /**
+         * SideInsight
+         * @description The buy-now-or-wait read for one side (flights or hotel) of a trip.
+         */
+        SideInsight: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "booked" | "learning" | "buy_now" | "good_price" | "wait" | "above_low";
+            /** Chip */
+            chip: string | null;
+            /** Line */
+            line: string;
+            /** Detail */
+            detail: string | null;
+            /** Current */
+            current: string | null;
+            /** Low */
+            low: string | null;
+            /** High */
+            high: string | null;
+            /** Paid */
+            paid: string | null;
+            /** Low On */
+            low_on: string | null;
+            /** Counted Days */
+            counted_days: number;
+            /** Days Tracked */
+            days_tracked: number;
+            /** Trend */
+            trend: ("up" | "down" | "flat") | null;
+            /** Trend Since */
+            trend_since: string | null;
+            /** Stale */
+            stale: boolean;
+            /** Last Priced At */
+            last_priced_at: string | null;
+            /** Points */
+            points: components["schemas"]["SparkPoint"][];
+            /** Spark Label */
+            spark_label: string | null;
+            route: components["schemas"]["RouteBand"] | null;
+        };
+        /**
+         * SparkPoint
+         * @description One priced day of a side's sparkline. ``price`` only drives geometry.
+         */
+        SparkPoint: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Price */
+            price: number;
         };
         /**
          * StopsMode
@@ -1449,6 +1749,8 @@ export interface components {
             total_price?: string | null;
             /** Last Refreshed */
             last_refreshed?: string | null;
+            /** Purchases */
+            purchases?: components["schemas"]["Purchase"][];
             /** Is Round Trip */
             is_round_trip: boolean;
             /** Adults */
@@ -1468,6 +1770,7 @@ export interface components {
             updated_at: string;
             /** Excluded Offers */
             excluded_offers?: components["schemas"]["ExcludedOffer"][];
+            alert_adjustment?: components["schemas"]["AlertAdjustment"] | null;
         };
         /**
          * TripDetailResponse
@@ -1477,6 +1780,40 @@ export interface components {
             trip: components["schemas"]["TripDetail"];
             /** Price History */
             price_history: components["schemas"]["PriceSnapshotResponse"][];
+        };
+        /**
+         * TripInsight
+         * @description One active trip's card. A side is None when the trip neither tracks nor bought it.
+         */
+        TripInsight: {
+            /**
+             * Trip Id
+             * Format: uuid
+             */
+            trip_id: string;
+            /** Name */
+            name: string;
+            /** Origin Airport */
+            origin_airport: string;
+            /** Destination Code */
+            destination_code: string;
+            /**
+             * Depart Date
+             * Format: date
+             */
+            depart_date: string;
+            /** Return Date */
+            return_date: string | null;
+            /** All Booked */
+            all_booked: boolean;
+            /** Cheapest Now */
+            cheapest_now: string | null;
+            /** Paid Total */
+            paid_total: string | null;
+            /** Headline */
+            headline: string;
+            flights: components["schemas"]["SideInsight"] | null;
+            hotels: components["schemas"]["SideInsight"] | null;
         };
         /**
          * TripResponse
@@ -1520,6 +1857,8 @@ export interface components {
             total_price?: string | null;
             /** Last Refreshed */
             last_refreshed?: string | null;
+            /** Purchases */
+            purchases?: components["schemas"]["Purchase"][];
         };
         /**
          * TripStatus
@@ -2152,6 +2491,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_bought_v1_trips__trip_id__purchases_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_Purchase_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_purchase_v1_trips__trip_id__purchases__purchase_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                purchase_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_insights_v1_insights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_InsightsResponse_"];
+                };
+            };
+        };
+    };
+    get_insights_summary_v1_insights_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_InsightsSummary_"];
                 };
             };
         };

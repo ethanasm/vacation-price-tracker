@@ -9,7 +9,8 @@ are not rewritten; they are corrected here, at read time.
 
 The same goes for offers a user removed from a trip's tracking: pass the
 trip's :class:`Exclusions` and a side whose removed offer is in the snapshot is
-priced from the offers that remain.
+priced from the offers that remain. A side the user bought is absent: no price,
+and the total is what remains.
 """
 
 from collections.abc import Iterable
@@ -100,26 +101,38 @@ def snapshot_prices(
 ) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
     """The snapshot's (flight, hotel, total) prices with hotels priced as stays.
 
-    With ``exclusions``, a side is recomputed only when one of its removed keys
-    is among this snapshot's offers: the cheapest remaining offer, rounded to
-    cents, or None when none remain. Every other side keeps the stored price
-    (see ``_stored_prices``), because the worker's stored minimum and the
-    parsed minimum can differ (an offer the parser rejects, ``amount`` vs
-    ``total`` precedence, rounding), and a day the removal doesn't touch must
-    not shift. ``raw_data`` is parsed at most once, and only with exclusions;
-    a caller that already holds ``parse_snapshot_offers(snapshot.raw_data)``
-    passes it as ``parsed`` so it isn't parsed again.
+    With removed offers in ``exclusions``, a side is recomputed only when one
+    of its removed keys is among this snapshot's offers: the cheapest remaining
+    offer, rounded to cents, or None when none remain. Every other side keeps
+    the stored price (see ``_stored_prices``), because the worker's stored
+    minimum and the parsed minimum can differ (an offer the parser rejects,
+    ``amount`` vs ``total`` precedence, rounding), and a day the removal
+    doesn't touch must not shift. ``raw_data`` is parsed at most once, and only
+    with removed offers; a caller that already holds
+    ``parse_snapshot_offers(snapshot.raw_data)`` passes it as ``parsed`` so it
+    isn't parsed again.
+
+    A side the user bought is absent: its price is None, whatever the snapshot
+    holds, and the total is the sum of the sides that remain (None when none
+    do). A purchase alone needs no parse.
     """
     flight, hotel, total = _stored_prices(snapshot)
     if not exclusions:
         return flight, hotel, total
-    flight_offers, hotel_offers = parsed if parsed is not None else parse_snapshot_offers(snapshot.raw_data)
     recomputed = False
-    if _touches(flight_offers, exclusions.flights):
-        flight = _min_to_cents(o.price for o in filter_offers(flight_offers, exclusions.flights))
+    if exclusions.flights or exclusions.hotels:
+        flight_offers, hotel_offers = parsed if parsed is not None else parse_snapshot_offers(snapshot.raw_data)
+        if _touches(flight_offers, exclusions.flights):
+            flight = _min_to_cents(o.price for o in filter_offers(flight_offers, exclusions.flights))
+            recomputed = True
+        if _touches(hotel_offers, exclusions.hotels):
+            hotel = _min_to_cents(o.price for o in filter_offers(hotel_offers, exclusions.hotels))
+            recomputed = True
+    if exclusions.bought_kind("flight") is not None:
+        flight = None
         recomputed = True
-    if _touches(hotel_offers, exclusions.hotels):
-        hotel = _min_to_cents(o.price for o in filter_offers(hotel_offers, exclusions.hotels))
+    if exclusions.bought_kind("hotel") is not None:
+        hotel = None
         recomputed = True
     if not recomputed:
         return flight, hotel, total

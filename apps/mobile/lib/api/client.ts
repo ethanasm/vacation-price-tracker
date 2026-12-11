@@ -28,6 +28,18 @@ export type AppSettingsResponse = components['schemas']['AppSettingsResponse'];
 /** A flight combination or hotel removed from a trip's tracking. */
 export type ExcludedOffer = components['schemas']['ExcludedOffer'];
 export type ExcludedOfferKind = ExcludedOffer['kind'];
+/** A side of a trip the user bought: no longer tracked, kept as a record. */
+export type Purchase = components['schemas']['Purchase'];
+export type PurchaseKind = Purchase['kind'];
+export type PurchaseCreate = components['schemas']['PurchaseCreate'];
+/** How the trip's alert applies now that a side is bought (read-time, display only). */
+export type AlertAdjustment = components['schemas']['AlertAdjustment'];
+
+export type InsightsResponse = components['schemas']['InsightsResponse'];
+export type TripInsight = components['schemas']['TripInsight'];
+export type SideInsight = components['schemas']['SideInsight'];
+export type SparkPoint = components['schemas']['SparkPoint'];
+export type InsightsSummary = components['schemas']['InsightsSummary'];
 
 /** Snapshot history window for trip detail: the API maximum (kept equal to web). */
 export const TRIP_HISTORY_LIMIT = 100;
@@ -68,6 +80,10 @@ export interface ApiClient {
   getRefreshStatus(refreshGroupId: string): Promise<RefreshStatusResponse>;
   excludeOffer(tripId: string, kind: ExcludedOfferKind, offerKey: string): Promise<ExcludedOffer>;
   restoreOffer(tripId: string, exclusionId: string): Promise<void>;
+  markBought(tripId: string, body: PurchaseCreate): Promise<Purchase>;
+  undoPurchase(tripId: string, purchaseId: string): Promise<void>;
+  getInsights(): Promise<InsightsResponse>;
+  getInsightsSummary(): Promise<InsightsSummary>;
   sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
@@ -165,7 +181,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
   /** Throws ApiError (reporting telemetry) when the response is not ok. */
   async function ensureOk(res: Response, path: string): Promise<void> {
     if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+      const body = (await res.json().catch(() => ({}))) as { title?: string; detail?: string; type?: string };
       // Every failed API op reports (the mobile analogue of showbook's
       // errorReporterLink → mobile.trpc.error): server faults at error,
       // client-side 4xx at warn.
@@ -174,7 +190,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         level: res.status >= 500 ? 'error' : 'warn',
         context: { path, status: res.status },
       });
-      throw new ApiError(res.status, body.title ?? `Request failed (${res.status})`, body.detail);
+      throw new ApiError(res.status, body.title ?? `Request failed (${res.status})`, body.detail, body.type);
     }
   }
 
@@ -284,6 +300,48 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       const path = `/v1/trips/${encodeURIComponent(tripId)}/excluded-offers/${encodeURIComponent(exclusionId)}`;
       const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
       await ensureOk(res, path);
+    },
+
+    async markBought(tripId, body) {
+      // Mark the trip's flights or hotel as bought: that side stops being
+      // tracked and the purchase is kept as a record. 409 already-bought,
+      // 422 side-not-tracked.
+      const env = await requestJson<Envelope<Purchase>>(
+        `/v1/trips/${encodeURIComponent(tripId)}/purchases`,
+        {
+          method: 'POST',
+          headers: buildHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify(body),
+        },
+      );
+      return env.data;
+    },
+
+    async undoPurchase(tripId, purchaseId) {
+      // 204 No Content: the side is tracked again. A 404 passes through; the
+      // caller treats a missing purchase as already undone (isUndoGone).
+      const path = `/v1/trips/${encodeURIComponent(tripId)}/purchases/${encodeURIComponent(purchaseId)}`;
+      const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
+      await ensureOk(res, path);
+    },
+
+    async getInsights() {
+      // Home insight cards: one per active upcoming trip, copy written by the API.
+      const env = await requestJson<Envelope<InsightsResponse>>('/v1/insights', {
+        method: 'GET',
+        headers: buildHeaders(),
+      });
+      return env.data;
+    },
+
+    async getInsightsSummary() {
+      // Its own call so the cards never wait on the LLM. An LLM problem is
+      // still a 200 with the fallback text.
+      const env = await requestJson<Envelope<InsightsSummary>>('/v1/insights/summary', {
+        method: 'GET',
+        headers: buildHeaders(),
+      });
+      return env.data;
     },
 
     async sendChatMessage(body) {

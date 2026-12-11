@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.constants import TripStatus
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services.excluded_offers import load_trip_exclusions
+from app.services.purchases import has_side_to_track
 from app.services.temporal import trigger_price_check_workflow
 from app.tools.base import BaseTool
 
@@ -137,6 +139,19 @@ class ResumeTripTool(BaseTool):
         trip.status = TripStatus.ACTIVE
         db.add(trip)
         await db.commit()
+
+        # Nothing left to track: resuming starts no check
+        exclusions = await load_trip_exclusions(db, trip.id)
+        if not has_side_to_track(trip, exclusions.bought):
+            return self.success(
+                {
+                    "message": (
+                        f"Resumed '{trip.name}'. Everything on it is booked, so there are no prices to check."
+                    ),
+                    "trip_id": str(trip.id),
+                    "status": TripStatus.ACTIVE.value,
+                }
+            )
 
         # Trigger immediate price check
         workflow_started = True

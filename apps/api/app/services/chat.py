@@ -30,7 +30,7 @@ from app.clients.groq import (
     Message as GroqMessage,
 )
 from app.core.errors import GlobalBudgetExceeded
-from app.core.prompts import build_system_prompt
+from app.core.prompts import TripPurchases, build_system_prompt
 from app.core.telemetry import langfuse_context, observe
 from app.models.message import Message
 from app.models.user import User
@@ -654,6 +654,7 @@ class ChatService:
         thread_id: uuid.UUID | None = None,
         trips: list[Trip] | None = None,
         trip_prices: dict[str, float] | None = None,
+        trip_purchases: TripPurchases | None = None,
     ) -> AsyncGenerator[ChatChunk, None]:
         """Send a message and stream the response.
 
@@ -664,6 +665,7 @@ class ChatService:
             thread_id: Optional existing conversation ID.
             trips: Optional list of user's trips for context.
             trip_prices: Optional dict of trip_id -> current price.
+            trip_purchases: Optional dict of trip_id -> the sides bought.
 
         Yields:
             ChatChunk objects for each piece of the response.
@@ -714,7 +716,7 @@ class ChatService:
         )
 
         # 4. Build system prompt with user context
-        system_prompt = build_system_prompt(user, trips, trip_prices)
+        system_prompt = build_system_prompt(user, trips, trip_prices, trip_purchases)
 
         # 5. Get message history that fits in context window
         history_messages = await self._conversation_svc.get_messages_for_context(
@@ -931,6 +933,7 @@ class ChatService:
         db: AsyncSession,
         trips: list[Trip] | None = None,
         trip_prices: dict[str, float] | None = None,
+        trip_purchases: TripPurchases | None = None,
     ) -> AsyncGenerator[ChatChunk, None]:
         """Continue a conversation after elicitation tool result is saved.
 
@@ -945,6 +948,7 @@ class ChatService:
             db: Database session.
             trips: Optional list of user's trips for context.
             trip_prices: Optional dict of trip_id -> current price.
+            trip_purchases: Optional dict of trip_id -> the sides bought.
 
         Yields:
             ChatChunk objects for each piece of the response.
@@ -960,7 +964,7 @@ class ChatService:
         )
 
         # 1. Build system prompt with user context
-        system_prompt = build_system_prompt(user, trips, trip_prices)
+        system_prompt = build_system_prompt(user, trips, trip_prices, trip_purchases)
 
         # 2. Get message history that fits in context window
         history_messages = await self._conversation_svc.get_messages_for_context(

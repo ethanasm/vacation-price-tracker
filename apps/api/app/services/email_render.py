@@ -7,7 +7,7 @@ imported by the API and by the Temporal worker, whose working directory differs.
 
 from decimal import Decimal
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -28,6 +28,9 @@ class DigestTrip(TypedDict):
     threshold_value: Decimal | None
     threshold_label: str
     trip_url: str
+    # Why a converted threshold applies (a side of the trip is bought),
+    # rendered verbatim under the threshold line.
+    threshold_note: NotRequired[str | None]
 
 
 def _format_price(value: Decimal | None) -> str:

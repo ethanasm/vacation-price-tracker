@@ -7,6 +7,9 @@ export { SegmentedControl, type SegmentedOption } from './segmented-control';
 export { PriceChart } from './price-chart';
 export { ChartViewSwitch } from './chart-view-switch';
 export { PairVerdictCard } from './pair-verdict-card';
+export { Sparkline } from './sparkline';
+export { TripInsightCard } from './trip-insight-card';
+export { InsightsSection, type InsightsApi } from './insights-section';
 // NOTE: settings-cog is deliberately NOT re-exported here — it imports
 // expo-router, and this barrel is consumed by node-run component tests that
 // stub react-native only. Import it directly from './settings-cog'.

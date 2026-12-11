@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, Pause, Play, Pencil, Trash2, type LucideIcon } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
 import type { TripSummary } from '@/lib/api/client';
+import { nothingLeftToTrack } from '@/lib/purchases';
 
 function ActionRow({
   icon: Icon,
@@ -109,12 +110,15 @@ export function TripActionSheet({
 
             {!isExpired ? (
               <>
-                <ActionRow
-                  icon={RefreshCw}
-                  label="Refresh"
-                  onPress={() => onRefresh(shown)}
-                  testID="trip-action-refresh"
-                />
+                {/* A fully booked trip has nothing to price (the API refuses with nothing-to-track). */}
+                {!nothingLeftToTrack(shown) ? (
+                  <ActionRow
+                    icon={RefreshCw}
+                    label="Refresh"
+                    onPress={() => onRefresh(shown)}
+                    testID="trip-action-refresh"
+                  />
+                ) : null}
                 <ActionRow
                   icon={isPaused ? Play : Pause}
                   label={isPaused ? 'Resume' : 'Pause'}

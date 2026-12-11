@@ -8,7 +8,8 @@ from app.core.telemetry import langfuse_context, observe
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.trip import Trip
-from sqlalchemy import func, update
+from app.models.trip_purchase import TripPurchase
+from sqlalchemy import and_, exists, func, or_, update
 from sqlmodel import select
 from temporalio import activity
 
@@ -16,6 +17,19 @@ logger = logging.getLogger(__name__)
 
 # Statuses that should no longer be refreshed by scheduled/manual runs.
 INACTIVE_STATUSES = (TripStatus.PAUSED, TripStatus.EXPIRED)
+
+
+def _still_tracking(flag, kind: str):
+    """The side is tracked and not bought (a bought side is untracked whatever its flag says)."""
+    bought = exists().where(TripPurchase.trip_id == Trip.id, TripPurchase.kind == kind)
+    return and_(flag, ~bought)
+
+
+# A trip whose every side is bought or never tracked has nothing left to check.
+HAS_SIDE_TO_TRACK = or_(
+    _still_tracking(Trip.track_flights, "flight"),
+    _still_tracking(Trip.track_hotels, "hotel"),
+)
 
 
 def is_trip_past(depart_date: date, return_date: date | None, today: date) -> bool:
@@ -70,6 +84,7 @@ async def get_active_trips(user_id: str) -> list[str]:
             select(Trip.id).where(
                 Trip.user_id == uuid.UUID(user_id),
                 Trip.status.notin_(INACTIVE_STATUSES),
+                HAS_SIDE_TO_TRACK,
             )
         )
         trip_ids = [str(trip_id) for trip_id in result.scalars().all()]
@@ -97,7 +112,9 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
     )
     async with AsyncSessionLocal() as session:
         result = await session.execute(
-            select(Trip.user_id).where(Trip.status.notin_(INACTIVE_STATUSES)).distinct()
+            select(Trip.user_id)
+            .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
+            .distinct()
         )
         user_ids = [str(user_id) for user_id in result.scalars().all()]
         logger.info(
