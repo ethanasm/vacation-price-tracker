@@ -2225,4 +2225,59 @@ describe("API Client", () => {
       );
     });
   });
+
+  describe("api.insights", () => {
+    const cards = { data: { trips: [], generated_at: "2026-12-11T06:00:00Z" }, meta: null };
+    const summary = {
+      data: { text: "Good prices now: Bend hotel.", source: "fallback", generated_at: "2026-12-11T06:00:00Z" },
+      meta: null,
+    };
+
+    it("gets the per-trip cards", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => cards });
+
+      await expect(api.insights.get()).resolves.toEqual(cards);
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://localhost:8000/v1/insights",
+        expect.objectContaining({ credentials: "include" })
+      );
+    });
+
+    it("gets the summary", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => summary });
+
+      await expect(api.insights.summary()).resolves.toEqual(summary);
+      expect(mockFetch.mock.calls[0][0]).toBe("https://localhost:8000/v1/insights/summary");
+    });
+
+    it.each([
+      ["get", "Failed to load insights"],
+      ["summary", "Failed to load the insights summary"],
+    ] as const)("%s throws an ApiError with the status on failure", async (method, message) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({ detail: "Service unavailable" }),
+      });
+
+      await expect(api.insights[method]()).rejects.toMatchObject({
+        name: "ApiError",
+        status: 503,
+        message,
+        detail: "Service unavailable",
+      });
+    });
+
+    it("keeps the status when the error body isn't JSON", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => {
+          throw new Error("not json");
+        },
+      });
+
+      await expect(api.insights.get()).rejects.toMatchObject({ status: 500 });
+    });
+  });
 });

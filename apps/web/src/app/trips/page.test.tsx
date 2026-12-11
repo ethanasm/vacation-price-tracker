@@ -1,5 +1,5 @@
 import type React from "react";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import DashboardPage from "./page";
@@ -111,6 +111,10 @@ jest.mock("@/lib/api", () => ({
       updateStatus: jest.fn(),
       refresh: jest.fn(),
     },
+    insights: {
+      get: jest.fn(),
+      summary: jest.fn(),
+    },
   },
   ApiError: class ApiError extends Error {
     status: number;
@@ -203,6 +207,54 @@ const mockApiTrips: TripResponse[] = [
   },
 ];
 
+const emptyInsights = { data: { trips: [], generated_at: "2025-01-21T10:30:00Z" }, meta: null };
+const insightsSummary = {
+  data: { text: "Good prices now: Orlando Family Vacation hotel.", source: "fallback", generated_at: "2025-01-21T10:30:00Z" },
+  meta: null,
+};
+const orlandoInsights = {
+  data: {
+    trips: [
+      {
+        trip_id: "1",
+        name: "Orlando Family Vacation",
+        origin_airport: "SFO",
+        destination_code: "MCO",
+        depart_date: "2025-06-15",
+        return_date: "2025-06-22",
+        all_booked: false,
+        cheapest_now: "2137.50",
+        paid_total: null,
+        headline: "Cheapest now $2,137.50",
+        flights: null,
+        hotels: {
+          kind: "hotel",
+          action: "good_price",
+          chip: "Good price",
+          line: "$12 above its low of $1,233",
+          detail: null,
+          current: "1245.00",
+          low: "1233.00",
+          high: "1400.00",
+          paid: null,
+          low_on: "2025-01-18",
+          counted_days: 6,
+          days_tracked: 6,
+          trend: null,
+          trend_since: null,
+          stale: false,
+          last_priced_at: "2025-01-21T10:30:00Z",
+          points: [],
+          spark_label: null,
+          route: null,
+        },
+      },
+    ],
+    generated_at: "2025-01-21T10:30:00Z",
+  },
+  meta: null,
+};
+
 describe("DashboardPage", () => {
   beforeEach(() => {
     mockPush.mockClear();
@@ -214,6 +266,8 @@ describe("DashboardPage", () => {
     });
     (api.trips.refreshAll as jest.Mock).mockReset();
     (api.trips.getRefreshStatus as jest.Mock).mockReset();
+    (api.insights.get as jest.Mock).mockResolvedValue(emptyInsights);
+    (api.insights.summary as jest.Mock).mockResolvedValue(insightsSummary);
   });
 
   describe("Initial loading and data display", () => {
@@ -376,6 +430,94 @@ describe("DashboardPage", () => {
       // DOM yet.
       await waitFor(() => {
         expect(screen.getByText(/Jun 15/)).toBeInTheDocument();
+      });
+    });
+  });
+
+  describe("Insights column", () => {
+    it("renders while the trip list is still loading", async () => {
+      (api.trips.list as jest.Mock).mockReturnValue(new Promise(() => {}));
+      render(<DashboardPage />);
+
+      expect(screen.getByTestId("insights")).toBeInTheDocument();
+      expect(document.querySelectorAll(".skeletonRow").length).toBeGreaterThan(0);
+    });
+
+    it("renders the cards next to the trips, the table's link still unique within the table", async () => {
+      (api.insights.get as jest.Mock).mockResolvedValue(orlandoInsights);
+      render(<DashboardPage />);
+
+      expect(await screen.findByTestId("insight-card-1")).toBeInTheDocument();
+      expect(await screen.findByText("Good prices now: Orlando Family Vacation hotel.")).toBeInTheDocument();
+      const table = screen.getByRole("table");
+      expect(within(table).getByRole("link", { name: "Orlando Family Vacation" })).toHaveAttribute("href", "/trips/1");
+    });
+
+    it("is absent once the list has loaded empty", async () => {
+      (api.trips.list as jest.Mock).mockResolvedValue({ data: [], meta: { page: 1, total: 0 } });
+      (api.insights.get as jest.Mock).mockResolvedValue(orlandoInsights);
+      render(<DashboardPage />);
+
+      await screen.findByRole("heading", { name: "No trips yet" });
+      expect(screen.queryByTestId("insights")).not.toBeInTheDocument();
+    });
+
+    it("is absent once the list has failed", async () => {
+      (api.trips.list as jest.Mock).mockRejectedValue(new Error("Network error"));
+      (api.insights.get as jest.Mock).mockResolvedValue(orlandoInsights);
+      render(<DashboardPage />);
+
+      await screen.findByRole("heading", { name: "Failed to load trips" });
+      expect(screen.queryByTestId("insights")).not.toBeInTheDocument();
+    });
+
+    describe("refetching", () => {
+      beforeEach(() => {
+        jest.useFakeTimers({ advanceTimers: true });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it("loads once on page load, without a second fetch when the list arrives", async () => {
+        render(<DashboardPage />);
+        await screen.findByText("Orlando Family Vacation");
+
+        await act(async () => {
+          jest.advanceTimersByTime(5000);
+        });
+        expect(api.insights.get).toHaveBeenCalledTimes(1);
+      });
+
+      it("refetches once, after the debounce, when the list reloads", async () => {
+        render(<DashboardPage />);
+        await screen.findByText("Orlando Family Vacation");
+
+        await act(async () => {
+          capturedOnToolResult?.({ name: "create_trip", toolCallId: "call-1", isError: false, result: { name: "New" } });
+        });
+        await waitFor(() => expect(api.trips.list).toHaveBeenCalledTimes(2));
+        expect(api.insights.get).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          jest.advanceTimersByTime(2000);
+        });
+        expect(api.insights.get).toHaveBeenCalledTimes(2);
+      });
+
+      it("refetches once for a burst of SSE price updates", async () => {
+        render(<DashboardPage />);
+        await screen.findByText("Orlando Family Vacation");
+
+        await act(async () => {
+          capturedOnPriceUpdate?.({ trip_id: "1", total_price: "2000.00", updated_at: "2025-01-22T10:00:00Z" });
+          capturedOnPriceUpdate?.({ trip_id: "2", total_price: "2600.00", updated_at: "2025-01-22T10:00:01Z" });
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(2000);
+        });
+        expect(api.insights.get).toHaveBeenCalledTimes(2);
       });
     });
   });

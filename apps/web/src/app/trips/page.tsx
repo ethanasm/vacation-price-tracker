@@ -39,6 +39,7 @@ import type { TripPayload } from "@/components/trip-form";
 import { ChatToggle, useChatExpanded, FloatingChatToggle } from "@/components/dashboard/chat-toggle";
 import { useSSE, type PriceUpdateEvent } from "@/hooks/use-sse";
 import { ElicitationDrawer } from "@/components/chat/elicitation-drawer";
+import { InsightsColumn, type InsightsListState } from "@/components/insights/insights-column";
 import styles from "./page.module.css";
 
 const REFRESH_POLL_INTERVAL = 2000; // Poll every 2 seconds
@@ -381,6 +382,14 @@ export default function DashboardPage() {
   const [isDeletingAll, setIsDeletingAll] = useState(false);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  // The insights column refetches when this changes (it debounces bursts).
+  // Bumped whenever trip data may have moved: a list reload, a price update,
+  // a deleted trip, a status change, a finished single-trip refresh.
+  const [insightsVersion, setInsightsVersion] = useState(0);
+  const bumpInsights = useCallback(() => setInsightsVersion((v) => v + 1), []);
+  // The column loads on mount, alongside the list; only later list loads bump it.
+  const tripsRequestedRef = useRef(false);
+
   // Track pending refresh tool calls: tool call ID → trip ID
   const [pendingRefreshes, setPendingRefreshes] = useState<PendingRefresh[]>([]);
 
@@ -418,7 +427,8 @@ export default function DashboardPage() {
 
     // Clear any pending refresh indicator for this trip
     setPendingRefreshes((prev) => prev.filter((p) => p.tripId !== update.trip_id));
-  }, []);
+    bumpInsights();
+  }, [bumpInsights]);
 
   // Subscribe to SSE for real-time price updates
   const { isConnected } = useSSE({
@@ -433,11 +443,14 @@ export default function DashboardPage() {
   const fetchTrips = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    const isFirstLoad = !tripsRequestedRef.current;
+    tripsRequestedRef.current = true;
 
     try {
       const response = await api.trips.list();
       const displayTrips = response.data.map(mapApiTripToDisplayTrip);
       setTrips(displayTrips);
+      if (!isFirstLoad) bumpInsights();
     } catch (err) {
       console.error("Failed to fetch trips:", err);
       logClientEvent("trip.load.failed", {
@@ -453,7 +466,7 @@ export default function DashboardPage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [bumpInsights]);
 
   // Fetch trips on mount
   useEffect(() => {
@@ -575,8 +588,9 @@ export default function DashboardPage() {
   const handleTripDeleted = useCallback(
     (tripId: string) => {
       setTrips((prev) => prev.filter((t) => t.id !== tripId));
+      bumpInsights();
     },
-    []
+    [bumpInsights]
   );
 
   const handleStatusChange = useCallback(
@@ -584,8 +598,9 @@ export default function DashboardPage() {
       setTrips((prev) =>
         prev.map((t) => (t.id === tripId ? { ...t, status: newStatus } : t))
       );
+      bumpInsights();
     },
-    []
+    [bumpInsights]
   );
 
   const handleUpdatedAtChange = useCallback(
@@ -593,8 +608,9 @@ export default function DashboardPage() {
       setTrips((prev) =>
         prev.map((t) => (t.id === tripId ? { ...t, updated_at: updatedAt } : t))
       );
+      bumpInsights();
     },
-    []
+    [bumpInsights]
   );
 
   const handleDeleteAll = async () => {
@@ -675,6 +691,11 @@ export default function DashboardPage() {
     }
   }, [fetchTrips, pollRefreshStatus]);
 
+  let listState: InsightsListState = "ready";
+  if (error) listState = "error";
+  else if (isLoading) listState = "loading";
+  else if (trips.length === 0) listState = "empty";
+
   return (
     <>
       {/* Page header with title and action buttons */}
@@ -736,8 +757,12 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Two-column layout */}
+      {/* Insights, trip table and chat: named grid areas, see page.module.css */}
       <div className={`${styles.columns} ${!isChatExpanded ? styles.chatCollapsed : ""}`}>
+        {/* Insights: mounted from the start with its own skeleton; hides itself
+            once the list has loaded empty or failed. */}
+        <InsightsColumn version={insightsVersion} listState={listState} className={styles.insightsPanel} />
+
         {/* Trip table panel */}
         <div className={styles.tablePanel}>
           {error ? (

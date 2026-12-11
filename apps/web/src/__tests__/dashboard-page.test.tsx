@@ -85,6 +85,13 @@ jest.mock("../lib/chat-provider", () => ({
   }),
 }));
 
+// The insights column is tested on its own; here it reports what the page hands it.
+jest.mock("../components/insights/insights-column", () => ({
+  InsightsColumn: ({ version, listState }: { version: number; listState: string }) => (
+    <div data-testid="insights" data-version={version} data-list-state={listState} />
+  ),
+}));
+
 // Mock SSE hook
 jest.mock("../hooks/use-sse", () => ({
   useSSE: () => ({
@@ -703,6 +710,91 @@ describe("DashboardPage", () => {
       await waitFor(() => {
         expect(screen.getByText("ERROR")).toBeInTheDocument();
       });
+    });
+  });
+
+  describe("insights column", () => {
+    const column = () => screen.getByTestId("insights");
+
+    it("is handed the list's state: loading, then ready, version unchanged by the first load", async () => {
+      jest.useRealTimers();
+      render(<DashboardPage />);
+      expect(column()).toHaveAttribute("data-list-state", "loading");
+
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", "ready"));
+      expect(column()).toHaveAttribute("data-version", "0");
+    });
+
+    it.each([
+      ["empty", () => mockList.mockResolvedValueOnce({ data: [], meta: { page: 1, total: 0 } })],
+      ["error", () => mockList.mockRejectedValueOnce(new Error("Network error"))],
+    ])("is handed %s when the list loads that way", async (state, arrange) => {
+      jest.useRealTimers();
+      arrange();
+      render(<DashboardPage />);
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", state));
+    });
+
+    it("bumps the version when a retried list load succeeds", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockList.mockRejectedValueOnce(new Error("Network error"));
+      render(<DashboardPage />);
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", "error"));
+
+      await user.click(screen.getByRole("button", { name: /retry/i }));
+
+      await waitFor(() => expect(column()).toHaveAttribute("data-list-state", "ready"));
+      expect(column()).toHaveAttribute("data-version", "1");
+    });
+
+    it("bumps the version when a trip is deleted", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockDeleteTrip.mockResolvedValue(undefined);
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(await screen.findByText("Delete"));
+      await screen.findByText(/permanently delete/i);
+      await user.click(screen.getByRole("button", { name: /delete$/i }));
+
+      await waitFor(() => expect(screen.queryByText("Hawaii Vacation")).not.toBeInTheDocument());
+      expect(column()).toHaveAttribute("data-version", "1");
+    });
+
+    it("bumps the version when a trip's status changes", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockUpdateStatus.mockResolvedValue(undefined);
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(await screen.findByText("Pause"));
+
+      await waitFor(() => expect(mockUpdateStatus).toHaveBeenCalledWith("trip-1", "paused"));
+      await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"));
+    });
+
+    it("bumps the version when a single-trip refresh completes", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockRefreshTrip.mockResolvedValue({ data: { refresh_group_id: "g1" } });
+      mockGetRefreshStatus.mockResolvedValue({
+        data: { status: "completed", total: 1, completed: 1, failed: 0 },
+      });
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+      // The list reload after the refresh fails, so only the refresh itself bumps.
+      mockList.mockRejectedValueOnce(new Error("Network error"));
+
+      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(await screen.findByText("Refresh"));
+
+      await waitFor(() => expect(mockGetRefreshStatus).toHaveBeenCalledWith("g1"), { timeout: 4000 });
+      await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"));
     });
   });
 
