@@ -2,7 +2,7 @@ import type { Purchase } from "../../lib/api";
 import {
   PURCHASE_COPY,
   boughtSides,
-  draftError,
+  draftErrors,
   bookedLine,
   everythingBookedLine,
   formatMoney,
@@ -11,7 +11,7 @@ import {
   purchaseBody,
   purchaseDraft,
   purchaseMarkerLabel,
-  purchaseMarkers,
+  withPurchaseDays,
   purchaseOf,
   purchaseRecordLine,
   syncFormPurchases,
@@ -134,36 +134,46 @@ describe("purchaseDraft", () => {
   });
 });
 
-describe("draftError", () => {
+describe("draftErrors", () => {
   const ok = { label: "Riverhouse", price: "1488.50", purchasedOn: "2026-12-10" };
 
-  it("accepts a complete draft", () => {
-    expect(draftError(ok, TODAY)).toBeNull();
+  it("finds nothing wrong with a complete draft", () => {
+    expect(draftErrors(ok, TODAY)).toEqual({});
   });
 
   it("accepts a dollar sign and thousands separators", () => {
-    expect(draftError({ ...ok, price: "$1,488.50" }, TODAY)).toBeNull();
+    expect(draftErrors({ ...ok, price: "$1,488.50" }, TODAY)).toEqual({});
   });
 
   it.each(["", "0", "-5", "abc", "1.234", "100000.01"])("refuses the price %p", (price) => {
-    expect(draftError({ ...ok, price }, TODAY)).toBe("Enter what you paid, up to $100,000");
+    expect(draftErrors({ ...ok, price }, TODAY)).toEqual({ price: "Enter what you paid, up to $100,000" });
   });
 
   it("accepts the top of the price range", () => {
-    expect(draftError({ ...ok, price: "100000" }, TODAY)).toBeNull();
+    expect(draftErrors({ ...ok, price: "100000" }, TODAY)).toEqual({});
   });
 
   it.each(["", "   ", "x".repeat(201)])("refuses the label %p", (label) => {
-    expect(draftError({ ...ok, label }, TODAY)).toBe("Name what you bought (up to 200 characters)");
+    expect(draftErrors({ ...ok, label }, TODAY)).toEqual({
+      label: "Name what you bought (up to 200 characters)",
+    });
   });
 
-  it.each(["", "2019-12-31", "2026-12-12", "not-a-date"])("refuses the date %p", (purchasedOn) => {
-    expect(draftError({ ...ok, purchasedOn }, TODAY)).toBe("Pick a date from 2020 to today");
+  it.each(["", "2019-12-31", "2026-12-12", "not-a-date", "2026-02-31"])("refuses the date %p", (purchasedOn) => {
+    expect(draftErrors({ ...ok, purchasedOn }, TODAY)).toEqual({ purchasedOn: "Pick a date from 2020 to today" });
   });
 
   it("allows tomorrow for timezone slack and the earliest day", () => {
-    expect(draftError({ ...ok, purchasedOn: "2026-12-11" }, TODAY)).toBeNull();
-    expect(draftError({ ...ok, purchasedOn: "2020-01-01" }, TODAY)).toBeNull();
+    expect(draftErrors({ ...ok, purchasedOn: "2026-12-11" }, TODAY)).toEqual({});
+    expect(draftErrors({ ...ok, purchasedOn: "2020-01-01" }, TODAY)).toEqual({});
+  });
+
+  it("reports every field that is wrong", () => {
+    expect(Object.keys(draftErrors({ label: "", price: "", purchasedOn: "" }, TODAY)).sort()).toEqual([
+      "label",
+      "price",
+      "purchasedOn",
+    ]);
   });
 });
 
@@ -190,27 +200,59 @@ describe("purchaseBody", () => {
   });
 });
 
-describe("purchaseMarkers", () => {
-  const days = ["2026-12-07", "2026-12-08", "2026-12-10"];
+describe("withPurchaseDays", () => {
+  const row = (day: string) => ({ day, label: day, total: 100 });
+  const rows = [row("2026-12-07"), row("2026-12-08"), row("2026-12-10")];
 
-  it("marks the purchase day when it was charted", () => {
-    expect(purchaseMarkers([purchase("flight", { purchased_on: "2026-12-08" })], days)).toEqual([
-      { day: "2026-12-08", label: "Flights bought · $512" },
+  it("marks a charted purchase day without adding a row", () => {
+    const result = withPurchaseDays(rows, [purchase("flight", { purchased_on: "2026-12-08" })]);
+    expect(result.rows).toEqual(rows);
+    expect(result.markers).toEqual([
+      { x: "2026-12-08", label: "Flights bought · $512", position: "insideTopRight" },
     ]);
   });
 
-  it("moves to the next charted day when the purchase day has no check", () => {
-    expect(purchaseMarkers([purchase("flight", { purchased_on: "2026-12-09" })], days)[0].day).toBe("2026-12-10");
+  it("gives a day with no check its own empty row, in date order", () => {
+    const result = withPurchaseDays(rows, [purchase("flight", { purchased_on: "2026-12-09" })]);
+    expect(result.rows.map((r) => r.day)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
+    // The new row has a slot and a label, and no prices.
+    expect(result.rows[2]).toEqual({ day: "2026-12-09", label: "Dec 9" });
+    expect(result.markers[0].x).toBe("Dec 9");
   });
 
-  it("clamps to the chart's ends", () => {
-    expect(purchaseMarkers([purchase("hotel", { purchased_on: "2026-12-01" })], days)[0].day).toBe("2026-12-07");
-    expect(purchaseMarkers([purchase("hotel", { purchased_on: "2026-12-20" })], days)[0].day).toBe("2026-12-10");
+  it("puts a purchase made after the last check on its own day at the end", () => {
+    const result = withPurchaseDays(rows, [purchase("hotel", { purchased_on: "2026-12-11" })]);
+    expect(result.rows.map((r) => r.day)).toEqual(["2026-12-07", "2026-12-08", "2026-12-10", "2026-12-11"]);
+    expect(result.markers[0]).toEqual({ x: "Dec 11", label: "Hotel booked · $1,488.50", position: "insideTopRight" });
   });
 
-  it("draws nothing on an empty chart", () => {
-    expect(purchaseMarkers([purchase("flight")], [])).toEqual([]);
-    expect(purchaseMarkers(undefined, days)).toEqual([]);
+  it("clamps a purchase made before the chart starts to its first day", () => {
+    const result = withPurchaseDays(rows, [purchase("hotel", { purchased_on: "2026-12-01" })]);
+    expect(result.rows).toEqual(rows);
+    expect(result.markers[0]).toMatchObject({ x: "2026-12-07", position: "insideTopLeft" });
+  });
+
+  it("anchors the label to the side with room: left half reads rightward, right half leftward", () => {
+    const five = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"].map(row);
+    const at = (day: string) => withPurchaseDays(five, [purchase("flight", { purchased_on: day })]).markers[0].position;
+    expect(at("2026-12-01")).toBe("insideTopLeft");
+    expect(at("2026-12-02")).toBe("insideTopLeft");
+    expect(at("2026-12-03")).toBe("insideTopRight");
+    expect(at("2026-12-05")).toBe("insideTopRight");
+  });
+
+  it("adds one row for two purchases on the same uncharted day", () => {
+    const result = withPurchaseDays(rows, [
+      purchase("flight", { purchased_on: "2026-12-09" }),
+      purchase("hotel", { purchased_on: "2026-12-09" }),
+    ]);
+    expect(result.rows).toHaveLength(4);
+    expect(result.markers).toHaveLength(2);
+  });
+
+  it("draws nothing on an empty chart or without purchases", () => {
+    expect(withPurchaseDays([], [purchase("flight")])).toEqual({ rows: [], markers: [] });
+    expect(withPurchaseDays(rows, undefined)).toEqual({ rows, markers: [] });
   });
 });
 

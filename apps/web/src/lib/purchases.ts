@@ -170,28 +170,32 @@ function isRealDay(day: string): boolean {
   );
 }
 
+/** A message per field that is wrong; empty when the draft can be sent. */
+export type DraftErrors = Partial<Record<keyof PurchaseDraft, string>>;
+
 /**
- * The first problem with a draft, or null. Mirrors the API's limits: price
- * above 0 and at most $100,000 with up to 2 decimals, a 1–200 character
- * label, and a date from 2020-01-01 to tomorrow (timezone slack).
+ * What's wrong with a draft, by field. Mirrors the API's limits: price above
+ * 0 and at most $100,000 with up to 2 decimals, a 1–200 character label, and
+ * a date from 2020-01-01 to tomorrow (timezone slack).
  */
-export function draftError(draft: PurchaseDraft, today: Date): string | null {
+export function draftErrors(draft: PurchaseDraft, today: Date): DraftErrors {
+  const errors: DraftErrors = {};
   const price = plainPrice(draft.price);
   const amount = Number.parseFloat(price);
   if (!/^\d+(\.\d{1,2})?$/.test(price) || amount <= 0 || amount > MAX_PRICE) {
-    return "Enter what you paid, up to $100,000";
+    errors.price = "Enter what you paid, up to $100,000";
   }
   const label = draft.label.trim();
   if (label.length === 0 || label.length > MAX_LABEL) {
-    return "Name what you bought (up to 200 characters)";
+    errors.label = "Name what you bought (up to 200 characters)";
   }
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const day = draft.purchasedOn;
   if (!isRealDay(day) || day < EARLIEST_DAY || day > localIsoDate(tomorrow)) {
-    return "Pick a date from 2020 to today";
+    errors.purchasedOn = "Pick a date from 2020 to today";
   }
-  return null;
+  return errors;
 }
 
 /** The POST body for a valid draft. */
@@ -210,22 +214,53 @@ export function purchaseBody(
   return body;
 }
 
+/** Where a marker's label sits: reading rightward from the line, or leftward. */
+export type MarkerPosition = "insideTopLeft" | "insideTopRight";
+
+/** A chart row: a day slot on the x-axis, keyed by its label. */
+interface DayRow {
+  day: string;
+  label: string;
+}
+
 /**
- * Chart markers for the purchases. The chart's x-axis is one category per
- * charted day, so a marker sits on its purchase day when that day was charted,
- * otherwise on the next charted day, clamped to the chart's ends.
+ * Give each purchase a slot on the chart at its own date, and a marker there.
+ *
+ * The chart's x-axis is one category per row, so a purchase day with no check
+ * gets an empty row (a slot and a label, no prices), inserted in date order;
+ * the lines bridge it. A purchase before the chart's first day is clamped to
+ * that day rather than stretching the chart back. One after the last check
+ * (the usual case: bought today, last checked yesterday) extends the chart to
+ * its day. The label reads rightward in the left half of the plot and
+ * leftward in the right half, so it stays inside the plot.
  */
-export function purchaseMarkers(
+export function withPurchaseDays<T extends DayRow>(
+  rows: readonly T[],
   purchases: readonly Purchase[] | null | undefined,
-  days: readonly string[],
-): { day: string; label: string }[] {
-  if (!purchases || days.length === 0) return [];
-  const sorted = [...days].sort((a, b) => a.localeCompare(b));
-  return purchases.map((p) => ({
-    day:
-      sorted.find((day) => day >= p.purchased_on) ?? sorted[sorted.length - 1],
+): { rows: (T | DayRow)[]; markers: { x: string; label: string; position: MarkerPosition }[] } {
+  if (!purchases?.length || rows.length === 0) return { rows: [...rows], markers: [] };
+  // ISO days sort by date as strings.
+  const firstDay = rows.map((row) => row.day).sort((a, b) => a.localeCompare(b))[0];
+  const placed = purchases.map((p) => ({
+    day: p.purchased_on.localeCompare(firstDay) < 0 ? firstDay : p.purchased_on,
     label: purchaseMarkerLabel(p),
   }));
+
+  const merged: (T | DayRow)[] = [...rows];
+  for (const { day } of placed) {
+    if (!merged.some((row) => row.day === day)) {
+      merged.push({ day, label: formatDayLabel(day) });
+    }
+  }
+  merged.sort((a, b) => a.day.localeCompare(b.day));
+
+  const last = merged.length - 1;
+  const markers = placed.map(({ day, label }) => {
+    const index = merged.findIndex((row) => row.day === day);
+    const position: MarkerPosition = index * 2 >= last ? "insideTopRight" : "insideTopLeft";
+    return { x: merged[index].label, label, position };
+  });
+  return { rows: merged, markers };
 }
 
 /** The edit form's tracking state for the two sides. */

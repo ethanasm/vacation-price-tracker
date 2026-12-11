@@ -827,6 +827,7 @@ export default function DashboardPage() {
                       onDeleted={() => handleTripDeleted(trip.id)}
                       onStatusChange={handleStatusChange}
                       onUpdatedAtChange={handleUpdatedAtChange}
+                      nothingToTrack={trip.all_booked}
                     >
                       <TableRow className={styles.clickableRow}>
                         <TableCell className="font-medium">
@@ -864,6 +865,7 @@ export default function DashboardPage() {
                           onDeleted={() => handleTripDeleted(trip.id)}
                           onStatusChange={handleStatusChange}
                           onUpdatedAtChange={handleUpdatedAtChange}
+                          nothingToTrack={trip.all_booked}
                         />
                       </TableRow>
                     </TripRowContextMenu>

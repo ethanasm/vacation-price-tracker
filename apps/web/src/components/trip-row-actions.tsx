@@ -42,6 +42,11 @@ interface TripActionsProps {
   onDeleted: () => void;
   onStatusChange: (tripId: string, newStatus: TripStatus) => void;
   onUpdatedAtChange: (tripId: string, updatedAt: string) => void;
+  /**
+   * Every side is bought or never tracked: the API refuses a refresh (409
+   * nothing-to-track), so it isn't offered, as on the trip page.
+   */
+  nothingToTrack?: boolean;
 }
 
 const REFRESH_POLL_INTERVAL = 2000;
@@ -207,6 +212,7 @@ export function TripRowContextMenu({
   onDeleted,
   onStatusChange,
   onUpdatedAtChange,
+  nothingToTrack = false,
   children,
 }: TripActionsProps & { children: React.ReactNode }) {
   const actions = useTripActions({ tripId, tripName, tripStatus, onRefresh, onDeleted, onStatusChange, onUpdatedAtChange });
@@ -218,10 +224,12 @@ export function TripRowContextMenu({
         <ContextMenuContent>
           {!actions.isExpired && (
             <>
-              <ContextMenuItem onClick={actions.handleRefresh} disabled={actions.isRefreshing}>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Refresh
-              </ContextMenuItem>
+              {!nothingToTrack && (
+                <ContextMenuItem onClick={actions.handleRefresh} disabled={actions.isRefreshing}>
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  Refresh
+                </ContextMenuItem>
+              )}
               <ContextMenuItem onClick={actions.handleToggleStatus} disabled={actions.isTogglingStatus}>
                 {actions.isPaused ? <Play className="mr-2 h-4 w-4" /> : <Pause className="mr-2 h-4 w-4" />}
                 {actions.isPaused ? "Resume" : "Pause"}
@@ -266,6 +274,7 @@ export function TripRowKebab({
   onDeleted,
   onStatusChange,
   onUpdatedAtChange,
+  nothingToTrack = false,
 }: TripActionsProps) {
   const actions = useTripActions({ tripId, tripName, tripStatus, onRefresh, onDeleted, onStatusChange, onUpdatedAtChange });
 
@@ -286,10 +295,12 @@ export function TripRowKebab({
         <DropdownMenuContent align="end">
           {!actions.isExpired && (
             <>
-              <DropdownMenuItem onClick={actions.handleRefresh} disabled={actions.isRefreshing}>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Refresh
-              </DropdownMenuItem>
+              {!nothingToTrack && (
+                <DropdownMenuItem onClick={actions.handleRefresh} disabled={actions.isRefreshing}>
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  Refresh
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={actions.handleToggleStatus} disabled={actions.isTogglingStatus}>
                 {actions.isPaused ? <Play className="mr-2 h-4 w-4" /> : <Pause className="mr-2 h-4 w-4" />}
                 {actions.isPaused ? "Resume" : "Pause"}

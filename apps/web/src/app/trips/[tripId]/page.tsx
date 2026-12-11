@@ -52,7 +52,6 @@ import { useSSEContextOptional } from "@/lib/sse-provider";
 import {
   PROVIDER_META,
   aggregateDailyPriceHistory,
-  formatDayLabel,
   flightStableKey,
   hotelStableKey,
   parsePrice,
@@ -88,7 +87,7 @@ import {
   nothingLeftToTrack,
   purchaseBody,
   purchaseDraft,
-  purchaseMarkers,
+  withPurchaseDays,
   purchaseOf,
   type PurchaseDraft,
 } from "@/lib/purchases";
@@ -192,7 +191,7 @@ function PriceHistoryChart({
   selectedFlightKey,
   selectedFlightLabel,
   nowValue,
-  markers = [],
+  purchases = [],
 }: {
   /** Daily aggregated tracked data; can be empty (e.g. only degraded snapshots). */
   chartData: DailyPricePoint[];
@@ -206,8 +205,8 @@ function PriceHistoryChart({
   selectedFlightKey: string | null;
   selectedFlightLabel?: string;
   nowValue?: number | null;
-  /** Purchase markers: x is a charted day's axis label (see purchaseMarkers). */
-  markers?: { x: string; label: string }[];
+  /** Bought sides, each marked on its own day (see withPurchaseDays). */
+  purchases?: Purchase[];
 }) {
   if (trackedData.length === 0) {
     return (
@@ -227,7 +226,9 @@ function PriceHistoryChart({
   const isFlight = view === "flight";
   const isHotel = view === "hotel";
   // Google's data lives in the Flight view only; other views plot tracked days.
-  const chartData: ChartRow[] = isFlight ? mergeRouteHistory(trackedData, routePoints) : trackedData;
+  const baseRows: ChartRow[] = isFlight ? mergeRouteHistory(trackedData, routePoints) : trackedData;
+  // A purchase day with no check gets an empty slot so its marker sits on its own date.
+  const { rows: chartData, markers } = withPurchaseDays(baseRows, purchases);
   const showRoute = isFlight && routePoints.length > 0;
   const showBand = isFlight && band !== null;
   // Total keeps Recharts' default scale (unchanged); Flight/Hotel fit their own.
@@ -330,7 +331,7 @@ function PriceHistoryChart({
               strokeDasharray="3 3"
               label={{
                 value: marker.label,
-                position: "insideTopLeft",
+                position: marker.position,
                 fontSize: 11,
                 fill: "hsl(var(--muted-foreground))",
               }}
@@ -344,6 +345,7 @@ function PriceHistoryChart({
               stroke="var(--color-total)"
               strokeWidth={2.5}
               dot={{ r: 3, fill: "var(--color-total)", strokeWidth: 0 }}
+              connectNulls
             />
           )}
           {/* Google's route history before tracking began — dotted. */}
@@ -369,6 +371,7 @@ function PriceHistoryChart({
               strokeWidth={1.5}
               strokeDasharray="4 4"
               dot={isFlight ? { r: 3, fill: "var(--color-minFlight)", strokeWidth: 0 } : false}
+              connectNulls
             />
           )}
           {!isFlight && (
@@ -379,6 +382,7 @@ function PriceHistoryChart({
               strokeWidth={1.5}
               strokeDasharray="4 4"
               dot={false}
+              connectNulls
             />
           )}
           {/* Selected (flight + hotel) — same color as min, but solid + dots */}
@@ -1413,10 +1417,6 @@ export default function TripDetailPage({
   const purchases = trip?.purchases ?? [];
   // Every side bought or never tracked: records only, no prices.
   const allBooked = nothingLeftToTrack({ trackFlights, trackHotels }, purchases);
-  const chartMarkers = purchaseMarkers(
-    purchases,
-    trackedChartData.map((row) => row.day)
-  ).map((marker) => ({ x: formatDayLabel(marker.day), label: marker.label }));
 
   if (isLoading) {
     return <LoadingSkeleton />;
@@ -1782,7 +1782,7 @@ export default function TripDetailPage({
                       ? effectiveHotelPrice
                       : effectiveTotalPrice
                 }
-                markers={chartMarkers}
+                purchases={purchases}
               />
             </CardContent>
           </Card>

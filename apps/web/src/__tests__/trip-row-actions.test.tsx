@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -139,6 +139,22 @@ describe("TripRowKebab", () => {
       expect(screen.queryByText("Refresh")).not.toBeInTheDocument();
       expect(screen.queryByText("Pause")).not.toBeInTheDocument();
       expect(screen.queryByText("Resume")).not.toBeInTheDocument();
+    });
+  });
+
+  it("hides Refresh for a trip with nothing left to track, keeping Pause", async () => {
+    jest.useRealTimers();
+    const user = setupUser();
+    render(
+      <table><tbody><tr>
+        <TripRowKebab {...defaultProps} nothingToTrack />
+      </tr></tbody></table>
+    );
+    await user.click(screen.getByLabelText("Trip actions"));
+    await waitFor(() => {
+      expect(screen.getByText("Edit")).toBeInTheDocument();
+      expect(screen.getByText("Pause")).toBeInTheDocument();
+      expect(screen.queryByText("Refresh")).not.toBeInTheDocument();
     });
   });
 
@@ -455,5 +471,26 @@ describe("TripRowContextMenu", () => {
       </TripRowContextMenu>
     );
     expect(screen.getByText("Child content")).toBeInTheDocument();
+  });
+
+  it("offers Refresh on right-click while something is tracked", async () => {
+    render(
+      <TripRowContextMenu {...defaultProps}>
+        <div>Row</div>
+      </TripRowContextMenu>
+    );
+    fireEvent.contextMenu(screen.getByText("Row"));
+    await waitFor(() => expect(screen.getByText("Refresh")).toBeInTheDocument());
+  });
+
+  it("hides Refresh on right-click for a trip with nothing left to track", async () => {
+    render(
+      <TripRowContextMenu {...defaultProps} nothingToTrack>
+        <div>Row</div>
+      </TripRowContextMenu>
+    );
+    fireEvent.contextMenu(screen.getByText("Row"));
+    await waitFor(() => expect(screen.getByText("Edit")).toBeInTheDocument());
+    expect(screen.queryByText("Refresh")).not.toBeInTheDocument();
   });
 });

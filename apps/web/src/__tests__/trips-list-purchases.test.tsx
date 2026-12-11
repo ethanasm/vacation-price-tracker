@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import DashboardPage from "@/app/trips/page";
 
 // next/navigation router (used by trip-row-actions and elsewhere)
@@ -178,6 +179,14 @@ describe("Trip list with purchases", () => {
     const row = await rowFor("Lisbon");
     expect(within(row).getByText("Booked · $2,000.50")).toBeInTheDocument();
     expect(within(row).queryByText("—")).not.toBeInTheDocument();
+  });
+
+  it("offers no Refresh for a trip with nothing left to track", async () => {
+    render(<DashboardPage />);
+    const lisbon = await rowFor("Lisbon");
+    await userEvent.click(within(lisbon).getByLabelText("Trip actions"));
+    await waitFor(() => expect(screen.getByText("Edit")).toBeInTheDocument());
+    expect(screen.queryByText("Refresh")).not.toBeInTheDocument();
   });
 
   it("adds nothing to a trip with no purchases", async () => {

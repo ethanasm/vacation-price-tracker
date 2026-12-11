@@ -8,14 +8,18 @@ jest.mock("@/lib/sse-provider", () => ({ useSSEContextOptional: () => null }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 jest.mock("recharts", () => ({
-  LineChart: ({ children }: { children: React.ReactNode }) => <div data-testid="line-chart">{children}</div>,
+  LineChart: ({ children, data }: { children: React.ReactNode; data: { day: string }[] }) => (
+    <div data-testid="line-chart" data-days={data.map((row) => row.day).join(",")}>
+      {children}
+    </div>
+  ),
   Line: () => <div data-testid="chart-line" />,
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
   ReferenceArea: () => null,
-  ReferenceLine: ({ x, label }: { x: string; label: { value: string } }) => (
-    <div data-testid="chart-marker" data-x={x}>
+  ReferenceLine: ({ x, label }: { x: string; label: { value: string; position: string } }) => (
+    <div data-testid="chart-marker" data-x={x} data-position={label.position}>
       {label.value}
     </div>
   ),
@@ -245,13 +249,38 @@ describe("Mark as bought on trip detail", () => {
     );
   });
 
-  it("won't submit an empty price", async () => {
+  it("shows a field's error once it is touched, linked to the field", async () => {
     await renderPage();
     await userEvent.click(screen.getByTestId("mark-bought-flight"));
     const dialog = screen.getByRole("alertdialog");
-    await userEvent.clear(within(dialog).getByLabelText("Paid"));
-    expect(within(dialog).getByRole("button", { name: "Mark bought" })).toBeDisabled();
-    expect(within(dialog).getByText("Enter what you paid, up to $100,000")).toBeInTheDocument();
+    const paid = within(dialog).getByLabelText("Paid");
+    await userEvent.clear(paid);
+    // Not yet: the field still has focus.
+    expect(within(dialog).queryByText("Enter what you paid, up to $100,000")).not.toBeInTheDocument();
+    expect(paid).toHaveAttribute("aria-invalid", "false");
+
+    await userEvent.tab();
+    const error = within(dialog).getByText("Enter what you paid, up to $100,000");
+    expect(paid).toHaveAttribute("aria-invalid", "true");
+    expect(paid.getAttribute("aria-describedby")).toBe(error.id);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mark bought" }));
+    expect(markBought).not.toHaveBeenCalled();
+  });
+
+  it("shows untouched fields' errors when submit is attempted", async () => {
+    await renderPage();
+    await userEvent.click(screen.getByTestId("mark-bought-flight"));
+    const dialog = screen.getByRole("alertdialog");
+    const name = within(dialog).getByLabelText("Flights");
+    // Cleared but never left: no error yet.
+    fireEvent.change(name, { target: { value: "" } });
+    expect(within(dialog).queryByText("Name what you bought (up to 200 characters)")).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mark bought" }));
+    expect(within(dialog).getByText("Name what you bought (up to 200 characters)")).toBeInTheDocument();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(markBought).not.toHaveBeenCalled();
   });
 
   it("sends the chosen date, and refuses one before 2020", async () => {
@@ -260,8 +289,9 @@ describe("Mark as bought on trip detail", () => {
     const dialog = screen.getByRole("alertdialog");
     const date = within(dialog).getByLabelText("Date");
     fireEvent.change(date, { target: { value: "2019-12-31" } });
+    fireEvent.blur(date);
     expect(within(dialog).getByText("Pick a date from 2020 to today")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Mark bought" })).toBeDisabled();
+    expect(date).toHaveAttribute("aria-invalid", "true");
 
     fireEvent.change(date, { target: { value: "2026-07-30" } });
     await userEvent.click(within(dialog).getByRole("button", { name: "Mark bought" }));
@@ -345,7 +375,7 @@ describe("A trip with its flights bought", () => {
     expect(screen.queryByText("No flight offers available")).not.toBeInTheDocument();
   });
 
-  it("hides the route-insights line", async () => {
+  it("shows the route-insights line while flights are tracked", async () => {
     getDetails.mockResolvedValue(TRACKING_BOTH);
     await renderPage();
     expect(screen.getByTestId("route-line")).toBeInTheDocument();
@@ -363,6 +393,21 @@ describe("A trip with its flights bought", () => {
     const marker = screen.getByTestId("chart-marker");
     expect(marker).toHaveTextContent("Flights bought · $512");
     expect(marker).toHaveAttribute("data-x", "Aug 1");
+  });
+
+  it("puts a purchase made after the last check on its own day, label anchored leftward", async () => {
+    getDetails.mockResolvedValue(
+      detail(
+        { track_flights: false, purchases: [{ ...FLIGHTS_BOUGHT, purchased_on: "2026-08-03" }] },
+        [],
+        [RIVER, EVIVA],
+      ),
+    );
+    await renderPage();
+    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2026-08-01,2026-08-03");
+    const marker = screen.getByTestId("chart-marker");
+    expect(marker).toHaveAttribute("data-x", "Aug 3");
+    expect(marker).toHaveAttribute("data-position", "insideTopRight");
   });
 
   it("undoes the purchase and refetches", async () => {
