@@ -17,6 +17,7 @@ import {
   everythingBookedLine,
   formatMoney,
   isUndoGone,
+  markerLabelPlacement,
   markPrefill,
   markableSides,
   nothingLeftToTrack,
@@ -393,5 +394,27 @@ describe('purchaseMarkerIndex', () => {
   it('falls back to the next day when the slot was not added', () => {
     assert.equal(purchaseMarkerIndex(points, '2026-12-08'), 3);
     assert.equal(purchaseMarkerIndex(points, '2026-12-10'), 4);
+  });
+});
+
+describe('markerLabelPlacement', () => {
+  const plotBottom = 18;
+
+  it('sits at the foot of the plot, clear of the Now badge in the top-right corner', () => {
+    // Bought today: the marker is at the right edge, right under the badge.
+    const today = markerLabelPlacement(316, 320, 0, plotBottom);
+    assert.equal('top' in today, false);
+    assert.deepEqual(today, { right: 8, bottom: 22 });
+  });
+
+  it('reads rightward from a line in the left half and leftward in the right half', () => {
+    assert.deepEqual(markerLabelPlacement(100, 320, 0, plotBottom), { left: 104, bottom: 22 });
+    assert.deepEqual(markerLabelPlacement(200, 320, 0, plotBottom), { right: 124, bottom: 22 });
+    assert.deepEqual(markerLabelPlacement(330, 320, 0, plotBottom), { right: 0, bottom: 22 });
+  });
+
+  it('climbs a line for each later marker', () => {
+    assert.equal(markerLabelPlacement(100, 320, 1, plotBottom).bottom, 38);
+    assert.equal(markerLabelPlacement(100, 320, 2, plotBottom).bottom, 54);
   });
 });

@@ -233,15 +233,26 @@ export function purchaseBody(
   return body;
 }
 
-/** Where a marker's label sits: reading rightward from the line, or leftward. */
-export type MarkerPosition = "insideTopLeft" | "insideTopRight";
+/**
+ * Where a marker's label sits: at the foot of the plot, reading rightward from
+ * the line or leftward. Never the top: the chart's "Now" badge holds the
+ * top-right corner, where a purchase made today lands.
+ */
+export type MarkerPosition = "insideBottomLeft" | "insideBottomRight";
 
-/** A purchase marker: its x slot, label, which way the label reads, and its line (0 = top). */
+/** Vertical step between stacked marker labels, in px (their fontSize is 11). */
+export const MARKER_LINE_HEIGHT = 14;
+
+/**
+ * A purchase marker: its x slot, label, which way the label reads, its line
+ * (0 = bottom) and that line's vertical offset in px (negative = up).
+ */
 export interface PurchaseMarker {
   x: string;
   label: string;
   position: MarkerPosition;
   tier: number;
+  dy: number;
 }
 
 /** A chart row: a day slot on the x-axis, keyed by its label. */
@@ -258,10 +269,11 @@ interface DayRow {
  * the lines bridge it. A purchase before the chart's first day is clamped to
  * that day rather than stretching the chart back. One after the last check
  * (the usual case: bought today, last checked yesterday) extends the chart to
- * its day. The label reads rightward in the left half of the plot and
- * leftward in the right half, so it stays inside the plot. Each later marker's
- * label drops a line (`tier`), as on mobile, so two purchases on the same or
- * nearby days don't print over each other.
+ * its day. Labels sit at the foot of the plot, clear of the "Now" badge in
+ * the top-right corner (as on mobile). The label reads rightward in the left
+ * half of the plot and leftward in the right half, so it stays inside the
+ * plot. Each later marker's label climbs a line (`tier`, `dy`), as on mobile,
+ * so two purchases on the same or nearby days don't print over each other.
  */
 export function withPurchaseDays<T extends DayRow>(
   rows: readonly T[],
@@ -286,8 +298,10 @@ export function withPurchaseDays<T extends DayRow>(
   const last = merged.length - 1;
   const markers = placed.map(({ day, label }, tier) => {
     const index = merged.findIndex((row) => row.day === day);
-    const position: MarkerPosition = index * 2 >= last ? "insideTopRight" : "insideTopLeft";
-    return { x: merged[index].label, label, position, tier };
+    const position: MarkerPosition = index * 2 >= last ? "insideBottomRight" : "insideBottomLeft";
+    // 0 rather than -0 for the first line.
+    const dy = tier === 0 ? 0 : -tier * MARKER_LINE_HEIGHT;
+    return { x: merged[index].label, label, position, tier, dy };
   });
   return { rows: merged, markers };
 }

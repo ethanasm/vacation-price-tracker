@@ -1,5 +1,6 @@
 import type { Purchase } from "../../lib/api";
 import {
+  MARKER_LINE_HEIGHT,
   PURCHASE_COPY,
   boughtSides,
   draftErrors,
@@ -253,7 +254,7 @@ describe("withPurchaseDays", () => {
     const result = withPurchaseDays(rows, [purchase("flight", { purchased_on: "2026-12-08" })]);
     expect(result.rows).toEqual(rows);
     expect(result.markers).toEqual([
-      { x: "2026-12-08", label: "Flights bought · $512", position: "insideTopRight", tier: 0 },
+      { x: "2026-12-08", label: "Flights bought · $512", position: "insideBottomRight", tier: 0, dy: 0 },
     ]);
   });
 
@@ -271,24 +272,36 @@ describe("withPurchaseDays", () => {
     expect(result.markers[0]).toEqual({
       x: "Dec 11",
       label: "Hotel booked · $1,488.50",
-      position: "insideTopRight",
+      position: "insideBottomRight",
       tier: 0,
+      dy: 0,
     });
   });
 
   it("clamps a purchase made before the chart starts to its first day", () => {
     const result = withPurchaseDays(rows, [purchase("hotel", { purchased_on: "2026-12-01" })]);
     expect(result.rows).toEqual(rows);
-    expect(result.markers[0]).toMatchObject({ x: "2026-12-07", position: "insideTopLeft" });
+    expect(result.markers[0]).toMatchObject({ x: "2026-12-07", position: "insideBottomLeft" });
+  });
+
+  it("anchors labels at the foot of the plot, clear of the Now badge in its top-right corner", () => {
+    // Bought today, the usual case: the marker is the chart's last day, right under the badge.
+    const today = withPurchaseDays(rows, [purchase("flight", { purchased_on: "2026-12-11" })]).markers[0];
+    expect(today.position).toBe("insideBottomRight");
+    const all = withPurchaseDays(rows, [
+      purchase("flight", { purchased_on: "2026-12-01" }),
+      purchase("hotel", { purchased_on: "2026-12-11" }),
+    ]).markers;
+    expect(all.map((m) => m.position.startsWith("insideBottom"))).toEqual([true, true]);
   });
 
   it("anchors the label to the side with room: left half reads rightward, right half leftward", () => {
     const five = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"].map(row);
     const at = (day: string) => withPurchaseDays(five, [purchase("flight", { purchased_on: day })]).markers[0].position;
-    expect(at("2026-12-01")).toBe("insideTopLeft");
-    expect(at("2026-12-02")).toBe("insideTopLeft");
-    expect(at("2026-12-03")).toBe("insideTopRight");
-    expect(at("2026-12-05")).toBe("insideTopRight");
+    expect(at("2026-12-01")).toBe("insideBottomLeft");
+    expect(at("2026-12-02")).toBe("insideBottomLeft");
+    expect(at("2026-12-03")).toBe("insideBottomRight");
+    expect(at("2026-12-05")).toBe("insideBottomRight");
   });
 
   it("adds one row for two purchases on the same uncharted day", () => {
@@ -309,6 +322,8 @@ describe("withPurchaseDays", () => {
       ["2026-12-08", 0],
       ["2026-12-08", 1],
     ]);
+    // Anchored at the foot, each later label climbs a line rather than dropping out of the plot.
+    expect(result.markers.map((m) => m.dy)).toEqual([0, -MARKER_LINE_HEIGHT]);
   });
 
   it("stacks the second label on nearby days too, where they can still collide", () => {

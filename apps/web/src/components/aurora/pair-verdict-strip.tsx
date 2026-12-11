@@ -1,6 +1,6 @@
 import type { RouteInsights } from "@/lib/api";
 import { formatPrice, formatShortDate } from "@/lib/format";
-import { type PairVerdict, routeLevelWord } from "@/lib/pair-verdict";
+import { type PairVerdict, routeLevelWord, type VerdictCopy, verdictCopy } from "@/lib/pair-verdict";
 import styles from "./pair-verdict-strip.module.css";
 
 const TONE_CLASS = {
@@ -23,22 +23,18 @@ function chipText(v: PairVerdict): string {
   }
 }
 
-function Headline({ verdict }: { verdict: PairVerdict }) {
+function Headline({ verdict, copy }: { verdict: PairVerdict; copy: VerdictCopy }) {
   if (verdict.state === "learning") {
     const days = verdict.countedDays;
     return (
       <>
-        <div className={styles.headline}>
-          {days === 0
-            ? "Waiting for the first full check of this pair."
-            : `Tracking this pair for ${days} ${days === 1 ? "day" : "days"}.`}
-        </div>
+        <div className={styles.headline}>{days === 0 ? copy.waiting : copy.tracking(days)}</div>
         <div className={styles.sub}>A verdict needs about 5 days of prices.</div>
       </>
     );
   }
   if (verdict.state === "lowest") {
-    return <div className={styles.headline}>A good time to book this pair.</div>;
+    return <div className={styles.headline}>{copy.goodTime}</div>;
   }
   return (
     <div className={styles.headline}>
@@ -105,16 +101,18 @@ export function PairVerdictStrip({
   hotelLabel: string | null;
 }>) {
   const names = [flightLabel, hotelLabel].filter(Boolean).join(" + ");
+  // A null label is a side that isn't tracked (see pairLabels).
+  const copy = verdictCopy({ trackFlights: flightLabel !== null, trackHotels: hotelLabel !== null });
   const showRoute = insights !== null && hasRouteContent(insights);
   const showGauge = verdict.state !== "learning" && verdict.low !== null && verdict.high !== null;
   return (
-    <section className={styles.strip} aria-label="Pair price verdict" data-testid="pair-verdict-strip">
+    <section className={styles.strip} aria-label={copy.label} data-testid="pair-verdict-strip">
       <div className={styles.verdictCol}>
         <div className={styles.kickerRow}>
           <span className={styles.kicker}>Your pick right now</span>
           <span className={`${styles.chip} ${styles[TONE_CLASS[verdict.state]]}`}>{chipText(verdict)}</span>
         </div>
-        <Headline verdict={verdict} />
+        <Headline verdict={verdict} copy={copy} />
         {names && <div className={styles.src}>{names}</div>}
         {verdict.stale && verdict.lastCheckedAt && (
           <div className={styles.src}>Last checked {formatShortDate(verdict.lastCheckedAt)}</div>
@@ -131,7 +129,7 @@ export function PairVerdictStrip({
         </div>
       )}
       <div className={`${styles.src} ${styles.footnote}`}>
-        {showRoute ? "Pair range from your tracking · route fares via Google Flights" : "Pair range from your tracking"}
+        {showRoute ? `${copy.range} · route fares via Google Flights` : copy.range}
       </div>
     </section>
   );

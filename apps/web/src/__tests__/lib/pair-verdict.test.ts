@@ -6,6 +6,7 @@ import {
   pairTrend,
   routeLevelWord,
   type VerdictInput,
+  verdictCopy,
 } from "../../lib/pair-verdict";
 import { flightStableKey, hotelStableKey } from "../../lib/price-history";
 
@@ -305,5 +306,40 @@ describe("pairTrend", () => {
     const flightOnly = { ...both(), selectedHotelKey: null, trackHotels: false };
     const history = [snap(dayIso(2), 975, null), snap(dayIso(1), 1000, null)];
     expect(pairTrend(history, flightOnly)).toEqual({ percent: "-2.5%", down: true });
+  });
+});
+
+describe("verdictCopy", () => {
+  it("keeps the pair copy when both sides are tracked", () => {
+    const copy = verdictCopy({ trackFlights: true, trackHotels: true });
+    expect(copy.waiting).toBe("Waiting for the first full check of this pair.");
+    expect(copy.tracking(1)).toBe("Tracking this pair for 1 day.");
+    expect(copy.tracking(3)).toBe("Tracking this pair for 3 days.");
+    expect(copy.goodTime).toBe("A good time to book this pair.");
+    expect(copy.range).toBe("Pair range from your tracking");
+    expect(copy.label).toBe("Pair price verdict");
+  });
+
+  it("names the hotel when only the hotel is left (flights bought or never tracked)", () => {
+    const copy = verdictCopy({ trackFlights: false, trackHotels: true });
+    expect(copy.waiting).toBe("Waiting for the first full check of this hotel.");
+    expect(copy.tracking(1)).toBe("Tracking this hotel for 1 day.");
+    expect(copy.tracking(4)).toBe("Tracking this hotel for 4 days.");
+    expect(copy.goodTime).toBe("A good time to book this hotel.");
+    expect(copy.range).toBe("Hotel range from your tracking");
+    expect(copy.label).toBe("Hotel price verdict");
+  });
+
+  it("names the flights when only flights are left", () => {
+    const copy = verdictCopy({ trackFlights: true, trackHotels: false });
+    expect(copy.waiting).toBe("Waiting for the first full check of these flights.");
+    expect(copy.tracking(2)).toBe("Tracking these flights for 2 days.");
+    expect(copy.goodTime).toBe("A good time to book these flights.");
+    expect(copy.range).toBe("Flight range from your tracking");
+    expect(copy.label).toBe("Flight price verdict");
+  });
+
+  it("falls back to the pair copy when nothing is tracked", () => {
+    expect(verdictCopy({ trackFlights: false, trackHotels: false }).goodTime).toBe("A good time to book this pair.");
   });
 });

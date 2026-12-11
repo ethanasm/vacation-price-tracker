@@ -8,6 +8,7 @@ import {
   pairTrend,
   routeLevelWord,
   type VerdictInput,
+  verdictCopy,
 } from '../pair-verdict';
 import {
   flightStableKey,
@@ -330,4 +331,37 @@ test('pairTrend prices only the tracked side of a flight-only trip', () => {
   const flightOnly = { ...both(), selectedHotelKey: null, trackHotels: false };
   const history = [snap(dayIso(2), 975, null), snap(dayIso(1), 1000, null)];
   assert.deepEqual(pairTrend(history, flightOnly), { percent: '-2.5%', down: true });
+});
+
+test('verdictCopy keeps the pair copy when both sides are tracked', () => {
+  const copy = verdictCopy({ trackFlights: true, trackHotels: true });
+  assert.equal(copy.waiting, 'Waiting for the first full check of this pair.');
+  assert.equal(copy.tracking(1), 'Tracking this pair for 1 day.');
+  assert.equal(copy.tracking(3), 'Tracking this pair for 3 days.');
+  assert.equal(copy.goodTime, 'A good time to book this pair.');
+  assert.equal(copy.range, 'Pair range from your tracking');
+  assert.equal(copy.label, 'Pair price verdict');
+});
+
+test('verdictCopy names the hotel when only the hotel is left (flights bought or never tracked)', () => {
+  const copy = verdictCopy({ trackFlights: false, trackHotels: true });
+  assert.equal(copy.waiting, 'Waiting for the first full check of this hotel.');
+  assert.equal(copy.tracking(1), 'Tracking this hotel for 1 day.');
+  assert.equal(copy.tracking(4), 'Tracking this hotel for 4 days.');
+  assert.equal(copy.goodTime, 'A good time to book this hotel.');
+  assert.equal(copy.range, 'Hotel range from your tracking');
+  assert.equal(copy.label, 'Hotel price verdict');
+});
+
+test('verdictCopy names the flights when only flights are left', () => {
+  const copy = verdictCopy({ trackFlights: true, trackHotels: false });
+  assert.equal(copy.waiting, 'Waiting for the first full check of these flights.');
+  assert.equal(copy.tracking(2), 'Tracking these flights for 2 days.');
+  assert.equal(copy.goodTime, 'A good time to book these flights.');
+  assert.equal(copy.range, 'Flight range from your tracking');
+  assert.equal(copy.label, 'Flight price verdict');
+});
+
+test('verdictCopy falls back to the pair copy when nothing is tracked', () => {
+  assert.equal(verdictCopy({ trackFlights: false, trackHotels: false }).goodTime, 'A good time to book this pair.');
 });
