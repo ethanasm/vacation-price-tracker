@@ -243,6 +243,35 @@ export function pairLabels(input: {
   };
 }
 
+/** The verdict's wording for the sides still tracked. */
+export interface VerdictCopy {
+  waiting: string;
+  tracking: (days: number) => string;
+  goodTime: string;
+  /** Footnote naming where the low/high range comes from. */
+  range: string;
+  /** Accessible name of the verdict region. */
+  label: string;
+}
+
+/**
+ * The verdict names what is still being tracked: "this pair" for flights +
+ * hotel, otherwise the one side left ("this hotel", "these flights"), so a
+ * trip whose flights are bought doesn't talk about a pair it no longer has.
+ */
+export function verdictCopy({ trackFlights, trackHotels }: { trackFlights: boolean; trackHotels: boolean }): VerdictCopy {
+  const oneSide = trackFlights !== trackHotels;
+  const subject = !oneSide ? "this pair" : trackFlights ? "these flights" : "this hotel";
+  const kind = !oneSide ? "Pair" : trackFlights ? "Flight" : "Hotel";
+  return {
+    waiting: `Waiting for the first full check of ${subject}.`,
+    tracking: (days) => `Tracking ${subject} for ${days} ${days === 1 ? "day" : "days"}.`,
+    goodTime: `A good time to book ${subject}.`,
+    range: `${kind} range from your tracking`,
+    label: `${kind} price verdict`,
+  };
+}
+
 /**
  * The route-level word to show. The API normalizes Google's level codes into
  * `price_level`; read that, never the raw code (Google uses several codes for

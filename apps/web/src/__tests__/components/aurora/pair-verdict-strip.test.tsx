@@ -28,6 +28,40 @@ const typical: RouteInsights = {
 };
 
 describe("PairVerdictStrip", () => {
+  it("names the one side left instead of the pair", () => {
+    const { rerender } = render(
+      <PairVerdictStrip verdict={verdict()} insights={null} flightLabel={null} hotelLabel="Hotel Lumen" />
+    );
+    expect(screen.getByRole("region", { name: "Hotel price verdict" })).toBeInTheDocument();
+    expect(screen.getByText("A good time to book this hotel.")).toBeInTheDocument();
+    expect(screen.getByText("Hotel range from your tracking")).toBeInTheDocument();
+    rerender(
+      <PairVerdictStrip verdict={verdict()} insights={typical} flightLabel="Delta 9:00 nonstop" hotelLabel={null} />
+    );
+    expect(screen.getByRole("region", { name: "Flight price verdict" })).toBeInTheDocument();
+    expect(screen.getByText("A good time to book these flights.")).toBeInTheDocument();
+    expect(screen.getByText("Flight range from your tracking · route fares via Google Flights")).toBeInTheDocument();
+    rerender(
+      <PairVerdictStrip
+        verdict={verdict({ state: "learning", countedDays: 2 })}
+        insights={null}
+        flightLabel={null}
+        hotelLabel="Hotel Lumen"
+      />
+    );
+    expect(screen.getByText("Tracking this hotel for 2 days.")).toBeInTheDocument();
+    rerender(
+      <PairVerdictStrip
+        verdict={verdict({ state: "learning", countedDays: 0 })}
+        insights={null}
+        flightLabel="F"
+        hotelLabel={null}
+      />
+    );
+    expect(screen.getByText("Waiting for the first full check of these flights.")).toBeInTheDocument();
+  });
+
+
   it("renders the learning state without a gauge", () => {
     const { container } = render(
       <PairVerdictStrip

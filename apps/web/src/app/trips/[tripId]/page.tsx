@@ -132,8 +132,6 @@ function selectionReducer(state: SelectionState, action: SelectionAction): Selec
 // its initial server-side price fetch still in flight (creation starts a
 // PriceCheckWorkflow). Mirrors apps/mobile/lib/aurora.ts.
 const INITIAL_FETCH_WINDOW_MS = 15 * 60_000;
-/** A purchase marker label's line height on the chart (fontSize 11). */
-const MARKER_LINE_HEIGHT = 14;
 
 /**
  * Display label for a flight: all flight numbers across both itineraries.
@@ -335,8 +333,8 @@ function PriceHistoryChart({
               label={{
                 value: marker.label,
                 position: marker.position,
-                // Each later label drops a line so they don't overlap.
-                dy: marker.tier * MARKER_LINE_HEIGHT,
+                // At the foot of the plot, clear of the Now badge; each later label climbs a line.
+                dy: marker.dy,
                 fontSize: 11,
                 fill: "hsl(var(--muted-foreground))",
               }}

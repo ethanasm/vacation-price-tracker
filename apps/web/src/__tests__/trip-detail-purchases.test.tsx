@@ -399,13 +399,22 @@ describe("A trip with its flights bought", () => {
     expect(screen.queryByTestId("route-line")).not.toBeInTheDocument();
   });
 
+  it("names the hotel, not the pair, in the verdict once flights are bought", async () => {
+    getDetails.mockResolvedValue(FLIGHTS_GONE);
+    await renderPage();
+    const strip = screen.getByTestId("pair-verdict-strip");
+    expect(strip).toHaveAccessibleName("Hotel price verdict");
+    expect(strip).toHaveTextContent("Hotel range from your tracking");
+    expect(strip).not.toHaveTextContent(/pair/i);
+  });
+
   it("marks the purchase on the chart", async () => {
     getDetails.mockResolvedValue(FLIGHTS_GONE);
     await renderPage();
     const marker = screen.getByTestId("chart-marker");
     expect(marker).toHaveTextContent("Flights bought · $512");
     expect(marker).toHaveAttribute("data-x", "Aug 1");
-    // The first label sits on the top line (see withPurchaseDays' tier).
+    // The first label sits on the bottom line (see withPurchaseDays' tier).
     expect(marker).toHaveAttribute("data-dy", "0");
   });
 
@@ -421,7 +430,8 @@ describe("A trip with its flights bought", () => {
     expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2026-08-01,2026-08-03");
     const marker = screen.getByTestId("chart-marker");
     expect(marker).toHaveAttribute("data-x", "Aug 3");
-    expect(marker).toHaveAttribute("data-position", "insideTopRight");
+    // At the foot of the plot: the Now badge holds the top-right corner.
+    expect(marker).toHaveAttribute("data-position", "insideBottomRight");
   });
 
   it("undoes the purchase and refetches", async () => {
