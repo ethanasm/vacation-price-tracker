@@ -965,6 +965,8 @@ export interface components {
              * @default false
              */
             round_trip_total: boolean;
+            /** Stable Key */
+            stable_key?: string | null;
         };
         /**
          * FlightPrefs
@@ -1034,6 +1036,8 @@ export interface components {
             address?: string | null;
             /** Description */
             description?: string | null;
+            /** Stable Key */
+            stable_key?: string | null;
         };
         /**
          * HotelPrefs

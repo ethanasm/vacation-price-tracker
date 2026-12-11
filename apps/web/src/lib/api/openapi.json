@@ -1915,6 +1915,17 @@
             "type": "boolean",
             "title": "Round Trip Total",
             "default": false
+          },
+          "stable_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stable Key"
           }
         },
         "type": "object",
@@ -2108,6 +2119,17 @@
               }
             ],
             "title": "Description"
+          },
+          "stable_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stable Key"
           }
         },
         "type": "object",
