@@ -6,7 +6,8 @@
  * doesn't expose (airlines, max stops, rooms, room types, views, star rating,
  * email toggle) are preserved from the loaded trip rather than reset, and
  * disabling flight/hotel tracking omits the prefs object entirely so the
- * saved preferences survive a re-enable.
+ * saved preferences survive a re-enable. The "Removed from tracking" section
+ * lists the trip's removed flights and hotels; Restore acts at once, not on Save.
  */
 import React from 'react';
 import {
@@ -18,6 +19,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -25,9 +27,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/lib/theme';
 import { useApiClient } from '@/lib/api/provider';
-import type { TripDetail } from '@/lib/api/client';
+import type { ExcludedOffer, TripDetail } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { buildTripUpdate, seedThreshold } from '@/lib/trip-edit';
+import { isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
 import {
   MAX_DATE_DAYS_OUT,
   addDaysIso,
@@ -45,6 +48,7 @@ import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
 import { SelectField } from '@/components/aurora/select-field';
+import { RemovedOffersSection } from '@/components/aurora/removed-offers-section';
 
 type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
 const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
@@ -198,6 +202,32 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
       void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
       router.back();
+    },
+  });
+
+  // Restore acts at once, not on Save. Only the trip refetches afterwards; the
+  // form above was seeded once, so unsaved edits survive. A restored row drops
+  // right away, before the refetch lands.
+  const [restoredIds, setRestoredIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const markRestored = (offer: ExcludedOffer) => {
+    setRestoredIds((prev) => new Set(prev).add(offer.id));
+    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+    void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+  };
+  const restore = useMutation({
+    mutationFn: (offer: ExcludedOffer) => api.restoreOffer(trip.id, offer.id),
+    onSuccess: (_data, offer) => markRestored(offer),
+    onError: (err, offer) => {
+      // 404: the removed entry is already gone, so treat it as restored
+      // rather than leave a row that 404s on every retry.
+      if (isRestoreGone(err)) {
+        markRestored(offer);
+        return;
+      }
+      Alert.alert(
+        'Failed to restore',
+        err instanceof ApiError ? err.detail : 'Please try again in a moment.',
+      );
     },
   });
 
@@ -413,6 +443,12 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
               Leave blank to be notified on every price refresh.
             </Text>
           </AuroraCard>
+
+          <RemovedOffersSection
+            groups={removedOfferGroups(trip.excluded_offers ?? [], restoredIds)}
+            restoringId={restore.isPending ? restore.variables.id : null}
+            onRestore={(offer) => restore.mutate(offer)}
+          />
 
           {submitError ? (
             <Text testID="edit-trip-error" style={{ color: tokens.color.warning, fontFamily: tokens.font[600], fontSize: 13, marginBottom: 12 }}>

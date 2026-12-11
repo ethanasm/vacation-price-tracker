@@ -2410,6 +2410,36 @@ describe("TripDetailPage", () => {
       });
     });
 
+    it("keeps the page and shows an error toast when an SSE-triggered refetch fails", async () => {
+      (toast.error as jest.Mock).mockReset();
+      const params = Promise.resolve({ tripId: "test-trip" });
+      const page = (
+        <Suspense fallback={<div>Loading...</div>}>
+          <TripDetailPage params={params} />
+        </Suspense>
+      );
+      let rerender: (ui: React.ReactElement) => void = () => {};
+      await act(async () => {
+        ({ rerender } = render(page));
+      });
+      await waitFor(() => expect(screen.getByText("Test Vacation")).toBeInTheDocument());
+      expect(mockGetDetails).toHaveBeenCalledTimes(1);
+
+      mockGetDetails.mockRejectedValue(new ApiError(500, "Server Error", "Database connection failed"));
+      mockSSEContext.priceUpdates = [{ trip_id: "test-trip", updated_at: "2025-01-23T12:00:00Z" }];
+      await act(async () => {
+        rerender(
+          <Suspense fallback={<div>Loading...</div>}>
+            <TripDetailPage params={params} />
+          </Suspense>,
+        );
+      });
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Database connection failed"));
+      expect(mockGetDetails).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Test Vacation")).toBeInTheDocument();
+    });
+
   });
 
   describe("flights list sorting and selection", () => {

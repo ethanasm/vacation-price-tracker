@@ -10,6 +10,7 @@ import {
   FlightPrefsSection,
   HotelPrefsSection,
   NotificationSection,
+  RemovedOffersSection,
 } from "../../../../components/trip-form";
 import { useTripForm, tripDetailToFormData } from "../../../../lib/hooks/use-trip-form";
 import { api, ApiError } from "../../../../lib/api";
@@ -98,6 +99,17 @@ export default function EditTripPage({
 
     loadTrip();
   }, [tripId, setters]);
+
+  // After a Restore, reload the trip so the removed list is current. Only the
+  // trip is replaced; the form keeps any unsaved edits.
+  const reloadTrip = useCallback(async () => {
+    try {
+      const response = await api.trips.getDetails(tripId);
+      if (response.data.trip) setTrip(response.data.trip);
+    } catch {
+      // The restore itself succeeded and its row is already gone; keep the rest.
+    }
+  }, [tripId]);
 
   // Memoized search function that uses static airport data
   const searchLocations = useCallback((query: string): Location[] => {
@@ -254,6 +266,12 @@ export default function EditTripPage({
           onThresholdTypeChange={setters.setThresholdType}
           onThresholdValueChange={setters.setThresholdValue}
           onEmailEnabledChange={setters.setEmailEnabled}
+        />
+
+        <RemovedOffersSection
+          tripId={tripId}
+          offers={trip.excluded_offers ?? []}
+          onRestored={reloadTrip}
         />
 
         {/* Actions */}

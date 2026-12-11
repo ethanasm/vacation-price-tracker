@@ -3,6 +3,7 @@ import { Pressable, View, Text, StyleSheet } from 'react-native';
 import { ChevronDown, ChevronUp, Plane } from 'lucide-react-native';
 import { AuroraCard, StatusChip, AirlineChip, AirlineChipPair } from '@/components/aurora';
 import { useTheme } from '@/lib/theme';
+import { RemoveOfferButton } from './remove-offer-button';
 import {
   airlineChip,
   offerStopsBadge,
@@ -38,19 +39,26 @@ function minutesBetween(aIso?: string | null, bIso?: string | null): number {
 }
 
 /** Collapsed: radio + airline chip + name + stops badge + price + chevron, with a
- * one-line summary. Expanded: per-leg detail (multi-stop) or OUTBOUND block. */
+ * one-line summary. Expanded: per-leg detail (multi-stop) or OUTBOUND block,
+ * then the "Remove from tracking" action when the offer can be removed. */
 export function FlightRow({
   offer,
   nights: _nights,
   selected,
   expanded,
   onPress,
+  onRemove,
+  removing = false,
 }: {
   offer: FlightOffer;
   nights: number;
   selected: boolean;
   expanded: boolean;
   onPress: () => void;
+  /** Remove this offer from the trip's tracking; shown in the expanded detail. */
+  onRemove?: () => void;
+  /** A removal is in flight: the remove action is disabled. */
+  removing?: boolean;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -61,6 +69,7 @@ export function FlightRow({
   const badge = offerStopsBadge(offer);
   const price = formatMoneyString(offer.price);
   const returnLine = returnSummaryLine(offer);
+  const rowLabel = `${offer.airline_name ?? ''} ${price}`.trim();
 
   return (
     <AuroraCard
@@ -73,7 +82,7 @@ export function FlightRow({
       <Pressable
         testID={`flight-option-${offer.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`${offer.airline_name ?? ''} ${price}`.trim()}
+        accessibilityLabel={rowLabel}
         accessibilityState={{ selected }}
         onPress={onPress}
         style={styles.headerRow}
@@ -214,6 +223,9 @@ export function FlightRow({
             <Text style={[styles.subtitle, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
               {`${multiCarrierSubtitle(codes.map(carrierName)) ?? ''} — segments of this itinerary are flown by different airlines.`}
             </Text>
+          ) : null}
+          {offer.stable_key && onRemove ? (
+            <RemoveOfferButton kind="flight" offerLabel={rowLabel} removing={removing} onPress={onRemove} />
           ) : null}
         </View>
       ) : null}

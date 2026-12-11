@@ -52,6 +52,10 @@ export type FlightOffer = components["schemas"]["FlightOffer"];
 export type HotelOffer = components["schemas"]["HotelOffer"];
 export type RouteInsights = components["schemas"]["RouteInsights"];
 
+// Flight combinations and hotels a user removed from a trip's tracking
+export type ExcludedOffer = components["schemas"]["ExcludedOffer"];
+export type ExcludedOfferKind = ExcludedOffer["kind"];
+
 // Refresh types
 export type RefreshStartResponse = components["schemas"]["RefreshStartResponse"];
 export type RefreshStatusResponse = components["schemas"]["RefreshStatusResponse"];

@@ -25,6 +25,9 @@ export type FeatureFlagItem = components['schemas']['FeatureFlagItem'];
 export type FeatureFlagsResponse = components['schemas']['FeatureFlagsResponse'];
 export type AppSettingItem = components['schemas']['AppSettingItem'];
 export type AppSettingsResponse = components['schemas']['AppSettingsResponse'];
+/** A flight combination or hotel removed from a trip's tracking. */
+export type ExcludedOffer = components['schemas']['ExcludedOffer'];
+export type ExcludedOfferKind = ExcludedOffer['kind'];
 
 /** Snapshot history window for trip detail: the API maximum (kept equal to web). */
 export const TRIP_HISTORY_LIMIT = 100;
@@ -63,6 +66,8 @@ export interface ApiClient {
   deleteTrip(id: string): Promise<void>;
   refreshTrip(id: string): Promise<RefreshStartResponse>;
   getRefreshStatus(refreshGroupId: string): Promise<RefreshStatusResponse>;
+  excludeOffer(tripId: string, kind: ExcludedOfferKind, offerKey: string): Promise<ExcludedOffer>;
+  restoreOffer(tripId: string, exclusionId: string): Promise<void>;
   sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
@@ -257,6 +262,28 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         { method: 'GET', headers: buildHeaders() },
       );
       return env.data;
+    },
+
+    async excludeOffer(tripId, kind, offerKey) {
+      // Remove a flight combination or hotel from the trip's tracking; offerKey
+      // is the offer's server `stable_key`. 201, or 200 when already removed.
+      const env = await requestJson<Envelope<ExcludedOffer>>(
+        `/v1/trips/${encodeURIComponent(tripId)}/excluded-offers`,
+        {
+          method: 'POST',
+          headers: buildHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ kind, offer_key: offerKey }),
+        },
+      );
+      return env.data;
+    },
+
+    async restoreOffer(tripId, exclusionId) {
+      // 204 No Content on success. A 404 is either the trip or the removed
+      // offer; the server's detail says which, so it passes through as-is.
+      const path = `/v1/trips/${encodeURIComponent(tripId)}/excluded-offers/${encodeURIComponent(exclusionId)}`;
+      const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
+      await ensureOk(res, path);
     },
 
     async sendChatMessage(body) {

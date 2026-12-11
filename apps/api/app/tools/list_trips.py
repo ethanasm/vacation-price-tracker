@@ -10,6 +10,7 @@ from sqlalchemy.orm import aliased
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
 from app.services.snapshot_prices import snapshot_prices
 from app.tools.base import BaseTool
 
@@ -76,6 +77,8 @@ class ListTripsTool(BaseTool):
 
         rows = (await db.execute(stmt)).all()
 
+        exclusions = await load_exclusions(db, [trip.id for trip, _ in rows])
+
         trips = []
         for trip, snapshot in rows:
             trip_data = {
@@ -87,7 +90,7 @@ class ListTripsTool(BaseTool):
                 "current_price": None,
             }
 
-            total = snapshot_prices(snapshot)[2] if snapshot else None
+            total = snapshot_prices(snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS))[2] if snapshot else None
             if total is not None:
                 trip_data["current_price"] = float(total)
 
