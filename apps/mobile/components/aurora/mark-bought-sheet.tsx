@@ -70,14 +70,20 @@ export function MarkBoughtSheet({
     onSubmit(form);
   }
 
+  // While the mark is in flight the sheet can't be dismissed: the result
+  // decides whether it closes.
+  const cancel = () => {
+    if (!submitting) onCancel();
+  };
+
   return (
-    <Modal visible={request !== null} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={request !== null} transparent animationType="slide" onRequestClose={cancel}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
           style={[styles.backdrop, { backgroundColor: 'rgba(26, 26, 46, 0.45)' }]}
-          onPress={onCancel}
+          onPress={cancel}
           testID="mark-bought-backdrop"
         />
         {copy ? (
@@ -122,7 +128,13 @@ export function MarkBoughtSheet({
             />
             <View style={styles.footer}>
               <View style={styles.footerBtn}>
-                <GradientButton label="Cancel" variant="secondary" onPress={onCancel} testID="mark-bought-cancel" />
+                <GradientButton
+                  label="Cancel"
+                  variant="secondary"
+                  onPress={cancel}
+                  disabled={submitting}
+                  testID="mark-bought-cancel"
+                />
               </View>
               <View style={styles.footerBtn}>
                 <GradientButton

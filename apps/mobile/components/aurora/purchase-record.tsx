@@ -31,7 +31,7 @@ export function PurchaseRecord({
       <Pressable
         testID={`purchase-undo-${purchase.kind}`}
         accessibilityRole="button"
-        accessibilityLabel={`Undo ${purchase.kind === 'flight' ? 'flights bought' : 'hotel booked'}`}
+        accessibilityLabel={`Undo: ${purchaseRecordLine(purchase)}`}
         accessibilityState={{ disabled: undoing }}
         disabled={undoing}
         onPress={onUndo}

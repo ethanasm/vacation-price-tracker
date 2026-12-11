@@ -10,6 +10,8 @@ import {
   UNDONE_MESSAGE,
   PURCHASE_MIN_DATE,
   boughtSides,
+  closesMarkSheet,
+  orderedPurchases,
   buildPurchaseBody,
   bookedCardTotal,
   everythingBookedLine,
@@ -186,6 +188,10 @@ describe('markPrefill and priceInput', () => {
     assert.equal(priceInput('976.5'), '976.50');
     assert.equal(priceInput('976'), '976');
     assert.equal(priceInput(null), '');
+    // No pick: the hero's $0 is not a price to prefill.
+    assert.equal(priceInput(0), '');
+    assert.equal(priceInput('0.00'), '');
+    assert.equal(priceInput(1488), '1488');
     assert.equal(priceInput('n/a'), '');
   });
 });
@@ -218,10 +224,10 @@ describe('validatePurchaseForm', () => {
   });
 
   it('needs a price over 0, at most 100000, with at most 2 decimals', () => {
-    for (const price of ['', '0', '0.00', 'abc', '.', '100000.01', '12.345']) {
+    for (const price of ['', '0', '0.00', 'abc', '.', '100000.01', '12.345', '12.', '.5']) {
       assert.ok(validatePurchaseForm({ ...ok, price }, today).price, price);
     }
-    for (const price of ['0.01', '100000', '12.3', '12.']) {
+    for (const price of ['0.01', '100000', '12.3', '12.30']) {
       assert.equal(validatePurchaseForm({ ...ok, price }, today).price, undefined, price);
     }
   });
@@ -249,6 +255,25 @@ describe('buildPurchaseBody', () => {
       purchased_on: '2026-12-09',
       label: 'Alaska',
     });
+  });
+});
+
+describe('closesMarkSheet', () => {
+  it('closes the sheet when the trip changed elsewhere (409 or 422), not on a failure worth retrying', () => {
+    assert.equal(closesMarkSheet(new ApiError(409, 'Conflict', 'Flights are already bought')), true);
+    assert.equal(closesMarkSheet(new ApiError(422, 'Unprocessable', 'This trip does not track hotels')), true);
+    assert.equal(closesMarkSheet(new ApiError(500, 'Server Error')), false);
+    assert.equal(closesMarkSheet(new ApiError(404, 'Not Found')), false);
+    assert.equal(closesMarkSheet(new NetworkError()), false);
+    assert.equal(closesMarkSheet(new Error('boom')), false);
+  });
+});
+
+describe('orderedPurchases', () => {
+  it('lists flights before the hotel, whatever order the API sent', () => {
+    const hotelFirst = [purchase('hotel', '1.00'), purchase('flight', '2.00')];
+    assert.deepEqual(orderedPurchases(hotelFirst).map((p) => p.kind), ['flight', 'hotel']);
+    assert.deepEqual(orderedPurchases(undefined), []);
   });
 });
 

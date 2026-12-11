@@ -53,12 +53,14 @@ import {
   UNDO_FAILED_TITLE,
   UNDONE_MESSAGE,
   buildPurchaseBody,
+  closesMarkSheet,
   everythingBookedLine,
   formatMoney,
   isUndoGone,
   markPrefill,
   markableSides,
   nothingLeftToTrack,
+  orderedPurchases,
   paidTotal,
   purchaseMarkerLabel,
   type PurchaseForm,
@@ -318,11 +320,14 @@ function TripDetailBody({
     const timer = setTimeout(() => setPurchaseNotice(null), REMOVED_NOTICE_MS);
     return () => clearTimeout(timer);
   }, [purchaseNotice]);
+  const refetchPurchases = async () => {
+    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+    await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+  };
   const confirmPurchaseChange = async (message: string) => {
     setPurchaseNotice({ message, at: Date.now() });
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
-    void queryClient.invalidateQueries({ queryKey: ['trips'] });
-    await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+    await refetchPurchases();
   };
   const [markRequest, setMarkRequest] = React.useState<(MarkBoughtRequest & { offerKey: string | null }) | null>(null);
   const markBought = useMutation({
@@ -334,15 +339,22 @@ function TripDetailBody({
     },
     onError: (err) => {
       Alert.alert(MARK_FAILED_TITLE, err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+      // 409/422: the trip changed elsewhere (already bought, side not
+      // tracked), so a retry can't succeed: close and show the trip as it is.
+      // Other failures keep the sheet open to retry.
+      if (closesMarkSheet(err)) {
+        setMarkRequest(null);
+        void refetchPurchases();
+      }
     },
   });
   const undoPurchase = useMutation({
     mutationFn: (purchase: Purchase) => api.undoPurchase(trip.id, purchase.id),
     onSuccess: (_data, purchase) => confirmPurchaseChange(UNDONE_MESSAGE[purchase.kind]),
-    onError: (err, purchase) => {
-      // 404: already undone elsewhere, so treat it as undone.
+    onError: (err) => {
+      // 404: already undone elsewhere. Nothing to confirm; just catch up.
       if (isUndoGone(err)) {
-        void confirmPurchaseChange(UNDONE_MESSAGE[purchase.kind]);
+        void refetchPurchases();
         return;
       }
       Alert.alert(UNDO_FAILED_TITLE, err instanceof ApiError ? err.detail : 'Please try again in a moment.');
@@ -394,17 +406,19 @@ function TripDetailBody({
   });
 
   // Bought or never-tracked sides have no list; everything below reads these.
-  const purchases = trip.purchases ?? [];
+  const purchases = orderedPurchases(trip.purchases);
   const nothingLeft = nothingLeftToTrack(trip);
   const listedFlights = trackFlights && !nothingLeft ? flights : [];
   const listedHotels = trackHotels && !nothingLeft ? hotels : [];
   const openMark = (kind: PurchaseKind) => {
     const pick = kind === 'flight' ? selectedFlight : selectedHotel;
+    // No pick: the hero's figure for that side ($0 leaves the price blank).
+    const heroPrice = kind === 'flight' ? flightPrice : hotelTotal;
     // The label the hero shows for the pick: the flights label or the hotel name.
     const label = kind === 'flight' ? (selectedFlight ? pair.flightLabel : null) : (selectedHotel?.name ?? null);
     setMarkRequest({
       kind,
-      initial: markPrefill(label, pick?.price, todayIso()),
+      initial: markPrefill(label, pick?.price ?? heroPrice, todayIso()),
       offerKey: pick?.stable_key ?? null,
     });
   };
@@ -469,7 +483,7 @@ function TripDetailBody({
         // refresh, prices, verdict or chart.
         <View style={styles.purchases}>
           <Text
-            testID="everything-booked"
+            testID="all-booked"
             style={[styles.booked, { color: c.textStrong, fontFamily: tokens.font[800] }]}
           >
             {everythingBookedLine(purchases)}

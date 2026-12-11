@@ -4,7 +4,7 @@ import { AuroraCard, StatusChip, type ChipTone } from '@/components/aurora';
 import { useTheme } from '@/lib/theme';
 import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
 import type { TripSummary } from '@/lib/api/client';
-import { bookedCardTotal, nothingLeftToTrack, purchaseChipLabel } from '@/lib/purchases';
+import { bookedCardTotal, nothingLeftToTrack, orderedPurchases, purchaseChipLabel } from '@/lib/purchases';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -55,7 +55,7 @@ export function TripCard({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const chip = statusChip(trip);
-  const purchases = trip.purchases ?? [];
+  const purchases = orderedPurchases(trip.purchases);
   const total = nothingLeftToTrack(trip)
     ? bookedCardTotal(purchases)
     : trip.total_price != null

@@ -105,6 +105,13 @@ export function bookedCardTotal(purchases: readonly Purchase[]): string {
   return `Booked · ${formatMoney(paidTotal(purchases))}`;
 }
 
+const KIND_ORDER: Record<PurchaseKind, number> = { flight: 0, hotel: 1 };
+
+/** Purchases in display order, flights before the hotel (as on web). */
+export function orderedPurchases(purchases: readonly Purchase[] | null | undefined): Purchase[] {
+  return [...(purchases ?? [])].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+}
+
 export function purchaseFor(purchases: readonly Purchase[] | null | undefined, kind: PurchaseKind): Purchase | null {
   return (purchases ?? []).find((p) => p.kind === kind) ?? null;
 }
@@ -150,16 +157,20 @@ export interface PurchaseForm {
 
 export type PurchaseFormErrors = Partial<Record<keyof PurchaseForm, string>>;
 
-/** A price as the user would type it: `512`, `976.50`; '' when unknown. */
+/** A price as the user would type it: `512`, `976.50`; '' when unknown or $0 (no pick). */
 export function priceInput(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
   const n = typeof value === 'number' ? value : Number.parseFloat(value);
   if (!Number.isFinite(n)) return '';
   const cents = Math.round(n * 100);
+  if (cents <= 0) return '';
   return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
 }
 
-/** The form starts from the current pick: its label, its price, and today. */
+/**
+ * The form starts from the current pick: its label, its price (the hero's
+ * figure when there is no pick; $0 leaves it blank), and today.
+ */
 export function markPrefill(
   label: string | null | undefined,
   price: string | number | null | undefined,
@@ -168,7 +179,8 @@ export function markPrefill(
   return { label: label ?? '', price: priceInput(price), date: today };
 }
 
-const PRICE_RE = /^\d+(\.\d{0,2})?$|^\.\d{1,2}$/;
+// Whole digits, then optionally 1 or 2 decimals: `12.` and `.5` are refused, as on web.
+const PRICE_RE = /^\d+(\.\d{1,2})?$/;
 
 /** The API's limits, checked before sending so the form can say what's wrong (web's copy). */
 export function validatePurchaseForm(form: PurchaseForm, today: string): PurchaseFormErrors {
@@ -200,6 +212,15 @@ export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerK
   };
   if (offerKey) body.offer_key = offerKey;
   return body;
+}
+
+/**
+ * A mark refused because the trip changed elsewhere (409 already bought, 422
+ * the side isn't tracked): retrying can't succeed, so the sheet closes and the
+ * trip refetches. Anything else keeps the sheet open to retry.
+ */
+export function closesMarkSheet(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 409 || err.status === 422);
 }
 
 /**

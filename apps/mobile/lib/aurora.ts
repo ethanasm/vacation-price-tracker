@@ -6,6 +6,7 @@
  * but is an independent recreation (mobile never imports apps/web code).
  */
 import type { components } from './api/types';
+import { nothingLeftToTrack } from './purchases';
 
 export type FlightOffer = components['schemas']['FlightOffer'];
 export type FlightItinerary = components['schemas']['FlightItinerary'];
@@ -711,14 +712,19 @@ export const INITIAL_FETCH_WINDOW_MS = 15 * 60_000;
 /**
  * True when a just-created active trip has no snapshots yet — the detail
  * screen shows a fetching indicator and polls until the first snapshot lands.
- * Recency-gated so an old snapshot-less trip doesn't poll on every visit.
+ * Recency-gated so an old snapshot-less trip doesn't poll on every visit, and
+ * off once nothing is left to track.
  */
 export function isAwaitingInitialFetch(
-  trip: { status: string; created_at?: string | null } | null | undefined,
+  trip:
+    | (Parameters<typeof nothingLeftToTrack>[0] & { status: string; created_at?: string | null })
+    | null
+    | undefined,
   history: unknown[],
   now: number = Date.now(),
 ): boolean {
-  if (!trip || history.length > 0) return false;
+  // A fully booked trip is never checked again: nothing is coming.
+  if (!trip || history.length > 0 || nothingLeftToTrack(trip)) return false;
   if (trip.status !== 'active') return false;
   const created = Date.parse(trip.created_at ?? '');
   if (!Number.isFinite(created)) return false;

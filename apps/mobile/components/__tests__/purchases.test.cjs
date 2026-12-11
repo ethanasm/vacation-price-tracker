@@ -44,6 +44,10 @@ describe('PurchaseRecord', () => {
     assert.equal(byTestId(r, 'rn-view', 'purchase-record-flight').length, 1);
     assert.ok(texts(r).includes('Flights bought Dec 9 · $512 · UA670 / UA702'));
     assert.ok(texts(r).includes('Undo'));
+    assert.equal(
+      pressable(r, 'purchase-undo-flight').props.accessibilityLabel,
+      'Undo: Flights bought Dec 9 · $512 · UA670 / UA702',
+    );
     TestRenderer.act(() => pressable(r, 'purchase-undo-flight').props.onPress());
     assert.equal(undone, 1);
   });
@@ -145,19 +149,31 @@ describe('MarkBoughtSheet', () => {
     const input = (id) => byTestId(r, 'rn-textinput', id)[0];
     assert.equal(errorOf('mark-bought-label-input').length, 0, 'untouched: no error yet');
     assert.equal(errorOf('mark-bought-price-input').length, 0);
-    assert.equal(input('mark-bought-label-input').props.accessibilityHint, undefined);
 
     TestRenderer.act(() => input('mark-bought-price-input').props.onChangeText('0'));
     assert.equal(errorOf('mark-bought-price-input').length, 1, 'touched and invalid');
     assert.equal(errorOf('mark-bought-label-input').length, 0, 'the untouched field stays quiet');
-    assert.equal(input('mark-bought-price-input').props.accessibilityHint, 'Enter what you paid, up to $100,000');
+    // The error announces itself once, as an alert, rather than as a hint on the input too.
+    const [priceError] = errorOf('mark-bought-price-input');
+    assert.equal(priceError.props.accessibilityRole, 'alert');
+    assert.equal(priceError.props.accessibilityLiveRegion, 'polite');
+    assert.equal(input('mark-bought-price-input').props.accessibilityHint, undefined);
 
     TestRenderer.act(() => input('mark-bought-price-input').props.onChangeText('12'));
     assert.equal(errorOf('mark-bought-price-input').length, 0, 'fixed');
 
     TestRenderer.act(() => pressable(r, 'mark-bought-submit').props.onPress());
     assert.equal(errorOf('mark-bought-label-input').length, 1, 'submit shows the rest');
-    assert.equal(input('mark-bought-label-input').props.accessibilityHint, 'Name what you bought (up to 200 characters)');
+    assert.equal([].concat(errorOf('mark-bought-label-input')[0].props.children).join(''), 'Name what you bought (up to 200 characters)');
+  });
+
+  it('locks Cancel and the backdrop while the mark is submitting', () => {
+    let cancelled = 0;
+    const r = render(MarkBoughtSheet, { request, today, submitting: true, onSubmit: () => {}, onCancel: () => cancelled++ });
+    assert.equal(pressable(r, 'mark-bought-cancel').props.disabled, true);
+    TestRenderer.act(() => pressable(r, 'mark-bought-backdrop').props.onPress());
+    TestRenderer.act(() => r.root.findAllByType('rn-modal')[0].props.onRequestClose());
+    assert.equal(cancelled, 0);
   });
 
   it('reports Cancel', () => {
@@ -207,13 +223,13 @@ describe('TripCard purchases', () => {
         track_flights: false,
         track_hotels: false,
         total_price: null,
-        purchases: [FLIGHT_PURCHASE, HOTEL_PURCHASE],
+        purchases: [HOTEL_PURCHASE, FLIGHT_PURCHASE],
       },
       onPress: () => {},
     });
     const t = texts(r);
-    assert.ok(t.includes('Flights bought'));
-    assert.ok(t.includes('Hotel booked'));
+    assert.ok(t.indexOf('Flights bought') < t.indexOf('Hotel booked'), 'flight chip first, as the API order is ignored');
+    assert.ok(t.indexOf('Flights bought') >= 0);
     assert.equal(totalText(r), 'Booked · $1,488.50');
   });
 });

@@ -75,8 +75,6 @@ export function FormField({
         <TextInput
           testID={testID}
           accessibilityLabel={accessibilityLabel ?? label}
-          // RN has no aria-invalid: the hint reads the error out with the field.
-          accessibilityHint={error || undefined}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
@@ -92,6 +90,9 @@ export function FormField({
       {error ? (
         <Text
           testID={testID ? `${testID}-error` : undefined}
+          // Announced once when it appears (iOS: alert role, Android: live region).
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
           style={{ color: tokens.color.warning, fontFamily: tokens.font[600], fontSize: 12, marginTop: 5 }}
         >
           {error}

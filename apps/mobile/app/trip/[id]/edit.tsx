@@ -155,6 +155,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   // Purchases undone here, hidden before the trip refetch lands.
   const [undoneIds, setUndoneIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const purchases = (trip.purchases ?? []).filter((p) => !undoneIds.has(p.id));
+  // An undo landed but the refetch hasn't: the loaded alert reason is stale.
+  const undoAwaitingRefetch = (trip.purchases ?? []).some((p) => undoneIds.has(p.id));
   const bought = boughtSides(purchases);
   const flightPurchase = purchaseFor(purchases, 'flight');
   const hotelPurchase = purchaseFor(purchases, 'hotel');
@@ -283,9 +285,12 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   const undo = useMutation({
     mutationFn: (purchase: Purchase) => api.undoPurchase(trip.id, purchase.id),
     onSuccess: (_data, purchase) => markUndone(purchase),
-    onError: (err, purchase) => {
+    onError: (err) => {
+      // 404: already undone elsewhere. Nothing to confirm; the refetch drops
+      // the record and the sync above turns the switch back on.
       if (isUndoGone(err)) {
-        markUndone(purchase);
+        void queryClient.invalidateQueries({ queryKey: ['trips'] });
+        void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
         return;
       }
       Alert.alert(UNDO_FAILED_TITLE, err instanceof ApiError ? err.detail : 'Please try again in a moment.');
@@ -554,7 +559,9 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
               Leave blank to be notified on every price refresh.
             </Text>
             {/* How the alert applies now that a side is bought (API copy, verbatim). */}
-            {trip.alert_adjustment?.reason ? (
+            {/* Hidden while an undo is in flight or until its refetch lands:
+                the reason describes the purchase that is going away. */}
+            {trip.alert_adjustment?.reason && !undo.isPending && !undoAwaitingRefetch ? (
               <Text
                 testID="alert-adjustment-reason"
                 style={{ color: tokens.color.textBodyAlt, fontFamily: tokens.font[600], fontSize: 12, marginTop: 8 }}
@@ -585,6 +592,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                 label="Save changes"
                 onPress={onSubmit}
                 loading={mutation.isPending}
+                disabled={undo.isPending}
                 testID="edit-trip-submit"
                 accessibilityLabel="Save changes"
               />
