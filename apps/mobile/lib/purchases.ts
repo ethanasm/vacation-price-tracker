@@ -290,3 +290,28 @@ export function purchaseMarkerIndex(points: readonly { day?: string }[], purchas
   const index = points.findIndex((p) => p.day === undefined || p.day >= purchasedOn);
   return index === -1 ? points.length - 1 : index;
 }
+
+/** Vertical step between stacked marker labels, in px. */
+const MARKER_LABEL_STEP = 16;
+/** Gap between a marker label and its line or the plot's foot, in px. */
+const MARKER_LABEL_GAP = 4;
+
+/**
+ * Where a chart marker's label sits, as absolute-position offsets: at the foot
+ * of the plot (`plotBottom` above the chart's bottom edge), never the top,
+ * where the "Now" badge holds the top-right corner and a purchase made today
+ * lands. Beside its line, reading rightward in the left half and leftward in
+ * the right half so it stays inside; each later marker (`tier`) climbs a line
+ * so labels on nearby days don't print over each other. Matches web.
+ */
+export function markerLabelPlacement(
+  lineX: number,
+  width: number,
+  tier: number,
+  plotBottom: number,
+): { left: number; bottom: number } | { right: number; bottom: number } {
+  const bottom = plotBottom + MARKER_LABEL_GAP + tier * MARKER_LABEL_STEP;
+  return lineX < width / 2
+    ? { left: lineX + MARKER_LABEL_GAP, bottom }
+    : { right: Math.max(width - lineX + MARKER_LABEL_GAP, 0), bottom };
+}

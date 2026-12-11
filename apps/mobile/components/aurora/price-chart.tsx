@@ -22,7 +22,7 @@ import {
   type ChartPoint,
   type ChartView,
 } from '@/lib/aurora';
-import { purchaseMarkerIndex, withPurchaseSlots } from '@/lib/purchases';
+import { markerLabelPlacement, purchaseMarkerIndex, withPurchaseSlots } from '@/lib/purchases';
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
@@ -514,33 +514,27 @@ export function PriceChart({
               </Text>
             ))
           : null}
-        {/* Marker labels sit at the foot of the plot (clear of the Now badge),
-            beside their line and growing inward, so one at the right edge
-            stays inside. */}
+        {/* Marker labels sit at the foot of the plot, clear of the Now badge
+            (see markerLabelPlacement). */}
         {w > 0
-          ? placedMarkers.map((m, k) => {
-              const lx = x(m.index);
-              const side = lx < w / 2 ? { left: lx + 4 } : { right: Math.max(w - lx + 4, 0) };
-              return (
-                <Text
-                  key={`marker-label-${m.kind}`}
-                  testID={`chart-marker-label-${m.kind}`}
-                  numberOfLines={1}
-                  style={[
-                    styles.markerLabel,
-                    side,
-                    {
-                      bottom: pad.b + 4 + k * 16,
-                      color: m.color,
-                      backgroundColor: c.card,
-                      fontFamily: tokens.font[700],
-                    },
-                  ]}
-                >
-                  {m.label}
-                </Text>
-              );
-            })
+          ? placedMarkers.map((m, k) => (
+              <Text
+                key={`marker-label-${m.kind}`}
+                testID={`chart-marker-label-${m.kind}`}
+                numberOfLines={1}
+                style={[
+                  styles.markerLabel,
+                  markerLabelPlacement(x(m.index), w, k, pad.b),
+                  {
+                    color: m.color,
+                    backgroundColor: c.card,
+                    fontFamily: tokens.font[700],
+                  },
+                ]}
+              >
+                {m.label}
+              </Text>
+            ))
           : null}
         {activeIdx === null ? (
           <View style={[styles.nowBadge, { backgroundColor: c.primary, borderRadius: tokens.radius.pill }]}>
