@@ -1298,6 +1298,107 @@ describe("API Client", () => {
     });
   });
 
+  describe("api.trips.excludeOffer", () => {
+    const excluded = {
+      id: "ex1",
+      kind: "flight",
+      offer_key: "f1:2026-08-22:UA508",
+      label: "United UA508",
+      created_at: "2026-08-01T00:00:00Z",
+    };
+
+    it("posts the kind and offer key with a CSRF token and returns the exclusion", async () => {
+      setCookie("csrf_token", "csrf-abc");
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ data: excluded }) });
+
+      const result = await api.trips.excludeOffer("t1", "flight", "f1:2026-08-22:UA508");
+
+      expect(result).toEqual({ data: excluded });
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe("https://localhost:8000/v1/trips/t1/excluded-offers");
+      expect(options.method).toBe("POST");
+      expect(options.credentials).toBe("include");
+      expect(JSON.parse(options.body)).toEqual({ kind: "flight", offer_key: "f1:2026-08-22:UA508" });
+      expect(new Headers(options.headers).get("X-CSRF-Token")).toBe("csrf-abc");
+      expect(new Headers(options.headers).get("Content-Type")).toBe("application/json");
+    });
+
+    it("throws Trip not found on 404", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) });
+
+      await expect(api.trips.excludeOffer("t1", "hotel", "h1:eviva")).rejects.toThrow("Trip not found");
+    });
+
+    it("surfaces the server's title and detail on 422", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        json: async () => ({ title: "Unprocessable", detail: "Offer not found in recent checks" }),
+      });
+
+      await expect(api.trips.excludeOffer("t1", "hotel", "h1:gone")).rejects.toMatchObject({
+        status: 422,
+        message: "Unprocessable",
+        detail: "Offer not found in recent checks",
+      });
+    });
+
+    it("falls back to a default message when the error body is unreadable", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => {
+          throw new Error("bad json");
+        },
+      });
+
+      await expect(api.trips.excludeOffer("t1", "flight", "f1:x")).rejects.toThrow(
+        "Failed to remove from tracking"
+      );
+    });
+  });
+
+  describe("api.trips.restoreOffer", () => {
+    it("deletes the exclusion with a CSRF token", async () => {
+      setCookie("csrf_token", "csrf-abc");
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 204 });
+
+      await api.trips.restoreOffer("t1", "ex1");
+
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe("https://localhost:8000/v1/trips/t1/excluded-offers/ex1");
+      expect(options.method).toBe("DELETE");
+      expect(new Headers(options.headers).get("X-CSRF-Token")).toBe("csrf-abc");
+    });
+
+    it("surfaces the server's detail on 404 (trip or removed offer gone)", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ title: "Not Found", detail: "Removed offer not found." }),
+      });
+
+      await expect(api.trips.restoreOffer("t1", "ex1")).rejects.toMatchObject({
+        status: 404,
+        detail: "Removed offer not found.",
+      });
+    });
+
+    it("surfaces the server's detail on other failures", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({ detail: "Database error" }),
+      });
+
+      await expect(api.trips.restoreOffer("t1", "ex1")).rejects.toMatchObject({
+        status: 500,
+        message: "Failed to restore",
+        detail: "Database error",
+      });
+    });
+  });
+
   describe("api.trips.deleteAll", () => {
     it("deletes all trips successfully", async () => {
       const mockResponse = { data: { deleted_count: 3 } };

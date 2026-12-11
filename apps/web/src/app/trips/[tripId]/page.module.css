@@ -1029,6 +1029,62 @@
   flex-shrink: 0;
 }
 
+/* A hotel row: the radio card, plus its panel when expanded. */
+.hotelRow {
+  display: flex;
+  flex-direction: column;
+}
+
+.hotelPanel {
+  padding: 2px 0.625rem 4px;
+}
+
+.hotelPanel .removeOfferRow {
+  margin-top: 0;
+}
+
+/* Quiet "Remove from tracking" text action in an expanded offer row. */
+.removeOfferRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.removeOfferButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--aurora-radius-chip);
+  background: transparent;
+  color: var(--aurora-body-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.removeOfferButton:hover:not(:disabled) {
+  color: var(--aurora-ink);
+  background: var(--aurora-surface-2);
+}
+
+.removeOfferButton:focus-visible {
+  outline: 2px solid var(--aurora-violet-text);
+  outline-offset: 2px;
+}
+
+.removeOfferButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.removeOfferIcon {
+  width: 14px;
+  height: 14px;
+}
+
 .radioOuter {
   width: 14px;
   height: 14px;
