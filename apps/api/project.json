@@ -26,7 +26,12 @@
     "test": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["default", "{workspaceRoot}/apps/worker/worker/**/*.py"],
+      "inputs": [
+        "default",
+        "{workspaceRoot}/apps/worker/worker/**/*.py",
+        "{workspaceRoot}/apps/web/src/lib/pair-verdict.ts",
+        "{workspaceRoot}/apps/mobile/lib/pair-verdict.ts"
+      ],
       "options": {
         "command": "uv run pytest apps/api/tests/ -v",
         "cwd": "{workspaceRoot}",
@@ -36,7 +41,12 @@
     "test:coverage": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["default", "{workspaceRoot}/apps/worker/worker/**/*.py"],
+      "inputs": [
+        "default",
+        "{workspaceRoot}/apps/worker/worker/**/*.py",
+        "{workspaceRoot}/apps/web/src/lib/pair-verdict.ts",
+        "{workspaceRoot}/apps/mobile/lib/pair-verdict.ts"
+      ],
       "outputs": ["{projectRoot}/coverage.xml"],
       "options": {
         "command": "uv run pytest apps/api/tests -v --cov=app --cov-fail-under=95 --cov-report=term --cov-report=xml:apps/api/coverage.xml",
