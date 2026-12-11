@@ -183,8 +183,9 @@ jobs:
       # OUR emulator on an explicit distinct port and pin ANDROID_SERIAL
       # job-wide so every bare `adb ...` call and Maestro target only our
       # device — otherwise concurrent runs die with "more than one
-      # device/emulator". Never run `adb kill-server` here: it tears down the
-      # OTHER repo's live adb session too (this bit us on 2026-07-07).
+      # device/emulator". Never run `adb kill-server` outside the emulator
+      # lock: it tears down the OTHER repo's live adb session too (this bit
+      # us on 2026-07-07). Inside the lock, the start step restarts it.
       ANDROID_EMULATOR_PORT: "5554"
       ANDROID_SERIAL: emulator-5554
       # Host-wide lock that serializes the emulator phase (boot → Maestro →
@@ -435,12 +436,20 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$PATH"
-          # `adb start-server` is safe on the shared server; `adb kill-server`
-          # is NOT (it kills the other repo's live adb session — see job env
-          # comment). Stale-state cleanup is scoped to OUR AVD name only:
-          # a broad `pkill -f emulator|qemu|java|gradle` would kill showbook's
+          # We hold the shared emulator lock and the other repo's emulator is
+          # down, so nothing else is using adb: restart the server with
+          # RUNNER_TRACKING_ID cleared. The runner kills a job's tracked
+          # orphans when the job ends, and the server is an orphan of
+          # whichever job started it. Showbook run 48692827275 ended at
+          # 02:06:02.54, its cleanup killed that server ("Terminate orphan
+          # process ... (adb)"), and VPT, which had just taken the lock,
+          # failed `adb wait-for-device` with "protocol fault" 90 ms later.
+          # An untracked server outlives every job.
+          adb kill-server 2>/dev/null || true
+          RUNNER_TRACKING_ID='' adb start-server
+          # Stale-state cleanup is scoped to OUR AVD name only: a broad
+          # `pkill -f emulator|qemu|java|gradle` would kill showbook's
           # emulator or Gradle build mid-run on this shared box.
-          adb start-server
           # Clear any stuck offline transport for our serial left by a killed
           # run — a targeted replacement for the recovery `adb kill-server`
           # used to provide (reconnect only touches offline devices, so
