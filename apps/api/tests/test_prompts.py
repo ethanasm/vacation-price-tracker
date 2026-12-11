@@ -424,3 +424,16 @@ def test_system_prompt_explains_purchases(sample_user: User, sample_trip: Trip):
 
     assert "Flights bought Dec 10 for $512" in prompt
     assert "no longer tracked" in prompt
+
+
+def test_insights_summary_prompt_names_the_ref_format_and_forbids_forecasts():
+    from app.core.prompts import INSIGHTS_SUMMARY_PROMPT
+
+    assert "[T1]" in INSIGHTS_SUMMARY_PROMPT
+    assert "1 to 3 sentences" in INSIGHTS_SUMMARY_PROMPT
+    assert "60 words" in INSIGHTS_SUMMARY_PROMPT
+    assert "Never say what they will, could, may or should do" in INSIGHTS_SUMMARY_PROMPT
+    assert "never compute" in INSIGHTS_SUMMARY_PROMPT.lower()
+    assert "buy_now" in INSIGHTS_SUMMARY_PROMPT and "good_price" in INSIGHTS_SUMMARY_PROMPT
+    assert "no markdown" in INSIGHTS_SUMMARY_PROMPT
+    assert "{" not in INSIGHTS_SUMMARY_PROMPT  # no format placeholders: user text is never interpolated

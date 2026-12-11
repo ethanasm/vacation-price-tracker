@@ -20,3 +20,7 @@ def test_cache_key_builders():
 def test_insights_cache_keys():
     assert CacheKeys.insights_memo("trip-1", "abc") == "insights:memo:trip-1:abc"
     assert CacheKeys.insights_card("trip-1", "f00d") == "insights:card:trip-1:f00d"
+
+
+def test_insights_summary_cache_key():
+    assert CacheKeys.insights_summary("user-1", "beef") == "insights:summary:user-1:beef"

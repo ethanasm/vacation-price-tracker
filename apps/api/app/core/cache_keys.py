@@ -96,6 +96,11 @@ class CacheKeys:
         """One trip's cached insight card, keyed by everything the card depends on."""
         return f"insights:card:{trip_id}:{fingerprint}"
 
+    @staticmethod
+    def insights_summary(user_id: str, facts_hash: str) -> str:
+        """A user's cached insights summary, keyed by the hash of the facts it was written from."""
+        return f"insights:summary:{user_id}:{facts_hash}"
+
 
 class CacheTTL:
     """Centralized TTL constants (in seconds)."""

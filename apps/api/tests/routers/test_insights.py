@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from app.services import insights_loader
+from app.services import insights_loader, insights_summary
 
 from tests.services.test_insights_loader import DownRedis, FakeRedis, buy, make_trip, make_user, snap
 from tests.test_trips import _authorize_client
@@ -89,3 +89,77 @@ async def test_insights_with_redis_down_is_still_200(client, test_session, monke
     [c] = response.json()["data"]["trips"]
     assert c["flights"]["current"] == "410.00"
     assert date.fromisoformat(c["depart_date"]) == TODAY + timedelta(days=60)
+
+
+# --- GET /v1/insights/summary ---------------------------------------------------
+
+
+@pytest.fixture
+def summary_redis(monkeypatch):
+    from tests.services.test_insights_summary import SummaryRedis
+
+    fake = SummaryRedis()
+    monkeypatch.setattr(insights_loader, "redis_client", fake)
+    monkeypatch.setattr(insights_summary, "redis_client", fake)
+    return fake
+
+
+def test_summary_requires_sign_in(client, summary_redis):
+    assert client.get("/v1/insights/summary").status_code == 401
+
+
+async def test_summary_with_no_trips_is_the_fallback_without_a_call(client, test_session, summary_redis, monkeypatch):
+    from tests.services.test_insights_summary import reply
+
+    fake = reply("[T1] is low.")
+    monkeypatch.setattr(insights_summary, "groq_client", fake)
+    me = await make_user(test_session)
+    _authorize_client(client, me)
+
+    response = client.get("/v1/insights/summary")
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["source"] == "fallback"
+    assert data["text"] == "Nothing is at a good price right now."
+    assert "generated_at" in data
+    assert fake.calls == []
+
+
+async def test_summary_is_the_ai_text_with_trip_names(client, test_session, summary_redis, monkeypatch):
+    from tests.services.test_insights_summary import reply
+
+    fake = reply("[T1] hotel is $200.")
+    monkeypatch.setattr(insights_summary, "groq_client", fake)
+    me = await make_user(test_session)
+    trip = await _trip(test_session, me)
+    await snap(test_session, trip, datetime.now(UTC) - timedelta(hours=1), flight=400, hotel=200)
+    _authorize_client(client, me)
+
+    response = client.get("/v1/insights/summary")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["source"] == "ai"
+    assert response.json()["data"]["text"] == "Maui hotel is $200."
+    assert "Maui" not in fake.sent()
+
+
+async def test_summary_without_a_groq_key_is_200_with_the_fallback(client, test_session, summary_redis, monkeypatch):
+    from app.clients.groq import GroqClient
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    monkeypatch.setattr(insights_summary, "groq_client", GroqClient())
+    me = await make_user(test_session)
+    trip = await _trip(test_session, me)
+    await snap(test_session, trip, datetime.now(UTC) - timedelta(hours=1), flight=400, hotel=200)
+    _authorize_client(client, me)
+
+    response = client.get("/v1/insights/summary")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {
+        "text": "Still learning prices for your trips.",
+        "source": "fallback",
+        "generated_at": response.json()["data"]["generated_at"],
+    }

@@ -71,3 +71,11 @@ class TripInsight(BaseModel):
 class InsightsResponse(BaseModel):
     trips: list[TripInsight]
     generated_at: datetime
+
+
+class InsightsSummary(BaseModel):
+    """A short summary across the user's trips: the assistant's text, or a plain fallback."""
+
+    text: str
+    source: Literal["ai", "fallback"]
+    generated_at: datetime
