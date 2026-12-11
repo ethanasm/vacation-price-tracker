@@ -104,18 +104,37 @@ export function boughtSides(
 }
 
 /**
- * Every side is bought or was never tracked. A trip that never tracked
- * anything (impossible through the API) is not "booked".
+ * Every side is bought or was never tracked: the trip is no longer checked,
+ * and its page shows only the records. The API's rule (`has_side_to_track`):
+ * a side is left to track when its flag is on and it isn't bought. Reads the
+ * raw flags, not hotel preferences, so the list, the detail page and mobile
+ * agree. A trip that never tracked anything (impossible through the API) is
+ * not "booked".
  */
 export function nothingLeftToTrack(
-  tracked: { trackFlights: boolean; trackHotels: boolean },
-  purchases: readonly Purchase[] | null | undefined,
+  trip:
+    | {
+        track_flights?: boolean | null;
+        track_hotels?: boolean | null;
+        purchases?: readonly Purchase[] | null;
+      }
+    | null
+    | undefined,
 ): boolean {
-  return (
-    !tracked.trackFlights &&
-    !tracked.trackHotels &&
-    (purchases?.length ?? 0) > 0
-  );
+  if (!trip || (trip.purchases?.length ?? 0) === 0) return false;
+  // A bought side is untracked even if its stored flag is stale.
+  const bought = boughtSides(trip.purchases);
+  return (trip.track_flights === false || bought.flight) && (trip.track_hotels === false || bought.hotel);
+}
+
+/**
+ * A mark refused because the trip changed elsewhere (409 already bought or
+ * any other conflict, 422 the side isn't tracked): retrying can't succeed, so
+ * the form closes and the trip refetches. A refused input (422
+ * validation-error) or anything else keeps the form open with what was typed.
+ */
+export function closesMarkForm(error: { status: number; type?: string }): boolean {
+  return error.status === 409 || (error.type?.endsWith("/side-not-tracked") ?? false);
 }
 
 /** The local calendar day as `YYYY-MM-DD`. */
@@ -217,6 +236,14 @@ export function purchaseBody(
 /** Where a marker's label sits: reading rightward from the line, or leftward. */
 export type MarkerPosition = "insideTopLeft" | "insideTopRight";
 
+/** A purchase marker: its x slot, label, which way the label reads, and its line (0 = top). */
+export interface PurchaseMarker {
+  x: string;
+  label: string;
+  position: MarkerPosition;
+  tier: number;
+}
+
 /** A chart row: a day slot on the x-axis, keyed by its label. */
 interface DayRow {
   day: string;
@@ -232,12 +259,14 @@ interface DayRow {
  * that day rather than stretching the chart back. One after the last check
  * (the usual case: bought today, last checked yesterday) extends the chart to
  * its day. The label reads rightward in the left half of the plot and
- * leftward in the right half, so it stays inside the plot.
+ * leftward in the right half, so it stays inside the plot. Each later marker's
+ * label drops a line (`tier`), as on mobile, so two purchases on the same or
+ * nearby days don't print over each other.
  */
 export function withPurchaseDays<T extends DayRow>(
   rows: readonly T[],
   purchases: readonly Purchase[] | null | undefined,
-): { rows: (T | DayRow)[]; markers: { x: string; label: string; position: MarkerPosition }[] } {
+): { rows: (T | DayRow)[]; markers: PurchaseMarker[] } {
   if (!purchases?.length || rows.length === 0) return { rows: [...rows], markers: [] };
   // ISO days sort by date as strings.
   const firstDay = rows.map((row) => row.day).sort((a, b) => a.localeCompare(b))[0];
@@ -255,10 +284,10 @@ export function withPurchaseDays<T extends DayRow>(
   merged.sort((a, b) => a.day.localeCompare(b.day));
 
   const last = merged.length - 1;
-  const markers = placed.map(({ day, label }) => {
+  const markers = placed.map(({ day, label }, tier) => {
     const index = merged.findIndex((row) => row.day === day);
     const position: MarkerPosition = index * 2 >= last ? "insideTopRight" : "insideTopLeft";
-    return { x: merged[index].label, label, position };
+    return { x: merged[index].label, label, position, tier };
   });
   return { rows: merged, markers };
 }

@@ -18,8 +18,8 @@ jest.mock("recharts", () => ({
   YAxis: () => null,
   CartesianGrid: () => null,
   ReferenceArea: () => null,
-  ReferenceLine: ({ x, label }: { x: string; label: { value: string; position: string } }) => (
-    <div data-testid="chart-marker" data-x={x} data-position={label.position}>
+  ReferenceLine: ({ x, label }: { x: string; label: { value: string; position: string; dy?: number } }) => (
+    <div data-testid="chart-marker" data-x={x} data-position={label.position} data-dy={label.dy}>
       {label.value}
     </div>
   ),
@@ -142,10 +142,12 @@ jest.mock("@/lib/api", () => {
   class ApiError extends Error {
     status: number;
     detail: string;
-    constructor(status: number, message: string, detail?: string) {
+    type?: string;
+    constructor(status: number, message: string, detail?: string, type?: string) {
       super(message);
       this.status = status;
       this.detail = detail ?? message;
+      this.type = type;
     }
   }
   return {
@@ -166,6 +168,7 @@ import { localIsoDate } from "@/lib/purchases";
 import { toast } from "sonner";
 
 const getDetails = api.trips.getDetails as jest.Mock;
+const problem = (slug: string) => `https://vacation-price-tracker.dev/problems/${slug}`;
 const markBought = api.trips.markBought as jest.Mock;
 const undoPurchase = api.trips.undoPurchase as jest.Mock;
 
@@ -319,36 +322,45 @@ describe("Mark as bought on trip detail", () => {
     expect(markBought).not.toHaveBeenCalled();
   });
 
-  it("shows the server's detail when the mark fails, and keeps the form open", async () => {
-    markBought.mockRejectedValue(new ApiError(422, "Unprocessable", "This trip doesn't track that side."));
+  it("keeps the form and what was typed when the server refuses the input", async () => {
+    markBought.mockRejectedValue(
+      new ApiError(422, "Unprocessable", "price: must be at most 100000", problem("validation-error")),
+    );
     await renderPage();
     await userEvent.click(screen.getByTestId("mark-bought-flight"));
-    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Mark bought" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This trip doesn't track that side."));
+    const dialog = screen.getByRole("alertdialog");
+    const paid = within(dialog).getByLabelText("Paid");
+    await userEvent.clear(paid);
+    await userEvent.type(paid, "1,234");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mark bought" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("price: must be at most 100000"));
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(within(screen.getByRole("alertdialog")).getByLabelText("Paid")).toHaveValue("1,234");
     expect(getDetails).toHaveBeenCalledTimes(1);
   });
 
-  it("refetches when the side was already bought elsewhere", async () => {
-    markBought.mockRejectedValue(
-      new ApiError(409, "Conflict", "That side of the trip is already marked as bought."),
-    );
+  it.each([
+    [409, "already-bought", "That side of the trip is already marked as bought."],
+    [422, "side-not-tracked", "This trip doesn't track that side."],
+    [409, "conflict", "The trip changed."],
+  ])("closes and refetches on %p %s: the trip changed elsewhere", async (status, slug, message) => {
+    markBought.mockRejectedValue(new ApiError(status, "Conflict", message, problem(slug)));
     await renderPage();
     await userEvent.click(screen.getByTestId("mark-bought-flight"));
     await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Mark bought" }));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("That side of the trip is already marked as bought."),
-    );
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
     await waitFor(() => expect(getDetails).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("falls back to a generic toast for a non-API failure", async () => {
+  it("falls back to a generic toast for a network failure, and keeps the form open", async () => {
     markBought.mockRejectedValue(new Error("network"));
     await renderPage();
     await userEvent.click(screen.getByTestId("mark-bought-flight"));
     await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Mark bought" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to mark as bought"));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(getDetails).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -393,6 +405,8 @@ describe("A trip with its flights bought", () => {
     const marker = screen.getByTestId("chart-marker");
     expect(marker).toHaveTextContent("Flights bought · $512");
     expect(marker).toHaveAttribute("data-x", "Aug 1");
+    // The first label sits on the top line (see withPurchaseDays' tier).
+    expect(marker).toHaveAttribute("data-dy", "0");
   });
 
   it("puts a purchase made after the last check on its own day, label anchored leftward", async () => {
@@ -464,6 +478,16 @@ describe("A hotel-only remainder after the hotel is booked", () => {
 });
 
 describe("Nothing left to track", () => {
+  it("follows the API's rule: a hotel still flagged for tracking isn't booked yet", async () => {
+    // No hotel preferences, but the API still checks the hotel side.
+    getDetails.mockResolvedValue(
+      detail({ track_flights: false, hotel_prefs: null, purchases: [FLIGHTS_BOUGHT] }, [], [RIVER, EVIVA]),
+    );
+    await renderPage();
+    expect(screen.queryByText(/Everything's booked/)).not.toBeInTheDocument();
+    expect(screen.getByTitle("Refresh prices")).toBeInTheDocument();
+  });
+
   it("shows the record lines and what was paid in all", async () => {
     getDetails.mockResolvedValue(ALL_BOOKED);
     await renderPage();

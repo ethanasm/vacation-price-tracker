@@ -4,6 +4,7 @@ import {
   boughtSides,
   draftErrors,
   bookedLine,
+  closesMarkForm,
   everythingBookedLine,
   formatMoney,
   localIsoDate,
@@ -66,7 +67,7 @@ describe("record and hero lines", () => {
     expect(purchaseMarkerLabel(purchase("hotel"))).toBe("Hotel booked · $1,488.50");
   });
 
-  it("sums every purchase in the everything-booked line", () => {
+  it("sums every purchase in the all-booked line", () => {
     expect(everythingBookedLine([purchase("flight"), purchase("hotel")])).toBe("Everything's booked · $2,000.50 paid");
     expect(everythingBookedLine([purchase("flight")])).toBe("Everything's booked · $512 paid");
   });
@@ -92,16 +93,60 @@ describe("purchaseOf / boughtSides", () => {
 });
 
 describe("nothingLeftToTrack", () => {
-  it("is true when no side is tracked and something was bought", () => {
-    expect(nothingLeftToTrack({ trackFlights: false, trackHotels: false }, [purchase("flight")])).toBe(true);
+  const trip = (overrides: Record<string, unknown> = {}) => ({
+    track_flights: true,
+    track_hotels: true,
+    purchases: [] as Purchase[],
+    ...overrides,
+  });
+
+  it("is true when every side is bought", () => {
+    expect(nothingLeftToTrack(trip({ track_flights: false, track_hotels: false, purchases: [purchase("flight"), purchase("hotel")] }))).toBe(true);
+  });
+
+  it("is true when one side is bought and the other was never tracked", () => {
+    expect(nothingLeftToTrack(trip({ track_flights: false, track_hotels: false, purchases: [purchase("flight")] }))).toBe(true);
   });
 
   it("is false while a side is still tracked", () => {
-    expect(nothingLeftToTrack({ trackFlights: false, trackHotels: true }, [purchase("flight")])).toBe(false);
+    expect(nothingLeftToTrack(trip({ track_flights: false, purchases: [purchase("flight")] }))).toBe(false);
+  });
+
+  it("follows the tracking flag, as the API does, even without hotel preferences", () => {
+    // The API still checks this trip's hotels, so it is not booked.
+    const noHotelPrefs = { ...trip({ track_flights: false, purchases: [purchase("flight")] }), hotel_prefs: null };
+    expect(nothingLeftToTrack(noHotelPrefs)).toBe(false);
+  });
+
+  it("counts a bought side as untracked even if its flag is stale", () => {
+    expect(nothingLeftToTrack(trip({ purchases: [purchase("flight"), purchase("hotel")] }))).toBe(true);
   });
 
   it("is false with no purchases (a trip that never tracked anything is not 'booked')", () => {
-    expect(nothingLeftToTrack({ trackFlights: false, trackHotels: false }, [])).toBe(false);
+    expect(nothingLeftToTrack(trip({ track_flights: false, track_hotels: false }))).toBe(false);
+    expect(nothingLeftToTrack(null)).toBe(false);
+  });
+});
+
+describe("closesMarkForm", () => {
+  const problem = (slug: string) => `https://vacation-price-tracker.dev/problems/${slug}`;
+
+  it.each([
+    [409, problem("already-bought")],
+    [422, problem("side-not-tracked")],
+    [409, problem("conflict")],
+    [409, undefined],
+  ])("closes on %p %p: the trip changed, retrying can't succeed", (status, type) => {
+    expect(closesMarkForm({ status, type })).toBe(true);
+  });
+
+  it.each([
+    [422, problem("validation-error")],
+    [422, undefined],
+    [404, problem("trip-not-found")],
+    [500, undefined],
+  ])("keeps the form open on %p %p", (status, type) => {
+    expect(closesMarkForm({ status, type })).toBe(false);
   });
 });
 
@@ -208,7 +253,7 @@ describe("withPurchaseDays", () => {
     const result = withPurchaseDays(rows, [purchase("flight", { purchased_on: "2026-12-08" })]);
     expect(result.rows).toEqual(rows);
     expect(result.markers).toEqual([
-      { x: "2026-12-08", label: "Flights bought · $512", position: "insideTopRight" },
+      { x: "2026-12-08", label: "Flights bought · $512", position: "insideTopRight", tier: 0 },
     ]);
   });
 
@@ -223,7 +268,12 @@ describe("withPurchaseDays", () => {
   it("puts a purchase made after the last check on its own day at the end", () => {
     const result = withPurchaseDays(rows, [purchase("hotel", { purchased_on: "2026-12-11" })]);
     expect(result.rows.map((r) => r.day)).toEqual(["2026-12-07", "2026-12-08", "2026-12-10", "2026-12-11"]);
-    expect(result.markers[0]).toEqual({ x: "Dec 11", label: "Hotel booked · $1,488.50", position: "insideTopRight" });
+    expect(result.markers[0]).toEqual({
+      x: "Dec 11",
+      label: "Hotel booked · $1,488.50",
+      position: "insideTopRight",
+      tier: 0,
+    });
   });
 
   it("clamps a purchase made before the chart starts to its first day", () => {
@@ -248,6 +298,25 @@ describe("withPurchaseDays", () => {
     ]);
     expect(result.rows).toHaveLength(4);
     expect(result.markers).toHaveLength(2);
+  });
+
+  it("stacks the labels of two purchases on the same day so they don't overlap", () => {
+    const result = withPurchaseDays(rows, [
+      purchase("flight", { purchased_on: "2026-12-08" }),
+      purchase("hotel", { purchased_on: "2026-12-08" }),
+    ]);
+    expect(result.markers.map((m) => [m.x, m.tier])).toEqual([
+      ["2026-12-08", 0],
+      ["2026-12-08", 1],
+    ]);
+  });
+
+  it("stacks the second label on nearby days too, where they can still collide", () => {
+    const result = withPurchaseDays(rows, [
+      purchase("flight", { purchased_on: "2026-12-07" }),
+      purchase("hotel", { purchased_on: "2026-12-08" }),
+    ]);
+    expect(result.markers.map((m) => m.tier)).toEqual([0, 1]);
   });
 
   it("draws nothing on an empty chart or without purchases", () => {

@@ -29,7 +29,7 @@ import {
 } from "../../components/ui/table";
 import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
 import { api, ApiError, type Purchase, type TripResponse } from "@/lib/api";
-import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, boughtSides, nothingLeftToTrack, purchaseOf } from "@/lib/purchases";
+import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, nothingLeftToTrack, purchaseOf } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
 import { TripRowContextMenu, TripRowKebab } from "@/components/trip-row-actions";
 import { ChatPanel } from "@/components/chat/chat-panel";
@@ -77,7 +77,6 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
   // Infer is_round_trip from return_date: if return_date exists and is non-empty, it's a round trip
   const isRoundTrip = Boolean(trip.return_date && trip.return_date.trim() !== "");
   const purchases = trip.purchases ?? [];
-  const bought = boughtSides(purchases);
 
   return {
     id: trip.id,
@@ -91,13 +90,7 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
     total_price: trip.total_price ? Number.parseFloat(trip.total_price) : null,
     updated_at: trip.last_refreshed || null,
     purchases,
-    all_booked: nothingLeftToTrack(
-      {
-        trackFlights: trip.track_flights !== false && !bought.flight,
-        trackHotels: trip.track_hotels !== false && !bought.hotel,
-      },
-      purchases
-    ),
+    all_booked: nothingLeftToTrack(trip),
   };
 }
 

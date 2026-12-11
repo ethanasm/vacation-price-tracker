@@ -83,6 +83,7 @@ import {
   PURCHASE_COPY,
   PURCHASE_KINDS,
   UNDO_FAILED,
+  closesMarkForm,
   everythingBookedLine,
   nothingLeftToTrack,
   purchaseBody,
@@ -131,6 +132,8 @@ function selectionReducer(state: SelectionState, action: SelectionAction): Selec
 // its initial server-side price fetch still in flight (creation starts a
 // PriceCheckWorkflow). Mirrors apps/mobile/lib/aurora.ts.
 const INITIAL_FETCH_WINDOW_MS = 15 * 60_000;
+/** A purchase marker label's line height on the chart (fontSize 11). */
+const MARKER_LINE_HEIGHT = 14;
 
 /**
  * Display label for a flight: all flight numbers across both itineraries.
@@ -332,6 +335,8 @@ function PriceHistoryChart({
               label={{
                 value: marker.label,
                 position: marker.position,
+                // Each later label drops a line so they don't overlap.
+                dy: marker.tier * MARKER_LINE_HEIGHT,
                 fontSize: 11,
                 fill: "hsl(var(--muted-foreground))",
               }}
@@ -1214,8 +1219,10 @@ export default function TripDetailPage({
       await fetchTripDetails(false);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail || MARK_FAILED : MARK_FAILED);
-      if (err instanceof ApiError && err.status === 409) {
-        // Already bought elsewhere: show what the server has.
+      if (err instanceof ApiError && closesMarkForm(err)) {
+        // The trip changed elsewhere (already bought, side no longer
+        // tracked): show what the server has. Otherwise the form stays open
+        // with what was typed, to fix or retry.
         setMarkRequest(null);
         await fetchTripDetails(false);
       }
@@ -1415,8 +1422,9 @@ export default function TripDetailPage({
     ? requestedChartView
     : chartViews[0];
   const purchases = trip?.purchases ?? [];
-  // Every side bought or never tracked: records only, no prices.
-  const allBooked = nothingLeftToTrack({ trackFlights, trackHotels }, purchases);
+  // Every side bought or never tracked: records only, no prices. The API's
+  // rule (raw flags), shared with the trip list and mobile.
+  const allBooked = nothingLeftToTrack(trip);
 
   if (isLoading) {
     return <LoadingSkeleton />;
