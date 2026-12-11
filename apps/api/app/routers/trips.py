@@ -1,23 +1,26 @@
 import logging
 import uuid
+from collections.abc import Sequence
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from temporalio import client as temporal_client
 from temporalio import exceptions as temporal_exceptions
 
-from app.clients.skiplagged_parser import parse_flight_segments
-from app.core.airlines import airline_display_name
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import TripStatus
 from app.core.errors import (
     ConflictError,
     DuplicateTripName,
+    ExcludedOfferLimitExceeded,
+    ExcludedOfferNotFound,
+    OfferNotFound,
     PriceCheckWorkflowStartFailed,
     RefreshGroupNotFound,
     RefreshInProgress,
@@ -31,16 +34,15 @@ from app.db.redis import redis_client
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.routers.auth import UserResponse, get_current_user
 from app.schemas.base import APIResponse, PaginationMeta
 from app.schemas.trip import (
     BulkDeleteResponse,
-    FlightItinerary,
-    FlightOffer,
+    ExcludedOffer,
+    ExcludedOfferCreate,
     FlightPrefs,
-    FlightSegment,
-    HotelOffer,
     HotelPrefs,
     NotificationPrefs,
     PriceSnapshotResponse,
@@ -54,10 +56,26 @@ from app.schemas.trip import (
     TripStatusUpdate,
     TripUpdate,
 )
-from app.services.snapshot_prices import coerce_positive_price as _coerce_positive_price
-from app.services.snapshot_prices import extract_price as _extract_price
-from app.services.snapshot_prices import is_nightly_only_hotel as _is_nightly_only_hotel
-from app.services.snapshot_prices import snapshot_prices
+from app.services.excluded_offers import (
+    EMPTY_EXCLUSIONS,
+    MAX_EXCLUSIONS_PER_TRIP,
+    Exclusions,
+    load_exclusions,
+    load_trip_exclusions,
+)
+from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
+    OfferKind,
+    _coerce_positive_price,
+    _extract_price,
+    _parse_flight_offer,
+    _parse_hotel_offer,
+    _parse_skiplagged_trip_segments,
+    _round_trip_stops,
+    flight_offer_label,
+    hotel_offer_label,
+    parse_snapshot_offers,
+)
+from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
     start_refresh_all_workflow,
@@ -67,6 +85,14 @@ from app.services.temporal import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# A removed offer must appear in a check at most this much older than the
+# trip's newest check: the window trip detail picks offers from
+# (OFFER_SNAPSHOT_MAX_AGE_MS in apps/web/src/lib/offer-snapshot.ts and its
+# mobile twin).
+_OFFER_WINDOW = timedelta(hours=48)
+_OFFER_KINDS = ("flight", "hotel")
+
 
 def _pagination_meta(page: int, limit: int, total: int) -> dict:
     total_pages = (total + limit - 1) // limit if total else 0
@@ -109,8 +135,14 @@ def _notification_prefs_to_schema(prefs: NotificationRule | None) -> Notificatio
     )
 
 
-def _build_trip_response(trip: Trip, snapshot: PriceSnapshot | None) -> TripResponse:
-    flight_price, hotel_price, total_price = snapshot_prices(snapshot) if snapshot else (None, None, None)
+def _build_trip_response(
+    trip: Trip,
+    snapshot: PriceSnapshot | None,
+    exclusions: Exclusions = EMPTY_EXCLUSIONS,
+) -> TripResponse:
+    flight_price, hotel_price, total_price = (
+        snapshot_prices(snapshot, exclusions) if snapshot else (None, None, None)
+    )
     return TripResponse(
         id=trip.id,
         name=trip.name,
@@ -134,9 +166,11 @@ def _build_trip_detail(
     flight_prefs: TripFlightPrefs | None,
     hotel_prefs: TripHotelPrefs | None,
     notification_rule: NotificationRule | None,
+    exclusions: Exclusions = EMPTY_EXCLUSIONS,
+    excluded_offers: Sequence[ExcludedOffer] = (),
 ) -> TripDetail:
     return TripDetail(
-        **_build_trip_response(trip, snapshot).model_dump(),
+        **_build_trip_response(trip, snapshot, exclusions).model_dump(),
         is_round_trip=trip.is_round_trip,
         adults=trip.adults,
         flight_prefs=_flight_prefs_to_schema(flight_prefs),
@@ -144,6 +178,7 @@ def _build_trip_detail(
         notification_prefs=_notification_prefs_to_schema(notification_rule),
         created_at=trip.created_at,
         updated_at=trip.updated_at,
+        excluded_offers=list(excluded_offers),
     )
 
 
@@ -157,522 +192,40 @@ async def _get_latest_snapshot(db: AsyncSession, trip_id: uuid.UUID) -> PriceSna
     return result.scalars().first()
 
 
-def _parse_skiplagged_trip_segments(flight_id: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Parse a Skiplagged flight ID into outbound and return segment tuples.
+async def _excluded_offer_rows(db: AsyncSession, trip_id: uuid.UUID) -> list[TripExcludedOffer]:
+    """The trip's removed offers, newest first (rows of an unknown kind skipped)."""
+    result = await db.execute(
+        select(TripExcludedOffer)
+        .where(TripExcludedOffer.trip_id == trip_id)
+        .order_by(TripExcludedOffer.created_at.desc())  # type: ignore[attr-defined]
+    )
+    return [row for row in result.scalars().all() if row.kind in _OFFER_KINDS]
 
-    Delegates to the canonical parser in skiplagged_parser.py and converts
-    SkiplaggedFlightSegment objects to (carrier_code, flight_number) tuples.
+
+def _exclusions_from_rows(rows: Sequence[TripExcludedOffer]) -> Exclusions:
+    return Exclusions(
+        flights=frozenset(row.offer_key for row in rows if row.kind == "flight"),
+        hotels=frozenset(row.offer_key for row in rows if row.kind == "hotel"),
+    )
+
+
+def _excluded_offers(rows: Sequence[TripExcludedOffer]) -> list[ExcludedOffer]:
+    return [ExcludedOffer.model_validate(row) for row in rows]
+
+
+def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None = None) -> PriceSnapshotResponse:
+    """Convert a snapshot to response, extracting offers from raw_data.
+
+    With ``exclusions``, the removed offers are left out of the offer lists and
+    the prices are those of the offers that remain.
     """
-    outbound, ret = parse_flight_segments(flight_id)
-    return (
-        [(s.carrier_code, s.flight_number) for s in outbound],
-        [(s.carrier_code, s.flight_number) for s in ret],
-    )
-
-
-def _opt_str(value: object) -> str | None:
-    """Coerce a provider-native value to str, preserving None.
-
-    Kiwi raw payloads are stored in snapshots as-is; a field that arrives as a
-    number (e.g. a bare flight number) must not fail FlightSegment's str-typed
-    validation and 500 the whole trip-detail response.
-    """
-    return None if value is None else str(value)
-
-
-def _flight_designator(carrier: object, number: object) -> str | None:
-    """Normalize a provider flight number to the full designator ("AS3361").
-
-    `flight_number` is contractually the carrier-prefixed designator on every
-    provider path: Skiplagged ids parse into f"{code}{num}", and Kiwi usually
-    sends "AS3361" but has been observed sending a bare number. Provider
-    quirks are normalized here at the source so clients render flight_number
-    as-is and never concatenate carrier_code themselves (which double-prefixes
-    to "AS AS3361"). A bare number is only prefixed when the carrier looks
-    like a real IATA designator (2-3 chars, at least one letter).
-    """
-    num = (_opt_str(number) or "").strip()
-    if not num:
-        return None
-    code = (_opt_str(carrier) or "").strip().upper()
-    looks_iata = 2 <= len(code) <= 3 and any(ch.isalpha() for ch in code)
-    if num[0].isdigit() and looks_iata:
-        return f"{code}{num}"
-    return num
-
-
-def _parse_kiwi_itinerary(direction: str, leg: dict) -> FlightItinerary:
-    """Build a FlightItinerary from a Kiwi structured leg (outbound/inbound).
-
-    Kiwi exposes full per-segment detail (carrier, flight number, airports,
-    times, durations), so unlike Skiplagged every segment gets real timestamps.
-    """
-    segments: list[FlightSegment] = []
-    for seg in leg.get("segments") or []:
-        if not isinstance(seg, dict):
-            continue
-        duration_seconds = seg.get("durationSeconds")
-        segments.append(FlightSegment(
-            carrier_code=_opt_str(seg.get("carrier")),
-            flight_number=_flight_designator(seg.get("carrier"), seg.get("flightNumber")),
-            departure_airport=_opt_str(seg.get("from")),
-            arrival_airport=_opt_str(seg.get("to")),
-            departure_time=_opt_str(seg.get("departureTime")),
-            arrival_time=_opt_str(seg.get("arrivalTime")),
-            duration_minutes=int(duration_seconds) // 60
-            if isinstance(duration_seconds, (int, float))
-            else None,
-        ))
-    total_seconds = leg.get("durationSeconds")
-    stops = leg.get("stops")
-    return FlightItinerary(
-        direction=direction,
-        segments=segments,
-        total_duration_minutes=int(total_seconds) // 60
-        if isinstance(total_seconds, (int, float))
-        else None,
-        stops=stops if isinstance(stops, int) else max(0, len(segments) - 1),
-    )
-
-
-def _parse_kiwi_flight_offer(item: dict, index: int) -> FlightOffer | None:
-    """Parse a Kiwi-shaped flight offer (structured outbound/inbound legs)."""
-    price = _coerce_positive_price(_extract_price(item))
-    if price is None:
-        return None
-
-    outbound = item.get("outbound") if isinstance(item.get("outbound"), dict) else {}
-    inbound = item.get("inbound") if isinstance(item.get("inbound"), dict) else None
-
-    itineraries: list[FlightItinerary] = []
-    if outbound.get("segments"):
-        itineraries.append(_parse_kiwi_itinerary("outbound", outbound))
-    if inbound and inbound.get("segments"):
-        itineraries.append(_parse_kiwi_itinerary("return", inbound))
-
-    out_segments = outbound.get("segments") or []
-    first_seg = out_segments[0] if isinstance(out_segments, list) and out_segments and isinstance(out_segments[0], dict) else {}
-    carrier_code = _opt_str(item.get("carrier_code") or first_seg.get("carrier"))
-
-    return_flight_payload = None
-    if inbound:
-        in_segments = inbound.get("segments") or []
-        in_first = in_segments[0] if isinstance(in_segments, list) and in_segments and isinstance(in_segments[0], dict) else {}
-        in_duration = inbound.get("durationSeconds")
-        return_flight_payload = {
-            "flight_number": _flight_designator(in_first.get("carrier"), in_first.get("flightNumber")),
-            "departure_time": _opt_str(inbound.get("departureTime")),
-            "arrival_time": _opt_str(inbound.get("arrivalTime")),
-            "duration_minutes": int(in_duration) // 60
-            if isinstance(in_duration, (int, float))
-            else None,
-            "stops": inbound.get("stops", 0),
-        }
-
-    out_duration = outbound.get("durationSeconds")
-    return FlightOffer(
-        id=str(item.get("id") or index),
-        airline_code=carrier_code,
-        flight_number=_flight_designator(
-            first_seg.get("carrier") or carrier_code,
-            first_seg.get("flightNumber") or item.get("flight_number"),
-        ),
-        airline_name=_opt_str(item.get("airlines")) or airline_display_name(carrier_code),
-        price=price,
-        departure_time=_opt_str(item.get("departure_time") or outbound.get("departureTime")),
-        arrival_time=_opt_str(item.get("arrival_time") or outbound.get("arrivalTime")),
-        duration_minutes=item.get("duration_minutes")
-        or (int(out_duration) // 60 if isinstance(out_duration, (int, float)) else None),
-        stops=item.get("stops", outbound.get("stops", 0) or 0),
-        return_flight=return_flight_payload,
-        itineraries=itineraries,
-    )
-
-
-def _parse_kiwi_flight_offer_safe(item: dict, index: int) -> FlightOffer | None:
-    """Parse a Kiwi offer, dropping (not raising on) malformed stored data.
-
-    Snapshots persist provider payloads as-is; one bad offer must drop just
-    that offer, never 500 the whole trip-detail response.
-    """
-    try:
-        return _parse_kiwi_flight_offer(item, index)
-    except Exception:  # noqa: BLE001 - one bad snapshot offer must not sink the response
-        logger.warning(
-            "Skipping unparseable Kiwi flight offer at index %d",
-            index,
-            extra={"event": "trips.kiwi_offer.unparseable", "offer_index": index},
-        )
-        return None
-
-
-def _parse_fast_flights_itinerary(direction: str, segments: list) -> FlightItinerary:
-    """Build a FlightItinerary from fast-flights structured segments.
-
-    Segments carry airports, times, durations, and the full carrier +
-    flight-number identity (extracted by our extended page parser)."""
-    parsed: list[FlightSegment] = []
-    total_minutes = 0
-    have_all_durations = True
-    for seg in segments:
-        if not isinstance(seg, dict):
-            continue
-        duration = seg.get("durationMinutes")
-        if isinstance(duration, int):
-            total_minutes += duration
-        else:
-            have_all_durations = False
-        parsed.append(FlightSegment(
-            carrier_code=_opt_str(seg.get("carrier")),
-            flight_number=_flight_designator(seg.get("carrier"), seg.get("flightNumber")),
-            departure_airport=_opt_str(seg.get("from")),
-            arrival_airport=_opt_str(seg.get("to")),
-            departure_time=_opt_str(seg.get("departureTime")),
-            arrival_time=_opt_str(seg.get("arrivalTime")),
-            duration_minutes=duration if isinstance(duration, int) else None,
-        ))
-    return FlightItinerary(
-        direction=direction,
-        segments=parsed,
-        total_duration_minutes=total_minutes if parsed and have_all_durations else None,
-        stops=max(0, len(parsed) - 1),
-    )
-
-
-def _parse_fast_flights_return(item: dict) -> tuple[FlightItinerary | None, dict | None]:
-    """Build the return itinerary + summary payload from ``return_segments``."""
-    return_segments = (
-        item.get("return_segments") if isinstance(item.get("return_segments"), list) else []
-    )
-    if not return_segments:
-        return None, None
-    return_itinerary = _parse_fast_flights_itinerary("return", return_segments)
-    if not return_itinerary.segments:
-        return None, None
-    ret_first = return_itinerary.segments[0]
-    ret_last = return_itinerary.segments[-1]
-    ret_duration = item.get("return_duration_minutes")
-    return return_itinerary, {
-        "flight_number": ret_first.flight_number,
-        "departure_time": ret_first.departure_time,
-        "arrival_time": ret_last.arrival_time,
-        "duration_minutes": ret_duration
-        if isinstance(ret_duration, int)
-        else return_itinerary.total_duration_minutes,
-        "stops": return_itinerary.stops,
-    }
-
-
-def _fast_flights_airline_identity(
-    item: dict, outbound_first: FlightSegment | None
-) -> tuple[str | None, str | None]:
-    """Resolve (airline_code, airline_name) for a fast-flights offer."""
-    carrier_codes = item.get("carrier_codes")
-    first_code = None
-    if isinstance(carrier_codes, list) and carrier_codes:
-        first_code = _opt_str(carrier_codes[0])
-    airline_names = item.get("airline_names")
-    airline_name = (
-        ", ".join(str(n) for n in airline_names)
-        if isinstance(airline_names, list) and airline_names
-        else _opt_str(item.get("airlines")) or airline_display_name(first_code)
-    )
-    airline_code = (
-        (outbound_first.carrier_code if outbound_first else None)
-        or first_code
-        or _opt_str(item.get("carrier_code"))
-    )
-    return airline_code, airline_name
-
-
-def _parse_fast_flights_offer(item: dict, index: int) -> FlightOffer | None:
-    """Parse a fast-flights-shaped offer (structured ``segments`` list).
-
-    Round-trip offers are priced at the round-trip total; Google doesn't
-    itemize the exact paired return, so the tracking fetch attaches
-    same-airline **return options** (``return_segments``) that render as the
-    return itinerary, with ``round_trip_total`` qualifying the pairing.
-    """
-    price = _coerce_positive_price(_extract_price(item))
-    if price is None:
-        return None
-
-    segments = item.get("segments") if isinstance(item.get("segments"), list) else []
-    itinerary = _parse_fast_flights_itinerary("outbound", segments)
-    itineraries = [itinerary] if itinerary.segments else []
-
-    return_itinerary, return_flight_payload = _parse_fast_flights_return(item)
-    if return_itinerary is not None:
-        itineraries.append(return_itinerary)
-
-    outbound_first = itinerary.segments[0] if itinerary.segments else None
-    airline_code, airline_name = _fast_flights_airline_identity(item, outbound_first)
-
-    total_duration = item.get("duration_minutes")
-    return FlightOffer(
-        id=str(item.get("id") or index),
-        airline_code=airline_code,
-        flight_number=outbound_first.flight_number if outbound_first else None,
-        airline_name=airline_name,
-        price=price,
-        departure_time=_opt_str(item.get("departure_time")),
-        arrival_time=_opt_str(item.get("arrival_time")),
-        duration_minutes=total_duration
-        if isinstance(total_duration, int)
-        else itinerary.total_duration_minutes,
-        stops=item.get("stops") if isinstance(item.get("stops"), int) else itinerary.stops,
-        return_flight=return_flight_payload,
-        itineraries=itineraries,
-        round_trip_total=bool(item.get("round_trip_total")),
-    )
-
-
-def _parse_fast_flights_offer_safe(item: dict, index: int) -> FlightOffer | None:
-    """Parse a fast-flights offer, dropping (not raising on) malformed stored data."""
-    try:
-        return _parse_fast_flights_offer(item, index)
-    except Exception:  # noqa: BLE001 - one bad snapshot offer must not sink the response
-        logger.warning(
-            "Skipping unparseable fast-flights offer at index %d",
-            index,
-            extra={"event": "trips.fast_flights_offer.unparseable", "offer_index": index},
-        )
-        return None
-
-
-def _round_trip_stops(
-    stops: int, itineraries: list[FlightItinerary], return_flight: dict | None
-) -> int:
-    """The most stops on any known leg of an offer.
-
-    Providers report a top-level ``stops`` for the outbound leg only, so a
-    nonstop outbound paired with a connecting return read as nonstop. In VPT
-    an offer is nonstop only when *every* leg is, so ``FlightOffer.stops`` is
-    the worst known leg's count. A round-trip-priced offer with no itemized
-    return (``round_trip_total`` and no return itinerary) can still be 0 here:
-    its return is unknown, which clients label rather than call nonstop.
-    """
-    legs = [stops, *(it.stops for it in itineraries)]
-    return_stops = (return_flight or {}).get("stops")
-    if isinstance(return_stops, int) and not isinstance(return_stops, bool):
-        legs.append(return_stops)
-    return max(0, *legs)
-
-
-def _parse_flight_offer(item: dict, index: int, flights_data: dict) -> FlightOffer | None:
-    """Parse one stored flight offer, whichever provider it came from.
-
-    ``stops`` is normalized here, once, for every provider: see
-    ``_round_trip_stops``.
-    """
-    offer = _parse_provider_flight_offer(item, index, flights_data)
-    if offer is not None:
-        offer.stops = _round_trip_stops(offer.stops, offer.itineraries, offer.return_flight)
-    return offer
-
-
-def _parse_provider_flight_offer(
-    item: dict, index: int, flights_data: dict
-) -> FlightOffer | None:
-    """Parse a single Skiplagged-shaped flight offer from raw data.
-
-    Skiplagged offers have flattened fields:
-        id, airlines, carrier_code, departure_airport, arrival_airport,
-        departure_time, arrival_time, duration_minutes, stops, price,
-        price_currency, booking_link, provider
-
-    Flight numbers are embedded in the id field (e.g., "trip=AC744-LH6825,TS251").
-    """
-    if not isinstance(item, dict):
-        return None
-
-    # fast-flights offers carry a flat structured ``segments`` list.
-    if item.get("provider") == "fast_flights":
-        return _parse_fast_flights_offer_safe(item, index)
-
-    # Kiwi offers carry structured outbound/inbound legs with full segment
-    # data — no flight-id string parsing needed.
-    if item.get("provider") == "kiwi" or isinstance(item.get("outbound"), dict):
-        return _parse_kiwi_flight_offer_safe(item, index)
-
-    price = _coerce_positive_price(_extract_price(item))
-    if price is None:
-        return None
-
-    flight_id = item.get("id") or str(index)
-    outbound_segs, return_segs = _parse_skiplagged_trip_segments(str(flight_id))
-
-    # Primary flight number from first outbound segment
-    first_flight_number = None
-    if outbound_segs:
-        code, num = outbound_segs[0]
-        first_flight_number = f"{code}{num}"
-
-    # Build full itineraries from parsed segments + endpoint data
-    itineraries: list[FlightItinerary] = []
-    if outbound_segs:
-        itineraries.append(_build_skiplagged_itinerary(
-            direction="outbound",
-            parsed_segs=outbound_segs,
-            departure_airport=item.get("departure_airport"),
-            arrival_airport=item.get("arrival_airport"),
-            departure_time=item.get("departure_time"),
-            arrival_time=item.get("arrival_time"),
-            duration_minutes=item.get("duration_minutes"),
-        ))
-
-    return_flight_payload = None
-    if return_segs:
-        return_flight_payload, return_itinerary = _build_skiplagged_return(item, return_segs)
-        itineraries.append(return_itinerary)
-
-    return FlightOffer(
-        id=str(flight_id),
-        airline_code=item.get("carrier_code") or (outbound_segs[0][0] if outbound_segs else None),
-        flight_number=first_flight_number or item.get("flight_number"),
-        airline_name=item.get("airlines") or item.get("airline_name"),
-        price=price,
-        departure_time=item.get("departure_time"),
-        arrival_time=item.get("arrival_time"),
-        duration_minutes=item.get("duration_minutes"),
-        stops=item.get("stops", 0),
-        return_flight=return_flight_payload,
-        itineraries=itineraries,
-    )
-
-
-def _build_skiplagged_return(
-    item: dict, return_segs: list[tuple[str, str]]
-) -> tuple[dict, FlightItinerary]:
-    """Build the return-leg payload + itinerary for a Skiplagged-shaped offer."""
-    return_raw = item.get("return_flight") or item.get("returnFlight") or {}
-    if not isinstance(return_raw, dict):
-        return_raw = {}
-    # Skiplagged nests times under departure/arrival sub-dicts
-    if "departure" in return_raw and isinstance(return_raw["departure"], dict):
-        return_raw.setdefault("departure_time", return_raw["departure"].get("dateTime"))
-        return_raw.setdefault("departure_airport", return_raw["departure"].get("airport"))
-    if "arrival" in return_raw and isinstance(return_raw["arrival"], dict):
-        return_raw.setdefault("arrival_time", return_raw["arrival"].get("dateTime"))
-        return_raw.setdefault("arrival_airport", return_raw["arrival"].get("airport"))
-    return_code, return_num = return_segs[0]
-    return_flight_payload = {
-        "flight_number": f"{return_code}{return_num}",
-        "departure_time": return_raw.get("departure_time"),
-        "arrival_time": return_raw.get("arrival_time"),
-        "duration_minutes": return_raw.get("duration_minutes"),
-        "stops": max(0, len(return_segs) - 1),
-    }
-    return_itinerary = _build_skiplagged_itinerary(
-        direction="return",
-        parsed_segs=return_segs,
-        departure_airport=return_raw.get("departure_airport"),
-        arrival_airport=return_raw.get("arrival_airport"),
-        departure_time=return_raw.get("departure_time"),
-        arrival_time=return_raw.get("arrival_time"),
-        duration_minutes=return_raw.get("duration_minutes"),
-    )
-    return return_flight_payload, return_itinerary
-
-
-def _build_skiplagged_itinerary(
-    *,
-    direction: str,
-    parsed_segs: list[tuple[str, str]],
-    departure_airport: str | None,
-    arrival_airport: str | None,
-    departure_time: str | None,
-    arrival_time: str | None,
-    duration_minutes: int | None,
-) -> FlightItinerary:
-    """Build a FlightItinerary from parsed segment codes and endpoint data.
-
-    Skiplagged exposes endpoint-level times only; intermediate segments are
-    represented without precise timestamps (None) since the API doesn't surface them.
-    """
-    segments: list[FlightSegment] = []
-    n = len(parsed_segs)
-    for i, (code, num) in enumerate(parsed_segs):
-        is_first = i == 0
-        is_last = i == n - 1
-        segments.append(FlightSegment(
-            carrier_code=code,
-            flight_number=f"{code}{num}",
-            departure_airport=departure_airport if is_first else None,
-            arrival_airport=arrival_airport if is_last else None,
-            departure_time=departure_time if is_first else None,
-            arrival_time=arrival_time if is_last else None,
-            duration_minutes=duration_minutes if n == 1 else None,
-        ))
-    return FlightItinerary(
-        direction=direction,
-        segments=segments,
-        total_duration_minutes=duration_minutes,
-        stops=max(0, n - 1),
-    )
-
-
-def _parse_hotel_offer(item: dict, index: int) -> HotelOffer | None:
-    """Parse a single Skiplagged-shaped hotel offer from raw data.
-
-    Hotel offers include rooms array with per-room pricing; we take the cheapest
-    room total as the representative price.
-    """
-    if not isinstance(item, dict) or _is_nightly_only_hotel(item):
-        return None
-    price = _coerce_positive_price(_extract_price(item))
-    if price is None:
-        return None
-    # Description: concatenate room titles if present, else fallback to top-level fields
-    description = item.get("description")
-    if not description:
-        rooms = item.get("rooms")
-        if isinstance(rooms, list) and rooms:
-            titles = [r.get("title") for r in rooms if isinstance(r, dict) and r.get("title")]
-            if titles:
-                description = ", ".join(titles[:3])
-    # Rating arrives either normalized (star_rating int) or Skiplagged-raw
-    # ({"stars": 5, "text": "5 stars"}); coerce both to a plain int. bool is
-    # excluded explicitly — isinstance(True, int) holds in Python, and a stray
-    # boolean must not become a 1-star rating.
-    rating = item.get("rating") or item.get("star_rating")
-    if isinstance(rating, dict):
-        rating = rating.get("stars")
-    if isinstance(rating, bool) or not isinstance(rating, int):
-        rating = None
-    return HotelOffer(
-        id=str(item.get("id") or item.get("hotelId") or index),
-        name=item.get("name") or item.get("hotelName", f"Hotel {index + 1}"),
-        price=price,
-        rating=rating,
-        address=item.get("address") or item.get("location"),
-        description=description,
-    )
-
-
-def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
-    """Convert a snapshot to response, extracting offers from raw_data."""
     raw = snapshot.raw_data or {}
-
-    # Extract flight offers
-    flight_offers: list[FlightOffer] = []
+    parsed = parse_snapshot_offers(snapshot.raw_data)
+    flight_offers, hotel_offers = parsed
+    if exclusions:
+        flight_offers = filter_offers(flight_offers, exclusions.flights)
+        hotel_offers = filter_offers(hotel_offers, exclusions.hotels)
     flights_data = raw.get("flights", {})
-    if isinstance(flights_data, dict):
-        flight_list = flights_data.get("data") or flights_data.get("offers") or []
-        for i, item in enumerate(flight_list):
-            offer = _parse_flight_offer(item, i, flights_data)
-            if offer:
-                flight_offers.append(offer)
-
-    # Extract hotel offers
-    hotel_offers: list[HotelOffer] = []
-    hotels_data = raw.get("hotels", {})
-    if isinstance(hotels_data, dict):
-        hotel_list = hotels_data.get("data") or hotels_data.get("offers") or []
-        for i, item in enumerate(hotel_list):
-            offer = _parse_hotel_offer(item, i)
-            if offer:
-                hotel_offers.append(offer)
 
     # Rows predating the provider column fall back to the marker the worker
     # has always stamped into raw_data["flights"]["provider"].
@@ -692,7 +245,7 @@ def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
                 extra={"event": "trips.route_insights.malformed", "snapshot_id": str(snapshot.id)},
             )
 
-    flight_price, hotel_price, total_price = snapshot_prices(snapshot)
+    flight_price, hotel_price, total_price = snapshot_prices(snapshot, exclusions, parsed=parsed)
     return PriceSnapshotResponse(
         id=snapshot.id,
         flight_price=flight_price,
@@ -749,7 +302,11 @@ async def list_trips(
         stmt = stmt.where(Trip.status == status_filter)
 
     rows = (await db.execute(stmt)).all()
-    trips = [_build_trip_response(trip, snapshot) for trip, snapshot in rows]
+    exclusions = await load_exclusions(db, [trip.id for trip, _ in rows])
+    trips = [
+        _build_trip_response(trip, snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS))
+        for trip, snapshot in rows
+    ]
 
     return APIResponse(
         data=trips,
@@ -847,6 +404,39 @@ _TRIP_UPDATE_FIELDS = {
 }
 
 
+def _flight_search_fields(trip: Trip) -> tuple:
+    """The trip fields a flight offer's identity depends on."""
+    return (trip.origin_airport, trip.destination_code, trip.depart_date, trip.return_date, trip.is_round_trip)
+
+
+async def _hotel_city(db: AsyncSession, trip_id: uuid.UUID) -> str | None:
+    city = (
+        await db.execute(select(TripHotelPrefs.city).where(TripHotelPrefs.trip_id == trip_id))
+    ).scalars().first()
+    return city or None
+
+
+def _search_changed_kinds(
+    trip: Trip,
+    hotel_prefs: TripHotelPrefs | None,
+    flight_fields_before: tuple,
+    hotel_city_before: str | None,
+) -> list[OfferKind]:
+    """The offer kinds whose removed offers an update made meaningless.
+
+    A removed offer is identified within one search: a new route, dates or
+    trip type make every flight a different one, and a new destination or
+    hotel city every hotel. A missing and an empty city are the same.
+    """
+    kinds: list[OfferKind] = []
+    if _flight_search_fields(trip) != flight_fields_before:
+        kinds.append("flight")
+    hotel_city_after = (hotel_prefs.city if hotel_prefs else None) or None
+    if trip.destination_code != flight_fields_before[1] or hotel_city_after != hotel_city_before:
+        kinds.append("hotel")
+    return kinds
+
+
 @router.patch("/v1/trips/{trip_id}", response_model=APIResponse[TripDetail])
 async def update_trip(
     trip_id: uuid.UUID,
@@ -868,6 +458,9 @@ async def update_trip(
         if existing.first():
             raise DuplicateTripName()
 
+    flight_fields_before = _flight_search_fields(trip)
+    hotel_city_before = await _hotel_city(db, trip.id)
+
     for field in _TRIP_UPDATE_FIELDS:
         value = getattr(payload, field, None)
         if value is not None:
@@ -879,6 +472,15 @@ async def update_trip(
     hotel_prefs_row = await _upsert_prefs(db, TripHotelPrefs, trip.id, payload.hotel_prefs)
     notification_row = await _upsert_prefs(db, NotificationRule, trip.id, payload.notification_prefs)
 
+    cleared_kinds = _search_changed_kinds(trip, hotel_prefs_row, flight_fields_before, hotel_city_before)
+    if cleared_kinds:
+        await db.execute(
+            delete(TripExcludedOffer).where(
+                TripExcludedOffer.trip_id == trip.id,
+                TripExcludedOffer.kind.in_(cleared_kinds),  # type: ignore[attr-defined]
+            )
+        )
+
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -886,9 +488,23 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
+    if cleared_kinds:
+        logger.info(
+            "Cleared removed offers after a trip search change",
+            extra={"event": "trips.excluded_offers.cleared", "trip_id": str(trip.id), "kinds": cleared_kinds},
+        )
 
     snapshot = await _get_latest_snapshot(db, trip.id)
-    detail = _build_trip_detail(trip, snapshot, flight_prefs_row, hotel_prefs_row, notification_row)
+    excluded_rows = await _excluded_offer_rows(db, trip.id)
+    detail = _build_trip_detail(
+        trip,
+        snapshot,
+        flight_prefs_row,
+        hotel_prefs_row,
+        notification_row,
+        exclusions=_exclusions_from_rows(excluded_rows),
+        excluded_offers=_excluded_offers(excluded_rows),
+    )
     return APIResponse(data=detail)
 
 
@@ -989,12 +605,22 @@ async def get_trip_details(
         )
     ).scalars().all()
 
+    excluded_rows = await _excluded_offer_rows(db, trip_id)
+    exclusions = _exclusions_from_rows(excluded_rows)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
-    detail = _build_trip_detail(trip, latest_snapshot, flight_prefs, hotel_prefs, notification_rule)
+    detail = _build_trip_detail(
+        trip,
+        latest_snapshot,
+        flight_prefs,
+        hotel_prefs,
+        notification_rule,
+        exclusions=exclusions,
+        excluded_offers=_excluded_offers(excluded_rows),
+    )
 
     data = TripDetailResponse(
         trip=detail,
-        price_history=[_snapshot_to_response(snapshot) for snapshot in snapshots],
+        price_history=[_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots],
     )
     return APIResponse(
         data=data,
@@ -1057,7 +683,8 @@ async def update_trip_status(
     await db.refresh(trip)
 
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
-    return APIResponse(data=_build_trip_response(trip, latest_snapshot))
+    exclusions = await load_trip_exclusions(db, trip_id)
+    return APIResponse(data=_build_trip_response(trip, latest_snapshot, exclusions))
 
 
 @router.post("/v1/trips/{trip_id}/refresh", response_model=APIResponse[RefreshStartResponse])
@@ -1083,3 +710,157 @@ async def refresh_trip(
         raise
 
     return APIResponse(data=RefreshStartResponse(refresh_group_id=refresh_group_id))
+
+
+async def _owned_trip(db: AsyncSession, trip_id: uuid.UUID, current_user: UserResponse) -> Trip:
+    result = await db.execute(
+        select(Trip).where(Trip.id == trip_id, Trip.user_id == uuid.UUID(current_user.id))
+    )
+    trip = result.scalars().first()
+    if not trip:
+        raise TripNotFound()
+    return trip
+
+
+async def _find_exclusion(
+    db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind, offer_key: str
+) -> TripExcludedOffer | None:
+    result = await db.execute(
+        select(TripExcludedOffer).where(
+            TripExcludedOffer.trip_id == trip_id,
+            TripExcludedOffer.kind == kind,
+            TripExcludedOffer.offer_key == offer_key,
+        )
+    )
+    return result.scalars().first()
+
+
+async def _recent_offer_label(
+    db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind, offer_key: str
+) -> str | None:
+    """The offer's label, from the newest check within the window that has it.
+
+    Only checks within ``_OFFER_WINDOW`` of the trip's newest one are read
+    (the offers trip detail can show); None when none of them has the offer.
+    """
+    newest = (
+        await db.execute(select(func.max(PriceSnapshot.created_at)).where(PriceSnapshot.trip_id == trip_id))
+    ).scalar_one()
+    if newest is None:
+        return None
+    raw_rows = (
+        await db.execute(
+            select(PriceSnapshot.raw_data)
+            .where(PriceSnapshot.trip_id == trip_id, PriceSnapshot.created_at >= newest - _OFFER_WINDOW)
+            .order_by(PriceSnapshot.created_at.desc())
+        )
+    ).scalars()
+    for raw_data in raw_rows:
+        flights, hotels = parse_snapshot_offers(raw_data)
+        if kind == "flight":
+            flight = next((offer for offer in flights if offer.stable_key == offer_key), None)
+            if flight is not None:
+                return flight_offer_label(flight)
+        else:
+            hotel = next((offer for offer in hotels if offer.stable_key == offer_key), None)
+            if hotel is not None:
+                return hotel_offer_label(hotel)
+    return None
+
+
+@router.post(
+    "/v1/trips/{trip_id}/excluded-offers",
+    status_code=status.HTTP_201_CREATED,
+    response_model=APIResponse[ExcludedOffer],
+    responses={
+        status.HTTP_200_OK: {
+            "model": APIResponse[ExcludedOffer],
+            "description": "The offer was already removed; the existing row",
+        }
+    },
+)
+async def remove_offer(
+    trip_id: uuid.UUID,
+    payload: ExcludedOfferCreate,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Remove a flight combination or hotel from the trip's tracking.
+
+    Idempotent: removing an offer that is already removed returns the existing
+    row with 200, before the offer or the cap is checked.
+    """
+    trip = await _owned_trip(db, trip_id, current_user)
+    trip_uuid = trip.id  # held as a plain value: a rollback expires `trip`
+
+    existing = await _find_exclusion(db, trip_uuid, payload.kind, payload.offer_key)
+    if existing is not None:
+        response.status_code = status.HTTP_200_OK
+        return APIResponse(data=ExcludedOffer.model_validate(existing))
+
+    label = await _recent_offer_label(db, trip_uuid, payload.kind, payload.offer_key)
+    if label is None:
+        raise OfferNotFound()
+
+    count = (
+        await db.execute(
+            select(func.count()).select_from(TripExcludedOffer).where(TripExcludedOffer.trip_id == trip_uuid)
+        )
+    ).scalar_one()
+    if count >= MAX_EXCLUSIONS_PER_TRIP:
+        raise ExcludedOfferLimitExceeded()
+
+    row = TripExcludedOffer(trip_id=trip_uuid, kind=payload.kind, offer_key=payload.offer_key, label=label)
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # A concurrent remove of the same offer won the unique constraint.
+        await db.rollback()
+        existing = await _find_exclusion(db, trip_uuid, payload.kind, payload.offer_key)
+        if existing is None:
+            raise ConflictError("The offer could not be removed.") from exc
+        response.status_code = status.HTTP_200_OK
+        return APIResponse(data=ExcludedOffer.model_validate(existing))
+
+    await db.refresh(row)
+    logger.info(
+        "Removed an offer from trip tracking",
+        extra={"event": "trips.excluded_offer.created", "trip_id": str(trip_uuid), "kind": payload.kind},
+    )
+    return APIResponse(data=ExcludedOffer.model_validate(row))
+
+
+@router.delete(
+    "/v1/trips/{trip_id}/excluded-offers/{exclusion_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def restore_offer(
+    trip_id: uuid.UUID,
+    exclusion_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Restore a removed offer to the trip's tracking."""
+    trip = await _owned_trip(db, trip_id, current_user)
+    trip_uuid = trip.id
+    row = (
+        await db.execute(
+            select(TripExcludedOffer).where(
+                TripExcludedOffer.id == exclusion_id,
+                TripExcludedOffer.trip_id == trip_uuid,
+            )
+        )
+    ).scalars().first()
+    if row is None:
+        raise ExcludedOfferNotFound()
+
+    kind = row.kind
+    await db.delete(row)
+    await db.commit()
+    logger.info(
+        "Restored an offer to trip tracking",
+        extra={"event": "trips.excluded_offer.deleted", "trip_id": str(trip_uuid), "kind": kind},
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

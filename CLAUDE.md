@@ -96,7 +96,7 @@ Client details: [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md).
 **Provider-specific metadata is normalized at the source.** Offer/segment
 metadata (flight numbers, carrier fields, durations, timestamps) can differ in
 shape between providers. Fix those differences in the API's provider mapping
-layer (`apps/api/app/routers/trips.py` parsers + the clients) — or gate the
+layer (`apps/api/app/services/offers.py` parsers + the clients) — or gate the
 handling by provider there when normalization isn't possible — so `/v1/*`
 schemas present ONE provider-agnostic contract. Never patch around a provider
 quirk in the web/mobile UI: clients render fields as-is. Canonical example:

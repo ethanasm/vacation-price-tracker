@@ -2,81 +2,55 @@
 
 Every reader of a snapshot's prices goes through :func:`snapshot_prices`, not the
 stored ``hotel_price`` / ``total_price`` columns: the trip list and detail, the
-SSE stream, the chat tools and the chat context. Snapshots written before
-2026-12-09 can hold a hotel offer priced at a nightly rate, and the stored
-columns then undercount the stay. Stored rows are not rewritten; they are
-corrected here, at read time.
+SSE stream, the chat tools, the chat context and the worker's alert
+evaluation. Snapshots written before 2026-12-09 can hold a hotel offer priced
+at a nightly rate, and the stored columns then undercount the stay. Stored rows
+are not rewritten; they are corrected here, at read time.
+
+The same goes for offers a user removed from a trip's tracking: pass the
+trip's :class:`Exclusions` and a side whose removed offer is in the snapshot is
+priced from the offers that remain.
 """
 
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Protocol
 
 from app.models.price_snapshot import PriceSnapshot
+from app.schemas.trip import FlightOffer, HotelOffer
+from app.services.excluded_offers import Exclusions
+from app.services.offer_prices import (
+    coerce_positive_price,
+    extract_price,
+    hotel_stay_price,
+    is_nightly_only_hotel,
+)
+from app.services.offers import parse_snapshot_offers
+
+# The per-item helpers live in offer_prices; they stay importable from here.
+__all__ = [
+    "coerce_positive_price",
+    "extract_price",
+    "filter_offers",
+    "hotel_stay_price",
+    "is_nightly_only_hotel",
+    "snapshot_hotel_items",
+    "snapshot_prices",
+]
 
 _CENTS = Decimal("0.01")
 
 
-def extract_price(item: dict) -> str | None:
-    """Extract price from various API response formats."""
-    if "price" in item:
-        price_val = item["price"]
-        if isinstance(price_val, dict):
-            # `amount` may legitimately be 0 — use an explicit None check so a
-            # zero price isn't silently swallowed by an `or` and mistaken for a
-            # missing one. `coerce_positive_price` rejects the zero downstream.
-            # `amount` is authoritative: a present `amount` (even 0) intentionally
-            # shadows `total`; `total` is only the fallback when `amount` is
-            # absent. Don't "fix" this into an `amount or total` fallback — that
-            # reintroduces the falsy-zero bug this change exists to kill.
-            amount = price_val.get("amount")
-            return amount if amount is not None else price_val.get("total")
-        return str(price_val)
-    if "total_price" in item:
-        return str(item["total_price"])
-    # Hotel offers may nest cheapest room pricing
-    rooms = item.get("rooms")
-    if isinstance(rooms, list) and rooms:
-        prices = [r.get("price_total") for r in rooms if isinstance(r, dict) and r.get("price_total") is not None]
-        if prices:
-            return str(min(prices))
-    return None
+class _KeyedOffer(Protocol):
+    @property
+    def stable_key(self) -> str | None: ...
 
 
-def coerce_positive_price(raw: object) -> Decimal | None:
-    """Coerce an extracted price to a positive Decimal, else None.
-
-    A missing, unparseable, zero, or negative price means the provider returned
-    an unpriced/degraded offer (e.g. Skiplagged occasionally returns itineraries
-    with ``amount: 0``). Such offers must not render as a real $0 fare, so they
-    are dropped from the offer list.
-    """
-    if raw is None:
-        return None
-    try:
-        value = Decimal(str(raw))
-    except (InvalidOperation, ValueError, TypeError):
-        return None
-    return value if value > 0 else None
-
-
-def is_nightly_only_hotel(item: object) -> bool:
-    """True for a worker-written hotel offer that has no stay total.
-
-    A hotel offer's price is the stay total from Skiplagged's detail call (every
-    night, every room, taxes and fees). When a detail call failed, the worker
-    built the offer from search data, which has only a nightly room rate. Until
-    2026-12-09 it stored that rate as ``price``; since then it stores it as
-    ``price_per_night`` and leaves ``price`` empty. Detail offers have always
-    carried a ``total_price`` key and fallback offers never have (both shapes
-    date from the same 2026-04-15 commit), so that key tells them apart.
-    """
-    return isinstance(item, dict) and item.get("provider") == "skiplagged" and "total_price" not in item
-
-
-def hotel_stay_price(item: object) -> Decimal | None:
-    """A hotel offer's stay total, or None if it has none (or no usable price)."""
-    if not isinstance(item, dict) or is_nightly_only_hotel(item):
-        return None
-    return coerce_positive_price(extract_price(item))
+def filter_offers[T: _KeyedOffer](offers: list[T], excluded: frozenset[str]) -> list[T]:
+    """The offers not removed from tracking; an offer with no key is always kept."""
+    if not excluded:
+        return list(offers)
+    return [offer for offer in offers if offer.stable_key is None or offer.stable_key not in excluded]
 
 
 def snapshot_hotel_items(snapshot: PriceSnapshot) -> list:
@@ -87,8 +61,8 @@ def snapshot_hotel_items(snapshot: PriceSnapshot) -> list:
     return items if isinstance(items, list) else []
 
 
-def snapshot_prices(snapshot: PriceSnapshot) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
-    """The snapshot's (flight, hotel, total) prices with hotels priced as stays.
+def _stored_prices(snapshot: PriceSnapshot) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
+    """The stored columns, with the nightly-hotel correction.
 
     If a nightly-only offer carries a price, it may have become the stored hotel
     minimum and dragged the total down by most of the stay: recompute hotel and
@@ -99,8 +73,54 @@ def snapshot_prices(snapshot: PriceSnapshot) -> tuple[Decimal | None, Decimal | 
     if not any(is_nightly_only_hotel(item) and item.get("price") is not None for item in items):
         return snapshot.flight_price, snapshot.hotel_price, snapshot.total_price
     priced = [p for item in items if (p := hotel_stay_price(item)) is not None]
-    hotel = min(priced).quantize(_CENTS, rounding=ROUND_HALF_UP) if priced else None
-    flight = snapshot.flight_price
+    hotel = _min_to_cents(priced)
+    return snapshot.flight_price, hotel, _total(snapshot.flight_price, hotel)
+
+
+def _min_to_cents(prices: Iterable[Decimal]) -> Decimal | None:
+    lowest = min(prices, default=None)
+    return None if lowest is None else lowest.quantize(_CENTS, rounding=ROUND_HALF_UP)
+
+
+def _total(flight: Decimal | None, hotel: Decimal | None) -> Decimal | None:
     if flight is None and hotel is None:
-        return flight, hotel, None
-    return flight, hotel, (flight or Decimal(0)) + (hotel or Decimal(0))
+        return None
+    return (flight or Decimal(0)) + (hotel or Decimal(0))
+
+
+def _touches(offers: Iterable[_KeyedOffer], excluded: frozenset[str]) -> bool:
+    return any(offer.stable_key is not None and offer.stable_key in excluded for offer in offers)
+
+
+def snapshot_prices(
+    snapshot: PriceSnapshot,
+    exclusions: Exclusions | None = None,
+    *,
+    parsed: tuple[list[FlightOffer], list[HotelOffer]] | None = None,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
+    """The snapshot's (flight, hotel, total) prices with hotels priced as stays.
+
+    With ``exclusions``, a side is recomputed only when one of its removed keys
+    is among this snapshot's offers: the cheapest remaining offer, rounded to
+    cents, or None when none remain. Every other side keeps the stored price
+    (see ``_stored_prices``), because the worker's stored minimum and the
+    parsed minimum can differ (an offer the parser rejects, ``amount`` vs
+    ``total`` precedence, rounding), and a day the removal doesn't touch must
+    not shift. ``raw_data`` is parsed at most once, and only with exclusions;
+    a caller that already holds ``parse_snapshot_offers(snapshot.raw_data)``
+    passes it as ``parsed`` so it isn't parsed again.
+    """
+    flight, hotel, total = _stored_prices(snapshot)
+    if not exclusions:
+        return flight, hotel, total
+    flight_offers, hotel_offers = parsed if parsed is not None else parse_snapshot_offers(snapshot.raw_data)
+    recomputed = False
+    if _touches(flight_offers, exclusions.flights):
+        flight = _min_to_cents(o.price for o in filter_offers(flight_offers, exclusions.flights))
+        recomputed = True
+    if _touches(hotel_offers, exclusions.hotels):
+        hotel = _min_to_cents(o.price for o in filter_offers(hotel_offers, exclusions.hotels))
+        recomputed = True
+    if not recomputed:
+        return flight, hotel, total
+    return flight, hotel, _total(flight, hotel)

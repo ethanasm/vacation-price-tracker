@@ -3,22 +3,30 @@ import { Pressable, View, Text, StyleSheet } from 'react-native';
 import { ChevronDown, ChevronUp, Star } from 'lucide-react-native';
 import { AuroraCard, HotelPhoto } from '@/components/aurora';
 import { useTheme, formatUsd } from '@/lib/theme';
+import { RemoveOfferButton } from './remove-offer-button';
 import { hotelPerNight, parsePrice, type HotelOffer } from '@/lib/aurora';
 
 /** Collapsed: photo + name + star row + descriptor + `$X/night · $Y total` +
- * radio + chevron. Expanded: an address / cancellation info line. */
+ * radio + chevron. Expanded: an address / cancellation info line, and the
+ * "Remove from tracking" action when the offer can be removed. */
 export function HotelRow({
   offer,
   nights,
   selected,
   expanded,
   onPress,
+  onRemove,
+  removing = false,
 }: {
   offer: HotelOffer;
   nights: number;
   selected: boolean;
   expanded: boolean;
   onPress: () => void;
+  /** Remove this offer from the trip's tracking; shown in the expanded detail. */
+  onRemove?: () => void;
+  /** A removal is in flight: the remove action is disabled. */
+  removing?: boolean;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -97,6 +105,9 @@ export function HotelRow({
           <Text style={[styles.infoLine, { color: c.textMuted, fontFamily: tokens.font[500] }]}>
             {offer.description ?? 'Free cancellation up to 24h before check-in.'}
           </Text>
+          {offer.stable_key && onRemove ? (
+            <RemoveOfferButton kind="hotel" offerLabel={offer.name} removing={removing} onPress={onRemove} />
+          ) : null}
         </View>
       ) : null}
     </AuroraCard>

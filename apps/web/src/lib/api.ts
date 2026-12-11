@@ -38,6 +38,8 @@ export type {
   FlightOffer as ApiFlightOffer,
   HotelOffer as ApiHotelOffer,
   RouteInsights,
+  ExcludedOffer,
+  ExcludedOfferKind,
 } from "./api/index";
 
 import type {
@@ -59,6 +61,8 @@ import type {
   RefreshAllResponse as GeneratedRefreshAllResponse,
   GetRefreshStatusResponse as GeneratedGetRefreshStatusResponse,
   ListTripsResponse as GeneratedListTripsResponse,
+  ExcludedOffer as GeneratedExcludedOffer,
+  ExcludedOfferKind as GeneratedExcludedOfferKind,
 } from "./api/index";
 
 /**
@@ -790,6 +794,59 @@ export const api = {
       }
 
       return response.json();
+    },
+
+    /**
+     * Remove a flight combination or hotel from a trip's tracking.
+     * @param offerKey - The offer's server `stable_key`.
+     * Resolves with the exclusion (201, or 200 when it was already removed).
+     */
+    async excludeOffer(
+      tripId: string,
+      kind: GeneratedExcludedOfferKind,
+      offerKey: string
+    ): Promise<ApiResponse<GeneratedExcludedOffer>> {
+      const response = await fetchWithAuth(`/v1/trips/${tripId}/excluded-offers`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ kind, offer_key: offerKey }),
+      });
+
+      if (!response.ok) {
+        if (response.status === 404) {
+          throw new ApiError(404, "Trip not found");
+        }
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(
+          response.status,
+          error.title || "Failed to remove from tracking",
+          error.detail
+        );
+      }
+
+      return response.json();
+    },
+
+    /**
+     * Put a removed flight combination or hotel back into a trip's tracking.
+     */
+    async restoreOffer(tripId: string, exclusionId: string): Promise<void> {
+      const response = await fetchWithAuth(
+        `/v1/trips/${tripId}/excluded-offers/${exclusionId}`,
+        { method: "DELETE" }
+      );
+
+      // A 404 is either the trip or the removed offer; the server's detail says which.
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(
+          response.status,
+          error.title || "Failed to restore",
+          error.detail
+        );
+      }
     },
 
     /**

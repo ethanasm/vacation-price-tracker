@@ -9,11 +9,12 @@ import {
   Alert,
   Animated,
   Platform,
+  AccessibilityInfo,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '@/lib/api/provider';
 import { useTheme, formatUsd } from '@/lib/theme';
 import { StatusChip, PriceChart, GradientButton } from '@/components/aurora';
@@ -25,7 +26,6 @@ import { FlightRow } from '@/components/aurora/flight-row';
 import { HotelRow } from '@/components/aurora/hotel-row';
 import {
   initialSelection,
-  selectReducer,
   computeTripTotal,
   buildChartSeries,
   flightStableKey,
@@ -42,9 +42,11 @@ import {
 } from '@/lib/aurora';
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import { trackedSides, tripOffers } from '@/lib/offer-snapshot';
-import type { TripDetail, TripDetailResponse } from '@/lib/api/client';
+import { offerSelectionReducer, offerSetKey } from '@/lib/offer-selection';
+import type { ExcludedOfferKind, TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
+import { OFFER_REMOVED_MESSAGE, REMOVED_NOTICE_MS, removedNoticePlacement } from '@/lib/removed-offers';
 
 const MAX_VISIBLE = 4;
 
@@ -199,13 +201,11 @@ export default function TripDetailScreen(): React.JSX.Element {
   // Both lists come from one check (see offerSnapshot), so the picked pair's
   // total was quoted together.
   const { flights, hotels } = tripOffers(history, query.data.trip);
-  // Re-mount the interactive body (re-seeding the cheapest selection) whenever
-  // the offer set changes — e.g. after a Refresh brings a fresh snapshot.
-  const seedKey = `${flights.map((f) => f.id).join(',')}|${hotels.map((h) => h.id).join(',')}`;
 
+  // The body stays mounted when the offers change (a Refresh, removing an
+  // offer): it carries the selection over itself (see offerSelectionReducer).
   return (
     <TripDetailBody
-      key={seedKey}
       trip={query.data.trip}
       history={history}
       flights={flights}
@@ -241,9 +241,55 @@ function TripDetailBody({
   const nights = nightsBetween(trip.depart_date, trip.return_date);
   const adults = trip.adults ?? 1;
 
-  const [sel, dispatch] = React.useReducer(selectReducer, undefined, () =>
+  const [sel, dispatch] = React.useReducer(offerSelectionReducer, undefined, () =>
     initialSelection(flights, hotels),
   );
+  // When the listed offers change, keep each side's pick that is still listed
+  // (matched on its stable key, wherever it now sits) and move a vanished one
+  // to that side's cheapest. Adjusted during render (React's "storing
+  // information from previous renders" pattern) so the screen never draws a
+  // frame with a pick that is no longer listed.
+  const offersKey = offerSetKey({ flights, hotels });
+  const [seenOffers, setSeenOffers] = React.useState(() => ({ key: offersKey, flights, hotels }));
+  if (seenOffers.key !== offersKey) {
+    setSeenOffers({ key: offersKey, flights, hotels });
+    dispatch({ kind: 'offers', before: seenOffers, after: { flights, hotels } });
+  }
+
+  // Remove a flight combination or hotel from the trip's tracking. The API
+  // drops it from the trip's checks and reprices them; refetch the trip and
+  // the selection carries over.
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  // A brief inline confirmation under the offers after a remove (this
+  // screen's Alerts are for failures). It clears itself after a few seconds;
+  // another remove restarts the clock.
+  const [removedNotice, setRemovedNotice] = React.useState<{ kind: ExcludedOfferKind; at: number } | null>(null);
+  React.useEffect(() => {
+    if (!removedNotice) return;
+    const timer = setTimeout(() => setRemovedNotice(null), REMOVED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [removedNotice]);
+  const removeOffer = useMutation({
+    mutationFn: ({ kind, offerKey }: { kind: ExcludedOfferKind; offerKey: string }) =>
+      api.excludeOffer(trip.id, kind, offerKey),
+    onSuccess: async (_data, { kind }) => {
+      setRemovedNotice({ kind, at: Date.now() });
+      // Android reads the notice through its live region; iOS needs an announcement.
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(OFFER_REMOVED_MESSAGE);
+      void queryClient.invalidateQueries({ queryKey: ['trips'] });
+      // Awaited so the action stays disabled until the shorter list lands.
+      await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+    },
+    onError: (err) => {
+      Alert.alert(
+        'Failed to remove from tracking',
+        err instanceof ApiError ? err.detail : 'Please try again in a moment.',
+      );
+    },
+  });
+  const onRemoveOffer = (kind: ExcludedOfferKind, offerKey: string | null | undefined) =>
+    offerKey ? () => removeOffer.mutate({ kind, offerKey }) : undefined;
 
   const selectedFlight = flights.find((f) => f.id === sel.selectedFlightId) ?? null;
   const selectedHotel = hotels.find((h) => h.id === sel.selectedHotelId) ?? null;
@@ -364,6 +410,20 @@ function TripDetailBody({
     </>
   );
 
+  const noticeKind = removedNoticePlacement(removedNotice?.kind ?? null, {
+    flights: flights.length,
+    hotels: hotels.length,
+  });
+  const removedNoticeLine = (
+    <Text
+      testID="offer-removed-notice"
+      accessibilityLiveRegion="polite"
+      style={[styles.removedNotice, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}
+    >
+      {OFFER_REMOVED_MESSAGE}
+    </Text>
+  );
+
   // The scrollable flight/hotel sections (shared by both platforms).
   const sections = (
     <>
@@ -380,11 +440,14 @@ function TripDetailBody({
               selected={sel.selectedFlightId === fl.id}
               expanded={sel.expandedFlightId === fl.id}
               onPress={() => dispatch({ kind: 'flight', id: fl.id })}
+              onRemove={onRemoveOffer('flight', fl.stable_key)}
+              removing={removeOffer.isPending}
             />
           ))}
           {flights.length > MAX_VISIBLE && !showAllFlights ? (
             <ShowMore count={flights.length - MAX_VISIBLE} onPress={() => setShowAllFlights(true)} />
           ) : null}
+          {noticeKind === 'flight' ? removedNoticeLine : null}
         </View>
       ) : null}
 
@@ -401,11 +464,14 @@ function TripDetailBody({
               selected={sel.selectedHotelId === ho.id}
               expanded={sel.expandedHotelId === ho.id}
               onPress={() => dispatch({ kind: 'hotel', id: ho.id })}
+              onRemove={onRemoveOffer('hotel', ho.stable_key)}
+              removing={removeOffer.isPending}
             />
           ))}
           {hotels.length > MAX_VISIBLE && !showAllHotels ? (
             <ShowMore count={hotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
           ) : null}
+          {noticeKind === 'hotel' ? removedNoticeLine : null}
         </View>
       ) : null}
 
@@ -423,6 +489,7 @@ function TripDetailBody({
           </Text>
         )
       ) : null}
+      {noticeKind === 'end' ? removedNoticeLine : null}
     </>
   );
 
@@ -589,6 +656,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   empty: { fontSize: 14, textAlign: 'center', paddingVertical: 30 },
+  removedNotice: { fontSize: 13, textAlign: 'center', paddingTop: 8 },
   fetchingWrap: { alignItems: 'center', gap: 10, paddingVertical: 30 },
   fetchingText: { fontSize: 14, textAlign: 'center' },
 });

@@ -642,6 +642,117 @@
         }
       }
     },
+    "/v1/trips/{trip_id}/excluded-offers": {
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Remove Offer",
+        "description": "Remove a flight combination or hotel from the trip's tracking.\n\nIdempotent: removing an offer that is already removed returns the existing\nrow with 200, before the offer or the cap is checked.",
+        "operationId": "remove_offer_v1_trips__trip_id__excluded_offers_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedOfferCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_ExcludedOffer_"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The offer was already removed; the existing row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_ExcludedOffer_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{trip_id}/excluded-offers/{exclusion_id}": {
+      "delete": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Restore Offer",
+        "description": "Restore a removed offer to the trip's tracking.",
+        "operationId": "restore_offer_v1_trips__trip_id__excluded_offers__exclusion_id__delete",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          },
+          {
+            "name": "exclusion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Exclusion Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/chat/messages": {
       "post": {
         "tags": [
@@ -1235,6 +1346,30 @@
         ],
         "title": "APIResponse[ChatResponse]"
       },
+      "APIResponse_ExcludedOffer_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExcludedOffer"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[ExcludedOffer]"
+      },
       "APIResponse_RefreshStartResponse_": {
         "properties": {
           "data": {
@@ -1721,6 +1856,72 @@
         "title": "ElicitationSubmissionRequest",
         "description": "Request body for submitting elicitation form data.\n\nUsed with POST /v1/chat/elicitation/{tool_call_id} to submit\nuser-provided form data and complete a pending tool execution.\n\nAttributes:\n    thread_id: The conversation thread ID where elicitation occurred.\n    tool_name: Name of the tool being executed (for validation).\n    data: The form data submitted by the user."
       },
+      "ExcludedOffer": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          },
+          "offer_key": {
+            "type": "string",
+            "title": "Offer Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "offer_key",
+          "label",
+          "created_at"
+        ],
+        "title": "ExcludedOffer",
+        "description": "A flight combination or hotel removed from a trip's tracking."
+      },
+      "ExcludedOfferCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          },
+          "offer_key": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Offer Key",
+            "description": "The offer's stable_key, from a recent check of the trip"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "offer_key"
+        ],
+        "title": "ExcludedOfferCreate",
+        "description": "Remove a flight combination or hotel from a trip's tracking."
+      },
       "FeatureFlagItem": {
         "properties": {
           "name": {
@@ -1915,6 +2116,17 @@
             "type": "boolean",
             "title": "Round Trip Total",
             "default": false
+          },
+          "stable_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stable Key"
           }
         },
         "type": "object",
@@ -2108,6 +2320,17 @@
               }
             ],
             "title": "Description"
+          },
+          "stable_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stable Key"
           }
         },
         "type": "object",
@@ -2814,6 +3037,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "excluded_offers": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedOffer"
+            },
+            "type": "array",
+            "title": "Excluded Offers"
           }
         },
         "type": "object",

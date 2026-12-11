@@ -176,3 +176,40 @@ def test_snapshot_route_insights_migration_adds_and_drops_column() -> None:
             assert columns["route_insights"]["nullable"] is True
             module.downgrade()
             assert "route_insights" not in {c["name"] for c in sa.inspect(conn).get_columns("price_snapshots")}
+
+
+def test_trip_excluded_offers_migration_creates_and_drops_table() -> None:
+    """Run 016's upgrade/downgrade against a throwaway SQLite database."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261210_000000_trip_excluded_offers.py"
+    spec = importlib.util.spec_from_file_location("trip_excluded_offers", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "016_trip_excluded_offers"
+    assert module.down_revision == "015_snapshot_route_insights"
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE trips (id CHAR(32) PRIMARY KEY)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            inspector = sa.inspect(conn)
+            columns = {c["name"]: c for c in inspector.get_columns("trip_excluded_offers")}
+            assert set(columns) == {"id", "trip_id", "kind", "offer_key", "label", "created_at"}
+            assert all(c["nullable"] is False for c in columns.values())
+            uniques = inspector.get_unique_constraints("trip_excluded_offers")
+            assert [(u["name"], u["column_names"]) for u in uniques] == [
+                ("uq_trip_excluded_offers_trip_kind_key", ["trip_id", "kind", "offer_key"])
+            ]
+            fks = inspector.get_foreign_keys("trip_excluded_offers")
+            assert [(f["referred_table"], f["constrained_columns"], f["options"].get("ondelete")) for f in fks] == [
+                ("trips", ["trip_id"], "CASCADE")
+            ]
+            module.downgrade()
+            assert "trip_excluded_offers" not in sa.inspect(conn).get_table_names()

@@ -89,6 +89,24 @@ jest.mock("../components/trip-form", () => ({
   NotificationSection: () => (
     <div data-testid="notification-section">Notification</div>
   ),
+  RemovedOffersSection: ({
+    tripId,
+    offers,
+    onRestored,
+  }: {
+    tripId: string;
+    offers: Array<{ id: string; label: string }>;
+    onRestored: () => void;
+  }) => (
+    <div data-testid="removed-offers-section" data-trip-id={tripId}>
+      {offers.map((o) => (
+        <span key={o.id}>{o.label}</span>
+      ))}
+      <button type="button" data-testid="removed-offers-restored" onClick={onRestored}>
+        Restored
+      </button>
+    </div>
+  ),
 }));
 
 // Mock the API
@@ -689,6 +707,88 @@ describe("EditTripPage", () => {
 
       // Should NOT call the update API
       expect(mockUpdateTrip).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("removed from tracking", () => {
+    const united = {
+      id: "ex-ua",
+      kind: "flight",
+      offer_key: "f1:x",
+      label: "United UA508",
+      created_at: "2026-01-20T00:00:00Z",
+    };
+
+    it("lists the trip's removed offers", async () => {
+      const base = await mockGetDetails("test-trip");
+      mockGetDetails.mockResolvedValue({
+        data: { ...base.data, trip: { ...base.data.trip, excluded_offers: [united] } },
+      });
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId("removed-offers-section")).toHaveAttribute("data-trip-id", "test-trip");
+      });
+      expect(screen.getByText("United UA508")).toBeInTheDocument();
+    });
+
+    it("renders an empty list when the trip has no excluded_offers field", async () => {
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId("removed-offers-section")).toBeInTheDocument();
+      });
+      expect(screen.getByTestId("removed-offers-section").querySelectorAll("span")).toHaveLength(0);
+    });
+
+    it("reloads the removed list after a restore without resetting unsaved edits", async () => {
+      const base = await mockGetDetails("test-trip");
+      mockGetDetails.mockResolvedValueOnce({
+        data: { ...base.data, trip: { ...base.data.trip, excluded_offers: [united] } },
+      });
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      await waitFor(() => expect(screen.getByText("United UA508")).toBeInTheDocument());
+
+      fireEvent.change(screen.getByTestId("name-input"), { target: { value: "Edited name" } });
+      mockGetDetails.mockResolvedValueOnce({
+        data: { ...base.data, trip: { ...base.data.trip, excluded_offers: [] } },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("removed-offers-restored"));
+      });
+
+      await waitFor(() => expect(screen.queryByText("United UA508")).not.toBeInTheDocument());
+      expect(mockGetDetails).toHaveBeenLastCalledWith("test-trip");
+      expect(screen.getByTestId("name-input")).toHaveValue("Edited name");
+    });
+
+    it("keeps the current list when reloading after a restore fails", async () => {
+      const base = await mockGetDetails("test-trip");
+      mockGetDetails.mockResolvedValueOnce({
+        data: { ...base.data, trip: { ...base.data.trip, excluded_offers: [united] } },
+      });
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      await waitFor(() => expect(screen.getByText("United UA508")).toBeInTheDocument());
+
+      mockGetDetails.mockRejectedValueOnce(new Error("network"));
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("removed-offers-restored"));
+      });
+
+      expect(screen.getByText("United UA508")).toBeInTheDocument();
+      expect(screen.getByText("Edit Trip")).toBeInTheDocument();
     });
   });
 

@@ -9,6 +9,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   ChevronDown,
+  EyeOff,
   Hotel,
   Loader2,
   Pencil,
@@ -76,6 +77,7 @@ import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
+import { EMPTY_SELECTION, carrySelection, type OfferSelection } from "@/lib/offer-selection";
 import styles from "./page.module.css";
 
 /**
@@ -84,16 +86,11 @@ import styles from "./page.module.css";
  * different row moves the expansion. This keeps the interactive screen's state
  * coherent so the selection -> total -> chart recompute stays consistent.
  */
-type SelectionState = {
-  selectedFlightId: string | null;
-  expandedFlightId: string | null;
-  selectedHotelId: string | null;
-  expandedHotelId: string | null;
-};
+type SelectionState = OfferSelection;
 type SelectionAction =
   | { type: "selectFlight"; id: string }
   | { type: "selectHotel"; id: string }
-  | { type: "preselect"; flightId: string | null; hotelId: string | null };
+  | { type: "offersLoaded"; snapshot: PriceSnapshot | undefined };
 
 function selectionReducer(state: SelectionState, action: SelectionAction): SelectionState {
   switch (action.type) {
@@ -109,13 +106,9 @@ function selectionReducer(state: SelectionState, action: SelectionAction): Selec
         selectedHotelId: action.id,
         expandedHotelId: state.expandedHotelId === action.id ? null : action.id,
       };
-    case "preselect":
-      return {
-        selectedFlightId: action.flightId,
-        expandedFlightId: null,
-        selectedHotelId: action.hotelId,
-        expandedHotelId: null,
-      };
+    case "offersLoaded":
+      // Keep each side's pick while it is still listed (see carrySelection).
+      return carrySelection(state, action.snapshot);
   }
 }
 
@@ -123,13 +116,6 @@ function selectionReducer(state: SelectionState, action: SelectionAction): Selec
 // its initial server-side price fetch still in flight (creation starts a
 // PriceCheckWorkflow). Mirrors apps/mobile/lib/aurora.ts.
 const INITIAL_FETCH_WINDOW_MS = 15 * 60_000;
-
-const INITIAL_SELECTION: SelectionState = {
-  selectedFlightId: null,
-  expandedFlightId: null,
-  selectedHotelId: null,
-  expandedHotelId: null,
-};
 
 /**
  * Display label for a flight: all flight numbers across both itineraries.
@@ -491,36 +477,6 @@ function formatTimeRange(dep: string | null | undefined, arr: string | null | un
   return dep ?? arr ?? "—";
 }
 
-function priceOrInfinity(value: string | null | undefined): number {
-  return parsePrice(value) ?? Number.POSITIVE_INFINITY;
-}
-
-/** Compute the cheapest flight/hotel stable keys from the snapshot the offers are read from. */
-function cheapestSelection(
-  latest: PriceSnapshot | undefined,
-): { flightId: string | null; hotelId: string | null } {
-  if (!latest) return { flightId: null, hotelId: null };
-  let flightId: string | null = null;
-  const flights = (latest.flight_offers ?? []) as ApiFlightOffer[];
-  if (flights.length > 0) {
-    const cheapest = flights.reduce(
-      (best, f) => (priceOrInfinity(f.price) < priceOrInfinity(best.price) ? f : best),
-      flights[0],
-    );
-    flightId = flightStableKey(cheapest);
-  }
-  let hotelId: string | null = null;
-  const hotels = (latest.hotel_offers ?? []) as ApiHotelOffer[];
-  if (hotels.length > 0) {
-    const cheapest = hotels.reduce(
-      (best, h) => (priceOrInfinity(h.price) < priceOrInfinity(best.price) ? h : best),
-      hotels[0],
-    );
-    hotelId = hotelStableKey(cheapest);
-  }
-  return { flightId, hotelId };
-}
-
 function resolveTripErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 404) return "Trip not found";
@@ -630,16 +586,61 @@ function secondaryCarrierCode(flight: ApiFlightOffer): string | null {
   return null;
 }
 
+type OfferKind = "flight" | "hotel";
+
+/** Confirmation after a remove; the same copy as mobile. */
+const OFFER_REMOVED_MESSAGE = "Removed from tracking. Restore it from trip settings.";
+type RemoveOfferHandler = (kind: OfferKind, offerKey: string) => void;
+
+/**
+ * Quiet "Remove from tracking" action in an expanded offer row. Absent when the
+ * server gave the offer no stable_key (it can't be removed).
+ */
+function RemoveOfferButton({
+  kind,
+  offerKey,
+  label,
+  isRemoving,
+  onRemove,
+}: Readonly<{
+  kind: OfferKind;
+  offerKey: string | null | undefined;
+  /** What the row shows for the offer, so the action names it. */
+  label: string;
+  isRemoving: boolean;
+  onRemove: RemoveOfferHandler;
+}>) {
+  if (!offerKey) return null;
+  return (
+    <div className={styles.removeOfferRow}>
+      <button
+        type="button"
+        className={styles.removeOfferButton}
+        aria-label={`Remove ${label} from tracking`}
+        disabled={isRemoving}
+        onClick={() => onRemove(kind, offerKey)}
+      >
+        <EyeOff className={styles.removeOfferIcon} aria-hidden="true" />
+        Remove from tracking
+      </button>
+    </div>
+  );
+}
+
 function FlightRow({
   flight,
   isSelected,
   isExpanded,
   onSelect,
+  isRemoving,
+  onRemove,
 }: {
   flight: ApiFlightOffer;
   isSelected: boolean;
   isExpanded: boolean;
   onSelect: (stableKey: string) => void;
+  isRemoving: boolean;
+  onRemove: RemoveOfferHandler;
 }) {
   const stableKey = flightStableKey(flight);
   const displayData = extractFlightDisplayData(flight);
@@ -762,6 +763,13 @@ function FlightRow({
               airlines.
             </p>
           )}
+          <RemoveOfferButton
+            kind="flight"
+            offerKey={flight.stable_key}
+            label={`${airlineName} ${formatPrice(flight.price)}`}
+            isRemoving={isRemoving}
+            onRemove={onRemove}
+          />
         </div>
       )}
     </div>
@@ -773,12 +781,16 @@ function FlightsList({
   selectedFlightKey,
   expandedFlightKey,
   onSelectFlight,
+  isRemoving,
+  onRemove,
   isFetching = false,
 }: {
   flights: ApiFlightOffer[];
   selectedFlightKey: string | null;
   expandedFlightKey: string | null;
   onSelectFlight: (stableKey: string) => void;
+  isRemoving: boolean;
+  onRemove: RemoveOfferHandler;
   isFetching?: boolean;
 }) {
   const [sortKey, setSortKey] = useState<FlightSortKey>("price");
@@ -856,6 +868,8 @@ function FlightsList({
             isSelected={stableKey === selectedFlightKey}
             isExpanded={stableKey === expandedFlightKey}
             onSelect={onSelectFlight}
+            isRemoving={isRemoving}
+            onRemove={onRemove}
           />
         );
       })}
@@ -866,13 +880,19 @@ function FlightsList({
 function HotelsList({
   hotels,
   selectedHotelKey,
+  expandedHotelKey,
   onSelectHotel,
+  isRemoving,
+  onRemove,
   nights,
   isFetching = false,
 }: {
   hotels: ApiHotelOffer[];
   selectedHotelKey: string | null;
+  expandedHotelKey: string | null;
   onSelectHotel: (stableKey: string) => void;
+  isRemoving: boolean;
+  onRemove: RemoveOfferHandler;
   nights: number;
   isFetching?: boolean;
 }) {
@@ -898,41 +918,56 @@ function HotelsList({
       {hotels.map((hotel) => {
         const stableKey = hotelStableKey(hotel);
         const isSelected = stableKey === selectedHotelKey;
+        const isExpanded = stableKey === expandedHotelKey;
         return (
-          <button
-            key={hotel.id}
-            type="button"
-            role="radio"
-            aria-checked={isSelected}
-            className={`${styles.hotelCardCompact} ${isSelected ? styles.hotelSelected : ""}`}
-            onClick={() => onSelectHotel(stableKey)}
-          >
-            <span className={styles.hotelRadioCompact} aria-hidden="true">
-              <span className={`${styles.radioOuter} ${isSelected ? styles.radioSelected : ""}`}>
-                {isSelected && <span className={styles.radioInner} />}
-              </span>
-            </span>
-            <HotelPhoto alt={hotel.name} />
-            <span className={styles.hotelNameCompact} title={hotel.name}>
-              {hotel.name}
-              {hotel.rating && (
-                <span className={styles.hotelRating}>
-                  {" "}
-                  {renderStars(hotel.rating)}
+          <div key={hotel.id} className={styles.hotelRow}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              // Only a removable hotel has a panel to expand.
+              aria-expanded={hotel.stable_key ? isExpanded : undefined}
+              className={`${styles.hotelCardCompact} ${isSelected ? styles.hotelSelected : ""}`}
+              onClick={() => onSelectHotel(stableKey)}
+            >
+              <span className={styles.hotelRadioCompact} aria-hidden="true">
+                <span className={`${styles.radioOuter} ${isSelected ? styles.radioSelected : ""}`}>
+                  {isSelected && <span className={styles.radioInner} />}
                 </span>
-              )}
-            </span>
-            <span className={`${styles.hotelPriceCompact} ${isSelected ? styles.hotelPriceSelected : ""}`}>
-              {nights > 0 ? (
-                <>
-                  <span className={styles.hotelPerNight}>{formatPrice((parsePrice(hotel.price) ?? 0) / nights)} / night</span>
-                  <span className={styles.hotelTotalSub}>{formatPrice(hotel.price)}</span>
-                </>
-              ) : (
-                formatPrice(hotel.price)
-              )}
-            </span>
-          </button>
+              </span>
+              <HotelPhoto alt={hotel.name} />
+              <span className={styles.hotelNameCompact} title={hotel.name}>
+                {hotel.name}
+                {hotel.rating && (
+                  <span className={styles.hotelRating}>
+                    {" "}
+                    {renderStars(hotel.rating)}
+                  </span>
+                )}
+              </span>
+              <span className={`${styles.hotelPriceCompact} ${isSelected ? styles.hotelPriceSelected : ""}`}>
+                {nights > 0 ? (
+                  <>
+                    <span className={styles.hotelPerNight}>{formatPrice((parsePrice(hotel.price) ?? 0) / nights)} / night</span>
+                    <span className={styles.hotelTotalSub}>{formatPrice(hotel.price)}</span>
+                  </>
+                ) : (
+                  formatPrice(hotel.price)
+                )}
+              </span>
+            </button>
+            {isExpanded && hotel.stable_key && (
+              <div className={styles.hotelPanel}>
+                <RemoveOfferButton
+                  kind="hotel"
+                  offerKey={hotel.stable_key}
+                  label={hotel.name}
+                  isRemoving={isRemoving}
+                  onRemove={onRemove}
+                />
+              </div>
+            )}
+          </div>
         );
       })}
     </div>
@@ -1007,25 +1042,34 @@ export default function TripDetailPage({
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [selection, dispatchSelection] = useReducer(selectionReducer, INITIAL_SELECTION);
+  const [selection, dispatchSelection] = useReducer(selectionReducer, EMPTY_SELECTION);
   const [offersTab, setOffersTab] = useState<"flights" | "hotels">("flights");
   const [requestedChartView, setRequestedChartView] = useState<ChartView>("total");
+  const [isRemovingOffer, setIsRemovingOffer] = useState(false);
 
+  // showLoading=true is the initial load: a failure replaces the page with
+  // ErrorState. false is a background refetch (after a remove, a refresh, an
+  // SSE update) over a page already on screen: a failure is a toast and the
+  // current view stays.
   const fetchTripDetails = useCallback(async (showLoading = true) => {
     try {
       if (showLoading) {
         setIsLoading(true);
       }
-      setError(null);
       const response = await api.trips.getDetails(tripId);
+      setError(null);
       setTrip(response.data.trip);
       setPriceHistory(response.data.price_history);
-      const { flightId, hotelId } = cheapestSelection(
-        offerSnapshot(response.data.price_history, trackedSides(response.data.trip)),
-      );
-      dispatchSelection({ type: "preselect", flightId, hotelId });
+      dispatchSelection({
+        type: "offersLoaded",
+        snapshot: offerSnapshot(response.data.price_history, trackedSides(response.data.trip)),
+      });
     } catch (err) {
-      setError(resolveTripErrorMessage(err));
+      if (showLoading) {
+        setError(resolveTripErrorMessage(err));
+      } else {
+        toast.error(resolveTripErrorMessage(err));
+      }
     } finally {
       if (showLoading) {
         setIsLoading(false);
@@ -1097,6 +1141,25 @@ export default function TripDetailPage({
         toast.error("Failed to delete trip");
       }
       setIsDeleting(false);
+    }
+  };
+
+  const handleRemoveOffer = async (kind: OfferKind, offerKey: string) => {
+    setIsRemovingOffer(true);
+    try {
+      await api.trips.excludeOffer(tripId, kind, offerKey);
+      toast.success(OFFER_REMOVED_MESSAGE);
+      // The API drops the offer from the trip's checks and reprices them;
+      // refetch, and the selection carries over (see carrySelection).
+      await fetchTripDetails(false);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        toast.error(err.detail || "Failed to remove from tracking");
+      } else {
+        toast.error("Failed to remove from tracking");
+      }
+    } finally {
+      setIsRemovingOffer(false);
     }
   };
 
@@ -1601,13 +1664,18 @@ export default function TripDetailPage({
                     selectedFlightKey={selectedFlightKey}
                     expandedFlightKey={selection.expandedFlightId}
                     onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
+                    isRemoving={isRemovingOffer}
+                    onRemove={handleRemoveOffer}
                     isFetching={isRefreshing}
                   />
                 ) : (
                   <HotelsList
                     hotels={latestOffers.hotels}
                     selectedHotelKey={selectedHotelKey}
+                    expandedHotelKey={selection.expandedHotelId}
                     onSelectHotel={(id) => dispatchSelection({ type: "selectHotel", id })}
+                    isRemoving={isRemovingOffer}
+                    onRemove={handleRemoveOffer}
                     nights={nights}
                     isFetching={isRefreshing}
                   />
@@ -1624,6 +1692,8 @@ export default function TripDetailPage({
                   selectedFlightKey={selectedFlightKey}
                   expandedFlightKey={selection.expandedFlightId}
                   onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
+                  isRemoving={isRemovingOffer}
+                  onRemove={handleRemoveOffer}
                   isFetching={isRefreshing}
                 />
               </>

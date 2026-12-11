@@ -236,6 +236,29 @@ class TripResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ExcludedOfferCreate(BaseModel):
+    """Remove a flight combination or hotel from a trip's tracking."""
+
+    kind: Literal["flight", "hotel"]
+    offer_key: str = Field(
+        min_length=1,
+        max_length=512,
+        description="The offer's stable_key, from a recent check of the trip",
+    )
+
+
+class ExcludedOffer(BaseModel):
+    """A flight combination or hotel removed from a trip's tracking."""
+
+    id: uuid.UUID
+    kind: Literal["flight", "hotel"]
+    offer_key: str
+    label: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class TripDetail(TripResponse):
     """Schema for detailed trip response with all preferences."""
 
@@ -246,6 +269,8 @@ class TripDetail(TripResponse):
     notification_prefs: NotificationPrefs | None = None
     created_at: datetime
     updated_at: datetime
+    # Offers removed from tracking, newest first.
+    excluded_offers: list[ExcludedOffer] = Field(default_factory=list)
 
 
 class FlightSegment(BaseModel):
@@ -291,6 +316,10 @@ class FlightOffer(BaseModel):
     # outbound to fetch the paired returns). Clients render "return included"
     # instead of a return itinerary.
     round_trip_total: bool = False
+    # Provider-agnostic identity of this flight combination, stable across
+    # refreshes (app.services.offers.flight_offer_key). None when the offer
+    # lacks a flight number or leg date to build one from.
+    stable_key: str | None = None
 
 
 class HotelOffer(BaseModel):
@@ -302,6 +331,8 @@ class HotelOffer(BaseModel):
     rating: int | None = None
     address: str | None = None
     description: str | None = None
+    # Identity of this hotel across refreshes (app.services.offers.hotel_offer_key).
+    stable_key: str | None = None
 
 
 class RouteInsights(BaseModel):

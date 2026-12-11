@@ -134,6 +134,21 @@ class DuplicateTripName(ConflictError):
     detail = "Trip name already exists."
 
 
+class ExcludedOfferNotFound(NotFoundError):
+    type = problem_type("excluded-offer-not-found")
+    detail = "Removed offer not found."
+
+
+class OfferNotFound(UnprocessableEntityError):
+    type = problem_type("offer-not-found")
+    detail = "No recent check of this trip has that offer."
+
+
+class ExcludedOfferLimitExceeded(UnprocessableEntityError):
+    type = problem_type("excluded-offer-limit-exceeded")
+    detail = "Too many offers removed from this trip."
+
+
 class ExternalAPIError(UpstreamServiceError):
     type = problem_type("external-api-error")
     detail = "External API error."

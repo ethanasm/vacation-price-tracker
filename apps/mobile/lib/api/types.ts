@@ -315,6 +315,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/excluded-offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Offer
+         * @description Remove a flight combination or hotel from the trip's tracking.
+         *
+         *     Idempotent: removing an offer that is already removed returns the existing
+         *     row with 200, before the offer or the cap is checked.
+         */
+        post: operations["remove_offer_v1_trips__trip_id__excluded_offers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trips/{trip_id}/excluded-offers/{exclusion_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Restore Offer
+         * @description Restore a removed offer to the trip's tracking.
+         */
+        delete: operations["restore_offer_v1_trips__trip_id__excluded_offers__exclusion_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/chat/messages": {
         parameters: {
             query?: never;
@@ -663,6 +706,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[ExcludedOffer] */
+        APIResponse_ExcludedOffer_: {
+            data: components["schemas"]["ExcludedOffer"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[RefreshStartResponse] */
         APIResponse_RefreshStartResponse_: {
             data: components["schemas"]["RefreshStartResponse"];
@@ -892,6 +943,47 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * ExcludedOffer
+         * @description A flight combination or hotel removed from a trip's tracking.
+         */
+        ExcludedOffer: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /** Offer Key */
+            offer_key: string;
+            /** Label */
+            label: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * ExcludedOfferCreate
+         * @description Remove a flight combination or hotel from a trip's tracking.
+         */
+        ExcludedOfferCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /**
+             * Offer Key
+             * @description The offer's stable_key, from a recent check of the trip
+             */
+            offer_key: string;
+        };
         /** FeatureFlagItem */
         FeatureFlagItem: {
             /** Name */
@@ -965,6 +1057,8 @@ export interface components {
              * @default false
              */
             round_trip_total: boolean;
+            /** Stable Key */
+            stable_key?: string | null;
         };
         /**
          * FlightPrefs
@@ -1034,6 +1128,8 @@ export interface components {
             address?: string | null;
             /** Description */
             description?: string | null;
+            /** Stable Key */
+            stable_key?: string | null;
         };
         /**
          * HotelPrefs
@@ -1370,6 +1466,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Excluded Offers */
+            excluded_offers?: components["schemas"]["ExcludedOffer"][];
         };
         /**
          * TripDetailResponse
@@ -1972,6 +2070,80 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["APIResponse_RefreshStartResponse_"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_offer_v1_trips__trip_id__excluded_offers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExcludedOfferCreate"];
+            };
+        };
+        responses: {
+            /** @description The offer was already removed; the existing row */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_ExcludedOffer_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_ExcludedOffer_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_offer_v1_trips__trip_id__excluded_offers__exclusion_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                exclusion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
