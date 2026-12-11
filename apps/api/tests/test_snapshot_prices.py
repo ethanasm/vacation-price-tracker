@@ -16,8 +16,9 @@ from app.clients.fast_flights import FastFlightsClient
 from app.clients.kiwi import KiwiClient
 from app.clients.skiplagged import SkiplaggedClient
 from app.models.price_snapshot import PriceSnapshot
+from app.models.trip_excluded_offer import TripExcludedOffer
 from app.routers.chat import _get_user_trips_for_context
-from app.routers.sse import _format_snapshot_update
+from app.routers.sse import _format_snapshot_update, _get_user_trips_with_snapshots
 from app.services import snapshot_prices as snapshot_prices_module
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, Exclusions
 from app.services.offers import parse_snapshot_offers
@@ -420,3 +421,72 @@ async def test_parsed_min_matches_stored_min_per_provider(provider):
     assert all(offer.stable_key for offer in parsed)
     assert stored_min is not None
     assert min(offer.price for offer in parsed) == stored_min
+
+
+# ---------------------------------------------------------------------------
+# The other readers (SSE, chat context, chat tools) skip removed offers
+# ---------------------------------------------------------------------------
+
+
+async def _trip_with_removed_flight(test_session, email: str):
+    """A trip whose latest check has flights A $300 / B $350, with A removed."""
+    user = await create_test_user(test_session, email)
+    trip = await create_test_trip(test_session, user.id, "Removal")
+    snapshot = _two_flight_snapshot()
+    snapshot.trip_id = trip.id
+    test_session.add(snapshot)
+    test_session.add(TripExcludedOffer(trip_id=trip.id, kind="flight", offer_key=FLIGHT_A, label="A"))
+    await test_session.commit()
+    return user, trip
+
+
+def test_sse_price_update_ignores_excluded_offers():
+    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC"})()
+    update = _format_snapshot_update(trip, _two_flight_snapshot(), Exclusions(flights=frozenset({FLIGHT_A})))
+    assert update["flight_price"] == "350.00"
+    assert update["total_price"] == "550.00"
+
+
+@pytest.mark.asyncio
+async def test_sse_stream_ignores_excluded_offers(test_session):
+    user, trip = await _trip_with_removed_flight(test_session, "sse-removed@example.com")
+
+    [update] = await _get_user_trips_with_snapshots(test_session, user.id)
+
+    assert update["trip_id"] == str(trip.id)
+    assert update["flight_price"] == "350.00"
+    assert update["total_price"] == "550.00"
+
+
+@pytest.mark.asyncio
+async def test_chat_context_ignores_excluded_offers(test_session):
+    user, trip = await _trip_with_removed_flight(test_session, "chat-removed@example.com")
+    other = await create_test_trip(test_session, user.id, "Untouched")
+    plain = _two_flight_snapshot()
+    plain.trip_id = other.id
+    test_session.add(plain)
+    await test_session.commit()
+
+    _, prices = await _get_user_trips_for_context(user.id, test_session)
+
+    assert prices == {str(trip.id): 550.0, str(other.id): 500.0}
+
+
+@pytest.mark.asyncio
+async def test_list_trips_tool_ignores_excluded_offers(test_session):
+    user, _ = await _trip_with_removed_flight(test_session, "list-removed@example.com")
+
+    result = await ListTripsTool().execute({}, str(user.id), test_session)
+
+    assert result.data["trips"][0]["current_price"] == 550.0
+
+
+@pytest.mark.asyncio
+async def test_get_trip_details_tool_ignores_excluded_offers(test_session):
+    user, trip = await _trip_with_removed_flight(test_session, "detail-removed@example.com")
+
+    result = await GetTripDetailsTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    [point] = result.data["price_history"]
+    assert point["flight"] == 350.0
+    assert point["total"] == 550.0

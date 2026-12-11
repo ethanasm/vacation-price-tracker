@@ -16,6 +16,7 @@ from app.db.deps import get_db
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.routers.auth import UserResponse, get_current_user
+from app.services.excluded_offers import EMPTY_EXCLUSIONS, Exclusions, load_exclusions
 from app.services.snapshot_prices import snapshot_prices
 
 router = APIRouter()
@@ -30,9 +31,9 @@ async def _get_latest_snapshot_for_trip(db: AsyncSession, trip_id: uuid.UUID) ->
     return result.scalars().first()
 
 
-def _format_snapshot_update(trip: Trip, snapshot: PriceSnapshot) -> dict:
-    """Format a trip snapshot as an update dictionary."""
-    flight_price, hotel_price, total_price = snapshot_prices(snapshot)
+def _format_snapshot_update(trip: Trip, snapshot: PriceSnapshot, exclusions: Exclusions = EMPTY_EXCLUSIONS) -> dict:
+    """Format a trip snapshot as an update dictionary, priced without removed offers."""
+    flight_price, hotel_price, total_price = snapshot_prices(snapshot, exclusions)
     return {
         "type": "price_update",
         "trip_id": str(trip.id),
@@ -60,11 +61,13 @@ async def _get_user_trips_with_snapshots(
     trips_result = await db.execute(select(Trip).where(Trip.user_id == user_id).order_by(Trip.created_at.desc()))
     trips = trips_result.scalars().all()
 
+    exclusions = await load_exclusions(db, [trip.id for trip in trips])
+
     updates = []
     for trip in trips:
         snapshot = await _get_latest_snapshot_for_trip(db, trip.id)
         if _should_include_snapshot(snapshot, since):
-            updates.append(_format_snapshot_update(trip, snapshot))
+            updates.append(_format_snapshot_update(trip, snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS)))
 
     return updates
 

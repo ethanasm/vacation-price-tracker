@@ -62,6 +62,7 @@ async def _get_user_trips_for_context(
     from sqlalchemy.orm import aliased
 
     from app.models.price_snapshot import PriceSnapshot
+    from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
     from app.services.snapshot_prices import snapshot_prices
 
     # Get all user trips
@@ -93,12 +94,14 @@ async def _get_user_trips_for_context(
         .where(latest_snapshot.trip_id.in_(trip_ids))
     )
     price_result = await db.execute(price_stmt)
+    exclusions = await load_exclusions(db, trip_ids)
     # Whole snapshots, not the stored total column: hotel offers are re-priced
-    # as stays at read time (see app/services/snapshot_prices.py).
+    # as stays at read time and removed offers are left out
+    # (see app/services/snapshot_prices.py).
     prices = {
         str(snapshot.trip_id): float(total)
         for snapshot in price_result.scalars().all()
-        if (total := snapshot_prices(snapshot)[2])
+        if (total := snapshot_prices(snapshot, exclusions.get(snapshot.trip_id, EMPTY_EXCLUSIONS))[2])
     }
 
     return trips, prices
