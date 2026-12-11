@@ -1,9 +1,11 @@
 import logging
 import uuid
+from collections.abc import Sequence
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -16,6 +18,9 @@ from app.core.constants import TripStatus
 from app.core.errors import (
     ConflictError,
     DuplicateTripName,
+    ExcludedOfferLimitExceeded,
+    ExcludedOfferNotFound,
+    OfferNotFound,
     PriceCheckWorkflowStartFailed,
     RefreshGroupNotFound,
     RefreshInProgress,
@@ -29,11 +34,14 @@ from app.db.redis import redis_client
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.routers.auth import UserResponse, get_current_user
 from app.schemas.base import APIResponse, PaginationMeta
 from app.schemas.trip import (
     BulkDeleteResponse,
+    ExcludedOffer,
+    ExcludedOfferCreate,
     FlightPrefs,
     HotelPrefs,
     NotificationPrefs,
@@ -48,16 +56,26 @@ from app.schemas.trip import (
     TripStatusUpdate,
     TripUpdate,
 )
+from app.services.excluded_offers import (
+    EMPTY_EXCLUSIONS,
+    MAX_EXCLUSIONS_PER_TRIP,
+    Exclusions,
+    load_exclusions,
+    load_trip_exclusions,
+)
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
+    OfferKind,
     _coerce_positive_price,
     _extract_price,
     _parse_flight_offer,
     _parse_hotel_offer,
     _parse_skiplagged_trip_segments,
     _round_trip_stops,
+    flight_offer_label,
+    hotel_offer_label,
     parse_snapshot_offers,
 )
-from app.services.snapshot_prices import snapshot_prices
+from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
     start_refresh_all_workflow,
@@ -67,6 +85,14 @@ from app.services.temporal import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# A removed offer must appear in a check at most this much older than the
+# trip's newest check: the window trip detail picks offers from
+# (OFFER_SNAPSHOT_MAX_AGE_MS in apps/web/src/lib/offer-snapshot.ts and its
+# mobile twin).
+_OFFER_WINDOW = timedelta(hours=48)
+_OFFER_KINDS = ("flight", "hotel")
+
 
 def _pagination_meta(page: int, limit: int, total: int) -> dict:
     total_pages = (total + limit - 1) // limit if total else 0
@@ -109,8 +135,14 @@ def _notification_prefs_to_schema(prefs: NotificationRule | None) -> Notificatio
     )
 
 
-def _build_trip_response(trip: Trip, snapshot: PriceSnapshot | None) -> TripResponse:
-    flight_price, hotel_price, total_price = snapshot_prices(snapshot) if snapshot else (None, None, None)
+def _build_trip_response(
+    trip: Trip,
+    snapshot: PriceSnapshot | None,
+    exclusions: Exclusions = EMPTY_EXCLUSIONS,
+) -> TripResponse:
+    flight_price, hotel_price, total_price = (
+        snapshot_prices(snapshot, exclusions) if snapshot else (None, None, None)
+    )
     return TripResponse(
         id=trip.id,
         name=trip.name,
@@ -134,9 +166,11 @@ def _build_trip_detail(
     flight_prefs: TripFlightPrefs | None,
     hotel_prefs: TripHotelPrefs | None,
     notification_rule: NotificationRule | None,
+    exclusions: Exclusions = EMPTY_EXCLUSIONS,
+    excluded_offers: Sequence[ExcludedOffer] = (),
 ) -> TripDetail:
     return TripDetail(
-        **_build_trip_response(trip, snapshot).model_dump(),
+        **_build_trip_response(trip, snapshot, exclusions).model_dump(),
         is_round_trip=trip.is_round_trip,
         adults=trip.adults,
         flight_prefs=_flight_prefs_to_schema(flight_prefs),
@@ -144,6 +178,7 @@ def _build_trip_detail(
         notification_prefs=_notification_prefs_to_schema(notification_rule),
         created_at=trip.created_at,
         updated_at=trip.updated_at,
+        excluded_offers=list(excluded_offers),
     )
 
 
@@ -157,10 +192,39 @@ async def _get_latest_snapshot(db: AsyncSession, trip_id: uuid.UUID) -> PriceSna
     return result.scalars().first()
 
 
-def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
-    """Convert a snapshot to response, extracting offers from raw_data."""
+async def _excluded_offer_rows(db: AsyncSession, trip_id: uuid.UUID) -> list[TripExcludedOffer]:
+    """The trip's removed offers, newest first (rows of an unknown kind skipped)."""
+    result = await db.execute(
+        select(TripExcludedOffer)
+        .where(TripExcludedOffer.trip_id == trip_id)
+        .order_by(TripExcludedOffer.created_at.desc())  # type: ignore[attr-defined]
+    )
+    return [row for row in result.scalars().all() if row.kind in _OFFER_KINDS]
+
+
+def _exclusions_from_rows(rows: Sequence[TripExcludedOffer]) -> Exclusions:
+    return Exclusions(
+        flights=frozenset(row.offer_key for row in rows if row.kind == "flight"),
+        hotels=frozenset(row.offer_key for row in rows if row.kind == "hotel"),
+    )
+
+
+def _excluded_offers(rows: Sequence[TripExcludedOffer]) -> list[ExcludedOffer]:
+    return [ExcludedOffer.model_validate(row) for row in rows]
+
+
+def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None = None) -> PriceSnapshotResponse:
+    """Convert a snapshot to response, extracting offers from raw_data.
+
+    With ``exclusions``, the removed offers are left out of the offer lists and
+    the prices are those of the offers that remain.
+    """
     raw = snapshot.raw_data or {}
-    flight_offers, hotel_offers = parse_snapshot_offers(snapshot.raw_data)
+    parsed = parse_snapshot_offers(snapshot.raw_data)
+    flight_offers, hotel_offers = parsed
+    if exclusions:
+        flight_offers = filter_offers(flight_offers, exclusions.flights)
+        hotel_offers = filter_offers(hotel_offers, exclusions.hotels)
     flights_data = raw.get("flights", {})
 
     # Rows predating the provider column fall back to the marker the worker
@@ -181,7 +245,7 @@ def _snapshot_to_response(snapshot: PriceSnapshot) -> PriceSnapshotResponse:
                 extra={"event": "trips.route_insights.malformed", "snapshot_id": str(snapshot.id)},
             )
 
-    flight_price, hotel_price, total_price = snapshot_prices(snapshot)
+    flight_price, hotel_price, total_price = snapshot_prices(snapshot, exclusions, parsed=parsed)
     return PriceSnapshotResponse(
         id=snapshot.id,
         flight_price=flight_price,
@@ -238,7 +302,11 @@ async def list_trips(
         stmt = stmt.where(Trip.status == status_filter)
 
     rows = (await db.execute(stmt)).all()
-    trips = [_build_trip_response(trip, snapshot) for trip, snapshot in rows]
+    exclusions = await load_exclusions(db, [trip.id for trip, _ in rows])
+    trips = [
+        _build_trip_response(trip, snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS))
+        for trip, snapshot in rows
+    ]
 
     return APIResponse(
         data=trips,
@@ -336,6 +404,39 @@ _TRIP_UPDATE_FIELDS = {
 }
 
 
+def _flight_search_fields(trip: Trip) -> tuple:
+    """The trip fields a flight offer's identity depends on."""
+    return (trip.origin_airport, trip.destination_code, trip.depart_date, trip.return_date, trip.is_round_trip)
+
+
+async def _hotel_city(db: AsyncSession, trip_id: uuid.UUID) -> str | None:
+    city = (
+        await db.execute(select(TripHotelPrefs.city).where(TripHotelPrefs.trip_id == trip_id))
+    ).scalars().first()
+    return city or None
+
+
+def _search_changed_kinds(
+    trip: Trip,
+    hotel_prefs: TripHotelPrefs | None,
+    flight_fields_before: tuple,
+    hotel_city_before: str | None,
+) -> list[OfferKind]:
+    """The offer kinds whose removed offers an update made meaningless.
+
+    A removed offer is identified within one search: a new route, dates or
+    trip type make every flight a different one, and a new destination or
+    hotel city every hotel. A missing and an empty city are the same.
+    """
+    kinds: list[OfferKind] = []
+    if _flight_search_fields(trip) != flight_fields_before:
+        kinds.append("flight")
+    hotel_city_after = (hotel_prefs.city if hotel_prefs else None) or None
+    if trip.destination_code != flight_fields_before[1] or hotel_city_after != hotel_city_before:
+        kinds.append("hotel")
+    return kinds
+
+
 @router.patch("/v1/trips/{trip_id}", response_model=APIResponse[TripDetail])
 async def update_trip(
     trip_id: uuid.UUID,
@@ -357,6 +458,9 @@ async def update_trip(
         if existing.first():
             raise DuplicateTripName()
 
+    flight_fields_before = _flight_search_fields(trip)
+    hotel_city_before = await _hotel_city(db, trip.id)
+
     for field in _TRIP_UPDATE_FIELDS:
         value = getattr(payload, field, None)
         if value is not None:
@@ -368,6 +472,15 @@ async def update_trip(
     hotel_prefs_row = await _upsert_prefs(db, TripHotelPrefs, trip.id, payload.hotel_prefs)
     notification_row = await _upsert_prefs(db, NotificationRule, trip.id, payload.notification_prefs)
 
+    cleared_kinds = _search_changed_kinds(trip, hotel_prefs_row, flight_fields_before, hotel_city_before)
+    if cleared_kinds:
+        await db.execute(
+            delete(TripExcludedOffer).where(
+                TripExcludedOffer.trip_id == trip.id,
+                TripExcludedOffer.kind.in_(cleared_kinds),  # type: ignore[attr-defined]
+            )
+        )
+
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -375,9 +488,23 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
+    if cleared_kinds:
+        logger.info(
+            "Cleared removed offers after a trip search change",
+            extra={"event": "trips.excluded_offers.cleared", "trip_id": str(trip.id), "kinds": cleared_kinds},
+        )
 
     snapshot = await _get_latest_snapshot(db, trip.id)
-    detail = _build_trip_detail(trip, snapshot, flight_prefs_row, hotel_prefs_row, notification_row)
+    excluded_rows = await _excluded_offer_rows(db, trip.id)
+    detail = _build_trip_detail(
+        trip,
+        snapshot,
+        flight_prefs_row,
+        hotel_prefs_row,
+        notification_row,
+        exclusions=_exclusions_from_rows(excluded_rows),
+        excluded_offers=_excluded_offers(excluded_rows),
+    )
     return APIResponse(data=detail)
 
 
@@ -478,12 +605,22 @@ async def get_trip_details(
         )
     ).scalars().all()
 
+    excluded_rows = await _excluded_offer_rows(db, trip_id)
+    exclusions = _exclusions_from_rows(excluded_rows)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
-    detail = _build_trip_detail(trip, latest_snapshot, flight_prefs, hotel_prefs, notification_rule)
+    detail = _build_trip_detail(
+        trip,
+        latest_snapshot,
+        flight_prefs,
+        hotel_prefs,
+        notification_rule,
+        exclusions=exclusions,
+        excluded_offers=_excluded_offers(excluded_rows),
+    )
 
     data = TripDetailResponse(
         trip=detail,
-        price_history=[_snapshot_to_response(snapshot) for snapshot in snapshots],
+        price_history=[_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots],
     )
     return APIResponse(
         data=data,
@@ -546,7 +683,8 @@ async def update_trip_status(
     await db.refresh(trip)
 
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
-    return APIResponse(data=_build_trip_response(trip, latest_snapshot))
+    exclusions = await load_trip_exclusions(db, trip_id)
+    return APIResponse(data=_build_trip_response(trip, latest_snapshot, exclusions))
 
 
 @router.post("/v1/trips/{trip_id}/refresh", response_model=APIResponse[RefreshStartResponse])
@@ -572,3 +710,157 @@ async def refresh_trip(
         raise
 
     return APIResponse(data=RefreshStartResponse(refresh_group_id=refresh_group_id))
+
+
+async def _owned_trip(db: AsyncSession, trip_id: uuid.UUID, current_user: UserResponse) -> Trip:
+    result = await db.execute(
+        select(Trip).where(Trip.id == trip_id, Trip.user_id == uuid.UUID(current_user.id))
+    )
+    trip = result.scalars().first()
+    if not trip:
+        raise TripNotFound()
+    return trip
+
+
+async def _find_exclusion(
+    db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind, offer_key: str
+) -> TripExcludedOffer | None:
+    result = await db.execute(
+        select(TripExcludedOffer).where(
+            TripExcludedOffer.trip_id == trip_id,
+            TripExcludedOffer.kind == kind,
+            TripExcludedOffer.offer_key == offer_key,
+        )
+    )
+    return result.scalars().first()
+
+
+async def _recent_offer_label(
+    db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind, offer_key: str
+) -> str | None:
+    """The offer's label, from the newest check within the window that has it.
+
+    Only checks within ``_OFFER_WINDOW`` of the trip's newest one are read
+    (the offers trip detail can show); None when none of them has the offer.
+    """
+    newest = (
+        await db.execute(select(func.max(PriceSnapshot.created_at)).where(PriceSnapshot.trip_id == trip_id))
+    ).scalar_one()
+    if newest is None:
+        return None
+    raw_rows = (
+        await db.execute(
+            select(PriceSnapshot.raw_data)
+            .where(PriceSnapshot.trip_id == trip_id, PriceSnapshot.created_at >= newest - _OFFER_WINDOW)
+            .order_by(PriceSnapshot.created_at.desc())
+        )
+    ).scalars()
+    for raw_data in raw_rows:
+        flights, hotels = parse_snapshot_offers(raw_data)
+        if kind == "flight":
+            flight = next((offer for offer in flights if offer.stable_key == offer_key), None)
+            if flight is not None:
+                return flight_offer_label(flight)
+        else:
+            hotel = next((offer for offer in hotels if offer.stable_key == offer_key), None)
+            if hotel is not None:
+                return hotel_offer_label(hotel)
+    return None
+
+
+@router.post(
+    "/v1/trips/{trip_id}/excluded-offers",
+    status_code=status.HTTP_201_CREATED,
+    response_model=APIResponse[ExcludedOffer],
+    responses={
+        status.HTTP_200_OK: {
+            "model": APIResponse[ExcludedOffer],
+            "description": "The offer was already removed; the existing row",
+        }
+    },
+)
+async def remove_offer(
+    trip_id: uuid.UUID,
+    payload: ExcludedOfferCreate,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Remove a flight combination or hotel from the trip's tracking.
+
+    Idempotent: removing an offer that is already removed returns the existing
+    row with 200, before the offer or the cap is checked.
+    """
+    trip = await _owned_trip(db, trip_id, current_user)
+    trip_uuid = trip.id  # held as a plain value: a rollback expires `trip`
+
+    existing = await _find_exclusion(db, trip_uuid, payload.kind, payload.offer_key)
+    if existing is not None:
+        response.status_code = status.HTTP_200_OK
+        return APIResponse(data=ExcludedOffer.model_validate(existing))
+
+    label = await _recent_offer_label(db, trip_uuid, payload.kind, payload.offer_key)
+    if label is None:
+        raise OfferNotFound()
+
+    count = (
+        await db.execute(
+            select(func.count()).select_from(TripExcludedOffer).where(TripExcludedOffer.trip_id == trip_uuid)
+        )
+    ).scalar_one()
+    if count >= MAX_EXCLUSIONS_PER_TRIP:
+        raise ExcludedOfferLimitExceeded()
+
+    row = TripExcludedOffer(trip_id=trip_uuid, kind=payload.kind, offer_key=payload.offer_key, label=label)
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # A concurrent remove of the same offer won the unique constraint.
+        await db.rollback()
+        existing = await _find_exclusion(db, trip_uuid, payload.kind, payload.offer_key)
+        if existing is None:
+            raise ConflictError("The offer could not be removed.") from exc
+        response.status_code = status.HTTP_200_OK
+        return APIResponse(data=ExcludedOffer.model_validate(existing))
+
+    await db.refresh(row)
+    logger.info(
+        "Removed an offer from trip tracking",
+        extra={"event": "trips.excluded_offer.created", "trip_id": str(trip_uuid), "kind": payload.kind},
+    )
+    return APIResponse(data=ExcludedOffer.model_validate(row))
+
+
+@router.delete(
+    "/v1/trips/{trip_id}/excluded-offers/{exclusion_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def restore_offer(
+    trip_id: uuid.UUID,
+    exclusion_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Restore a removed offer to the trip's tracking."""
+    trip = await _owned_trip(db, trip_id, current_user)
+    trip_uuid = trip.id
+    row = (
+        await db.execute(
+            select(TripExcludedOffer).where(
+                TripExcludedOffer.id == exclusion_id,
+                TripExcludedOffer.trip_id == trip_uuid,
+            )
+        )
+    ).scalars().first()
+    if row is None:
+        raise ExcludedOfferNotFound()
+
+    kind = row.kind
+    await db.delete(row)
+    await db.commit()
+    logger.info(
+        "Restored an offer to trip tracking",
+        extra={"event": "trips.excluded_offer.deleted", "trip_id": str(trip_uuid), "kind": kind},
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
