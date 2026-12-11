@@ -14,7 +14,7 @@ from temporalio import exceptions as temporal_exceptions
 
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
-from app.core.constants import NotificationStatus, TripStatus
+from app.core.constants import NotificationStatus, ThresholdType, TripStatus
 from app.core.errors import (
     AlreadyBought,
     ConflictError,
@@ -934,18 +934,26 @@ async def _find_purchase(db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind) 
     return result.scalars().first()
 
 
-async def _drain_pending_alerts(db: AsyncSession, trip_id: uuid.UUID) -> None:
+_SIDE_THRESHOLD: dict[OfferKind, ThresholdType] = {
+    "flight": ThresholdType.FLIGHT_TOTAL,
+    "hotel": ThresholdType.HOTEL_TOTAL,
+}
+
+
+async def _drain_pending_alerts(db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind) -> None:
     """Keep alerts enqueued before a purchase from going out after it.
 
-    A pending row was priced with the side that is now bought, so the digest
-    would report a number that no longer applies. Marked sent, the way the
-    digest drains rows it won't send.
+    A pending trip-total or same-side row was priced with the side that is now
+    bought, so the digest would report a number that no longer applies. The
+    other side's rows still hold. Marked sent, the way the digest drains rows
+    it won't send.
     """
     await db.execute(
         update(NotificationOutbox)
         .where(
             NotificationOutbox.trip_id == trip_id,
             NotificationOutbox.status == NotificationStatus.PENDING,
+            NotificationOutbox.threshold_type.in_((ThresholdType.TRIP_TOTAL, _SIDE_THRESHOLD[kind])),
         )
         .values(status=NotificationStatus.SENT, sent_at=func.now())
     )
@@ -992,7 +1000,7 @@ async def mark_bought(
     # Cleared before the row is added, so the rule's query can't autoflush the
     # insert outside the IntegrityError handling below.
     await _clear_alert_marker(db, trip_uuid)
-    await _drain_pending_alerts(db, trip_uuid)
+    await _drain_pending_alerts(db, trip_uuid, payload.kind)
     setattr(trip, track_field, False)
     row = TripPurchase(
         trip_id=trip_uuid,

@@ -288,7 +288,9 @@ async def test_mark_clears_the_alert_dedup_marker(api, test_session):
     assert rule.threshold_value == Decimal("2000.00")
 
 
-async def _enqueue_alert(test_session, trip_id: str, *, status=NotificationStatus.PENDING) -> NotificationOutbox:
+async def _enqueue_alert(
+    test_session, trip_id: str, *, status=NotificationStatus.PENDING, threshold_type=ThresholdType.TRIP_TOTAL
+) -> NotificationOutbox:
     """An alert the worker enqueued from a check that still priced both sides."""
     trip = await _db_trip(test_session, trip_id)
     snapshot = await _snapshot(test_session, trip_id)
@@ -297,6 +299,7 @@ async def _enqueue_alert(test_session, trip_id: str, *, status=NotificationStatu
         trip_id=trip.id,
         snapshot_id=snapshot.id,
         new_price=Decimal("500.00"),
+        threshold_type=threshold_type,
         threshold_value=Decimal("2000.00"),
         status=status,
     )
@@ -321,6 +324,8 @@ async def test_mark_drains_the_trips_pending_alerts(api, test_session):
     """An alert priced before the purchase never goes out after it."""
     trip_id = await _trip(api, test_session, "mark-outbox@example.com")
     pending = await _enqueue_alert(test_session, trip_id)
+    flight_only = await _enqueue_alert(test_session, trip_id, threshold_type=ThresholdType.FLIGHT_TOTAL)
+    hotel_only = await _enqueue_alert(test_session, trip_id, threshold_type=ThresholdType.HOTEL_TOTAL)
     sent = await _enqueue_alert(test_session, trip_id, status=NotificationStatus.SENT)
     other_trip = await _trip(api, test_session, "mark-outbox-other@example.com")
     other = await _enqueue_alert(test_session, other_trip)
@@ -332,6 +337,9 @@ async def test_mark_drains_the_trips_pending_alerts(api, test_session):
     # Drained the way the digest drains rows it won't send: marked sent.
     assert rows[pending.id].status == NotificationStatus.SENT
     assert rows[pending.id].sent_at is not None
+    assert rows[flight_only.id].status == NotificationStatus.SENT
+    # A hotel-only alert never priced the flights, so it still goes out.
+    assert rows[hotel_only.id].status == NotificationStatus.PENDING
     assert rows[sent.id].status == NotificationStatus.SENT
     [other_row] = await _outbox(test_session, other_trip)
     assert (other_row.id, other_row.status) == (other.id, NotificationStatus.PENDING)
