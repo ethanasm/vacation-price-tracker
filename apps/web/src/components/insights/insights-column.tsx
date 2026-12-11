@@ -51,14 +51,19 @@ function CardSkeletons() {
 /**
  * The home page's insights: a summary on top, then one buy-now-or-wait card
  * per active trip. Mounted whether or not the trip list is loading; it has
- * its own skeleton and refetches when `version` changes.
+ * its own skeleton and refetches when `version` changes. `tripIds` (the
+ * loaded list) hides the card of a trip deleted since the last fetch.
  */
 export function InsightsColumn({
   version,
   listState,
+  tripIds,
   className,
-}: Readonly<{ version: number; listState: InsightsListState; className?: string }>) {
-  const { status, trips, summaryStatus, summary, retry } = useInsights(version);
+}: Readonly<{ version: number; listState: InsightsListState; tripIds?: readonly string[]; className?: string }>) {
+  const { status, trips: loaded, summaryStatus, summary, retry } = useInsights(version);
+  // A deleted trip's card lingers until the refetch lands; once the list is ready, show only trips in it.
+  const trips =
+    loaded && tripIds && listState === "ready" ? loaded.filter((trip) => tripIds.includes(trip.trip_id)) : loaded;
 
   // Nothing to read: the list's own empty or failed state says what to do.
   if (listState === "empty" || listState === "error") return null;

@@ -389,6 +389,9 @@ export default function DashboardPage() {
   const bumpInsights = useCallback(() => setInsightsVersion((v) => v + 1), []);
   // The column loads on mount, alongside the list; only later list loads bump it.
   const tripsRequestedRef = useRef(false);
+  // A refresh-all sends an SSE update per trip, seconds apart; each would refetch the
+  // insights (a model call). While it runs only its completion reload bumps.
+  const refreshAllActiveRef = useRef(false);
 
   // Track pending refresh tool calls: tool call ID → trip ID
   const [pendingRefreshes, setPendingRefreshes] = useState<PendingRefresh[]>([]);
@@ -427,7 +430,7 @@ export default function DashboardPage() {
 
     // Clear any pending refresh indicator for this trip
     setPendingRefreshes((prev) => prev.filter((p) => p.tripId !== update.trip_id));
-    bumpInsights();
+    if (!refreshAllActiveRef.current) bumpInsights();
   }, [bumpInsights]);
 
   // Subscribe to SSE for real-time price updates
@@ -499,6 +502,7 @@ export default function DashboardPage() {
           status.completed + status.failed >= status.total
         ) {
           stopPolling();
+          refreshAllActiveRef.current = false;
           setIsRefreshing(false);
           setRefreshProgress(null);
 
@@ -538,14 +542,19 @@ export default function DashboardPage() {
         console.error("Failed to poll refresh status:", err);
         logClientEvent("refresh.poll.failed", { message: errorMessage(err), level: "warn" });
         stopPolling();
+        if (refreshAllActiveRef.current) {
+          refreshAllActiveRef.current = false;
+          bumpInsights();
+        }
         setIsRefreshing(false);
         setRefreshProgress(null);
       }
     },
-    [stopPolling, fetchTrips]
+    [stopPolling, fetchTrips, bumpInsights]
   );
 
   const handleRefreshAll = async () => {
+    refreshAllActiveRef.current = true;
     setIsRefreshing(true);
     setRefreshProgress(null);
 
@@ -564,6 +573,7 @@ export default function DashboardPage() {
       // Do an immediate status check
       await pollRefreshStatus(refreshGroupId);
     } catch (err) {
+      refreshAllActiveRef.current = false;
       setIsRefreshing(false);
       setRefreshProgress(null);
 
@@ -691,6 +701,7 @@ export default function DashboardPage() {
     }
   }, [fetchTrips, pollRefreshStatus]);
 
+  const tripIds = trips.map((t) => t.id);
   let listState: InsightsListState = "ready";
   if (error) listState = "error";
   else if (isLoading) listState = "loading";
@@ -761,7 +772,12 @@ export default function DashboardPage() {
       <div className={`${styles.columns} ${!isChatExpanded ? styles.chatCollapsed : ""}`}>
         {/* Insights: mounted from the start with its own skeleton; hides itself
             once the list has loaded empty or failed. */}
-        <InsightsColumn version={insightsVersion} listState={listState} className={styles.insightsPanel} />
+        <InsightsColumn
+          version={insightsVersion}
+          listState={listState}
+          tripIds={tripIds}
+          className={styles.insightsPanel}
+        />
 
         {/* Trip table panel */}
         <div className={styles.tablePanel}>

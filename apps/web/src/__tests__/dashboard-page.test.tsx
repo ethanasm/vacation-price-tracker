@@ -87,14 +87,29 @@ jest.mock("../lib/chat-provider", () => ({
 
 // The insights column is tested on its own; here it reports what the page hands it.
 jest.mock("../components/insights/insights-column", () => ({
-  InsightsColumn: ({ version, listState }: { version: number; listState: string }) => (
-    <div data-testid="insights" data-version={version} data-list-state={listState} />
+  InsightsColumn: ({
+    version,
+    listState,
+    tripIds,
+  }: {
+    version: number;
+    listState: string;
+    tripIds?: string[];
+  }) => (
+    <div
+      data-testid="insights"
+      data-version={version}
+      data-list-state={listState}
+      data-trip-ids={tripIds?.join(",")}
+    />
   ),
 }));
 
 // Mock SSE hook
+let mockOnPriceUpdate: ((update: unknown) => void) | undefined;
 jest.mock("../hooks/use-sse", () => ({
-  useSSE: () => ({
+  useSSE: (options?: { onPriceUpdate?: (update: unknown) => void }) => ({
+    ...((mockOnPriceUpdate = options?.onPriceUpdate), {}),
     connectionState: "connected",
     isConnected: true,
     priceUpdates: [],
@@ -777,6 +792,50 @@ describe("DashboardPage", () => {
       await waitFor(() => expect(mockUpdateStatus).toHaveBeenCalledWith("trip-1", "paused"));
       await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"));
     });
+
+    it("is handed the ids of the trips in the list", async () => {
+      jest.useRealTimers();
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+      expect(column().getAttribute("data-trip-ids")).toContain("trip-1");
+    });
+
+    const priceUpdate = () => ({
+      trip_id: "trip-1",
+      total_price: "1500.00",
+      updated_at: "2026-12-11T06:00:00Z",
+    });
+
+    it("bumps the version for a price update outside a refresh-all", async () => {
+      jest.useRealTimers();
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+
+      expect(column()).toHaveAttribute("data-version", "1");
+    });
+
+    it("bumps once for a refresh-all, not for each price update during it", async () => {
+      jest.useRealTimers();
+      const user = setupUser();
+      mockRefreshAll.mockResolvedValue({ data: { refresh_group_id: "g1" } });
+      mockGetRefreshStatus
+        .mockResolvedValueOnce({ data: { status: "in_progress", total: 2, completed: 0, failed: 0 } })
+        .mockResolvedValue({ data: { status: "completed", total: 2, completed: 2, failed: 0 } });
+      render(<DashboardPage />);
+      await screen.findByText("Hawaii Vacation");
+
+      await user.click(screen.getByRole("button", { name: /refresh all/i }));
+      await screen.findByText(/Refreshing 0\/2/);
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+      expect(column()).toHaveAttribute("data-version", "0");
+
+      await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"), { timeout: 6000 });
+      act(() => mockOnPriceUpdate?.(priceUpdate()));
+      expect(column()).toHaveAttribute("data-version", "2");
+    }, 15000);
 
     it("bumps the version when a single-trip refresh completes", async () => {
       jest.useRealTimers();

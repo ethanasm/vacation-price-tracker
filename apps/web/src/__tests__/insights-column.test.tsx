@@ -125,6 +125,20 @@ afterEach(() => {
 });
 
 describe("InsightsColumn", () => {
+  it("shows only the cards of trips still in the list", async () => {
+    mockGet.mockResolvedValue(cards([trip(), trip({ trip_id: "t2", name: "Tokyo" })]));
+    render(<InsightsColumn version={0} listState="ready" tripIds={["t2"]} />);
+
+    expect(await screen.findByTestId("insight-card-t2")).toBeInTheDocument();
+    expect(screen.queryByTestId("insight-card-t1")).not.toBeInTheDocument();
+  });
+
+  it("shows every card while the trip list is still loading", async () => {
+    render(<InsightsColumn version={0} listState="loading" tripIds={[]} />);
+
+    expect(await screen.findByTestId("insight-card-t1")).toBeInTheDocument();
+  });
+
   it("shows skeletons while the cards load, with the heading", () => {
     mockGet.mockReturnValue(new Promise(() => {}));
     render(<InsightsColumn version={0} listState="loading" />);
