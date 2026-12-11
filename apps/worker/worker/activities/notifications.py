@@ -322,7 +322,7 @@ def _format_push(trip_name: str, new_price: Decimal, threshold_type: ThresholdTy
     title = "Price drop"
     side = _PUSH_SIDES.get(threshold_type)
     if side is None:
-        body = f"{trip_name} is now ${new_price:.0f}. Tap to see the latest prices."
+        body = f"{trip_name} is now ${new_price:,.0f}. Tap to see the latest prices."
     else:
         body = f"{side} for {trip_name} are now ${new_price:,.0f}. Tap to see the latest prices."
     return title, body

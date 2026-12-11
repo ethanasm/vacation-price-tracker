@@ -23,6 +23,9 @@ class DummyResult:
     def first(self) -> object:
         return self.value
 
+    def all(self) -> object:
+        return self.value
+
 
 class DummySession:
     def __init__(self, trip, results) -> None:
@@ -137,7 +140,7 @@ async def test_load_trip_details(monkeypatch):
         min_star_rating=None,
     )
 
-    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(hotel_prefs)])
+    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(hotel_prefs), DummyResult([])])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
@@ -175,7 +178,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
         min_star_rating=None,
     )
 
-    session = DummySession(trip, [DummyResult(None), DummyResult(hotel_prefs)])
+    session = DummySession(trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([])])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
@@ -183,6 +186,37 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
     assert result["track_flights"] is False
     assert result["track_hotels"] is True
     assert result["hotel_prefs"]["city"] == "Downtown Orlando"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bought", "expected"),
+    [
+        (["flight"], (False, True)),
+        (["hotel"], (True, False)),
+        (["flight", "hotel"], (False, False)),
+    ],
+)
+async def test_load_trip_details_reports_a_bought_side_as_untracked(monkeypatch, bought, expected):
+    """A purchase wins over a stale-true tracking flag."""
+    trip_id = uuid.uuid4()
+    trip = SimpleNamespace(
+        id=trip_id,
+        origin_airport="SFO",
+        destination_code="MCO",
+        is_round_trip=True,
+        depart_date=date(2026, 5, 1),
+        return_date=date(2026, 5, 8),
+        adults=2,
+        track_flights=True,
+        track_hotels=True,
+    )
+    session = DummySession(trip, [DummyResult(None), DummyResult(None), DummyResult(bought)])
+    monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
+
+    result = await pc.load_trip_details(str(trip_id))
+
+    assert (result["track_flights"], result["track_hotels"]) == expected
 
 
 @pytest.mark.asyncio
@@ -207,7 +241,7 @@ async def test_load_trip_details_one_way(monkeypatch):
         cabin=CabinClass.ECONOMY,
     )
 
-    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(None)])
+    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(None), DummyResult([])])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))

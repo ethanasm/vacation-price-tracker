@@ -181,12 +181,13 @@ class PriceCheckWorkflow:
             "hotel_error": normalized_hotel["error"],
         }
 
-        # No snapshot: every side is bought or untracked, so there is nothing
+        # No snapshot: both sides were skipped (bought or untracked, or hotels
+        # tracked with no hotel prefs or return date), so there is nothing
         # to alert on. Deterministic on replay: recorded histories never saved
         # None, and this schedules no new commands.
         if snapshot_id is None:
             wf_logger(logger).info(
-                "Nothing left to track; price check saved no snapshot",
+                "Both sides skipped; price check saved no snapshot",
                 extra={"event": "workflow.price_check.nothing_tracked", "trip_id": trip_id},
             )
             return result

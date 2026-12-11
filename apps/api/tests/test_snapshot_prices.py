@@ -597,7 +597,6 @@ async def test_chat_context_drops_a_bought_side(test_session):
     assert prices == {str(trip.id): 200.0}
 
 
-
 @pytest.mark.asyncio
 async def test_chat_context_returns_the_trip_purchases(test_session):
     user = await create_test_user(test_session, "chat-purchases@example.com")
