@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from app.clients.skiplagged import SkiplaggedConnectionError, SkiplaggedMCPError
-from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
+from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 from app.tools.search_flights_skiplagged import SearchFlightsSkiplaggedTool
 
 # =============================================================================
@@ -494,3 +494,53 @@ class TestProviderDispatch:
 
         assert result.success is False
         assert "kiwi down" in result.error
+
+
+class TestFormatStops:
+    """Chat search reports stops the way trip detail does: nonstop only when
+    every leg is (2026-12-10 decision)."""
+
+    @staticmethod
+    def _round_trip(flight: FlightSearchFlight, provider: str = "skiplagged") -> FlightSearchResult:
+        result = _make_result(flights=[flight], provider=provider)
+        result.return_date = "2026-06-22"
+        result.is_round_trip = True
+        return result
+
+    def test_connecting_return_is_not_direct(self):
+        flight = _make_flight().model_copy(
+            update=leg_stops(0, 1, round_trip=True)
+        )
+        f = SearchFlightsSkiplaggedTool._format_results(self._round_trip(flight))["flights"][0]
+        assert f["stops"] == 1
+        assert f["outbound_stops"] == 0
+        assert f["return_stops"] == 1
+        assert f["stops_text"] == "Direct out, 1 stop back"
+
+    def test_unitemized_return_reports_unknown_not_direct(self):
+        flight = _make_flight().model_copy(
+            update=leg_stops(0, None, round_trip=True)
+        )
+        f = SearchFlightsSkiplaggedTool._format_results(
+            self._round_trip(flight, provider="fast_flights")
+        )["flights"][0]
+        assert f["stops"] is None
+        assert f["outbound_stops"] == 0
+        assert f["return_stops"] is None
+        assert f["stops_text"] == "Direct out, return stops unknown"
+
+    def test_one_way_keeps_its_count(self):
+        flight = _make_flight(stops=1).model_copy(
+            update=leg_stops(1, None, round_trip=False)
+        )
+        f = SearchFlightsSkiplaggedTool._format_results(_make_result(flights=[flight]))["flights"][0]
+        assert f["stops"] == 1
+        assert f["return_stops"] is None
+        assert f["stops_text"] == "1 stop"
+
+    def test_flight_without_per_leg_fields_falls_back_to_stops(self):
+        f = SearchFlightsSkiplaggedTool._format_results(
+            _make_result(flights=[_make_flight(stops=2)])
+        )["flights"][0]
+        assert f["outbound_stops"] == 2
+        assert f["stops"] == 2

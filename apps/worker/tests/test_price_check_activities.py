@@ -1814,3 +1814,22 @@ async def test_save_snapshot_stores_route_insights(monkeypatch):
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManagerWithDedup(session))
     assert await pc.save_snapshot_activity({**base, "trip_id": str(uuid.uuid4())})
     assert session.added.route_insights is None
+
+
+def test_offer_dict_stores_the_clients_worst_leg_stops():
+    """fast-flights' raw data carries an outbound-only `stops`; the stored
+    offer must keep the client's worst-leg count, not that raw value."""
+    from app.schemas.flight_search import FlightSearchFlight, leg_stops
+
+    flight = FlightSearchFlight(
+        departure_airport="SFO",
+        arrival_airport="OGG",
+        price_amount=Decimal("1585"),
+        provider="fast_flights",
+        raw_data={"provider": "fast_flights", "stops": 0, "return_stops": 1},
+        **leg_stops(0, 1, round_trip=True),
+    )
+    offer = pc._flight_to_offer_dict(flight)
+    assert offer["stops"] == 1
+    assert offer["outbound_stops"] == 0
+    assert offer["return_stops"] == 1

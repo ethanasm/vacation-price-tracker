@@ -323,3 +323,47 @@ class TestTripStatusUpdate:
         """Test ERROR status is not allowed for status update."""
         with pytest.raises(ValidationError):
             TripStatusUpdate(status=TripStatus.ERROR)
+
+
+class TestLegStops:
+    """FlightSearchFlight stop fields: nonstop only when every leg is."""
+
+    @pytest.mark.parametrize(
+        ("outbound", "return_stops", "round_trip", "expected"),
+        [
+            (0, None, False, "Direct"),
+            (2, None, False, "2 stops"),
+            (0, 0, True, "Direct"),
+            (1, 1, True, "1 stop each way"),
+            (0, 1, True, "Direct out, 1 stop back"),
+            (2, 0, True, "2 stops out, Direct back"),
+            (0, None, True, "Direct out, return stops unknown"),
+        ],
+    )
+    def test_describe_stops(self, outbound, return_stops, round_trip, expected):
+        from app.schemas.flight_search import describe_stops
+
+        assert describe_stops(outbound, return_stops, round_trip=round_trip) == expected
+
+    def test_leg_stops_takes_the_worst_known_leg(self):
+        from app.schemas.flight_search import leg_stops
+
+        assert leg_stops(0, 2, round_trip=True) == {
+            "stops": 2,
+            "outbound_stops": 0,
+            "return_stops": 2,
+            "stops_text": "Direct out, 2 stops back",
+        }
+
+    def test_leg_stops_with_a_return_leg_is_a_round_trip(self):
+        from app.schemas.flight_search import leg_stops
+
+        assert leg_stops(0, 1, round_trip=False)["stops_text"] == "Direct out, 1 stop back"
+
+    def test_leg_stops_cleans_bad_counts(self):
+        from app.schemas.flight_search import leg_stops
+
+        assert leg_stops(True, False, round_trip=True)["stops_text"] == "Direct out, return stops unknown"
+        assert leg_stops(-2, -1, round_trip=True)["stops_text"] == "Direct"
+        assert leg_stops(None, "1", round_trip=False)["stops"] == 0
+

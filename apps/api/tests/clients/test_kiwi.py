@@ -681,3 +681,77 @@ class TestTotalResults:
             patcher.stop()
         assert len(result.flights) == 2
         assert result.total_results == 5
+
+
+class TestStopsCountBothLegs:
+    """An offer is nonstop only when every leg is (2026-12-10 decision)."""
+
+    def test_nonstop_outbound_with_connecting_return_is_not_direct(self):
+        flight = KiwiClient._normalize_itinerary(
+            _itinerary(outbound_stops=0, inbound_stops=1), "USD", round_trip=True
+        )
+        assert flight.stops == 1
+        assert flight.outbound_stops == 0
+        assert flight.return_stops == 1
+        assert flight.stops_text == "Direct out, 1 stop back"
+
+    def test_nonstop_both_legs_is_direct(self):
+        flight = KiwiClient._normalize_itinerary(_itinerary(), "USD", round_trip=True)
+        assert (flight.stops, flight.outbound_stops, flight.return_stops) == (0, 0, 0)
+        assert flight.stops_text == "Direct"
+
+    def test_same_stops_each_way(self):
+        flight = KiwiClient._normalize_itinerary(
+            _itinerary(outbound_stops=1, inbound_stops=1), "USD", round_trip=True
+        )
+        assert flight.stops == 1
+        assert flight.stops_text == "1 stop each way"
+
+    def test_one_way_has_no_return_leg(self):
+        flight = KiwiClient._normalize_itinerary(
+            _itinerary(outbound_stops=1, inbound_stops=None), "USD"
+        )
+        assert flight.stops == 1
+        assert flight.return_stops is None
+        assert flight.stops_text == "1 stop"
+
+    def test_inbound_without_stops_field_counts_its_segments(self):
+        itin = _itinerary(outbound_stops=0, inbound_stops=1)
+        del itin["inbound"]["stops"]
+        flight = KiwiClient._normalize_itinerary(itin, "USD", round_trip=True)
+        assert flight.return_stops == 1
+        assert flight.stops == 1
+
+    def test_round_trip_missing_inbound_says_return_unknown(self):
+        flight = KiwiClient._normalize_itinerary(
+            _itinerary(inbound_stops=None), "USD", round_trip=True
+        )
+        assert flight.stops == 0
+        assert flight.return_stops is None
+        assert flight.stops_text == "Direct out, return stops unknown"
+
+    @pytest.mark.anyio
+    async def test_search_reports_worst_leg(self):
+        client = KiwiClient()
+        mock_post = AsyncMock(
+            return_value=_search_response([_itinerary(outbound_stops=0, inbound_stops=2)])
+        )
+        patcher = _patched_client(mock_post)
+        try:
+            result = await client.search_flights(
+                "SFO", "RDM", "2026-08-22", return_date="2026-08-29"
+            )
+        finally:
+            patcher.stop()
+        flight = result.flights[0]
+        assert flight.stops == 2
+        assert flight.stops_text == "Direct out, 2 stops back"
+
+    def test_max_stops_filter_counts_segments_when_stops_is_missing(self):
+        itin = _itinerary(outbound_stops=1, inbound_stops=0)
+        del itin["outbound"]["stops"]  # two outbound segments, no count
+        flight = KiwiClient._normalize_itinerary(itin, "USD", round_trip=True)
+        assert flight.stops_text == "1 stop out, Direct back"
+        assert _apply_max_stops([flight], "none") == []
+        assert _apply_max_stops([flight], "one") == [flight]
+

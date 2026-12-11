@@ -341,6 +341,15 @@ gets the same treatment — normalize (or gate by provider) in the mapping
 layer so web/mobile render `/v1/*` fields as-is and never re-derive them
 (e.g. never `carrier_code + flight_number`, which double-prefixes).
 
+**Stops count every leg.** An offer is nonstop only when every leg is. Each
+provider client builds `FlightSearchFlight`'s stop fields with `leg_stops()`
+(`schemas/flight_search.py`): `stops` is the most stops on any known leg,
+beside `outbound_stops` and `return_stops` (`None` for a one-way search or a
+return the provider didn't itemize). The chat `search_flights` tool reports
+`stops: None` with "return stops unknown" for a round trip whose return isn't
+itemized (fast-flights' single-query chat search) rather than calling it
+nonstop. Trip detail applies the same rule to stored offers.
+
 ## LLM (Groq) & MCP tools
 
 - Chat uses Groq (`groq_model` default `openai/gpt-oss-120b`) via `clients/groq.py`.
