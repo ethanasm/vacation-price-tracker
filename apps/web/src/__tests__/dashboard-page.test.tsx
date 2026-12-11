@@ -108,16 +108,18 @@ jest.mock("../components/insights/insights-column", () => ({
 // Mock SSE hook
 let mockOnPriceUpdate: ((update: unknown) => void) | undefined;
 jest.mock("../hooks/use-sse", () => ({
-  useSSE: (options?: { onPriceUpdate?: (update: unknown) => void }) => ({
-    ...((mockOnPriceUpdate = options?.onPriceUpdate), {}),
-    connectionState: "connected",
-    isConnected: true,
-    priceUpdates: [],
-    error: null,
-    connect: jest.fn(),
-    disconnect: jest.fn(),
-    clearUpdates: jest.fn(),
-  }),
+  useSSE: (options?: { onPriceUpdate?: (update: unknown) => void }) => {
+    mockOnPriceUpdate = options?.onPriceUpdate;
+    return {
+      connectionState: "connected",
+      isConnected: true,
+      priceUpdates: [],
+      error: null,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      clearUpdates: jest.fn(),
+    };
+  },
 }));
 
 // Mock chat toggle with localStorage simulation
