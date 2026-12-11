@@ -358,6 +358,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Bought
+         * @description Mark the trip's flights or hotel as bought.
+         *
+         *     That side stops being tracked: its tracking flag turns off and it leaves
+         *     every price. The purchase is kept as a record; undo it to track the side
+         *     again. The alert is adjusted at read time, and its dedup marker cleared so
+         *     it re-arms against the new number.
+         */
+        post: operations["mark_bought_v1_trips__trip_id__purchases_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trips/{trip_id}/purchases/{purchase_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo Purchase
+         * @description Undo a purchase: the side is tracked again and the original alert applies.
+         */
+        delete: operations["undo_purchase_v1_trips__trip_id__purchases__purchase_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/chat/messages": {
         parameters: {
             query?: never;
@@ -714,6 +759,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[Purchase] */
+        APIResponse_Purchase_: {
+            data: components["schemas"]["Purchase"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[RefreshStartResponse] */
         APIResponse_RefreshStartResponse_: {
             data: components["schemas"]["RefreshStartResponse"];
@@ -771,6 +824,26 @@ export interface components {
             meta?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * AlertAdjustment
+         * @description How the trip's alert applies now that a side is bought.
+         *
+         *     Derived at read time; the stored ``notification_prefs`` are unchanged. A
+         *     ``threshold_type`` of None means the alert is off. ``reason`` is display
+         *     copy, rendered verbatim.
+         */
+        AlertAdjustment: {
+            threshold_type?: components["schemas"]["ThresholdType"] | null;
+            /** Threshold Value */
+            threshold_value?: string | null;
+            /**
+             * Notify Without Threshold
+             * @default false
+             */
+            notify_without_threshold: boolean;
+            /** Reason */
+            reason: string;
         };
         /** AppSettingItem */
         AppSettingItem: {
@@ -1279,6 +1352,70 @@ export interface components {
             route_insights?: components["schemas"]["RouteInsights"] | null;
         };
         /**
+         * Purchase
+         * @description A side of a trip the user bought: no longer tracked, kept as a record.
+         */
+        Purchase: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /** Price */
+            price: string;
+            /**
+             * Purchased On
+             * Format: date
+             */
+            purchased_on: string;
+            /** Label */
+            label: string;
+            /** Offer Key */
+            offer_key?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * PurchaseCreate
+         * @description Mark a trip's flights or hotel as bought.
+         */
+        PurchaseCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /**
+             * Price
+             * @description What was paid, for the whole party, in USD
+             */
+            price: number | string;
+            /**
+             * Purchased On
+             * Format: date
+             * @description When it was bought (2020-01-01 to tomorrow)
+             */
+            purchased_on: string;
+            /**
+             * Label
+             * @description What was bought: the flights or the hotel's name
+             */
+            label: string;
+            /**
+             * Offer Key
+             * @description The stable_key of the offer it was bought from, when there was one
+             */
+            offer_key?: string | null;
+        };
+        /**
          * RefreshStartResponse
          * @description Schema for refresh start response.
          */
@@ -1449,6 +1586,8 @@ export interface components {
             total_price?: string | null;
             /** Last Refreshed */
             last_refreshed?: string | null;
+            /** Purchases */
+            purchases?: components["schemas"]["Purchase"][];
             /** Is Round Trip */
             is_round_trip: boolean;
             /** Adults */
@@ -1468,6 +1607,7 @@ export interface components {
             updated_at: string;
             /** Excluded Offers */
             excluded_offers?: components["schemas"]["ExcludedOffer"][];
+            alert_adjustment?: components["schemas"]["AlertAdjustment"] | null;
         };
         /**
          * TripDetailResponse
@@ -1520,6 +1660,8 @@ export interface components {
             total_price?: string | null;
             /** Last Refreshed */
             last_refreshed?: string | null;
+            /** Purchases */
+            purchases?: components["schemas"]["Purchase"][];
         };
         /**
          * TripStatus
@@ -2133,6 +2275,71 @@ export interface operations {
             path: {
                 trip_id: string;
                 exclusion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_bought_v1_trips__trip_id__purchases_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_Purchase_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_purchase_v1_trips__trip_id__purchases__purchase_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                purchase_id: string;
             };
             cookie?: never;
         };

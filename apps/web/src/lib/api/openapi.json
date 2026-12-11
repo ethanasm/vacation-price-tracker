@@ -753,6 +753,107 @@
         }
       }
     },
+    "/v1/trips/{trip_id}/purchases": {
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Mark Bought",
+        "description": "Mark the trip's flights or hotel as bought.\n\nThat side stops being tracked: its tracking flag turns off and it leaves\nevery price. The purchase is kept as a record; undo it to track the side\nagain. The alert is adjusted at read time, and its dedup marker cleared so\nit re-arms against the new number.",
+        "operationId": "mark_bought_v1_trips__trip_id__purchases_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_Purchase_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{trip_id}/purchases/{purchase_id}": {
+      "delete": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Undo Purchase",
+        "description": "Undo a purchase: the side is tracked again and the original alert applies.",
+        "operationId": "undo_purchase_v1_trips__trip_id__purchases__purchase_id__delete",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          },
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Purchase Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/chat/messages": {
       "post": {
         "tags": [
@@ -1370,6 +1471,30 @@
         ],
         "title": "APIResponse[ExcludedOffer]"
       },
+      "APIResponse_Purchase_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Purchase"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[Purchase]"
+      },
       "APIResponse_RefreshStartResponse_": {
         "properties": {
           "data": {
@@ -1545,6 +1670,47 @@
           "data"
         ],
         "title": "APIResponse[list[TripResponse]]"
+      },
+      "AlertAdjustment": {
+        "properties": {
+          "threshold_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThresholdType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "threshold_value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Value"
+          },
+          "notify_without_threshold": {
+            "type": "boolean",
+            "title": "Notify Without Threshold",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "AlertAdjustment",
+        "description": "How the trip's alert applies now that a side is bought.\n\nDerived at read time; the stored ``notification_prefs`` are unchanged. A\n``threshold_type`` of None means the alert is off. ``reason`` is display\ncopy, rendered verbatim."
       },
       "AppSettingItem": {
         "properties": {
@@ -2616,6 +2782,127 @@
         "title": "PriceSnapshotResponse",
         "description": "Schema for price snapshot in trip history."
       },
+      "Purchase": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Price"
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Purchased On"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "offer_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer Key"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "price",
+          "purchased_on",
+          "label",
+          "created_at"
+        ],
+        "title": "Purchase",
+        "description": "A side of a trip the user bought: no longer tracked, kept as a record."
+      },
+      "PurchaseCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d{0,2}0*$"
+              }
+            ],
+            "title": "Price",
+            "description": "What was paid, for the whole party, in USD"
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Purchased On",
+            "description": "When it was bought (2020-01-01 to tomorrow)"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label",
+            "description": "What was bought: the flights or the hotel's name"
+          },
+          "offer_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer Key",
+            "description": "The stable_key of the offer it was bought from, when there was one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "price",
+          "purchased_on",
+          "label"
+        ],
+        "title": "PurchaseCreate",
+        "description": "Mark a trip's flights or hotel as bought."
+      },
       "RefreshStartResponse": {
         "properties": {
           "refresh_group_id": {
@@ -2990,6 +3277,13 @@
             ],
             "title": "Last Refreshed"
           },
+          "purchases": {
+            "items": {
+              "$ref": "#/components/schemas/Purchase"
+            },
+            "type": "array",
+            "title": "Purchases"
+          },
           "is_round_trip": {
             "type": "boolean",
             "title": "Is Round Trip"
@@ -3044,6 +3338,16 @@
             },
             "type": "array",
             "title": "Excluded Offers"
+          },
+          "alert_adjustment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertAdjustment"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3179,6 +3483,13 @@
               }
             ],
             "title": "Last Refreshed"
+          },
+          "purchases": {
+            "items": {
+              "$ref": "#/components/schemas/Purchase"
+            },
+            "type": "array",
+            "title": "Purchases"
           }
         },
         "type": "object",
