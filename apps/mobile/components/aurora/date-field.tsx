@@ -106,6 +106,8 @@ export function DateField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
+        // RN has no aria-invalid: the hint reads the error out with the field.
+        accessibilityHint={error || undefined}
         accessibilityValue={value ? { text: formatDisplayDate(value) } : undefined}
         testID={testID}
         onPress={openSheet}

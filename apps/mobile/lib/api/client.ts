@@ -28,6 +28,12 @@ export type AppSettingsResponse = components['schemas']['AppSettingsResponse'];
 /** A flight combination or hotel removed from a trip's tracking. */
 export type ExcludedOffer = components['schemas']['ExcludedOffer'];
 export type ExcludedOfferKind = ExcludedOffer['kind'];
+/** A side of a trip the user bought: no longer tracked, kept as a record. */
+export type Purchase = components['schemas']['Purchase'];
+export type PurchaseKind = Purchase['kind'];
+export type PurchaseCreate = components['schemas']['PurchaseCreate'];
+/** How the trip's alert applies now that a side is bought (read-time, display only). */
+export type AlertAdjustment = components['schemas']['AlertAdjustment'];
 
 /** Snapshot history window for trip detail: the API maximum (kept equal to web). */
 export const TRIP_HISTORY_LIMIT = 100;
@@ -68,6 +74,8 @@ export interface ApiClient {
   getRefreshStatus(refreshGroupId: string): Promise<RefreshStatusResponse>;
   excludeOffer(tripId: string, kind: ExcludedOfferKind, offerKey: string): Promise<ExcludedOffer>;
   restoreOffer(tripId: string, exclusionId: string): Promise<void>;
+  markBought(tripId: string, body: PurchaseCreate): Promise<Purchase>;
+  undoPurchase(tripId: string, purchaseId: string): Promise<void>;
   sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
@@ -282,6 +290,29 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       // 204 No Content on success. A 404 is either the trip or the removed
       // offer; the server's detail says which, so it passes through as-is.
       const path = `/v1/trips/${encodeURIComponent(tripId)}/excluded-offers/${encodeURIComponent(exclusionId)}`;
+      const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
+      await ensureOk(res, path);
+    },
+
+    async markBought(tripId, body) {
+      // Mark the trip's flights or hotel as bought: that side stops being
+      // tracked and the purchase is kept as a record. 409 already-bought,
+      // 422 side-not-tracked.
+      const env = await requestJson<Envelope<Purchase>>(
+        `/v1/trips/${encodeURIComponent(tripId)}/purchases`,
+        {
+          method: 'POST',
+          headers: buildHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify(body),
+        },
+      );
+      return env.data;
+    },
+
+    async undoPurchase(tripId, purchaseId) {
+      // 204 No Content: the side is tracked again. A 404 passes through; the
+      // caller treats a missing purchase as already undone (isUndoGone).
+      const path = `/v1/trips/${encodeURIComponent(tripId)}/purchases/${encodeURIComponent(purchaseId)}`;
       const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
       await ensureOk(res, path);
     },

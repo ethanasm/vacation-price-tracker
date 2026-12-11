@@ -4,6 +4,7 @@ import { AuroraCard, StatusChip, type ChipTone } from '@/components/aurora';
 import { useTheme } from '@/lib/theme';
 import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
 import type { TripSummary } from '@/lib/api/client';
+import { bookedCardTotal, nothingLeftToTrack, purchaseChipLabel } from '@/lib/purchases';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -37,7 +38,9 @@ function statusChip(trip: TripSummary): { tone: ChipTone; label: string } | null
  * `${origin} ↔ ${destination} · ${dateRange}` meta line below. The
  * Flight / Hotel breakdown lives on Trip detail, keeping the list scannable
  * (web dashboard twin: apps/web/src/app/trips/page.tsx). Money via
- * formatMoneyString; an absent total renders "—". The whole card is
+ * formatMoneyString; an absent total renders "—". A bought side gets a
+ * `Flights bought` / `Hotel booked` chip, and the total is then the side still
+ * tracked; once nothing is left to track it reads `Booked · {paid}`. The whole card is
  * pressable; a long press opens the trip action sheet (web's right-click
  * menu twin).
  */
@@ -52,7 +55,12 @@ export function TripCard({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const chip = statusChip(trip);
-  const total = trip.total_price != null ? formatMoneyString(trip.total_price) : '—';
+  const purchases = trip.purchases ?? [];
+  const total = nothingLeftToTrack(trip)
+    ? bookedCardTotal(purchases)
+    : trip.total_price != null
+      ? formatMoneyString(trip.total_price)
+      : '—';
 
   return (
     <Pressable
@@ -107,6 +115,14 @@ export function TripCard({
         >
           {`${trip.origin_airport} ↔ ${trip.destination_code} · ${dateRange(trip.depart_date, trip.return_date)}`}
         </Text>
+        {/* Bought sides get their own row so the name keeps its room. */}
+        {purchases.length > 0 ? (
+          <View style={styles.purchaseRow}>
+            {purchases.map((p) => (
+              <StatusChip key={p.kind} tone="success" label={purchaseChipLabel(p.kind)} />
+            ))}
+          </View>
+        ) : null}
       </AuroraCard>
     </Pressable>
   );
@@ -115,4 +131,5 @@ export function TripCard({
 const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   nameRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  purchaseRow: { flexDirection: 'row', gap: 6, marginTop: 8 },
 });

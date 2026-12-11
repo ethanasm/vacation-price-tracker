@@ -10,6 +10,7 @@ interface TrackingFields {
   track_flights?: boolean | null;
   track_hotels?: boolean | null;
   hotel_prefs?: unknown;
+  purchases?: readonly { kind: 'flight' | 'hotel' }[] | null;
 }
 
 /**
@@ -20,11 +21,15 @@ interface TrackingFields {
  */
 export const OFFER_SNAPSHOT_MAX_AGE_MS = 48 * 3600_000;
 
-/** Which sides a trip tracks: the one definition trip detail uses everywhere. */
+/**
+ * Which sides a trip tracks: the one definition trip detail uses everywhere. A
+ * bought side is never tracked, even if its stored flag is stale.
+ */
 export function trackedSides(trip: TrackingFields | null | undefined): TrackedSides {
+  const bought = (kind: 'flight' | 'hotel') => (trip?.purchases ?? []).some((p) => p.kind === kind);
   return {
-    trackFlights: trip?.track_flights !== false,
-    trackHotels: trip?.hotel_prefs != null && trip?.track_hotels !== false,
+    trackFlights: trip?.track_flights !== false && !bought('flight'),
+    trackHotels: trip?.hotel_prefs != null && trip?.track_hotels !== false && !bought('hotel'),
   };
 }
 

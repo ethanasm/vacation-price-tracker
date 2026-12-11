@@ -1,0 +1,264 @@
+/**
+ * Marking a trip's flights or hotel as bought: the copy, lines and form logic
+ * behind trip detail, the edit screen, the trip card and the chart marker.
+ * The copy is shared word for word with web (apps/web/src/lib/purchases.ts).
+ *
+ * A bought side is absent server-side (no prices, no offers, `track_<kind>`
+ * false), so the screens only add the record, the mark/undo actions and the
+ * nothing-left-to-track state.
+ */
+import type { Purchase, PurchaseCreate, PurchaseKind } from './api/client';
+import { ApiError } from './api/errors';
+import { addDaysIso, parseIsoDate } from './trip-form';
+import type { TrackedSides } from './offer-snapshot';
+import type { ChartPoint } from './aurora';
+
+export const MARK_COPY: Record<PurchaseKind, { button: string; title: string; field: string; submit: string }> = {
+  flight: {
+    button: 'I bought these flights',
+    title: 'Mark flights as bought',
+    field: 'Flights',
+    submit: 'Mark bought',
+  },
+  hotel: {
+    button: 'I booked this hotel',
+    title: 'Mark hotel as booked',
+    field: 'Hotel',
+    submit: 'Mark booked',
+  },
+};
+
+/** Confirmation after a mark. */
+export const MARKED_MESSAGE: Record<PurchaseKind, string> = {
+  flight: "Flights marked as bought. They're no longer tracked.",
+  hotel: 'Hotel marked as booked. Hotels are no longer tracked.',
+};
+
+/** Confirmation after an undo. */
+export const UNDONE_MESSAGE: Record<PurchaseKind, string> = {
+  flight: 'Flights are tracked again.',
+  hotel: 'Hotels are tracked again.',
+};
+
+export const MARK_FAILED_TITLE = 'Failed to mark as bought';
+export const UNDO_FAILED_TITLE = 'Failed to undo';
+
+/** Earliest purchase date the API accepts. */
+export const PURCHASE_MIN_DATE = '2020-01-01';
+const MAX_PRICE = 100000;
+const MAX_LABEL = 200;
+
+const SIDE_DONE: Record<PurchaseKind, string> = { flight: 'Flights bought', hotel: 'Hotel booked' };
+
+/** Trip-card chip for a bought side. */
+export function purchaseChipLabel(kind: PurchaseKind): string {
+  return SIDE_DONE[kind];
+}
+
+/** Whole cents of a price, or 0 when it is not a number. */
+function toCents(value: string | number): number {
+  const n = typeof value === 'number' ? value : Number.parseFloat(value);
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+/** `$1,488` when whole, `$1,488.50` otherwise. */
+export function formatMoney(value: string | number): string {
+  const cents = toCents(value);
+  const dollars = Math.floor(cents / 100)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const rest = cents % 100;
+  return rest === 0 ? `$${dollars}` : `$${dollars}.${String(rest).padStart(2, '0')}`;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** `Dec 9` from `YYYY-MM-DD`. */
+export function purchaseDayLabel(iso: string): string {
+  const [, mo, dom] = iso.split('-');
+  const month = MONTHS[Number.parseInt(mo, 10) - 1];
+  return month && dom ? `${month} ${Number.parseInt(dom, 10)}` : iso;
+}
+
+/** `Flights bought Dec 9 · $512 · UA670 / UA702`. */
+export function purchaseRecordLine(p: Purchase): string {
+  return `${SIDE_DONE[p.kind]} ${purchaseDayLabel(p.purchased_on)} · ${formatMoney(p.price)} · ${p.label}`;
+}
+
+/** Chart marker label: `Flights bought · $512`. */
+export function purchaseMarkerLabel(p: Purchase): string {
+  return `${SIDE_DONE[p.kind]} · ${formatMoney(p.price)}`;
+}
+
+/** What was paid across every purchase, summed in cents. */
+export function paidTotal(purchases: readonly Purchase[]): number {
+  return purchases.reduce((sum, p) => sum + toCents(p.price), 0) / 100;
+}
+
+/** Trip detail's line once nothing is left to track. */
+export function everythingBookedLine(purchases: readonly Purchase[]): string {
+  return `Everything's booked · ${formatMoney(paidTotal(purchases))} paid`;
+}
+
+/** Trip card's total once nothing is left to track. */
+export function bookedCardTotal(purchases: readonly Purchase[]): string {
+  return `Booked · ${formatMoney(paidTotal(purchases))}`;
+}
+
+export function purchaseFor(purchases: readonly Purchase[] | null | undefined, kind: PurchaseKind): Purchase | null {
+  return (purchases ?? []).find((p) => p.kind === kind) ?? null;
+}
+
+export interface BoughtSides {
+  flight: boolean;
+  hotel: boolean;
+}
+
+export function boughtSides(purchases: readonly Purchase[] | null | undefined): BoughtSides {
+  return { flight: purchaseFor(purchases, 'flight') !== null, hotel: purchaseFor(purchases, 'hotel') !== null };
+}
+
+/**
+ * Every side is either bought or never tracked: the trip is no longer checked,
+ * and its page shows only the records. Reads the raw tracking flags (not
+ * hotel_prefs), so it works on a list summary as well as the detail.
+ */
+export function nothingLeftToTrack(
+  trip: { track_flights?: boolean | null; track_hotels?: boolean | null; purchases?: Purchase[] | null } | null | undefined,
+): boolean {
+  if (!trip || (trip.purchases ?? []).length === 0) return false;
+  // A bought side is untracked even if its stored flag is stale (see trackedSides).
+  const bought = boughtSides(trip.purchases);
+  return (trip.track_flights === false || bought.flight) && (trip.track_hotels === false || bought.hotel);
+}
+
+/** Sides the trip page offers to mark: tracked, with no purchase yet. */
+export function markableSides(tracked: TrackedSides, purchases: readonly Purchase[] | null | undefined): PurchaseKind[] {
+  const bought = boughtSides(purchases);
+  const sides: PurchaseKind[] = [];
+  if (tracked.trackFlights && !bought.flight) sides.push('flight');
+  if (tracked.trackHotels && !bought.hotel) sides.push('hotel');
+  return sides;
+}
+
+export interface PurchaseForm {
+  label: string;
+  price: string;
+  /** YYYY-MM-DD */
+  date: string;
+}
+
+export type PurchaseFormErrors = Partial<Record<keyof PurchaseForm, string>>;
+
+/** A price as the user would type it: `512`, `976.50`; '' when unknown. */
+export function priceInput(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  const n = typeof value === 'number' ? value : Number.parseFloat(value);
+  if (!Number.isFinite(n)) return '';
+  const cents = Math.round(n * 100);
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+}
+
+/** The form starts from the current pick: its label, its price, and today. */
+export function markPrefill(
+  label: string | null | undefined,
+  price: string | number | null | undefined,
+  today: string,
+): PurchaseForm {
+  return { label: label ?? '', price: priceInput(price), date: today };
+}
+
+const PRICE_RE = /^\d+(\.\d{0,2})?$|^\.\d{1,2}$/;
+
+/** The API's limits, checked before sending so the form can say what's wrong (web's copy). */
+export function validatePurchaseForm(form: PurchaseForm, today: string): PurchaseFormErrors {
+  const errors: PurchaseFormErrors = {};
+  const label = form.label.trim();
+  if (!label || label.length > MAX_LABEL) errors.label = 'Name what you bought (up to 200 characters)';
+
+  const price = form.price.trim();
+  const amount = Number.parseFloat(price);
+  if (!PRICE_RE.test(price) || !Number.isFinite(amount) || amount <= 0 || amount > MAX_PRICE) {
+    errors.price = 'Enter what you paid, up to $100,000';
+  }
+
+  // Tomorrow is allowed: the server's timezone slack.
+  const date = form.date.trim();
+  if (!parseIsoDate(date) || date < PURCHASE_MIN_DATE || date > addDaysIso(today, 1)) {
+    errors.date = 'Pick a date from 2020 to today';
+  }
+  return errors;
+}
+
+/** The POST body; `offerKey` is the pick's server stable_key, when there was one. */
+export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerKey: string | null | undefined): PurchaseCreate {
+  const body: PurchaseCreate = {
+    kind,
+    price: (toCents(form.price.trim()) / 100).toFixed(2),
+    purchased_on: form.date.trim(),
+    label: form.label.trim(),
+  };
+  if (offerKey) body.offer_key = offerKey;
+  return body;
+}
+
+/**
+ * An Undo that failed with 404: the purchase is already gone (undone
+ * elsewhere, or the page is stale), so the caller treats it as undone.
+ */
+export function isUndoGone(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
+/**
+ * Keep the edit form's tracking switches in step with the trip's purchases: a
+ * side bought since the last load turns off, a side whose purchase was undone
+ * turns back on. Anything else is the user's own choice and is left alone
+ * (the same object comes back).
+ */
+export function syncTrackingSwitches(prev: BoughtSides, next: BoughtSides, enabled: BoughtSides): BoughtSides {
+  const sync = (kind: PurchaseKind): boolean => {
+    if (prev[kind] === next[kind]) return enabled[kind];
+    return !next[kind];
+  };
+  const flight = sync('flight');
+  const hotel = sync('hotel');
+  return flight === enabled.flight && hotel === enabled.hotel ? enabled : { flight, hotel };
+}
+
+/**
+ * Give each purchase date its own x slot on the chart: a date with no check
+ * gets an empty point (no prices, `empty: true`, plotted by no series) in date
+ * order, so the marker sits on the real date. A date before the chart's first
+ * day adds nothing (the marker is clamped to that day), nor does a chart with
+ * no days. The same array comes back when nothing was added. Matches web.
+ */
+export function withPurchaseSlots(points: ChartPoint[], days: readonly string[]): ChartPoint[] {
+  const dated = points.filter((p) => p.day !== undefined);
+  const first = dated[0]?.day;
+  if (first === undefined) return points;
+  const have = new Set(dated.map((p) => p.day));
+  const slots: ChartPoint[] = [];
+  for (const day of days) {
+    if (day < first || have.has(day)) continue;
+    have.add(day);
+    slots.push({ day, label: purchaseDayLabel(day), total: 0, hotel: 0, minFlight: 0, empty: true });
+  }
+  if (slots.length === 0) return points;
+  const ordered = [...dated, ...slots].sort((a, b) => (a.day as string).localeCompare(b.day as string));
+  return [...ordered, ...points.filter((p) => p.day === undefined)];
+}
+
+/**
+ * Where a purchase marker sits: on its own date (see withPurchaseSlots),
+ * clamped to the chart's first day; on the Now point when the chart has no
+ * days. Null when nothing is plotted.
+ */
+export function purchaseMarkerIndex(points: readonly { day?: string }[], purchasedOn: string): number | null {
+  if (points.length === 0) return null;
+  const firstDated = points.findIndex((p) => p.day !== undefined);
+  if (firstDated === -1) return points.length - 1;
+  if (purchasedOn <= (points[firstDated].day as string)) return firstDated;
+  const index = points.findIndex((p) => p.day === undefined || p.day >= purchasedOn);
+  return index === -1 ? points.length - 1 : index;
+}

@@ -380,6 +380,11 @@ export interface ChartPoint {
    * and on the synthetic "Now" point.
    */
   provider?: string | null;
+  /**
+   * A purchase date with no check (see withPurchaseSlots in lib/purchases):
+   * an x slot for its marker that no series plots.
+   */
+  empty?: boolean;
 }
 
 /**
