@@ -5,7 +5,9 @@ Kiwi, fast-flights). This module turns them into the provider-agnostic
 ``FlightOffer`` / ``HotelOffer`` schemas, and keys each offer so a user's
 choice to stop tracking it survives across refreshes. It lives in services,
 not the trips router, because the price aggregation in ``snapshot_prices``
-(which the worker also imports) has to read the same offers and keys.
+(which the worker also imports) has to read the same offers and keys. The
+per-item price helpers come from the leaf ``offer_prices`` module, never from
+``snapshot_prices``, so the two can import each other's names without a cycle.
 """
 
 import logging
@@ -16,9 +18,9 @@ from typing import Literal
 from app.clients.skiplagged_parser import parse_flight_segments
 from app.core.airlines import airline_display_name
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment, HotelOffer
-from app.services.snapshot_prices import coerce_positive_price as _coerce_positive_price
-from app.services.snapshot_prices import extract_price as _extract_price
-from app.services.snapshot_prices import is_nightly_only_hotel as _is_nightly_only_hotel
+from app.services.offer_prices import coerce_positive_price as _coerce_positive_price
+from app.services.offer_prices import extract_price as _extract_price
+from app.services.offer_prices import is_nightly_only_hotel as _is_nightly_only_hotel
 
 logger = logging.getLogger(__name__)
 
@@ -628,29 +630,69 @@ def _offer_items(section: object) -> list:
     return items if isinstance(items, list) else []
 
 
+def _log_parse_failure(kind: OfferKind, index: int) -> None:
+    logger.warning(
+        "Skipping a %s offer at index %d that failed to parse",
+        kind,
+        index,
+        extra={"event": "offers.parse.failed", "kind": kind, "offer_index": index},
+    )
+
+
+def _has_hotel_name(item: dict) -> bool:
+    """True when the stored item names its hotel.
+
+    ``_parse_hotel_offer`` names an unnamed row ``"Hotel <n>"`` after its
+    position, which is not an identity: keying it would hide whichever
+    unnamed hotel lands in that row on the next refresh.
+    """
+    name = item.get("name") or item.get("hotelName")
+    return isinstance(name, str) and bool(name.strip())
+
+
+def _keyed_flight_offer(item: object, index: int, flights_data: dict) -> FlightOffer | None:
+    try:
+        offer = _parse_flight_offer(item, index, flights_data)
+    except Exception:  # noqa: BLE001 - one bad stored offer must not sink the caller
+        _log_parse_failure("flight", index)
+        return None
+    if offer is not None:
+        offer.stable_key = _safe_key(flight_offer_key, offer, "flight", index)
+    return offer
+
+
+def _keyed_hotel_offer(item: object, index: int) -> HotelOffer | None:
+    try:
+        offer = _parse_hotel_offer(item, index)
+    except Exception:  # noqa: BLE001 - one bad stored offer must not sink the caller
+        _log_parse_failure("hotel", index)
+        return None
+    if offer is not None:
+        has_name = isinstance(item, dict) and _has_hotel_name(item)
+        offer.stable_key = _safe_key(hotel_offer_key, offer, "hotel", index) if has_name else None
+    return offer
+
+
 def parse_snapshot_offers(
     raw_data: dict | None,
 ) -> tuple[list[FlightOffer], list[HotelOffer]]:
     """Every parseable flight and hotel offer in a snapshot's ``raw_data``.
 
-    Each offer's ``stable_key`` is set here (never in the per-provider
-    parsers), and left None when it can't be computed.
+    Never raises on stored data: an item a parser rejects is skipped and
+    logged as ``offers.parse.failed``. Each offer's ``stable_key`` is set here
+    (never in the per-provider parsers), and left None when it can't be
+    computed.
     """
     raw = raw_data if isinstance(raw_data, dict) else {}
     flights_data = raw.get("flights")
-
-    flight_offers: list[FlightOffer] = []
-    for i, item in enumerate(_offer_items(flights_data)):
-        offer = _parse_flight_offer(item, i, flights_data)
-        if offer:
-            offer.stable_key = _safe_key(flight_offer_key, offer, "flight", i)
-            flight_offers.append(offer)
-
-    hotel_offers: list[HotelOffer] = []
-    for i, item in enumerate(_offer_items(raw.get("hotels"))):
-        offer = _parse_hotel_offer(item, i)
-        if offer:
-            offer.stable_key = _safe_key(hotel_offer_key, offer, "hotel", i)
-            hotel_offers.append(offer)
-
+    flight_offers = [
+        offer
+        for i, item in enumerate(_offer_items(flights_data))
+        if (offer := _keyed_flight_offer(item, i, flights_data)) is not None
+    ]
+    hotel_offers = [
+        offer
+        for i, item in enumerate(_offer_items(raw.get("hotels")))
+        if (offer := _keyed_hotel_offer(item, i)) is not None
+    ]
     return flight_offers, hotel_offers

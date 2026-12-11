@@ -309,3 +309,52 @@ def test_parse_snapshot_offers_key_failure_never_raises(monkeypatch, caplog):
     assert hotels[0].stable_key is None
     events = {getattr(r, "event", None) for r in caplog.records}
     assert "offers.stable_key.failed" in events
+
+
+def test_parse_snapshot_offers_skips_items_the_parsers_reject(caplog):
+    no_stops = _skiplagged_item(stops=None)
+    numeric_time = _skiplagged_item(departure_time=20260822)
+    numeric_return_time = _skiplagged_item()
+    numeric_return_time["returnFlight"]["departure"]["dateTime"] = 20260829
+    raw = {
+        "flights": {"data": [no_stops, _kiwi_item(), numeric_time, numeric_return_time]},
+        "hotels": {
+            "data": [
+                {"name": 123, "price": 100},
+                {"id": "h1", "name": "Royal Kona Resort", "price": 900},
+                {"hotelName": None, "price": 100},
+            ],
+        },
+    }
+    with caplog.at_level("WARNING"):
+        flights, hotels = parse_snapshot_offers(raw)
+    assert [f.stable_key for f in flights] == [
+        "f1:2026-08-22:UA670,UA1234|2026-08-29:UA555"
+    ]
+    assert [h.name for h in hotels] == ["Royal Kona Resort"]
+    failures = [
+        (r.kind, r.offer_index)
+        for r in caplog.records
+        if getattr(r, "event", None) == "offers.parse.failed"
+    ]
+    assert failures == [("flight", 0), ("flight", 2), ("flight", 3), ("hotel", 0), ("hotel", 2)]
+
+
+def test_unnamed_hotel_has_no_key():
+    raw = {
+        "hotels": {
+            "data": [
+                {"id": "a", "price": 300},
+                {"id": "b", "name": "   ", "price": 310},
+                {"id": "c", "name": "", "hotelName": "Kona Inn", "price": 320},
+            ],
+        },
+    }
+    _, hotels = parse_snapshot_offers(raw)
+    # The parser still names unnamed rows "Hotel <n>", but a row position is
+    # not an identity, so those offers get no key.
+    assert [(h.name, h.stable_key) for h in hotels] == [
+        ("Hotel 1", None),
+        ("   ", None),
+        ("Kona Inn", "h1:kona inn"),
+    ]
