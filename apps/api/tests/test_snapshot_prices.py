@@ -7,7 +7,7 @@ correction on each read path, not only the trip list and detail.
 
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,10 +17,11 @@ from app.clients.kiwi import KiwiClient
 from app.clients.skiplagged import SkiplaggedClient
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_purchase import TripPurchase
 from app.routers.chat import _get_user_trips_for_context
 from app.routers.sse import _format_snapshot_update, _get_user_trips_with_snapshots
 from app.services import snapshot_prices as snapshot_prices_module
-from app.services.excluded_offers import EMPTY_EXCLUSIONS, Exclusions
+from app.services.excluded_offers import EMPTY_EXCLUSIONS, BoughtSide, Exclusions
 from app.services.offers import parse_snapshot_offers
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.tools import GetTripDetailsTool, ListTripsTool
@@ -490,3 +491,99 @@ async def test_get_trip_details_tool_ignores_excluded_offers(test_session):
     [point] = result.data["price_history"]
     assert point["flight"] == 350.0
     assert point["total"] == 550.0
+
+
+# ---------------------------------------------------------------------------
+# A bought side is absent from a trip's prices
+# ---------------------------------------------------------------------------
+
+
+def _bought(kind: str, price: str = "512") -> BoughtSide:
+    return BoughtSide(
+        id=uuid.uuid4(),
+        kind=kind,  # type: ignore[arg-type]
+        price=Decimal(price),
+        purchased_on=date(2026, 8, 1),
+        label=kind,
+        offer_key=None,
+        created_at=datetime(2026, 8, 1, tzinfo=UTC),
+    )
+
+
+def _no_parse(monkeypatch):
+    def fail(_raw):
+        raise AssertionError("parsed offers for a purchase alone")
+
+    monkeypatch.setattr(snapshot_prices_module, "parse_snapshot_offers", fail)
+
+
+def test_flights_bought_leaves_only_the_hotel(monkeypatch):
+    _no_parse(monkeypatch)
+    prices = snapshot_prices(_two_flight_snapshot(), Exclusions(bought=(_bought("flight"),)))
+    assert prices == (None, Decimal("200"), Decimal("200"))
+
+
+def test_hotel_bought_leaves_only_flights(monkeypatch):
+    _no_parse(monkeypatch)
+    prices = snapshot_prices(_two_flight_snapshot(), Exclusions(bought=(_bought("hotel"),)))
+    assert prices == (Decimal("300"), None, Decimal("300"))
+
+
+def test_both_bought_leaves_no_prices(monkeypatch):
+    _no_parse(monkeypatch)
+    exclusions = Exclusions(bought=(_bought("flight"), _bought("hotel")))
+    assert snapshot_prices(_two_flight_snapshot(), exclusions) == (None, None, None)
+
+
+def test_bought_side_with_nightly_hotel_correction(monkeypatch):
+    # The remaining hotel keeps its stay-total correction.
+    _no_parse(monkeypatch)
+    prices = snapshot_prices(mixed_basis_snapshot(), Exclusions(bought=(_bought("flight"),)))
+    assert prices == (None, Decimal("432.39"), Decimal("432.39"))
+
+
+def test_bought_side_applies_when_removed_offers_touch_nothing():
+    # A removed key absent from this snapshot takes the early "nothing
+    # recomputed" path; the bought side must still be dropped.
+    exclusions = Exclusions(flights=frozenset({FLIGHT_C}), bought=(_bought("hotel"),))
+    assert snapshot_prices(_two_flight_snapshot(), exclusions) == (Decimal("300"), None, Decimal("300"))
+
+
+def test_flights_bought_with_removed_hotel():
+    snapshot = _snapshot(
+        [_kiwi_flight(300, "UA670")],
+        [_stay_hotel("Ritz", 200), _stay_hotel("Pod", 260)],
+        Decimal("300"), Decimal("200"), Decimal("500"),
+    )
+    exclusions = Exclusions(hotels=frozenset({"h1:ritz"}), bought=(_bought("flight"),))
+    assert snapshot_prices(snapshot, exclusions) == (None, Decimal("260.00"), Decimal("260.00"))
+
+
+def test_hotel_bought_with_removed_flight():
+    exclusions = Exclusions(flights=frozenset({FLIGHT_A}), bought=(_bought("hotel"),))
+    assert snapshot_prices(_two_flight_snapshot(), exclusions) == (Decimal("350.00"), None, Decimal("350.00"))
+
+
+def test_sse_price_update_drops_a_bought_side():
+    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC"})()
+    update = _format_snapshot_update(trip, _two_flight_snapshot(), Exclusions(bought=(_bought("flight"),)))
+    assert update["flight_price"] is None
+    assert update["hotel_price"] == "200"
+    assert update["total_price"] == "200"
+
+
+@pytest.mark.asyncio
+async def test_chat_context_drops_a_bought_side(test_session):
+    user = await create_test_user(test_session, "chat-bought@example.com")
+    trip = await create_test_trip(test_session, user.id, "Bought")
+    snapshot = _two_flight_snapshot()
+    snapshot.trip_id = trip.id
+    test_session.add(snapshot)
+    test_session.add(
+        TripPurchase(trip_id=trip.id, kind="flight", price=Decimal("512"), purchased_on=date(2026, 8, 1), label="UA")
+    )
+    await test_session.commit()
+
+    _, prices = await _get_user_trips_for_context(user.id, test_session)
+
+    assert prices == {str(trip.id): 200.0}

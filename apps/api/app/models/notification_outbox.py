@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Numeric
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Numeric, Text
 from sqlalchemy.sql import func
 from sqlmodel import Field, SQLModel
 
@@ -49,6 +49,9 @@ class NotificationOutbox(SQLModel, table=True):
     old_price: Decimal | None = Field(default=None, sa_column=Column(Numeric(10, 2)))
     new_price: Decimal = Field(sa_column=Column(Numeric(10, 2), nullable=False))
     threshold_value: Decimal | None = Field(default=None, sa_column=Column(Numeric(10, 2)))
+    # Why a converted threshold applies ("Watching hotels under ..."), rendered
+    # verbatim in the alert email. NULL when the rule applied unchanged.
+    threshold_note: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     status: NotificationStatus = Field(
         default=NotificationStatus.PENDING,
         sa_column=varchar_enum(NotificationStatus, server_default="pending"),

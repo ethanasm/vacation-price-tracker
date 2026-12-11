@@ -11,6 +11,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
+from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 
 __all__ = [
@@ -26,5 +27,6 @@ __all__ = [
     "TripExcludedOffer",
     "TripFlightPrefs",
     "TripHotelPrefs",
+    "TripPurchase",
     "User",
 ]

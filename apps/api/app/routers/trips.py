@@ -63,6 +63,7 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
+from app.services.excluded_offers import exclusions_from_rows as _exclusions_from_rows
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
     _coerce_positive_price,
@@ -200,13 +201,6 @@ async def _excluded_offer_rows(db: AsyncSession, trip_id: uuid.UUID) -> list[Tri
         .order_by(TripExcludedOffer.created_at.desc())  # type: ignore[attr-defined]
     )
     return [row for row in result.scalars().all() if row.kind in _OFFER_KINDS]
-
-
-def _exclusions_from_rows(rows: Sequence[TripExcludedOffer]) -> Exclusions:
-    return Exclusions(
-        flights=frozenset(row.offer_key for row in rows if row.kind == "flight"),
-        hotels=frozenset(row.offer_key for row in rows if row.kind == "hotel"),
-    )
 
 
 def _excluded_offers(rows: Sequence[TripExcludedOffer]) -> list[ExcludedOffer]:

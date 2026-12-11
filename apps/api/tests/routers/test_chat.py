@@ -135,8 +135,8 @@ class TestGetUserTripsForContext:
         price_result = MagicMock()
         price_result.scalars.return_value.all.return_value = [snapshot1, snapshot2]
 
-        # Configure execute to return different results
-        db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock()])
+        # Trips, snapshots, then the removed-offers and purchases lookups.
+        db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock(), MagicMock()])
 
         trips, prices = await _get_user_trips_for_context(user_id, db)
 
@@ -165,7 +165,7 @@ class TestGetUserTripsForContext:
         price_result = MagicMock()
         price_result.__iter__ = lambda self: iter([])
 
-        db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock()])
+        db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock(), MagicMock()])
 
         trips, prices = await _get_user_trips_for_context(user_id, db)
 
@@ -192,7 +192,7 @@ class TestGetUserTripsForContext:
         price_result = MagicMock()
         price_result.__iter__ = lambda self: iter([price_row])
 
-        db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock()])
+        db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock(), MagicMock()])
 
         trips, prices = await _get_user_trips_for_context(user_id, db)
 
