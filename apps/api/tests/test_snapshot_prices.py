@@ -535,6 +535,14 @@ def test_both_bought_leaves_no_prices(monkeypatch):
     assert snapshot_prices(_two_flight_snapshot(), exclusions) == (None, None, None)
 
 
+def test_flights_bought_on_a_flights_only_snapshot_leaves_nothing(monkeypatch):
+    # A check that priced flights but found no hotel: buying the flights
+    # leaves no side priced, not a total that still counts the flights.
+    _no_parse(monkeypatch)
+    snapshot = _snapshot([_kiwi_flight(300, "UA670")], [], Decimal("300"), None, Decimal("300"))
+    assert snapshot_prices(snapshot, Exclusions(bought=(_bought("flight"),))) == (None, None, None)
+
+
 def test_bought_side_with_nightly_hotel_correction(monkeypatch):
     # The remaining hotel keeps its stay-total correction.
     _no_parse(monkeypatch)

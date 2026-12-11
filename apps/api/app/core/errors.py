@@ -149,6 +149,31 @@ class ExcludedOfferLimitExceeded(UnprocessableEntityError):
     detail = "Too many offers removed from this trip."
 
 
+class PurchaseNotFound(NotFoundError):
+    type = problem_type("purchase-not-found")
+    detail = "Purchase not found."
+
+
+class AlreadyBought(ConflictError):
+    type = problem_type("already-bought")
+    detail = "That side of the trip is already marked as bought."
+
+
+class SideBought(ConflictError):
+    type = problem_type("side-bought")
+    detail = "That side of the trip is bought. Undo the purchase to track it again."
+
+
+class NothingToTrack(ConflictError):
+    type = problem_type("nothing-to-track")
+    detail = "Nothing left to track: every side of this trip is bought or untracked."
+
+
+class SideNotTracked(UnprocessableEntityError):
+    type = problem_type("side-not-tracked")
+    detail = "This trip doesn't track that side."
+
+
 class ExternalAPIError(UpstreamServiceError):
     type = problem_type("external-api-error")
     detail = "External API error."

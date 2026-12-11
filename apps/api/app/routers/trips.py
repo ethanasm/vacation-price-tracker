@@ -16,15 +16,20 @@ from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import TripStatus
 from app.core.errors import (
+    AlreadyBought,
     ConflictError,
     DuplicateTripName,
     ExcludedOfferLimitExceeded,
     ExcludedOfferNotFound,
+    NothingToTrack,
     OfferNotFound,
     PriceCheckWorkflowStartFailed,
+    PurchaseNotFound,
     RefreshGroupNotFound,
     RefreshInProgress,
     RefreshWorkflowStartFailed,
+    SideBought,
+    SideNotTracked,
     TemporalServiceError,
     TripLimitExceeded,
     TripNotFound,
@@ -36,9 +41,11 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
+from app.models.trip_purchase import TripPurchase
 from app.routers.auth import UserResponse, get_current_user
 from app.schemas.base import APIResponse, PaginationMeta
 from app.schemas.trip import (
+    AlertAdjustment,
     BulkDeleteResponse,
     ExcludedOffer,
     ExcludedOfferCreate,
@@ -46,6 +53,8 @@ from app.schemas.trip import (
     HotelPrefs,
     NotificationPrefs,
     PriceSnapshotResponse,
+    Purchase,
+    PurchaseCreate,
     RefreshStartResponse,
     RefreshStatusResponse,
     RouteInsights,
@@ -60,10 +69,10 @@ from app.services.excluded_offers import (
     EMPTY_EXCLUSIONS,
     MAX_EXCLUSIONS_PER_TRIP,
     Exclusions,
+    exclusions_from_rows,
     load_exclusions,
     load_trip_exclusions,
 )
-from app.services.excluded_offers import exclusions_from_rows as _exclusions_from_rows
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
     _coerce_positive_price,
@@ -76,6 +85,7 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
     hotel_offer_label,
     parse_snapshot_offers,
 )
+from app.services.purchases import effective_alert
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
@@ -93,6 +103,8 @@ router = APIRouter()
 # mobile twin).
 _OFFER_WINDOW = timedelta(hours=48)
 _OFFER_KINDS = ("flight", "hotel")
+# The trip flag that turns tracking of each side on or off.
+_TRACK_FIELD: dict[OfferKind, str] = {"flight": "track_flights", "hotel": "track_hotels"}
 
 
 def _pagination_meta(page: int, limit: int, total: int) -> dict:
@@ -158,6 +170,7 @@ def _build_trip_response(
         current_hotel_price=hotel_price,
         total_price=total_price,
         last_refreshed=snapshot.created_at if snapshot else None,
+        purchases=[Purchase.model_validate(side) for side in exclusions.bought],
     )
 
 
@@ -170,6 +183,7 @@ def _build_trip_detail(
     exclusions: Exclusions = EMPTY_EXCLUSIONS,
     excluded_offers: Sequence[ExcludedOffer] = (),
 ) -> TripDetail:
+    alert = effective_alert(notification_rule, trip, exclusions.bought)
     return TripDetail(
         **_build_trip_response(trip, snapshot, exclusions).model_dump(),
         is_round_trip=trip.is_round_trip,
@@ -180,6 +194,16 @@ def _build_trip_detail(
         created_at=trip.created_at,
         updated_at=trip.updated_at,
         excluded_offers=list(excluded_offers),
+        alert_adjustment=(
+            AlertAdjustment(
+                threshold_type=alert.threshold_type,
+                threshold_value=alert.threshold_value,
+                notify_without_threshold=alert.notify_without_threshold,
+                reason=alert.reason,
+            )
+            if alert is not None and alert.reason is not None
+            else None
+        ),
     )
 
 
@@ -207,11 +231,17 @@ def _excluded_offers(rows: Sequence[TripExcludedOffer]) -> list[ExcludedOffer]:
     return [ExcludedOffer.model_validate(row) for row in rows]
 
 
+async def _purchase_rows(db: AsyncSession, trip_id: uuid.UUID) -> list[TripPurchase]:
+    result = await db.execute(select(TripPurchase).where(TripPurchase.trip_id == trip_id))
+    return list(result.scalars().all())
+
+
 def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None = None) -> PriceSnapshotResponse:
     """Convert a snapshot to response, extracting offers from raw_data.
 
     With ``exclusions``, the removed offers are left out of the offer lists and
-    the prices are those of the offers that remain.
+    the prices are those of the offers that remain. A bought side has no
+    offers and no price.
     """
     raw = snapshot.raw_data or {}
     parsed = parse_snapshot_offers(snapshot.raw_data)
@@ -219,6 +249,10 @@ def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None
     if exclusions:
         flight_offers = filter_offers(flight_offers, exclusions.flights)
         hotel_offers = filter_offers(hotel_offers, exclusions.hotels)
+        if exclusions.bought_kind("flight") is not None:
+            flight_offers = []
+        if exclusions.bought_kind("hotel") is not None:
+            hotel_offers = []
     flights_data = raw.get("flights", {})
 
     # Rows predating the provider column fall back to the marker the worker
@@ -431,6 +465,27 @@ def _search_changed_kinds(
     return kinds
 
 
+async def _refuse_tracking_a_bought_side(db: AsyncSession, trip_id: uuid.UUID, payload: TripUpdate) -> None:
+    """Raise ``SideBought`` when ``payload`` turns tracking on for a bought side.
+
+    Undo is the only way back to tracking a bought side. Turning it off (what
+    an edit form re-sends) is a no-op.
+    """
+    turning_on = [kind for kind, field in _TRACK_FIELD.items() if getattr(payload, field) is True]
+    if not turning_on:
+        return
+    bought = (
+        await db.execute(
+            select(TripPurchase.kind).where(
+                TripPurchase.trip_id == trip_id,
+                TripPurchase.kind.in_(turning_on),  # type: ignore[attr-defined]
+            )
+        )
+    ).scalars().first()
+    if bought is not None:
+        raise SideBought()
+
+
 @router.patch("/v1/trips/{trip_id}", response_model=APIResponse[TripDetail])
 async def update_trip(
     trip_id: uuid.UUID,
@@ -451,6 +506,8 @@ async def update_trip(
         )
         if existing.first():
             raise DuplicateTripName()
+
+    await _refuse_tracking_a_bought_side(db, trip.id, payload)
 
     flight_fields_before = _flight_search_fields(trip)
     hotel_city_before = await _hotel_city(db, trip.id)
@@ -490,13 +547,14 @@ async def update_trip(
 
     snapshot = await _get_latest_snapshot(db, trip.id)
     excluded_rows = await _excluded_offer_rows(db, trip.id)
+    purchase_rows = await _purchase_rows(db, trip.id)
     detail = _build_trip_detail(
         trip,
         snapshot,
         flight_prefs_row,
         hotel_prefs_row,
         notification_row,
-        exclusions=_exclusions_from_rows(excluded_rows),
+        exclusions=exclusions_from_rows(excluded_rows, purchase_rows),
         excluded_offers=_excluded_offers(excluded_rows),
     )
     return APIResponse(data=detail)
@@ -600,7 +658,8 @@ async def get_trip_details(
     ).scalars().all()
 
     excluded_rows = await _excluded_offer_rows(db, trip_id)
-    exclusions = _exclusions_from_rows(excluded_rows)
+    purchase_rows = await _purchase_rows(db, trip_id)
+    exclusions = exclusions_from_rows(excluded_rows, purchase_rows)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
     detail = _build_trip_detail(
         trip,
@@ -693,6 +752,11 @@ async def refresh_trip(
     trip = result.scalars().first()
     if not trip:
         raise TripNotFound()
+
+    # A bought side counts as untracked whatever its stored flag says.
+    bought = {row.kind for row in await _purchase_rows(db, trip.id)}
+    if not any(getattr(trip, field) and kind not in bought for kind, field in _TRACK_FIELD.items()):
+        raise NothingToTrack()
 
     # Return the real workflow id so the UI can poll `/v1/trips/refresh-status`
     # and see whether the run succeeded, is pending, or failed upstream.
@@ -856,5 +920,110 @@ async def restore_offer(
     logger.info(
         "Restored an offer to trip tracking",
         extra={"event": "trips.excluded_offer.deleted", "trip_id": str(trip_uuid), "kind": kind},
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def _find_purchase(db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind) -> TripPurchase | None:
+    result = await db.execute(
+        select(TripPurchase).where(TripPurchase.trip_id == trip_id, TripPurchase.kind == kind)
+    )
+    return result.scalars().first()
+
+
+async def _clear_alert_marker(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    """Re-arm the trip's alert against its new number (the price-drop dedup marker)."""
+    rule = (
+        await db.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
+    ).scalars().first()
+    if rule is not None:
+        rule.last_notified_price = None
+        rule.last_notified_at = None
+
+
+@router.post(
+    "/v1/trips/{trip_id}/purchases",
+    status_code=status.HTTP_201_CREATED,
+    response_model=APIResponse[Purchase],
+)
+async def mark_bought(
+    trip_id: uuid.UUID,
+    payload: PurchaseCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Mark the trip's flights or hotel as bought.
+
+    That side stops being tracked: its tracking flag turns off and it leaves
+    every price. The purchase is kept as a record; undo it to track the side
+    again. The alert is adjusted at read time, and its dedup marker cleared so
+    it re-arms against the new number.
+    """
+    trip = await _owned_trip(db, trip_id, current_user)
+    trip_uuid = trip.id  # held as a plain value: a rollback expires `trip`
+
+    if await _find_purchase(db, trip_uuid, payload.kind) is not None:
+        raise AlreadyBought()
+    track_field = _TRACK_FIELD[payload.kind]
+    if not getattr(trip, track_field):
+        raise SideNotTracked()
+
+    # Cleared before the row is added, so the rule's query can't autoflush the
+    # insert outside the IntegrityError handling below.
+    await _clear_alert_marker(db, trip_uuid)
+    setattr(trip, track_field, False)
+    row = TripPurchase(
+        trip_id=trip_uuid,
+        kind=payload.kind,
+        price=payload.price,
+        purchased_on=payload.purchased_on,
+        label=payload.label,
+        offer_key=payload.offer_key,
+    )
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # A concurrent mark of the same side won the unique constraint.
+        await db.rollback()
+        raise AlreadyBought() from exc
+
+    await db.refresh(row)
+    logger.info(
+        "Marked a side of a trip as bought",
+        extra={"event": "trips.purchase.created", "trip_id": str(trip_uuid), "kind": payload.kind},
+    )
+    return APIResponse(data=Purchase.model_validate(row))
+
+
+@router.delete(
+    "/v1/trips/{trip_id}/purchases/{purchase_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def undo_purchase(
+    trip_id: uuid.UUID,
+    purchase_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Undo a purchase: the side is tracked again and the original alert applies."""
+    trip = await _owned_trip(db, trip_id, current_user)
+    trip_uuid = trip.id
+    row = (
+        await db.execute(
+            select(TripPurchase).where(TripPurchase.id == purchase_id, TripPurchase.trip_id == trip_uuid)
+        )
+    ).scalars().first()
+    if row is None or row.kind not in _TRACK_FIELD:
+        raise PurchaseNotFound()
+
+    kind = row.kind
+    await db.delete(row)
+    setattr(trip, _TRACK_FIELD[kind], True)  # type: ignore[index]
+    await _clear_alert_marker(db, trip_uuid)
+    await db.commit()
+    logger.info(
+        "Undid a purchase; the side is tracked again",
+        extra={"event": "trips.purchase.deleted", "trip_id": str(trip_uuid), "kind": kind},
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
