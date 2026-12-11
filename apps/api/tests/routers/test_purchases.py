@@ -25,6 +25,15 @@ from tests.routers.test_excluded_offers import _exclusion, _kinds, _snapshot
 from tests.test_snapshot_prices import FLIGHT_A
 from tests.test_trips import _authorize_client, _build_trip_payload, _create_trip, _create_user
 
+ROUTE_INSIGHTS = {
+    "price_level": "low",
+    "price_level_code": 1,
+    "lowest_price": 300,
+    "typical_low": 320,
+    "typical_high": 450,
+    "history": [[date.today().isoformat(), 310]],
+}
+
 
 @pytest.fixture
 def refresh_mock():
@@ -195,6 +204,7 @@ async def test_mark_a_side_never_tracked_is_422(api, test_session):
 async def test_mark_race_is_already_bought(api, test_session, monkeypatch):
     """Two marks racing past the existence check: the loser gets 409."""
     trip_id = await _trip(api, test_session, "mark-race@example.com")
+    await _arm(test_session, trip_id)
     real = trips_module._find_purchase
 
     async def racing(db, trip_uuid, kind):
@@ -211,6 +221,9 @@ async def test_mark_race_is_already_bought(api, test_session, monkeypatch):
     assert response.status_code == 409, response.text
     assert response.json()["type"].endswith("already-bought")
     assert await _purchase_count(test_session, trip_id) == 1
+    # The loser's rollback left the trip and the alert marker as they were.
+    assert (await _db_trip(test_session, trip_id)).track_flights is True
+    assert (await _rule(test_session, trip_id)).last_notified_price == Decimal("450.00")
 
 
 @pytest.mark.asyncio
@@ -371,8 +384,11 @@ async def test_flights_bought_after_the_latest_check(api, test_session):
     """Review Focus 1: the latest check predates the purchase and still holds
     flight prices; every reader shows only the hotel at once."""
     trip_id = await _trip(api, test_session, "flights-bought@example.com")
-    await _snapshot(test_session, trip_id, age=timedelta(days=3))
-    await _snapshot(test_session, trip_id, age=timedelta(days=2))
+    for age in (timedelta(days=3), timedelta(days=2)):
+        snapshot = await _snapshot(test_session, trip_id, age=age)
+        snapshot.route_insights = ROUTE_INSIGHTS
+    await test_session.commit()
+    assert all(s["route_insights"] for s in _detail(api, trip_id)["price_history"])
     purchase = _bought(api, trip_id, "flight")
 
     listed = _listed(api, trip_id)
@@ -397,6 +413,7 @@ async def test_flights_bought_after_the_latest_check(api, test_session):
         assert snapshot["hotel_price"] == "200.00"
         assert snapshot["total_price"] == "200.00"
         assert snapshot["flight_offers"] == []
+        assert snapshot["route_insights"] is None
         assert [o["name"] for o in snapshot["hotel_offers"]] == ["Ritz", "Kama"]
 
 
