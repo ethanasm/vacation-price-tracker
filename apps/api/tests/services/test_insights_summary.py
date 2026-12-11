@@ -338,6 +338,38 @@ def test_check_summary_rejections(text, finish, failed):
     assert check_summary(text, finish, FACTS) == failed
 
 
+DEC_FACTS, _ = summary_facts(
+    insights(trip("Maui", depart=date(2026, 12, 20), flights=buy_now("flight"), hotels=wait("hotel"))),
+    date(2026, 12, 11),
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[T1] hotel is $12 above its low.",
+        "[T1] flights are $2,488.",
+        "[T1] flights are the lowest in 12 days.",
+        "[T1] flights are the lowest in 11 days.",
+    ],
+)
+def test_numbers_that_only_match_a_date_part_or_digit_run_are_rejected(text):
+    assert check_summary(text, "stop", DEC_FACTS) == "number"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[T1] flights are $1,488, the lowest in 21 days.",
+        "[T1] hotel is $112 above the Dec 28 low of $808.",
+        "[T1] departs Dec 20, in 9 days.",
+        "[T1] flights dipped on Dec 11.",
+    ],
+)
+def test_the_facts_own_amounts_day_counts_and_dates_pass_in_december(text):
+    assert check_summary(text, "stop", DEC_FACTS) is None
+
+
 @pytest.mark.parametrize(
     "phrase",
     [

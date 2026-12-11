@@ -53,6 +53,9 @@ _IATA = re.compile(r"^[A-Z]{3}$")
 _REF = re.compile(r"\[(T\d+)\]")
 _BARE_REF = re.compile(r"\bT\d+\b")
 _DIGITS = re.compile(r"\d+")
+_MONEY = re.compile(r"\$\d[\d,]*(?:\.\d{2})?")
+_DAYS_IN_FACT = re.compile(r"(?:Lowest in|Tracking for) (\d+) days?")
+_DAYS_IN_REPLY = re.compile(r"\b(\d+)\s+days?\b", re.IGNORECASE)
 # Forecast and advice words. "may" followed by a day number is the month
 # (the reads say "the May 3 low"), not a forecast.
 _FORECAST = re.compile(
@@ -170,6 +173,45 @@ def _fact_numbers(value: object) -> set[int]:
     return {int(run) for run in _DIGITS.findall(str(value))}
 
 
+def _money_tokens(text: str) -> list[str]:
+    return [token.rstrip(",") for token in _MONEY.findall(text)]
+
+
+def _fact_money(value: object) -> set[str]:
+    """Every money string in the facts' values, exactly as formatted."""
+    if isinstance(value, dict):
+        return set().union(*(_fact_money(v) for k, v in value.items() if k != "ref"))
+    if isinstance(value, list):
+        return set().union(*(_fact_money(v) for v in value))
+    return set(_money_tokens(value)) if isinstance(value, str) else set()
+
+
+def _fact_days(value: object) -> set[int]:
+    """Day counts in the facts: ``days_to_departure`` and the counts inside ``Lowest in N days`` reads."""
+    if isinstance(value, dict):
+        found = {v for k, v in value.items() if k == "days_to_departure" and isinstance(v, int)}
+        return found.union(*(_fact_days(v) for k, v in value.items() if k != "ref"))
+    if isinstance(value, list):
+        return set().union(*(_fact_days(v) for v in value))
+    if isinstance(value, str):
+        return {int(n) for n in _DAYS_IN_FACT.findall(value)}
+    return set()
+
+
+def _invented_number(text: str, facts: dict) -> bool:
+    """Whether the reply has an amount, day count or other number the facts don't have."""
+    money = _fact_money(facts)
+    if any(token not in money for token in _money_tokens(text)):
+        return True
+    text = _MONEY.sub(" ", text)
+    days = _fact_days(facts)
+    if any(int(n) not in days for n in _DAYS_IN_REPLY.findall(text)):
+        return True
+    text = _DAYS_IN_REPLY.sub(" ", text)
+    known = _fact_numbers(facts)
+    return any(int(run) not in known for run in _DIGITS.findall(text))
+
+
 def check_summary(text: str, finish_reason: str | None, facts: dict) -> str | None:
     """The name of the first failed check, or None when the reply can be shown."""
     if finish_reason == "length":
@@ -186,8 +228,7 @@ def check_summary(text: str, finish_reason: str | None, facts: dict) -> str | No
         return "unknown_ref"
     if "[" in unbracketed or "]" in unbracketed:
         return "bracket"
-    known = _fact_numbers(facts)
-    if any(int(run) not in known for run in _DIGITS.findall(unbracketed)):
+    if _invented_number(unbracketed, facts):
         return "number"
     if _FORECAST.search(unbracketed):
         return "forecast_word"
