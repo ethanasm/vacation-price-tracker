@@ -1968,7 +1968,9 @@ def test_parse_kiwi_flight_offer_round_trip():
     assert str(offer.price) == "187"
     assert offer.departure_time == "2026-08-22T16:28:00"
     assert offer.duration_minutes == 99
-    assert offer.stops == 0
+    # Nonstop out, one stop back: the offer is not nonstop. ``stops`` is the
+    # most stops on any leg, so ``stops == 0`` means nonstop both ways.
+    assert offer.stops == 1
 
     assert [it.direction for it in offer.itineraries] == ["outbound", "return"]
     outbound = offer.itineraries[0]
@@ -2338,3 +2340,54 @@ async def test_create_trip_ignores_legacy_sms_enabled(client_with_csrf, test_ses
 
     assert response.status_code == 201
     assert "sms_enabled" not in response.json()["data"]["notification_prefs"]
+
+
+def test_offer_stops_counts_the_return_leg_on_every_provider():
+    """A nonstop outbound with a connecting return is not a nonstop offer."""
+    # Kiwi: the provider's top-level/outbound stops is 0, the inbound leg has 1.
+    kiwi = trips_module._parse_flight_offer(_kiwi_offer(stops=0), 0, {})
+    assert kiwi.stops == 1
+
+    # Skiplagged: outbound AS693 nonstop, return AS1037-AS1063-AS520 (2 stops).
+    skiplagged = trips_module._parse_flight_offer(
+        {
+            "id": "SFO-KOA-2026-12-20-2026-12-26-trip=AS693,AS1037-AS1063-AS520",
+            "price": 4895,
+            "stops": 0,
+            "departure_airport": "SFO",
+            "arrival_airport": "KOA",
+        },
+        0,
+        {},
+    )
+    assert [it.stops for it in skiplagged.itineraries] == [0, 2]
+    assert skiplagged.stops == 2
+
+    # Nonstop both ways stays 0.
+    nonstop = trips_module._parse_flight_offer(
+        {"id": "SFO-KOA-2026-12-20-2026-12-26-trip=AS693,AS694", "price": 500, "stops": 0},
+        0,
+        {},
+    )
+    assert nonstop.stops == 0
+
+    # fast-flights: a direct outbound with an attached one-stop return option.
+    direct_out = _fast_flights_offer(stops=0)
+    direct_out["segments"] = direct_out["segments"][:1]
+    direct_out["return_segments"] = [
+        {"carrier": "AS", "flightNumber": "10", "from": "JFK", "to": "ORD"},
+        {"carrier": "AS", "flightNumber": "11", "from": "ORD", "to": "SFO"},
+    ]
+    assert trips_module._parse_flight_offer(direct_out, 0, {}).stops == 1
+    # ...and with no return attached, only the outbound is known.
+    del direct_out["return_segments"]
+    unknown_return = trips_module._parse_flight_offer(direct_out, 0, {})
+    assert unknown_return.stops == 0
+    assert unknown_return.round_trip_total is True
+    assert [it.direction for it in unknown_return.itineraries] == ["outbound"]
+
+    # A return payload without an itinerary still counts.
+    assert trips_module._round_trip_stops(0, [], {"stops": 1}) == 1
+    assert trips_module._round_trip_stops(0, [], {"stops": None}) == 0
+    # A JSON boolean is not a stop count.
+    assert trips_module._round_trip_stops(0, [], {"stops": True}) == 0

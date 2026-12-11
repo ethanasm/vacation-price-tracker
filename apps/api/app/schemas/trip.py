@@ -280,6 +280,8 @@ class FlightOffer(BaseModel):
     departure_time: str | None = None
     arrival_time: str | None = None
     duration_minutes: int | None = None
+    # Most stops on any known leg (outbound or return). 0 means nonstop both
+    # ways, unless round_trip_total with no return itinerary (return unknown).
     stops: int = 0
     return_flight: dict | None = None
     itineraries: list[FlightItinerary] = Field(default_factory=list)

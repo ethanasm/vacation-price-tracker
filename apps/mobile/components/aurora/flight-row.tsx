@@ -5,7 +5,7 @@ import { AuroraCard, StatusChip, AirlineChip, AirlineChipPair } from '@/componen
 import { useTheme } from '@/lib/theme';
 import {
   airlineChip,
-  stopsBadge,
+  offerStopsBadge,
   layoverLabel,
   multiCarrierSubtitle,
   flightSummaryLine,
@@ -55,12 +55,10 @@ export function FlightRow({
   const { tokens } = useTheme();
   const c = tokens.color;
   const legs = displayLegs(offer);
-  const outbound = legs.find((l) => l.label === 'OUTBOUND')?.segments ?? [];
   // Carrier codes span every leg so a return-only codeshare still reads as multi-carrier.
   const codes = carrierCodes(legs.flatMap((l) => l.segments));
   const multiCarrier = codes.length > 1;
-  const viaCode = offer.stops > 0 ? outbound[0]?.arrival_airport ?? null : null;
-  const badge = stopsBadge(offer.stops, viaCode);
+  const badge = offerStopsBadge(offer);
   const price = formatMoneyString(offer.price);
   const returnLine = returnSummaryLine(offer);
 

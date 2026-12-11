@@ -70,6 +70,34 @@ describe("stopsBadge", () => {
   it("one stop → warning with via airport", () => {
     expect(stopsBadge(oneStopMulti)).toEqual({ label: "1 STOP · DEN", tone: "warning" });
   });
+  it("nonstop out with a connecting return is not NON-STOP; via names the return's connection", () => {
+    // The API's `stops` is the worst leg, so it's 2 here even though outbound is nonstop.
+    const connectingReturn: ApiFlightOffer = {
+      ...nonstop, stops: 2,
+      itineraries: [
+        ...(nonstop.itineraries ?? []),
+        { direction: "return", stops: 2, segments: [
+          seg({ departure_airport: "KOA", arrival_airport: "HNL" }),
+          seg({ departure_airport: "HNL", arrival_airport: "LIH" }),
+          seg({ departure_airport: "LIH", arrival_airport: "SFO" }),
+        ] },
+      ],
+    };
+    expect(stopsBadge(connectingReturn)).toEqual({ label: "2 STOPS · HNL", tone: "warning" });
+  });
+  it("via names the leg with the most stops, outbound winning a tie", () => {
+    const out = (via: string) => ({ direction: "outbound", stops: 1, segments: [
+      seg({ arrival_airport: via }), seg({ departure_airport: via, arrival_airport: "KOA" }),
+    ] });
+    const back = (stops: number) => ({ direction: "return", stops, segments: [
+      seg({ arrival_airport: "HNL" }), seg({ arrival_airport: "LIH" }), seg({ arrival_airport: "SFO" }),
+    ].slice(0, stops + 1) });
+    expect(stopsBadge({ ...nonstop, stops: 2, itineraries: [out("SEA"), back(2)] }).label).toBe("2 STOPS · HNL");
+    expect(stopsBadge({ ...nonstop, stops: 1, itineraries: [out("SEA"), back(1)] }).label).toBe("1 STOP · SEA");
+  });
+  it("round-trip price with no itemized return: only the outbound is known nonstop", () => {
+    expect(stopsBadge({ ...nonstop, round_trip_total: true })).toEqual({ label: "NON-STOP OUT", tone: "success" });
+  });
 });
 
 describe("layoverLabel", () => {
