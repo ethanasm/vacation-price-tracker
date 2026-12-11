@@ -63,6 +63,7 @@ import { DateField } from '@/components/aurora/date-field';
 import { SelectField } from '@/components/aurora/select-field';
 import { RemovedOffersSection } from '@/components/aurora/removed-offers-section';
 import { PurchaseRecord } from '@/components/aurora/purchase-record';
+import { invalidateTrip } from '@/lib/trip-queries';
 
 type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
 const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
@@ -234,8 +235,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
         }),
       ),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+      void invalidateTrip(queryClient, trip.id);
       router.back();
     },
     onError: (err) => {
@@ -243,8 +243,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
       // shows and the sync above turns its switch off, as on web. The
       // server's message shows beside Save.
       if (isProblem(err, 'side-bought')) {
-        void queryClient.invalidateQueries({ queryKey: ['trips'] });
-        void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+        void invalidateTrip(queryClient, trip.id);
       }
     },
   });
@@ -255,8 +254,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   const [restoredIds, setRestoredIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const markRestored = (offer: ExcludedOffer) => {
     setRestoredIds((prev) => new Set(prev).add(offer.id));
-    void queryClient.invalidateQueries({ queryKey: ['trips'] });
-    void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+    void invalidateTrip(queryClient, trip.id);
   };
   const restore = useMutation({
     mutationFn: (offer: ExcludedOffer) => api.restoreOffer(trip.id, offer.id),
@@ -288,8 +286,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     setUndoNotice({ kind: purchase.kind, at: Date.now() });
     clearError('tracking');
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(UNDONE_MESSAGE[purchase.kind]);
-    void queryClient.invalidateQueries({ queryKey: ['trips'] });
-    void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+    void invalidateTrip(queryClient, trip.id);
   };
   const undo = useMutation({
     mutationFn: (purchase: Purchase) => api.undoPurchase(trip.id, purchase.id),
@@ -298,8 +295,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
       // 404: already undone elsewhere. Nothing to confirm; the refetch drops
       // the record and the sync above turns the switch back on.
       if (isUndoGone(err)) {
-        void queryClient.invalidateQueries({ queryKey: ['trips'] });
-        void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+        void invalidateTrip(queryClient, trip.id);
         return;
       }
       Alert.alert(UNDO_FAILED_TITLE, err instanceof ApiError ? err.detail : 'Please try again in a moment.');

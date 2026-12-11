@@ -68,6 +68,7 @@ import {
 import { todayIso } from '@/lib/trip-form';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
+import { invalidateTrip, purchaseChanged } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
@@ -89,6 +90,7 @@ function formatDateRange(depart?: string | null, ret?: string | null): string {
 export default function TripDetailScreen(): React.JSX.Element {
   const { id } = useLocalSearchParams<{ id: string }>();
   const api = useApiClient();
+  const queryClient = useQueryClient();
   const { tokens } = useTheme();
   const c = tokens.color;
 
@@ -126,7 +128,9 @@ export default function TripDetailScreen(): React.JSX.Element {
     };
   }, []);
 
-  const { refetch } = query;
+  // A new snapshot changes the home list and its insight card too, so the
+  // lists refetch with the trip (awaited: the trip itself).
+  const afterPriceCheck = React.useCallback(() => invalidateTrip(queryClient, id as string), [queryClient, id]);
   const handleRefresh = React.useCallback(async () => {
     if (!id || refreshInFlightRef.current) return;
     refreshInFlightRef.current = true;
@@ -149,7 +153,7 @@ export default function TripDetailScreen(): React.JSX.Element {
       } else {
         // completed — pick up the new snapshot; timeout/not_found — refetch
         // anyway so anything that landed late still shows.
-        await refetch();
+        await afterPriceCheck();
       }
     } catch (err) {
       if (!abortedRef.current) {
@@ -162,7 +166,7 @@ export default function TripDetailScreen(): React.JSX.Element {
       refreshInFlightRef.current = false;
       if (!abortedRef.current) setIsRefreshing(false);
     }
-  }, [id, api, refetch]);
+  }, [id, api, afterPriceCheck]);
 
   // The initial PriceCheckWorkflow (started server-side by trip creation with
   // the deterministic id `price-check-<tripId>`) raises on fetch errors and
@@ -190,12 +194,12 @@ export default function TripDetailScreen(): React.JSX.Element {
           outcome.error ?? 'Please try again in a moment.',
         );
       } else if (outcome.kind === 'completed') {
-        await refetch();
+        await afterPriceCheck();
       }
       // timeout / not_found — stay quiet; the 3s snapshot poll keeps covering
       // late landings for the rest of the recency window.
     })();
-  }, [id, tripData, api, refetch]);
+  }, [id, tripData, api, afterPriceCheck]);
 
   if (query.isLoading) {
     return (
@@ -298,9 +302,8 @@ function TripDetailBody({
       setRemovedNotice({ kind, at: Date.now() });
       // Android reads the notice through its live region; iOS needs an announcement.
       if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(OFFER_REMOVED_MESSAGE);
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
       // Awaited so the action stays disabled until the shorter list lands.
-      await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+      await invalidateTrip(queryClient, trip.id);
     },
     onError: (err) => {
       Alert.alert(
@@ -320,10 +323,7 @@ function TripDetailBody({
     const timer = setTimeout(() => setPurchaseNotice(null), REMOVED_NOTICE_MS);
     return () => clearTimeout(timer);
   }, [purchaseNotice]);
-  const refetchPurchases = async () => {
-    void queryClient.invalidateQueries({ queryKey: ['trips'] });
-    await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
-  };
+  const refetchPurchases = () => purchaseChanged(queryClient, trip.id);
   const confirmPurchaseChange = async (message: string) => {
     setPurchaseNotice({ message, at: Date.now() });
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
