@@ -9,6 +9,7 @@ import pytest
 from app.services.excluded_offers import BoughtSide
 from app.services.insights import (
     NEAR_DEPARTURE_DAYS,
+    NO_RETURN,
     SPARK_DAYS,
     RouteBandValue,
     SidePoint,
@@ -89,10 +90,12 @@ def _itin(direction, first_from, last_to, dep):
     }
 
 
-def _offer(*itineraries):
+def _offer(*itineraries, round_trip_total=False):
     from app.schemas.trip import FlightOffer
 
-    return FlightOffer.model_validate({"id": "o", "price": "100", "itineraries": list(itineraries)})
+    return FlightOffer.model_validate(
+        {"id": "o", "price": "100", "itineraries": list(itineraries), "round_trip_total": round_trip_total}
+    )
 
 
 def test_snapshot_signature_from_parsed_itineraries():
@@ -103,9 +106,25 @@ def test_snapshot_signature_from_parsed_itineraries():
     assert snapshot_signature(None, [offer]) == Signature("SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8))
 
 
-def test_snapshot_signature_one_way_has_no_return():
+def test_snapshot_signature_one_way_offers_are_a_known_no_return():
     offer = _offer(_itin("outbound", "SFO", "LAX", "2027-03-01T08:00:00"))
-    assert snapshot_signature(None, [offer]).return_ is None
+    hotels = {"hotels": {"searchUrl": "https://skiplagged.com/hotels/los-angeles/2027-03-01/2027-03-08"}}
+    assert snapshot_signature(None, [offer]).return_ == NO_RETURN
+    # The flights answered a one-way search; the hotel checkout doesn't override that.
+    assert snapshot_signature(hotels, [offer]).return_ == NO_RETURN
+
+
+def test_snapshot_signature_return_is_unknown_for_a_round_trip_total_or_mixed_offers():
+    outbound = _itin("outbound", "SFO", "LAX", "2027-03-01T08:00:00")
+    total = _offer(outbound, round_trip_total=True)
+    assert snapshot_signature(None, [total]).return_ is None
+    round_trip = _offer(outbound, _itin("return", "LAX", "SFO", "2027-03-08T17:30:00"))
+    assert snapshot_signature(None, [_offer(outbound), round_trip]).return_ == date(2027, 3, 8)
+
+
+def test_snapshot_signature_with_no_flights_reads_dates_from_the_hotel_url():
+    raw = {"flights": {"data": []}, "hotels": {"searchUrl": "https://skiplagged.com/hotels/la/2027-03-01/2027-03-08"}}
+    assert snapshot_signature(raw, []) == Signature(None, None, date(2027, 3, 1), date(2027, 3, 8))
 
 
 def test_snapshot_signature_falls_back_to_search_urls():
@@ -160,8 +179,8 @@ class _Trip:
 
 def test_trip_signature_round_trip_and_one_way():
     assert trip_signature(_Trip()) == Signature("SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8))
-    assert trip_signature(_Trip(is_round_trip=False)).return_ is None
-    assert trip_signature(_Trip(return_date=None)).return_ is None
+    assert trip_signature(_Trip(is_round_trip=False)).return_ == NO_RETURN
+    assert trip_signature(_Trip(return_date=None)).return_ == NO_RETURN
 
 
 def test_matches_compares_known_fields_and_unknown_matches_anything():
@@ -206,6 +225,32 @@ def test_hotel_run_survives_an_origin_change_but_flight_run_does_not():
     assert len(current_run(points, trip, "flight")) == 1
 
 
+def test_switching_round_trip_to_one_way_cuts_the_flight_run():
+    one_way = trip_signature(_Trip(is_round_trip=False, return_date=None))
+    round_trip = Signature("SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8))
+    new = Signature("SFO", "LAX", date(2027, 3, 1), NO_RETURN)
+    points = [(at(2), D(1), round_trip), (at(1), D(2), new), (at(0), D(3), new)]
+    assert [p[1] for p in current_run(points, one_way, "flight")] == [D(2), D(3)]
+    assert not matches(round_trip, one_way, "flight")
+
+
+def test_switching_one_way_to_round_trip_cuts_the_flight_run():
+    round_trip = trip_signature(_Trip())
+    old = Signature("SFO", "LAX", date(2027, 3, 1), NO_RETURN)
+    new = Signature("SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8))
+    points = [(at(2), D(1), old), (at(1), D(2), new), (at(0), D(3), UNKNOWN)]
+    assert [p[1] for p in current_run(points, round_trip, "flight")] == [D(2), D(3)]
+
+
+def test_hotels_on_a_one_way_trip_ignore_the_checkout():
+    one_way = trip_signature(_Trip(is_round_trip=False, return_date=None))
+    hotel_only = Signature(None, None, date(2027, 3, 1), date(2027, 3, 4))
+    flights_one_way = Signature("SFO", "LAX", date(2027, 3, 1), NO_RETURN)
+    points = [(at(1), D(1), hotel_only), (at(0), D(2), flights_one_way)]
+    assert len(current_run(points, one_way, "hotel")) == 2
+    assert not matches(Signature(None, None, date(2027, 3, 2), None), one_way, "hotel")
+
+
 def test_current_run_empty():
     assert current_run([], trip_signature(_Trip()), "flight") == []
 
@@ -245,6 +290,15 @@ def test_days_tracked_spans_gaps_inclusive():
     assert r.counted_days == 5
     assert r.days_tracked == 10
     assert r.line == "Lowest in 10 days"
+    # The sparkline's window is in calendar days too.
+    assert r.spark_label == "Cheapest flights, last 10 days: low $400, high $500, now $400"
+
+
+def test_learning_line_counts_priced_days_not_the_span():
+    points = [(at(d), D(p), UNKNOWN) for d, p in [(9, 500), (5, 480), (0, 470)]]
+    r = read(None, points=points)
+    assert (r.counted_days, r.days_tracked) == (3, 10)
+    assert r.line == "Tracking for 3 days"
 
 
 def test_near_low_exactly_at_three_percent_and_a_cent_over():
@@ -328,6 +382,11 @@ def test_google_low_while_learning_reads_good_price():
 def test_google_high_while_learning_reads_wait():
     r = read([500, 480], route=BAND_HIGH)
     assert (r.action, r.chip, r.line) == ("wait", "Wait", "Route fares are high right now")
+
+
+def test_google_high_near_departure_never_reads_wait():
+    near = read([500, 480], route=BAND_HIGH, depart=NOW.date() + timedelta(days=NEAR_DEPARTURE_DAYS))
+    assert (near.action, near.chip, near.line) == ("above_low", "Above its low", "Route fares are high right now")
 
 
 @pytest.mark.parametrize("route", [BAND_TYPICAL, RouteBandValue(None, None, None), None])

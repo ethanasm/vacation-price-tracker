@@ -15,7 +15,7 @@ from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.services import insights_loader
 from app.services.excluded_offers import load_exclusions
-from app.services.insights import CARD_TTL, MEMO_TTL, Signature
+from app.services.insights import CARD_TTL, MEMO_TTL, NO_RETURN, Signature
 from app.services.insights_loader import build_insights, removed_digest, side_points
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete, event
@@ -179,8 +179,11 @@ async def snap(
     out_date: date | None = None,
     route: dict | None = None,
 ) -> PriceSnapshot:
-    """A check: flight UA670 at ``flight``; hotels Ritz at ``hotel`` and Kama at ``hotel + 50``."""
-    flights = [] if flight is None else [_kiwi_flight(flight, "UA670", (out_date or trip.depart_date).isoformat())]
+    """A check: flight UA670 at ``flight``; hotels Ritz at ``hotel`` and Kama at ``hotel + 50``.
+
+    On a round trip the flight has a return leg on the trip's return date.
+    """
+    flights = [] if flight is None else [_round_trip(flight, out_date or trip.depart_date, trip.return_date)]
     hotels = [] if hotel is None else [_stay_hotel("Ritz", hotel), _stay_hotel("Kama", hotel + 50)]
     prices = [p for p in (flight, hotel) if p is not None]
     snapshot = PriceSnapshot(
@@ -195,6 +198,19 @@ async def snap(
     session.add(snapshot)
     await session.commit()
     return snapshot
+
+
+def _round_trip(price: int, out_date: date, return_date: date | None) -> dict:
+    offer = _kiwi_flight(price, "UA670", out_date.isoformat())
+    if return_date is not None:
+        departure = f"{return_date.isoformat()}T09:00:00"
+        offer["inbound"] = {
+            "from": "HNL",
+            "to": "SFO",
+            "departureTime": departure,
+            "segments": [{"carrier": "UA", "flightNumber": "UA671", "departureTime": departure}],
+        }
+    return offer
 
 
 def _cents(value: int) -> Decimal:
@@ -271,13 +287,13 @@ async def test_cold_load_reads_every_raw_data_once_in_one_query(test_session, re
     assert "raw_data" not in history
     newest_first = [(price, hotel) for _, price, hotel, _, _ in points[maui.id]]
     assert newest_first == [(D(360), D(200)), (D(380), D(200)), (D(400), D(200))]
-    assert points[maui.id][0][3] == Signature(None, None, DEPART, None)
+    assert points[maui.id][0][3] == Signature(None, None, DEPART, RETURN)
     assert [p[1] for p in points[kona.id]] == [D(520), D(500)]
 
     key = CacheKeys.insights_memo(str(maui.id), removed_digest(await _excl(test_session, maui)))
     assert len(redis.hashes[key]) == 3
     assert redis.ttls[key] == int(MEMO_TTL.total_seconds())
-    assert all(v.endswith(f"|,,{DEPART.isoformat()},") for v in redis.hashes[key].values())
+    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()}") for v in redis.hashes[key].values())
 
 
 async def _excl(session, trip):
@@ -398,6 +414,29 @@ async def test_memo_round_trips_unpriced_sides_and_a_full_signature(test_session
     expected = Signature("SFO", "HNL", DEPART, RETURN)
     assert cold[trip.id][0][1:4] == (None, None, expected)
     assert warm == cold
+
+
+async def test_memo_round_trips_a_one_way_signature(test_session, redis):
+    user = await make_user(test_session)
+    trip = await make_trip(test_session, user, ret=None)
+    await snap(test_session, trip, NOW)
+
+    cold = await side_points(test_session, [trip], {})
+    warm = await side_points(test_session, [trip], {})
+
+    assert cold[trip.id][0][3] == Signature(None, None, DEPART, NO_RETURN)
+    assert warm == cold
+
+
+async def test_one_way_trip_reads_both_sides(test_session, redis):
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, ret=None)
+    await daily(test_session, trip, [400, 390])
+
+    c = card(await build(test_session, me), trip)
+
+    assert c.flights.current == D(390)
+    assert c.hotels.counted_days == 2
 
 
 async def test_side_points_with_no_trips_runs_no_query(test_session, redis, statements):

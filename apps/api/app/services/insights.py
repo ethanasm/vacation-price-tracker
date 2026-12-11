@@ -71,9 +71,18 @@ def as_utc(dt: datetime) -> datetime:
 # --- Search signatures ------------------------------------------------------
 
 
+# ``Signature.return_`` for a search with no return leg: a one-way trip, or a
+# snapshot whose flight offers are all one-way. A known value, unlike None.
+NO_RETURN = date.min
+
+
 @dataclass(frozen=True)
 class Signature:
-    """The search a snapshot answered. None means unknown, which matches anything."""
+    """The search a snapshot answered.
+
+    On a snapshot, None means unknown, which matches anything. ``return_`` is
+    ``NO_RETURN`` for a one-way search.
+    """
 
     origin: str | None
     destination: str | None
@@ -123,10 +132,17 @@ def snapshot_signature(raw_data: dict | None, parsed_flights: Iterable[FlightOff
     """The search a snapshot answered, from its parsed itineraries, then its search URLs.
 
     Each field is taken from the first source that knows it. A shape that
-    isn't recognised is unknown, never an error.
+    isn't recognised is unknown, never an error. Flight offers with no return
+    itinerary and no round-trip total answered a one-way search
+    (``NO_RETURN``).
     """
     origin = destination = depart = return_ = None
-    for offer in parsed_flights:
+    offers = list(parsed_flights)
+    one_way = bool(offers) and not any(
+        offer.round_trip_total or any(itinerary.direction == "return" for itinerary in offer.itineraries)
+        for offer in offers
+    )
+    for offer in offers:
         for itinerary in offer.itineraries:
             if not itinerary.segments:
                 continue
@@ -146,36 +162,39 @@ def snapshot_signature(raw_data: dict | None, parsed_flights: Iterable[FlightOff
         depart=_first_known(
             depart, flights_url and _iso_date(flights_url.group(3)), hotels_url and _iso_date(hotels_url.group(1))
         ),
-        return_=_first_known(return_, hotels_url and _iso_date(hotels_url.group(2))),
+        return_=_first_known(return_, NO_RETURN if one_way else None, hotels_url and _iso_date(hotels_url.group(2))),
     )
 
 
 def trip_signature(trip: _TripShape) -> Signature:
-    """The search a trip asks for now (no return date on a one-way trip)."""
+    """The search a trip asks for now (``NO_RETURN`` on a one-way trip)."""
     return Signature(
         origin=trip.origin_airport.upper(),
         destination=trip.destination_code.upper(),
         depart=trip.depart_date,
-        return_=trip.return_date if trip.is_round_trip else None,
+        return_=trip.return_date if trip.is_round_trip and trip.return_date else NO_RETURN,
     )
 
 
-def _same(a: object, b: object) -> bool:
-    return a is None or b is None or a == b
+def _same(snap: object, trip: object) -> bool:
+    """The trip's signature is complete; only the snapshot's unknowns match anything."""
+    return snap is None or snap == trip
 
 
 def matches(snapshot_sig: Signature, trip_sig: Signature, kind: OfferKind) -> bool:
     """Whether a snapshot answered the trip's current search, for one side.
 
-    Hotels ignore the origin (it doesn't change a hotel price). A field that
-    is unknown on either side matches anything.
+    Hotels ignore the origin (it doesn't change a hotel price), and on a
+    one-way trip the checkout, which the trip doesn't set. A field the
+    snapshot doesn't know matches anything.
     """
     if kind == "flight" and not _same(snapshot_sig.origin, trip_sig.origin):
         return False
+    check_return = kind == "flight" or trip_sig.return_ != NO_RETURN
     return (
         _same(snapshot_sig.destination, trip_sig.destination)
         and _same(snapshot_sig.depart, trip_sig.depart)
-        and _same(snapshot_sig.return_, trip_sig.return_)
+        and (not check_return or _same(snapshot_sig.return_, trip_sig.return_))
     )
 
 
@@ -337,6 +356,11 @@ def _route_parts(route: RouteBandValue, *, line_is_route: bool) -> list[str]:
     return parts
 
 
+def _wait_or_above_low(days_to_departure: int) -> Action:
+    """``Wait`` stops making sense close to departure: it reads ``Above its low`` instead."""
+    return "above_low" if days_to_departure <= NEAR_DEPARTURE_DAYS else "wait"
+
+
 def _verdict(
     *,
     current: Decimal | None,
@@ -352,16 +376,21 @@ def _verdict(
         return "learning", "Waiting for the first check", False
     if counted < VERDICT_MIN_DAYS:
         level = route.price_level if route else None
-        if level in ("low", "high"):
-            return ("good_price" if level == "low" else "wait"), _ROUTE_SENTENCES[level], True
-        return "learning", f"Tracking for {days_tracked} day{'' if days_tracked == 1 else 's'}", False
+        if level == "low":
+            return "good_price", _ROUTE_SENTENCES[level], True
+        if level == "high":
+            return _wait_or_above_low(days_to_departure), _ROUTE_SENTENCES[level], True
+        return "learning", f"Tracking for {counted} day{'' if counted == 1 else 's'}", False
     if current <= low:
         return "buy_now", f"Lowest in {days_tracked} days", False
     above = format_money(current - low)
     if current - low <= max(low * NEAR_LOW_PCT, NEAR_LOW_FLOOR):
         return "good_price", f"{above} above its low of {format_money(low)}", False
-    action: Action = "above_low" if days_to_departure <= NEAR_DEPARTURE_DAYS else "wait"
-    return action, f"{above} above the {low_on:%b} {low_on.day} low of {format_money(low)}", False
+    return (
+        _wait_or_above_low(days_to_departure),
+        f"{above} above the {low_on:%b} {low_on.day} low of {format_money(low)}",
+        False,
+    )
 
 
 def side_read(
@@ -423,8 +452,9 @@ def side_read(
     spark_label = None
     if points and current is not None:
         lows = [price for _, price in window]
+        span = (window[-1][0] - window[0][0]).days + 1
         spark_label = (
-            f"{_ROW_LABELS[kind]}, last {len(window)} days: low {format_money(min(lows))}, "
+            f"{_ROW_LABELS[kind]}, last {span} days: low {format_money(min(lows))}, "
             f"high {format_money(max(lows))}, now {format_money(current)}"
         )
 
