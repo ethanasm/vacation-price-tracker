@@ -9,6 +9,7 @@ import {
   INSIGHTS_RETRY,
   actionTone,
   hasInsightCards,
+  insightCardLabel,
   insightDates,
   reportInsightsLoadFailed,
   sideLabel,
@@ -87,6 +88,50 @@ describe('copy', () => {
     assert.equal(insightDates('2027-03-03', '2027-03-10'), 'Mar 3 – Mar 10');
     assert.equal(insightDates('2027-03-03', null), 'Mar 3');
     assert.equal(insightDates('not-a-date', null), 'not-a-date');
+  });
+});
+
+describe('insightCardLabel', () => {
+  const flights = {
+    kind: 'flight',
+    action: 'buy_now',
+    chip: 'Buy now',
+    line: 'Lowest in 21 days',
+    detail: 'Falling since Tue · via Google',
+    spark_label: 'Cheapest flights, last 3 days: low $512, high $600, now $512',
+  };
+  const hotel = {
+    kind: 'hotel',
+    action: 'booked',
+    chip: null,
+    line: 'Booked · $976.50',
+    detail: null,
+    spark_label: null,
+  };
+  const card = {
+    name: 'Maui',
+    depart_date: '2027-03-03',
+    return_date: '2027-03-10',
+    headline: 'Cheapest now $512',
+    flights,
+    hotels: hotel,
+  };
+
+  it('reads the whole card: header, then each side with its chip, line, detail and sparkline', () => {
+    assert.equal(
+      insightCardLabel(card as never),
+      'Maui, Mar 3 – Mar 10. Cheapest now $512. ' +
+        'Cheapest flights: Buy now. Lowest in 21 days. Falling since Tue · via Google. ' +
+        'Cheapest flights, last 3 days: low $512, high $600, now $512. ' +
+        'Cheapest hotel: Booked · $976.50.',
+    );
+  });
+
+  it('reads a fully booked card as its header alone', () => {
+    assert.equal(
+      insightCardLabel({ ...card, return_date: null, headline: "Everything's booked · $1,512.50 paid", flights: null, hotels: null } as never),
+      "Maui, Mar 3. Everything's booked · $1,512.50 paid.",
+    );
   });
 });
 

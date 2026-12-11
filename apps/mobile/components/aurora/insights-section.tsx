@@ -43,6 +43,8 @@ export function InsightsSection({
     queryKey: INSIGHTS_SUMMARY_KEY,
     queryFn: () => api.getInsightsSummary(),
     enabled: showCards,
+    // A garnish: one quick retry, then hide it rather than hold a skeleton.
+    retry: 1,
   });
 
   const { isError, error, errorUpdatedAt } = cards;
@@ -50,23 +52,14 @@ export function InsightsSection({
     if (isError) reportInsightsLoadFailed(error);
   }, [isError, error, errorUpdatedAt]);
 
-  if (cards.isSuccess && !showCards) return null;
+  if (cards.data && !showCards) return null;
 
   const muted = { color: c.textMuted, fontFamily: tokens.font[600] };
 
   function body(): React.ReactNode {
-    if (cards.isPending) {
-      return (
-        <View testID="insights-loading">
-          <AuroraCard>
-            <SkeletonLine width="45%" height={14} />
-            <SkeletonLine width="70%" height={12} top={10} />
-            <SkeletonLine width="60%" height={12} top={6} />
-          </AuroraCard>
-        </View>
-      );
-    }
-    if (cards.isError) {
+    // Only with nothing to show: a failed background refetch keeps the
+    // cards it already has.
+    if (cards.isError && !cards.data) {
       return (
         <View style={[styles.error, { backgroundColor: c.surfaceAlt, borderRadius: tokens.radius.inner }]}>
           <Text style={[styles.errorText, { color: c.textBodyAlt, fontFamily: tokens.font[600] }]}>
@@ -81,6 +74,17 @@ export function InsightsSection({
           >
             <Text style={[styles.retry, { color: c.primary, fontFamily: tokens.font[700] }]}>{INSIGHTS_RETRY}</Text>
           </Pressable>
+        </View>
+      );
+    }
+    if (!cards.data) {
+      return (
+        <View testID="insights-loading">
+          <AuroraCard>
+            <SkeletonLine width="45%" height={14} />
+            <SkeletonLine width="70%" height={12} top={10} />
+            <SkeletonLine width="60%" height={12} top={6} />
+          </AuroraCard>
         </View>
       );
     }

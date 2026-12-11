@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { QueryClient } from '@tanstack/react-query';
-import { invalidateTrip, invalidateTripLists } from '../trip-queries';
+import { invalidateTrip, invalidateTripLists, purchaseChanged, refetchInsights } from '../trip-queries';
 
 function seeded(): QueryClient {
   const qc = new QueryClient();
@@ -37,8 +37,34 @@ describe('invalidateTrip', () => {
   });
 });
 
-// Insights go stale whenever the trip list does, so no screen may invalidate
-// ['trips'] by hand: it must go through lib/trip-queries.
+describe('purchaseChanged', () => {
+  it('refreshes the list, the insight cards, the summary and that trip after a mark-bought or undo', async () => {
+    const qc = seeded();
+    await purchaseChanged(qc, 't2');
+    assert.equal(invalidated(qc, ['trips']), true);
+    assert.equal(invalidated(qc, ['insights']), true);
+    assert.equal(invalidated(qc, ['insights', 'summary']), true);
+    assert.equal(invalidated(qc, ['trip', 't2']), true);
+    assert.equal(invalidated(qc, ['trip', 't1']), false);
+  });
+});
+
+describe('refetchInsights', () => {
+  it('refetches the cards and the summary, not the trip list', async () => {
+    const qc = new QueryClient();
+    const fetched: string[] = [];
+    const observe = (key: string[]) =>
+      qc.prefetchQuery({ queryKey: key, queryFn: async () => fetched.push(key.join('/')) });
+    await Promise.all([observe(['trips']), observe(['insights']), observe(['insights', 'summary'])]);
+    fetched.length = 0;
+    await refetchInsights(qc);
+    assert.deepEqual(fetched.sort(), ['insights', 'insights/summary']);
+  });
+});
+
+// Insights go stale whenever a trip does, so no screen may invalidate or
+// refetch a trip, trip-list or insights key by hand: it goes through
+// lib/trip-queries.
 describe('call sites', () => {
   const root = path.resolve(__dirname, '../..');
   function sources(dir: string): string[] {
@@ -49,16 +75,25 @@ describe('call sites', () => {
     });
   }
   const files = [...sources(path.join(root, 'app')), ...sources(path.join(root, 'components'))];
+  const MANUAL =
+    /\.(invalidateQueries|refetchQueries|resetQueries|removeQueries)\(\s*\{\s*queryKey:\s*(\[\s*['"`](trips|trip|insights)['"`]|(TRIPS|INSIGHTS|INSIGHTS_SUMMARY)_KEY\b)/;
 
-  it('never invalidate the trip list directly', () => {
-    const offenders = files.filter((f) => /invalidateQueries\(\{\s*queryKey:\s*\['trips'\]/.test(readFileSync(f, 'utf8')));
-    assert.deepEqual(offenders.map((f) => path.relative(root, f)), []);
+  it('catches every spelling of a manual trip or insights invalidation', () => {
+    for (const bad of [
+      "queryClient.invalidateQueries({ queryKey: ['trips'] })",
+      'queryClient.invalidateQueries({ queryKey: ["trips"] })',
+      'qc.refetchQueries({queryKey: [`trips`]})',
+      "queryClient.invalidateQueries({\n  queryKey: ['trip', id],\n})",
+      'queryClient.refetchQueries({ queryKey: INSIGHTS_KEY })',
+      'queryClient.resetQueries({ queryKey: TRIPS_KEY })',
+    ]) {
+      assert.match(bad, MANUAL, bad);
+    }
+    assert.doesNotMatch("useQuery({ queryKey: ['trips'], queryFn })", MANUAL);
   });
 
-  it('refresh insights after marking bought or undoing on the trip screen', () => {
-    const src = readFileSync(path.join(root, 'app/trip/[id].tsx'), 'utf8');
-    const refetch = src.match(/const refetchPurchases = [\s\S]*?\n {2}\};/)?.[0] ?? '';
-    assert.match(refetch, /invalidateTrip\(queryClient, trip\.id\)/);
-    assert.match(src, /markBought[\s\S]*?confirmPurchaseChange/);
+  it('never invalidate or refetch a trip, trip list or insights key directly', () => {
+    const offenders = files.filter((f) => MANUAL.test(readFileSync(f, 'utf8')));
+    assert.deepEqual(offenders.map((f) => path.relative(root, f)), []);
   });
 });

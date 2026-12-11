@@ -27,3 +27,17 @@ export function invalidateTrip(queryClient: QueryClient, tripId: string): Promis
   void invalidateTripLists(queryClient);
   return queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
 }
+
+/**
+ * After a mark-bought or undo on the trip screen: the bought side leaves the
+ * insight card and the list total changes, so everything is refetched. Settles
+ * when the trip itself has.
+ */
+export function purchaseChanged(queryClient: QueryClient, tripId: string): Promise<void> {
+  return invalidateTrip(queryClient, tripId);
+}
+
+/** Pull to refresh on the home list: the trips refetch themselves; this refetches the cards and summary. */
+export function refetchInsights(queryClient: QueryClient): Promise<void> {
+  return queryClient.refetchQueries({ queryKey: INSIGHTS_KEY });
+}

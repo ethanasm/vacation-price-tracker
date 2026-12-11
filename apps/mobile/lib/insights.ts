@@ -13,6 +13,7 @@ export type SideInsight = components['schemas']['SideInsight'];
 export type SideAction = SideInsight['action'];
 export type SideKind = SideInsight['kind'];
 export type InsightsResponse = components['schemas']['InsightsResponse'];
+export type TripInsight = components['schemas']['TripInsight'];
 export type InsightsSource = components['schemas']['InsightsSummary']['source'];
 
 /** A sparkline point. The API sends `price` as a number; a string is parsed too. */
@@ -100,6 +101,33 @@ export function sparklineGeometry(
 /** The SVG path string for a sparkline, or `''` when there is nothing to draw. */
 export function sparklinePath(points: readonly SparkInput[], width: number, height: number, pad = 0): string {
   return sparklineGeometry(points, width, height, pad)?.path ?? '';
+}
+
+type LabelSide = Pick<SideInsight, 'kind' | 'chip' | 'line' | 'detail' | 'spark_label'>;
+type LabelCard = Pick<TripInsight, 'name' | 'depart_date' | 'return_date' | 'headline'> & {
+  flights: LabelSide | null;
+  hotels: LabelSide | null;
+};
+
+const sentence = (s: string): string => s.replace(/[.\s]+$/, '');
+
+/**
+ * The whole card as one screen-reader label. The card is a single pressable,
+ * which reads as one element (and hides the sparkline's own label on iOS), so
+ * the label carries everything: name, dates, headline, then per side its row
+ * label and chip, line, detail and the sparkline description.
+ */
+export function insightCardLabel(card: LabelCard): string {
+  const parts = [`${card.name}, ${insightDates(card.depart_date, card.return_date)}`, card.headline];
+  for (const side of [card.flights, card.hotels]) {
+    if (!side) continue;
+    const label = sideLabel(side.kind);
+    if (side.chip) parts.push(`${label}: ${side.chip}`, side.line);
+    else parts.push(`${label}: ${side.line}`);
+    if (side.detail) parts.push(side.detail);
+    if (side.spark_label) parts.push(side.spark_label);
+  }
+  return `${parts.map(sentence).join('. ')}.`;
 }
 
 /**

@@ -4,13 +4,14 @@ import { AuroraCard } from './aurora-card';
 import { Sparkline } from './sparkline';
 import { useTheme } from '@/lib/theme';
 import type { TripInsight } from '@/lib/api/client';
-import { actionTone, insightDates, sideLabel, type InsightTone, type SideInsight } from '@/lib/insights';
+import { actionTone, insightCardLabel, insightDates, sideLabel, type InsightTone, type SideInsight } from '@/lib/insights';
 
 /**
  * One trip's insight card on the home screen: name, dates and headline, then
  * a buy-now-or-wait row per side. Every card string comes from the API and is
  * rendered verbatim; the client adds only the row labels, chip tones and the
- * sparkline. Pressing the card opens the trip (web twin:
+ * sparkline. The card reads as one element, so its accessibility label
+ * carries every row, sparkline included. Pressing the card opens the trip (web twin:
  * components/insights/trip-insight-card.tsx).
  */
 export function TripInsightCard({
@@ -27,7 +28,7 @@ export function TripInsightCard({
     <Pressable
       testID={`insight-card-${insight.trip_id}`}
       accessibilityRole="button"
-      accessibilityLabel={`Insights for ${insight.name}`}
+      accessibilityLabel={insightCardLabel(insight)}
       onPress={onPress}
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
     >

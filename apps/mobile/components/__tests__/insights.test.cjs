@@ -113,7 +113,8 @@ async function flush() {
 }
 
 async function render(api, onOpenTrip = () => {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // retryDelay 0: the summary's own `retry: 1` runs without a real delay.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   let r;
   await TestRenderer.act(async () => {
     r = TestRenderer.create(
@@ -125,6 +126,7 @@ async function render(api, onOpenTrip = () => {}) {
     );
   });
   await flush();
+  r.client = client;
   return r;
 }
 
@@ -221,6 +223,41 @@ describe('InsightsSection', () => {
     assert.equal(byTestId(r, 'insight-side-hotel-t3').length, 0);
   });
 
+  it('reads the whole card to a screen reader from the card itself', async () => {
+    const r = await render(makeApi());
+    const label = byTestId(r, 'insight-card-t1')[0].props.accessibilityLabel;
+    assert.equal(
+      label,
+      'Maui, Mar 3 – Mar 10. Cheapest now $512. Cheapest flights: Buy now. Lowest in 21 days. ' +
+        'Falling since Tue · Route fares low · usually $480–620 · via Google. ' +
+        'Cheapest flights, last 3 days: low $512, high $600, now $512. Cheapest hotel: Booked · $976.50.',
+    );
+  });
+
+  it('keeps the cards when a background refetch fails', async () => {
+    const api = makeApi({
+      insights: (n) => (n === 1 ? Promise.resolve(cards) : Promise.reject(new ApiError(503, 'Service Unavailable'))),
+    });
+    const r = await render(api);
+    await TestRenderer.act(async () => {
+      await r.client.invalidateQueries({ queryKey: ['insights'] });
+    });
+    await flush();
+    assert.equal(api.calls.insights, 2);
+    assert.equal(byTestId(r, 'insight-card-t1').length, 1);
+    assert.ok(!texts(r).includes("Couldn't load insights."));
+    assert.equal(byTestId(r, 'insights-retry').length, 0);
+  });
+
+  it('retries a failed summary once', async () => {
+    const api = makeApi({
+      summary: (n) => (n === 1 ? Promise.reject(new ApiError(500, 'boom')) : Promise.resolve(aiSummary)),
+    });
+    const r = await render(api);
+    assert.equal(api.calls.summary, 2);
+    assert.equal(byTestId(r, 'insights-summary').length, 1);
+  });
+
   it('opens the trip when its card is pressed', async () => {
     const opened = [];
     const r = await render(makeApi(), (id) => opened.push(id));
@@ -253,7 +290,9 @@ describe('InsightsSection', () => {
   });
 
   it('hides only the summary when the summary fails', async () => {
-    const r = await render(makeApi({ summary: () => Promise.reject(new ApiError(500, 'boom')) }));
+    const api = makeApi({ summary: () => Promise.reject(new ApiError(500, 'boom')) });
+    const r = await render(api);
+    assert.equal(api.calls.summary, 2);
     assert.equal(byTestId(r, 'insights-summary').length, 0);
     assert.equal(byTestId(r, 'insights-summary-loading').length, 0);
     assert.equal(byTestId(r, 'insight-card-t1').length, 1);

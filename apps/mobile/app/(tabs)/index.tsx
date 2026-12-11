@@ -21,7 +21,7 @@ import { InsightsSection } from '@/components/aurora/insights-section';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { useTheme } from '@/lib/theme';
-import { INSIGHTS_KEY, invalidateTrip } from '@/lib/trip-queries';
+import { invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
 
 /** Grey placeholder card shown while the trip list loads. */
@@ -120,7 +120,7 @@ export default function TripsScreen(): React.JSX.Element {
       refreshing={query.isRefetching}
       onRefresh={() => {
         void query.refetch();
-        void queryClient.refetchQueries({ queryKey: INSIGHTS_KEY });
+        void refetchInsights(queryClient);
       }}
       tintColor={tokens.color.primary}
       colors={[tokens.color.primary]}
