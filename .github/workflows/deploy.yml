@@ -62,8 +62,17 @@ jobs:
         working-directory: /opt/vacation-price-tracker
         env:
           IMAGE_TAG: ${{ steps.sha.outputs.sha }}
+        # The pull retries: run 48678594079 died in 7s on one
+        # `dial tcp ...:443: connect: network is unreachable` from GHCR's
+        # blob CDN, leaving prod and the e2e backend a commit behind.
         run: |
-          pnpm prod:pull
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            pnpm prod:pull && break
+            [ "$attempt" -eq 3 ] && { echo "::error::image pull failed 3 times"; exit 1; }
+            echo "::warning::image pull failed (attempt $attempt); retrying in $((attempt * 20))s"
+            sleep $((attempt * 20))
+          done
           pnpm prod:up
 
       - name: Pre-migration DB backup
@@ -117,7 +126,12 @@ jobs:
             echo "No .env.e2e and no vpt-e2e stack — skipping e2e backend refresh"
             exit 0
           fi
-          if ! (pnpm e2e:pull && pnpm e2e:up); then
+          pulled=0
+          for attempt in 1 2 3; do
+            pnpm e2e:pull && { pulled=1; break; }
+            [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+          done
+          if [ "$pulled" -ne 1 ] || ! pnpm e2e:up; then
             echo "::warning::e2e backend refresh failed — mobile e2e may run against a stale backend"
             exit 0
           fi
