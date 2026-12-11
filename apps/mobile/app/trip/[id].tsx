@@ -68,6 +68,7 @@ import {
 import { todayIso } from '@/lib/trip-form';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
+import { invalidateTrip } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
@@ -298,9 +299,8 @@ function TripDetailBody({
       setRemovedNotice({ kind, at: Date.now() });
       // Android reads the notice through its live region; iOS needs an announcement.
       if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(OFFER_REMOVED_MESSAGE);
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
       // Awaited so the action stays disabled until the shorter list lands.
-      await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+      await invalidateTrip(queryClient, trip.id);
     },
     onError: (err) => {
       Alert.alert(
@@ -321,8 +321,7 @@ function TripDetailBody({
     return () => clearTimeout(timer);
   }, [purchaseNotice]);
   const refetchPurchases = async () => {
-    void queryClient.invalidateQueries({ queryKey: ['trips'] });
-    await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+    await invalidateTrip(queryClient, trip.id);
   };
   const confirmPurchaseChange = async (message: string) => {
     setPurchaseNotice({ message, at: Date.now() });

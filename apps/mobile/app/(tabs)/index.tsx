@@ -17,9 +17,11 @@ import { AuroraCard, GradientButton } from '@/components/aurora';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { TripCard } from '@/components/aurora/trip-card';
 import { TripActionSheet } from '@/components/aurora/trip-action-sheet';
+import { InsightsSection } from '@/components/aurora/insights-section';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { useTheme } from '@/lib/theme';
+import { INSIGHTS_KEY, invalidateTrip } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
 
 /** Grey placeholder card shown while the trip list loads. */
@@ -60,10 +62,11 @@ export default function TripsScreen(): React.JSX.Element {
   // Long-pressed trip whose action sheet is open (null = closed).
   const [actionTrip, setActionTrip] = React.useState<TripSummary | null>(null);
 
-  function invalidateTrip(tripId: string): void {
-    void queryClient.invalidateQueries({ queryKey: ['trips'] });
-    void queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
-  }
+  // The list's header. Its own queries ('insights', then the summary) refetch
+  // whenever the trips do (lib/trip-queries).
+  const insightsHeader = (
+    <InsightsSection api={api} onOpenTrip={(tripId) => router.push(`/trip/${tripId}`)} />
+  );
 
   const refreshMutation = useMutation({
     // Same poll loop as trip detail's Refresh button (lib/api/trip-refresh);
@@ -81,19 +84,19 @@ export default function TripsScreen(): React.JSX.Element {
       }
     },
     onError: () => Alert.alert('Refresh failed', 'Could not refresh prices. Please try again.'),
-    onSettled: (_data, _err, trip) => invalidateTrip(trip.id),
+    onSettled: (_data, _err, trip) => void invalidateTrip(queryClient, trip.id),
   });
 
   const statusMutation = useMutation({
     mutationFn: (trip: TripSummary) =>
       api.updateTripStatus(trip.id, trip.status === 'paused' ? 'active' : 'paused'),
-    onSuccess: (_data, trip) => invalidateTrip(trip.id),
+    onSuccess: (_data, trip) => void invalidateTrip(queryClient, trip.id),
     onError: () => Alert.alert('Update failed', 'Could not update the trip. Please try again.'),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (trip: TripSummary) => api.deleteTrip(trip.id),
-    onSuccess: (_data, trip) => invalidateTrip(trip.id),
+    onSuccess: (_data, trip) => void invalidateTrip(queryClient, trip.id),
     onError: () => Alert.alert('Delete failed', 'Could not delete the trip. Please try again.'),
   });
 
@@ -117,6 +120,7 @@ export default function TripsScreen(): React.JSX.Element {
       refreshing={query.isRefetching}
       onRefresh={() => {
         void query.refetch();
+        void queryClient.refetchQueries({ queryKey: INSIGHTS_KEY });
       }}
       tintColor={tokens.color.primary}
       colors={[tokens.color.primary]}
@@ -180,6 +184,7 @@ export default function TripsScreen(): React.JSX.Element {
         testID="trips-list"
         data={trips}
         keyExtractor={(t) => t.id}
+        ListHeaderComponent={insightsHeader}
         renderItem={({ item }) => (
           <TripCard
             trip={item}

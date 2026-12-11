@@ -692,3 +692,56 @@ test('undoPurchase passes a 404 through as ApiError', async () => {
     (err: unknown) => err instanceof ApiError && err.status === 404 && err.detail === 'Purchase not found',
   );
 });
+
+test('getInsights GETs /v1/insights with the bearer token and unwraps the envelope', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  let seenAuth: string | null = null;
+  const insights = { trips: [{ trip_id: 't1', headline: 'Cheapest now $600' }], generated_at: '2026-12-11T08:00:00Z' };
+  const client = createApiClient({
+    baseUrl: 'https://api.test/',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      seenAuth = new Headers(init?.headers).get('authorization');
+      return jsonResponse({ data: insights, meta: null });
+    },
+  });
+  assert.deepEqual(await client.getInsights(), insights);
+  assert.equal(seenUrl, 'https://api.test/v1/insights');
+  assert.equal(seenMethod, 'GET');
+  assert.equal(seenAuth, 'Bearer jwt');
+});
+
+test('getInsightsSummary GETs /v1/insights/summary and unwraps the envelope', async () => {
+  let seenUrl = '';
+  const summary = { text: 'Good prices now: Maui flights.', source: 'fallback', generated_at: '2026-12-11T08:00:00Z' };
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url) => {
+      seenUrl = String(url);
+      return jsonResponse({ data: summary, meta: null });
+    },
+  });
+  assert.deepEqual(await client.getInsightsSummary(), summary);
+  assert.equal(seenUrl, 'https://api.test/v1/insights/summary');
+});
+
+test('the insights calls surface failures as ApiError with the status', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Service Unavailable' }, 503),
+  });
+  await assert.rejects(() => client.getInsights(), (err: unknown) => err instanceof ApiError && err.status === 503);
+  await assert.rejects(
+    () => client.getInsightsSummary(),
+    (err: unknown) => err instanceof ApiError && err.status === 503,
+  );
+  assert.ok(reportedEvents.some((e) => e.event === 'api.request.failed' && e.context?.path === '/v1/insights'));
+});

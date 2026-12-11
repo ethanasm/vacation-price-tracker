@@ -34,6 +34,15 @@ tags:
 # the bare row testID — Maestro matches the first one.
 - assertVisible:
     id: "trips-list"
+# The insights section is the list's header, so the first trip card can sit
+# below the fold: scroll to it first.
+- scrollUntilVisible:
+    element:
+      id: "trip-card"
+    direction: DOWN
+    visibilityPercentage: 60
+    waitToSettleTimeoutMs: 500
+    timeout: 30000
 - assertVisible:
     id: "trip-card"
 - assertVisible:
