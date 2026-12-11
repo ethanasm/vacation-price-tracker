@@ -9,6 +9,7 @@ from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.user import User
 
@@ -22,6 +23,7 @@ __all__ = [
     "NotificationRule",
     "PriceSnapshot",
     "Trip",
+    "TripExcludedOffer",
     "TripFlightPrefs",
     "TripHotelPrefs",
     "User",
