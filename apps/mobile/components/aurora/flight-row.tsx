@@ -69,6 +69,7 @@ export function FlightRow({
   const badge = offerStopsBadge(offer);
   const price = formatMoneyString(offer.price);
   const returnLine = returnSummaryLine(offer);
+  const rowLabel = `${offer.airline_name ?? ''} ${price}`.trim();
 
   return (
     <AuroraCard
@@ -81,7 +82,7 @@ export function FlightRow({
       <Pressable
         testID={`flight-option-${offer.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`${offer.airline_name ?? ''} ${price}`.trim()}
+        accessibilityLabel={rowLabel}
         accessibilityState={{ selected }}
         onPress={onPress}
         style={styles.headerRow}
@@ -224,7 +225,7 @@ export function FlightRow({
             </Text>
           ) : null}
           {offer.stable_key && onRemove ? (
-            <RemoveOfferButton kind="flight" removing={removing} onPress={onRemove} />
+            <RemoveOfferButton kind="flight" offerLabel={rowLabel} removing={removing} onPress={onRemove} />
           ) : null}
         </View>
       ) : null}

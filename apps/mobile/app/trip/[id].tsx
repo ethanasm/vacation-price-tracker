@@ -243,14 +243,15 @@ function TripDetailBody({
     initialSelection(flights, hotels),
   );
   // When the listed offers change, keep each side's pick that is still listed
-  // and move a vanished one to that side's cheapest. Adjusted during render
-  // (React's "storing information from previous renders" pattern) so the
-  // screen never draws a frame with a pick that is no longer listed.
-  const offersKey = offerSetKey(flights, hotels);
-  const [seenOffersKey, setSeenOffersKey] = React.useState(offersKey);
-  if (seenOffersKey !== offersKey) {
-    setSeenOffersKey(offersKey);
-    dispatch({ kind: 'offers', flights, hotels });
+  // (matched on its stable key, wherever it now sits) and move a vanished one
+  // to that side's cheapest. Adjusted during render (React's "storing
+  // information from previous renders" pattern) so the screen never draws a
+  // frame with a pick that is no longer listed.
+  const offersKey = offerSetKey({ flights, hotels });
+  const [seenOffers, setSeenOffers] = React.useState(() => ({ key: offersKey, flights, hotels }));
+  if (seenOffers.key !== offersKey) {
+    setSeenOffers({ key: offersKey, flights, hotels });
+    dispatch({ kind: 'offers', before: seenOffers, after: { flights, hotels } });
   }
 
   // Remove a flight combination or hotel from the trip's tracking. The API

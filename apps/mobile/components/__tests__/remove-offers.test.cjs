@@ -52,9 +52,9 @@ function rowProps(offer, extra) {
 }
 
 describe('Remove from tracking in an offer row', () => {
-  for (const [kind, Row, offer] of [
-    ['flight', FlightRow, FLIGHT],
-    ['hotel', HotelRow, HOTEL],
+  for (const [kind, Row, offer, name] of [
+    ['flight', FlightRow, FLIGHT, 'United $420'],
+    ['hotel', HotelRow, HOTEL, 'The Grand'],
   ]) {
     it(`shows on an expanded ${kind} row and reports the press`, () => {
       let pressed = 0;
@@ -62,6 +62,8 @@ describe('Remove from tracking in an offer row', () => {
       const [button] = byTestId(r, `offer-remove-${kind}`);
       assert.ok(button, 'remove action rendered');
       assert.ok(texts(r).includes('Remove from tracking'));
+      // Names the offer the way its row announces it.
+      assert.equal(button.props.accessibilityLabel, `Remove ${name} from tracking`);
       TestRenderer.act(() => button.props.onPress());
       assert.equal(pressed, 1);
     });

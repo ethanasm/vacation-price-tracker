@@ -11,10 +11,13 @@ import type { ExcludedOfferKind } from '@/lib/api/client';
  */
 export function RemoveOfferButton({
   kind,
+  offerLabel,
   removing,
   onPress,
 }: {
   kind: ExcludedOfferKind;
+  /** What the row announces for the offer, so the action names it. */
+  offerLabel: string;
   removing: boolean;
   onPress: () => void;
 }): React.JSX.Element {
@@ -25,6 +28,7 @@ export function RemoveOfferButton({
       <Pressable
         testID={`offer-remove-${kind}`}
         accessibilityRole="button"
+        accessibilityLabel={`Remove ${offerLabel} from tracking`}
         accessibilityState={{ disabled: removing }}
         disabled={removing}
         onPress={onPress}

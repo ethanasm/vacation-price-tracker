@@ -106,7 +106,7 @@ export function HotelRow({
             {offer.description ?? 'Free cancellation up to 24h before check-in.'}
           </Text>
           {offer.stable_key && onRemove ? (
-            <RemoveOfferButton kind="hotel" removing={removing} onPress={onRemove} />
+            <RemoveOfferButton kind="hotel" offerLabel={offer.name} removing={removing} onPress={onRemove} />
           ) : null}
         </View>
       ) : null}
