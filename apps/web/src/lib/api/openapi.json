@@ -759,7 +759,7 @@
           "trips"
         ],
         "summary": "Mark Bought",
-        "description": "Mark the trip's flights or hotel as bought.\n\nThat side stops being tracked: its tracking flag turns off and it leaves\nevery price. The purchase is kept as a record; undo it to track the side\nagain. The alert is adjusted at read time, and its dedup marker cleared so\nit re-arms against the new number.",
+        "description": "Mark the trip's flights or hotel as bought.\n\nThat side stops being tracked: its tracking flag turns off and it leaves\nevery price. The purchase is kept as a record; undo it to track the side\nagain. The alert is adjusted at read time, and its dedup marker cleared so\nit re-arms against the new number. Alerts already waiting for the digest\nwere priced with the bought side, so they are dropped.",
         "operationId": "mark_bought_v1_trips__trip_id__purchases_post",
         "parameters": [
           {
@@ -813,7 +813,7 @@
           "trips"
         ],
         "summary": "Undo Purchase",
-        "description": "Undo a purchase: the side is tracked again and the original alert applies.",
+        "description": "Undo a purchase: the side is tracked again and the original alert applies.\n\nA price check starts so the side is back in the numbers right away.",
         "operationId": "undo_purchase_v1_trips__trip_id__purchases__purchase_id__delete",
         "parameters": [
           {
@@ -847,6 +847,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/insights": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Get Insights",
+        "description": "The caller's per-trip buy-now-or-wait cards.",
+        "operationId": "get_insights_v1_insights_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_InsightsResponse_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/insights/summary": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Get Insights Summary",
+        "description": "A short summary across the caller's trips, written by the assistant or a plain fallback.\n\nAlways 200 for a model, quota or cache problem: the fallback text stands in.",
+        "operationId": "get_insights_summary_v1_insights_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_InsightsSummary_"
                 }
               }
             }
@@ -1470,6 +1514,54 @@
           "data"
         ],
         "title": "APIResponse[ExcludedOffer]"
+      },
+      "APIResponse_InsightsResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InsightsResponse"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[InsightsResponse]"
+      },
+      "APIResponse_InsightsSummary_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InsightsSummary"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[InsightsSummary]"
       },
       "APIResponse_Purchase_": {
         "properties": {
@@ -2579,6 +2671,57 @@
         "title": "HotelPrefs",
         "description": "Hotel preferences for a trip."
       },
+      "InsightsResponse": {
+        "properties": {
+          "trips": {
+            "items": {
+              "$ref": "#/components/schemas/TripInsight"
+            },
+            "type": "array",
+            "title": "Trips"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trips",
+          "generated_at"
+        ],
+        "title": "InsightsResponse"
+      },
+      "InsightsSummary": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "fallback"
+            ],
+            "title": "Source"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "source",
+          "generated_at"
+        ],
+        "title": "InsightsSummary",
+        "description": "A short summary across the user's trips: the assistant's text, or a plain fallback."
+      },
       "MobileTokenRequest": {
         "properties": {
           "id_token": {
@@ -2976,6 +3119,51 @@
         "title": "RoomSelectionMode",
         "description": "Hotel room selection preference modes."
       },
+      "RouteBand": {
+        "properties": {
+          "price_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Level"
+          },
+          "typical_low": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical Low"
+          },
+          "typical_high": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price_level",
+          "typical_low",
+          "typical_high"
+        ],
+        "title": "RouteBand",
+        "description": "Google's route fare band for the trip's flights search."
+      },
       "RouteInsights": {
         "properties": {
           "price_level": {
@@ -3055,6 +3243,240 @@
         "type": "object",
         "title": "RouteInsights",
         "description": "Google's price verdict for a route: level, typical band and history."
+      },
+      "SideInsight": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "booked",
+              "learning",
+              "buy_now",
+              "good_price",
+              "wait",
+              "above_low"
+            ],
+            "title": "Action"
+          },
+          "chip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chip"
+          },
+          "line": {
+            "type": "string",
+            "title": "Line"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "paid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid"
+          },
+          "low_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low On"
+          },
+          "counted_days": {
+            "type": "integer",
+            "title": "Counted Days"
+          },
+          "days_tracked": {
+            "type": "integer",
+            "title": "Days Tracked"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down",
+                  "flat"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend"
+          },
+          "trend_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend Since"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "last_priced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Priced At"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SparkPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "spark_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spark Label"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteBand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "action",
+          "chip",
+          "line",
+          "detail",
+          "current",
+          "low",
+          "high",
+          "paid",
+          "low_on",
+          "counted_days",
+          "days_tracked",
+          "trend",
+          "trend_since",
+          "stale",
+          "last_priced_at",
+          "points",
+          "spark_label",
+          "route"
+        ],
+        "title": "SideInsight",
+        "description": "The buy-now-or-wait read for one side (flights or hotel) of a trip."
+      },
+      "SparkPoint": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "price": {
+            "type": "number",
+            "title": "Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "price"
+        ],
+        "title": "SparkPoint",
+        "description": "One priced day of a side's sparkline. ``price`` only drives geometry."
       },
       "StopsMode": {
         "type": "string",
@@ -3386,6 +3808,113 @@
         ],
         "title": "TripDetailResponse",
         "description": "Schema for trip detail response with price history."
+      },
+      "TripInsight": {
+        "properties": {
+          "trip_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Trip Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "origin_airport": {
+            "type": "string",
+            "title": "Origin Airport"
+          },
+          "destination_code": {
+            "type": "string",
+            "title": "Destination Code"
+          },
+          "depart_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart Date"
+          },
+          "return_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Date"
+          },
+          "all_booked": {
+            "type": "boolean",
+            "title": "All Booked"
+          },
+          "cheapest_now": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheapest Now"
+          },
+          "paid_total": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Total"
+          },
+          "headline": {
+            "type": "string",
+            "title": "Headline"
+          },
+          "flights": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideInsight"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hotels": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideInsight"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "trip_id",
+          "name",
+          "origin_airport",
+          "destination_code",
+          "depart_date",
+          "return_date",
+          "all_booked",
+          "cheapest_now",
+          "paid_total",
+          "headline",
+          "flights",
+          "hotels"
+        ],
+        "title": "TripInsight",
+        "description": "One active trip's card. A side is None when the trip neither tracks nor bought it."
       },
       "TripResponse": {
         "properties": {
