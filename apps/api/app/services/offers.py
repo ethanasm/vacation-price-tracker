@@ -416,8 +416,9 @@ def _build_skiplagged_return(
 ) -> tuple[dict, FlightItinerary]:
     """Build the return-leg payload + itinerary for a Skiplagged-shaped offer."""
     return_raw = item.get("return_flight") or item.get("returnFlight") or {}
-    if not isinstance(return_raw, dict):
-        return_raw = {}
+    # Copy: the item is the stored snapshot's raw_data, and normalizing below
+    # must not write the flattened keys back into it.
+    return_raw = dict(return_raw) if isinstance(return_raw, dict) else {}
     # Skiplagged nests times under departure/arrival sub-dicts
     if "departure" in return_raw and isinstance(return_raw["departure"], dict):
         return_raw.setdefault("departure_time", return_raw["departure"].get("dateTime"))

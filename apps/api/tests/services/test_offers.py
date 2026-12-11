@@ -1,5 +1,6 @@
 """Tests for shared snapshot offer parsing, stable keys and labels."""
 
+import copy
 from decimal import Decimal
 
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment, HotelOffer
@@ -282,6 +283,14 @@ def test_parse_snapshot_offers_sets_keys_and_skips_malformed():
     assert len(hotels) == 1
     assert flights[0].stable_key == "f1:2026-08-22:UA670,UA1234|2026-08-29:UA555"
     assert hotels[0].stable_key == "h1:royal kona resort"
+
+
+def test_parse_snapshot_offers_leaves_the_stored_return_flight_unchanged():
+    raw = {"flights": {"data": [_skiplagged_item()]}}
+    before = copy.deepcopy(raw)
+    flights, _ = parse_snapshot_offers(raw)
+    assert flights[0].itineraries[1].segments[0].departure_airport == "HNL"
+    assert raw == before
 
 
 def test_parse_snapshot_offers_reads_offers_key_and_tolerates_bad_shapes():
