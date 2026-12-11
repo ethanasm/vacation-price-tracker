@@ -13,6 +13,7 @@ from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.user import User
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -620,3 +621,100 @@ async def test_a_threshold_rule_still_fires_across_a_provider_change(session_fac
     )
 
     assert await wn.evaluate_notifications_activity(str(snap_id)) is True
+
+
+# ── Offers removed from tracking ─────────────────────────────────────────
+
+
+def _flight(price, number):
+    departure = "2026-12-01T07:00:00"
+    return {
+        "provider": "kiwi",
+        "id": f"kiwi-{number}",
+        "price": price,
+        "outbound": {
+            "from": "SFO",
+            "to": "OGG",
+            "departureTime": departure,
+            "segments": [{"carrier": "UA", "flightNumber": number, "departureTime": departure}],
+        },
+    }
+
+
+RITZ = {"id": "ritz", "name": "Ritz", "price": 200, "total_price": 200, "rooms": [], "provider": "skiplagged"}
+
+
+def _flights_raw(*flights):
+    """Offers for a trip that also tracks hotels, so a flight-only total is partial."""
+    return {"flights": {"data": list(flights)}, "hotels": {"data": [RITZ]}}
+
+
+async def _remove_flight(factory, trip_id, offer_key):
+    async with factory() as session:
+        session.add(TripExcludedOffer(trip_id=trip_id, kind="flight", offer_key=offer_key, label=offer_key))
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_alert_ignores_excluded_cheapest_flight(session_factory):
+    """The drop exists only because of a flight the user removed from tracking."""
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("100"), notify_without_threshold=True
+    )
+    await _add_snapshot(
+        session_factory, trip_id, total=600, flight=400, hotel=200, created_at=BASE_TIME,
+        raw_data=_flights_raw(_flight(400, "UA672")),
+    )
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=500, flight=300, hotel=200,
+        created_at=BASE_TIME + timedelta(hours=1),
+        raw_data=_flights_raw(_flight(300, "UA670"), _flight(400, "UA672")),
+    )
+    await _remove_flight(session_factory, trip_id, "f1:2026-12-01:UA670")
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_alert_uses_exclusions_for_the_previous_snapshot_too(session_factory):
+    """A removed fare in the previous snapshot is not the price to beat."""
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("100"), notify_without_threshold=True
+    )
+    await _add_snapshot(
+        session_factory, trip_id, total=500, flight=300, hotel=200, created_at=BASE_TIME,
+        raw_data=_flights_raw(_flight(300, "UA670"), _flight(500, "UA672")),
+    )
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=600, flight=400, hotel=200,
+        created_at=BASE_TIME + timedelta(hours=1),
+        raw_data=_flights_raw(_flight(400, "UA674"), _flight(500, "UA672")),
+    )
+    await _remove_flight(session_factory, trip_id, "f1:2026-12-01:UA670")
+
+    # 600 vs the previous 700 (UA670 removed) is a real drop.
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is True
+    [row] = await _outbox_rows(session_factory, trip_id)
+    assert row.old_price == Decimal("700")
+    assert row.new_price == Decimal("600")
+
+
+@pytest.mark.asyncio
+async def test_alert_partial_when_all_flights_excluded(session_factory):
+    """With every flight removed only the hotel is priced: not a trip total."""
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("1000"), notify_without_threshold=True
+    )
+    raw = _flights_raw(_flight(300, "UA670"))
+    await _add_snapshot(
+        session_factory, trip_id, total=900, flight=400, hotel=500, created_at=BASE_TIME
+    )
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=500, flight=300, hotel=200,
+        created_at=BASE_TIME + timedelta(hours=1), raw_data=raw,
+    )
+    await _remove_flight(session_factory, trip_id, "f1:2026-12-01:UA670")
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []

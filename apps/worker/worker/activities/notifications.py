@@ -28,6 +28,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.user import User
 from app.services.email_render import DigestTrip, render_daily_digest
+from app.services.excluded_offers import Exclusions, load_trip_exclusions
 from app.services.snapshot_prices import snapshot_prices
 from sqlalchemy import delete
 from sqlmodel import select
@@ -44,11 +45,13 @@ _THRESHOLD_LABELS = {
 }
 
 
-def _price_for(snapshot: PriceSnapshot, threshold_type: ThresholdType) -> Decimal | None:
+def _price_for(snapshot: PriceSnapshot, threshold_type: ThresholdType, exclusions: Exclusions) -> Decimal | None:
     # Read through snapshot_prices, not the stored columns: older snapshots can
     # hold a hotel priced at one night, and comparing against that would hide
-    # real drops (app/services/snapshot_prices.py).
-    flight, hotel, total = snapshot_prices(snapshot)
+    # real drops (app/services/snapshot_prices.py). Offers the user removed from
+    # tracking are left out, so a cheapest fare they dismissed cannot trigger
+    # or mask an alert.
+    flight, hotel, total = snapshot_prices(snapshot, exclusions)
     if threshold_type == ThresholdType.FLIGHT_TOTAL:
         return flight
     if threshold_type == ThresholdType.HOTEL_TOTAL:
@@ -56,7 +59,7 @@ def _price_for(snapshot: PriceSnapshot, threshold_type: ThresholdType) -> Decima
     return total
 
 
-def _is_partial_total(snapshot: PriceSnapshot, trip: Trip) -> bool:
+def _is_partial_total(snapshot: PriceSnapshot, trip: Trip, exclusions: Exclusions) -> bool:
     """True when the trip tracks both sides but only one of them has a price.
 
     The worker stores the priced side alone as the total (e.g. every hotel
@@ -66,16 +69,18 @@ def _is_partial_total(snapshot: PriceSnapshot, trip: Trip) -> bool:
     """
     if not (trip.track_flights and trip.track_hotels):
         return False
-    flight, hotel, _ = snapshot_prices(snapshot)
+    flight, hotel, _ = snapshot_prices(snapshot, exclusions)
     return (flight is None) != (hotel is None)
 
 
-async def _is_partial_trip_total(session, snapshot: PriceSnapshot, threshold_type: ThresholdType) -> bool:
+async def _is_partial_trip_total(
+    session, snapshot: PriceSnapshot, threshold_type: ThresholdType, exclusions: Exclusions
+) -> bool:
     """A trip-total rule never judges a total that is missing a tracked side."""
     if threshold_type != ThresholdType.TRIP_TOTAL:
         return False
     trip = await session.get(Trip, snapshot.trip_id)
-    if trip is None or not _is_partial_total(snapshot, trip):
+    if trip is None or not _is_partial_total(snapshot, trip, exclusions):
         return False
     logger.info(
         "Skipping notification on a partial trip total",
@@ -88,6 +93,7 @@ def _comparable_previous_price(
     snapshot: PriceSnapshot,
     previous: PriceSnapshot | None,
     threshold_type: ThresholdType,
+    exclusions: Exclusions,
 ) -> Decimal | None:
     """The previous price, but only when it answers the same question.
 
@@ -127,7 +133,7 @@ def _comparable_previous_price(
         )
         return None
 
-    return _price_for(previous, threshold_type)
+    return _price_for(previous, threshold_type, exclusions)
 
 
 @activity.defn
@@ -171,8 +177,9 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         if existing is not None:
             return False
 
-        price = _price_for(snapshot, rule.threshold_type)
-        if price is None or await _is_partial_trip_total(session, snapshot, rule.threshold_type):
+        exclusions = await load_trip_exclusions(session, snapshot.trip_id)
+        price = _price_for(snapshot, rule.threshold_type, exclusions)
+        if price is None or await _is_partial_trip_total(session, snapshot, rule.threshold_type, exclusions):
             return False
 
         previous = (
@@ -186,7 +193,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 .limit(1)
             )
         ).scalar_one_or_none()
-        previous_price = _comparable_previous_price(snapshot, previous, rule.threshold_type)
+        previous_price = _comparable_previous_price(snapshot, previous, rule.threshold_type, exclusions)
         dropped = previous_price is not None and price < previous_price
 
         if rule.notify_without_threshold:
