@@ -15,3 +15,8 @@ def test_cache_key_builders():
     assert CacheKeys.rate_limit("user", "price_check") == "rate_limit:user:price_check"
 
     assert CacheTTL.IDEMPOTENCY == 86400
+
+
+def test_insights_cache_keys():
+    assert CacheKeys.insights_memo("trip-1", "abc") == "insights:memo:trip-1:abc"
+    assert CacheKeys.insights_card("trip-1", "f00d") == "insights:card:trip-1:f00d"

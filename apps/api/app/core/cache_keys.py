@@ -85,6 +85,17 @@ class CacheKeys:
         """Global per-UTC-day spend counter. metric in {'groq_tokens', 'skiplagged_calls', 'kiwi_calls'}."""
         return f"global_budget:{metric}:{day}"
 
+    # Home page insights
+    @staticmethod
+    def insights_memo(trip_id: str, removed_digest: str) -> str:
+        """Hash of a trip's per-snapshot side prices and search signatures, by removed offers."""
+        return f"insights:memo:{trip_id}:{removed_digest}"
+
+    @staticmethod
+    def insights_card(trip_id: str, fingerprint: str) -> str:
+        """One trip's cached insight card, keyed by everything the card depends on."""
+        return f"insights:card:{trip_id}:{fingerprint}"
+
 
 class CacheTTL:
     """Centralized TTL constants (in seconds)."""
