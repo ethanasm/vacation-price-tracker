@@ -174,32 +174,42 @@ class PriceCheckWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=1),  # Prevent duplicate snapshots
         )
 
-        # Evaluate notification rules against the new snapshot. Idempotent on
-        # snapshot_id, so this activity is safe to retry (unlike save_snapshot).
-        if snapshot_id:
-            await workflow.execute_activity(
-                evaluate_notifications_activity,
-                snapshot_id,
-                start_to_close_timeout=timedelta(seconds=15),
-                retry_policy=RetryPolicy(maximum_attempts=3),
-            )
-            # Fire OS push notifications for the same crossing. Runs after the
-            # eval activity (which commits the outbox row push reads from);
-            # delivery failures are swallowed inside the activity so push never
-            # fails the price-check run.
-            await workflow.execute_activity(
-                send_push_notification_activity,
-                snapshot_id,
-                start_to_close_timeout=timedelta(seconds=20),
-                retry_policy=RetryPolicy(maximum_attempts=3),
-            )
-
         result: PriceCheckResult = {
             "success": True,
             "snapshot_id": snapshot_id,
             "flight_error": normalized_flight["error"],
             "hotel_error": normalized_hotel["error"],
         }
+
+        # No snapshot: every side is bought or untracked, so there is nothing
+        # to alert on. Deterministic on replay: recorded histories never saved
+        # None, and this schedules no new commands.
+        if snapshot_id is None:
+            wf_logger(logger).info(
+                "Nothing left to track; price check saved no snapshot",
+                extra={"event": "workflow.price_check.nothing_tracked", "trip_id": trip_id},
+            )
+            return result
+
+        # Evaluate notification rules against the new snapshot. Idempotent on
+        # snapshot_id, so this activity is safe to retry (unlike save_snapshot).
+        await workflow.execute_activity(
+            evaluate_notifications_activity,
+            snapshot_id,
+            start_to_close_timeout=timedelta(seconds=15),
+            retry_policy=RetryPolicy(maximum_attempts=3),
+        )
+        # Fire OS push notifications for the same crossing. Runs after the
+        # eval activity (which commits the outbox row push reads from);
+        # delivery failures are swallowed inside the activity so push never
+        # fails the price-check run.
+        await workflow.execute_activity(
+            send_push_notification_activity,
+            snapshot_id,
+            start_to_close_timeout=timedelta(seconds=20),
+            retry_policy=RetryPolicy(maximum_attempts=3),
+        )
+
         wf_logger(logger).info(
             "Price check complete for trip_id=%s",
             trip_id,

@@ -576,8 +576,29 @@ async def filter_results_activity(payload: FilterInput) -> FilterOutput:
 SNAPSHOT_DEDUP_WINDOW_SECONDS = 60
 
 
+def _both_sides_skipped(raw_data: dict[str, Any] | None) -> bool:
+    """True when neither side was fetched: the trip had nothing left to track."""
+    raw = raw_data or {}
+    return all(
+        isinstance(raw.get(side), dict) and raw[side].get("status") == "skipped"
+        for side in ("flights", "hotels")
+    )
+
+
 @activity.defn
-async def save_snapshot_activity(payload: SaveSnapshotInput) -> str:
+async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
+    """Save the run's snapshot and return its id.
+
+    Returns None, saving nothing, when both sides were skipped (every side is
+    bought or untracked): an empty snapshot would blank the trip's numbers.
+    """
+    if _both_sides_skipped(payload["raw_data"]):
+        logger.info(
+            "Nothing left to track; no snapshot saved for trip_id=%s",
+            payload["trip_id"],
+            extra={"event": "activity.save_snapshot.nothing_tracked", "trip_id": payload["trip_id"]},
+        )
+        return None
     logger.info(
         "Saving price snapshot for trip_id=%s",
         payload["trip_id"],

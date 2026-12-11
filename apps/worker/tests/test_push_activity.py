@@ -109,6 +109,46 @@ async def test_expo_error_is_swallowed_returns_zero():
     assert sent == 0  # delivery failure never fails the workflow
 
 
+
+def test_push_for_a_trip_total_names_the_trip():
+    title, body = notif._format_push("Maui", Decimal("1900"), notif.ThresholdType.TRIP_TOTAL)
+    assert title == "Price drop"
+    assert body == "Maui is now $1900. Tap to see the latest prices."
+
+
+@pytest.mark.parametrize(
+    ("threshold_type", "expected"),
+    [
+        (notif.ThresholdType.HOTEL_TOTAL, "Hotels for Maui are now $1,420. Tap to see the latest prices."),
+        (notif.ThresholdType.FLIGHT_TOTAL, "Flights for Maui are now $1,420. Tap to see the latest prices."),
+    ],
+)
+def test_push_for_one_side_names_the_side(threshold_type, expected):
+    _, body = notif._format_push("Maui", Decimal("1420.00"), threshold_type)
+    assert body == expected
+
+
+@pytest.mark.asyncio
+async def test_push_body_names_the_side_of_the_outbox_row():
+    outbox = notif.NotificationOutbox(
+        user_id=uuid.uuid4(), trip_id=uuid.uuid4(), snapshot_id=uuid.uuid4(),
+        new_price=Decimal("1420.00"), threshold_type=notif.ThresholdType.HOTEL_TOTAL,
+    )
+    trip = notif.Trip(id=outbox.trip_id, user_id=outbox.user_id, name="Maui")
+    devices = [notif.DeviceToken(user_id=outbox.user_id, expo_push_token="ExponentPushToken[a]", platform="ios")]
+    sent_messages = {}
+
+    async def fake_send(self, messages):
+        sent_messages["messages"] = messages
+        return [{"status": "ok"}]
+
+    with patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)), \
+         patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))), \
+         patch.object(notif.ExpoPushClient, "send", fake_send):
+        assert await notif.send_push_notification_activity(str(outbox.snapshot_id)) == 1
+
+    assert sent_messages["messages"][0]["body"].startswith("Hotels for Maui are now $1,420.")
+
 # --- Real-DB tests for the per-user opt-out gate and dead-token pruning ---------
 
 from datetime import datetime  # noqa: E402

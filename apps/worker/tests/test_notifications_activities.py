@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -14,6 +14,7 @@ from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -718,3 +719,268 @@ async def test_alert_partial_when_all_flights_excluded(session_factory):
 
     assert await wn.evaluate_notifications_activity(str(snap_id)) is False
     assert await _outbox_rows(session_factory, trip_id) == []
+
+
+# ── Alerts judged against what's left to buy ─────────────────────────────
+
+CONVERTED_NOTE = "Watching hotels under $1,400: your $2,000 trip budget minus the $600 you paid for flights."
+
+
+async def _buy(factory, trip_id, kind, price):
+    """Mark a side bought the way the API does: a purchase row, tracking off."""
+    async with factory() as session:
+        session.add(
+            TripPurchase(
+                trip_id=trip_id,
+                kind=kind,
+                price=Decimal(str(price)),
+                purchased_on=date(2026, 6, 1),
+                label=f"{kind} pick",
+            )
+        )
+        trip = await session.get(Trip, trip_id)
+        setattr(trip, "track_flights" if kind == "flight" else "track_hotels", False)
+        rule = (
+            await session.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
+        ).scalar_one()
+        rule.last_notified_price = None
+        rule.last_notified_at = None
+        await session.commit()
+
+
+async def _undo(factory, trip_id, kind):
+    """Undo a purchase the way the API does: delete it, track again, clear the marker."""
+    async with factory() as session:
+        row = (
+            await session.execute(
+                select(TripPurchase).where(TripPurchase.trip_id == trip_id, TripPurchase.kind == kind)
+            )
+        ).scalar_one()
+        await session.delete(row)
+        trip = await session.get(Trip, trip_id)
+        setattr(trip, "track_flights" if kind == "flight" else "track_hotels", True)
+        rule = (
+            await session.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
+        ).scalar_one()
+        rule.last_notified_price = None
+        rule.last_notified_at = None
+        await session.commit()
+
+
+async def _rule(factory, trip_id):
+    async with factory() as session:
+        return (
+            await session.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
+        ).scalar_one()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hotel", [1400, 1300])
+async def test_converted_alert_fires_at_or_under_budget_minus_paid(session_factory, hotel):
+    """$2,000 trip budget, $600 paid for flights: hotels at or under $1,400 alert."""
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    await _buy(session_factory, trip_id, "flight", 600)
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=500 + hotel, flight=500, hotel=hotel, created_at=BASE_TIME
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is True
+    [row] = await _outbox_rows(session_factory, trip_id)
+    assert row.threshold_type == ThresholdType.HOTEL_TOTAL
+    assert row.threshold_value == Decimal("1400")
+    assert row.new_price == Decimal(hotel)
+    assert row.threshold_note == CONVERTED_NOTE
+    assert (await _rule(session_factory, trip_id)).last_notified_price == Decimal(hotel)
+
+
+@pytest.mark.asyncio
+async def test_converted_alert_silent_above_budget_minus_paid(session_factory):
+    """$1,450 is under the $2,000 budget but over the $1,400 left after flights."""
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    await _buy(session_factory, trip_id, "flight", 600)
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=1950, flight=500, hotel=1450, created_at=BASE_TIME
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_converted_alert_rearms_against_budget_minus_paid(session_factory):
+    """Above $1,400 re-arms the converted alert, though it is under the stored $2,000."""
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    await _buy(session_factory, trip_id, "flight", 600)
+    s1 = await _add_snapshot(session_factory, trip_id, total=1300, hotel=1300, created_at=BASE_TIME)
+    assert await wn.evaluate_notifications_activity(str(s1)) is True
+
+    s2 = await _add_snapshot(
+        session_factory, trip_id, total=1450, hotel=1450, created_at=BASE_TIME + timedelta(hours=1)
+    )
+    assert await wn.evaluate_notifications_activity(str(s2)) is False
+    assert (await _rule(session_factory, trip_id)).last_notified_price is None
+
+    s3 = await _add_snapshot(
+        session_factory, trip_id, total=1350, hotel=1350, created_at=BASE_TIME + timedelta(hours=2)
+    )
+    assert await wn.evaluate_notifications_activity(str(s3)) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("paid", [2000, 2400])
+async def test_budget_used_up_by_the_purchase_is_off(session_factory, paid):
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    await _buy(session_factory, trip_id, "flight", paid)
+    snap_id = await _add_snapshot(session_factory, trip_id, total=100, hotel=100, created_at=BASE_TIME)
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("threshold_type", "kind"),
+    [(ThresholdType.FLIGHT_TOTAL, "flight"), (ThresholdType.HOTEL_TOTAL, "hotel")],
+)
+async def test_side_only_alert_is_off_once_that_side_is_bought(session_factory, threshold_type, kind):
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("5000"))
+    async with session_factory() as session:
+        rule = (
+            await session.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
+        ).scalar_one()
+        rule.threshold_type = threshold_type
+        await session.commit()
+    await _buy(session_factory, trip_id, kind, 300)
+    # A stale snapshot still holds both sides' prices.
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=700, flight=400, hotel=300, created_at=BASE_TIME
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_nothing_left_to_track_is_off(session_factory):
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("5000"))
+    await _buy(session_factory, trip_id, "flight", 300)
+    await _buy(session_factory, trip_id, "hotel", 300)
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=700, flight=400, hotel=300, created_at=BASE_TIME
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_any_drop_alert_converts_to_the_remaining_side(session_factory):
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("3000"), notify_without_threshold=True
+    )
+    await _buy(session_factory, trip_id, "flight", 600)
+    await _add_snapshot(session_factory, trip_id, total=1000, hotel=1000, created_at=BASE_TIME)
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=950, hotel=950, created_at=BASE_TIME + timedelta(hours=1)
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is True
+    [row] = await _outbox_rows(session_factory, trip_id)
+    assert row.threshold_type == ThresholdType.HOTEL_TOTAL
+    assert row.old_price == Decimal("1000")
+    assert row.new_price == Decimal("950")
+    # The stored value is a trip budget, not a hotel target: the email shows
+    # the reason instead of a number.
+    assert row.threshold_value is None
+    assert row.threshold_note == "Watching hotel prices for any drop, since flights are bought."
+
+
+@pytest.mark.asyncio
+async def test_any_drop_across_a_purchase_is_not_a_drop(session_factory):
+    """Review Focus 2: the previous snapshot is read without the bought flights too.
+
+    Before the purchase the trip cost $1,500 ($500 flights + $1,000 hotel).
+    After it only the hotel is tracked, still $1,000, and the flights got
+    cheaper: neither is a drop in what's left to buy.
+    """
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("3000"), notify_without_threshold=True
+    )
+    await _add_snapshot(
+        session_factory, trip_id, total=1500, flight=500, hotel=1000, created_at=BASE_TIME
+    )
+    await _buy(session_factory, trip_id, "flight", 500)
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=1400, flight=400, hotel=1000,
+        created_at=BASE_TIME + timedelta(hours=1),
+    )
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_undo_after_a_converted_alert_fires_again_at_budget(session_factory):
+    """Review Focus 4: the converted alert fired at a hotel-only price; undo re-arms.
+
+    The marker set at $1,300 (hotel only) must not silence the next trip total
+    at or under the $2,000 budget once flights are tracked again.
+    """
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    await _buy(session_factory, trip_id, "flight", 600)
+    s1 = await _add_snapshot(
+        session_factory, trip_id, total=1800, flight=500, hotel=1300, created_at=BASE_TIME
+    )
+    assert await wn.evaluate_notifications_activity(str(s1)) is True
+    assert (await _rule(session_factory, trip_id)).last_notified_price == Decimal("1300")
+
+    await _undo(session_factory, trip_id, "flight")
+    s2 = await _add_snapshot(
+        session_factory, trip_id, total=1950, flight=550, hotel=1400,
+        created_at=BASE_TIME + timedelta(hours=1),
+    )
+
+    assert await wn.evaluate_notifications_activity(str(s2)) is True
+    rows = sorted(await _outbox_rows(session_factory, trip_id), key=lambda r: r.created_at)
+    latest = next(r for r in rows if r.snapshot_id == s2)
+    assert latest.threshold_type == ThresholdType.TRIP_TOTAL
+    assert latest.threshold_value == Decimal("2000")
+    assert latest.new_price == Decimal("1950")
+    assert latest.threshold_note is None
+
+
+@pytest.mark.asyncio
+async def test_digest_renders_the_threshold_note(session_factory, monkeypatch):
+    fake = _FakeResend()
+    monkeypatch.setattr(wn, "ResendClient", lambda: fake)
+    user_id, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    await _buy(session_factory, trip_id, "flight", 600)
+    snap_id = await _add_snapshot(session_factory, trip_id, total=1300, hotel=1300, created_at=BASE_TIME)
+    await wn.evaluate_notifications_activity(str(snap_id))
+
+    assert await wn.send_user_digest_activity(str(user_id)) == {"sent": True, "count": 1}
+
+    html = fake.calls[0]["html"]
+    assert CONVERTED_NOTE in html
+    assert "Hotel target: $1,400.00" in html
+
+
+@pytest.mark.asyncio
+async def test_digest_any_drop_conversion_shows_the_reason_not_the_budget(session_factory, monkeypatch):
+    fake = _FakeResend()
+    monkeypatch.setattr(wn, "ResendClient", lambda: fake)
+    user_id, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal("3000"), notify_without_threshold=True
+    )
+    await _buy(session_factory, trip_id, "flight", 600)
+    await _add_snapshot(session_factory, trip_id, total=1000, hotel=1000, created_at=BASE_TIME)
+    snap_id = await _add_snapshot(
+        session_factory, trip_id, total=950, hotel=950, created_at=BASE_TIME + timedelta(hours=1)
+    )
+    await wn.evaluate_notifications_activity(str(snap_id))
+
+    await wn.send_user_digest_activity(str(user_id))
+
+    html = fake.calls[0]["html"]
+    assert "Watching hotel prices for any drop, since flights are bought." in html
+    assert "$3,000" not in html

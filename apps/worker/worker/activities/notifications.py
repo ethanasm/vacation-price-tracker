@@ -29,6 +29,7 @@ from app.models.trip import Trip
 from app.models.user import User
 from app.services.email_render import DigestTrip, render_daily_digest
 from app.services.excluded_offers import Exclusions, load_trip_exclusions
+from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
 from sqlalchemy import delete
 from sqlmodel import select
@@ -73,14 +74,11 @@ def _is_partial_total(snapshot: PriceSnapshot, trip: Trip, exclusions: Exclusion
     return (flight is None) != (hotel is None)
 
 
-async def _is_partial_trip_total(
-    session, snapshot: PriceSnapshot, threshold_type: ThresholdType, exclusions: Exclusions
+def _is_partial_trip_total(
+    snapshot: PriceSnapshot, trip: Trip, threshold_type: ThresholdType, exclusions: Exclusions
 ) -> bool:
     """A trip-total rule never judges a total that is missing a tracked side."""
-    if threshold_type != ThresholdType.TRIP_TOTAL:
-        return False
-    trip = await session.get(Trip, snapshot.trip_id)
-    if trip is None or not _is_partial_total(snapshot, trip, exclusions):
+    if threshold_type != ThresholdType.TRIP_TOTAL or not _is_partial_total(snapshot, trip, exclusions):
         return False
     logger.info(
         "Skipping notification on a partial trip total",
@@ -136,6 +134,28 @@ def _comparable_previous_price(
     return _price_for(previous, threshold_type, exclusions)
 
 
+async def _crossed_threshold(
+    session, rule: NotificationRule, price: Decimal, threshold_value: Decimal
+) -> bool:
+    """Threshold mode: at or under the threshold, deduped against the last alert.
+
+    Re-arm first: once the price climbs back above the threshold, clear the
+    dedup marker so a later drop alerts again. ``threshold_value`` is the one in
+    force, which for a converted alert is the budget minus what was paid.
+    """
+    if rule.last_notified_price is not None and price > threshold_value:
+        rule.last_notified_price = None
+        rule.last_notified_at = None
+        session.add(rule)
+        await session.commit()
+        return False
+    # Alert at/below the threshold, deduped so we only re-alert when the
+    # price drops further than the last alert.
+    return price <= threshold_value and (
+        rule.last_notified_price is None or price < rule.last_notified_price
+    )
+
+
 @activity.defn
 async def evaluate_notifications_activity(snapshot_id: str) -> bool:
     """Evaluate a trip's notification rule against a new snapshot.
@@ -177,9 +197,26 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         if existing is not None:
             return False
 
+        trip = await session.get(Trip, snapshot.trip_id)
+        if trip is None:  # pragma: no cover - FK guarantees the trip exists
+            return False
+
+        # The alert in force is judged against what's left to buy: a trip-total
+        # budget becomes a budget for the remaining side, and an alert on a
+        # bought side (or on a trip with nothing left) is off.
         exclusions = await load_trip_exclusions(session, snapshot.trip_id)
-        price = _price_for(snapshot, rule.threshold_type, exclusions)
-        if price is None or await _is_partial_trip_total(session, snapshot, rule.threshold_type, exclusions):
+        effective = effective_alert(rule, trip, exclusions.bought)
+        if effective is None or effective.threshold_type is None or effective.threshold_value is None:
+            logger.info(
+                "Alert is off for a trip with sides bought",
+                extra={"event": "notifications.evaluate.alert_off", "trip_id": str(snapshot.trip_id)},
+            )
+            return False
+        threshold_type = effective.threshold_type
+        threshold_value = effective.threshold_value
+
+        price = _price_for(snapshot, threshold_type, exclusions)
+        if price is None or _is_partial_trip_total(snapshot, trip, threshold_type, exclusions):
             return False
 
         previous = (
@@ -193,45 +230,35 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 .limit(1)
             )
         ).scalar_one_or_none()
-        previous_price = _comparable_previous_price(snapshot, previous, rule.threshold_type, exclusions)
-        dropped = previous_price is not None and price < previous_price
+        # The previous snapshot is read with today's purchases too, so buying
+        # a side never reads as a drop in what's left.
+        previous_price = _comparable_previous_price(snapshot, previous, threshold_type, exclusions)
 
-        if rule.notify_without_threshold:
+        if effective.notify_without_threshold:
             # "Notify on any drop" — alert whenever the price falls vs the
             # previous snapshot, independent of the threshold. The daily digest
             # bounds this to at most one alert per trip per scheduled run.
-            should_notify = dropped
+            should_notify = previous_price is not None and price < previous_price
         else:
-            # Threshold mode. Re-arm first: once the price climbs back above the
-            # threshold, clear the dedup marker so a later drop alerts again.
-            if rule.last_notified_price is not None and price > rule.threshold_value:
-                rule.last_notified_price = None
-                rule.last_notified_at = None
-                session.add(rule)
-                await session.commit()
-                return False
-            # Alert at/below the threshold, deduped so we only re-alert when the
-            # price drops further than the last alert.
-            should_notify = price <= rule.threshold_value and (
-                rule.last_notified_price is None or price < rule.last_notified_price
-            )
+            should_notify = await _crossed_threshold(session, rule, price, threshold_value)
 
         if not should_notify:
             return False
 
-        trip = await session.get(Trip, snapshot.trip_id)
-        if trip is None:  # pragma: no cover - FK guarantees the trip exists
-            return False
-
+        # An any-drop rule converted to the remaining side keeps the stored
+        # trip budget as its value, which is no target for that side: the
+        # email shows the reason instead of a number.
+        converted_any_drop = effective.notify_without_threshold and effective.reason is not None
         session.add(
             NotificationOutbox(
                 user_id=trip.user_id,
                 trip_id=trip.id,
                 snapshot_id=snapshot.id,
-                threshold_type=rule.threshold_type,
+                threshold_type=threshold_type,
                 old_price=previous_price,
                 new_price=price,
-                threshold_value=rule.threshold_value,
+                threshold_value=None if converted_any_drop else threshold_value,
+                threshold_note=effective.reason,
             )
         )
         rule.last_notified_price = price
@@ -248,6 +275,8 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 "user_id": str(trip.user_id),
                 "new_price": str(price),
                 "old_price": str(previous_price) if previous_price is not None else None,
+                "threshold_type": threshold_type.value,
+                "adjusted": effective.reason is not None,
             },
         )
         return True
@@ -282,10 +311,20 @@ async def _load_push_context(session, snapshot_uuid: uuid.UUID):
     return outbox, trip, list(devices)
 
 
-def _format_push(trip_name: str, new_price: Decimal) -> tuple[str, str]:
-    """Build the push title + body. Mirrors the digest's 'price dropped' framing."""
+_PUSH_SIDES = {ThresholdType.FLIGHT_TOTAL: "Flights", ThresholdType.HOTEL_TOTAL: "Hotels"}
+
+
+def _format_push(trip_name: str, new_price: Decimal, threshold_type: ThresholdType) -> tuple[str, str]:
+    """Build the push title + body. Mirrors the digest's 'price dropped' framing.
+
+    An alert on one side names it, so a hotel price isn't read as the trip's.
+    """
     title = "Price drop"
-    body = f"{trip_name} is now ${new_price:.0f}. Tap to see the latest prices."
+    side = _PUSH_SIDES.get(threshold_type)
+    if side is None:
+        body = f"{trip_name} is now ${new_price:.0f}. Tap to see the latest prices."
+    else:
+        body = f"{side} for {trip_name} are now ${new_price:,.0f}. Tap to see the latest prices."
     return title, body
 
 
@@ -342,7 +381,7 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
         if outbox is None or trip is None or not devices:
             return 0
 
-        title, body = _format_push(trip.name, outbox.new_price)
+        title, body = _format_push(trip.name, outbox.new_price, outbox.threshold_type)
         messages: list[ExpoPushMessage] = [
             {
                 "to": device.expo_push_token,
@@ -482,6 +521,7 @@ async def send_user_digest_activity(user_id: str) -> dict:
                 "new_price": row.new_price,
                 "threshold_value": row.threshold_value,
                 "threshold_label": _THRESHOLD_LABELS.get(row.threshold_type, "Trip total"),
+                "threshold_note": row.threshold_note,
                 "trip_url": f"{app_base}/trips/{row.trip_id}",
             }
             for row in latest_by_trip.values()
