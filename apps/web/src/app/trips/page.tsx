@@ -28,7 +28,8 @@ import {
   TableRow,
 } from "../../components/ui/table";
 import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
-import { api, ApiError, type TripResponse } from "@/lib/api";
+import { api, ApiError, type Purchase, type TripResponse } from "@/lib/api";
+import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, boughtSides, nothingLeftToTrack, purchaseOf } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
 import { TripRowContextMenu, TripRowKebab } from "@/components/trip-row-actions";
 import { ChatPanel } from "@/components/chat/chat-panel";
@@ -66,11 +67,17 @@ interface DisplayTrip {
   total_price: number | null;
   /** Last price refresh; null until the first refresh lands. */
   updated_at: string | null;
+  /** Bought sides; the total covers only what is still tracked. */
+  purchases: Purchase[];
+  /** Every side bought or never tracked: show what was paid, not a price. */
+  all_booked: boolean;
 }
 
 function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
   // Infer is_round_trip from return_date: if return_date exists and is non-empty, it's a round trip
   const isRoundTrip = Boolean(trip.return_date && trip.return_date.trim() !== "");
+  const purchases = trip.purchases ?? [];
+  const bought = boughtSides(purchases);
 
   return {
     id: trip.id,
@@ -83,7 +90,33 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
     status: trip.status.toUpperCase() as DisplayStatus,
     total_price: trip.total_price ? Number.parseFloat(trip.total_price) : null,
     updated_at: trip.last_refreshed || null,
+    purchases,
+    all_booked: nothingLeftToTrack(
+      {
+        trackFlights: trip.track_flights !== false && !bought.flight,
+        trackHotels: trip.track_hotels !== false && !bought.hotel,
+      },
+      purchases
+    ),
   };
+}
+
+/** `Flights bought` / `Hotel booked` chips beside the trip name. */
+function PurchaseChips({ trip }: { trip: DisplayTrip }) {
+  return (
+    <>
+      {PURCHASE_KINDS.filter((kind) => purchaseOf(trip.purchases, kind) !== null).map((kind) => (
+        <Badge key={kind} variant="outline">
+          {PURCHASE_COPY[kind].chip}
+        </Badge>
+      ))}
+    </>
+  );
+}
+
+/** The trip's total, or what was paid once nothing is left to track. */
+function tripTotalText(trip: DisplayTrip): string {
+  return trip.all_booked ? bookedLine(trip.purchases) : formatPrice(trip.total_price);
 }
 
 /** Most recent refresh across all trips, or null if none has refreshed yet. */
@@ -747,9 +780,10 @@ export default function DashboardPage() {
                     <div className={styles.tripName}>
                       <span className={styles.tripCardName}>{trip.name}</span>
                       <StatusChip trip={trip} />
+                      <PurchaseChips trip={trip} />
                     </div>
                     <span className={`${styles.price} ${styles.priceTotal}`}>
-                      {formatPrice(trip.total_price)}
+                      {tripTotalText(trip)}
                     </span>
                   </div>
                   <div className={styles.tripCardMeta}>
@@ -801,6 +835,7 @@ export default function DashboardPage() {
                               {trip.name}
                             </Link>
                             <StatusChip trip={trip} />
+                            <PurchaseChips trip={trip} />
                           </div>
                         </TableCell>
                         <TableCell>
@@ -819,7 +854,7 @@ export default function DashboardPage() {
                         <TableCell
                           className={`text-right ${styles.price} ${styles.priceTotal}`}
                         >
-                          {formatPrice(trip.total_price)}
+                          {tripTotalText(trip)}
                         </TableCell>
                         <TripRowKebab
                           tripId={trip.id}

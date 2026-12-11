@@ -14,7 +14,8 @@ import {
 } from "../../../../components/trip-form";
 import { useTripForm, tripDetailToFormData } from "../../../../lib/hooks/use-trip-form";
 import { api, ApiError } from "../../../../lib/api";
-import type { TripDetail } from "../../../../lib/api";
+import type { Purchase, TripDetail } from "../../../../lib/api";
+import { PURCHASE_COPY, UNDO_FAILED, boughtSides, purchaseOf } from "../../../../lib/purchases";
 import type { Location } from "../../../../components/trip-form";
 import { logClientEvent, errorMessage } from "../../../../lib/telemetry";
 import styles from "./page.module.css";
@@ -31,6 +32,7 @@ export default function EditTripPage({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [trip, setTrip] = useState<TripDetail | null>(null);
+  const [undoingPurchaseId, setUndoingPurchaseId] = useState<string | null>(null);
 
   // Initialize form with empty state; will be populated after loading trip
   const { formData, setters, errors, isValid, validate, getPayload } = useTripForm();
@@ -76,6 +78,7 @@ export default function EditTripPage({
         setters.setEmailEnabled(formInitialData.notificationPrefs.emailEnabled);
         setters.setFlightPrefsOpen(formInitialData.flightPrefsOpen);
         setters.setHotelPrefsOpen(formInitialData.hotelPrefsOpen);
+        setters.syncPurchases(boughtSides(tripData.purchases));
       } catch (error) {
         console.error("Failed to load trip:", error);
         logClientEvent("trip.load.failed", {
@@ -100,16 +103,48 @@ export default function EditTripPage({
     loadTrip();
   }, [tripId, setters]);
 
-  // After a Restore, reload the trip so the removed list is current. Only the
-  // trip is replaced; the form keeps any unsaved edits.
+  // After a Restore or an Undo, reload the trip so the removed list and the
+  // purchases are current. Only the trip is replaced; the form keeps any
+  // unsaved edits, except that the tracking switches follow the purchases (a
+  // side bought elsewhere turns off, one undone elsewhere turns back on).
   const reloadTrip = useCallback(async () => {
     try {
       const response = await api.trips.getDetails(tripId);
-      if (response.data.trip) setTrip(response.data.trip);
+      const reloaded = response.data.trip;
+      if (reloaded) {
+        setTrip(reloaded);
+        setters.syncPurchases(boughtSides(reloaded.purchases));
+      }
     } catch {
-      // The restore itself succeeded and its row is already gone; keep the rest.
+      // The restore or undo itself succeeded; keep the rest.
     }
-  }, [tripId]);
+  }, [tripId, setters]);
+
+  // Undo takes effect at once, like Restore; it is not part of Save. The
+  // side's switch turns on, so Save then sends tracking on.
+  const handleUndoPurchase = async (purchase: Purchase) => {
+    setUndoingPurchaseId(purchase.id);
+    const markUndone = () => {
+      const remaining = (trip?.purchases ?? []).filter((p) => p.id !== purchase.id);
+      setters.syncPurchases(boughtSides(remaining));
+    };
+    try {
+      await api.trips.undoPurchase(tripId, purchase.id);
+      markUndone();
+      toast.success(PURCHASE_COPY[purchase.kind].undone);
+      await reloadTrip();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // Already undone elsewhere (or a stale page): treat it as undone.
+        markUndone();
+        await reloadTrip();
+      } else {
+        toast.error(err instanceof ApiError ? err.detail || UNDO_FAILED : UNDO_FAILED);
+      }
+    } finally {
+      setUndoingPurchaseId(null);
+    }
+  };
 
   // Memoized search function that uses static airport data
   const searchLocations = useCallback((query: string): Location[] => {
@@ -140,7 +175,11 @@ export default function EditTripPage({
         context: { trip_id: tripId, status: error instanceof ApiError ? error.status : undefined },
       });
       if (error instanceof ApiError) {
-        if (error.status === 409) {
+        if (error.status === 409 && error.type?.endsWith("/side-bought")) {
+          // Bought elsewhere since this page loaded: show it, switch off.
+          toast.error(error.detail);
+          await reloadTrip();
+        } else if (error.status === 409) {
           toast.error("A trip with this name already exists.");
         } else if (error.status === 404) {
           toast.error("Trip not found. It may have been deleted.");
@@ -231,6 +270,9 @@ export default function EditTripPage({
           airlines={formData.flightPrefs.airlines}
           onToggle={() => setters.setFlightPrefsOpen(!formData.flightPrefsOpen)}
           onTrackEnabledChange={setters.setTrackFlights}
+          purchase={formData.boughtFlights ? purchaseOf(trip.purchases, "flight") : null}
+          onUndoPurchase={handleUndoPurchase}
+          isUndoingPurchase={undoingPurchaseId !== null}
           onCabinChange={setters.setCabin}
           onStopsModeChange={setters.setStopsMode}
           onAirlinesChange={setters.setAirlines}
@@ -249,6 +291,9 @@ export default function EditTripPage({
           minStarRating={formData.hotelPrefs.minStarRating}
           onToggle={() => setters.setHotelPrefsOpen(!formData.hotelPrefsOpen)}
           onTrackEnabledChange={setters.setTrackHotels}
+          purchase={formData.boughtHotels ? purchaseOf(trip.purchases, "hotel") : null}
+          onUndoPurchase={handleUndoPurchase}
+          isUndoingPurchase={undoingPurchaseId !== null}
           onRoomsChange={setters.setRooms}
           onAdultsPerRoomChange={setters.setAdultsPerRoom}
           onCityChange={setters.setCity}
@@ -262,6 +307,7 @@ export default function EditTripPage({
           thresholdType={formData.notificationPrefs.thresholdType}
           thresholdValue={formData.notificationPrefs.thresholdValue}
           emailEnabled={formData.notificationPrefs.emailEnabled}
+          adjustmentReason={trip.alert_adjustment?.reason ?? null}
           errors={errors}
           onThresholdTypeChange={setters.setThresholdType}
           onThresholdValueChange={setters.setThresholdValue}

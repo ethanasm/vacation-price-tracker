@@ -40,6 +40,10 @@ export type {
   RouteInsights,
   ExcludedOffer,
   ExcludedOfferKind,
+  Purchase,
+  PurchaseCreate,
+  PurchaseKind,
+  AlertAdjustment,
 } from "./api/index";
 
 import type {
@@ -63,6 +67,8 @@ import type {
   ListTripsResponse as GeneratedListTripsResponse,
   ExcludedOffer as GeneratedExcludedOffer,
   ExcludedOfferKind as GeneratedExcludedOfferKind,
+  Purchase as GeneratedPurchase,
+  PurchaseCreate as GeneratedPurchaseCreate,
 } from "./api/index";
 
 /**
@@ -99,12 +105,15 @@ export class AuthError extends Error {
 export class ApiError extends Error {
   status: number;
   detail: string;
+  /** The problem-details `type` URI, when the server sent one. */
+  type?: string;
 
-  constructor(status: number, message: string, detail?: string) {
+  constructor(status: number, message: string, detail?: string, type?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail || message;
+    this.type = type;
   }
 }
 
@@ -780,10 +789,12 @@ export const api = {
           );
         }
         if (response.status === 409) {
+          // A duplicate name, or `side-bought`: the type says which.
           throw new ApiError(
             409,
             error.title || "Duplicate trip name",
-            error.detail
+            error.detail,
+            error.type
           );
         }
         throw new ApiError(
@@ -845,6 +856,57 @@ export const api = {
           response.status,
           error.title || "Failed to restore",
           error.detail
+        );
+      }
+    },
+
+    /**
+     * Mark the trip's flights or hotel as bought: that side stops being
+     * tracked and is kept as a record.
+     */
+    async markBought(
+      tripId: string,
+      body: GeneratedPurchaseCreate
+    ): Promise<ApiResponse<GeneratedPurchase>> {
+      const response = await fetchWithAuth(`/v1/trips/${tripId}/purchases`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+
+      // 404 trip, 409 already-bought, 422 side-not-tracked or validation.
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(
+          response.status,
+          error.title || "Failed to mark as bought",
+          error.detail,
+          error.type
+        );
+      }
+
+      return response.json();
+    },
+
+    /**
+     * Undo a purchase: the side is tracked again.
+     */
+    async undoPurchase(tripId: string, purchaseId: string): Promise<void> {
+      const response = await fetchWithAuth(
+        `/v1/trips/${tripId}/purchases/${purchaseId}`,
+        { method: "DELETE" }
+      );
+
+      // A 404 is either the trip or the purchase; the server's detail says which.
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(
+          response.status,
+          error.title || "Failed to undo",
+          error.detail,
+          error.type
         );
       }
     },

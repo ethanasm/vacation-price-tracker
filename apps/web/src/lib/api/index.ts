@@ -56,6 +56,12 @@ export type RouteInsights = components["schemas"]["RouteInsights"];
 export type ExcludedOffer = components["schemas"]["ExcludedOffer"];
 export type ExcludedOfferKind = ExcludedOffer["kind"];
 
+// A side of a trip the user bought, and how the alert applies around it
+export type Purchase = components["schemas"]["Purchase"];
+export type PurchaseCreate = components["schemas"]["PurchaseCreate"];
+export type PurchaseKind = Purchase["kind"];
+export type AlertAdjustment = components["schemas"]["AlertAdjustment"];
+
 // Refresh types
 export type RefreshStartResponse = components["schemas"]["RefreshStartResponse"];
 export type RefreshStatusResponse = components["schemas"]["RefreshStatusResponse"];

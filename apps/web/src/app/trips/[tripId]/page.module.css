@@ -1279,3 +1279,37 @@
     flex: none;
   }
 }
+
+/* Under the hero: what's been bought (with Undo) and the mark buttons. */
+.pairHeroFooter {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  min-width: 0;
+}
+
+.pairHeroFooter:empty {
+  display: none;
+}
+
+.purchaseLines {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.markActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.allBookedLine {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink);
+}

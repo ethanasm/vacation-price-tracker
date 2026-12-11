@@ -113,6 +113,7 @@ const createTripFormSetters = (): TripFormSetters => ({
   setEmailEnabled: jest.fn(),
   setFlightPrefsOpen: jest.fn(),
   setHotelPrefsOpen: jest.fn(),
+  syncPurchases: jest.fn(),
 });
 
 const createHookReturn = (overrides?: Partial<ReturnType<typeof mockUseTripForm>>) => ({

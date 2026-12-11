@@ -565,4 +565,49 @@ describe("tripDetailToFormData", () => {
     expect(formData.isRoundTrip).toBe(false);
     expect(formData.returnDate).toBeUndefined();
   });
+
+  it("turns a bought side's switch off and marks it bought", () => {
+    const formData = tripDetailToFormData({
+      ...baseTripDetail,
+      track_flights: true, // a stale flag: the purchase wins
+      purchases: [
+        {
+          id: "pf",
+          kind: "flight",
+          price: "512.00",
+          purchased_on: "2025-06-01",
+          label: "UA1",
+          created_at: "2025-06-01T00:00:00Z",
+        },
+      ],
+    });
+    expect(formData.trackFlights).toBe(false);
+    expect(formData.boughtFlights).toBe(true);
+    expect(formData.trackHotels).toBe(true);
+    expect(formData.boughtHotels).toBe(false);
+  });
+});
+
+describe("useTripForm purchases", () => {
+  it("syncs the switches with purchases: a mark turns a side off, an undo back on", () => {
+    const hookRef: HookRef = { current: null };
+    render(<HookHarness hookRef={hookRef} initialData={{ trackFlights: true, trackHotels: true }} />);
+
+    act(() => hookRef.current?.setters.syncPurchases({ flight: true, hotel: false }));
+    expect(hookRef.current?.formData.trackFlights).toBe(false);
+    expect(hookRef.current?.formData.boughtFlights).toBe(true);
+    expect(hookRef.current?.getPayload().track_flights).toBe(false);
+
+    act(() => hookRef.current?.setters.syncPurchases({ flight: false, hotel: false }));
+    expect(hookRef.current?.formData.trackFlights).toBe(true);
+    expect(hookRef.current?.formData.boughtFlights).toBe(false);
+    expect(hookRef.current?.getPayload().track_flights).toBe(true);
+  });
+
+  it("is valid with both sides bought and neither tracked", async () => {
+    const hookRef: HookRef = { current: null };
+    render(<HookHarness hookRef={hookRef} initialData={{ name: "Lisbon", originAirport: "SFO", destinationCode: "LIS" }} />);
+    act(() => hookRef.current?.setters.syncPurchases({ flight: true, hotel: true }));
+    await waitFor(() => expect(hookRef.current?.isValid).toBe(true));
+  });
 });

@@ -211,10 +211,15 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
 
 /**
  * Route insights from the newest snapshot that has them, unless that snapshot
- * is more than 48h older than the newest snapshot overall.
+ * is more than 48h older than the newest snapshot overall. None when the trip
+ * doesn't track flights (never tracked, or bought): Google's flight-route band
+ * says nothing about a trip whose flights are settled.
  */
-export function latestRouteInsights(history: PriceSnapshot[]): RouteInsights | null {
-  if (history.length === 0) return null;
+export function latestRouteInsights(
+  history: PriceSnapshot[],
+  { trackFlights = true }: { trackFlights?: boolean } = {},
+): RouteInsights | null {
+  if (!trackFlights || history.length === 0) return null;
   const sorted = [...history].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   const withInsights = sorted.find((s) => s.route_insights != null);
   if (!withInsights?.route_insights) return null;

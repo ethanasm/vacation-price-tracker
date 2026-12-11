@@ -81,6 +81,16 @@ export function validateHotelCity(city: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Neither side is tracked or bought. A bought side counts: a fully booked trip
+ * can still be renamed or have its alert edited.
+ */
+export function tracksNothing(
+  data: Pick<TripFormData, "trackFlights" | "trackHotels" | "boughtFlights" | "boughtHotels">
+): boolean {
+  return !(data.trackFlights || data.boughtFlights) && !(data.trackHotels || data.boughtHotels);
+}
+
 export function validateTripForm(data: TripFormData): TripFormErrors {
   const errors: TripFormErrors = {};
 
@@ -101,7 +111,7 @@ export function validateTripForm(data: TripFormData): TripFormErrors {
     if (returnError) errors.returnDate = returnError;
   }
 
-  if (!data.trackFlights && !data.trackHotels) {
+  if (tracksNothing(data)) {
     errors.tracking = "Select at least one of flight or hotel tracking";
   }
 

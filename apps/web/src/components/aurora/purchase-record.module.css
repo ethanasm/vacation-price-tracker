@@ -1,0 +1,49 @@
+.record {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--aurora-body-2);
+}
+
+.check {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--aurora-violet-text);
+}
+
+.line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--aurora-ink);
+}
+
+.undo {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--aurora-hairline);
+  border-radius: var(--aurora-radius-chip);
+  background: transparent;
+  color: var(--aurora-violet-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.undo:hover:not(:disabled) {
+  background: var(--aurora-surface-2);
+}
+
+.undo:focus-visible {
+  outline: 2px solid var(--aurora-violet-text);
+  outline-offset: 2px;
+}
+
+.undo:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

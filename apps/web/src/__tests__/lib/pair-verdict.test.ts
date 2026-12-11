@@ -209,6 +209,12 @@ describe("latestRouteInsights", () => {
   it("returns null for empty history", () => {
     expect(latestRouteInsights([])).toBeNull();
   });
+
+  it("returns null when flights aren't tracked (bought or never tracked)", () => {
+    const history = [snap(dayIso(1), 1, 1, { route_insights: insights })];
+    expect(latestRouteInsights(history, { trackFlights: false })).toBeNull();
+    expect(latestRouteInsights(history, { trackFlights: true })).toBe(insights);
+  });
 });
 
 describe("routeLevelWord", () => {

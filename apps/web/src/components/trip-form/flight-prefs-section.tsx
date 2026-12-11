@@ -10,6 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
+import { PurchaseRecord } from "../aurora/purchase-record";
+import type { Purchase } from "../../lib/api";
+import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
 import { TagInput } from "./tag-input";
 import { CABIN_CLASSES, STOPS_MODES } from "./constants";
@@ -23,6 +26,10 @@ export interface FlightPrefsSectionProps {
   airlines: string[];
   onToggle: () => void;
   onTrackEnabledChange?: (value: boolean) => void;
+  /** The side's purchase: its record line and Undo replace the tracking switch. */
+  purchase?: Purchase | null;
+  onUndoPurchase?: (purchase: Purchase) => void;
+  isUndoingPurchase?: boolean;
   onCabinChange: (value: string) => void;
   onStopsModeChange: (value: string) => void;
   onAirlinesChange: (value: string[]) => void;
@@ -36,6 +43,9 @@ export function FlightPrefsSection({
   airlines,
   onToggle,
   onTrackEnabledChange = () => {},
+  purchase = null,
+  onUndoPurchase = () => {},
+  isUndoingPurchase = false,
   onCabinChange,
   onStopsModeChange,
   onAirlinesChange,
@@ -45,20 +55,24 @@ export function FlightPrefsSection({
     <CollapsibleSection
       title="Flight Preferences"
       icon={<Plane size={20} />}
-      badge={trackEnabled ? "Tracked" : "Not tracked"}
+      badge={purchase ? PURCHASE_COPY.flight.chip : trackEnabled ? "Tracked" : "Not tracked"}
       isOpen={isOpen}
       onToggle={onToggle}
     >
-      <div className={styles.checkboxRow}>
-        <Checkbox
-          id="track-flights"
-          checked={trackEnabled}
-          onCheckedChange={(v) => onTrackEnabledChange(v === true)}
-        />
-        <Label htmlFor="track-flights" className={styles.checkboxLabel}>
-          Track Flight Prices
-        </Label>
-      </div>
+      {purchase ? (
+        <PurchaseRecord purchase={purchase} onUndo={onUndoPurchase} isUndoing={isUndoingPurchase} />
+      ) : (
+        <div className={styles.checkboxRow}>
+          <Checkbox
+            id="track-flights"
+            checked={trackEnabled}
+            onCheckedChange={(v) => onTrackEnabledChange(v === true)}
+          />
+          <Label htmlFor="track-flights" className={styles.checkboxLabel}>
+            Track Flight Prices
+          </Label>
+        </div>
+      )}
       <div
         className={styles.fieldStack}
         aria-disabled={disabled}
