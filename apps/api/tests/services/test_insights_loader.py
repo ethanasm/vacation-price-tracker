@@ -754,6 +754,22 @@ async def test_undo_rebuilds_only_that_trip(test_session, redis):
     assert _rebuilt(redis, maui) and not _rebuilt(redis, kona)
 
 
+async def test_changing_only_a_purchase_price_rebuilds_that_trip(test_session, redis):
+    me, maui, kona, _ = await _two_warm_trips(test_session, redis)
+    purchase = await buy(test_session, maui, "flight", "512.00")
+    await build(test_session, me)
+    redis.calls.clear()
+    flags = (maui.track_flights, maui.track_hotels)
+    purchase.price = D("498.00")
+    await test_session.commit()
+
+    c = card(await build(test_session, me), maui)
+
+    assert (maui.track_flights, maui.track_hotels) == flags
+    assert c.flights.line == "Booked · $498"
+    assert _rebuilt(redis, maui) and not _rebuilt(redis, kona)
+
+
 async def test_removing_an_offer_rebuilds_only_that_trip(test_session, redis):
     me, maui, kona, _ = await _two_warm_trips(test_session, redis)
     await remove(test_session, maui, "hotel", RITZ)

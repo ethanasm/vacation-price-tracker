@@ -132,15 +132,19 @@ def snapshot_signature(raw_data: dict | None, parsed_flights: Iterable[FlightOff
     """The search a snapshot answered, from its parsed itineraries, then its search URLs.
 
     Each field is taken from the first source that knows it. A shape that
-    isn't recognised is unknown, never an error. Flight offers with no return
-    itinerary and no round-trip total answered a one-way search
-    (``NO_RETURN``).
+    isn't recognised is unknown, never an error. Flight offers with a parsed
+    outbound itinerary, no return itinerary and no round-trip total answered a
+    one-way search (``NO_RETURN``); offers whose itineraries didn't parse are
+    not evidence either way.
     """
     origin = destination = depart = return_ = None
     offers = list(parsed_flights)
-    one_way = bool(offers) and not any(
+    # Only offers with a parsed outbound itinerary are evidence of a one-way search;
+    # an offer whose itineraries didn't parse says nothing about the return.
+    evidence = [o for o in offers if any(itinerary.direction == "outbound" for itinerary in o.itineraries)]
+    one_way = bool(evidence) and not any(
         offer.round_trip_total or any(itinerary.direction == "return" for itinerary in offer.itineraries)
-        for offer in offers
+        for offer in evidence
     )
     for offer in offers:
         for itinerary in offer.itineraries:
@@ -379,7 +383,9 @@ def _verdict(
         if level == "low":
             return "good_price", _ROUTE_SENTENCES[level], True
         if level == "high":
-            return _wait_or_above_low(days_to_departure), _ROUTE_SENTENCES[level], True
+            # Near departure "Above its low" could be false (today may be the low), so it stays learning.
+            action: Action = "learning" if days_to_departure <= NEAR_DEPARTURE_DAYS else "wait"
+            return action, _ROUTE_SENTENCES[level], True
         return "learning", f"Tracking for {counted} day{'' if counted == 1 else 's'}", False
     if current <= low:
         return "buy_now", f"Lowest in {days_tracked} days", False

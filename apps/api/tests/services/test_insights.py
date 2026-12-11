@@ -122,6 +122,22 @@ def test_snapshot_signature_return_is_unknown_for_a_round_trip_total_or_mixed_of
     assert snapshot_signature(None, [_offer(outbound), round_trip]).return_ == date(2027, 3, 8)
 
 
+def test_snapshot_signature_offers_without_itineraries_are_no_one_way_evidence():
+    unparsed = _offer()
+    assert snapshot_signature(None, [unparsed, unparsed]).return_ is None
+    outbound_only = _offer(_itin("outbound", "SFO", "LAX", "2027-03-01T08:00:00"))
+    assert snapshot_signature(None, [unparsed, outbound_only]).return_ == NO_RETURN
+
+
+def test_a_round_trip_snapshot_with_unparsed_itineraries_does_not_cut_the_run():
+    round_trip = trip_signature(_Trip())
+    raw = {"flights": {"searchUrl": "https://skiplagged.com/flights/SFO/LAX/2027-03-01"}}
+    unparsed = snapshot_signature(raw, [_offer(), _offer()])
+    same = Signature("SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8))
+    points = [(at(1), D(1), same), (at(0), D(2), unparsed)]
+    assert [p[1] for p in current_run(points, round_trip, "flight")] == [D(1), D(2)]
+
+
 def test_snapshot_signature_with_no_flights_reads_dates_from_the_hotel_url():
     raw = {"flights": {"data": []}, "hotels": {"searchUrl": "https://skiplagged.com/hotels/la/2027-03-01/2027-03-08"}}
     assert snapshot_signature(raw, []) == Signature(None, None, date(2027, 3, 1), date(2027, 3, 8))
@@ -385,8 +401,9 @@ def test_google_high_while_learning_reads_wait():
 
 
 def test_google_high_near_departure_never_reads_wait():
+    # "Above its low" would be false here: today's 480 is the low. Learning stays learning.
     near = read([500, 480], route=BAND_HIGH, depart=NOW.date() + timedelta(days=NEAR_DEPARTURE_DAYS))
-    assert (near.action, near.chip, near.line) == ("above_low", "Above its low", "Route fares are high right now")
+    assert (near.action, near.chip, near.line) == ("learning", "Still learning", "Route fares are high right now")
 
 
 @pytest.mark.parametrize("route", [BAND_TYPICAL, RouteBandValue(None, None, None), None])
