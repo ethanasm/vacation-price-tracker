@@ -587,6 +587,9 @@ function secondaryCarrierCode(flight: ApiFlightOffer): string | null {
 }
 
 type OfferKind = "flight" | "hotel";
+
+/** Confirmation after a remove; the same copy as mobile. */
+const OFFER_REMOVED_MESSAGE = "Removed from tracking. Restore it from trip settings.";
 type RemoveOfferHandler = (kind: OfferKind, offerKey: string) => void;
 
 /**
@@ -596,11 +599,14 @@ type RemoveOfferHandler = (kind: OfferKind, offerKey: string) => void;
 function RemoveOfferButton({
   kind,
   offerKey,
+  label,
   isRemoving,
   onRemove,
 }: Readonly<{
   kind: OfferKind;
   offerKey: string | null | undefined;
+  /** What the row shows for the offer, so the action names it. */
+  label: string;
   isRemoving: boolean;
   onRemove: RemoveOfferHandler;
 }>) {
@@ -610,6 +616,7 @@ function RemoveOfferButton({
       <button
         type="button"
         className={styles.removeOfferButton}
+        aria-label={`Remove ${label} from tracking`}
         disabled={isRemoving}
         onClick={() => onRemove(kind, offerKey)}
       >
@@ -759,6 +766,7 @@ function FlightRow({
           <RemoveOfferButton
             kind="flight"
             offerKey={flight.stable_key}
+            label={`${airlineName} ${formatPrice(flight.price)}`}
             isRemoving={isRemoving}
             onRemove={onRemove}
           />
@@ -953,6 +961,7 @@ function HotelsList({
                 <RemoveOfferButton
                   kind="hotel"
                   offerKey={hotel.stable_key}
+                  label={hotel.name}
                   isRemoving={isRemoving}
                   onRemove={onRemove}
                 />
@@ -1038,13 +1047,17 @@ export default function TripDetailPage({
   const [requestedChartView, setRequestedChartView] = useState<ChartView>("total");
   const [isRemovingOffer, setIsRemovingOffer] = useState(false);
 
+  // showLoading=true is the initial load: a failure replaces the page with
+  // ErrorState. false is a background refetch (after a remove, a refresh, an
+  // SSE update) over a page already on screen: a failure is a toast and the
+  // current view stays.
   const fetchTripDetails = useCallback(async (showLoading = true) => {
     try {
       if (showLoading) {
         setIsLoading(true);
       }
-      setError(null);
       const response = await api.trips.getDetails(tripId);
+      setError(null);
       setTrip(response.data.trip);
       setPriceHistory(response.data.price_history);
       dispatchSelection({
@@ -1052,7 +1065,11 @@ export default function TripDetailPage({
         snapshot: offerSnapshot(response.data.price_history, trackedSides(response.data.trip)),
       });
     } catch (err) {
-      setError(resolveTripErrorMessage(err));
+      if (showLoading) {
+        setError(resolveTripErrorMessage(err));
+      } else {
+        toast.error(resolveTripErrorMessage(err));
+      }
     } finally {
       if (showLoading) {
         setIsLoading(false);
@@ -1131,6 +1148,7 @@ export default function TripDetailPage({
     setIsRemovingOffer(true);
     try {
       await api.trips.excludeOffer(tripId, kind, offerKey);
+      toast.success(OFFER_REMOVED_MESSAGE);
       // The API drops the offer from the trip's checks and reprices them;
       // refetch, and the selection carries over (see carrySelection).
       await fetchTripDetails(false);

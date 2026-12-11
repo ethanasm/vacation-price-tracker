@@ -66,7 +66,7 @@ describe("RemovedOffersSection", () => {
     expect(
       screen.getByText("Nothing removed. Remove a flight or hotel from its row on the trip page."),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Restore\b/ })).not.toBeInTheDocument();
   });
 
   it("lists flights and hotels under their own subheads, in the order given", () => {
@@ -92,7 +92,7 @@ describe("RemovedOffersSection", () => {
   it("restores an offer, drops its row and tells the page", async () => {
     const { onRestored } = renderSection([united, riverhouse]);
     const row = screen.getByText("United UA508").closest("li") as HTMLElement;
-    await userEvent.click(within(row).getByRole("button", { name: "Restore" }));
+    await userEvent.click(within(row).getByRole("button", { name: /^Restore\b/ }));
     expect(restoreOffer).toHaveBeenCalledWith("t1", "ex-ua");
     await waitFor(() => expect(screen.queryByText("United UA508")).not.toBeInTheDocument());
     expect(onRestored).toHaveBeenCalledTimes(1);
@@ -101,14 +101,14 @@ describe("RemovedOffersSection", () => {
 
   it("is a plain button, not a form submit", () => {
     renderSection([united]);
-    expect(screen.getByRole("button", { name: "Restore" })).toHaveAttribute("type", "button");
+    expect(screen.getByRole("button", { name: /^Restore\b/ })).toHaveAttribute("type", "button");
   });
 
   it("disables the button while restoring", async () => {
     let resolve: () => void = () => {};
     restoreOffer.mockReturnValue(new Promise<void>((r) => (resolve = r)));
     renderSection([united]);
-    const button = screen.getByRole("button", { name: "Restore" });
+    const button = screen.getByRole("button", { name: /^Restore\b/ });
     await userEvent.click(button);
     expect(button).toBeDisabled();
     resolve();
@@ -118,23 +118,39 @@ describe("RemovedOffersSection", () => {
   it("keeps the row and shows the error when restoring fails", async () => {
     restoreOffer.mockRejectedValue(new ApiError(500, "Failed to restore", "Database error"));
     const { onRestored } = renderSection([united]);
-    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Restore\b/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Database error"));
     expect(screen.getByText("United UA508")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Restore" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Restore\b/ })).toBeEnabled();
     expect(onRestored).not.toHaveBeenCalled();
+  });
+
+  it("names each Restore button after its offer", () => {
+    renderSection([united, riverhouse]);
+    expect(screen.getByRole("button", { name: "Restore United UA508" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore Riverhouse" })).toBeInTheDocument();
+  });
+
+  it("treats a 404 as already restored: drops the row and tells the page", async () => {
+    restoreOffer.mockRejectedValue(new ApiError(404, "Not Found", "Removed offer not found"));
+    const { onRestored } = renderSection([united, riverhouse]);
+    await userEvent.click(screen.getByRole("button", { name: "Restore United UA508" }));
+    await waitFor(() => expect(screen.queryByText("United UA508")).not.toBeInTheDocument());
+    expect(onRestored).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByText("Riverhouse")).toBeInTheDocument();
   });
 
   it("shows a generic error for a non-API failure", async () => {
     restoreOffer.mockRejectedValue(new Error("network"));
     renderSection([united]);
-    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Restore\b/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to restore"));
   });
 
   it("shows the empty state once the last offer is restored", async () => {
     renderSection([riverhouse]);
-    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Restore\b/ }));
     await waitFor(() => expect(screen.getByText(/Nothing removed/)).toBeInTheDocument());
   });
 });

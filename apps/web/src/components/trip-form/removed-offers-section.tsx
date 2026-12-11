@@ -35,12 +35,20 @@ export function RemovedOffersSection({ tripId, offers, onRestored }: RemovedOffe
 
   const handleRestore = async (offer: ExcludedOffer) => {
     setRestoringId(offer.id);
-    try {
-      await api.trips.restoreOffer(tripId, offer.id);
+    const dropRow = () => {
       setRestoredIds((prev) => new Set(prev).add(offer.id));
       onRestored();
+    };
+    try {
+      await api.trips.restoreOffer(tripId, offer.id);
+      dropRow();
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.status === 404) {
+        // The removed entry is already gone (restored elsewhere, or the list
+        // is stale): treat it as restored rather than leave a row that 404s
+        // on every retry.
+        dropRow();
+      } else if (err instanceof ApiError) {
         toast.error(err.detail || "Failed to restore");
       } else {
         toast.error("Failed to restore");
@@ -83,6 +91,7 @@ export function RemovedOffersSection({ tripId, offers, onRestored }: RemovedOffe
                       <button
                         type="button"
                         className={styles.restoreButton}
+                        aria-label={`Restore ${offer.label}`}
                         disabled={restoringId !== null}
                         onClick={() => handleRestore(offer)}
                       >
