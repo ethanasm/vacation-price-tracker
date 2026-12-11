@@ -229,8 +229,8 @@ Set `MOCK_SKIPLAGGED_API=true` to use `skiplagged_mock.py` in development.
 (dd/mm/yyyy dates, `cabinClass` M/W/C/F). Responses carry **structured
 per-segment data** (carrier, flight number, airports, ISO times, durations,
 stops, cabin), so no id-string parsing; the full itinerary rides along in
-`raw_data` for the worker's airline filter and the trips router's itinerary
-builder (`_parse_kiwi_flight_offer`). **No server-side pagination** — the
+`raw_data` for the worker's airline filter and the offer parser's itinerary
+builder (`_parse_kiwi_flight_offer` in `services/offers.py`). **No server-side pagination** — the
 schema has no `limit`/`offset`/`page` argument at all, so a search is ~15
 itineraries and `limit` is a client-side truncation. That is the only real gap.
 Sorting and stop/airline filtering are a different matter: `search-flight` *does*
@@ -335,7 +335,7 @@ hidden-city marker, split carrier letters from flight-number digits). Schema mod
 **Normalize provider quirks at the source.** `flight_number` is contractually
 the full carrier-prefixed designator (`"AS3361"`) on every provider path:
 Skiplagged ids parse into `f"{code}{num}"`, and Kiwi values pass through
-`_flight_designator()` in `routers/trips.py`, which prefixes a bare number
+`_flight_designator()` in `services/offers.py`, which prefixes a bare number
 with the segment carrier. Any other provider-specific metadata difference
 gets the same treatment — normalize (or gate by provider) in the mapping
 layer so web/mobile render `/v1/*` fields as-is and never re-derive them

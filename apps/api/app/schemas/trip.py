@@ -291,6 +291,10 @@ class FlightOffer(BaseModel):
     # outbound to fetch the paired returns). Clients render "return included"
     # instead of a return itinerary.
     round_trip_total: bool = False
+    # Provider-agnostic identity of this flight combination, stable across
+    # refreshes (app.services.offers.flight_offer_key). None when the offer
+    # lacks a flight number or leg date to build one from.
+    stable_key: str | None = None
 
 
 class HotelOffer(BaseModel):
@@ -302,6 +306,8 @@ class HotelOffer(BaseModel):
     rating: int | None = None
     address: str | None = None
     description: str | None = None
+    # Identity of this hotel across refreshes (app.services.offers.hotel_offer_key).
+    stable_key: str | None = None
 
 
 class RouteInsights(BaseModel):
