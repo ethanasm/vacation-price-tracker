@@ -8,7 +8,7 @@
  * nothing-left-to-track state.
  */
 import type { Purchase, PurchaseCreate, PurchaseKind } from './api/client';
-import { ApiError } from './api/errors';
+import { ApiError, isProblem } from './api/errors';
 import { addDaysIso, parseIsoDate } from './trip-form';
 import type { TrackedSides } from './offer-snapshot';
 import type { ChartPoint } from './aurora';
@@ -182,13 +182,18 @@ export function markPrefill(
 // Whole digits, then optionally 1 or 2 decimals: `12.` and `.5` are refused, as on web.
 const PRICE_RE = /^\d+(\.\d{1,2})?$/;
 
+/** The typed price without a dollar sign, thousands separators or spaces, as on web: `$1,488` → `1488`. */
+function plainPrice(price: string): string {
+  return price.replace(/[$,\s]/g, '');
+}
+
 /** The API's limits, checked before sending so the form can say what's wrong (web's copy). */
 export function validatePurchaseForm(form: PurchaseForm, today: string): PurchaseFormErrors {
   const errors: PurchaseFormErrors = {};
   const label = form.label.trim();
   if (!label || label.length > MAX_LABEL) errors.label = 'Name what you bought (up to 200 characters)';
 
-  const price = form.price.trim();
+  const price = plainPrice(form.price);
   const amount = Number.parseFloat(price);
   if (!PRICE_RE.test(price) || !Number.isFinite(amount) || amount <= 0 || amount > MAX_PRICE) {
     errors.price = 'Enter what you paid, up to $100,000';
@@ -206,7 +211,7 @@ export function validatePurchaseForm(form: PurchaseForm, today: string): Purchas
 export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerKey: string | null | undefined): PurchaseCreate {
   const body: PurchaseCreate = {
     kind,
-    price: (toCents(form.price.trim()) / 100).toFixed(2),
+    price: (toCents(plainPrice(form.price)) / 100).toFixed(2),
     purchased_on: form.date.trim(),
     label: form.label.trim(),
   };
@@ -215,12 +220,14 @@ export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerK
 }
 
 /**
- * A mark refused because the trip changed elsewhere (409 already bought, 422
- * the side isn't tracked): retrying can't succeed, so the sheet closes and the
- * trip refetches. Anything else keeps the sheet open to retry.
+ * A mark refused because the trip changed elsewhere (409 already bought or
+ * any other conflict, 422 the side isn't tracked): retrying can't succeed, so
+ * the sheet closes and the trip refetches. A refused input (422
+ * validation-error), a network error or anything else keeps the sheet open
+ * with what was typed. Matches web's closesMarkForm.
  */
 export function closesMarkSheet(err: unknown): boolean {
-  return err instanceof ApiError && (err.status === 409 || err.status === 422);
+  return err instanceof ApiError && (err.status === 409 || isProblem(err, 'side-not-tracked'));
 }
 
 /**

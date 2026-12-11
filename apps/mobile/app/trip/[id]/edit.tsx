@@ -32,7 +32,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '@/lib/theme';
 import { useApiClient } from '@/lib/api/provider';
 import type { ExcludedOffer, Purchase, PurchaseKind, TripDetail } from '@/lib/api/client';
-import { ApiError } from '@/lib/api/errors';
+import { ApiError, isProblem } from '@/lib/api/errors';
 import { buildTripUpdate, seedThreshold } from '@/lib/trip-edit';
 import { REMOVED_NOTICE_MS, isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
 import {
@@ -237,6 +237,15 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
       void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
       router.back();
+    },
+    onError: (err) => {
+      // Bought elsewhere since this screen loaded: refetch so the purchase
+      // shows and the sync above turns its switch off, as on web. The
+      // server's message shows beside Save.
+      if (isProblem(err, 'side-bought')) {
+        void queryClient.invalidateQueries({ queryKey: ['trips'] });
+        void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+      }
     },
   });
 

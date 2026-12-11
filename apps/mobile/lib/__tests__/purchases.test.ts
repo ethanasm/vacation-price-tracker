@@ -232,6 +232,15 @@ describe('validatePurchaseForm', () => {
     }
   });
 
+  it('accepts a dollar sign, thousands separators and spaces, as on web', () => {
+    for (const price of ['$1,488', '1,488', '$1,488.50', ' $ 1,488 ', '$100,000']) {
+      assert.equal(validatePurchaseForm({ ...ok, price }, today).price, undefined, price);
+    }
+    for (const price of ['$', '$100,000.01', '1,488.505', '$-5']) {
+      assert.ok(validatePurchaseForm({ ...ok, price }, today).price, price);
+    }
+  });
+
   it('needs a date from 2020-01-01 to tomorrow', () => {
     assert.ok(validatePurchaseForm({ ...ok, date: '' }, today).date);
     assert.ok(validatePurchaseForm({ ...ok, date: '2019-12-31' }, today).date);
@@ -248,6 +257,11 @@ describe('buildPurchaseBody', () => {
     );
   });
 
+  it('sends a formatted price as plain digits', () => {
+    assert.equal(buildPurchaseBody('hotel', { label: 'The Grand', price: '$1,488.5', date: '2026-12-09' }, null).price, '1488.50');
+    assert.equal(buildPurchaseBody('hotel', { label: 'The Grand', price: '1,488', date: '2026-12-09' }, null).price, '1488.00');
+  });
+
   it('leaves offer_key out when there was no pick', () => {
     assert.deepEqual(buildPurchaseBody('flight', { label: 'Alaska', price: '512', date: '2026-12-09' }, null), {
       kind: 'flight',
@@ -259,9 +273,21 @@ describe('buildPurchaseBody', () => {
 });
 
 describe('closesMarkSheet', () => {
-  it('closes the sheet when the trip changed elsewhere (409 or 422), not on a failure worth retrying', () => {
-    assert.equal(closesMarkSheet(new ApiError(409, 'Conflict', 'Flights are already bought')), true);
-    assert.equal(closesMarkSheet(new ApiError(422, 'Unprocessable', 'This trip does not track hotels')), true);
+  const problem = (slug: string) => `https://vacation-price-tracker.dev/problems/${slug}`;
+
+  it('closes the sheet when the trip changed elsewhere: already bought, side not tracked, any conflict', () => {
+    assert.equal(closesMarkSheet(new ApiError(409, 'Conflict', 'Flights are already bought', problem('already-bought'))), true);
+    assert.equal(
+      closesMarkSheet(new ApiError(422, 'Unprocessable', 'This trip does not track hotels', problem('side-not-tracked'))),
+      true,
+    );
+    assert.equal(closesMarkSheet(new ApiError(409, 'Conflict', 'The trip changed', problem('conflict'))), true);
+    assert.equal(closesMarkSheet(new ApiError(409, 'Conflict')), true);
+  });
+
+  it('keeps the sheet and what was typed on a refused input or a failure worth retrying', () => {
+    assert.equal(closesMarkSheet(new ApiError(422, 'Unprocessable', 'price: bad', problem('validation-error'))), false);
+    assert.equal(closesMarkSheet(new ApiError(422, 'Unprocessable')), false);
     assert.equal(closesMarkSheet(new ApiError(500, 'Server Error')), false);
     assert.equal(closesMarkSheet(new ApiError(404, 'Not Found')), false);
     assert.equal(closesMarkSheet(new NetworkError()), false);

@@ -313,6 +313,21 @@ describe('PriceChart purchase marker', () => {
     assert.equal(xOf(before), xOf(first));
   });
 
+  it('stacks the labels of two purchases on the same day so they do not overlap', () => {
+    const r = renderChart([
+      { kind: 'flight', day: '2026-12-09', label: 'Flights bought · $512' },
+      { kind: 'hotel', day: '2026-12-09', label: 'Hotel booked · $1,488' },
+    ]);
+    const styleOf = (kind) =>
+      Object.assign({}, ...[].concat(byTestId(r, 'rn-text', `chart-marker-label-${kind}`)[0].props.style).filter(Boolean));
+    const flight = styleOf('flight');
+    const hotel = styleOf('hotel');
+    // Same line, same side: only the height tells them apart.
+    assert.equal(xOf(r), byTestId(r, 'svg-line', 'chart-marker-hotel')[0].props.x1);
+    assert.equal(flight.right, hotel.right);
+    assert.ok(hotel.bottom - flight.bottom >= 14, 'the second label sits a line above the first');
+  });
+
   it('keeps the label inside the plot at the right edge', () => {
     const r = renderChart([{ kind: 'flight', day: '2026-12-10', label: 'Flights bought · $512' }]);
     const style = Object.assign({}, ...[].concat(markerLabel(r).props.style).filter(Boolean));

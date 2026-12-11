@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiClient } from '../client';
-import { ApiError, AuthError, NetworkError } from '../errors';
+import { ApiError, AuthError, NetworkError, isProblem } from '../errors';
 import { configureTelemetry } from '../../telemetry';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -635,6 +635,31 @@ test('markBought surfaces a 409 as ApiError carrying the server detail', async (
       client.markBought('t1', { kind: 'flight', price: '1.00', purchased_on: '2026-12-09', label: 'x' }),
     (err: unknown) => err instanceof ApiError && err.status === 409 && err.detail === 'Flights are already bought',
   );
+});
+
+test('an ApiError carries the problem type, so a caller can tell 409s apart', async () => {
+  const type = 'https://vacation-price-tracker.dev/problems/side-bought';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Conflict', detail: 'That side is bought', type }, 409),
+  });
+  await assert.rejects(
+    () => client.markBought('t1', { kind: 'flight', price: '1.00', purchased_on: '2026-12-09', label: 'x' }),
+    (err: unknown) => err instanceof ApiError && err.type === type && isProblem(err, 'side-bought'),
+  );
+});
+
+test('isProblem matches an ApiError by its problem type slug', () => {
+  const type = (slug: string) => `https://vacation-price-tracker.dev/problems/${slug}`;
+  assert.equal(isProblem(new ApiError(409, 'Conflict', 'x', type('side-bought')), 'side-bought'), true);
+  assert.equal(isProblem(new ApiError(409, 'Conflict', 'x', type('duplicate-trip-name')), 'side-bought'), false);
+  // A slug that only ends the same way is not a match.
+  assert.equal(isProblem(new ApiError(409, 'Conflict', 'x', type('not-side-bought')), 'side-bought'), false);
+  assert.equal(isProblem(new ApiError(409, 'Conflict'), 'side-bought'), false);
+  assert.equal(isProblem(new NetworkError(), 'side-bought'), false);
+  assert.equal(isProblem(undefined, 'side-bought'), false);
 });
 
 test('undoPurchase DELETEs the purchase and tolerates a 204 empty body', async () => {

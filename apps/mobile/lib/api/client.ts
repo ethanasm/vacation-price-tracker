@@ -173,7 +173,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
   /** Throws ApiError (reporting telemetry) when the response is not ok. */
   async function ensureOk(res: Response, path: string): Promise<void> {
     if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+      const body = (await res.json().catch(() => ({}))) as { title?: string; detail?: string; type?: string };
       // Every failed API op reports (the mobile analogue of showbook's
       // errorReporterLink → mobile.trpc.error): server faults at error,
       // client-side 4xx at warn.
@@ -182,7 +182,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         level: res.status >= 500 ? 'error' : 'warn',
         context: { path, status: res.status },
       });
-      throw new ApiError(res.status, body.title ?? `Request failed (${res.status})`, body.detail);
+      throw new ApiError(res.status, body.title ?? `Request failed (${res.status})`, body.detail, body.type);
     }
   }
 
