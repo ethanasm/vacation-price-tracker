@@ -30,7 +30,7 @@ import { useApiClient } from '@/lib/api/provider';
 import type { ExcludedOffer, TripDetail } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { buildTripUpdate, seedThreshold } from '@/lib/trip-edit';
-import { removedOfferGroups } from '@/lib/removed-offers';
+import { isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
 import {
   MAX_DATE_DAYS_OUT,
   addDaysIso,
@@ -209,15 +209,21 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   // form above was seeded once, so unsaved edits survive. A restored row drops
   // right away, before the refetch lands.
   const [restoredIds, setRestoredIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const markRestored = (offer: ExcludedOffer) => {
+    setRestoredIds((prev) => new Set(prev).add(offer.id));
+    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+    void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
+  };
   const restore = useMutation({
     mutationFn: (offer: ExcludedOffer) => api.restoreOffer(trip.id, offer.id),
-    onSuccess: (_data, offer) => {
-      setRestoredIds((prev) => new Set(prev).add(offer.id));
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      void queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
-    },
-    onError: (err) => {
-      // A 404 can mean the removed offer is already gone; the detail says which.
+    onSuccess: (_data, offer) => markRestored(offer),
+    onError: (err, offer) => {
+      // 404: the removed entry is already gone, so treat it as restored
+      // rather than leave a row that 404s on every retry.
+      if (isRestoreGone(err)) {
+        markRestored(offer);
+        return;
+      }
       Alert.alert(
         'Failed to restore',
         err instanceof ApiError ? err.detail : 'Please try again in a moment.',

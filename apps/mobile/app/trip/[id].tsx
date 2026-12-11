@@ -9,6 +9,7 @@ import {
   Alert,
   Animated,
   Platform,
+  AccessibilityInfo,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,6 +46,7 @@ import { offerSelectionReducer, offerSetKey } from '@/lib/offer-selection';
 import type { ExcludedOfferKind, TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
+import { OFFER_REMOVED_MESSAGE, REMOVED_NOTICE_MS, removedNoticePlacement } from '@/lib/removed-offers';
 
 const MAX_VISIBLE = 4;
 
@@ -259,10 +261,22 @@ function TripDetailBody({
   // the selection carries over.
   const api = useApiClient();
   const queryClient = useQueryClient();
+  // A brief inline confirmation under the offers after a remove (this
+  // screen's Alerts are for failures). It clears itself after a few seconds;
+  // another remove restarts the clock.
+  const [removedNotice, setRemovedNotice] = React.useState<{ kind: ExcludedOfferKind; at: number } | null>(null);
+  React.useEffect(() => {
+    if (!removedNotice) return;
+    const timer = setTimeout(() => setRemovedNotice(null), REMOVED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [removedNotice]);
   const removeOffer = useMutation({
     mutationFn: ({ kind, offerKey }: { kind: ExcludedOfferKind; offerKey: string }) =>
       api.excludeOffer(trip.id, kind, offerKey),
-    onSuccess: async () => {
+    onSuccess: async (_data, { kind }) => {
+      setRemovedNotice({ kind, at: Date.now() });
+      // Android reads the notice through its live region; iOS needs an announcement.
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(OFFER_REMOVED_MESSAGE);
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
       // Awaited so the action stays disabled until the shorter list lands.
       await queryClient.invalidateQueries({ queryKey: ['trip', trip.id] });
@@ -396,6 +410,20 @@ function TripDetailBody({
     </>
   );
 
+  const noticeKind = removedNoticePlacement(removedNotice?.kind ?? null, {
+    flights: flights.length,
+    hotels: hotels.length,
+  });
+  const removedNoticeLine = (
+    <Text
+      testID="offer-removed-notice"
+      accessibilityLiveRegion="polite"
+      style={[styles.removedNotice, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}
+    >
+      {OFFER_REMOVED_MESSAGE}
+    </Text>
+  );
+
   // The scrollable flight/hotel sections (shared by both platforms).
   const sections = (
     <>
@@ -419,6 +447,7 @@ function TripDetailBody({
           {flights.length > MAX_VISIBLE && !showAllFlights ? (
             <ShowMore count={flights.length - MAX_VISIBLE} onPress={() => setShowAllFlights(true)} />
           ) : null}
+          {noticeKind === 'flight' ? removedNoticeLine : null}
         </View>
       ) : null}
 
@@ -442,6 +471,7 @@ function TripDetailBody({
           {hotels.length > MAX_VISIBLE && !showAllHotels ? (
             <ShowMore count={hotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
           ) : null}
+          {noticeKind === 'hotel' ? removedNoticeLine : null}
         </View>
       ) : null}
 
@@ -459,6 +489,7 @@ function TripDetailBody({
           </Text>
         )
       ) : null}
+      {noticeKind === 'end' ? removedNoticeLine : null}
     </>
   );
 
@@ -625,6 +656,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   empty: { fontSize: 14, textAlign: 'center', paddingVertical: 30 },
+  removedNotice: { fontSize: 13, textAlign: 'center', paddingTop: 8 },
   fetchingWrap: { alignItems: 'center', gap: 10, paddingVertical: 30 },
   fetchingText: { fontSize: 14, textAlign: 'center' },
 });

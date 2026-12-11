@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ExcludedOffer } from '../api/client';
-import { removedOfferGroups } from '../removed-offers';
+import { ApiError, NetworkError } from '../api/errors';
+import { OFFER_REMOVED_MESSAGE, isRestoreGone, removedNoticePlacement, removedOfferGroups } from '../removed-offers';
 
 const offer = (id: string, kind: 'flight' | 'hotel'): ExcludedOffer => ({
   id,
@@ -42,5 +43,38 @@ describe('removedOfferGroups', () => {
       [['flight', ['f1']]],
     );
     assert.deepEqual(removedOfferGroups([offer('f1', 'flight')], new Set(['f1'])), []);
+  });
+});
+
+describe('isRestoreGone', () => {
+  it('is true only for an API 404', () => {
+    assert.equal(isRestoreGone(new ApiError(404, 'Not Found', 'Removed offer not found')), true);
+    assert.equal(isRestoreGone(new ApiError(500, 'Server Error')), false);
+    assert.equal(isRestoreGone(new ApiError(403, 'Forbidden')), false);
+    assert.equal(isRestoreGone(new NetworkError()), false);
+    assert.equal(isRestoreGone(new Error('boom')), false);
+    assert.equal(isRestoreGone(undefined), false);
+  });
+});
+
+describe('OFFER_REMOVED_MESSAGE', () => {
+  it('matches the web confirmation copy', () => {
+    assert.equal(OFFER_REMOVED_MESSAGE, 'Removed from tracking. Restore it from trip settings.');
+  });
+});
+
+describe('removedNoticePlacement', () => {
+  it('is null with nothing to confirm', () => {
+    assert.equal(removedNoticePlacement(null, { flights: 3, hotels: 2 }), null);
+  });
+
+  it('goes under the list the offer was removed from', () => {
+    assert.equal(removedNoticePlacement('flight', { flights: 3, hotels: 0 }), 'flight');
+    assert.equal(removedNoticePlacement('hotel', { flights: 0, hotels: 2 }), 'hotel');
+  });
+
+  it('goes after the sections once that list is empty', () => {
+    assert.equal(removedNoticePlacement('flight', { flights: 0, hotels: 2 }), 'end');
+    assert.equal(removedNoticePlacement('hotel', { flights: 3, hotels: 0 }), 'end');
   });
 });
