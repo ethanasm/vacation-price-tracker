@@ -420,7 +420,7 @@ class TestSubmitElicitationEndpoint:
                     with patch(
                         "app.routers.chat._get_user_trips_for_context",
                         new_callable=AsyncMock,
-                        return_value=([], {}),
+                        return_value=([], {}, {}),
                     ):
                         # Mock chat_service.continue_after_elicitation
                         with patch.object(
@@ -490,7 +490,7 @@ class TestSubmitElicitationEndpoint:
                     with patch(
                         "app.routers.chat._get_user_trips_for_context",
                         new_callable=AsyncMock,
-                        return_value=([], {}),
+                        return_value=([], {}, {}),
                     ):
                         # Mock chat_service.continue_after_elicitation
                         with patch.object(
@@ -637,7 +637,7 @@ class TestSubmitElicitationEndpoint:
                     with patch(
                         "app.routers.chat._get_user_trips_for_context",
                         new_callable=AsyncMock,
-                        return_value=([], {}),
+                        return_value=([], {}, {}),
                     ):
                         # Mock chat_service.continue_after_elicitation
                         with patch.object(
@@ -706,7 +706,7 @@ class TestSubmitElicitationEndpoint:
                     with patch(
                         "app.routers.chat._get_user_trips_for_context",
                         new_callable=AsyncMock,
-                        return_value=([], {}),
+                        return_value=([], {}, {}),
                     ):
                         # Mock chat_service.continue_after_elicitation
                         with patch.object(
@@ -793,7 +793,7 @@ class TestSubmitElicitationEndpoint:
                     with patch(
                         "app.routers.chat._get_user_trips_for_context",
                         new_callable=AsyncMock,
-                        return_value=([], {}),
+                        return_value=([], {}, {}),
                     ):
                         # Mock chat_service.continue_after_elicitation
                         with patch.object(

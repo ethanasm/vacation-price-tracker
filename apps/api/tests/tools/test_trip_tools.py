@@ -1356,3 +1356,159 @@ async def test_create_trip_duplicate_name_per_user(test_session):
     result3 = await tool.execute(args, str(user1.id), test_session)
     assert result3.success is False
     assert "already exists" in result3.error
+
+
+# =============================================================================
+# Purchases: tools mention them and never price a bought side
+# =============================================================================
+
+
+async def _buy(test_session, trip: Trip, kind: str, price: str = "512", label: str = "UA 670 / UA 672") -> None:
+    from app.models.trip_purchase import TripPurchase
+
+    test_session.add(
+        TripPurchase(trip_id=trip.id, kind=kind, price=Decimal(price), purchased_on=date(2026, 12, 10), label=label)
+    )
+    setattr(trip, "track_flights" if kind == "flight" else "track_hotels", False)
+    test_session.add(trip)
+    await test_session.commit()
+
+
+def _priced_snapshot(trip: Trip) -> PriceSnapshot:
+    snapshot = PriceSnapshot(
+        trip_id=trip.id,
+        flight_price=Decimal("480"),
+        hotel_price=Decimal("900"),
+        total_price=Decimal("1380"),
+        raw_data={},
+        created_at=datetime.now(UTC),
+    )
+    return snapshot
+
+
+@pytest.mark.asyncio
+async def test_list_trips_mentions_purchases_and_prices_the_remaining_side(test_session):
+    user = await create_test_user(test_session, "list-bought@example.com")
+    trip = await create_test_trip(test_session, user.id, "Bought List")
+    test_session.add(_priced_snapshot(trip))
+    await _buy(test_session, trip, "flight")
+
+    result = await ListTripsTool().execute({}, str(user.id), test_session)
+
+    [data] = result.data["trips"]
+    assert data["current_price"] == 900.0
+    assert data["everything_booked"] is False
+    assert data["purchases"] == [
+        {"kind": "flight", "price": 512.0, "purchased_on": "2026-12-10", "label": "UA 670 / UA 672"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_list_trips_marks_a_fully_booked_trip(test_session):
+    user = await create_test_user(test_session, "list-booked@example.com")
+    trip = await create_test_trip(test_session, user.id, "Booked List")
+    test_session.add(_priced_snapshot(trip))
+    await _buy(test_session, trip, "flight")
+    await _buy(test_session, trip, "hotel", "900", "The Ritz")
+
+    result = await ListTripsTool().execute({}, str(user.id), test_session)
+
+    [data] = result.data["trips"]
+    assert data["current_price"] is None
+    assert data["everything_booked"] is True
+    assert [p["kind"] for p in data["purchases"]] == ["flight", "hotel"]
+
+
+@pytest.mark.asyncio
+async def test_get_trip_details_mentions_purchases_and_the_adjusted_alert(test_session):
+    user = await create_test_user(test_session, "detail-bought@example.com")
+    trip = await create_test_trip(test_session, user.id, "Bought Detail")
+    test_session.add(_priced_snapshot(trip))
+    test_session.add(
+        NotificationRule(trip_id=trip.id, threshold_type=ThresholdType.TRIP_TOTAL, threshold_value=Decimal("2000"))
+    )
+    await _buy(test_session, trip, "flight", "600")
+
+    result = await GetTripDetailsTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    data = result.data
+    assert data["purchases"] == [
+        {"kind": "flight", "price": 600.0, "purchased_on": "2026-12-10", "label": "UA 670 / UA 672"}
+    ]
+    assert data["everything_booked"] is False
+    assert data["notification"]["adjustment"] == (
+        "Watching hotels under $1,400: your $2,000 trip budget minus the $600 you paid for flights."
+    )
+    [point] = data["price_history"]
+    assert point == {"date": point["date"], "flight": None, "hotel": 900.0, "total": 900.0}
+
+
+@pytest.mark.asyncio
+async def test_get_trip_details_without_purchases_has_no_adjustment(test_session):
+    user = await create_test_user(test_session, "detail-plain@example.com")
+    trip = await create_test_trip(test_session, user.id, "Plain Detail")
+    test_session.add(
+        NotificationRule(trip_id=trip.id, threshold_type=ThresholdType.TRIP_TOTAL, threshold_value=Decimal("2000"))
+    )
+    await test_session.commit()
+
+    result = await GetTripDetailsTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.data["purchases"] == []
+    assert result.data["notification"]["adjustment"] is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_trip_prices_with_nothing_left_to_track(test_session, monkeypatch, mock_redis):
+    user = await create_test_user(test_session, "refresh-booked@example.com")
+    trip = await create_test_trip(test_session, user.id, "Booked Refresh")
+    await _buy(test_session, trip, "flight")
+    await _buy(test_session, trip, "hotel", "900", "The Ritz")
+
+    mock_redis.set = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.tools.trigger_refresh.redis_client", mock_redis)
+    mock_trigger = AsyncMock()
+    monkeypatch.setattr("app.tools.trigger_refresh.trigger_price_check_workflow", mock_trigger)
+
+    result = await RefreshTripPricesTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.success is False
+    assert "Everything on 'Booked Refresh' is booked" in result.error
+    mock_trigger.assert_not_called()
+    mock_redis.set.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_refresh_trip_prices_with_one_side_bought_still_refreshes(test_session, monkeypatch, mock_redis):
+    user = await create_test_user(test_session, "refresh-half@example.com")
+    trip = await create_test_trip(test_session, user.id, "Half Refresh")
+    await _buy(test_session, trip, "flight")
+
+    mock_redis.set = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.tools.trigger_refresh.redis_client", mock_redis)
+    mock_trigger = AsyncMock()
+    monkeypatch.setattr("app.tools.trigger_refresh.trigger_price_check_workflow", mock_trigger)
+
+    result = await RefreshTripPricesTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.success is True
+    mock_trigger.assert_called_once_with(trip.id)
+
+
+@pytest.mark.asyncio
+async def test_resume_trip_with_nothing_left_to_track_starts_no_check(test_session, monkeypatch):
+    user = await create_test_user(test_session, "resume-booked@example.com")
+    trip = await create_test_trip(test_session, user.id, "Booked Resume", TripStatus.PAUSED)
+    await _buy(test_session, trip, "flight")
+    await _buy(test_session, trip, "hotel", "900", "The Ritz")
+
+    mock_trigger = AsyncMock()
+    monkeypatch.setattr("app.tools.pause_resume.trigger_price_check_workflow", mock_trigger)
+
+    result = await ResumeTripTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.success is True
+    assert result.data["status"] == "active"
+    assert "everything on it is booked" in result.data["message"].lower()
+    assert "fetching" not in result.data["message"].lower()
+    mock_trigger.assert_not_called()

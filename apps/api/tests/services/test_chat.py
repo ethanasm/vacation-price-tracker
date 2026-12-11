@@ -1342,3 +1342,31 @@ class TestSingletonChatService:
 
         assert chat_service is not None
         assert isinstance(chat_service, ChatService)
+
+
+@pytest.mark.asyncio
+@patch("app.services.chat.enforce_conversation_limit", new_callable=AsyncMock)
+@patch("app.services.chat.build_system_prompt", return_value="prompt")
+async def test_send_message_builds_the_prompt_with_trip_purchases(mock_build, _mock_limit):
+    conv_svc = MagicMock(spec=ConversationService)
+    conv_svc.get_or_create_conversation = AsyncMock(return_value=make_conversation())
+    conv_svc.add_message = AsyncMock(return_value=make_message())
+    conv_svc.get_messages_for_context = AsyncMock(return_value=[])
+    conv_svc.messages_to_groq_format = MagicMock(return_value=[])
+    conv_svc.prune_old_messages = AsyncMock(return_value=0)
+    groq = MagicMock(spec=GroqClient)
+
+    async def mock_chat(*args, **kwargs):
+        yield GroqChatChunk(content="Hello!")
+        yield GroqChatChunk(finish_reason="stop")
+
+    groq.chat = mock_chat
+    service = ChatService(conversation_svc=conv_svc, groq_client_instance=groq, mcp_router=MagicMock(spec=MCPRouter))
+    user = make_user()
+    purchases = {"trip-1": ("bought",)}
+
+    await collect_chunks(
+        service.send_message(user=user, message="Hi", db=AsyncMock(), trip_prices={}, trip_purchases=purchases)
+    )
+
+    mock_build.assert_called_once_with(user, None, {}, purchases)

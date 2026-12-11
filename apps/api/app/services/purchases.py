@@ -10,7 +10,7 @@ email.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.core.constants import ThresholdType
 from app.services.excluded_offers import BoughtSide
@@ -63,6 +63,35 @@ def format_money(value: Decimal) -> str:
     if cents == cents.to_integral_value():
         return f"${cents:,.0f}"
     return f"${cents:,.2f}"
+
+
+def has_side_to_track(trip: _Trip, bought: Iterable[BoughtSide]) -> bool:
+    """True when some side is tracked and not bought.
+
+    A bought side counts as untracked whatever its stored flag says. A trip
+    with no side left is not checked: no sweep, no refresh, no alert.
+    """
+    kinds = {side.kind for side in bought}
+    return (trip.track_flights and "flight" not in kinds) or (trip.track_hotels and "hotel" not in kinds)
+
+
+_PURCHASE_VERB = {"flight": "flights bought", "hotel": "hotel booked"}
+
+
+def describe_purchase(side: BoughtSide) -> str:
+    """``flights bought Dec 10 for $512``: a purchase in a sentence, without its label."""
+    day = side.purchased_on
+    return f"{_PURCHASE_VERB[side.kind]} {day:%b} {day.day} for {format_money(side.price)}"
+
+
+def purchase_facts(side: BoughtSide) -> dict[str, Any]:
+    """A purchase as plain JSON values, for the chat tools."""
+    return {
+        "kind": side.kind,
+        "price": float(side.price),
+        "purchased_on": side.purchased_on.isoformat(),
+        "label": side.label,
+    }
 
 
 def _off(reason: str) -> EffectiveAlert:

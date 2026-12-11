@@ -8,7 +8,13 @@ from decimal import Decimal
 import pytest
 from app.core.constants import ThresholdType
 from app.services.excluded_offers import BoughtSide
-from app.services.purchases import EffectiveAlert, effective_alert, format_money
+from app.services.purchases import (
+    EffectiveAlert,
+    describe_purchase,
+    effective_alert,
+    format_money,
+    has_side_to_track,
+)
 
 
 @dataclass
@@ -191,3 +197,20 @@ def test_bought_side_counts_as_untracked_even_if_the_flag_lags():
     assert effective_alert(rule, _Trip(), [_bought("flight")]) == _off("Off: flights are bought.")
     both = effective_alert(_Rule(), _Trip(), [_bought("flight"), _bought("hotel")])
     assert both == _off("Off: everything is booked.")
+
+
+def test_has_side_to_track():
+    assert has_side_to_track(_Trip(), []) is True
+    assert has_side_to_track(FLIGHTS_BOUGHT, [_bought("flight")]) is True
+    assert has_side_to_track(_Trip(track_hotels=False), [_bought("flight")]) is False
+    assert has_side_to_track(_Trip(track_flights=False, track_hotels=False), []) is False
+    # A stale true flag on a bought side does not count as tracked.
+    assert has_side_to_track(_Trip(), [_bought("flight"), _bought("hotel")]) is False
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [("flight", "flights bought Dec 1 for $512"), ("hotel", "hotel booked Dec 1 for $512")],
+)
+def test_describe_purchase(kind, expected):
+    assert describe_purchase(_bought(kind)) == expected

@@ -12,6 +12,7 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.schemas.mcp import ToolResult
 from app.services.excluded_offers import load_trip_exclusions
+from app.services.purchases import effective_alert, has_side_to_track, purchase_facts
 from app.services.snapshot_prices import snapshot_prices
 from app.tools.base import BaseTool
 
@@ -26,7 +27,8 @@ class GetTripDetailsTool(BaseTool):
     name = "get_trip_details"
     description = (
         "Get detailed information about a specific trip including flight preferences, "
-        "hotel preferences, notification settings, and price history."
+        "hotel preferences, notification settings, price history, and the flights or hotel "
+        "the user already bought (a bought side is no longer tracked or priced)."
     )
 
     async def execute(
@@ -124,17 +126,24 @@ class GetTripDetailsTool(BaseTool):
                 "preferred_views": hotel_prefs.preferred_views,
             }
 
-        # Add notification settings
+        # Removed offers and purchases: a bought side is absent from every price
+        exclusions = await load_trip_exclusions(db, trip_id)
+        data["purchases"] = [purchase_facts(side) for side in exclusions.bought]
+        data["everything_booked"] = not has_side_to_track(trip, exclusions.bought)
+
+        # Add notification settings, with why the alert in force differs from
+        # the stored rule once a side is bought
         if notification_rule:
+            effective = effective_alert(notification_rule, trip, exclusions.bought)
             data["notification"] = {
                 "threshold_type": notification_rule.threshold_type.value,
                 "threshold_value": float(notification_rule.threshold_value),
                 "notify_without_threshold": notification_rule.notify_without_threshold,
                 "email_enabled": notification_rule.email_enabled,
+                "adjustment": effective.reason if effective else None,
             }
 
-        # Add price history, priced without the offers removed from tracking
-        exclusions = await load_trip_exclusions(db, trip_id)
+        # Add price history, priced without removed offers and bought sides
         data["price_history"] = []
         for s in snapshots:
             flight, hotel, total = snapshot_prices(s, exclusions)

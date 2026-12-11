@@ -110,7 +110,7 @@ async def test_chat_context_prices_use_stay_totals(test_session):
     test_session.add(mixed_basis_snapshot(trip.id))
     await test_session.commit()
 
-    _, prices = await _get_user_trips_for_context(user.id, test_session)
+    _, prices, _ = await _get_user_trips_for_context(user.id, test_session)
 
     assert prices == {str(trip.id): 749.39}
 
@@ -468,7 +468,7 @@ async def test_chat_context_ignores_excluded_offers(test_session):
     test_session.add(plain)
     await test_session.commit()
 
-    _, prices = await _get_user_trips_for_context(user.id, test_session)
+    _, prices, _ = await _get_user_trips_for_context(user.id, test_session)
 
     assert prices == {str(trip.id): 550.0, str(other.id): 500.0}
 
@@ -592,6 +592,42 @@ async def test_chat_context_drops_a_bought_side(test_session):
     )
     await test_session.commit()
 
-    _, prices = await _get_user_trips_for_context(user.id, test_session)
+    _, prices, _ = await _get_user_trips_for_context(user.id, test_session)
 
     assert prices == {str(trip.id): 200.0}
+
+
+
+@pytest.mark.asyncio
+async def test_chat_context_returns_the_trip_purchases(test_session):
+    user = await create_test_user(test_session, "chat-purchases@example.com")
+    trip = await create_test_trip(test_session, user.id, "Bought Context")
+    other = await create_test_trip(test_session, user.id, "Nothing Bought")
+    test_session.add(
+        TripPurchase(trip_id=trip.id, kind="hotel", price=Decimal("900"), purchased_on=date(2026, 8, 2), label="Ritz")
+    )
+    await test_session.commit()
+
+    _, _, purchases = await _get_user_trips_for_context(user.id, test_session)
+
+    [side] = purchases[str(trip.id)]
+    assert (side.kind, side.price, side.purchased_on) == ("hotel", Decimal("900"), date(2026, 8, 2))
+    assert str(other.id) not in purchases
+
+
+@pytest.mark.asyncio
+async def test_sse_stream_drops_a_bought_side(test_session):
+    user = await create_test_user(test_session, "sse-bought@example.com")
+    trip = await create_test_trip(test_session, user.id, "SSE Bought")
+    snapshot = _two_flight_snapshot()
+    snapshot.trip_id = trip.id
+    test_session.add(snapshot)
+    test_session.add(
+        TripPurchase(trip_id=trip.id, kind="flight", price=Decimal("512"), purchased_on=date(2026, 8, 1), label="UA")
+    )
+    await test_session.commit()
+
+    [update] = await _get_user_trips_with_snapshots(test_session, user.id)
+
+    assert update["flight_price"] is None
+    assert update["total_price"] == "200"

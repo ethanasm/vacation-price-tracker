@@ -104,10 +104,11 @@ class TestGetUserTripsForContext:
         mock_result.scalars.return_value.all.return_value = []
         db.execute.return_value = mock_result
 
-        trips, prices = await _get_user_trips_for_context(uuid.uuid4(), db)
+        trips, prices, purchases = await _get_user_trips_for_context(uuid.uuid4(), db)
 
         assert trips == []
         assert prices == {}
+        assert purchases == {}
 
     @pytest.mark.asyncio
     async def test_returns_trips_with_prices(self):
@@ -138,7 +139,7 @@ class TestGetUserTripsForContext:
         # Trips, snapshots, then the removed-offers and purchases lookups.
         db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock(), MagicMock()])
 
-        trips, prices = await _get_user_trips_for_context(user_id, db)
+        trips, prices, _ = await _get_user_trips_for_context(user_id, db)
 
         assert len(trips) == 2
         assert trip1 in trips
@@ -167,7 +168,7 @@ class TestGetUserTripsForContext:
 
         db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock(), MagicMock()])
 
-        trips, prices = await _get_user_trips_for_context(user_id, db)
+        trips, prices, _ = await _get_user_trips_for_context(user_id, db)
 
         assert len(trips) == 1
         assert prices == {}
@@ -194,7 +195,7 @@ class TestGetUserTripsForContext:
 
         db.execute = AsyncMock(side_effect=[trip_result, price_result, MagicMock(), MagicMock()])
 
-        trips, prices = await _get_user_trips_for_context(user_id, db)
+        trips, prices, _ = await _get_user_trips_for_context(user_id, db)
 
         assert len(trips) == 1
         assert prices == {}  # Null price should be filtered out
@@ -534,7 +535,7 @@ class TestSendMessageEndpoint:
             with patch(
                 "app.routers.chat._get_user_trips_for_context",
                 new_callable=AsyncMock,
-                return_value=([], {}),
+                return_value=([], {}, {}),
             ):
                 client = TestClient(chat_app)
                 response = client.post(
@@ -573,7 +574,7 @@ class TestSendMessageEndpoint:
             with patch(
                 "app.routers.chat._get_user_trips_for_context",
                 new_callable=AsyncMock,
-                return_value=([], {}),
+                return_value=([], {}, {}),
             ):
                 client = TestClient(chat_app)
                 response = client.post(
@@ -589,6 +590,39 @@ class TestSendMessageEndpoint:
             assert line.startswith("data: ")
             data = json.loads(line[6:])
             assert "type" in data
+
+    def test_send_message_passes_trip_purchases_to_the_prompt(self, chat_app, mock_user):
+        """The trips' purchases reach the chat service for the system prompt."""
+        from app.db.deps import get_db
+        from app.services.chat import chat_service
+
+        mock_db = make_mock_db_session()
+        user_result = MagicMock()
+        user_result.scalars.return_value.first.return_value = mock_user
+        mock_db.execute = AsyncMock(return_value=user_result)
+
+        async def override_db():
+            yield mock_db
+
+        chat_app.dependency_overrides[get_db] = override_db
+        captured: dict = {}
+
+        async def mock_send_message(*args, **kwargs):
+            captured.update(kwargs)
+            yield ChatChunk.done_chunk(thread_id=uuid.uuid4())
+
+        purchases = {"trip-1": ("bought",)}
+        with patch.object(chat_service, "send_message", mock_send_message):
+            with patch(
+                "app.routers.chat._get_user_trips_for_context",
+                new_callable=AsyncMock,
+                return_value=([], {"trip-1": 200.0}, purchases),
+            ):
+                client = TestClient(chat_app)
+                client.post("/v1/chat/messages", json={"message": "Hello"})
+
+        assert captured["trip_prices"] == {"trip-1": 200.0}
+        assert captured["trip_purchases"] == purchases
 
     def test_send_message_with_thread_id(self, chat_app, mock_user):
         """Test sending message with existing thread_id."""
@@ -617,7 +651,7 @@ class TestSendMessageEndpoint:
             with patch(
                 "app.routers.chat._get_user_trips_for_context",
                 new_callable=AsyncMock,
-                return_value=([], {}),
+                return_value=([], {}, {}),
             ):
                 client = TestClient(chat_app)
                 response = client.post(
@@ -694,7 +728,7 @@ class TestSendMessageEndpoint:
             with patch(
                 "app.routers.chat._get_user_trips_for_context",
                 new_callable=AsyncMock,
-                return_value=([], {}),
+                return_value=([], {}, {}),
             ):
                 client = TestClient(chat_app)
                 response = client.post(

@@ -12,6 +12,8 @@ from app.core.constants import TripStatus
 from app.db.redis import redis_client
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services.excluded_offers import load_trip_exclusions
+from app.services.purchases import has_side_to_track
 from app.services.temporal import start_refresh_all_workflow, trigger_price_check_workflow
 from app.tools.base import BaseTool
 
@@ -132,6 +134,13 @@ class RefreshTripPricesTool(BaseTool):
         if trip.status == TripStatus.PAUSED:
             return self.error(
                 f"Trip '{trip.name}' is paused. Please resume the trip first before refreshing prices."
+            )
+
+        # A trip whose every side is bought or untracked has nothing to check
+        exclusions = await load_trip_exclusions(db, trip.id)
+        if not has_side_to_track(trip, exclusions.bought):
+            return self.error(
+                f"Everything on '{trip.name}' is booked, so there are no prices left to refresh."
             )
 
         # Check for existing refresh in progress using per-trip lock
