@@ -213,3 +213,54 @@ def test_trip_excluded_offers_migration_creates_and_drops_table() -> None:
             ]
             module.downgrade()
             assert "trip_excluded_offers" not in sa.inspect(conn).get_table_names()
+
+
+def test_trip_purchases_migration_creates_and_drops_table_and_column() -> None:
+    """Run 017's upgrade/downgrade against a throwaway SQLite database."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261210_010000_trip_purchases.py"
+    spec = importlib.util.spec_from_file_location("trip_purchases", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "017_trip_purchases"
+    assert len(module.revision) <= ALEMBIC_VERSION_NUM_MAX_LEN
+    assert module.down_revision == "016_trip_excluded_offers"
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE trips (id CHAR(32) PRIMARY KEY)"))
+        conn.execute(sa.text("CREATE TABLE notification_outbox (id CHAR(32) PRIMARY KEY)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            inspector = sa.inspect(conn)
+            columns = {c["name"]: c for c in inspector.get_columns("trip_purchases")}
+            assert set(columns) == {
+                "id",
+                "trip_id",
+                "kind",
+                "price",
+                "purchased_on",
+                "label",
+                "offer_key",
+                "created_at",
+            }
+            assert {name for name, c in columns.items() if c["nullable"]} == {"offer_key"}
+            uniques = inspector.get_unique_constraints("trip_purchases")
+            assert [(u["name"], u["column_names"]) for u in uniques] == [
+                ("uq_trip_purchases_trip_kind", ["trip_id", "kind"])
+            ]
+            fks = inspector.get_foreign_keys("trip_purchases")
+            assert [(f["referred_table"], f["constrained_columns"], f["options"].get("ondelete")) for f in fks] == [
+                ("trips", ["trip_id"], "CASCADE")
+            ]
+            outbox = {c["name"]: c for c in inspector.get_columns("notification_outbox")}
+            assert outbox["threshold_note"]["nullable"] is True
+            module.downgrade()
+            assert "trip_purchases" not in sa.inspect(conn).get_table_names()
+            assert "threshold_note" not in {c["name"] for c in sa.inspect(conn).get_columns("notification_outbox")}
