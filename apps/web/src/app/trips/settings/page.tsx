@@ -1,16 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Mail, ShieldCheck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
+import { Panel } from "../../../components/ui/panel";
+import { Pictogram } from "../../../components/ui/pictogram";
+import { Segmented } from "../../../components/ui/segmented";
 import { Switch } from "../../../components/ui/switch";
 import { Label } from "../../../components/ui/label";
 import { Button } from "../../../components/ui/button";
@@ -91,102 +87,103 @@ function AdminFlagsCard() {
   };
 
   return (
-    <Card className="mt-6">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5" aria-hidden />
-          Admin
-        </CardTitle>
-        <CardDescription>
-          Operator feature flags — these change behavior for every user,
-          instantly.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {loadFailed ? (
-          <p className="text-sm text-muted-foreground">
-            Failed to load feature flags.
-          </p>
-        ) : flags === null || settings === null ? (
-          <p className="text-sm text-muted-foreground">Loading flags…</p>
-        ) : (
-          <>
-            {settings.map((setting, index) => (
-              <div
-                key={setting.name}
-                className={
-                  index === 0
-                    ? "flex flex-wrap items-center justify-between gap-4"
-                    : "mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--aurora-hairline)] pt-4"
-                }
-              >
-                <div className="space-y-0.5">
-                  <Label id={`setting-${setting.name}-label`}>
-                    {flagLabel(setting.name)}
-                  </Label>
-                  <p className="text-sm text-muted-foreground">
-                    {setting.description}
-                  </p>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-labelledby={`setting-${setting.name}-label`}
-                  className="inline-flex rounded-lg border border-[var(--aurora-hairline)] p-0.5"
-                >
-                  {setting.allowed_values.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      aria-checked={setting.value === value}
-                      disabled={savingFlag !== null}
-                      onClick={() => {
-                        if (setting.value !== value) {
-                          handleSelectValue(setting.name, value);
-                        }
-                      }}
-                      className={
-                        setting.value === value
-                          ? "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-                          : "rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
-                      }
-                    >
-                      {valueLabel(value)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-            {flags.map((flag, index) => (
-              <div
-                key={flag.name}
-                className={
-                  index === 0 && settings.length === 0
-                    ? "flex items-center justify-between gap-4"
-                    : "mt-4 flex items-center justify-between gap-4 border-t border-[var(--aurora-hairline)] pt-4"
-                }
-              >
-                <div className="space-y-0.5">
-                  <Label htmlFor={`flag-${flag.name}`}>
-                    {flagLabel(flag.name)}
-                  </Label>
-                  <p className="text-sm text-muted-foreground">
-                    {flag.description}
-                  </p>
-                </div>
-                <Switch
-                  id={`flag-${flag.name}`}
-                  checked={flag.enabled}
-                  disabled={savingFlag !== null}
-                  onCheckedChange={(next) => handleToggle(flag.name, next)}
-                  aria-label={`${flagLabel(flag.name)} flag`}
-                />
-              </div>
-            ))}
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <Panel className="mt-3">
+      <PanelHeading icon={ShieldCheck}>Admin</PanelHeading>
+      <p className="mb-4 text-[var(--wf-muted)]">
+        Operator feature flags — these change behavior for every user,
+        instantly.
+      </p>
+      {loadFailed ? (
+        <p className="text-[var(--wf-muted)]">Failed to load feature flags.</p>
+      ) : flags === null || settings === null ? (
+        <p className="text-[var(--wf-muted)]">Loading flags…</p>
+      ) : (
+        <div className="grid gap-5">
+          {settings.map((setting) => (
+            <div key={setting.name} className="grid justify-items-start gap-1.5">
+              <span className="text-sm font-bold">{flagLabel(setting.name)}</span>
+              <Segmented
+                label={flagLabel(setting.name)}
+                value={setting.value}
+                options={setting.allowed_values.map((value) => ({
+                  value,
+                  label: valueLabel(value),
+                }))}
+                onChange={(value) => {
+                  if (savingFlag === null && setting.value !== value) {
+                    handleSelectValue(setting.name, value);
+                  }
+                }}
+                // globals.css still sets `button { color }` unlayered, which beats the
+                // utility in Segmented's selected state (ink on ink in light mode).
+                className="max-w-full [&_[aria-checked=true]]:!text-[var(--wf-on-primary)]"
+              />
+              <span className="text-[13px] text-[var(--wf-muted)]">
+                {setting.description}
+              </span>
+            </div>
+          ))}
+          {flags.map((flag) => (
+            <ToggleRow
+              key={flag.name}
+              id={`flag-${flag.name}`}
+              label={flagLabel(flag.name)}
+              description={flag.description}
+              checked={flag.enabled}
+              disabled={savingFlag !== null}
+              onCheckedChange={(next) => handleToggle(flag.name, next)}
+              ariaLabel={`${flagLabel(flag.name)} flag`}
+            />
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function PanelHeading({
+  icon,
+  children,
+}: Readonly<{ icon: LucideIcon; children: ReactNode }>) {
+  return (
+    <h2 className="mb-3 flex items-center gap-2.5 text-lg font-extrabold">
+      <Pictogram icon={icon} size="sm" tone="mute" />
+      {children}
+    </h2>
+  );
+}
+
+function ToggleRow({
+  id,
+  label,
+  description,
+  checked,
+  disabled,
+  onCheckedChange,
+  ariaLabel,
+}: Readonly<{
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled: boolean;
+  onCheckedChange: (next: boolean) => void;
+  ariaLabel: string;
+}>) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="min-w-0 space-y-0.5">
+        <Label htmlFor={id}>{label}</Label>
+        <p className="text-[13px] text-[var(--wf-muted)]">{description}</p>
+      </div>
+      <Switch
+        id={id}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+        aria-label={ariaLabel}
+      />
+    </div>
   );
 }
 
@@ -201,7 +198,7 @@ export default function SettingsPage() {
       <>
         <SignBand title="Settings" back={{ href: "/trips", label: "Trips" }} />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-2xl px-4 py-8 text-muted-foreground">
+          <div className="mx-auto max-w-[40rem] px-4 py-6 text-[var(--wf-muted)] medium:px-6">
             Loading…
           </div>
         </div>
@@ -242,45 +239,32 @@ export default function SettingsPage() {
         data-testid="settings-scroll-region"
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        <div className="mx-auto max-w-2xl px-4 py-8">
+        <div className="mx-auto max-w-[40rem] px-4 py-5 pb-12 medium:px-6">
           <Button
             variant="ghost"
             size="sm"
-            className="mb-4"
+            className="mb-3"
             onClick={() => router.push("/trips")}
           >
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden />
             Back
           </Button>
 
-          <h1 className="mb-6 text-2xl font-extrabold">Settings</h1>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Notifications</CardTitle>
-              <CardDescription>
-                Manage how you hear about price changes on your tracked trips.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <Label htmlFor="email-notifications">Email notifications</Label>
-                  <p className="text-sm text-muted-foreground">
-                    Get a daily digest when a tracked trip drops below your price
-                    target.
-                  </p>
-                </div>
-                <Switch
-                  id="email-notifications"
-                  checked={user.email_notifications_enabled}
-                  disabled={saving}
-                  onCheckedChange={handleToggleEmail}
-                  aria-label="Email notifications"
-                />
-              </div>
-            </CardContent>
-          </Card>
+          <Panel>
+            <PanelHeading icon={Mail}>Notifications</PanelHeading>
+            <p className="mb-3 text-[var(--wf-muted)]">
+              Manage how you hear about price changes on your tracked trips.
+            </p>
+            <ToggleRow
+              id="email-notifications"
+              label="Email notifications"
+              description="Get a daily digest when a tracked trip drops below your price target."
+              checked={user.email_notifications_enabled}
+              disabled={saving}
+              onCheckedChange={handleToggleEmail}
+              ariaLabel="Email notifications"
+            />
+          </Panel>
 
           {user.is_admin && <AdminFlagsCard />}
         </div>
