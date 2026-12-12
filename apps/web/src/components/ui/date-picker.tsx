@@ -44,12 +44,12 @@ export function DatePicker({
           variant="outline"
           disabled={disabled}
           className={cn(
-            "w-full !justify-start text-left font-normal !bg-white/60 dark:!bg-white/10 !border-border/60 dark:!border-white/30 text-gray-900 dark:text-white relative !pl-10",
-            !date && "!text-gray-400 dark:!text-gray-300",
+            "relative min-h-12 w-full !justify-start bg-[var(--wf-surface)] !pl-10 text-left font-normal",
+            !date && "text-[var(--wf-muted)]",
             className
           )}
         >
-          <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-[18px] w-[18px]" style={{ color: 'var(--ink-muted, #6b7280)' }} />
+          <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-[18px] w-[18px]" style={{ color: "var(--wf-muted)" }} />
           {isHydrated && date ? format(date, "PPP") : <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>

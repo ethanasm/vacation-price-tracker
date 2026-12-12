@@ -22,33 +22,33 @@ function Calendar({
       classNames={{
         months: "flex gap-4 flex-col sm:flex-row relative",
         month: "flex flex-col w-full gap-4",
-        month_caption: "flex items-center justify-center h-9 w-full relative",
-        caption_label: "text-sm font-medium text-foreground dark:text-white",
+        month_caption: "flex items-center justify-center h-11 w-full relative",
+        caption_label: "text-sm font-medium text-[var(--wf-ink)]",
         nav: "flex items-center gap-1 w-full absolute top-0 inset-x-0 z-10 justify-between",
         button_previous: cn(
           buttonVariants({ variant: "outline" }),
-          "size-9 p-0 opacity-50 hover:opacity-100"
+          "size-11 p-0"
         ),
         button_next: cn(
           buttonVariants({ variant: "outline" }),
-          "size-9 p-0 opacity-50 hover:opacity-100"
+          "size-11 p-0"
         ),
         month_grid: "w-full border-collapse",
         weekdays: "flex",
         weekday:
-          "text-gray-500 dark:text-gray-300 rounded-md flex-1 font-normal text-[0.8rem] text-center",
+          "text-[var(--wf-muted)] flex-1 font-normal text-[0.8rem] text-center",
         week: "flex w-full mt-2",
         day: "relative flex-1 p-0 text-center text-sm",
         day_button: cn(
           buttonVariants({ variant: "ghost" }),
-          "size-9 p-0 font-normal w-full text-gray-900 dark:text-white hover:bg-primary/10 focus-visible:ring-1 focus-visible:ring-ring aria-selected:opacity-100"
+          "size-11 p-0 font-normal w-full text-[var(--wf-ink)] hover:bg-[var(--wf-soft)] aria-selected:opacity-100"
         ),
-        range_start: "rounded-l-md bg-primary/20",
+        range_start: "rounded-l-[var(--wf-radius-control)] bg-[var(--wf-soft)]",
         range_middle: "rounded-none",
-        range_end: "rounded-r-md bg-primary/20",
+        range_end: "rounded-r-[var(--wf-radius-control)] bg-[var(--wf-soft)]",
         selected:
-          "bg-primary text-white hover:bg-primary hover:text-white focus:bg-primary focus:text-white rounded-md",
-        today: "bg-primary/10 rounded-md",
+          "rounded-[var(--wf-radius-control)] bg-[var(--wf-primary)] text-[var(--wf-on-primary)] hover:bg-[var(--wf-primary)] focus:bg-[var(--wf-primary)]",
+        today: "rounded-[var(--wf-radius-control)] bg-[var(--wf-soft)]",
         outside: "text-muted-foreground aria-selected:text-muted-foreground",
         disabled: "text-muted-foreground opacity-50",
         hidden: "invisible",

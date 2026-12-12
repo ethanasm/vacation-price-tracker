@@ -14,19 +14,27 @@
 }
 
 .path {
-  stroke: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
+  stroke: var(--wf-soft);
   animation: loader-path 1.4s ease-in-out infinite;
 }
 
 .plane {
-  fill: var(--primary);
+  fill: var(--wf-ink);
 }
 
 .message {
   font-size: 0.95rem;
-  color: var(--ink-muted);
+  color: var(--wf-muted);
   margin: 0;
   animation: pulse 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader,
+  .path,
+  .message {
+    animation: none;
+  }
 }
 
 @keyframes loader-spin {
