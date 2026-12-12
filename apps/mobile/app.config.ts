@@ -81,10 +81,10 @@ const config: ExpoConfig = {
 	// runtimeVersion below derives the expo-updates runtime from this string.
 	// P4 owns version bumps; foundation ships 0.1.0.
 	version: "0.5.0",
-	orientation: "portrait",
+	orientation: "default",
 	icon: "./assets/icon.png",
 	scheme: "vpt",
-	userInterfaceStyle: "light",
+	userInterfaceStyle: "automatic",
 	ios: {
 		bundleIdentifier: IOS_BUNDLE_ID,
 		supportsTablet: true,
@@ -94,7 +94,8 @@ const config: ExpoConfig = {
 			usesNonExemptEncryption: false,
 		},
 		infoPlist: {
-			UISupportedInterfaceOrientations: ["UIInterfaceOrientationPortrait"],
+			// No explicit UISupportedInterfaceOrientations: `orientation` above drives
+			// iOS too (a portrait-only list here would keep rotation locked).
 			ITSAppUsesNonExemptEncryption: false,
 			// The iOS simulator hits the FastAPI dev server on localhost over the
 			// dev cert; scope the insecure exception to localhost so prod policy

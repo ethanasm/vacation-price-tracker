@@ -23,10 +23,13 @@ mobile app.
   - `auth/` — Google sign-in (`expo-auth-session`) → `exchange.ts` (pure
     ID-token → session) → `storage.ts` (`expo-secure-store`). `contract.ts` is
     the `POST /v1/auth/mobile-token` request/response contract.
-  - `theme/tokens.ts` — the **Aurora design tokens** (single source of truth for
-    colors, gradients, the AS/UA/DL monogram gradients, radii, shadows, type
-    scale). `theme/index.tsx` exposes `useTheme()` / `useThemedStyles()`.
-  - `fonts.ts` — Manrope 400–800 loader. `env.ts` — `EXPO_PUBLIC_*` access.
+  - `theme/tokens.ts` — the **Wayfinding design tokens**: `lightTokens` and
+    `darkTokens` (same shape — colours, radii, spacing, Overpass type scale, the
+    AS/UA/DL monogram gradients). Aurora-era keys (`color.textStrong`,
+    `gradient.*`, `shadow.*`, …) survive as aliases until P6; `tokens` is the
+    light set. `theme/index.tsx` exposes `useTheme()` (`{ tokens, scheme }`,
+    scheme from the OS) / `useThemedStyles()`.
+  - `fonts.ts` — Overpass 500–900 loader. `env.ts` — `EXPO_PUBLIC_*` access.
 - `e2e/flows/` — Maestro flow YAML (added by P4).
 
 ## Auth bridge
