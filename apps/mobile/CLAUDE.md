@@ -32,6 +32,11 @@ mobile app.
     the shared width classes (compact < 700, medium 700–1099, expanded
     1100–1399, wide ≥ 1400; `widthClassFor`, `useWidthClass`).
   - `fonts.ts` — Overpass 500–900 loader. `env.ts` — `EXPO_PUBLIC_*` access.
+- `plugins/` — local config plugins. `with-ios-scene-lifecycle.js` adopts the
+  UIScene life cycle at prebuild (wires expo's `ExpoAppSceneDelegate` into the
+  SDK 57 template); without it, iOS 27 SDK builds crash at launch on iOS 27.
+  **Delete it when upgrading to Expo SDK 58+**, whose template does this
+  itself (the plugin throws if the template's AppDelegate stops matching).
 - `e2e/flows/` — Maestro flow YAML. `redesign-shots.yaml` is a no-op unless
   run with `-e SHOTS=true`; drive it with `e2e/scripts/redesign-shots.sh`
   (iOS simulators, both schemes and orientations, large-text pass; output in
