@@ -8,6 +8,9 @@ import {
   tripPayloadFixture,
 } from "@/lib/fixtures/trip-form";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 // Mock crypto.randomUUID for test environment
 Object.defineProperty(global, "crypto", {
   value: {

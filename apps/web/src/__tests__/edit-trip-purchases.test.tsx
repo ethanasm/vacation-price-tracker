@@ -41,6 +41,9 @@ import EditTripPage from "@/app/trips/[tripId]/edit/page";
 import { ApiError, api } from "@/lib/api";
 import { toast } from "sonner";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 const getDetails = api.trips.getDetails as jest.Mock;
 const update = api.trips.update as jest.Mock;
 const undoPurchase = api.trips.undoPurchase as jest.Mock;

@@ -2,6 +2,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DashboardPage from "@/app/trips/page";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 // next/navigation router (used by trip-row-actions and elsewhere)
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),

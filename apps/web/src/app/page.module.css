@@ -125,8 +125,8 @@
 
 .badge {
   align-self: flex-start;
-  background: linear-gradient(135deg, var(--aurora-violet), var(--aurora-pink));
-  color: white;
+  background: var(--wf-primary);
+  color: var(--wf-on-primary);
   font-weight: 600;
   letter-spacing: 0.04em;
   border: none;
@@ -257,7 +257,7 @@
   height: 44px;
   border-radius: 12px;
   background: var(--aurora-grad-primary);
-  color: #fff;
+  color: var(--wf-on-primary);
   box-shadow: var(--aurora-shadow-btn);
   margin-bottom: 0.25rem;
 }

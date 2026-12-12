@@ -32,125 +32,16 @@
   }
 }
 
-/* Header bar with user info and sign out */
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--aurora-hairline);
-  margin-bottom: 0.5rem;
-  flex-shrink: 0;
-}
-
-.brandSection {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.brandIcon {
-  width: 32px;
-  height: 32px;
-  background: var(--aurora-grad-primary);
-  border-radius: 11px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  box-shadow: var(--aurora-shadow-btn);
-}
-
-.brandIcon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.brandName {
-  font-family: var(--font-display), "Space Grotesk", sans-serif;
-  font-size: 1.125rem;
-  font-weight: 500;
-  color: var(--ink);
-  letter-spacing: -0.02em;
-}
-
-.userSection {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-.userCard {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
-  background: var(--glass-bg);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--glass-border);
-  border-radius: 2rem;
-  transition: all 0.2s ease;
-}
-
-.userCard:hover {
-  background: rgba(255, 255, 255, 0.8);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-:global(.dark) .userCard:hover {
-  background: rgba(40, 40, 60, 0.9);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--aurora-grad-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-
-.userDetails {
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  gap: 0.375rem;
-}
-
-.greeting {
-  font-size: 0.875rem;
-  color: var(--ink-muted);
-  font-weight: 400;
-}
-
-.userName {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--ink);
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The sign band is full-bleed: cancel .main's padding so it spans the viewport
+   (and sits flush at the top). SignBand itself stays mount-agnostic. */
+.main > header {
+  margin: -0.75rem -2rem 0.75rem;
 }
 
 @media (max-width: 640px) {
-  .brandName {
-    display: none;
-  }
-
-  .userDetails {
-    display: none;
-  }
-
-  .userCard {
-    padding: 0.375rem;
+  .main > header {
+    margin-left: -1rem;
+    margin-right: -1rem;
   }
 }
 
@@ -371,7 +262,7 @@
 .chatPlaceholderIcon {
   width: 48px;
   height: 48px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   margin-bottom: 1rem;
   opacity: 0.5;
 }
@@ -402,7 +293,7 @@
 .emptyIcon {
   width: 64px;
   height: 64px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   margin-bottom: 1rem;
   opacity: 0.4;
 }
@@ -457,7 +348,7 @@
 }
 
 .clickableRow:hover {
-  background: hsl(var(--muted) / 0.5);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
 }
 
 /* Stretched link pattern - makes the entire row clickable via the Link */
@@ -483,7 +374,7 @@
 }
 
 .routeArrow {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 
 /* Price cells */
@@ -647,7 +538,7 @@
 .errorDetails {
   margin-top: 2rem;
   padding: 1rem;
-  background: hsl(var(--muted) / 0.3);
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
   border-radius: var(--radius);
   text-align: left;
   max-width: 500px;

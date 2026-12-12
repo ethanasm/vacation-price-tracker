@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { Suspense } from "react";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/lib/sse-provider", () => ({ useSSEContextOptional: () => null }));
 

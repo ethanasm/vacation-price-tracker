@@ -41,7 +41,7 @@
   overflow-y: auto;
   background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(8px);
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
   z-index: 50;
@@ -67,7 +67,7 @@
 
 .option:hover,
 .optionHighlighted {
-  background: hsl(var(--accent));
+  background: var(--accent);
 }
 
 .option:first-child {
@@ -87,7 +87,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: hsl(var(--primary));
+  color: var(--primary);
   margin-top: 2px;
 }
 

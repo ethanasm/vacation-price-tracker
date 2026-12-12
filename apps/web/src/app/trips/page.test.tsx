@@ -5,6 +5,9 @@ import { toast } from "sonner";
 import DashboardPage from "./page";
 import { api, ApiError, type TripResponse } from "@/lib/api";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 // Mock chat components
 jest.mock("@/components/chat/chat-panel", () => ({
   ChatPanel: ({ onClose }: { onClose?: () => void }) => (
