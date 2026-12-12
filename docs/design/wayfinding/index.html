@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price Tracker redesign: Wayfinding mockups</title>
+<meta name="claude:search" content="Review page for the Wayfinding redesign of a vacation price tracker. Pick a web or mobile screen and state, switch light and dark, and see it at four real widths or device sizes. A notes tab lists the design tokens, rules, gaps and open decisions. Design mockups, screen gallery, design system.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:#E4E6EA;color:#1B1D21}
+header{background:#fff;border-bottom:1px solid #C9CDD3;padding:12px 20px;display:flex;gap:10px 24px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{padding:8px 12px;border-radius:6px;color:#1B1D21;text-decoration:none;font-weight:600}
+nav a[aria-current="page"]{background:#1B1D21;color:#fff}
+.bar{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #C9CDD3;padding:10px 20px;display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+.bar label{font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center}
+select,button{font:inherit;min-height:40px;border:1px solid #8A909A;border-radius:6px;background:#fff;color:inherit;padding:0 10px}
+button{cursor:pointer;font-weight:600}
+button[aria-pressed="true"]{background:#1B1D21;color:#fff;border-color:#1B1D21}
+.grp{display:inline-flex;gap:4px;flex-wrap:wrap}
+.addr{font:13px ui-monospace,Menlo,monospace;color:#4A4F58;margin-left:auto}
+main{padding:20px}
+.frames{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+figure{margin:0}
+figcaption{font-size:13px;font-weight:600;margin-bottom:6px;color:#4A4F58}
+.clip{overflow:hidden;background:#fff;outline:1px solid #8A909A}
+.dev .clip{outline:0;border:10px solid #1B1D21;border-radius:34px;box-sizing:content-box}
+.clip iframe{border:0;display:block;transform-origin:0 0}
+.notes{max-width:900px;background:#fff;border-radius:8px;padding:8px 28px 28px}
+.notes h2{font-size:20px;margin:28px 0 8px}
+.notes li{margin:6px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid #E1E4E8;vertical-align:top}
+.sw{display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid #8A909A;vertical-align:-4px;margin-right:6px}
+code{font:13px ui-monospace,Menlo,monospace}
+[hidden]{display:none !important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Price Tracker redesign: Wayfinding</h1>
+  <nav aria-label="Views"><a href="#web" data-v="web">Web screens</a><a href="#ios" data-v="ios">Mobile screens</a><a href="#notes" data-v="notes">System, gaps, decisions</a></nav>
+</header>
+<div class="bar" id="bar">
+  <label>Screen <select id="screen"></select></label>
+  <label>State <select id="state"></select></label>
+  <span class="grp"><button id="prev">Previous</button><button id="next">Next</button></span>
+  <span class="grp" id="theme"><button data-t="light" aria-pressed="true">Light</button><button data-t="dark" aria-pressed="false">Dark</button></span>
+  <span class="grp" id="sizes"></span>
+  <span class="addr" id="addr"></span>
+</div>
+<main>
+  <div class="frames" id="frames"></div>
+  <div class="notes" id="notes" hidden>
+    <h2>How to review</h2>
+    <p>Each screen is one live responsive page shown at its real width. Use Previous and Next (or the arrow keys) to walk every state. When you comment, quote the address at the right of the bar, for example <code>web-trip-above</code> at 820. Buttons inside the mockups do not act.</p>
+    <h2>Colour tokens</h2>
+    <table>
+      <tr><th>Token</th><th>Light</th><th>Dark</th><th>Used for</th></tr>
+      <tr><td>sign</td><td><span class="sw" style="background:#FFCE00"></span>#FFCE00</td><td><span class="sw" style="background:#FFCE00"></span>#FFCE00</td><td>Header band, "Your pick" tag, primary accent in dark</td></tr>
+      <tr><td>sign-ink</td><td><span class="sw" style="background:#1B1D21"></span>#1B1D21</td><td><span class="sw" style="background:#1B1D21"></span>#1B1D21</td><td>Text on the band, 11.3:1</td></tr>
+      <tr><td>bg</td><td><span class="sw" style="background:#EEF0F2"></span>#EEF0F2</td><td><span class="sw" style="background:#111316"></span>#111316</td><td>Page</td></tr>
+      <tr><td>surface</td><td><span class="sw" style="background:#FFFFFF"></span>#FFFFFF</td><td><span class="sw" style="background:#1E2126"></span>#1E2126</td><td>Panels, rows, fields</td></tr>
+      <tr><td>soft / line</td><td><span class="sw" style="background:#D9DDE2"></span>#D9DDE2</td><td><span class="sw" style="background:#33383F"></span>#33383F</td><td>Neutral chips, dividers, skeletons</td></tr>
+      <tr><td>ink</td><td><span class="sw" style="background:#1B1D21"></span>#1B1D21</td><td><span class="sw" style="background:#F4F5F6"></span>#F4F5F6</td><td>Text, control borders. 14.8:1 / 17.1:1 on bg</td></tr>
+      <tr><td>muted</td><td><span class="sw" style="background:#555B66"></span>#555B66</td><td><span class="sw" style="background:#A9AFB8"></span>#A9AFB8</td><td>Secondary text. 5.0:1 or better on every surface</td></tr>
+      <tr><td>blue</td><td><span class="sw" style="background:#0057B8"></span>#0057B8</td><td><span class="sw" style="background:#7DB7FF"></span>#7DB7FF</td><td>Links, focus ring, insight headline</td></tr>
+      <tr><td>go</td><td><span class="sw" style="background:#00794F"></span>#00794F</td><td><span class="sw" style="background:#4ADE9B"></span>#4ADE9B</td><td>Low price, bought, down. 4.8:1 / 10.8:1 on bg</td></tr>
+      <tr><td>hold</td><td><span class="sw" style="background:#C2410C"></span>#C2410C</td><td><span class="sw" style="background:#FF9A62"></span>#FF9A62</td><td>Above usual, stale, stops. 4.5:1 / 8.9:1 on bg</td></tr>
+      <tr><td>stop</td><td><span class="sw" style="background:#B3261E"></span>#B3261E</td><td><span class="sw" style="background:#FF8F85"></span>#FF8F85</td><td>Delete, errors. 5.7:1 / 8.4:1 on bg</td></tr>
+    </table>
+    <h2>Type, shape, spacing</h2>
+    <ul>
+      <li>One family, Overpass (highway-sign lineage), weights 500 to 900. Body 15/1.4. Smallest text 12.5.</li>
+      <li>Scale: price 64 to 80 at 900; route codes 44, 56, 64; page title 32 or 44; verdict headline 24; section title 18; row total 20; caption 13.</li>
+      <li>Radius 8 for panels and controls, 6 for chips, 4 for tags, 16 on sheet tops. No shadows: surfaces separate by tone, overlays by a 2px ink border and a scrim.</li>
+      <li>Spacing steps 4, 8, 12, 16, 20, 24, 32. Page gutter 16, 24, 32 by width class.</li>
+      <li>Width classes, shared by web and mobile: compact under 700, medium 700 to 1099, expanded 1100 to 1399, wide 1400 and up.</li>
+    </ul>
+    <h2>Rules</h2>
+    <ul>
+      <li>All text is 4.5:1 or better on its surface, in both themes (checked by script).</li>
+      <li>Every control is at least 44 high (checked on every screen by script). One exception: the remove button inside a tag input is 32 wide by 44 high.</li>
+      <li>No bare icon buttons on rows: Actions, Details, Undo, Restore and Remove from tracking all carry labels.</li>
+      <li>Colour never carries meaning alone: every verdict chip has words and an arrow or clock.</li>
+      <li>The yellow band opens every signed-in screen and holds the page title and page-level actions. It stays yellow in dark.</li>
+    </ul>
+    <h2>Gaps, left out on purpose</h2>
+    <ul>
+      <li>Mobile dark theme, iPad layouts and landscape do not exist today (the app is light only and portrait locked). They are shown here as the target; they are new native work.</li>
+      <li>Mobile trip detail still has no Edit, Pause or Delete; those stay in the Trips row actions, as today. Mobile chat still has no history, tool detail or in-chat form. Mobile forms keep their smaller field set. Parity gaps are kept, not closed.</li>
+      <li>No offline state exists in either app, so none is drawn.</li>
+      <li>Hotel photos: the app has none (mobile shows a placeholder), so rows use a bed pictogram. Airline logos are shown as two-letter tiles; the real logo images drop into the same tile.</li>
+      <li>Chart hover and scrub tooltips exist today and stay; the mockups are static.</li>
+      <li>The Google button mark is a stand-in for Google's official mark.</li>
+    </ul>
+    <h2>Calls I made, say if you disagree</h2>
+    <ul>
+      <li>Row actions become a visible "Actions" button on both platforms (web had a hover menu, mobile a long press). Same actions, same sheet or menu.</li>
+      <li>Sign-in copy now describes what the app does. The optimizer headline and the invented stats are gone.</li>
+      <li>The chart's Total view draws the total only. Flight and Hotel views keep their own lines, the Google route line and the typical band.</li>
+      <li>Below 1100 wide on web, the assistant opens as a drawer from a "Chat" button instead of a third column.</li>
+      <li>Web theme keeps "Auto" as it works today (by time of day).</li>
+    </ul>
+  </div>
+</main>
+<script src="routes.js"></script>
+<script>
+(function(){
+  var R=window.VPT_ROUTES;
+  var SIZES={web:[["390",390,844],["820",820,900],["1180",1180,820],["1440",1440,900]],
+             ios:[["iPhone",393,852],["iPhone landscape",852,393],["iPad",820,1180],["iPad landscape",1180,820]]};
+  var S={view:"web",g:0,s:0,theme:"light",on:{web:[1,1,1,1],ios:[1,1,1,1]}};
+  var $=function(id){return document.getElementById(id);};
+  var frames=[];
+  function flat(v){var a=[];R[v].forEach(function(g,gi){g.states.forEach(function(st,si){a.push([gi,si]);});});return a;}
+  function id(){var g=R[S.view][S.g];return S.view+"-"+g.screen+"-"+g.states[S.s].id;}
+  function fromHash(){
+    var h=(location.hash||"#web").slice(1),p=h.split("-");
+    if(h==="notes"){S.view="notes";return;}
+    var v=p[0]==="ios"?"ios":"web";S.view=v;S.g=0;S.s=0;
+    R[v].forEach(function(g,gi){if(g.screen===p[1]){S.g=gi;g.states.forEach(function(st,si){if(st.id===p[2])S.s=si;});}});
+  }
+  function fit(f){
+    var avail=$("frames").clientWidth-(S.view==="ios"?20:0),sc=Math.min(1,avail/f.w);
+    f.frame.style.transform="scale("+sc+")";
+    f.clip.style.width=Math.round(f.w*sc)+"px";f.clip.style.height=Math.round(f.h*sc)+"px";
+    f.cap.textContent=f.name+(S.view==="web"?" wide":", "+f.w+" by "+f.h)+(sc<1?", shown at "+Math.round(sc*100)+"%":"");
+  }
+  function send(f){
+    if(S.view==="web"){f.h=f.base;f.frame.style.height=f.h+"px";fit(f);}
+    try{f.frame.contentWindow.postMessage({vptRoute:id()+"-"+S.theme},"*");}catch(e){}
+  }
+  function build(){
+    var box=$("frames");box.innerHTML="";frames=[];
+    SIZES[S.view].forEach(function(z,i){
+      if(!S.on[S.view][i])return;
+      var fig=document.createElement("figure"),cap=document.createElement("figcaption"),clip=document.createElement("div"),fr=document.createElement("iframe");
+      if(S.view==="ios")fig.className="dev";
+      clip.className="clip";fr.title=z[0];fr.style.width=z[1]+"px";fr.style.height=z[2]+"px";
+      fr.src="app.html#"+id()+"-"+S.theme;
+      var f={name:z[0],w:z[1],h:z[2],base:z[2],frame:fr,clip:clip,cap:cap};
+      fr.addEventListener("load",function(){send(f);});
+      clip.appendChild(fr);fig.appendChild(cap);fig.appendChild(clip);box.appendChild(fig);frames.push(f);fit(f);
+    });
+  }
+  function ui(){
+    var notes=S.view==="notes";
+    document.querySelectorAll("nav a").forEach(function(a){a.dataset.v===S.view?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current");});
+    $("bar").hidden=notes;$("frames").hidden=notes;$("notes").hidden=!notes;
+    if(notes)return;
+    var gs=R[S.view];
+    $("screen").innerHTML=gs.map(function(g,i){return '<option value="'+i+'">'+g.title+"</option>";}).join("");$("screen").value=S.g;
+    $("state").innerHTML=gs[S.g].states.map(function(s,i){return '<option value="'+i+'">'+s.label+"</option>";}).join("");$("state").value=S.s;
+    $("sizes").innerHTML=SIZES[S.view].map(function(z,i){return '<button data-i="'+i+'" aria-pressed="'+!!S.on[S.view][i]+'">'+z[0]+"</button>";}).join("");
+    document.querySelectorAll("#theme button").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.t===S.theme);});
+    var all=flat(S.view),n=all.findIndex(function(p){return p[0]===S.g&&p[1]===S.s;});
+    $("addr").textContent=id()+"  ("+(n+1)+" of "+all.length+", "+gs[S.g].route+")";
+  }
+  var builtFor="";
+  function show(){
+    ui();if(S.view==="notes")return;
+    var key=S.view+S.on[S.view].join("");
+    if(key!==builtFor){builtFor=key;build();}else frames.forEach(send);
+  }
+  function go(){var h="#"+(S.view==="notes"?"notes":id());if(location.hash!==h)location.hash=h;else show();}
+  function step(d){var all=flat(S.view),n=all.findIndex(function(p){return p[0]===S.g&&p[1]===S.s;});n=(n+d+all.length)%all.length;S.g=all[n][0];S.s=all[n][1];go();}
+  $("screen").onchange=function(){S.g=+this.value;S.s=0;go();};
+  $("state").onchange=function(){S.s=+this.value;go();};
+  $("prev").onclick=function(){step(-1);};$("next").onclick=function(){step(1);};
+  $("theme").onclick=function(e){var b=e.target.closest("button");if(!b)return;S.theme=b.dataset.t;show();};
+  $("sizes").onclick=function(e){var b=e.target.closest("button");if(!b)return;var o=S.on[S.view];o[+b.dataset.i]=o[+b.dataset.i]?0:1;if(!o.some(Boolean))o[+b.dataset.i]=1;show();};
+  document.addEventListener("keydown",function(e){if(S.view==="notes"||/SELECT|INPUT/.test(e.target.tagName))return;if(e.key==="ArrowRight")step(1);if(e.key==="ArrowLeft")step(-1);});
+  window.addEventListener("message",function(e){
+    var d=e.data;if(!d||!d.vptMock)return;
+    frames.forEach(function(f){
+      if(f.frame.contentWindow!==e.source)return;
+      if(d.ready){send(f);return;}
+      if(S.view==="web"&&d.height&&Math.abs(d.height-f.h)>1){f.h=Math.max(f.base,d.height);f.frame.style.height=f.h+"px";fit(f);}
+    });
+  });
+  window.addEventListener("resize",function(){frames.forEach(fit);});
+  window.addEventListener("hashchange",function(){fromHash();show();});
+  fromHash();show();
+})();
+</script>
+</body>
+</html>

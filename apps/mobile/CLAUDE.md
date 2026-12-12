@@ -27,10 +27,15 @@ mobile app.
     `darkTokens` (same shape — colours, radii, spacing, Overpass type scale, the
     AS/UA/DL monogram gradients). Aurora-era keys (`color.textStrong`,
     `gradient.*`, `shadow.*`, …) survive as aliases until P6; `tokens` is the
-    light set. `theme/index.tsx` exposes `useTheme()` (`{ tokens, scheme }`,
-    scheme from the OS) / `useThemedStyles()`.
+    light set. `theme/index.tsx` exposes `useTheme()` (`{ tokens, scheme, widthClass }`,
+    scheme from the OS) / `useThemedStyles()`. `layout/width-class.ts` holds
+    the shared width classes (compact < 700, medium 700–1099, expanded
+    1100–1399, wide ≥ 1400; `widthClassFor`, `useWidthClass`).
   - `fonts.ts` — Overpass 500–900 loader. `env.ts` — `EXPO_PUBLIC_*` access.
-- `e2e/flows/` — Maestro flow YAML (added by P4).
+- `e2e/flows/` — Maestro flow YAML. `redesign-shots.yaml` is a no-op unless
+  run with `-e SHOTS=true`; drive it with `e2e/scripts/redesign-shots.sh`
+  (iOS simulators, both schemes and orientations, large-text pass; output in
+  the gitignored `shots/`).
 
 ## Auth bridge
 
@@ -93,14 +98,19 @@ pnpm --filter mobile test:coverage   # writes coverage/mobile-unit.info
 
 ## Navigation map
 
-2-tab bar **Trips · Chat** (`app/(tabs)/_layout.tsx`, lucide
-`Plane`/`MessageCircle`, active tint Aurora violet `#7C3AED`). Stack:
+2-tab bar **Trips · Chat** (`app/(tabs)/_layout.tsx`, labelled tabs with a
+lucide `Plane`/`MessageCircle` pictogram tile, 52pt bar, Wayfinding tokens). Stack:
 `trip/[id]` (detail, card), `trip/new` (create, modal), `settings` (card),
 `(auth)/sign-in`. Every signed-in screen except the form modals (`trip/new`,
 `trip/[id]/edit` — their headers carry only the ✕ close control) renders a
 `SettingsCog` (`components/aurora/settings-cog.tsx`, imported directly — not
-via the barrel) in its top-right header that pushes `/settings`. New screens consume the Aurora
-tokens via `useTheme()` — never hard-code colors.
+via the barrel): a labelled "Settings" button (testID `settings-cog`) in its
+top-right header that pushes `/settings`. `SignBand`
+(`components/aurora/sign-band.tsx`) is the Wayfinding page header; screens
+adopt it in Phase 4. New screens consume the tokens via `useTheme()` — never
+hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this against the
+`redesign-fixmes.json` registry (a new finding needs a fix or a row; a row
+whose check passes must be deleted).
 
 ## Maestro E2E flows
 

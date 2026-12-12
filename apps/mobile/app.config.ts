@@ -115,7 +115,7 @@ const config: ExpoConfig = {
 		package: ANDROID_PACKAGE,
 		adaptiveIcon: {
 			foregroundImage: "./assets/adaptive-icon.png",
-			backgroundColor: "#0B3555",
+			backgroundColor: "#FFCE00",
 		},
 	},
 	plugins: [
@@ -130,7 +130,7 @@ const config: ExpoConfig = {
 				// processReleaseResources ("drawable/splashscreen_logo not found").
 				image: "./assets/splash.png",
 				imageWidth: 200,
-				backgroundColor: "#FAF8FF",
+				backgroundColor: "#FFCE00",
 				resizeMode: "contain",
 			},
 		],
