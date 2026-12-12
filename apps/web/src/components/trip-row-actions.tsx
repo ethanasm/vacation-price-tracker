@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { MoreVertical, RefreshCw, Pencil, Trash2, Pause, Play } from "lucide-react";
+import { ChevronDown, RefreshCw, Pencil, Trash2, Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { TableCell } from "@/components/ui/table";
 
 type TripStatus = "ACTIVE" | "PAUSED" | "ERROR" | "EXPIRED";
 
@@ -201,8 +200,8 @@ function DeleteConfirmDialog({
 }
 
 /**
- * Wraps a TableRow with a right-click context menu providing
- * Refresh, Edit, and Delete actions.
+ * Wraps a trip row with a right-click context menu offering the same
+ * actions as the row's Actions button.
  */
 export function TripRowContextMenu({
   tripId,
@@ -263,10 +262,10 @@ export function TripRowContextMenu({
 }
 
 /**
- * Kebab menu button (⋮) for a trip row, rendering a dropdown with
- * Refresh, Edit, and Delete actions.
+ * The row's labelled "Actions" button, opening Refresh, Pause or Resume,
+ * Edit and Delete. Always visible, so touch users reach it too.
  */
-export function TripRowKebab({
+export function TripRowActions({
   tripId,
   tripName,
   tripStatus,
@@ -279,17 +278,12 @@ export function TripRowKebab({
   const actions = useTripActions({ tripId, tripName, tripStatus, onRefresh, onDeleted, onStatusChange, onUpdatedAtChange });
 
   return (
-    <TableCell className="relative z-[5]">
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            aria-label="Trip actions"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <MoreVertical className="h-4 w-4" />
+          <Button variant="outline" size="sm" onClick={(e) => e.stopPropagation()}>
+            Actions
+            <ChevronDown className="h-4 w-4" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -329,6 +323,6 @@ export function TripRowKebab({
         onConfirm={actions.handleDelete}
         isDeleting={actions.isDeleting}
       />
-    </TableCell>
+    </>
   );
 }

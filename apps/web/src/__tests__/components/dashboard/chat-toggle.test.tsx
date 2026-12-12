@@ -41,18 +41,17 @@ describe("ChatToggle", () => {
     const onToggle = jest.fn();
     render(<ChatToggle isExpanded={true} onToggle={onToggle} />);
 
-    const button = screen.getByRole("button", { name: /collapse chat panel/i });
+    const button = screen.getByRole("button", { name: "Hide chat" });
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Hide Chat")).toBeInTheDocument();
+    expect(button).toHaveClass("max-[1099px]:!hidden");
   });
 
   it("renders collapsed state", () => {
     const onToggle = jest.fn();
     render(<ChatToggle isExpanded={false} onToggle={onToggle} />);
 
-    const button = screen.getByRole("button", { name: /expand chat panel/i });
+    const button = screen.getByRole("button", { name: "Show chat" });
     expect(button).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText("Show Chat")).toBeInTheDocument();
   });
 
   it("calls onToggle with opposite state when clicked", async () => {
@@ -215,7 +214,9 @@ describe("FloatingChatToggle", () => {
     const onToggle = jest.fn();
     render(<FloatingChatToggle isExpanded={false} onToggle={onToggle} />);
 
-    expect(screen.getByRole("button", { name: /open chat/i })).toBeInTheDocument();
+    // A labelled button, not a bare icon, and only below 1100.
+    const button = screen.getByRole("button", { name: "Chat" });
+    expect(button).toHaveClass("min-[1100px]:!hidden");
   });
 
   it("calls onToggle with true when clicked", async () => {

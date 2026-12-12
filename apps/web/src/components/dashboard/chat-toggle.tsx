@@ -1,6 +1,7 @@
 "use client";
 
-import { MessageSquare, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { MessageSquare } from "lucide-react";
+import { cn } from "../../lib/utils";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../ui/button";
 
@@ -44,7 +45,8 @@ export interface ChatToggleProps {
 }
 
 /**
- * Toggle button for expanding/collapsing the chat panel.
+ * The band's labelled Show chat / Hide chat button. Expanded and wide only:
+ * below 1100 the chat is a drawer opened by FloatingChatToggle.
  * State is kept for the tab session (see useChatExpanded).
  */
 export function ChatToggle({ isExpanded, onToggle, className }: ChatToggleProps) {
@@ -53,21 +55,11 @@ export function ChatToggle({ isExpanded, onToggle, className }: ChatToggleProps)
       variant="outline"
       size="sm"
       onClick={() => onToggle(!isExpanded)}
-      className={className}
-      aria-label={isExpanded ? "Collapse chat panel" : "Expand chat panel"}
+      className={cn("max-[1099px]:!hidden", className)}
       aria-expanded={isExpanded}
     >
-      {isExpanded ? (
-        <>
-          <PanelRightClose className="h-4 w-4" />
-          <span className="sr-only md:not-sr-only md:ml-2">Hide Chat</span>
-        </>
-      ) : (
-        <>
-          <PanelRightOpen className="h-4 w-4" />
-          <span className="sr-only md:not-sr-only md:ml-2">Show Chat</span>
-        </>
-      )}
+      <MessageSquare className="h-4 w-4" aria-hidden="true" />
+      {isExpanded ? "Hide chat" : "Show chat"}
     </Button>
   );
 }
@@ -125,9 +117,8 @@ export function useChatExpanded(defaultExpanded = false) {
 }
 
 /**
- * Floating chat toggle button for phone widths while chat is collapsed.
- * Fixed position at bottom right; hidden above 820px, where the header's
- * ChatToggle covers it.
+ * The fixed "Chat" button below 1100 while the chat is closed; it opens the
+ * chat drawer. Hidden from 1100, where the band's ChatToggle covers it.
  */
 export function FloatingChatToggle({
   isExpanded,
@@ -135,25 +126,20 @@ export function FloatingChatToggle({
   unreadCount = 0,
 }: ChatToggleProps & { unreadCount?: number }) {
   if (isExpanded) {
-    return null; // Don't show floating button when panel is expanded
+    return null; // The drawer is open; its own Close button shuts it.
   }
 
   return (
     <Button
-      variant="default"
-      size="icon"
       onClick={() => onToggle(true)}
-      // Phones only (<=820px, where the page scrolls as one document and the
-      // header toggle is an icon). Wider, the header's Show Chat button is
-      // right there and this would sit over the table footer. Important: the
-      // global .btn-modern display rule outranks utilities.
-      className="fixed bottom-4 right-4 z-50 h-14 w-14 rounded-full shadow-lg min-[821px]:!hidden"
-      aria-label="Open chat"
+      className="fixed right-4 bottom-4 z-40 min-[1100px]:!hidden"
+      aria-expanded={false}
       data-floating-chat-toggle
     >
-      <MessageSquare className="h-6 w-6" />
+      <MessageSquare className="h-4 w-4" aria-hidden="true" />
+      Chat
       {unreadCount > 0 && (
-        <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white">
+        <span className="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--wf-stop)] px-1 text-xs text-[var(--wf-on-status)]">
           {unreadCount > 9 ? "9+" : unreadCount}
         </span>
       )}

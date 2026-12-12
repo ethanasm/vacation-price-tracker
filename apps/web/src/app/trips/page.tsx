@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from "react";
 
-import { RefreshCw, Plane, AlertCircle, Plus, Trash2 } from "lucide-react";
+import { RefreshCw, Plane, AlertTriangle, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
-import { Badge } from "../../components/ui/badge";
 import { Skeleton } from "../../components/ui/skeleton";
+import { EmptyState } from "../../components/ui/empty-state";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,19 +19,12 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "../../components/ui/alert-dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../../components/ui/table";
-import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
-import { api, ApiError, type Purchase, type TripResponse } from "@/lib/api";
-import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, nothingLeftToTrack, purchaseOf } from "@/lib/purchases";
+import { formatTimestamp } from "@/lib/format";
+import { api, ApiError, type TripResponse } from "@/lib/api";
+import { nothingLeftToTrack } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
-import { TripRowContextMenu, TripRowKebab } from "@/components/trip-row-actions";
+import { TripRowActions, TripRowContextMenu } from "@/components/trip-row-actions";
+import { TripRow, type TripStatus, type TripSummary } from "@/components/trips/trip-row";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ChatProvider, useChatContext } from "@/lib/chat-provider";
 import type { ToolResult } from "@/lib/chat-types";
@@ -51,29 +44,8 @@ interface PendingRefresh {
   tripId: string;
 }
 
-type DisplayStatus = "ACTIVE" | "PAUSED" | "ERROR" | "EXPIRED";
-
-/**
- * Convert API trip data to display format.
- * The API returns prices as strings and status in lowercase.
- */
-interface DisplayTrip {
-  id: string;
-  name: string;
-  origin_airport: string;
-  destination_code: string;
-  depart_date: string;
-  return_date: string | null;
-  is_round_trip: boolean;
-  status: DisplayStatus;
-  total_price: number | null;
-  /** Last price refresh; null until the first refresh lands. */
-  updated_at: string | null;
-  /** Bought sides; the total covers only what is still tracked. */
-  purchases: Purchase[];
-  /** Every side bought or never tracked: show what was paid, not a price. */
-  all_booked: boolean;
-}
+type DisplayStatus = TripStatus;
+type DisplayTrip = TripSummary;
 
 function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
   // Infer is_round_trip from return_date: if return_date exists and is non-empty, it's a round trip
@@ -96,24 +68,6 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
   };
 }
 
-/** `Flights bought` / `Hotel booked` chips beside the trip name. */
-function PurchaseChips({ trip }: { trip: DisplayTrip }) {
-  return (
-    <>
-      {PURCHASE_KINDS.filter((kind) => purchaseOf(trip.purchases, kind) !== null).map((kind) => (
-        <Badge key={kind} variant="outline">
-          {PURCHASE_COPY[kind].chip}
-        </Badge>
-      ))}
-    </>
-  );
-}
-
-/** The trip's total, or what was paid once nothing is left to track. */
-function tripTotalText(trip: DisplayTrip): string {
-  return trip.all_booked ? bookedLine(trip.purchases) : formatPrice(trip.total_price);
-}
-
 /** Most recent refresh across all trips, or null if none has refreshed yet. */
 function latestRefresh(trips: DisplayTrip[]): string | null {
   let latest: string | null = null;
@@ -128,131 +82,57 @@ function latestRefresh(trips: DisplayTrip[]): string | null {
   return latest;
 }
 
-/**
- * Prices refresh daily, so an active trip with no refresh for longer than a
- * day (plus slack for the run itself) is stuck. A failing nightly refresh
- * leaves the trip ACTIVE, so this is the only signal the dashboard has.
- */
-const STALE_AFTER_MS = 26 * 60 * 60 * 1000;
+/** The rows' column headers, for assistive tech only (DOM order of a TripRow's cells). */
+const COLUMNS = ["Trip", "Route", "Dates", "Total", "Actions"] as const;
 
-function isStale(updatedAt: string | null, now = Date.now()): boolean {
-  if (!updatedAt) return false; // never refreshed yet: a new trip, not a stuck one
-  const ms = Date.parse(updatedAt);
-  return Number.isFinite(ms) && now - ms > STALE_AFTER_MS;
+/** The trip list's header: what it holds, and when prices last moved. */
+function ListHead({ title, aside }: Readonly<{ title: string; aside?: string }>) {
+  return (
+    <div className={styles.colHead}>
+      <h2 className={styles.colTitle}>{title}</h2>
+      {aside ? <span className={styles.colAside}>{aside}</span> : null}
+    </div>
+  );
 }
 
-/**
- * Tracks whether a CSS media query currently matches.
- * SSR/jsdom-safe: returns `false` when `window.matchMedia` is unavailable, so the
- * default (desktop) table view renders on the server and in tests.
- */
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const mql = window.matchMedia(query);
-    const onChange = () => setMatches(mql.matches);
-    onChange();
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, [query]);
-
-  return matches;
-}
-
-function getStatusVariant(
-  status: DisplayStatus
-): "active" | "paused" | "stop" {
-  switch (status) {
-    case "ACTIVE":
-      return "active";
-    case "ERROR":
-      return "stop";
-    default:
-      return "paused"; // PAUSED, EXPIRED
-  }
-}
-
-/**
- * Chip shown next to the trip name. Active is the normal state, so a healthy
- * active trip gets no chip: only paused, errored or expired trips, and active
- * ones whose prices have gone stale, call attention to themselves.
- */
-function StatusChip({ trip }: { trip: DisplayTrip }) {
-  if (trip.status !== "ACTIVE") {
-    return <Badge variant={getStatusVariant(trip.status)}>{trip.status}</Badge>;
-  }
-  if (isStale(trip.updated_at)) {
-    return (
-      <Badge
-        variant="paused"
-        title={`Prices last refreshed ${formatTimestamp(trip.updated_at as string).toLowerCase()}`}
-      >
-        STALE
-      </Badge>
-    );
-  }
-  return null;
-}
-
-function TripTableSkeleton() {
+function TripListSkeleton() {
   return (
     <>
       {[1, 2, 3].map((i) => (
-        <TableRow key={i} className={styles.skeletonRow}>
-          <TableCell>
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-24" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-28" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="ml-auto h-4 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-8 w-8 rounded" />
-          </TableCell>
-        </TableRow>
+        <div key={i} className={styles.skeletonRow} data-testid="trip-row-skeleton">
+          <Skeleton className="h-5 w-[45%]" />
+          <Skeleton className="h-4 w-[70%]" />
+        </div>
       ))}
     </>
   );
 }
 
-function EmptyState() {
+function NewTripLink() {
   return (
-    <div className={styles.emptyState}>
-      <Plane className={styles.emptyIcon} />
-      <h3 className={styles.emptyTitle}>No trips yet</h3>
-      <p className={styles.emptyText}>
-        Create your first trip to start tracking prices.
-      </p>
-    </div>
+    <Button asChild>
+      <Link href="/trips/new">
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        New trip
+      </Link>
+    </Button>
   );
 }
 
-interface FailedStateProps {
-  onRetry: () => void;
-}
-
-function FailedState({ onRetry }: FailedStateProps) {
+function FailedState({ onRetry }: Readonly<{ onRetry: () => void }>) {
   return (
-    <div className={styles.failedState}>
-      <AlertCircle className={styles.failedIcon} />
-      <h3 className={styles.failedTitle}>Failed to load trips</h3>
-      <p className={styles.failedText}>
-        We couldn&apos;t fetch your trips. Please try again.
-      </p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        <RefreshCw className="h-4 w-4 mr-2" />
-        Retry
-      </Button>
-    </div>
+    <EmptyState
+      icon={AlertTriangle}
+      tone="stop"
+      title="Failed to load trips"
+      body="We couldn't fetch your trips. Please try again."
+      action={
+        <Button variant="outline" onClick={onRetry}>
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          Retry
+        </Button>
+      }
+    />
   );
 }
 
@@ -407,8 +287,7 @@ export default function DashboardPage() {
   // the browser tab only (sessionStorage).
   const { isExpanded: isChatExpanded, setExpanded: setChatExpanded, isHydrated } = useChatExpanded();
 
-  // Below 820px the table is swapped for a stacked card list.
-  const isCompact = useMediaQuery("(max-width: 820px)");
+
 
   // Shown once in the table footer instead of an Updated column on every row.
   const lastRefreshed = useMemo(() => latestRefresh(trips), [trips]);
@@ -708,225 +587,148 @@ export default function DashboardPage() {
   else if (isLoading) listState = "loading";
   else if (trips.length === 0) listState = "empty";
 
+  const refreshLabel = isRefreshing
+    ? refreshProgress
+      ? `Refreshing ${refreshProgress.completed}/${refreshProgress.total}...`
+      : "Starting refresh..."
+    : "Refresh all";
+
+  const bandActions = (
+    <span className={styles.bandActions}>
+      <Button variant="outline" onClick={handleRefreshAll} disabled={isRefreshing || trips.length === 0}>
+        <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} aria-hidden="true" />
+        {refreshLabel}
+      </Button>
+      <AlertDialog>
+        <AlertDialogTrigger asChild>
+          <Button variant="destructive" disabled={isDeletingAll || trips.length === 0}>
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Delete all
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete all trips?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete all {trips.length} trip{trips.length !== 1 ? "s" : ""} and their
+              price history. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeletingAll}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteAll} disabled={isDeletingAll}>
+              {isDeletingAll ? "Deleting..." : "Delete all"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <ChatToggle isExpanded={isChatExpanded} onToggle={setChatExpanded} />
+      <NewTripLink />
+    </span>
+  );
+
+  let list: ReactNode;
+  if (error) {
+    list = (
+      <div className={styles.emptyPanel}>
+        <FailedState onRetry={handleRetry} />
+      </div>
+    );
+  } else if (isLoading) {
+    list = (
+      <>
+        <ListHead title="Trips" />
+        <TripListSkeleton />
+      </>
+    );
+  } else if (trips.length === 0) {
+    list = (
+      <div className={styles.emptyPanel}>
+        <EmptyState
+          icon={Plane}
+          title="No trips yet"
+          body="Create your first trip to start tracking prices."
+          action={<NewTripLink />}
+        />
+      </div>
+    );
+  } else {
+    list = (
+      <>
+        <ListHead
+          title={`${trips.length} trip${trips.length === 1 ? "" : "s"}`}
+          aside={
+            lastRefreshed
+              ? `Last refreshed ${formatTimestamp(lastRefreshed).toLowerCase()} · daily at 6:00 AM`
+              : "Prices refresh daily at 6:00 AM"
+          }
+        />
+        <div role="table" aria-label="Trips" className={styles.rows}>
+          <div role="rowgroup" className="sr-only">
+            {/* biome-ignore lint/a11y/useFocusableInteractive: a static table row, not a grid; nothing to focus */}
+            <div role="row">
+              {COLUMNS.map((column) => (
+                // biome-ignore lint/a11y/useFocusableInteractive: a static column header, not a grid cell
+                <span key={column} role="columnheader">
+                  {column}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div role="rowgroup">
+            {trips.map((trip) => {
+              const rowActions = {
+                tripId: trip.id,
+                tripName: trip.name,
+                tripStatus: trip.status,
+                onRefresh: fetchTrips,
+                onDeleted: () => handleTripDeleted(trip.id),
+                onStatusChange: handleStatusChange,
+                onUpdatedAtChange: handleUpdatedAtChange,
+                nothingToTrack: trip.all_booked,
+              };
+              return (
+                <TripRowContextMenu key={trip.id} {...rowActions}>
+                  <TripRow trip={trip} actions={<TripRowActions {...rowActions} />} />
+                </TripRowContextMenu>
+              );
+            })}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // Without insights (list empty or failed, or no active trip) the grid
+  // drops that area itself, see :has() in page.module.css.
+  const homeClass = `${styles.home} ${isChatExpanded ? styles.chatOpen : ""}`;
+
   return (
     <>
-      <SignBand title="Trips" />
-      {/* Page header with title and action buttons */}
-      <div className={styles.pageHeader}>
-        <h1 className={styles.title}>Your Trips</h1>
-        <div className={styles.headerActions}>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefreshAll}
-            disabled={isRefreshing || trips.length === 0}
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
-            />
-            {isRefreshing
-              ? refreshProgress
-                ? `Refreshing ${refreshProgress.completed}/${refreshProgress.total}...`
-                : "Starting refresh..."
-              : "Refresh All"}
-          </Button>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isDeletingAll || trips.length === 0}
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete All
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete all trips?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will permanently delete all {trips.length} trip{trips.length !== 1 ? "s" : ""} and their
-                  price history. This action cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={isDeletingAll}>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={handleDeleteAll} disabled={isDeletingAll}>
-                  {isDeletingAll ? "Deleting..." : "Delete All"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-          <ChatToggle
-            isExpanded={isChatExpanded}
-            onToggle={setChatExpanded}
-          />
-          <Button asChild size="sm">
-            <Link href="/trips/new">
-              <Plus className="h-4 w-4" />
-              New Trip
-            </Link>
-          </Button>
-        </div>
-      </div>
+      <SignBand title="Your trips" actions={bandActions} />
 
-      {/* Insights, trip table and chat: named grid areas, see page.module.css */}
-      <div className={`${styles.columns} ${!isChatExpanded ? styles.chatCollapsed : ""}`}>
+      {/* Insights, trip list and chat: named grid areas, see page.module.css */}
+      <div className={homeClass}>
         {/* Insights: mounted from the start with its own skeleton; hides itself
             once the list has loaded empty or failed. */}
         <InsightsColumn
           version={insightsVersion}
           listState={listState}
           tripIds={tripIds}
-          className={styles.insightsPanel}
+          chatOpen={isChatExpanded}
+          className={styles.insightsArea}
         />
 
-        {/* Trip table panel */}
-        <div className={styles.tablePanel}>
-          {error ? (
-            <FailedState onRetry={handleRetry} />
-          ) : isLoading ? (
-            <div className={styles.tableWrapper}>
-              <Table className={styles.tripTable} noWrapper>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Trip</TableHead>
-                    <TableHead>Route</TableHead>
-                    <TableHead>Dates</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
-                    <TableHead className="w-10"><span className="sr-only">Actions</span></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  <TripTableSkeleton />
-                </TableBody>
-              </Table>
-            </div>
-          ) : trips.length === 0 ? (
-            <EmptyState />
-          ) : isCompact ? (
-            <div className={styles.tripCards}>
-              {trips.map((trip) => (
-                <Link
-                  key={trip.id}
-                  href={`/trips/${trip.id}`}
-                  className={styles.tripCard}
-                >
-                  <div className={styles.tripCardHead}>
-                    <div className={styles.tripName}>
-                      <span className={styles.tripCardName}>{trip.name}</span>
-                      <StatusChip trip={trip} />
-                      <PurchaseChips trip={trip} />
-                    </div>
-                    <span className={`${styles.price} ${styles.priceTotal}`}>
-                      {tripTotalText(trip)}
-                    </span>
-                  </div>
-                  <div className={styles.tripCardMeta}>
-                    <span className={styles.route}>
-                      <span>{trip.origin_airport}</span>
-                      <span className={styles.routeArrow}>
-                        {trip.is_round_trip ? "↔" : "→"}
-                      </span>
-                      <span>{trip.destination_code}</span>
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {formatShortDate(trip.depart_date)}
-                      {trip.return_date &&
-                        ` – ${formatShortDate(trip.return_date)}`}
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <div className={styles.tableWrapper}>
-              <Table className={styles.tripTable} noWrapper>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Trip</TableHead>
-                    <TableHead>Route</TableHead>
-                    <TableHead>Dates</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
-                    <TableHead className="w-10"><span className="sr-only">Actions</span></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {trips.map((trip) => (
-                    <TripRowContextMenu
-                      key={trip.id}
-                      tripId={trip.id}
-                      tripName={trip.name}
-                      tripStatus={trip.status}
-                      onRefresh={fetchTrips}
-                      onDeleted={() => handleTripDeleted(trip.id)}
-                      onStatusChange={handleStatusChange}
-                      onUpdatedAtChange={handleUpdatedAtChange}
-                      nothingToTrack={trip.all_booked}
-                    >
-                      <TableRow className={styles.clickableRow}>
-                        <TableCell className="font-medium">
-                          <div className={styles.tripName}>
-                            <Link href={`/trips/${trip.id}`} className={styles.rowLink}>
-                              {trip.name}
-                            </Link>
-                            <StatusChip trip={trip} />
-                            <PurchaseChips trip={trip} />
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className={styles.route}>
-                            <span>{trip.origin_airport}</span>
-                            <span className={styles.routeArrow}>
-                              {trip.is_round_trip ? "↔" : "→"}
-                            </span>
-                            <span>{trip.destination_code}</span>
-                          </div>
-                        </TableCell>
-                        <TableCell className={styles.dates}>
-                          {formatShortDate(trip.depart_date)}
-                          {trip.return_date && ` – ${formatShortDate(trip.return_date)}`}
-                        </TableCell>
-                        <TableCell
-                          className={`text-right ${styles.price} ${styles.priceTotal}`}
-                        >
-                          {tripTotalText(trip)}
-                        </TableCell>
-                        <TripRowKebab
-                          tripId={trip.id}
-                          tripName={trip.name}
-                          tripStatus={trip.status}
-                          onRefresh={fetchTrips}
-                          onDeleted={() => handleTripDeleted(trip.id)}
-                          onStatusChange={handleStatusChange}
-                          onUpdatedAtChange={handleUpdatedAtChange}
-                          nothingToTrack={trip.all_booked}
-                        />
-                      </TableRow>
-                    </TripRowContextMenu>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          {!error && !isLoading && trips.length > 0 && (
-            <div className={styles.tableFooter}>
-              <span>
-                {trips.length} trip{trips.length === 1 ? "" : "s"}
-              </span>
-              <span>
-                {lastRefreshed
-                  ? `Last refreshed ${formatTimestamp(lastRefreshed).toLowerCase()} · daily at 6:00 AM`
-                  : "Prices refresh daily at 6:00 AM"}
-              </span>
-            </div>
-          )}
-        </div>
+        <section className={styles.listArea} aria-busy={isLoading}>
+          {list}
+        </section>
 
-        {/* Chat panel - keep ChatProvider mounted to preserve conversation state */}
+        {/* Chat: the 360 column from expanded. Below that ChatPanel turns itself
+            into a drawer (its own scrim, dialog role and focus handling), so this
+            cell takes no grid row. ChatProvider stays mounted while hidden to keep
+            the conversation; the panel reads its visibility from display:none. */}
         {isHydrated && (
-          <div className={styles.chatPanel} style={{ display: isChatExpanded ? undefined : "none" }}>
+          <div className={styles.chatArea} style={{ display: isChatExpanded ? undefined : "none" }}>
             <ChatProvider
               api={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/v1/chat/messages`}
               onToolResult={handleToolResult}
@@ -942,13 +744,8 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* Floating toggle for mobile when chat is collapsed */}
-      {isHydrated && (
-        <FloatingChatToggle
-          isExpanded={isChatExpanded}
-          onToggle={setChatExpanded}
-        />
-      )}
+      {/* Below expanded, the fixed Chat button opens ChatPanel's drawer */}
+      {isHydrated && <FloatingChatToggle isExpanded={isChatExpanded} onToggle={setChatExpanded} />}
     </>
   );
 }
