@@ -32,10 +32,15 @@
 #   APP_PATH    optional .app to install on each simulator first
 #   SHOTS_DIR   output directory (default apps/mobile/shots)
 #   MAESTRO     maestro binary (default: maestro on PATH, else ~/.maestro/bin/maestro)
+#   ORIENTATIONS  space-separated subset of "portrait landscape" (default both).
+#               Use ORIENTATIONS=portrait on a build made before P3's
+#               app.config change: rotating a portrait-locked app breaks
+#               Maestro's iOS element lookup until the device is reset.
 #
 # Simulators that were shut down are booted, then shut down again at the end.
 # Already-running simulators are left running. Nothing is ever erased. Each
-# simulator's appearance and text size are restored on exit.
+# simulator's appearance, text size and portrait orientation are restored on
+# exit.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,6 +54,10 @@ APP_ID="${APP_ID:-me.ethanasm.vacation-price-tracker}"
 APP_PATH="${APP_PATH:-}"
 SHOTS_DIR="${SHOTS_DIR:-$MOBILE_DIR/shots}"
 LARGE_TEXT_SIZE="extra-extra-extra-large"
+read -r -a ORIENTATION_LIST <<<"${ORIENTATIONS:-portrait landscape}"
+for o in "${ORIENTATION_LIST[@]}"; do
+  [[ "$o" == portrait || "$o" == landscape ]] || { echo "redesign-shots: unknown orientation '$o'" >&2; exit 1; }
+done
 
 if [[ -z "${MAESTRO:-}" ]]; then
   if command -v maestro >/dev/null 2>&1; then
@@ -96,12 +105,16 @@ BOOTED_BY_US=()
 RESTORE=()
 
 restore() {
-  local entry udid appearance size
+  local entry udid appearance size portrait_flow
+  portrait_flow="$(mktemp -t redesign-shots-portrait)"
+  printf 'appId: %s\n---\n- setOrientation: PORTRAIT\n' "$APP_ID" >"$portrait_flow"
   for entry in ${RESTORE[@]+"${RESTORE[@]}"}; do
     IFS='|' read -r udid appearance size <<<"$entry"
+    "$MAESTRO" --device "$udid" test "$portrait_flow" >/dev/null 2>&1 || true
     case "$appearance" in light | dark) xcrun simctl ui "$udid" appearance "$appearance" || true ;; esac
     case "$size" in unknown | unsupported | "") ;; *) xcrun simctl ui "$udid" content_size "$size" || true ;; esac
   done
+  rm -f "$portrait_flow"
   for udid in ${BOOTED_BY_US[@]+"${BOOTED_BY_US[@]}"}; do
     echo "Shutting down $udid (booted by this script)"
     xcrun simctl shutdown "$udid" || true
@@ -149,7 +162,7 @@ for device in iphone ipad; do
   if [[ "$device" == "iphone" ]]; then udid="$IPHONE_UDID"; else udid="$IPAD_UDID"; fi
   for scheme in light dark; do
     xcrun simctl ui "$udid" appearance "$scheme"
-    for orientation in portrait landscape; do
+    for orientation in "${ORIENTATION_LIST[@]}"; do
       for screen in "${SCREENS[@]}"; do
         shoot "$udid" "$screen" "$device" "$orientation" "$scheme"
       done
