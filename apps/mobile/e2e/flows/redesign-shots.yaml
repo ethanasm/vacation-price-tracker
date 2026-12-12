@@ -1,0 +1,140 @@
+# Redesign screenshot flow — Maestro (P3-T5, Wayfinding redesign)
+#
+# Driven by e2e/scripts/redesign-shots.sh, which passes -e SHOTS=true. CI
+# (.github/workflows/mobile.yml) runs every flow in this directory, so without
+# SHOTS=true every command below is skipped and the flow passes as a no-op.
+#
+# Parameters (all via `maestro test -e NAME=value`):
+#   SHOTS        "true" to run; anything else (or unset) skips everything.
+#   APP_ID       app id; defaults to the Android package so CI and
+#                e2e/scripts/dry-run.mjs are happy. The script passes the iOS
+#                bundle id me.ethanasm.vacation-price-tracker.
+#   SCREEN       sign-in | trips | chat | trip | new | edit | settings
+#                (default trips).
+#   ORIENTATION  portrait | landscape (default portrait).
+#   OUT          screenshot path without extension (default shots/redesign);
+#                Maestro appends .png.
+#
+# Needs an E2E build (EXPO_PUBLIC_E2E_MODE=1 + EXPO_PUBLIC_E2E_TEST_TOKEN +
+# EXPO_PUBLIC_E2E_TEST_USER_JSON, see lib/auth/e2e.ts) so one tap on the
+# Google button signs in. trip and edit open the first trip card, so the
+# signed-in user needs at least one trip. Selectors are the testID contract
+# only (vpt-redesign-inventory-mobile.md section 12).
+appId: "${typeof APP_ID === 'undefined' ? 'me.ethanasm.vacation_price_tracker' : APP_ID}"
+name: redesign-shots
+tags:
+  - shots
+---
+- runFlow:
+    when:
+      true: "${typeof SHOTS !== 'undefined' && SHOTS === 'true'}"
+    commands:
+      - evalScript: "${output.screen = typeof SCREEN === 'undefined' ? 'trips' : SCREEN}"
+      - evalScript: "${output.landscape = typeof ORIENTATION !== 'undefined' && ORIENTATION === 'landscape'}"
+      - evalScript: "${output.out = typeof OUT === 'undefined' ? 'shots/redesign' : OUT}"
+
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+
+      - runFlow:
+          when:
+            true: "${output.landscape}"
+          commands:
+            - setOrientation: LANDSCAPE_LEFT
+      - runFlow:
+          when:
+            true: "${!output.landscape}"
+          commands:
+            - setOrientation: PORTRAIT
+
+      # Every screen starts at sign-in; all but sign-in tap through the E2E
+      # bypass (as sign-in.yaml does) and land on the Trips tab.
+      - scrollUntilVisible:
+          element:
+            id: "sign-in-google-button"
+          direction: DOWN
+          visibilityPercentage: 60
+          waitToSettleTimeoutMs: 500
+          timeout: 30000
+      - runFlow:
+          when:
+            true: "${output.screen !== 'sign-in'}"
+          commands:
+            - tapOn:
+                id: "sign-in-google-button"
+            - assertVisible:
+                text: "Trips"
+
+      - runFlow:
+          when:
+            true: "${output.screen === 'trips'}"
+          commands:
+            - assertVisible:
+                id: "trips-list"
+
+      - runFlow:
+          when:
+            true: "${output.screen === 'chat'}"
+          commands:
+            - tapOn:
+                text: "Chat"
+            - assertVisible:
+                id: "chat-input"
+
+      - runFlow:
+          when:
+            true: "${output.screen === 'trip'}"
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "trip-card"
+                direction: DOWN
+                visibilityPercentage: 60
+                waitToSettleTimeoutMs: 500
+                timeout: 30000
+            - tapOn:
+                id: "trip-card"
+            - assertVisible:
+                id: "trip-detail-total-stat"
+
+      - runFlow:
+          when:
+            true: "${output.screen === 'new'}"
+          commands:
+            - tapOn:
+                id: "new-trip-fab"
+            - assertVisible:
+                id: "create-trip-name-input"
+
+      # Edit is reached from the trip card's long-press action sheet.
+      - runFlow:
+          when:
+            true: "${output.screen === 'edit'}"
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "trip-card"
+                direction: DOWN
+                visibilityPercentage: 60
+                waitToSettleTimeoutMs: 500
+                timeout: 30000
+            - longPressOn:
+                id: "trip-card"
+            - tapOn:
+                id: "trip-action-edit"
+            - assertVisible:
+                id: "edit-trip-name-input"
+
+      - runFlow:
+          when:
+            true: "${output.screen === 'settings'}"
+          commands:
+            - tapOn:
+                id: "settings-cog"
+            - assertVisible:
+                id: "settings-scroll-region"
+
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: "${output.out}"

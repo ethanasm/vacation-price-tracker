@@ -1,0 +1,230 @@
+[
+  {
+    "id": "M-SIGNIN-1",
+    "kind": "legacy-style",
+    "route": "sign-in",
+    "file": "app/(auth)/sign-in.tsx",
+    "owner": "P4-A",
+    "checks": ["hex", "rgba", "gradient-button", "linear-gradient"],
+    "note": "Hard-coded Aurora wash (LinearGradient of rgba violet/pink/white stops) behind the screen, gradient logo tile with a #FFFFFF plane, GradientButton CTA. The 'DATE-RANGE OPTIMIZER' eyebrow and 'Find your cheapest vacation window' headline sell the date optimizer, which the app does not ship: rewrite the copy for what it does (track a trip's flights and hotel). The four Google 'G' glyph fills are brand colours and may stay as named constants."
+  },
+  {
+    "id": "M-SIGNIN-2",
+    "kind": "legacy-style",
+    "route": "sign-in",
+    "file": "app/(auth)/sign-in.tsx",
+    "owner": "P4-A",
+    "note": "White plane glyph hard-coded on the primary-filled logo tile: primary is the sign yellow in dark, so the glyph is unreadable there. Use onPrimary (or the SignBand pictogram)."
+  },
+  {
+    "id": "M-TRIPS-1",
+    "kind": "target",
+    "route": "trips",
+    "file": "app/(tabs)/index.tsx",
+    "owner": "P4-B",
+    "note": "Trip row actions (refresh, pause/resume, edit, delete) are reachable only by long-pressing a trip card, which opens TripActionSheet. There is no visible affordance on the row."
+  },
+  {
+    "id": "M-TRIPS-2",
+    "kind": "legacy-style",
+    "route": "trips",
+    "file": "app/(tabs)/index.tsx",
+    "owner": "P4-B",
+    "checks": ["hex", "gradient-button"],
+    "note": "New-trip FAB: #FFFFFF plus glyph and label, tokens.shadow.primaryButton alias, circular/pill Aurora FAB shape; GradientButton for 'Try again' (error) and 'New trip' (empty state)."
+  },
+  {
+    "id": "M-TRIPS-3",
+    "kind": "legacy-style",
+    "route": "trips",
+    "file": "app/(tabs)/index.tsx",
+    "owner": "P4-B",
+    "note": "White plus glyph and 'New trip' label hard-coded on the primary-filled FAB: primary is the sign yellow in dark, so they are unreadable there. Use onPrimary."
+  },
+  {
+    "id": "M-TRIPS-4",
+    "kind": "legacy-style",
+    "route": "trips",
+    "file": "components/aurora/trip-action-sheet.tsx",
+    "owner": "P4-B",
+    "checks": ["rgba"],
+    "note": "Sheet backdrop is a hard-coded Aurora navy scrim rgba(26, 26, 46, 0.45). Needs a scrim token that works in both schemes."
+  },
+  {
+    "id": "M-TRIPS-5",
+    "kind": "legacy-style",
+    "file": "app/_layout.tsx",
+    "owner": "P4-B",
+    "note": "Root <StatusBar style=\"dark\" /> draws dark status-bar content on the dark page in the dark scheme. Every screen owner fixes this as their screen adopts SignBand (the band stays light in dark, so dark content is right over it); one row for all screens, tracked here, delete when every screen has the band or the status bar follows the scheme."
+  },
+  {
+    "id": "M-TRIPS-6",
+    "kind": "overflow",
+    "file": "app/(tabs)/_layout.tsx",
+    "owner": "P4-B",
+    "widths": [834, 1194],
+    "note": "On iPad each tab item spans half the bar (no max width), so the Trips/Chat pictograms sit far apart. Cap the item width or centre the items. Trips tab owner takes it because it sees the iPad shots first."
+  },
+  {
+    "id": "M-CHAT-1",
+    "kind": "legacy-style",
+    "route": "chat",
+    "file": "app/(tabs)/chat.tsx",
+    "owner": "P4-C",
+    "checks": ["hex", "linear-gradient"],
+    "note": "Gradient header avatar (tokens.gradient.primary) and gradient send button, both with #FFFFFF glyphs."
+  },
+  {
+    "id": "M-CHAT-2",
+    "kind": "legacy-style",
+    "route": "chat",
+    "file": "app/(tabs)/chat.tsx",
+    "owner": "P4-C",
+    "note": "White header and send glyphs hard-coded on the primary fill: primary is the sign yellow in dark, so they are unreadable there. Use onPrimary."
+  },
+  {
+    "id": "M-CHAT-3",
+    "kind": "legacy-style",
+    "route": "chat",
+    "file": "components/aurora/chat-bubble.tsx",
+    "owner": "P4-C",
+    "checks": ["hex"],
+    "note": "User bubble text is #FFFFFF on the primary fill: unreadable in dark, where primary is the sign yellow. Use onPrimary."
+  },
+  {
+    "id": "M-TRIP-1",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "app/trip/[id].tsx",
+    "owner": "P4-D",
+    "note": "Empty state says 'No price snapshots yet. Pull Refresh to fetch the latest offers.' but the screen has no pull to refresh. Copy fix only (point at the actual refresh control); do not add pull to refresh."
+  },
+  {
+    "id": "M-TRIP-2",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "app/trip/[id].tsx",
+    "owner": "P4-D",
+    "checks": ["hex", "gradient-button", "linear-gradient"],
+    "note": "Android app bar is a LinearGradient (tokens.gradient.totalCard) with #FFFFFF back, title and total text; GradientButton for 'Try again' and 'Refresh'."
+  },
+  {
+    "id": "M-TRIP-3",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "app/trip/[id].tsx",
+    "owner": "P4-D",
+    "note": "App bar back/title/total text hard-coded white on the primary-coloured bar: primary is the sign yellow in dark, so it is unreadable there."
+  },
+  {
+    "id": "M-TRIP-4",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "components/aurora/airline-chip.tsx",
+    "owner": "P4-D",
+    "checks": ["hex", "linear-gradient"],
+    "note": "Airline monogram is a LinearGradient tile with #FFFFFF text, white fallback background and white overlap ring (airline gradients in tokens were left untouched in P3)."
+  },
+  {
+    "id": "M-TRIP-5",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "components/aurora/flight-row.tsx",
+    "owner": "P4-D",
+    "checks": ["hex"],
+    "note": "Selected radio dot is #FFFFFF on the primary fill (invisible against the sign yellow in dark)."
+  },
+  {
+    "id": "M-TRIP-6",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "components/aurora/hotel-row.tsx",
+    "owner": "P4-D",
+    "checks": ["hex"],
+    "note": "Selected radio dot is #FFFFFF on the primary fill (invisible against the sign yellow in dark)."
+  },
+  {
+    "id": "M-TRIP-7",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "components/aurora/mark-bought-sheet.tsx",
+    "owner": "P4-D",
+    "checks": ["rgba", "gradient-button"],
+    "note": "Hard-coded Aurora navy scrim rgba(26, 26, 46, 0.45) behind the sheet; GradientButton for Cancel and submit."
+  },
+  {
+    "id": "M-TRIP-8",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "components/aurora/pair-verdict-card.tsx",
+    "owner": "P4-D",
+    "checks": ["hex", "linear-gradient"],
+    "note": "Verdict gauge is a LinearGradient (success to chip to warning) and its dot carries a violet #7C3AED shadow. Wayfinding has no gradients or shadows."
+  },
+  {
+    "id": "M-TRIP-9",
+    "kind": "legacy-style",
+    "route": "trip",
+    "file": "components/aurora/price-chart.tsx",
+    "owner": "P4-D",
+    "checks": ["hex", "linear-gradient"],
+    "note": "SVG LinearGradient area fill under the hero line, #FFFFFF point strokes, and #FFFFFF 'now' badge text on the primary fill (unreadable in dark)."
+  },
+  {
+    "id": "M-FORM-1",
+    "kind": "legacy-style",
+    "route": "edit",
+    "file": "app/trip/[id]/edit.tsx",
+    "owner": "P4-E",
+    "checks": ["gradient-button"],
+    "note": "'Try again', Cancel and 'Save changes' use the GradientButton alias; switch to Button."
+  },
+  {
+    "id": "M-FORM-2",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "app/trip/new.tsx",
+    "owner": "P4-E",
+    "checks": ["gradient-button"],
+    "note": "Cancel and 'Create trip' use the GradientButton alias; switch to Button."
+  },
+  {
+    "id": "M-FORM-3",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "components/aurora/airport-field.tsx",
+    "owner": "P4-E",
+    "note": "AirportField still has the Aurora look (hairline border, Aurora radius/colours, suggestion list styling); it was not part of the P3 primitive restyle. Keep the create-trip-*-input, -suggestions and -option-<CODE> testIDs."
+  },
+  {
+    "id": "M-SET-1",
+    "kind": "legacy-style",
+    "route": "settings",
+    "file": "app/settings.tsx",
+    "owner": "P4-F",
+    "checks": ["hex", "gradient-button"],
+    "note": "Admin app-setting switch (flight provider): active segment text is #FFFFFF on the primary fill; dev card 'Preview price-drop' uses GradientButton."
+  },
+  {
+    "id": "M-SET-2",
+    "kind": "legacy-style",
+    "route": "settings",
+    "file": "app/settings.tsx",
+    "owner": "P4-F",
+    "note": "Active app-setting segment text hard-coded white on the primary fill: primary is the sign yellow in dark, so it is unreadable there. Use onPrimary (or SegmentedControl)."
+  },
+  {
+    "id": "M-SHELL-1",
+    "kind": "legacy-style",
+    "file": "components/aurora/toggle-row.tsx",
+    "owner": "P6",
+    "note": "ToggleRow uses the native Switch recoloured with tokens, not the square wf.css .sw switch."
+  },
+  {
+    "id": "M-SHELL-2",
+    "kind": "legacy-style",
+    "file": "components/aurora/collapsible-section.tsx",
+    "owner": "P6",
+    "note": "CollapsibleSection's header toggle uses the native Switch recoloured with tokens, not the square wf.css .sw switch."
+  }
+]
