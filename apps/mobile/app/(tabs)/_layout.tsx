@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plane, MessageCircle, type LucideIcon } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
 import { pictogramColors } from '@/components/aurora/pictogram';
+import { TAB_ITEM_MAX_WIDTH, tabBarSidePadding } from '@/lib/layout/trips-layout';
 
 /** Item area of the bar, above the bottom safe area (wf.css `.tabbar a`). */
 const TAB_BAR_CONTENT_HEIGHT = 52;
@@ -39,7 +40,8 @@ function TabPictogram({
  * Wayfinding tab bar: surface bar with a 2px ink top border, each tab a
  * pictogram over its label. Inactive tabs are muted with a bare glyph; the
  * active tab is ink with the glyph on a sign-tone pictogram tile (44x30, the
- * wf.css `.tabbar .pict` size). Labels "Trips" / "Chat" are the Maestro
+ * wf.css `.tabbar .pict` size). Items cap at 240 and sit centred, so on an
+ * iPad the two tabs stay together instead of half the bar apart. Labels "Trips" / "Chat" are the Maestro
  * selectors — keep them verbatim.
  */
 export default function TabsLayout(): React.JSX.Element {
@@ -47,8 +49,9 @@ export default function TabsLayout(): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 4);
   // The label line scales with Dynamic Type; grow the bar so large text doesn't clip.
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width } = useWindowDimensions();
   const labelGrowth = Math.max(0, Math.ceil(TAB_LABEL_LINE_HEIGHT * (fontScale - 1)));
+  const sidePad = tabBarSidePadding(width);
 
   return (
     <Tabs
@@ -63,11 +66,12 @@ export default function TabsLayout(): React.JSX.Element {
           borderTopColor: tokens.color.ink,
           borderTopWidth: TAB_BAR_BORDER,
           paddingBottom: bottomPad,
+          paddingHorizontal: sidePad,
           height: TAB_BAR_CONTENT_HEIGHT + labelGrowth + TAB_BAR_BORDER + bottomPad,
           elevation: 0,
           shadowOpacity: 0,
         },
-        tabBarItemStyle: { paddingVertical: 0, justifyContent: 'center', minHeight: 44 },
+        tabBarItemStyle: { paddingVertical: 0, justifyContent: 'center', minHeight: 44, maxWidth: TAB_ITEM_MAX_WIDTH },
         tabBarIconStyle: { width: 44, height: 30 },
         tabBarLabelStyle: { fontFamily: tokens.font[800], fontSize: 12.5, lineHeight: TAB_LABEL_LINE_HEIGHT, marginTop: 2 },
       }}

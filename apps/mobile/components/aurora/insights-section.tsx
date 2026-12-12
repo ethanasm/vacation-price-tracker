@@ -1,7 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { CircleAlert, RefreshCw } from 'lucide-react-native';
 import { AuroraCard } from './aurora-card';
+import { Button } from './button';
+import { Pictogram } from './pictogram';
 import { TripInsightCard } from './trip-insight-card';
 import { useTheme } from '@/lib/theme';
 import type { ApiClient } from '@/lib/api/client';
@@ -19,9 +22,11 @@ import { INSIGHTS_KEY, insightsSummaryKey } from '@/lib/trip-queries';
 export type InsightsApi = Pick<ApiClient, 'getInsights' | 'getInsightsSummary'>;
 
 /**
- * The home screen's insights, the trip list's header: a summary across the
- * trips, then one card per active trip, then the footnote (web twin:
- * components/insights/insights-column.tsx).
+ * The home screen's insights (wf.css `.ins`): a summary across the trips,
+ * then one card per active trip, then the footnote (web twin:
+ * components/insights/insights-column.tsx). The screen places it: the trip
+ * list's header below expanded, a 300 column beside the list from expanded.
+ * `columns` pairs the cards up (medium).
  *
  * The cards load first; the summary is requested only once they have, so the
  * cards never wait on the LLM. A failed summary is hidden and the cards stay.
@@ -31,9 +36,11 @@ export type InsightsApi = Pick<ApiClient, 'getInsights' | 'getInsightsSummary'>;
 export function InsightsSection({
   api,
   onOpenTrip,
+  columns = 1,
 }: {
   api: InsightsApi;
   onOpenTrip: (tripId: string) => void;
+  columns?: 1 | 2;
 }): React.JSX.Element | null {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -56,27 +63,22 @@ export function InsightsSection({
 
   if (cards.data && !showCards) return null;
 
-  const muted = { color: c.textMuted, fontFamily: tokens.font[600] };
-
   function body(): React.ReactNode {
     // Only with nothing to show: a failed background refetch keeps the
     // cards it already has.
     if (cards.isError && !cards.data) {
       return (
-        <View style={[styles.error, { backgroundColor: c.surfaceAlt, borderRadius: tokens.radius.inner }]}>
-          <Text style={[styles.errorText, { color: c.textBodyAlt, fontFamily: tokens.font[600] }]}>
-            {INSIGHTS_ERROR}
-          </Text>
-          <Pressable
+        <AuroraCard style={styles.error}>
+          <Pictogram icon={CircleAlert} tone="stop" />
+          <Text style={[styles.errorText, { color: c.ink, fontFamily: tokens.font[700] }]}>{INSIGHTS_ERROR}</Text>
+          <Button
+            label={INSIGHTS_RETRY}
+            variant="secondary"
+            icon={RefreshCw}
             testID="insights-retry"
-            accessibilityRole="button"
-            accessibilityLabel={INSIGHTS_RETRY}
             onPress={() => void cards.refetch()}
-            hitSlop={8}
-          >
-            <Text style={[styles.retry, { color: c.primary, fontFamily: tokens.font[700] }]}>{INSIGHTS_RETRY}</Text>
-          </Pressable>
-        </View>
+          />
+        </AuroraCard>
       );
     }
     if (!cards.data) {
@@ -93,31 +95,43 @@ export function InsightsSection({
     return (
       <>
         {summary.isPending ? (
-          <View testID="insights-summary-loading" style={styles.summary}>
+          <View
+            testID="insights-summary-loading"
+            style={[styles.summary, { backgroundColor: c.surface, borderRadius: tokens.radius.panel }]}
+          >
             <SkeletonLine width="92%" height={12} />
             <SkeletonLine width="64%" height={12} top={6} />
           </View>
         ) : summary.isSuccess ? (
-          <View testID="insights-summary" style={styles.summary}>
-            <Text style={[styles.kicker, { color: c.textMuted, fontFamily: tokens.font[700] }]}>
+          // wf.css `.sum`: the inverse panel, ink in light and sign in dark (`primary`).
+          // Kicker in `onPrimary`; body in `surface` (white on ink, near-ink on sign).
+          <View
+            testID="insights-summary"
+            style={[styles.summary, { backgroundColor: c.primary, borderRadius: tokens.radius.panel }]}
+          >
+            <Text style={[styles.kicker, { color: c.onPrimary, fontFamily: tokens.font[800] }]}>
               {summaryKicker(summary.data.source)}
             </Text>
-            <Text style={[styles.summaryText, { color: c.textBody, fontFamily: tokens.font[500] }]}>
+            <Text style={[styles.summaryText, { color: c.surface, fontFamily: tokens.font[500] }]}>
               {summary.data.text}
             </Text>
           </View>
         ) : null}
-        {cards.data?.trips.map((insight) => (
-          <TripInsightCard key={insight.trip_id} insight={insight} onPress={() => onOpenTrip(insight.trip_id)} />
-        ))}
-        <Text style={[styles.footnote, muted]}>{INSIGHTS_FOOTNOTE}</Text>
+        <View style={columns === 2 ? styles.cardsPaired : styles.cards}>
+          {cards.data?.trips.map((insight) => (
+            <View key={insight.trip_id} style={columns === 2 ? styles.cardPaired : null}>
+              <TripInsightCard insight={insight} onPress={() => onOpenTrip(insight.trip_id)} />
+            </View>
+          ))}
+        </View>
+        <Text style={[styles.footnote, { color: c.muted, fontFamily: tokens.font[600] }]}>{INSIGHTS_FOOTNOTE}</Text>
       </>
     );
   }
 
   return (
     <View testID="insights" style={styles.section}>
-      <Text accessibilityRole="header" style={[styles.heading, { color: c.textStrong, fontFamily: tokens.font[800] }]}>
+      <Text accessibilityRole="header" style={[styles.heading, { color: c.ink, fontFamily: tokens.font[800] }]}>
         {INSIGHTS_HEADING}
       </Text>
       {body()}
@@ -135,17 +149,20 @@ function SkeletonLine({
   top?: number;
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  return <View style={{ width, height, marginTop: top, borderRadius: 6, backgroundColor: tokens.color.surface }} />;
+  return <View style={{ width, height, marginTop: top, borderRadius: 6, backgroundColor: tokens.color.soft }} />;
 }
 
 const styles = StyleSheet.create({
-  section: { gap: 12, marginBottom: 20 },
-  heading: { fontSize: 17, letterSpacing: -0.3 },
-  summary: { gap: 4 },
-  kicker: { fontSize: 11, letterSpacing: 0.3 },
-  summaryText: { fontSize: 14, lineHeight: 20 },
-  footnote: { fontSize: 11, lineHeight: 15 },
-  error: { padding: 12, gap: 6, alignItems: 'flex-start' },
-  errorText: { fontSize: 13 },
-  retry: { fontSize: 13 },
+  section: { gap: 10, marginBottom: 20 },
+  heading: { fontSize: 18, lineHeight: 24 },
+  summary: { paddingVertical: 14, paddingHorizontal: 16, gap: 2 },
+  kicker: { fontSize: 12.5 },
+  summaryText: { fontSize: 14.5, lineHeight: 21 },
+  cards: { gap: 10 },
+  cardsPaired: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  // Two per row; an odd last card takes the full row.
+  cardPaired: { flexGrow: 1, flexBasis: '40%', minWidth: 0 },
+  footnote: { fontSize: 12.5, lineHeight: 17, marginHorizontal: 2 },
+  error: { alignItems: 'center', gap: 10, paddingVertical: 24 },
+  errorText: { fontSize: 15, textAlign: 'center' },
 });

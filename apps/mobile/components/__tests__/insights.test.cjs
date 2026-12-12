@@ -198,7 +198,7 @@ describe('InsightsSection', () => {
     const path = spark[0].findAllByType('svg-path');
     assert.equal(path.length, 1);
     assert.match(path[0].props.d, /^M[\d.]+ [\d.]+ L/);
-    assert.equal(spark[0].findAllByType('svg-circle').length, 1);
+    assert.equal(spark[0].findAllByType('svg-rect').length, 1);
   });
 
   it('shows a booked side as its paid line with no chip and no sparkline', async () => {
