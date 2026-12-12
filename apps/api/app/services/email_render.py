@@ -13,9 +13,23 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 _TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "email"
 
+# Templates are named ``*.html.j2``. ``select_autoescape`` matches the final
+# extension only, so ``["html", "xml"]`` left them unescaped: user-controlled
+# text (a trip name) reached the email as live markup. Escape by default and
+# make plain text the exception, matched after stripping a trailing ``.j2``,
+# so an HTML template can't opt out by its name and a ``*.txt.j2`` stays raw.
+_select = select_autoescape(enabled_extensions=(), disabled_extensions=("txt",), default_for_string=True, default=True)
+
+
+def _autoescape(template_name: str | None) -> bool:
+    if template_name is not None and template_name.lower().endswith(".j2"):
+        template_name = template_name[: -len(".j2")]
+    return _select(template_name)
+
+
 _env = Environment(
     loader=FileSystemLoader(str(_TEMPLATE_DIR)),
-    autoescape=select_autoescape(["html", "xml"]),
+    autoescape=_autoescape,
 )
 
 
