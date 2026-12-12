@@ -1,0 +1,5 @@
+<!-- Wayfinding plane pictogram (departures sign), 100x100 grid, nose up-right. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <path transform="rotate(45 50 50)" fill="currentColor"
+    d="M50 6C54 6 56 12 56 18V38L92 58V67L56 56V76L66 84V91L50 87L34 91V84L44 76V56L8 67V58L44 38V18C44 12 46 6 50 6Z"/>
+</svg>
