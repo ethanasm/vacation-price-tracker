@@ -22,6 +22,12 @@ describe("Segmented", () => {
     expect(screen.getByRole("radio", { name: "Alpha" })).toHaveClass("min-h-11");
   });
 
+  it("keeps the first option tabbable when value matches nothing", () => {
+    render(<Segmented value={"zzz" as string} onChange={() => {}} options={options} label="Letters" />);
+    expect(screen.getByRole("radio", { name: "Alpha" })).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("radio", { name: "Beta" })).toHaveAttribute("tabindex", "-1");
+  });
+
   it("calls onChange on click", () => {
     const onChange = jest.fn();
     render(<Segmented value="a" onChange={onChange} options={options} label="Letters" />);
