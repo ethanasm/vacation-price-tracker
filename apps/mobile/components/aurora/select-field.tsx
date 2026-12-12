@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Pressable, Modal, StyleSheet, Platform } from 'react-native';
+import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
@@ -11,7 +11,9 @@ export interface SelectOption<V extends string> {
 
 /**
  * Labelled single-select — the mobile twin of web's shadcn Select. The field
- * shows the current option's label and opens a bottom-sheet option list; the
+ * (Wayfinding field style, as FormField) shows the current option's label and
+ * opens a bottom-sheet option list (scrim backdrop, sheet radius, 2px ink
+ * border; the current option sits on `soft` with a check); the
  * value can only ever be one of `options`, so no free-text parsing/clamping
  * is needed downstream.
  *
@@ -34,50 +36,30 @@ export function SelectField<V extends string>({
   accessibilityLabel?: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
+  const c = tokens.color;
   const insets = useSafeAreaInsets();
   const [open, setOpen] = React.useState(false);
 
   const selected = options.find((o) => o.value === value);
 
-  const isAndroid = Platform.OS === 'android';
-  const fieldStyle = isAndroid
-    ? {
-        backgroundColor: 'transparent',
-        borderBottomWidth: 2,
-        borderBottomColor: tokens.color.primary,
-        paddingHorizontal: 0,
-      }
-    : {
-        backgroundColor: tokens.color.surface,
-        borderRadius: tokens.radius.inner,
-      };
-
   return (
     <View style={styles.wrap}>
-      <Text
-        style={{
-          color: tokens.color.textBodyAlt,
-          fontFamily: tokens.font[700],
-          fontSize: tokens.type.label.fontSize,
-          letterSpacing: tokens.type.label.letterSpacing,
-          textTransform: 'uppercase',
-          marginBottom: 6,
-        }}
-      >
-        {label}
-      </Text>
+      <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
         accessibilityValue={selected ? { text: selected.label } : undefined}
         testID={testID}
         onPress={() => setOpen(true)}
-        style={[styles.field, fieldStyle]}
+        style={[
+          styles.field,
+          { backgroundColor: c.surface, borderColor: c.ink, borderRadius: tokens.radius.control },
+        ]}
       >
-        <Text style={{ color: tokens.color.textStrong, fontFamily: tokens.font[600], fontSize: 15 }}>
+        <Text style={{ color: c.ink, fontFamily: tokens.font[500], fontSize: 15 }}>
           {selected?.label ?? ''}
         </Text>
-        <ChevronDown color={tokens.color.textMuted} size={16} strokeWidth={2.5} />
+        <ChevronDown color={c.muted} size={18} strokeWidth={2.5} />
       </Pressable>
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
@@ -85,7 +67,7 @@ export function SelectField<V extends string>({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Close ${label} options`}
-            style={[styles.backdrop, { backgroundColor: 'rgba(26, 26, 46, 0.45)' }]}
+            style={[styles.backdrop, { backgroundColor: c.scrim }]}
             onPress={() => setOpen(false)}
             testID={testID ? `${testID}-backdrop` : undefined}
           />
@@ -93,13 +75,18 @@ export function SelectField<V extends string>({
             testID={testID ? `${testID}-options` : undefined}
             style={[
               styles.sheet,
-              tokens.shadow.cardOnCanvas,
-              { backgroundColor: tokens.color.card, paddingBottom: Math.max(insets.bottom, 12) },
+              {
+                backgroundColor: c.surface,
+                borderColor: c.ink,
+                borderTopLeftRadius: tokens.radius.sheet,
+                borderTopRightRadius: tokens.radius.sheet,
+                paddingBottom: Math.max(insets.bottom, 12),
+              },
             ]}
           >
-            <View style={[styles.handle, { backgroundColor: tokens.color.starEmpty }]} />
-            <Text style={[styles.sheetTitle, { color: tokens.color.textMuted, fontFamily: tokens.font[700] }]}>
-              {label.toUpperCase()}
+            <View style={[styles.handle, { backgroundColor: c.soft }]} />
+            <Text style={[styles.sheetTitle, { color: c.ink, fontFamily: tokens.font[tokens.type.dialogTitle.weight] }]}>
+              {label}
             </Text>
             {options.map((option) => {
               const active = option.value === value;
@@ -116,20 +103,13 @@ export function SelectField<V extends string>({
                   }}
                   style={({ pressed }) => [
                     styles.option,
-                    { backgroundColor: pressed ? tokens.color.surface : 'transparent' },
+                    { borderRadius: tokens.radius.chip, backgroundColor: active || pressed ? c.soft : 'transparent' },
                   ]}
                 >
-                  <Text
-                    style={{
-                      flex: 1,
-                      color: active ? tokens.color.primary : tokens.color.textStrong,
-                      fontFamily: tokens.font[active ? 700 : 600],
-                      fontSize: 15,
-                    }}
-                  >
+                  <Text style={{ flex: 1, color: c.ink, fontFamily: tokens.font[700], fontSize: 15 }}>
                     {option.label}
                   </Text>
-                  {active ? <Check color={tokens.color.primary} size={18} strokeWidth={2.5} /> : null}
+                  {active ? <Check color={c.ink} size={18} strokeWidth={2.5} /> : null}
                 </Pressable>
               );
             })}
@@ -142,22 +122,21 @@ export function SelectField<V extends string>({
 
 const styles = StyleSheet.create({
   wrap: { marginBottom: 14 },
+  label: { fontSize: 14, marginBottom: 6 },
   field: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    borderWidth: 2,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
   fill: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: 12,
-    paddingTop: 8,
-  },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginBottom: 10 },
-  sheetTitle: { fontSize: 11, letterSpacing: 0.5, paddingHorizontal: 8, marginBottom: 4 },
-  option: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 8, borderRadius: 12 },
+  // Overlay sheet (wf.css `.sheetp`): 2px ink border, no bottom edge.
+  sheet: { borderWidth: 2, borderBottomWidth: 0, paddingHorizontal: 16, paddingTop: 10 },
+  handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 12 },
+  sheetTitle: { fontSize: 20, marginBottom: 10 },
+  option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
 });
