@@ -3,6 +3,7 @@ import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
+import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
 export interface SelectOption<V extends string> {
   value: V;
@@ -62,7 +63,7 @@ export function SelectField<V extends string>({
         <ChevronDown color={c.muted} size={18} strokeWidth={2.5} />
       </Pressable>
 
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="slide" supportedOrientations={SHEET_ORIENTATIONS} onRequestClose={() => setOpen(false)}>
         <View style={styles.fill}>
           <Pressable
             accessibilityRole="button"

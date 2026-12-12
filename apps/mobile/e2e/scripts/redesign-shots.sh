@@ -110,7 +110,8 @@ restore() {
   printf 'appId: %s\n---\n- setOrientation: PORTRAIT\n' "$APP_ID" >"$portrait_flow"
   for entry in ${RESTORE[@]+"${RESTORE[@]}"}; do
     IFS='|' read -r udid appearance size <<<"$entry"
-    "$MAESTRO" --device "$udid" test "$portrait_flow" >/dev/null 2>&1 || true
+    "$MAESTRO" --device "$udid" test "$portrait_flow" >/dev/null 2>&1 ||
+      echo "restore: could not reset orientation on $udid" >&2
     case "$appearance" in light | dark) xcrun simctl ui "$udid" appearance "$appearance" || true ;; esac
     case "$size" in unknown | unsupported | "") ;; *) xcrun simctl ui "$udid" content_size "$size" || true ;; esac
   done

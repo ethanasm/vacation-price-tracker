@@ -124,3 +124,21 @@ test('useTheme defaults to compact under the stubbed iPhone width', () => {
   assert.equal(seen.value?.widthClass, 'compact');
   r.unmount();
 });
+
+test('useThemedStyles keeps the same sheet across renders with an inline factory', () => {
+  setScheme('light');
+  const sheets: unknown[] = [];
+  function InlineProbe() {
+    sheets.push(theme.useThemedStyles((t) => ({ box: { backgroundColor: t.color.surface } })));
+    return null;
+  }
+  let r: { update: (el: unknown) => void; unmount: () => void } | undefined;
+  const el = () => React.createElement(theme.ThemeProvider, null, React.createElement(InlineProbe));
+  TestRenderer.act(() => {
+    r = TestRenderer.create(el());
+  });
+  TestRenderer.act(() => r!.update(el()));
+  assert.equal(sheets.length, 2);
+  assert.equal(sheets[0], sheets[1], 'an inline factory must not rebuild the sheet');
+  TestRenderer.act(() => r!.unmount());
+});

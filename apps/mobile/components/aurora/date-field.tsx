@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Modal, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
@@ -12,6 +12,7 @@ import {
   parseIsoDate,
   shiftMonth,
 } from '@/lib/trip-form';
+import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -112,7 +113,7 @@ export function DateField({
         </Text>
       ) : null}
 
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="slide" supportedOrientations={SHEET_ORIENTATIONS} onRequestClose={() => setOpen(false)}>
         <View style={styles.fill}>
           <Pressable
             accessibilityRole="button"
@@ -134,6 +135,7 @@ export function DateField({
               },
             ]}
           >
+            <ScrollView bounces={false}>
             <View style={[styles.handle, { backgroundColor: c.soft }]} />
             <View style={styles.monthRow}>
               <Pressable
@@ -219,6 +221,7 @@ export function DateField({
                 );
               })}
             </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -243,7 +246,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   // Overlay sheet (wf.css `.sheetp`): 2px ink border, no bottom edge.
-  sheet: { borderWidth: 2, borderBottomWidth: 0, paddingHorizontal: 16, paddingTop: 10 },
+  sheet: { maxHeight: '90%', borderWidth: 2, borderBottomWidth: 0, paddingHorizontal: 16, paddingTop: 10 },
   handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 12 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   monthNav: { width: 44, height: 44, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

@@ -5,6 +5,7 @@ import { RefreshCw, Pause, Play, Pencil, Trash2, type LucideIcon } from 'lucide-
 import { useTheme } from '@/lib/theme';
 import type { TripSummary } from '@/lib/api/client';
 import { nothingLeftToTrack } from '@/lib/purchases';
+import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
 function ActionRow({
   icon: Icon,
@@ -76,7 +77,7 @@ export function TripActionSheet({
   const isExpired = shown?.status === 'expired';
 
   return (
-    <Modal visible={trip !== null} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={trip !== null} transparent animationType="slide" supportedOrientations={SHEET_ORIENTATIONS} onRequestClose={onClose}>
       <View style={styles.fill}>
         <Pressable
           accessibilityRole="button"

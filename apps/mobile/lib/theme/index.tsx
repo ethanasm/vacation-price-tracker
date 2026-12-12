@@ -55,10 +55,13 @@ export function useTheme(): ThemeValue {
 /**
  * Build a memoised StyleSheet from the current scheme's tokens. Usage:
  *   const styles = useThemedStyles((t) => ({ card: { backgroundColor: t.color.surface } }));
+ * The sheet is rebuilt only when the tokens change (scheme flip), so an inline
+ * factory is fine — but it must derive styles from `t` alone, not from props.
  */
 export function useThemedStyles<T extends StyleSheet.NamedStyles<T>>(
   factory: (t: Tokens) => T,
 ): T {
   const { tokens } = useTheme();
-  return React.useMemo(() => StyleSheet.create(factory(tokens)), [factory, tokens]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on tokens only; see above
+  return React.useMemo(() => StyleSheet.create(factory(tokens)), [tokens]);
 }
