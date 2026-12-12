@@ -8,6 +8,9 @@
 /* Tailwind v4 theme configuration. Wayfinding: every colour resolves through a
    --wf-* token, so these flip with .dark without a second override block. */
 @theme {
+  --breakpoint-medium: 700px;
+  --breakpoint-expanded: 1100px;
+  --breakpoint-wide: 1400px;
   --color-background: var(--wf-bg); /* alias: remove in P6 */
   --color-foreground: var(--wf-ink); /* alias: remove in P6 */
   --color-card: var(--wf-surface); /* alias: remove in P6 */

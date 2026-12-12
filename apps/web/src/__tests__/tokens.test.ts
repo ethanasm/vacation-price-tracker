@@ -116,10 +116,11 @@ describe("Wayfinding tokens", () => {
 
   // Every legacy variable (non --wf-) in :root, .dark and @theme must be a pure
   // alias: a var(--wf-*)/var(--font-*) reference or `none`, with the P6 marker.
+  // --breakpoint-* are raw Tailwind breakpoints (width classes), not aliases.
   describe.each([":root", ".dark", "@theme"])("legacy vars in %s", (sel) => {
     const lines = block(sel)
       .split("\n")
-      .filter((l) => /^\s*--(?!wf-)[a-z0-9-]+:/.test(l));
+      .filter((l) => /^\s*--(?!wf-|breakpoint-)[a-z0-9-]+:/.test(l));
 
     it("has a legacy alias set to check", () => {
       if (sel !== ".dark") expect(lines.length).toBeGreaterThan(0);
