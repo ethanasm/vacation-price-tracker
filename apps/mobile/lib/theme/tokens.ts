@@ -31,7 +31,7 @@ interface Palette {
    * `.gcard`). Content on paper uses the light palette.
    */
   paper: string;
-  /** Neutral chips, dividers, skeletons. Only ever carries ink text. */
+  /** Neutral chips, dividers, skeletons. */
   soft: string;
   /** Text, control borders. */
   ink: string;
@@ -67,8 +67,8 @@ const LIGHT: Palette = {
   ink: '#1B1D21',
   muted: '#555B66',
   blue: '#0057B8',
-  go: '#00794F',
-  hold: '#C2410C',
+  go: '#006B46',
+  hold: '#A8380A',
   stop: '#B3261E',
   onStatus: '#FFFFFF',
   // Light: ink fill, sign text.
@@ -245,8 +245,8 @@ function buildTokens(p: Palette) {
       textMuted: p.muted,
       textFaint: p.muted,
       success: p.go,
-      // Status tints map to surface, not soft: go/hold text fails 4.5:1 on
-      // light soft, and these backgrounds carry status-coloured text.
+      // Status tints map to surface (chosen when light go/hold failed on soft;
+      // they pass since the 2026-12 darkening, the mapping is kept as is).
       successBg: p.surface,
       destructive: p.stop,
       warning: p.hold,
