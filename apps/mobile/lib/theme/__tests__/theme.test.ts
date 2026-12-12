@@ -12,13 +12,15 @@ require('../../../components/__tests__/_setup-rn-mocks.cjs');
 
 const React = require('react') as typeof import('react');
 const TestRenderer = require('react-test-renderer');
-const RN = require('react-native') as { useColorScheme: () => string | null | undefined };
+const RN = require('react-native') as { useColorScheme: () => string | null | undefined; useWindowDimensions: () => { width: number } };
 const theme = require('../index.tsx') as typeof import('../index');
 const { lightTokens, darkTokens } = require('../tokens') as typeof import('../tokens');
 
 const originalUseColorScheme = RN.useColorScheme;
+const originalUseWindowDimensions = RN.useWindowDimensions;
 afterEach(() => {
   RN.useColorScheme = originalUseColorScheme;
+  RN.useWindowDimensions = originalUseWindowDimensions;
 });
 
 function setScheme(s: string | null | undefined): void {
@@ -99,4 +101,26 @@ test('useTheme outside a provider falls back to light', () => {
   assert.equal(seen.value?.scheme, 'light');
   assert.equal(seen.value?.tokens, lightTokens);
   TestRenderer.act(() => r!.unmount());
+});
+
+test('useTheme exposes the width class from the window width', () => {
+  for (const [width, expected] of [
+    [393, 'compact'],
+    [820, 'medium'],
+    [1366, 'expanded'],
+    [1440, 'wide'],
+  ] as const) {
+    RN.useWindowDimensions = () => ({ width });
+    const seen: Seen = {};
+    const r = renderUnderProvider(seen);
+    assert.equal(seen.value?.widthClass, expected);
+    r.unmount();
+  }
+});
+
+test('useTheme defaults to compact under the stubbed iPhone width', () => {
+  const seen: Seen = {};
+  const r = renderUnderProvider(seen);
+  assert.equal(seen.value?.widthClass, 'compact');
+  r.unmount();
 });

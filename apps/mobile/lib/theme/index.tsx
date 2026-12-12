@@ -1,12 +1,13 @@
 /**
  * Theme provider + hooks. The provider reads the OS colour scheme once
  * (react-native `useColorScheme()`; null/undefined → light) and hands
- * `{ tokens, scheme }` to `useTheme()`. `useThemedStyles` builds a StyleSheet
+ * `{ tokens, scheme }`; `useTheme()` adds the live `widthClass`. `useThemedStyles` builds a StyleSheet
  * from the current scheme's tokens and rebuilds when the scheme flips. Kept
  * thin on purpose — the scheme→tokens logic is the pure `themeFor` helper.
  */
 import React from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
+import { useWidthClass, type WidthClass } from '../layout/width-class';
 import { resolveScheme, tokensFor, type ColorScheme, type Tokens } from './tokens';
 
 export {
@@ -20,20 +21,25 @@ export {
   type Tokens,
 } from './tokens';
 
-export interface ThemeValue {
+/** What the provider carries: width class is layered on in `useTheme()`. */
+export interface SchemeValue {
   tokens: Tokens;
   scheme: ColorScheme;
 }
 
-const LIGHT_THEME: ThemeValue = Object.freeze({ tokens: tokensFor('light'), scheme: 'light' });
-const DARK_THEME: ThemeValue = Object.freeze({ tokens: tokensFor('dark'), scheme: 'dark' });
+export interface ThemeValue extends SchemeValue {
+  widthClass: WidthClass;
+}
+
+const LIGHT_THEME: SchemeValue = Object.freeze({ tokens: tokensFor('light'), scheme: 'light' });
+const DARK_THEME: SchemeValue = Object.freeze({ tokens: tokensFor('dark'), scheme: 'dark' });
 
 /** Pure: the theme value for a raw `useColorScheme()` result. Stable identity per scheme. */
-export function themeFor(raw: string | null | undefined): ThemeValue {
+export function themeFor(raw: string | null | undefined): SchemeValue {
   return resolveScheme(raw) === 'dark' ? DARK_THEME : LIGHT_THEME;
 }
 
-const ThemeContext = React.createContext<ThemeValue>(LIGHT_THEME);
+const ThemeContext = React.createContext<SchemeValue>(LIGHT_THEME);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const value = themeFor(useColorScheme());
@@ -41,7 +47,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
 }
 
 export function useTheme(): ThemeValue {
-  return React.useContext(ThemeContext);
+  const { tokens, scheme } = React.useContext(ThemeContext);
+  const widthClass = useWidthClass();
+  return React.useMemo(() => ({ tokens, scheme, widthClass }), [tokens, scheme, widthClass]);
 }
 
 /**
