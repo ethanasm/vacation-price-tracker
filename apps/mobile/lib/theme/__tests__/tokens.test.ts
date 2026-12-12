@@ -33,11 +33,8 @@ type ColorKey = keyof Tokens['color'];
 const TEXT: ColorKey[] = ['ink', 'muted', 'blue', 'go', 'hold', 'stop'];
 const BACKGROUNDS: ColorKey[] = ['bg', 'surface', 'soft'];
 
-// The spec's light go (#00794F) and hold (#C2410C) measure 4.00 and 3.80 on
-// light soft (#D9DDE2). The values stay verbatim; instead go/hold text must
-// never sit on soft — wf.css only ever puts ink text on soft. Light only: both
-// pairs pass in dark.
-const EXCLUDED = new Set(['light:go/soft', 'light:hold/soft']);
+// Light go/hold were darkened (#00794F → #006B46, #C2410C → #A8380A) so they
+// read on soft too: 4.82 and 4.76 on #D9DDE2. No pair is exempt.
 
 const THEMES = [
   ['light', lightTokens],
@@ -48,7 +45,6 @@ for (const [name, t] of THEMES) {
   test(`${name}: every text colour reads at 4.5:1 on bg, surface and soft`, () => {
     for (const fg of TEXT) {
       for (const bg of BACKGROUNDS) {
-        if (EXCLUDED.has(`${name}:${fg}/${bg}`)) continue;
         const ratio = contrast(t.color[fg], t.color[bg]);
         assert.ok(ratio >= 4.5, `${name} ${fg} on ${bg}: ${ratio.toFixed(2)}`);
       }
@@ -71,11 +67,6 @@ for (const [name, t] of THEMES) {
     assert.ok(pri >= 4.5, `${name} onPrimary on primary: ${pri.toFixed(2)}`);
   });
 }
-
-test('the two excluded light pairs really do fail, so the exclusion stays honest', () => {
-  assert.ok(contrast(lightTokens.color.go, lightTokens.color.soft) < 4.5);
-  assert.ok(contrast(lightTokens.color.hold, lightTokens.color.soft) < 4.5);
-});
 
 // --- values ------------------------------------------------------------------
 
@@ -110,8 +101,8 @@ test('light colours match the spec token table', () => {
       ink: '#1B1D21',
       muted: '#555B66',
       blue: '#0057B8',
-      go: '#00794F',
-      hold: '#C2410C',
+      go: '#006B46',
+      hold: '#A8380A',
       stop: '#B3261E',
       onStatus: '#FFFFFF',
       primary: '#1B1D21',

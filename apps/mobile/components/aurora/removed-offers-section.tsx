@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, Text, View, StyleSheet } from 'react-native';
-import { EyeOff, Hotel, Plane } from 'lucide-react-native';
-import { AuroraCard } from '@/components/aurora';
+import { Text, View, StyleSheet } from 'react-native';
+import { Hotel, Plane, Undo2 } from 'lucide-react-native';
+import { AuroraCard } from './aurora-card';
+import { Button } from './button';
 import { useTheme } from '@/lib/theme';
 import type { ExcludedOffer } from '@/lib/api/client';
 import type { RemovedOfferGroup } from '@/lib/removed-offers';
@@ -13,7 +14,9 @@ const GROUP_ICON = { flight: Plane, hotel: Hotel } as const;
  * Restore button: the edit screen's twin of web's RemovedOffersSection.
  * Restoring takes effect immediately; it is not part of the form's Save. The
  * caller owns the request (`onRestore`) and passes `restoringId` while one is
- * in flight, which disables every Restore.
+ * in flight, which disables every Restore. Wayfinding look (wf.css `.rm`): a
+ * panel with a section title, rows split by 2px page-colour rules, the offer
+ * label in 700 beside a labelled outline "Restore" button.
  */
 export function RemovedOffersSection({
   groups,
@@ -30,15 +33,15 @@ export function RemovedOffersSection({
 
   return (
     <AuroraCard style={styles.card} testID="removed-offers-section">
-      <View style={styles.titleRow}>
-        <EyeOff size={18} color={c.primary} strokeWidth={2} />
-        <Text accessibilityRole="header" style={[styles.title, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
-          Removed from tracking
-        </Text>
-      </View>
+      <Text
+        accessibilityRole="header"
+        style={[styles.title, { color: c.ink, fontFamily: tokens.font[tokens.type.sectionTitle.weight] }]}
+      >
+        Removed from tracking
+      </Text>
 
       {groups.length === 0 ? (
-        <Text style={[styles.empty, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
+        <Text style={[styles.empty, { color: c.muted, fontFamily: tokens.font[500] }]}>
           Nothing removed. Remove a flight or hotel from its row on the trip page.
         </Text>
       ) : (
@@ -47,38 +50,26 @@ export function RemovedOffersSection({
           return (
             <View key={kind} style={styles.group}>
               <View style={styles.groupTitleRow}>
-                <Icon size={14} color={c.textFaint} strokeWidth={2} />
-                <Text style={[styles.groupTitle, { color: c.textBodyAlt, fontFamily: tokens.font[600] }]}>
-                  {title}
-                </Text>
+                <Icon size={16} color={c.muted} strokeWidth={2.5} />
+                <Text style={[styles.groupTitle, { color: c.muted, fontFamily: tokens.font[700] }]}>{title}</Text>
               </View>
               {offers.map((offer, i) => (
                 <View
                   key={offer.id}
-                  style={[
-                    styles.row,
-                    i < offers.length - 1 ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.hairline } : null,
-                  ]}
+                  style={[styles.row, i > 0 ? { borderTopWidth: 2, borderTopColor: c.bg } : null]}
                 >
-                  <Text numberOfLines={1} style={[styles.label, { color: c.textStrong, fontFamily: tokens.font[500] }]}>
+                  <Text numberOfLines={2} style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>
                     {offer.label}
                   </Text>
-                  <Pressable
+                  <Button
+                    label="Restore"
+                    variant="secondary"
+                    icon={Undo2}
                     testID={`removed-offer-restore-${offer.id}`}
-                    accessibilityRole="button"
                     accessibilityLabel={`Restore ${offer.label}`}
-                    accessibilityState={{ disabled: restoringId !== null }}
                     disabled={restoringId !== null}
                     onPress={() => onRestore(offer)}
-                    hitSlop={6}
-                    style={[
-                      styles.restore,
-                      { borderColor: c.hairlineAlt, borderRadius: tokens.radius.pill },
-                      restoringId !== null ? styles.disabled : null,
-                    ]}
-                  >
-                    <Text style={[styles.restoreLabel, { color: c.primary, fontFamily: tokens.font[600] }]}>Restore</Text>
-                  </Pressable>
+                  />
                 </View>
               ))}
             </View>
@@ -91,15 +82,11 @@ export function RemovedOffersSection({
 
 const styles = StyleSheet.create({
   card: { marginBottom: 14, gap: 14 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { fontSize: 16 },
-  empty: { fontSize: 14 },
+  title: { fontSize: 18 },
+  empty: { fontSize: 14.5 },
   group: { gap: 4 },
-  groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
-  groupTitle: { fontSize: 13 },
+  groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  groupTitle: { fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 },
-  label: { flex: 1, fontSize: 14 },
-  restore: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 4 },
-  restoreLabel: { fontSize: 12 },
-  disabled: { opacity: 0.5 },
+  label: { flex: 1, minWidth: 0, fontSize: 15 },
 });

@@ -9,7 +9,8 @@ const { ThemeProvider, lightTokens, darkTokens } = require('../../lib/theme/inde
 const { Button, buttonColors } = require('../aurora/button.tsx');
 const { GradientButton } = require('../aurora/gradient-button.tsx');
 const { StatusChip, chipLook } = require('../aurora/status-chip.tsx');
-const { SignBand } = require('../aurora/sign-band.tsx');
+const { SignBand, OnSignProvider } = require('../aurora/sign-band.tsx');
+const { GlassSurface } = require('../aurora/glass-surface.tsx');
 const { AuroraCard } = require('../aurora/aurora-card.tsx');
 const { SegmentedControl } = require('../aurora/segmented-control.tsx');
 const { ToggleRow } = require('../aurora/toggle-row.tsx');
@@ -259,7 +260,8 @@ describe('Restyled primitives', () => {
     const [a, b] = r.root.findAllByType('rn-pressable');
     assert.ok(flat(a.props.style).minHeight >= 44);
     assert.equal(flat(b.props.style).backgroundColor, L.primary);
-    assert.equal(b.props.accessibilityState.selected, true);
+    assert.equal(b.props.accessibilityState.checked, true);
+    assert.equal(b.props.accessibilityRole, "radio");
   });
 
   it('ToggleRow keeps its testID and Switch label', () => {
@@ -345,5 +347,74 @@ describe('Restyled primitives', () => {
     assert.ok(flat(byTestId(r, 'df-day-22').props.style).minHeight >= 44);
     assert.equal(flat(byTestId(r, 'df-day-22').props.style).backgroundColor, L.primary);
     assert.ok(flat(byTestId(r, 'df-next-month').props.style).height >= 44);
+  });
+});
+
+describe('Phase 4 primitive additions', () => {
+  it('SignBand back takes a contract testID and icon; the default testID stays', () => {
+    const onPress = mock.fn();
+    const r = render(
+      React.createElement(SignBand, {
+        title: 'Edit trip',
+        back: { label: 'Close', onPress, testID: 'edit-trip-close', icon: lucide.X },
+      }),
+    );
+    const back = byTestId(r, 'edit-trip-close');
+    assert.equal(back.props.accessibilityLabel, 'Close');
+    TestRenderer.act(() => back.props.onPress());
+    assert.equal(onPress.mock.callCount(), 1);
+    const plain = render(React.createElement(SignBand, { title: 'T', back: { label: 'Back', onPress() {} } }));
+    byTestId(plain, 'sign-band-back');
+  });
+
+  it('SegmentedControl: per-option testIDs, radio roles, disabled, no onChange for the active option', () => {
+    const onChange = mock.fn();
+    const props = {
+      options: [
+        { value: 'kiwi', label: 'Kiwi', testID: 's-kiwi' },
+        { value: 'skiplagged', label: 'Skiplagged', testID: 's-sk' },
+      ],
+      value: 'kiwi',
+      onChange,
+      testID: 'seg',
+      accessibilityLabel: 'Flight provider',
+    };
+    const r = render(React.createElement(SegmentedControl, props));
+    assert.equal(byTestId(r, 'seg').props.accessibilityRole, 'radiogroup');
+    assert.equal(byTestId(r, 'seg').props.accessibilityLabel, 'Flight provider');
+    const kiwi = byTestId(r, 's-kiwi');
+    assert.equal(kiwi.props.accessibilityRole, 'radio');
+    assert.equal(kiwi.props.accessibilityState.checked, true);
+    TestRenderer.act(() => kiwi.props.onPress());
+    assert.equal(onChange.mock.callCount(), 0);
+    TestRenderer.act(() => byTestId(r, 's-sk').props.onPress());
+    assert.equal(onChange.mock.calls[0].arguments[0], 'skiplagged');
+    const off = render(React.createElement(SegmentedControl, { ...props, disabled: true }));
+    assert.equal(byTestId(off, 's-sk').props.disabled, true);
+    assert.equal(byTestId(off, 's-sk').props.accessibilityState.disabled, true);
+  });
+
+  it('StatusChip on the sign band takes the sign neutrals in dark', () => {
+    withDark(() => {
+      const r = render(React.createElement(OnSignProvider, null, React.createElement(StatusChip, { kind: 'paused' })));
+      const style = flat(r.root.findAllByType('rn-view')[0].props.style);
+      assert.equal(style.backgroundColor, darkTokens.color.signSoft);
+      assert.equal(r.root.findAllByType('rn-text')[0].props.style.color, darkTokens.color.signInk);
+      const off = render(React.createElement(StatusChip, { kind: 'paused' }));
+      assert.equal(flat(off.root.findAllByType('rn-view')[0].props.style).backgroundColor, darkTokens.color.soft);
+    });
+  });
+
+  it('paper is white in both schemes', () => {
+    assert.equal(lightTokens.color.paper, '#FFFFFF');
+    assert.equal(darkTokens.color.paper, '#FFFFFF');
+  });
+
+  it('GlassSurface falls back to the solid surface and passes view props through', () => {
+    const r = render(React.createElement(GlassSurface, { testID: 'g', accessibilityViewIsModal: true, style: { borderWidth: 2 } }));
+    const g = byTestId(r, 'g');
+    assert.equal(g.props.accessibilityViewIsModal, true);
+    assert.equal(flat(g.props.style).backgroundColor, L.surface);
+    assert.equal(flat(g.props.style).borderWidth, 2);
   });
 });

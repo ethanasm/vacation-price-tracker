@@ -10,9 +10,9 @@ const LABELS: Record<ChartView, string> = {
 };
 
 /**
- * Aurora pill switch for the price chart's Total | Flight | Hotel views: a
- * light-surface track with a white active segment in violet. A group of
- * toggle buttons, like the web ChartViewSwitch.
+ * The price chart's Total | Flight | Hotel switch (wf.css `.seg`): a 2px ink
+ * outline with ink dividers, 44 high segments, the pressed one in the primary
+ * fill. A group of toggle buttons, like the web ChartViewSwitch.
  */
 export function ChartViewSwitch({
   views,
@@ -28,9 +28,9 @@ export function ChartViewSwitch({
   return (
     <View
       accessibilityLabel="Chart view"
-      style={[styles.track, { backgroundColor: c.surface, borderRadius: tokens.radius.badge }]}
+      style={[styles.track, { borderColor: c.ink, borderRadius: tokens.radius.control }]}
     >
-      {views.map((view) => {
+      {views.map((view, i) => {
         const active = view === value;
         return (
           <Pressable
@@ -41,19 +41,11 @@ export function ChartViewSwitch({
             onPress={() => onChange(view)}
             style={[
               styles.segment,
-              { borderRadius: tokens.radius.badge },
-              active
-                ? { backgroundColor: c.card, ...tokens.shadow.cardOnCanvas, shadowOpacity: 0.06, shadowRadius: 6 }
-                : null,
+              i > 0 ? { borderLeftWidth: 2, borderLeftColor: c.ink } : null,
+              active ? { backgroundColor: c.primary } : null,
             ]}
           >
-            <Text
-              style={{
-                color: active ? c.primary : c.textMuted,
-                fontFamily: tokens.font[active ? 700 : 600],
-                fontSize: 12,
-              }}
-            >
+            <Text style={[styles.label, { color: active ? c.onPrimary : c.ink, fontFamily: tokens.font[700] }]}>
               {LABELS[view]}
             </Text>
           </Pressable>
@@ -64,6 +56,7 @@ export function ChartViewSwitch({
 }
 
 const styles = StyleSheet.create({
-  track: { flexDirection: 'row', padding: 3, alignSelf: 'flex-start' },
-  segment: { paddingVertical: 5, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  track: { flexDirection: 'row', borderWidth: 2, overflow: 'hidden', alignSelf: 'flex-start' },
+  segment: { minHeight: 40, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 14.5 },
 });

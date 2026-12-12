@@ -6,14 +6,12 @@ const React = require('react');
 const TestRenderer = require('react-test-renderer');
 
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
-const { PairTotalHero } = require('../aurora/pair-total-hero.tsx');
+const { PairSide, PairTotalHero } = require('../aurora/pair-total-hero.tsx');
 
-function render(props) {
+function render(props, Component = PairTotalHero) {
   let r;
   TestRenderer.act(() => {
-    r = TestRenderer.create(
-      React.createElement(ThemeProvider, null, React.createElement(PairTotalHero, props)),
-    );
+    r = TestRenderer.create(React.createElement(ThemeProvider, null, React.createElement(Component, props)));
   });
   return r;
 }
@@ -23,52 +21,32 @@ function texts(r) {
 const byTestId = (r, id) =>
   r.root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
 
-const base = {
-  flight: 317,
-  hotel: 432,
-  total: 749,
-  flightLabel: 'UA523',
-  hotelLabel: 'KAMA',
-  trend: null,
-};
+const base = { total: 749, label: 'Your pick, flights and hotel', trend: null };
 
 describe('PairTotalHero', () => {
-  it('leads with the pair total under a Your pick label', () => {
+  it('leads with the pair total under a label naming the tracked sides', () => {
     const r = render(base);
-    const t = texts(r);
-    assert.ok(t.includes('YOUR PICK'));
+    assert.ok(texts(r).includes('Your pick, flights and hotel'));
     const total = byTestId(r, 'trip-detail-total-stat');
     assert.equal(total.length, 1);
     assert.equal([total[0].props.children].flat().join(''), '$749');
+    assert.equal(total[0].props.accessibilityLabel, 'Trip total $749');
   });
 
-  it('breaks the total into the picked flight and hotel', () => {
-    const r = render(base);
-    const t = texts(r);
-    assert.ok(t.includes('UA523'));
-    assert.ok(t.includes('KAMA'));
-    assert.equal(byTestId(r, 'trip-detail-flight-stat').length, 1);
-    assert.equal(byTestId(r, 'trip-detail-hotel-stat').length, 1);
-  });
-
-  it('leaves the hotel out when it is not tracked', () => {
-    const r = render({ ...base, hotelLabel: null, total: 317 });
-    assert.equal(byTestId(r, 'trip-detail-hotel-stat').length, 0);
-    assert.ok(!texts(r).includes('+'));
-  });
-
-  it('shows the change since the previous check beside the total', () => {
+  it('shows the change since the previous check in words beside an arrow', () => {
     const r = render({ ...base, trend: { percent: '-2.5%', down: true } });
-    const chip = byTestId(r, 'pair-total-trend');
-    assert.equal(chip.length, 1);
-    assert.ok(texts(r).some((s) => s.includes('-2.5%')));
+    assert.equal(byTestId(r, 'pair-total-trend').length, 1);
+    assert.ok(texts(r).includes('2.5% since the last check'));
+    assert.equal(r.root.findAll((n) => n.type === 'rn-icon' && n.props.name === 'ArrowDown').length, 1);
+    const up = render({ ...base, trend: { percent: '+1.0%', down: false } });
+    assert.equal(up.root.findAll((n) => n.type === 'rn-icon' && n.props.name === 'ArrowUp').length, 1);
   });
 
-  it('omits the change chip when there is no previous check', () => {
+  it('omits the change when there is no previous check', () => {
     assert.equal(byTestId(render(base), 'pair-total-trend').length, 0);
   });
 
-  it('reads the change chip out in words', () => {
+  it('reads the change out in words', () => {
     const r = render({ ...base, trend: { percent: '-2.5%', down: true } });
     const [chip] = byTestId(r, 'pair-total-trend');
     assert.equal(chip.props.accessibilityLabel, 'Down 2.5% since the previous check');
@@ -76,18 +54,39 @@ describe('PairTotalHero', () => {
     assert.equal(byTestId(up, 'pair-total-trend')[0].props.accessibilityLabel, 'Up 1.0% since the previous check');
   });
 
-  it('leaves the flight out of a hotel-only trip', () => {
-    const r = render({ ...base, flightLabel: null, total: 432 });
-    assert.equal(byTestId(r, 'trip-detail-flight-stat').length, 0);
-    assert.equal(byTestId(r, 'trip-detail-hotel-stat').length, 1);
-    assert.ok(!texts(r).includes('+'));
+  it('shows a dash and a waiting line before the first check, keeping the total testID', () => {
+    const r = render({ ...base, total: 0, waiting: true, trend: { percent: '-2.5%', down: true } });
+    const [total] = byTestId(r, 'trip-detail-total-stat');
+    assert.equal(total.props.children, '$ —');
+    assert.ok(texts(r).includes('Waiting for the first check.'));
+    assert.equal(byTestId(r, 'pair-total-trend').length, 0);
+  });
+});
+
+describe('PairSide', () => {
+  it('names the side and the pick, with the price under the flight stat testID', () => {
+    const r = render({ kind: 'flight', price: 317, label: 'UA523' }, PairSide);
+    assert.ok(texts(r).includes('Flights'));
+    assert.ok(texts(r).includes('UA523'));
+    const [stat] = byTestId(r, 'trip-detail-flight-stat');
+    assert.equal(stat.props.children, '$317');
+    assert.equal(byTestId(r, 'trip-detail-hotel-stat').length, 0);
   });
 
-  it('speaks each pick name with its price, since a long name is cut off on screen', () => {
-    const r = render({ ...base, hotelLabel: 'The Very Long Riverside Hotel And Spa' });
-    assert.equal(byTestId(r, 'trip-detail-flight-stat')[0].props.accessibilityLabel, 'Flight $317, UA523');
+  it('uses the hotel stat testID for the hotel side and renders its action', () => {
+    const action = React.createElement('rn-text', null, 'Mark it');
+    const r = render({ kind: 'hotel', price: 432, label: 'KAMA', action }, PairSide);
+    assert.ok(texts(r).includes('Hotel'));
+    assert.equal(byTestId(r, 'trip-detail-hotel-stat').length, 1);
+    assert.ok(texts(r).includes('Mark it'));
+  });
+
+  it('speaks each pick name with its price, since a long name wraps or is cut on screen', () => {
+    const f = render({ kind: 'flight', price: 317, label: 'UA523' }, PairSide);
+    assert.equal(byTestId(f, 'trip-detail-flight-stat')[0].props.accessibilityLabel, 'Flight $317, UA523');
+    const h = render({ kind: 'hotel', price: 432, label: 'The Very Long Riverside Hotel And Spa' }, PairSide);
     assert.equal(
-      byTestId(r, 'trip-detail-hotel-stat')[0].props.accessibilityLabel,
+      byTestId(h, 'trip-detail-hotel-stat')[0].props.accessibilityLabel,
       'Hotel $432, The Very Long Riverside Hotel And Spa',
     );
   });

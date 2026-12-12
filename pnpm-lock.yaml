@@ -121,6 +121,9 @@ importers:
       expo-font:
         specifier: ~57.0.4
         version: 57.0.4(expo@57.0.34)(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
+      expo-glass-effect:
+        specifier: ~57.0.5
+        version: 57.0.5(expo@57.0.34)(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)
       expo-linear-gradient:
         specifier: ~57.0.2
         version: 57.0.2(expo@57.0.34)(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)

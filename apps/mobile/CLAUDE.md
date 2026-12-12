@@ -106,8 +106,12 @@ lucide `Plane`/`MessageCircle` pictogram tile, 52pt bar, Wayfinding tokens). Sta
 `SettingsCog` (`components/aurora/settings-cog.tsx`, imported directly — not
 via the barrel): a labelled "Settings" button (testID `settings-cog`) in its
 top-right header that pushes `/settings`. `SignBand`
-(`components/aurora/sign-band.tsx`) is the Wayfinding page header; screens
-adopt it in Phase 4. New screens consume the tokens via `useTheme()` — never
+(`components/aurora/sign-band.tsx`) is the Wayfinding page header every
+screen opens with (its `back` slot takes a contract testID such as
+`settings-back` / `create-trip-close`); page gutters come from
+`lib/layout/page-gutter.ts`. `GlassSurface` (imported directly) draws iOS 26
+Liquid Glass on system chrome only: tab bar, New-trip button, the two sheets,
+the chat composer. New screens consume the tokens via `useTheme()` — never
 hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this against the
 `redesign-fixmes.json` registry (a new finding needs a fix or a row; a row
 whose check passes must be deleted).

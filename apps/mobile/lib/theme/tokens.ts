@@ -20,11 +20,18 @@ interface Palette {
   signInk: string;
   /** Secondary text on the band. */
   signMuted: string;
+  /** Neutral chip fill on the band (wf.css `.band { --soft }`): light soft in both schemes. */
+  signSoft: string;
   /** Page. */
   bg: string;
   /** Panels, rows, fields, menus. */
   surface: string;
-  /** Neutral chips, dividers, skeletons. Only ever carries ink text. */
+  /**
+   * White in both schemes: the sign-in card on the yellow screen (wf.css
+   * `.gcard`). Content on paper uses the light palette.
+   */
+  paper: string;
+  /** Neutral chips, dividers, skeletons. */
   soft: string;
   /** Text, control borders. */
   ink: string;
@@ -52,14 +59,16 @@ const LIGHT: Palette = {
   sign: '#FFCE00',
   signInk: '#1B1D21',
   signMuted: '#4A4530',
+  signSoft: '#D9DDE2',
   bg: '#EEF0F2',
   surface: '#FFFFFF',
+  paper: '#FFFFFF',
   soft: '#D9DDE2',
   ink: '#1B1D21',
   muted: '#555B66',
   blue: '#0057B8',
-  go: '#00794F',
-  hold: '#C2410C',
+  go: '#006B46',
+  hold: '#A8380A',
   stop: '#B3261E',
   onStatus: '#FFFFFF',
   // Light: ink fill, sign text.
@@ -74,8 +83,10 @@ const DARK: Palette = {
   sign: '#FFCE00',
   signInk: '#1B1D21',
   signMuted: '#4A4530',
+  signSoft: '#D9DDE2',
   bg: '#111316',
   surface: '#1E2126',
+  paper: '#FFFFFF',
   soft: '#33383F',
   ink: '#F4F5F6',
   muted: '#A9AFB8',
@@ -199,8 +210,10 @@ function buildTokens(p: Palette) {
       sign: p.sign,
       signInk: p.signInk,
       signMuted: p.signMuted,
+      signSoft: p.signSoft,
       bg: p.bg,
       surface: p.surface,
+      paper: p.paper,
       soft: p.soft,
       line: p.soft,
       ink: p.ink,
@@ -232,8 +245,8 @@ function buildTokens(p: Palette) {
       textMuted: p.muted,
       textFaint: p.muted,
       success: p.go,
-      // Status tints map to surface, not soft: go/hold text fails 4.5:1 on
-      // light soft, and these backgrounds carry status-coloured text.
+      // Status tints map to surface (chosen when light go/hold failed on soft;
+      // they pass since the 2026-12 darkening, the mapping is kept as is).
       successBg: p.surface,
       destructive: p.stop,
       warning: p.hold,

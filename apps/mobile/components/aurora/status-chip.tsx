@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { useTheme, type Tokens } from '@/lib/theme';
+import { useOnSign } from './sign-band';
 
 /** The web Chip's kinds (apps/web `components/ui/chip.tsx`): verdict + status. */
 export type ChipKind = 'low' | 'near' | 'above' | 'learn' | 'paused' | 'expired' | 'error' | 'stale' | 'done';
@@ -46,6 +47,11 @@ export function chipLook(color: Tokens['color'], kind: ChipKind): ChipLook {
   }
 }
 
+/** The band's re-scoped neutrals (wf.css `.band`): light in both schemes. */
+export function onSignColors(color: Tokens['color']): Tokens['color'] {
+  return { ...color, ink: color.signInk, muted: color.signMuted, soft: color.signSoft };
+}
+
 /** Default words + glyph per kind. Colour never carries meaning alone. */
 const KIND_CONTENT: Record<ChipKind, { words: string; icon: LucideIcon }> = {
   low: { words: 'Lowest yet', icon: ArrowDown },
@@ -62,7 +68,7 @@ const KIND_CONTENT: Record<ChipKind, { words: string; icon: LucideIcon }> = {
 /** Closest Wayfinding look for each old tone (see the P3-T4 report). */
 const TONE_TO_KIND: Record<ChipTone, ChipKind> = {
   active: 'learn', // neutral: soft fill, ink text
-  paused: 'stale', // was warning text: hold outline
+  paused: 'paused', // same look as kind 'paused' (neutral soft)
   nonstop: 'done', // was success text: go outline
   stop: 'stale', // stops are hold in the spec
   success: 'done', // go outline (tool calls, bought)
@@ -78,11 +84,17 @@ export type StatusChipProps =
  * parity API: words + glyph (`label` overrides the default words). `tone` +
  * `label` is the Aurora API, kept for existing callers: it maps onto the
  * nearest kind's colours and renders the label alone, without a glyph.
+ *
+ * On the sign band (inside `SignBand` / `OnSignProvider`) ink, muted and soft
+ * become the sign pair (`signInk`, `signMuted`, `signSoft`) in both schemes,
+ * as wf.css's `.band` re-scopes them: a dark-scheme soft chip would read as a
+ * grey slab with light text on the yellow.
  */
 export function StatusChip(props: StatusChipProps): React.JSX.Element {
   const { tokens } = useTheme();
+  const onSign = useOnSign();
   const kind = props.kind ?? TONE_TO_KIND[props.tone as ChipTone];
-  const look = chipLook(tokens.color, kind);
+  const look = chipLook(onSign ? onSignColors(tokens.color) : tokens.color, kind);
   const Icon = props.kind ? KIND_CONTENT[props.kind].icon : null;
   const words = props.label ?? KIND_CONTENT[kind].words;
   return (
