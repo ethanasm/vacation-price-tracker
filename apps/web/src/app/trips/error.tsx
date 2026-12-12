@@ -6,7 +6,8 @@ import { AlertTriangle, Clock, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { Button } from "../../components/ui/button";
 import { logClientEvent } from "../../lib/telemetry";
-import { DevErrorDetails, StatusBand, StatusScreen } from "../../components/status-screen";
+import { SignBand } from "../../components/shell/sign-band";
+import { DevErrorDetails, StatusScreen } from "../../components/status-screen";
 
 interface ErrorPageProps {
   error: Error & { digest?: string };
@@ -61,10 +62,11 @@ export default function TripsError({ error, reset }: ErrorPageProps) {
   if (isAuth) {
     return (
       <>
-        <StatusBand />
+        <SignBand title="Trips" />
         <StatusScreen
           icon={Clock}
           tone="mute"
+          headingLevel={2}
           title="Session expired"
           text="Your session has expired. Please sign in again to continue. Redirecting to home page..."
           actions={
@@ -79,10 +81,11 @@ export default function TripsError({ error, reset }: ErrorPageProps) {
 
   return (
     <>
-      <StatusBand />
+      <SignBand title="Trips" />
       <StatusScreen
         icon={AlertTriangle}
         tone="stop"
+        headingLevel={2}
         title="Something went wrong"
         text="We couldn't load your trips. This might be a temporary issue."
         actions={

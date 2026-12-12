@@ -530,5 +530,59 @@
     "widths": [],
     "owner": "P2-E",
     "note": "Colour literals / off-grid media queries: rgb max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-CONTRAST-1",
+    "kind": "contrast",
+    "route": "trip-round",
+    "widths": [
+      820,
+      1180,
+      1440
+    ],
+    "max": 4,
+    "owner": "P2-D",
+    "note": "Flight card \"Return\" label (page.module.css cardHeader/hotelCardCompact) is under 4.5:1 against its card. Move onto --wf-ink/--wf-muted-on-surface tokens."
+  },
+  {
+    "id": "W-CONTRAST-2",
+    "kind": "contrast",
+    "route": "trip-flights-only",
+    "widths": [
+      820,
+      1180,
+      1440
+    ],
+    "max": 4,
+    "owner": "P2-D",
+    "note": "Flight card \"Return\" label (page.module.css cardHeader/hotelCardCompact) is under 4.5:1 against its card. Move onto --wf-ink/--wf-muted-on-surface tokens."
+  },
+  {
+    "id": "W-CONTRAST-3",
+    "kind": "contrast",
+    "route": "trip-hotel-only",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "max": 4,
+    "owner": "P2-D",
+    "note": "Hotel card compact text (page.module.css cardHeader/hotelCardCompact) is under 4.5:1 against its card. Move onto --wf-ink/--wf-muted-on-surface tokens."
+  },
+  {
+    "id": "W-CONTRAST-4",
+    "kind": "contrast",
+    "route": "trip-flights-bought",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "max": 4,
+    "owner": "P2-D",
+    "note": "Hotel card compact text (page.module.css cardHeader/hotelCardCompact) is under 4.5:1 against its card. Move onto --wf-ink/--wf-muted-on-surface tokens."
   }
 ]

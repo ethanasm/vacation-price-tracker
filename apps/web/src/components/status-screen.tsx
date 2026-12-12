@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { AppHeader } from "./shell/app-header";
 import { Pictogram } from "./ui/pictogram";
 import styles from "./status-screen.module.css";
 
@@ -51,11 +50,3 @@ export function DevErrorDetails({ children }: Readonly<{ children: ReactNode }>)
   );
 }
 
-/** The sign band with only the app header, for screens that have no page title. */
-export function StatusBand() {
-  return (
-    <header className={styles.band}>
-      <AppHeader />
-    </header>
-  );
-}

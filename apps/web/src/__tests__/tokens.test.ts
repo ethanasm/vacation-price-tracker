@@ -156,4 +156,54 @@ describe("Wayfinding tokens", () => {
     expect(light["--font-display"]).toBe("var(--font-body)");
   });
 
+  // Status text (go/hold) is rendered on the legacy -bg aliases (insight chips,
+  // verdict chips, layover pill), so the alias ground must clear 4.5:1 in both
+  // themes. --wf-soft does not for go/hold in light; --wf-surface does.
+  describe.each([
+    ["--aurora-success-bg", "--aurora-success"],
+    ["--aurora-warn-bg", "--aurora-warn"],
+    ["--aurora-layover-bg", "--aurora-layover"],
+  ])("%s consumer pair", (bgAlias, textAlias) => {
+    const resolve = (vars: Record<string, string>, name: string): string => {
+      const ref = light[name].match(/^var\((--wf-[a-z-]+)\)$/)?.[1];
+      if (!ref) throw new Error(`${name} is not a --wf alias`);
+      return vars[ref];
+    };
+    it("is the surface ground", () => {
+      expect(light[bgAlias]).toBe("var(--wf-surface)");
+    });
+    it.each(Object.keys(themes))("text clears 4.5:1 on it in %s", (theme) => {
+      const vars = themes[theme as keyof typeof themes];
+      expect(contrast(resolve(vars, textAlias), resolve(vars, bgAlias))).toBeGreaterThanOrEqual(4.5);
+    });
+  });
+
+  // An unlayered element-wide colour rule beats Tailwind's layered utilities and
+  // silently recolours every primitive (default Button, active tab, selected
+  // Segmented, checked Checkbox). Primitives own their colours.
+  describe("globals.css leaves primitive colours alone", () => {
+    const rules = [...css.replaceAll(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const colourRules = rules.filter(([, , body]) => /(^|[;\s])(color|background(-color)?)\s*:/.test(body));
+
+    it("has no element-wide button / [data-state] / combobox / popper colour rules", () => {
+      const offenders = colourRules
+        .map(([, selector]) => selector.trim())
+        .filter((sel) =>
+          sel
+            .split(",")
+            .some((part) =>
+              /^(\.dark\s+)?(button|svg|span)\b/.test(part.trim()) ||
+              /\[data-state[^\]]*\]|\[role=["']?combobox|data-radix-popper-content-wrapper/.test(part),
+            ),
+        );
+      expect(offenders).toEqual([]);
+    });
+
+    it("has no !important colour on a button-ish selector", () => {
+      const offenders = colourRules
+        .filter(([, selector, body]) => /\bbutton\b/.test(selector) && /!important/.test(body))
+        .map(([, selector]) => selector.trim());
+      expect(offenders).toEqual([]);
+    });
+  });
 });

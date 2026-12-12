@@ -10,9 +10,8 @@ jest.mock("next/navigation", () => ({
   }),
 }));
 
-// The title-less sign band renders the app header, which needs auth context.
-jest.mock("../components/shell/app-header", () => ({
-  AppHeader: () => <div data-testid="app-header" />,
+jest.mock("../components/shell/sign-band", () => ({
+  SignBand: ({ title }: { title: string }) => <header data-testid="sign-band">{title}</header>,
 }));
 
 const setNodeEnv = (value: string | undefined) => {
@@ -155,11 +154,11 @@ describe("TripsError", () => {
   });
 
   describe("Wayfinding layout", () => {
-    it("opens with the sign band and a level-1 heading", () => {
+    it("renders the sign band so the account menu stays reachable", () => {
       render(<TripsError error={mockError} reset={mockReset} />);
-      expect(screen.getByTestId("app-header")).toBeInTheDocument();
+      expect(screen.getByTestId("sign-band")).toHaveTextContent("Trips");
       expect(
-        screen.getByRole("heading", { level: 1, name: "Something went wrong" })
+        screen.getByRole("heading", { level: 2, name: "Something went wrong" })
       ).toBeInTheDocument();
     });
   });
@@ -171,7 +170,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={authError} reset={mockReset} />);
 
-      expect(screen.getByRole("heading", { level: 1, name: "Session expired" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
       expect(
         screen.getByText(/Your session has expired. Please sign in again/)
       ).toBeInTheDocument();
@@ -183,7 +182,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={chatAuthError} reset={mockReset} />);
 
-      expect(screen.getByRole("heading", { level: 1, name: "Session expired" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows auth error UI for 401 in error message", () => {
@@ -191,7 +190,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={error401} reset={mockReset} />);
 
-      expect(screen.getByRole("heading", { level: 1, name: "Session expired" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows auth error UI for session expired message", () => {
@@ -199,7 +198,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={expiredError} reset={mockReset} />);
 
-      expect(screen.getByRole("heading", { level: 1, name: "Session expired" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows auth error UI for unauthorized message", () => {
@@ -207,7 +206,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={unauthorizedError} reset={mockReset} />);
 
-      expect(screen.getByRole("heading", { level: 1, name: "Session expired" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows Sign in button for auth errors", () => {

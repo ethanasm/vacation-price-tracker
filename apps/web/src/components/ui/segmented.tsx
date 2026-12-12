@@ -34,6 +34,12 @@ function Segmented<T extends string>({
     refs.current[target]?.focus();
   };
 
+  // When value matches no option, keep the first option tabbable.
+  const tabbable = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
+
   return (
     <div
       role="radiogroup"
@@ -54,7 +60,7 @@ function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={i === tabbable ? 0 : -1}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(
