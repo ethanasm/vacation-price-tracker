@@ -3,34 +3,56 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="supported-color-schemes" content="light dark" />
     <title>VPT system health</title>
+    <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@500;700;800;900&amp;display=swap" rel="stylesheet" />
+    <style>
+      @media (prefers-color-scheme: dark) {
+        .wf-bg { background-color:#111316 !important; }
+        .wf-surface { background-color:#1E2126 !important; }
+        .wf-ink { color:#F4F5F6 !important; }
+        .wf-muted { color:#A9AFB8 !important; }
+        .wf-line { border-color:#33383F !important; }
+        .wf-st-ok { background-color:#4ADE9B !important; color:#111316 !important; }
+        .wf-st-warn { background-color:#FF9A62 !important; color:#111316 !important; }
+        .wf-st-fail { background-color:#FF8F85 !important; color:#111316 !important; }
+        .wf-st-unknown { background-color:#A9AFB8 !important; color:#111316 !important; }
+      }
+    </style>
+    <!--[if mso]>
+    <style>body, table, td, p, a, h1, span, strong { font-family:Arial,Helvetica,sans-serif !important; }</style>
+    <![endif]-->
   </head>
-  {% set banner = {'ok': '#1db954', 'warn': '#f59e0b', 'fail': '#e5484d', 'unknown': '#6b7280'} %}
+  {# Status fills: go / hold / stop / muted, with white on-status text. #}
+  {% set fill = {'ok': '#00794F', 'warn': '#C2410C', 'fail': '#B3261E', 'unknown': '#555B66'} %}
   {% set label = {'ok': 'OK', 'warn': 'WARN', 'fail': 'FAIL', 'unknown': 'UNKNOWN'} %}
-  <body style="margin:0; padding:0; background-color:#f4f4f7; font-family:Helvetica,Arial,sans-serif; color:#1a1a2e;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f7; padding:24px 0;">
+  {% set status_key = status if status in fill else 'unknown' %}
+  <body class="wf-bg" style="margin:0; padding:0; background-color:#EEF0F2; font-family:'Overpass',Arial,Helvetica,sans-serif; color:#1B1D21;">
+    <table role="presentation" class="wf-bg" width="100%" cellpadding="0" cellspacing="0" style="background-color:#EEF0F2; padding:24px 0;">
       <tr>
         <td align="center">
-          <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px; width:100%; background-color:#ffffff; border-radius:8px; overflow:hidden;">
+          <table role="presentation" class="wf-surface" width="640" cellpadding="0" cellspacing="0" style="max-width:640px; width:100%; background-color:#FFFFFF; border-radius:8px; overflow:hidden;">
             <tr>
-              <td style="background-color:{{ banner.get(status, '#6b7280') }}; padding:20px 32px;">
-                <h1 style="margin:0; color:#ffffff; font-size:20px;">
-                  Vacation Price Tracker — {{ label.get(status, 'UNKNOWN') }}
+              <td style="background-color:#FFCE00; padding:20px 32px;">
+                <h1 style="margin:0; color:#1B1D21; font-size:24px; font-weight:900; line-height:1.2;">
+                  Vacation Price Tracker — <span class="wf-st-{{ status_key }}" style="display:inline-block; padding:2px 10px; border-radius:6px; font-size:20px; font-weight:900; color:#FFFFFF; background-color:{{ fill[status_key] }};">{{ label.get(status, 'UNKNOWN') }}</span>
                 </h1>
-                <p style="margin:4px 0 0; color:#ffffff; font-size:13px; opacity:0.9;">{{ run_at }}</p>
+                <p style="margin:6px 0 0; color:#4A4530; font-size:13.5px; font-weight:700;">{{ run_at }}</p>
               </td>
             </tr>
             <tr>
               <td style="padding:16px 32px;">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                   {% for c in checks %}
+                  {% set c_key = c.status if c.status in fill else 'unknown' %}
                   <tr>
-                    <td style="padding:10px 0; border-bottom:1px solid #eee; vertical-align:top; width:84px;">
-                      <span style="display:inline-block; padding:3px 8px; border-radius:4px; font-size:11px; font-weight:bold; color:#ffffff; background-color:{{ banner.get(c.status, '#6b7280') }};">{{ label.get(c.status, 'UNKNOWN') }}</span>
+                    <td class="wf-line" style="padding:12px 0; border-bottom:2px solid #D9DDE2; vertical-align:top; width:92px;">
+                      <span class="wf-st-{{ c_key }}" style="display:inline-block; padding:3px 8px; border-radius:6px; font-size:12.5px; font-weight:800; color:#FFFFFF; background-color:{{ fill[c_key] }};">{{ label.get(c.status, 'UNKNOWN') }}</span>
                     </td>
-                    <td style="padding:10px 0; border-bottom:1px solid #eee;">
-                      <p style="margin:0; font-size:14px; font-weight:bold;">{{ c.name }}</p>
-                      <p style="margin:2px 0 0; font-size:13px; color:#4b5563;">{{ c.summary }}</p>
+                    <td class="wf-line" style="padding:12px 0; border-bottom:2px solid #D9DDE2;">
+                      <p class="wf-ink" style="margin:0; font-size:15px; font-weight:800; color:#1B1D21;">{{ c.name }}</p>
+                      <p class="wf-muted" style="margin:2px 0 0; font-size:13.5px; font-weight:500; color:#555B66;">{{ c.summary }}</p>
                     </td>
                   </tr>
                   {% endfor %}
@@ -40,9 +62,9 @@
             {% if flags %}
             <tr>
               <td style="padding:8px 32px 16px;">
-                <p style="margin:0 0 6px; font-size:13px; font-weight:bold; color:#6b7280;">Feature flags</p>
+                <p class="wf-muted" style="margin:0 0 6px; font-size:13.5px; font-weight:800; color:#555B66;">Feature flags</p>
                 {% for f in flags %}
-                <p style="margin:0; font-size:13px; color:#4b5563;">
+                <p class="wf-ink" style="margin:0; font-size:13.5px; color:#1B1D21;">
                   {{ f.name }}: <strong>{{ 'on' if f.enabled else 'off' }}</strong>
                 </p>
                 {% endfor %}
@@ -50,8 +72,8 @@
             </tr>
             {% endif %}
             <tr>
-              <td style="padding:16px 32px; border-top:1px solid #e5e5ef; font-size:12px; color:#9aa0b4;">
-                {% if app_url %}<a href="{{ app_url }}" style="color:#6b7280;">Open dashboard</a> · {% endif %}
+              <td class="wf-muted wf-line" style="padding:16px 32px; border-top:2px solid #D9DDE2; font-size:13px; color:#555B66;">
+                {% if app_url %}<a href="{{ app_url }}" class="wf-ink" style="color:#1B1D21; font-weight:700;">Open dashboard</a> · {% endif %}
                 Automated system-health digest.
               </td>
             </tr>
