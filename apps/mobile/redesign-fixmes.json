@@ -1,22 +1,5 @@
 [
   {
-    "id": "M-SIGNIN-1",
-    "kind": "legacy-style",
-    "route": "sign-in",
-    "file": "app/(auth)/sign-in.tsx",
-    "owner": "P4-A",
-    "checks": ["hex", "rgba", "gradient-button", "linear-gradient"],
-    "note": "Hard-coded Aurora wash (LinearGradient of rgba violet/pink/white stops) behind the screen, gradient logo tile with a #FFFFFF plane, GradientButton CTA. The 'DATE-RANGE OPTIMIZER' eyebrow and 'Find your cheapest vacation window' headline sell the date optimizer, which the app does not ship: rewrite the copy for what it does (track a trip's flights and hotel). The four Google 'G' glyph fills are brand colours and may stay as named constants."
-  },
-  {
-    "id": "M-SIGNIN-2",
-    "kind": "legacy-style",
-    "route": "sign-in",
-    "file": "app/(auth)/sign-in.tsx",
-    "owner": "P4-A",
-    "note": "White plane glyph hard-coded on the primary-filled logo tile: primary is the sign yellow in dark, so the glyph is unreadable there. Use onPrimary (or the SignBand pictogram)."
-  },
-  {
     "id": "M-TRIPS-1",
     "kind": "target",
     "route": "trips",
