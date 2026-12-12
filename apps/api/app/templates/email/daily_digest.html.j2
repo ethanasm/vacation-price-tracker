@@ -3,21 +3,36 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="supported-color-schemes" content="light dark" />
     <title>Vacation Price Tracker</title>
+    <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@500;700;800;900&amp;display=swap" rel="stylesheet" />
+    <style>
+      @media (prefers-color-scheme: dark) {
+        .wf-bg { background-color:#111316 !important; }
+        .wf-surface { background-color:#1E2126 !important; }
+        .wf-ink { color:#F4F5F6 !important; }
+        .wf-muted { color:#A9AFB8 !important; }
+        .wf-go { color:#4ADE9B !important; }
+        .wf-line { border-color:#33383F !important; }
+        .wf-btn { background-color:#FFCE00 !important; color:#1B1D21 !important; border-color:#FFCE00 !important; }
+      }
+    </style>
   </head>
-  <body style="margin:0; padding:0; background-color:#f4f4f7; font-family:Helvetica,Arial,sans-serif; color:#1a1a2e;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f7; padding:24px 0;">
+  <body class="wf-bg" style="margin:0; padding:0; background-color:#EEF0F2; font-family:'Overpass',Arial,Helvetica,sans-serif; color:#1B1D21;">
+    <table role="presentation" class="wf-bg" width="100%" cellpadding="0" cellspacing="0" style="background-color:#EEF0F2; padding:24px 0;">
       <tr>
         <td align="center">
-          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px; width:100%; background-color:#ffffff; border-radius:8px; overflow:hidden;">
+          <table role="presentation" class="wf-surface" width="600" cellpadding="0" cellspacing="0" style="max-width:600px; width:100%; background-color:#FFFFFF; border-radius:8px; overflow:hidden;">
             <tr>
-              <td style="background-color:#1a1a2e; padding:24px 32px;">
-                <h1 style="margin:0; color:#ffffff; font-size:20px;">Good news — prices dropped</h1>
+              <td style="background-color:#FFCE00; padding:24px 32px;">
+                <p style="margin:0 0 4px; color:#4A4530; font-size:13px; font-weight:800; letter-spacing:1px; text-transform:uppercase;">Vacation Price Tracker</p>
+                <h1 style="margin:0; color:#1B1D21; font-size:28px; font-weight:900; line-height:1.15;">Good news — prices dropped</h1>
               </td>
             </tr>
             <tr>
               <td style="padding:24px 32px;">
-                <p style="margin:0 0 16px; font-size:15px; line-height:1.5;">
+                <p class="wf-ink" style="margin:0 0 16px; font-size:15px; line-height:1.4; font-weight:500; color:#1B1D21;">
                   {% if trips|length == 1 %}
                   One of your tracked trips just hit your price target:
                   {% else %}
@@ -26,40 +41,44 @@
                 </p>
 
                 {% for trip in trips %}
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e5ef; border-radius:8px; margin-bottom:16px;">
+                <table role="presentation" class="wf-line" width="100%" cellpadding="0" cellspacing="0" style="border:2px solid #D9DDE2; border-radius:8px; margin-bottom:16px;">
                   <tr>
                     <td style="padding:16px 20px;">
-                      <p style="margin:0 0 8px; font-size:16px; font-weight:bold;">
-                        <a href="{{ trip.trip_url }}" style="color:#1a1a2e; text-decoration:none;">{{ trip.name }}</a>
+                      <p style="margin:0 0 8px; font-size:18px; font-weight:800;">
+                        <a href="{{ trip.trip_url }}" class="wf-ink" style="color:#1B1D21; text-decoration:none;">{{ trip.name }}</a>
                       </p>
-                      <p style="margin:0; font-size:15px;">
-                        <span style="color:#9aa0b4; text-decoration:line-through;">{{ format_price(trip.old_price) }}</span>
-                        &nbsp;&rarr;&nbsp;
-                        <span style="color:#1db954; font-weight:bold;">{{ format_price(trip.new_price) }}</span>
+                      <p style="margin:0; font-size:20px; font-weight:900; font-variant-numeric:tabular-nums lining-nums;">
+                        <span class="wf-muted" style="color:#555B66; font-weight:700; text-decoration:line-through;">{{ format_price(trip.old_price) }}</span>
+                        <span class="wf-muted" style="color:#555B66;">&nbsp;&rarr;&nbsp;</span>
+                        <span class="wf-go" style="color:#00794F;">{{ format_price(trip.new_price) }}</span>
                       </p>
                       {% if trip.threshold_value is not none %}
-                      <p style="margin:8px 0 0; font-size:13px; color:#6b7280;">
+                      <p class="wf-muted" style="margin:8px 0 0; font-size:13.5px; font-weight:700; color:#555B66;">
                         {{ trip.threshold_label }} target: {{ format_price(trip.threshold_value) }}
                       </p>
                       {% endif %}
                       {% if trip.threshold_note %}
-                      <p style="margin:4px 0 0; font-size:13px; color:#6b7280;">{{ trip.threshold_note }}</p>
+                      <p class="wf-muted" style="margin:4px 0 0; font-size:13.5px; font-weight:500; color:#555B66;">{{ trip.threshold_note }}</p>
                       {% endif %}
                     </td>
                   </tr>
                 </table>
                 {% endfor %}
 
-                <p style="margin:24px 0 0;">
-                  <a href="{{ app_url }}" style="display:inline-block; background-color:#1a1a2e; color:#ffffff; text-decoration:none; padding:12px 24px; border-radius:6px; font-size:14px;">View your dashboard</a>
-                </p>
+                <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 0;">
+                  <tr>
+                    <td>
+                      <a href="{{ app_url }}" class="wf-btn" style="display:inline-block; height:40px; line-height:40px; padding:0 22px; background-color:#1B1D21; color:#FFCE00; border:2px solid #1B1D21; border-radius:8px; text-decoration:none; font-size:15px; font-weight:800;">View your dashboard</a>
+                    </td>
+                  </tr>
+                </table>
               </td>
             </tr>
             <tr>
-              <td style="padding:20px 32px; border-top:1px solid #e5e5ef; font-size:12px; color:#9aa0b4; line-height:1.5;">
+              <td class="wf-muted wf-line" style="padding:20px 32px; border-top:2px solid #D9DDE2; font-size:13px; color:#555B66; line-height:1.5;">
                 <p style="margin:0 0 8px;">
                   You're receiving this because you set a price alert in Vacation Price Tracker.
-                  <a href="{{ unsubscribe_url }}" style="color:#6b7280;">Unsubscribe from these emails</a>.
+                  <a href="{{ unsubscribe_url }}" class="wf-ink" style="color:#1B1D21; font-weight:700;">Unsubscribe from these emails</a>.
                 </p>
                 {% if physical_address %}
                 <p style="margin:0;">{{ physical_address }}</p>

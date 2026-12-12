@@ -122,3 +122,76 @@ def test_render_daily_digest_without_a_note_has_no_note_line():
         trips=[_trip()], app_url="https://app.test", unsubscribe_url="https://u.test", physical_address=""
     )
     assert "Watching" not in html
+
+
+# Wayfinding restyle: the sign-yellow band is present and no colour from the
+# previous palette survives in either template.
+_OLD_PALETTE = (
+    "#f4f4f7",
+    "#1a1a2e",
+    "#1db954",
+    "#e5e5ef",
+    "#9aa0b4",
+    "#6b7280",
+    "#4b5563",
+    "#f59e0b",
+    "#e5484d",
+    "#eee;",
+)
+
+
+def _assert_wayfinding(html: str) -> None:
+    assert "#FFCE00" in html
+    lowered = html.lower()
+    for hex_value in _OLD_PALETTE:
+        assert hex_value not in lowered, hex_value
+
+
+def test_daily_digest_uses_wayfinding_palette_and_keeps_links_and_numbers():
+    trip = {**_trip(), "threshold_note": "Note text"}
+    _, html = render_daily_digest(
+        trips=[trip, _trip("Tokyo")],
+        app_url="https://app.test/dash",
+        unsubscribe_url="https://app.test/u?token=tok",
+        physical_address="1 Test St",
+    )
+
+    _assert_wayfinding(html)
+    assert "Overpass" in html and "Arial" in html
+    assert "#00794F" in html  # go green on the new price
+    for expected in (
+        'href="https://app.test/trips/abc"',
+        'href="https://app.test/dash"',
+        'href="https://app.test/u?token=tok"',
+        "$2,500.00",
+        "$1,900.00",
+        "Trip total target: $2,000.00",
+        "Note text",
+        "2 of your tracked trips",
+        "1 Test St",
+    ):
+        assert expected in html, expected
+
+
+def test_health_digest_uses_wayfinding_palette_and_keeps_content():
+    _, html = render_health_digest(
+        status="warn",
+        checks=_checks("ok", "warn", "fail", "bogus"),
+        flags=[{"name": "beta_optimizer", "description": "x", "enabled": False}],
+        run_at="2026-06-24 07:00 UTC",
+        app_url="https://app.test",
+    )
+
+    _assert_wayfinding(html)
+    # go / hold / stop / muted status fills
+    for colour in ("#00794F", "#C2410C", "#B3261E", "#555B66"):
+        assert colour in html, colour
+    for expected in (
+        'href="https://app.test"',
+        "2026-06-24 07:00 UTC",
+        "summary 3",
+        "check_3",
+        "beta_optimizer: <strong>off</strong>",
+        "Vacation Price Tracker — ",
+    ):
+        assert expected in html, expected
