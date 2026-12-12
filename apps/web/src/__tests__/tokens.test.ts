@@ -82,6 +82,11 @@ describe("Wayfinding tokens", () => {
     expect(light["--wf-radius-chip"]).toBe("6px");
     expect(light["--wf-radius-tag"]).toBe("4px");
     expect(dark["--wf-sign"].toUpperCase()).toBe("#FFCE00");
+    // Light go/hold were darkened (spec amended 2026-12-11) so they clear 4.5:1 on soft.
+    expect(light["--wf-go"].toUpperCase()).toBe("#006B46");
+    expect(light["--wf-hold"].toUpperCase()).toBe("#A8380A");
+    expect(dark["--wf-go"].toUpperCase()).toBe("#4ADE9B");
+    expect(dark["--wf-hold"].toUpperCase()).toBe("#FF9A62");
   });
 
   describe.each(Object.keys(themes))("%s contrast", (theme) => {
@@ -92,12 +97,8 @@ describe("Wayfinding tokens", () => {
 
     for (const t of texts) {
       for (const g of grounds) {
-        // Spec values (verbatim) fall short here: go 4.0 and hold 3.8 on soft
-        // in light. Pinned at the 3:1 floor until the spec is amended; use
-        // on-status on a fill for status text over soft.
-        const knownGap = theme === "light" && g === "soft" && (t === "go" || t === "hold");
-        it(`${t} on ${g} is at least ${knownGap ? "3" : "4.5"}:1`, () => {
-          expect(contrast(hex(t), hex(g))).toBeGreaterThanOrEqual(knownGap ? 3 : 4.5);
+        it(`${t} on ${g} is at least 4.5:1`, () => {
+          expect(contrast(hex(t), hex(g))).toBeGreaterThanOrEqual(4.5);
         });
       }
     }
@@ -164,7 +165,7 @@ describe("Wayfinding tokens", () => {
 
   // Status text (go/hold) is rendered on the legacy -bg aliases (insight chips,
   // verdict chips, layover pill), so the alias ground must clear 4.5:1 in both
-  // themes. --wf-soft does not for go/hold in light; --wf-surface does.
+  // themes. They sit on --wf-surface, which the components were built against.
   describe.each([
     ["--aurora-success-bg", "--aurora-success"],
     ["--aurora-warn-bg", "--aurora-warn"],
