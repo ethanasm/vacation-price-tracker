@@ -43,6 +43,10 @@ export default function RootLayout(): React.JSX.Element | null {
           <AuthProvider>
             <Providers>
               <AuthGate />
+              {/* Dark content in both schemes: the status bar sits over the
+                  yellow sign band, which keeps its light colours in dark. A
+                  fixed style, deliberately not "auto" (which would follow the
+                  scheme). */}
               <StatusBar style="dark" />
             </Providers>
           </AuthProvider>

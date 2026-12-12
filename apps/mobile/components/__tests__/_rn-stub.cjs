@@ -61,6 +61,12 @@ function useWindowDimensions() {
   return { width: 375, height: 812, scale: 2, fontScale: 1 };
 }
 
+// Light by default so component tests render the light token set; a test can
+// reassign `require('react-native').useColorScheme` to exercise dark.
+function useColorScheme() {
+  return 'light';
+}
+
 const UIManager = {
   hasViewManagerConfig: () => null,
 };
@@ -90,4 +96,5 @@ module.exports = {
   UIManager,
   Keyboard,
   useWindowDimensions,
+  useColorScheme,
 };

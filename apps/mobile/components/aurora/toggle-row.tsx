@@ -2,7 +2,12 @@ import React from 'react';
 import { View, Text, Switch, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
 
-/** Title + optional subtitle on the left, a primary-tinted Switch on the right. */
+/**
+ * Title + optional subtitle on the left, a Switch on the right; the row is at
+ * least 44 high. The native Switch is kept (platform a11y + behaviour) and
+ * drawn in Wayfinding colours (wf.css `.sw`): on is a `primary` track with an
+ * `onPrimary` thumb, off a `line` track with an ink thumb.
+ */
 export function ToggleRow({
   title,
   subtitle,
@@ -19,14 +24,13 @@ export function ToggleRow({
   testID?: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
+  const c = tokens.color;
   return (
     <View style={styles.row} testID={testID}>
       <View style={styles.text}>
-        <Text style={{ color: tokens.color.textStrong, fontFamily: tokens.font[600], fontSize: 14 }}>
-          {title}
-        </Text>
+        <Text style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}>{title}</Text>
         {subtitle ? (
-          <Text style={{ color: tokens.color.textMuted, fontFamily: tokens.font[500], fontSize: 12, marginTop: 2 }}>
+          <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 2 }}>
             {subtitle}
           </Text>
         ) : null}
@@ -35,9 +39,9 @@ export function ToggleRow({
         value={value}
         onValueChange={onValueChange}
         disabled={disabled}
-        trackColor={{ true: tokens.color.primary, false: tokens.color.hairlineAlt }}
-        thumbColor="#FFFFFF"
-        ios_backgroundColor={tokens.color.hairlineAlt}
+        trackColor={{ true: c.primary, false: c.line }}
+        thumbColor={value ? c.onPrimary : c.ink}
+        ios_backgroundColor={c.line}
         accessibilityLabel={title}
       />
     </View>
@@ -45,6 +49,6 @@ export function ToggleRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
+  row: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
   text: { flex: 1, paddingRight: 12 },
 });

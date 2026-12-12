@@ -1,9 +1,11 @@
 import React from 'react';
-import { Pressable, Text, View, StyleSheet, ActivityIndicator } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useTheme } from '@/lib/theme';
+import { Button } from './button';
 
-/** Primary = violet gradient + glow shadow; secondary = white + hairline border. */
+/**
+ * alias: remove in P6 — the Aurora gradient button is now the flat Wayfinding
+ * `Button`. Kept so existing call sites compile unchanged; its old props map
+ * straight across (primary → primary, secondary → secondary).
+ */
 export function GradientButton({
   label,
   onPress,
@@ -21,44 +23,15 @@ export function GradientButton({
   testID?: string;
   accessibilityLabel?: string;
 }): React.JSX.Element {
-  const { tokens } = useTheme();
-  const isPrimary = variant === 'primary';
-  const inner = loading ? (
-    <ActivityIndicator color={isPrimary ? '#FFFFFF' : tokens.color.primary} />
-  ) : (
-    <Text
-      style={{
-        color: isPrimary ? '#FFFFFF' : tokens.color.textStrong,
-        fontFamily: tokens.font[700],
-        fontSize: 15,
-      }}
-    >
-      {label}
-    </Text>
-  );
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      testID={testID}
+    <Button
+      label={label}
       onPress={onPress}
-      disabled={disabled || loading}
-      style={[styles.wrap, { borderRadius: tokens.radius.pill, opacity: disabled ? 0.5 : 1 }, isPrimary ? tokens.shadow.primaryButton : null]}
-    >
-      {isPrimary ? (
-        <LinearGradient colors={tokens.gradient.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.fill, { borderRadius: tokens.radius.pill }]}>
-          {inner}
-        </LinearGradient>
-      ) : (
-        <View style={[styles.fill, { borderRadius: tokens.radius.pill, backgroundColor: tokens.color.card, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.color.hairline }]}>
-          {inner}
-        </View>
-      )}
-    </Pressable>
+      variant={variant}
+      loading={loading}
+      disabled={disabled}
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  wrap: { overflow: 'visible' },
-  fill: { paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
-});
