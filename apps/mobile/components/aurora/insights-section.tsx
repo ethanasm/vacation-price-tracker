@@ -25,7 +25,7 @@ export type InsightsApi = Pick<ApiClient, 'getInsights' | 'getInsightsSummary'>;
  * The home screen's insights (wf.css `.ins`): a summary across the trips,
  * then one card per active trip, then the footnote (web twin:
  * components/insights/insights-column.tsx). The screen places it: the trip
- * list's header below expanded, a 300 column beside the list from expanded.
+ * list's header below expanded, a 300 column beside the list from expanded (and in a big medium window, lib/layout/trips-layout).
  * `columns` pairs the cards up (medium).
  *
  * The cards load first; the summary is requested only once they have, so the

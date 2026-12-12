@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, FlatList, ScrollView, RefreshControl, Platform, Alert } from 'react-native';
+import { View, Text, StyleSheet, FlatList, ScrollView, RefreshControl, Platform, Alert, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from 'lucide-react-native';
@@ -12,7 +12,7 @@ import { InsightsSection } from '@/components/aurora/insights-section';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { useTheme } from '@/lib/theme';
-import { tripsLayout } from '@/lib/layout/trips-layout';
+import { INSIGHTS_COLUMN_GAP, tripsLayout } from '@/lib/layout/trips-layout';
 import { hasInsightCards } from '@/lib/insights';
 import { INSIGHTS_KEY, invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
@@ -69,7 +69,8 @@ function EmptyPanel({
 
 export default function TripsScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const layout = tripsLayout(widthClass);
+  const windowSize = useWindowDimensions();
+  const layout = tripsLayout(widthClass, windowSize);
   const glass = useGlassEnabled();
   const router = useRouter();
   const api = useApiClient();
@@ -85,8 +86,9 @@ export default function TripsScreen(): React.JSX.Element {
   const [actionTrip, setActionTrip] = React.useState<TripSummary | null>(null);
 
   // Insights: the list's header below expanded, a column beside the list from
-  // expanded. Its own queries ('insights', then the summary) refetch whenever
-  // the trips do (lib/trip-queries).
+  // expanded (or a big medium window, lib/layout/trips-layout). Its
+  // own queries ('insights', then the summary) refetch whenever the trips do
+  // (lib/trip-queries).
   const insights = (
     <InsightsSection
       api={api}
@@ -236,7 +238,7 @@ export default function TripsScreen(): React.JSX.Element {
 
     if (!layout.insightsBeside) return list;
 
-    // Expanded and wide: Insights in a 300 column beside the list.
+    // Expanded, wide and a big medium window: Insights in a 300 column beside the list.
     return (
       <View style={[styles.beside, { paddingHorizontal: layout.gutter }]}>
         {showInsightsColumn ? (
@@ -307,7 +309,7 @@ const styles = StyleSheet.create({
   body: { paddingTop: 16 },
   // Bottom room for the New trip button.
   listContent: { paddingBottom: 96 },
-  beside: { flex: 1, flexDirection: 'row', alignItems: 'stretch', gap: 20 },
+  beside: { flex: 1, flexDirection: 'row', alignItems: 'stretch', gap: INSIGHTS_COLUMN_GAP },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   center: { flex: 1, justifyContent: 'center', paddingBottom: 72 },
   empty: { alignItems: 'center', gap: 10, paddingVertical: 40, paddingHorizontal: 16 },

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CENTERED_SHEET_MAX_WIDTH,
   INSIGHTS_COLUMN_WIDTH,
+  MEDIUM_BESIDE_MIN,
   TAB_ITEM_MAX_WIDTH,
   tabBarSidePadding,
   tripsLayout,
@@ -26,6 +27,24 @@ test('medium puts rows on one line, pairs insight cards and centres the sheet', 
   assert.equal(l.insightsBeside, false);
   assert.equal(l.insightColumns, 2);
   assert.equal(l.sheet, 'centered');
+});
+
+test('a big medium window (open iPhone Duo, 13-inch iPad portrait) also gets the column', () => {
+  assert.deepEqual(MEDIUM_BESIDE_MIN, { width: 900, height: 600 });
+  const duo = tripsLayout('medium', { width: 951, height: 668 });
+  assert.equal(duo.insightsBeside, true);
+  assert.equal(duo.insightColumns, 1);
+  assert.equal(duo.gutter, 24);
+  assert.equal(duo.row, 'line');
+  assert.equal(tripsLayout('medium', { width: 1032, height: 1376 }).insightsBeside, true);
+  // iPhone landscape (as wide, not as tall) and iPad 11-inch portrait keep it above the list.
+  assert.equal(tripsLayout('medium', { width: 956, height: 440 }).insightsBeside, false);
+  assert.equal(tripsLayout('medium', { width: 834, height: 1210 }).insightsBeside, false);
+  assert.equal(tripsLayout('medium', { width: 899, height: 700 }).insightsBeside, false);
+  assert.equal(tripsLayout('medium', { width: 900, height: 599 }).insightsBeside, false);
+  assert.equal(tripsLayout('medium', { width: 900, height: 600 }).insightsBeside, true);
+  // The size only matters in medium.
+  assert.equal(tripsLayout('compact', { width: 900, height: 900 }).insightsBeside, false);
 });
 
 test('expanded and wide move Insights to a 300 column beside the list', () => {

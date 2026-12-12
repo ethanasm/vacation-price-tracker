@@ -10,6 +10,10 @@
  *   insight cards pair up, the action sheet is centred.
  * - expanded and wide: Insights moves to a 300 column beside the list, its
  *   cards one per row again.
+ * - a big medium window (an open iPhone Duo at about 950x670, a 13" iPad
+ *   in portrait) also gets the column: a full-width Insights block above
+ *   the list leaves most of such a screen empty. Height tells it apart from
+ *   a phone in landscape, which is as wide but under 500 tall.
  */
 import { PAGE_GUTTER } from './page-gutter';
 import type { WidthClass } from './width-class';
@@ -31,19 +35,31 @@ export interface TripsLayout {
 }
 
 export const INSIGHTS_COLUMN_WIDTH = 300;
+/** Gap between the Insights column and the list (the screen's `beside` row). */
+export const INSIGHTS_COLUMN_GAP = 20;
+
+/** Smallest medium window that also puts Insights beside the list. */
+export const MEDIUM_BESIDE_MIN = { width: 900, height: 600 } as const;
 
 /** Widest the centred action sheet gets (wf.css `.sheetp` from 700). */
 export const CENTERED_SHEET_MAX_WIDTH = 520;
 
-export function tripsLayout(widthClass: WidthClass): TripsLayout {
+export function tripsLayout(
+  widthClass: WidthClass,
+  window: { width: number; height: number } = { width: 0, height: 0 },
+): TripsLayout {
   const compact = widthClass === 'compact';
-  const beside = widthClass === 'expanded' || widthClass === 'wide';
+  const bigMedium =
+    widthClass === 'medium' &&
+    window.width >= MEDIUM_BESIDE_MIN.width &&
+    window.height >= MEDIUM_BESIDE_MIN.height;
+  const beside = widthClass === 'expanded' || widthClass === 'wide' || bigMedium;
   return {
     gutter: PAGE_GUTTER[widthClass],
     row: compact ? 'stacked' : 'line',
     insightsBeside: beside,
     insightsWidth: INSIGHTS_COLUMN_WIDTH,
-    insightColumns: widthClass === 'medium' ? 2 : 1,
+    insightColumns: widthClass === 'medium' && !beside ? 2 : 1,
     sheet: compact ? 'bottom' : 'centered',
   };
 }
