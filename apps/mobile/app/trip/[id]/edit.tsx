@@ -16,7 +16,6 @@ import React from 'react';
 import {
   View,
   Text,
-  Pressable,
   ScrollView,
   StyleSheet,
   KeyboardAvoidingView,
@@ -30,6 +29,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/lib/theme';
+import type { WidthClass } from '@/lib/layout/width-class';
 import { useApiClient } from '@/lib/api/provider';
 import type { ExcludedOffer, Purchase, PurchaseKind, TripDetail } from '@/lib/api/client';
 import { ApiError, isProblem } from '@/lib/api/errors';
@@ -54,7 +54,8 @@ import {
   validateTripFormFields,
   type TripFormErrors,
 } from '@/lib/trip-form';
-import { AuroraCard, GradientButton, SegmentedControl, type SegmentedOption } from '@/components/aurora';
+import { ArrowLeftRight, X } from 'lucide-react-native';
+import { AuroraCard, Button, SegmentedControl, SignBand, type SegmentedOption } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import { CollapsibleSection } from '@/components/aurora/collapsible-section';
@@ -85,6 +86,9 @@ const ADULT_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
   label: i === 0 ? '1 Adult' : `${i + 1} Adults`,
 }));
 
+/** Page gutter by width class (spec: 16, 24, 32), matching the sign band. */
+const GUTTER: Record<WidthClass, number> = { compact: 16, medium: 24, expanded: 32, wide: 32 };
+
 /** Which form card a validation error belongs to, for scroll-to-first-error. */
 type ErrorCard = 'details' | 'flight' | 'hotel';
 const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
@@ -110,20 +114,20 @@ export default function EditTripScreen(): React.JSX.Element {
 
   if (query.isLoading) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: tokens.color.pageBg }]}>
-        <ActivityIndicator color={tokens.color.primary} />
+      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: tokens.color.bg }]}>
+        <ActivityIndicator color={tokens.color.ink} />
       </SafeAreaView>
     );
   }
 
   if (query.isError || !query.data) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: tokens.color.pageBg }]}>
-        <Text style={{ color: tokens.color.textStrong, fontFamily: tokens.font[700], fontSize: 17 }}>
+      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: tokens.color.bg }]}>
+        <Text style={{ color: tokens.color.ink, fontFamily: tokens.font[800], fontSize: tokens.type.sectionTitle.fontSize }}>
           Couldn’t load this trip
         </Text>
         <View style={styles.retryWrap}>
-          <GradientButton label="Try again" onPress={() => void query.refetch()} />
+          <Button label="Try again" onPress={() => void query.refetch()} />
         </View>
       </SafeAreaView>
     );
@@ -133,7 +137,8 @@ export default function EditTripScreen(): React.JSX.Element {
 }
 
 function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
-  const { tokens } = useTheme();
+  const { tokens, widthClass } = useTheme();
+  const c = tokens.color;
   const router = useRouter();
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -306,13 +311,13 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
       <Text
         testID="purchase-notice"
         accessibilityLiveRegion="polite"
-        style={{ color: tokens.color.textBodyAlt, fontFamily: tokens.font[500], fontSize: 13, marginTop: 8 }}
+        style={[styles.hint, { color: c.muted, fontFamily: tokens.font[500], marginTop: 8 }]}
       >
         {UNDONE_MESSAGE[kind]}
       </Text>
     ) : null;
   const purchaseTitle = (title: string) => (
-    <Text style={[styles.sectionTitle, { color: tokens.color.textStrong, fontFamily: tokens.font[700] }]}>{title}</Text>
+    <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>{title}</Text>
   );
 
   function onSubmit(): void {
@@ -358,24 +363,26 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
         : null);
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: tokens.color.pageBg }]} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.fill, { backgroundColor: c.bg }]} edges={['bottom']}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={{ color: tokens.color.textStrong, fontFamily: tokens.font[800], fontSize: tokens.type.h1.fontSize, letterSpacing: tokens.type.h1.letterSpacing }}>
-            Edit trip
-          </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="edit-trip-close" onPress={() => router.back()} hitSlop={10}>
-            <Text style={{ color: tokens.color.textMuted, fontFamily: tokens.font[700], fontSize: 22 }}>✕</Text>
-          </Pressable>
-        </View>
+        <SignBand
+          title="Edit trip"
+          actions={
+            <Button label="Close" icon={X} variant="secondary" onPress={() => router.back()} testID="edit-trip-close" />
+          }
+        />
 
-        <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={[styles.scroll, { paddingHorizontal: GUTTER[widthClass] }]}
+          keyboardShouldPersistTaps="handled"
+        >
           {/* zIndex keeps the airport dropdown overlay above the sibling cards
               below on Android, where elevation stacks per-parent. */}
           <View style={styles.detailsCardWrap} onLayout={(e) => { cardYs.current.details = e.nativeEvent.layout.y; }}>
             <AuroraCard style={styles.card}>
-              <Text style={[styles.sectionTitle, { color: tokens.color.textStrong, fontFamily: tokens.font[700] }]}>Trip details</Text>
-              <Text style={[styles.subLabel, { color: tokens.color.textBodyAlt, fontFamily: tokens.font[700] }]}>TRIP TYPE</Text>
+              <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>Trip details</Text>
+              <Text style={[styles.subLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Trip type</Text>
               <SegmentedControl
                 options={TRIP_TYPE_OPTIONS}
                 value={isRoundTrip ? 'round_trip' : 'one_way'}
@@ -395,11 +402,16 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   testID="edit-trip-origin-input"
                   accessibilityLabel="From (origin)"
                   error={errors.origin}
-                  right={
-                    <Pressable accessibilityRole="button" accessibilityLabel="Swap origin and destination" testID="edit-trip-swap" onPress={swap} hitSlop={8} style={[styles.swap, { backgroundColor: tokens.color.chipBg, borderRadius: tokens.radius.inner }]}>
-                      <Text style={{ color: tokens.color.primary, fontFamily: tokens.font[700], fontSize: 16 }}>⇄</Text>
-                    </Pressable>
-                  }
+                />
+              </View>
+              <View style={styles.swapRow}>
+                <Button
+                  label="Swap"
+                  icon={ArrowLeftRight}
+                  variant="secondary"
+                  onPress={swap}
+                  testID="edit-trip-swap"
+                  accessibilityLabel="Swap origin and destination"
                 />
               </View>
               <View style={styles.destinationFieldWrap} onLayout={(e) => { fieldYs.current.destination = e.nativeEvent.layout.y; }}>
@@ -492,7 +504,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   onToggleExpanded={() => setFlightExpanded((e) => !e)}
                   testID="edit-trip-flight-prefs"
                 >
-                  <Text style={[styles.subLabel, { color: tokens.color.textBodyAlt, fontFamily: tokens.font[700] }]}>CABIN</Text>
+                  <Text style={[styles.subLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Cabin</Text>
                   <SegmentedControl options={CABIN_OPTIONS} value={cabin} onChange={setCabin} testID="edit-trip-cabin" />
                   <View style={{ height: 6 }} />
                   <ToggleRow title="Non-stop only" subtitle="Only track non-stop flights" value={nonStopOnly} onValueChange={setNonStopOnly} testID="edit-trip-nonstop" />
@@ -500,7 +512,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
               )}
               {undoNoticeLine('flight')}
               {errors.tracking ? (
-                <Text testID="edit-trip-tracking-error" style={{ color: tokens.color.warning, fontFamily: tokens.font[600], fontSize: 12, marginTop: 6 }}>
+                <Text testID="edit-trip-tracking-error" style={[styles.errorText, { color: c.stop, fontFamily: tokens.font[700], marginTop: 6 }]}>
                   {errors.tracking}
                 </Text>
               ) : null}
@@ -551,7 +563,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
           </View>
 
           <AuroraCard style={styles.card}>
-            <Text style={[styles.sectionTitle, { color: tokens.color.textStrong, fontFamily: tokens.font[700] }]}>Alert me when…</Text>
+            <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>Alert me when…</Text>
             <FormField
               label="Total drops below ($)"
               value={threshold}
@@ -560,7 +572,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
               keyboardType="decimal-pad"
               maxLength={9}
             />
-            <Text style={{ color: tokens.color.textMuted, fontFamily: tokens.font[500], fontSize: 12 }}>
+            <Text style={[styles.hint, { color: c.muted, fontFamily: tokens.font[500] }]}>
               Leave blank to be notified on every price refresh.
             </Text>
             {/* How the alert applies now that a side is bought (API copy, verbatim). */}
@@ -569,7 +581,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
             {trip.alert_adjustment?.reason && !undo.isPending && !undoAwaitingRefetch ? (
               <Text
                 testID="alert-adjustment-reason"
-                style={{ color: tokens.color.textBodyAlt, fontFamily: tokens.font[600], fontSize: 12, marginTop: 8 }}
+                style={[styles.hint, { color: c.muted, fontFamily: tokens.font[600], marginTop: 8 }]}
               >
                 {trip.alert_adjustment.reason}
               </Text>
@@ -583,17 +595,17 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
           />
 
           {submitError ? (
-            <Text testID="edit-trip-error" style={{ color: tokens.color.warning, fontFamily: tokens.font[600], fontSize: 13, marginBottom: 12 }}>
+            <Text testID="edit-trip-error" style={[styles.errorText, { color: c.stop, fontFamily: tokens.font[700], marginBottom: 12 }]}>
               {submitError}
             </Text>
           ) : null}
 
           <View style={styles.footer}>
             <View style={styles.footerBtn}>
-              <GradientButton label="Cancel" variant="secondary" onPress={() => router.back()} testID="edit-trip-cancel" />
+              <Button label="Cancel" variant="secondary" onPress={() => router.back()} testID="edit-trip-cancel" />
             </View>
             <View style={styles.footerBtn}>
-              <GradientButton
+              <Button
                 label="Save changes"
                 onPress={onSubmit}
                 loading={mutation.isPending}
@@ -619,15 +631,18 @@ const styles = StyleSheet.create({
   destinationFieldWrap: { zIndex: 5, elevation: 5 },
   center: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
   retryWrap: { minWidth: 160 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
-  scroll: { paddingHorizontal: 20, paddingBottom: 32 },
-  card: { marginBottom: 14 },
-  sectionTitle: { fontSize: 16, marginBottom: 12 },
-  subLabel: { fontSize: 11, letterSpacing: 0.5, marginBottom: 6, textTransform: 'uppercase' },
+  // Centred column, capped like wf.css `.narrow` from medium up.
+  scroll: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingTop: 16, paddingBottom: 32 },
+  card: { marginBottom: 12 },
+  sectionTitle: { fontSize: 18, marginBottom: 14 },
+  // Field label (wf.css `.fld .l`), for the segmented controls.
+  subLabel: { fontSize: 14, marginBottom: 6 },
   hotelCity: { marginTop: 12 },
   dateRow: { flexDirection: 'row', gap: 12 },
   dateCol: { flex: 1 },
-  swap: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  swapRow: { alignSelf: 'flex-start', marginTop: -4, marginBottom: 14 },
+  hint: { fontSize: 13 },
+  errorText: { fontSize: 13.5 },
   footer: { flexDirection: 'row', gap: 12 },
   footerBtn: { flex: 1 },
 });

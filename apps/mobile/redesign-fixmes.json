@@ -171,32 +171,6 @@
     "note": "SVG LinearGradient area fill under the hero line, #FFFFFF point strokes, and #FFFFFF 'now' badge text on the primary fill (unreadable in dark)."
   },
   {
-    "id": "M-FORM-1",
-    "kind": "legacy-style",
-    "route": "edit",
-    "file": "app/trip/[id]/edit.tsx",
-    "owner": "P4-E",
-    "checks": ["gradient-button"],
-    "note": "'Try again', Cancel and 'Save changes' use the GradientButton alias; switch to Button."
-  },
-  {
-    "id": "M-FORM-2",
-    "kind": "legacy-style",
-    "route": "new",
-    "file": "app/trip/new.tsx",
-    "owner": "P4-E",
-    "checks": ["gradient-button"],
-    "note": "Cancel and 'Create trip' use the GradientButton alias; switch to Button."
-  },
-  {
-    "id": "M-FORM-3",
-    "kind": "legacy-style",
-    "route": "new",
-    "file": "components/aurora/airport-field.tsx",
-    "owner": "P4-E",
-    "note": "AirportField still has the Aurora look (hairline border, Aurora radius/colours, suggestion list styling); it was not part of the P3 primitive restyle. Keep the create-trip-*-input, -suggestions and -option-<CODE> testIDs."
-  },
-  {
     "id": "M-SET-1",
     "kind": "legacy-style",
     "route": "settings",
