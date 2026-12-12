@@ -43,8 +43,22 @@ tags:
 # loaded.
 - assertVisible:
     text: "Maestro Test Trip"
+# The flight and hotel stats sit below the pick and verdict panels, near the
+# fold on a phone: scroll to each first (a no-op when it is already on screen).
+- scrollUntilVisible:
+    element:
+      id: "trip-detail-flight-stat"
+    direction: DOWN
+    visibilityPercentage: 60
+    timeout: 15000
 - assertVisible:
     id: "trip-detail-flight-stat"
+- scrollUntilVisible:
+    element:
+      id: "trip-detail-hotel-stat"
+    direction: DOWN
+    visibilityPercentage: 60
+    timeout: 15000
 - assertVisible:
     id: "trip-detail-hotel-stat"
 - assertVisible:
