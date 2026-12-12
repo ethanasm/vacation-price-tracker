@@ -1,9 +1,13 @@
 import React from 'react';
 import { Pressable, Text, View, StyleSheet } from 'react-native';
-import { AuroraCard, StatusChip, type ChipTone } from '@/components/aurora';
+import { Check, Plane } from 'lucide-react-native';
+import { StatusChip, type ChipKind } from './status-chip';
+import { Button } from './button';
+import { Pictogram } from './pictogram';
 import { useTheme } from '@/lib/theme';
 import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
 import type { TripSummary } from '@/lib/api/client';
+import type { TripRowLayout } from '@/lib/layout/trips-layout';
 import { bookedCardTotal, nothingLeftToTrack, orderedPurchases, purchaseChipLabel } from '@/lib/purchases';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -24,112 +28,169 @@ function dateRange(depart: string, ret?: string | null): string {
 /**
  * Chip for a trip that needs attention. A healthy active trip gets none;
  * paused / error / expired, and active trips whose prices have gone stale,
- * render a "paused"-tone chip (web twin: StatusChip in the trips dashboard).
+ * get the matching status chip (words + glyph; web twin: the trips list Chip).
  */
-function statusChip(trip: TripSummary): { tone: ChipTone; label: string } | null {
-  if (trip.status !== 'active') return { tone: 'paused', label: trip.status.toUpperCase() };
-  if (isRefreshStale(trip.last_refreshed)) return { tone: 'paused', label: 'STALE' };
+function statusChip(trip: TripSummary): ChipKind | null {
+  if (trip.status !== 'active') return trip.status;
+  if (isRefreshStale(trip.last_refreshed)) return 'stale';
   return null;
 }
 
 /**
- * A single trip row on the Trips list: name (+ a chip only when the trip is
- * not active, or active with stale prices) with the trip Total on the right, and a
- * `${origin} ↔ ${destination} · ${dateRange}` meta line below. The
- * Flight / Hotel breakdown lives on Trip detail, keeping the list scannable
- * (web dashboard twin: apps/web/src/app/trips/page.tsx). Money via
- * formatMoneyString; an absent total renders "—". A bought side gets a
- * `Flights bought` / `Hotel booked` chip, and the total is then the side still
- * tracked; once nothing is left to track it reads `Booked · {paid}`. The whole card is
- * pressable; a long press opens the trip action sheet (web's right-click
- * menu twin).
+ * A single trip row on the Trips list (wf.css `.row`). `stacked` (compact):
+ * route codes and total on line one, name and chips, then dates and the
+ * Actions button. `line` (medium and up): pictogram tile, codes, name over
+ * dates, total, Actions on one line.
+ *
+ * The name, codes, dates and total sit in one pressable (bare testID
+ * `trip-card`, the Maestro selector) that opens the trip; a long press there
+ * still opens the trip action sheet. The labelled "Actions" button
+ * (`trip-card-actions`) is a sibling, not a child, so screen readers reach
+ * it on its own. The total (`trip-card-total`) reads `Booked · {paid}` once
+ * nothing is left to track, else the formatted total, else "—"; a bought
+ * side gets a `Flights bought` / `Hotel booked` chip.
  */
 export function TripCard({
   trip,
   onPress,
   onLongPress,
+  onActions,
+  layout = 'stacked',
 }: {
   trip: TripSummary;
   onPress: () => void;
   onLongPress?: () => void;
+  /** Opens the trip action sheet. Without it there is no Actions button. */
+  onActions?: () => void;
+  layout?: TripRowLayout;
 }): React.JSX.Element {
   const { tokens } = useTheme();
+  const c = tokens.color;
   const chip = statusChip(trip);
   const purchases = orderedPurchases(trip.purchases);
-  const total = nothingLeftToTrack(trip)
+  const booked = nothingLeftToTrack(trip);
+  const total = booked
     ? bookedCardTotal(purchases)
     : trip.total_price != null
       ? formatMoneyString(trip.total_price)
       : '—';
+  const line = layout === 'line';
+
+  const codes = (
+    <Text
+      numberOfLines={1}
+      style={[styles.codes, line ? styles.codesLine : null, { color: c.ink, fontFamily: tokens.font[900] }]}
+    >
+      {`${trip.origin_airport} ${trip.return_date ? '↔' : '→'} ${trip.destination_code}`}
+    </Text>
+  );
+  const nameAndChips = (
+    <View style={styles.main}>
+      <Text numberOfLines={2} style={[styles.name, { color: c.ink, fontFamily: tokens.font[800] }]}>
+        {trip.name}
+      </Text>
+      {chip ? <StatusChip kind={chip} /> : null}
+      {purchases.map((p) => (
+        <StatusChip key={p.kind} kind="done" label={purchaseChipLabel(p.kind)} />
+      ))}
+    </View>
+  );
+  const dates = (
+    <Text numberOfLines={1} style={[styles.dates, { color: c.muted, fontFamily: tokens.font[500] }]}>
+      {dateRange(trip.depart_date, trip.return_date)}
+    </Text>
+  );
+  const totalText = (
+    <Text
+      testID="trip-card-total"
+      style={[styles.total, { color: c.ink, fontFamily: tokens.font[900] }]}
+    >
+      {total}
+    </Text>
+  );
+  const actions = onActions ? (
+    <Button
+      label="Actions"
+      variant="secondary"
+      onPress={onActions}
+      testID="trip-card-actions"
+      accessibilityLabel={`Actions for ${trip.name}`}
+    />
+  ) : null;
 
   return (
-    <Pressable
-      // Bare canonical row testID the Maestro flows match (they tap/assert the
-      // first `trip-card`). A `trip-card-${id}` form would NOT full-match Maestro's
-      // bare `id: "trip-card"`, and a `trip-card.*` regex would collide with the
-      // always-present `trip-card-total` below — so the row stays bare and
-      // per-trip targeting uses accessibilityLabel.
-      testID="trip-card"
-      accessibilityRole="button"
-      accessibilityLabel={`Trip ${trip.name}`}
-      onPress={onPress}
-      onLongPress={onLongPress}
+    <View
+      style={[
+        styles.card,
+        line ? styles.cardLine : null,
+        { backgroundColor: c.surface, borderColor: c.line, borderRadius: tokens.radius.panel },
+      ]}
     >
-      <AuroraCard>
-        <View style={styles.topRow}>
-          <View style={styles.nameRow}>
-            <Text
-              numberOfLines={1}
-              style={{
-                flexShrink: 1,
-                color: tokens.color.textStrong,
-                fontFamily: tokens.font[700],
-                fontSize: 16,
-              }}
-            >
-              {trip.name}
-            </Text>
-            {chip ? <StatusChip tone={chip.tone} label={chip.label} /> : null}
-          </View>
-          <Text
-            testID="trip-card-total"
-            style={{
-              color: tokens.color.primary,
-              fontFamily: tokens.font[800],
-              fontSize: 18,
-              letterSpacing: -0.3,
-            }}
-          >
-            {total}
-          </Text>
-        </View>
-
-        <Text
-          numberOfLines={1}
-          style={{
-            color: tokens.color.textMuted,
-            fontFamily: tokens.font[500],
-            fontSize: 12,
-            marginTop: 4,
-          }}
-        >
-          {`${trip.origin_airport} ↔ ${trip.destination_code} · ${dateRange(trip.depart_date, trip.return_date)}`}
-        </Text>
-        {/* Bought sides get their own row so the name keeps its room. */}
-        {purchases.length > 0 ? (
-          <View style={styles.purchaseRow}>
-            {purchases.map((p) => (
-              <StatusChip key={p.kind} tone="success" label={purchaseChipLabel(p.kind)} />
-            ))}
-          </View>
-        ) : null}
-      </AuroraCard>
-    </Pressable>
+      <Pressable
+        // Bare canonical row testID the Maestro flows match (they tap/assert the
+        // first `trip-card`). A `trip-card-${id}` form would NOT full-match Maestro's
+        // bare `id: "trip-card"`, and a `trip-card.*` regex would collide with the
+        // always-present `trip-card-total` below — so the row stays bare and
+        // per-trip targeting uses accessibilityLabel.
+        testID="trip-card"
+        accessibilityRole="button"
+        accessibilityLabel={`Trip ${trip.name}`}
+        onPress={onPress}
+        onLongPress={onLongPress}
+        style={({ pressed }) => [line ? styles.pressLine : styles.pressStacked, { opacity: pressed ? 0.7 : 1 }]}
+      >
+        {line ? (
+          <>
+            <Pictogram icon={booked ? Check : Plane} />
+            {codes}
+            <View style={styles.mainLine}>
+              {nameAndChips}
+              {dates}
+            </View>
+            {totalText}
+          </>
+        ) : (
+          <>
+            <View style={styles.topRow}>
+              {codes}
+              {totalText}
+            </View>
+            {nameAndChips}
+            {/* Leaves room for the Actions button, drawn over this row's end. */}
+            <View style={[styles.datesRow, actions ? styles.datesRowWithActions : null]}>{dates}</View>
+          </>
+        )}
+      </Pressable>
+      {actions ? <View style={line ? null : styles.actionsStacked}>{actions}</View> : null}
+    </View>
   );
 }
 
+/** Room the stacked layout keeps free for the Actions button (label + padding + border). */
+const ACTIONS_ROOM = 112;
+const CARD_PAD = 14;
+
 const styles = StyleSheet.create({
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  nameRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  purchaseRow: { flexDirection: 'row', gap: 6, marginTop: 8 },
+  card: { borderWidth: 2, paddingVertical: 12, paddingHorizontal: CARD_PAD },
+  cardLine: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  pressStacked: { gap: 6 },
+  pressLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  // Wraps rather than squeezing: a long "Booked · $…" total drops below the codes.
+  topRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 12,
+  },
+  codes: { fontSize: 24, lineHeight: 27, letterSpacing: -0.24 },
+  codesLine: { minWidth: 150 },
+  main: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, rowGap: 6 },
+  mainLine: { flex: 1, minWidth: 0, gap: 4 },
+  name: { flexShrink: 1, fontSize: 16, lineHeight: 21 },
+  dates: { fontSize: 14 },
+  datesRow: { minHeight: 20, justifyContent: 'center' },
+  datesRowWithActions: { minHeight: 44, paddingRight: ACTIONS_ROOM },
+  total: { flexShrink: 0, fontSize: 20, letterSpacing: -0.2, textAlign: 'right' },
+  actionsStacked: { position: 'absolute', right: CARD_PAD, bottom: 12 },
 });

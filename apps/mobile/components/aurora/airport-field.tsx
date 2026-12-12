@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TextInput, Pressable, Keyboard, StyleSheet, Platform } from 'react-native';
+import { View, Text, TextInput, Pressable, Keyboard, StyleSheet } from 'react-native';
 import { Plane } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
 import { searchAirports, findAirportByCode, type LocationResult } from '@/lib/locations';
@@ -105,41 +105,13 @@ export function AirportField({
   // Confirmation caption for a recognized code, rendered under the field.
   const selectedAirport = !open ? findAirportByCode(value) : null;
 
-  const isAndroid = Platform.OS === 'android';
-  const inputStyle = isAndroid
-    ? {
-        backgroundColor: 'transparent',
-        borderBottomWidth: 2,
-        borderBottomColor: error ? tokens.color.warning : tokens.color.primary,
-        paddingHorizontal: 0,
-        color: tokens.color.textStrong,
-        fontFamily: tokens.font[600],
-      }
-    : {
-        backgroundColor: tokens.color.surface,
-        borderRadius: tokens.radius.inner,
-        borderWidth: error ? 1.5 : 0,
-        borderColor: error ? tokens.color.warning : 'transparent',
-        color: tokens.color.textStrong,
-        fontFamily: tokens.font[600],
-      };
+  const c = tokens.color;
 
   return (
     // Never flattened: see the note above — a wrap that materializes only while
     // the list is open re-parents the focused TextInput and kills the keyboard.
     <View collapsable={false} style={styles.wrap}>
-      <Text
-        style={{
-          color: tokens.color.textBodyAlt,
-          fontFamily: tokens.font[700],
-          fontSize: tokens.type.label.fontSize,
-          letterSpacing: tokens.type.label.letterSpacing,
-          textTransform: 'uppercase',
-          marginBottom: 6,
-        }}
-      >
-        {label}
-      </Text>
+      <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
       <View style={styles.anchor}>
         <View style={styles.row}>
           <TextInput
@@ -150,10 +122,19 @@ export function AirportField({
             onFocus={handleFocus}
             onBlur={handleBlur}
             placeholder={placeholder}
-            placeholderTextColor={tokens.color.textFaint}
+            placeholderTextColor={c.muted}
             autoCapitalize="characters"
             autoCorrect={false}
-            style={[styles.input, inputStyle]}
+            style={[
+              styles.input,
+              {
+                backgroundColor: c.surface,
+                borderColor: error ? c.stop : c.ink,
+                borderRadius: tokens.radius.control,
+                color: c.ink,
+                fontFamily: tokens.font[500],
+              },
+            ]}
           />
           {right ? <View style={styles.right}>{right}</View> : null}
         </View>
@@ -162,8 +143,7 @@ export function AirportField({
             testID={testID ? `${testID}-suggestions` : undefined}
             style={[
               styles.dropdown,
-              tokens.shadow.cardOnCanvas,
-              { backgroundColor: tokens.color.card, borderColor: tokens.color.hairlineAlt, borderRadius: tokens.radius.inner },
+              { backgroundColor: c.surface, borderColor: c.ink, borderRadius: tokens.radius.control },
             ]}
           >
             {results.map((location, index) => (
@@ -179,19 +159,19 @@ export function AirportField({
                 onPress={() => select(location)}
                 style={({ pressed }) => [
                   styles.option,
-                  index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.color.hairline } : null,
-                  { backgroundColor: pressed ? tokens.color.surface : 'transparent' },
+                  index > 0 ? { borderTopWidth: 2, borderTopColor: c.bg } : null,
+                  { backgroundColor: pressed ? c.soft : 'transparent' },
                 ]}
               >
-                <View style={[styles.optionIcon, { backgroundColor: tokens.color.chipBg }]}>
-                  <Plane color={tokens.color.primary} size={14} strokeWidth={2.5} />
+                <View style={[styles.optionIcon, { backgroundColor: c.soft, borderRadius: tokens.radius.tag }]}>
+                  <Plane color={c.ink} size={14} strokeWidth={2.5} />
                 </View>
                 <View style={styles.optionText}>
-                  <Text numberOfLines={2} style={{ color: tokens.color.textStrong, fontFamily: tokens.font[600], fontSize: 14 }}>
+                  <Text numberOfLines={2} style={{ color: c.ink, fontFamily: tokens.font[600], fontSize: 14.5 }}>
                     <Text style={{ fontFamily: tokens.font[800] }}>{location.code}</Text>
                     {`  ${location.name}`}
                   </Text>
-                  <Text numberOfLines={1} style={{ color: tokens.color.textMuted, fontFamily: tokens.font[500], fontSize: 12, marginTop: 1 }}>
+                  <Text numberOfLines={1} style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 1 }}>
                     {location.city ? `${location.city}, ${location.country}` : location.country}
                   </Text>
                 </View>
@@ -206,7 +186,7 @@ export function AirportField({
         <Text
           numberOfLines={1}
           testID={testID ? `${testID}-selected-name` : undefined}
-          style={{ color: tokens.color.textMuted, fontFamily: tokens.font[500], fontSize: 12, marginTop: 5 }}
+          style={[styles.caption, { color: c.muted, fontFamily: tokens.font[500] }]}
         >
           {selectedAirport.name}
         </Text>
@@ -214,7 +194,9 @@ export function AirportField({
       {!open && error ? (
         <Text
           testID={testID ? `${testID}-error` : undefined}
-          style={{ color: tokens.color.warning, fontFamily: tokens.font[600], fontSize: 12, marginTop: 5 }}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[styles.error, { color: c.stop, fontFamily: tokens.font[700] }]}
         >
           {error}
         </Text>
@@ -229,9 +211,11 @@ const styles = StyleSheet.create({
   // stacking props here is fine only if they are unconditional — see the note
   // on the component.
   wrap: { marginBottom: 14 },
+  // Same label and field as FormField (wf.css `.fld .l` / `.inp`).
+  label: { fontSize: 14, marginBottom: 6 },
   anchor: { position: 'relative' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 14, fontSize: 15 },
+  input: { flex: 1, minHeight: 48, borderWidth: 2, paddingVertical: 10, paddingHorizontal: 12, fontSize: 15 },
   right: { marginLeft: 8 },
   // In normal flow, NOT an absolute overlay. An absolutely positioned
   // dropdown (top: '100%') sits entirely outside the anchor's layout bounds:
@@ -245,13 +229,14 @@ const styles = StyleSheet.create({
   // it's open — visible to a11y, tappable, and identical on web.
   dropdown: {
     marginTop: 6,
-    borderWidth: 1,
+    borderWidth: 2,
     overflow: 'hidden',
-    // No `elevation` here: tokens.shadow.cardOnCanvas is applied after this
-    // style and sets elevation 8. zIndex is gone with the overlay — the list
-    // no longer paints over siblings, it displaces them.
+    // Flat (no shadow, no elevation). zIndex is gone with the overlay — the
+    // list no longer paints over siblings, it displaces them.
   },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, paddingHorizontal: 12 },
-  optionIcon: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  option: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 12 },
+  optionIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   optionText: { flex: 1 },
+  caption: { fontSize: 13, marginTop: 6 },
+  error: { fontSize: 13.5, marginTop: 6 },
 });

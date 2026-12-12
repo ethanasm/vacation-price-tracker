@@ -190,21 +190,27 @@ describe('PriceChart (hotel-tracking)', () => {
     selectedHotelLabel: 'Riverhouse',
   });
 
-  it('draws total, flight pair, and hotel pair series', () => {
+  it('draws the total only in the Total view (decided in the redesign)', () => {
     const stroked = paths(render(el));
-    // total + minFlight + selectedFlight + minHotel + selectedHotel
-    assert.equal(stroked.length, 5);
-    assert.equal(stroked.filter((p) => p.props.strokeDasharray).length, 2);
+    assert.equal(stroked.length, 1);
+    assert.equal(stroked.filter((p) => p.props.strokeDasharray).length, 0);
   });
 
-  it('legend includes Total and both hotel entries', () => {
+  it('legend names the Total alone', () => {
     const labels = texts(render(el));
     assert.ok(labels.includes('Total'));
-    assert.ok(labels.includes('Hotel (min)'));
-    assert.ok(labels.includes('Riverhouse'));
+    assert.ok(!labels.includes('Hotel (min)'));
+    assert.ok(!labels.includes('Riverhouse'));
+    assert.ok(!labels.includes('UA670 / UA702'));
   });
 
-  it('scrub popup lists every visible series with its exact price', () => {
+  it('draws no gradient area under the line', () => {
+    const r = render(el);
+    assert.equal(r.root.findAll((n) => typeof n.type === 'string' && /gradient/i.test(n.type)).length, 0);
+    assert.equal(paths(r).filter((p) => p.props.fill && p.props.fill !== 'none').length, 0);
+  });
+
+  it('scrub popup lists the total with its exact price', () => {
     const r = render(el);
     const chart = r.root.findAll(
       (node) => node.type === 'rn-view' && typeof node.props.onResponderGrant === 'function',
@@ -213,12 +219,10 @@ describe('PriceChart (hotel-tracking)', () => {
       chart.props.onResponderGrant({ nativeEvent: { locationX: 34 } }); // x(0) → Jul 6
     });
     const labels = texts(r);
-    // Jul 6 hotel point: total 585, minFlight 185, selectedFlight 263, hotel 400, selectedHotel 450.
+    // Jul 6 hotel point: total 585; the leg and pick prices are not in the Total view.
     assert.ok(labels.includes('$585'));
-    assert.ok(labels.includes('$185'));
-    assert.ok(labels.includes('$263'));
-    assert.ok(labels.includes('$400'));
-    assert.ok(labels.includes('$450'));
+    assert.ok(!labels.includes('$185'));
+    assert.ok(!labels.includes('$450'));
   });
 });
 
@@ -334,15 +338,15 @@ describe('PriceChart (views)', () => {
     const hotel = scrub('hotel', 300);
     assert.ok(hotel.includes('Hotel (min)') && !hotel.includes('Flight (min)'));
     const total = scrub('total', 300);
-    assert.ok(total.includes('Total') && total.includes('Flight (min)') && total.includes('Hotel (min)'));
+    assert.ok(total.includes('Total') && !total.includes('Flight (min)') && !total.includes('Hotel (min)'));
   });
 
-  it('total view ignores route insights and plots every series', () => {
+  it('total view ignores route insights and plots the total only', () => {
     const r = render(make('total'));
     assert.equal(r.root.findAllByType('svg-rect').length, 0);
     assert.equal(paths(r).filter((p) => p.props.strokeDasharray === '1 4').length, 0);
     const labels = texts(r);
-    assert.ok(labels.includes('Total') && labels.includes('Flight (min)') && labels.includes('Hotel (min)'));
+    assert.ok(labels.includes('Total') && !labels.includes('Flight (min)') && !labels.includes('Hotel (min)'));
   });
 
   it('hotel view plots only the hotel series', () => {

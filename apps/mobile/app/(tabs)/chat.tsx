@@ -3,26 +3,31 @@ import {
   View,
   Text,
   TextInput,
-  Pressable,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import { MessageCircle, Send } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
+import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import { parseSseChunk, initSseState, type SseState } from '@/lib/chat-stream';
 import { ChatBubble } from '@/components/aurora/chat-bubble';
 import { QuickReplyChips } from '@/components/aurora/quick-reply-chips';
 import { SettingsCog } from '@/components/aurora/settings-cog';
+import { SignBand } from '@/components/aurora/sign-band';
+import { Button } from '@/components/aurora/button';
+import { GlassSurface, useGlassEnabled } from '@/components/aurora/glass-surface';
+import { Pictogram } from '@/components/aurora/pictogram';
 
 interface Message {
   id: string;
   role: 'user' | 'assistant' | 'tool';
   text?: string;
   toolName?: string;
+  /** The assistant bubble is one of the two failure messages. */
+  failed?: boolean;
 }
 
 const QUICK_REPLIES = ['Track a new trip', 'Cheapest week to Maui?', 'Show my alerts'];
@@ -59,8 +64,10 @@ function applyState(
 }
 
 export default function ChatScreen(): React.JSX.Element {
-  const { tokens } = useTheme();
+  const { tokens, widthClass } = useTheme();
   const c = tokens.color;
+  const gutter = PAGE_GUTTER[widthClass];
+  const glass = useGlassEnabled();
   const api = useApiClient();
 
   const [messages, setMessages] = React.useState<Message[]>([]);
@@ -118,7 +125,7 @@ export default function ChatScreen(): React.JSX.Element {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
-                ? { ...m, text: 'Sorry, I could not generate a reply just now.' }
+                ? { ...m, text: 'Sorry, I could not generate a reply just now.', failed: true }
                 : m,
             ),
           );
@@ -127,7 +134,11 @@ export default function ChatScreen(): React.JSX.Element {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, text: 'Something went wrong reaching the assistant. Please try again.' }
+              ? {
+                  ...m,
+                  text: 'Something went wrong reaching the assistant. Please try again.',
+                  failed: true,
+                }
               : m,
           ),
         );
@@ -142,32 +153,8 @@ export default function ChatScreen(): React.JSX.Element {
   const sendDisabled = busy || input.trim().length === 0;
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: c.pageBg }]}
-      edges={['top', 'left', 'right']}
-    >
-      <View style={styles.header}>
-        <LinearGradient
-          colors={tokens.gradient.primary}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.icon, { borderRadius: tokens.radius.pill }]}
-        >
-          <Text style={styles.iconGlyph}>✦</Text>
-        </LinearGradient>
-        <View style={styles.headerText}>
-          <Text
-            accessibilityRole="header"
-            style={{ color: c.textStrong, fontFamily: tokens.font[800], fontSize: 20 }}
-          >
-            Assistant
-          </Text>
-          <Text style={{ color: c.textMuted, fontFamily: tokens.font[500], fontSize: 12 }}>
-            Powered by Groq
-          </Text>
-        </View>
-        <SettingsCog />
-      </View>
+    <View style={[styles.fill, { backgroundColor: c.bg }]}>
+      <SignBand title="Assistant" subtitle="Powered by Groq" actions={<SettingsCog />} />
 
       <KeyboardAvoidingView
         style={styles.fill}
@@ -177,116 +164,100 @@ export default function ChatScreen(): React.JSX.Element {
         <ScrollView
           ref={scrollRef}
           style={styles.fill}
-          contentContainerStyle={styles.thread}
+          contentContainerStyle={[styles.thread, { paddingHorizontal: gutter }]}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
         >
-          {empty ? (
-            <View style={styles.emptyState}>
-              <Text
-                style={{
-                  color: c.textBodyAlt,
-                  fontFamily: tokens.font[500],
-                  fontSize: 14,
-                  textAlign: 'center',
-                  marginBottom: 14,
-                }}
-              >
-                Ask about flights, hotels, or your tracked trips.
-              </Text>
-              <QuickReplyChips options={QUICK_REPLIES} onPick={send} />
-            </View>
-          ) : (
-            messages.map((m) => (
-              <ChatBubble key={m.id} role={m.role} text={m.text} toolName={m.toolName} />
-            ))
-          )}
+          <View style={styles.column}>
+            {empty ? (
+              <View style={styles.emptyState}>
+                <Pictogram icon={MessageCircle} />
+                <Text
+                  style={{
+                    color: c.muted,
+                    fontFamily: tokens.font[500],
+                    fontSize: 15,
+                    lineHeight: 21,
+                    textAlign: 'center',
+                    marginTop: 10,
+                    marginBottom: 16,
+                  }}
+                >
+                  Ask about flights, hotels, or your tracked trips.
+                </Text>
+                <QuickReplyChips options={QUICK_REPLIES} onPick={send} />
+              </View>
+            ) : (
+              <View style={styles.messages}>
+                {messages.map((m) => (
+                  <ChatBubble
+                    key={m.id}
+                    role={m.role}
+                    text={m.text}
+                    toolName={m.toolName}
+                    failed={m.failed}
+                  />
+                ))}
+              </View>
+            )}
+          </View>
         </ScrollView>
 
-        <View
-          style={[styles.inputRow, { borderTopColor: c.hairlineAlt, backgroundColor: c.pageBg }]}
-        >
-          <TextInput
-            testID="chat-input"
-            accessibilityLabel="Ask anything"
-            placeholder="Ask anything…"
-            placeholderTextColor={c.textFaint}
-            value={input}
-            onChangeText={setInput}
-            onSubmitEditing={() => send(input)}
-            returnKeyType="send"
-            multiline
-            style={[
-              styles.input,
-              {
-                backgroundColor: c.card,
-                borderColor: c.hairlineAlt,
-                borderRadius: tokens.radius.inner,
-                color: c.textStrong,
-                fontFamily: tokens.font[500],
-              },
-            ]}
-          />
-          <Pressable
-            testID="chat-send"
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            onPress={() => send(input)}
-            disabled={sendDisabled}
-            style={[styles.sendWrap, tokens.shadow.primaryButton]}
-          >
-            <LinearGradient
-              colors={tokens.gradient.primary}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
+        <View style={[styles.inputBar, { backgroundColor: c.bg, paddingHorizontal: gutter }]}>
+          {/* iOS 26 Liquid Glass behind the composer, over bg like the tab bar; solid bg elsewhere. */}
+          {glass ? <GlassSurface style={StyleSheet.absoluteFill} pointerEvents="none" /> : null}
+          <View style={[styles.column, styles.inputRow]}>
+            <TextInput
+              testID="chat-input"
+              accessibilityLabel="Ask anything"
+              placeholder="Ask anything…"
+              placeholderTextColor={c.muted}
+              value={input}
+              onChangeText={setInput}
+              onSubmitEditing={() => send(input)}
+              returnKeyType="send"
+              multiline
               style={[
-                styles.send,
-                { borderRadius: tokens.radius.inner, opacity: sendDisabled ? 0.5 : 1 },
+                styles.input,
+                {
+                  backgroundColor: c.surface,
+                  borderColor: c.ink,
+                  borderRadius: tokens.radius.control,
+                  color: c.ink,
+                  fontFamily: tokens.font[500],
+                },
               ]}
-            >
-              <Text style={styles.sendGlyph}>↑</Text>
-            </LinearGradient>
-          </Pressable>
+            />
+            <Button
+              testID="chat-send"
+              label="Send"
+              accessibilityLabel="Send message"
+              icon={Send}
+              onPress={() => send(input)}
+              disabled={sendDisabled}
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  headerText: { flex: 1 },
-  icon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  iconGlyph: { color: '#FFFFFF', fontSize: 20 },
-  thread: { paddingHorizontal: 16, paddingVertical: 12, flexGrow: 1 },
-  emptyState: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
+  thread: { paddingVertical: 16, flexGrow: 1 },
+  column: { width: '100%', maxWidth: 760, alignSelf: 'center' },
+  messages: { gap: 10 },
+  emptyState: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 8 },
+  inputBar: { paddingTop: 10, paddingBottom: 10 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   input: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     maxHeight: 120,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 11,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 2,
     fontSize: 15,
   },
-  sendWrap: { borderRadius: 13 },
-  send: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  sendGlyph: { color: '#FFFFFF', fontSize: 20, fontWeight: '700' },
 });
