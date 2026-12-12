@@ -51,6 +51,7 @@
       1180,
       1440
     ],
+    "max": 4,
     "owner": "P2-E",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button role=checkbox> (no text) has no accessible name"
   },
@@ -64,6 +65,7 @@
       1180,
       1440
     ],
+    "max": 8,
     "owner": "P2-E",
     "note": "<button> (no text) under 44px; <button> aria-label=\"Undo: Flights bought Dec 5 \u00b7 $640 \u00b7 Delta DL100\" under 44px; <button> \"Economy\" under 44px; <button> \"Premium Economy\" under 44px; +4 more"
   },
@@ -77,6 +79,7 @@
       1180,
       1440
     ],
+    "max": 3,
     "owner": "P2-E",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name"
   },
@@ -90,6 +93,7 @@
       1180,
       1440
     ],
+    "max": 1,
     "owner": "P2-E",
     "note": "<button> (no text) under 44px"
   },
@@ -103,6 +107,7 @@
       1180,
       1440
     ],
+    "max": 4,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
@@ -113,8 +118,10 @@
     "widths": [
       390
     ],
+    "zoom": true,
+    "max": 1,
     "owner": "P2-D",
-    "note": "zoom200: page scrolls sideways"
+    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-3",
@@ -126,6 +133,7 @@
       1180,
       1440
     ],
+    "max": 2,
     "owner": "P2-D",
     "note": "<button> aria-label=\"Undo: Flights bought Dec 5 \u00b7 $640 \u00b7 Delta DL100\" under 44px; <button> aria-label=\"Undo: Hotel booked Dec 5 \u00b7 $1,320 \u00b7 Harbor View\" under 44px"
   },
@@ -139,6 +147,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
@@ -149,8 +158,10 @@
     "widths": [
       390
     ],
+    "zoom": true,
+    "max": 1,
     "owner": "P2-D",
-    "note": "zoom200: page scrolls sideways"
+    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-6",
@@ -162,6 +173,7 @@
       1180,
       1440
     ],
+    "max": 1,
     "owner": "P2-D",
     "note": "<button> aria-label=\"Undo: Flights bought Dec 5 \u00b7 $640 \u00b7 Delta DL100\" under 44px"
   },
@@ -175,6 +187,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
@@ -185,8 +198,10 @@
     "widths": [
       390
     ],
+    "zoom": true,
+    "max": 1,
     "owner": "P2-D",
-    "note": "zoom200: page scrolls sideways"
+    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-9",
@@ -198,6 +213,7 @@
       1180,
       1440
     ],
+    "max": 4,
     "owner": "P2-D",
     "note": "<button> \"Airline\" under 44px; <button> \"Stops\" under 44px; <button> \"Price\" under 44px; <button> \"Time\" under 44px"
   },
@@ -211,6 +227,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
@@ -221,8 +238,10 @@
     "widths": [
       390
     ],
+    "zoom": true,
+    "max": 1,
     "owner": "P2-D",
-    "note": "zoom200: page scrolls sideways"
+    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-12",
@@ -234,6 +253,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
@@ -244,8 +264,10 @@
     "widths": [
       390
     ],
+    "zoom": true,
+    "max": 1,
     "owner": "P2-D",
-    "note": "zoom200: page scrolls sideways"
+    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-14",
@@ -257,6 +279,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-D",
     "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +1 more"
   },
@@ -270,6 +293,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
@@ -280,8 +304,10 @@
     "widths": [
       390
     ],
+    "zoom": true,
+    "max": 1,
     "owner": "P2-D",
-    "note": "zoom200: page scrolls sideways"
+    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-17",
@@ -293,6 +319,7 @@
       1180,
       1440
     ],
+    "max": 9,
     "owner": "P2-D",
     "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +5 more"
   },
@@ -306,6 +333,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
@@ -316,8 +344,10 @@
     "widths": [
       390
     ],
+    "zoom": true,
+    "max": 1,
     "owner": "P2-D",
-    "note": "zoom200: page scrolls sideways"
+    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-20",
@@ -329,6 +359,7 @@
       1180,
       1440
     ],
+    "max": 9,
     "owner": "P2-D",
     "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +5 more"
   },
@@ -342,6 +373,7 @@
       1180,
       1440
     ],
+    "max": 5,
     "owner": "P2-B",
     "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text); <button> aria-label=\"Trip actions\" is icon-only (no visible text)"
   },
@@ -353,6 +385,7 @@
       390,
       820
     ],
+    "max": 2,
     "owner": "P2-B",
     "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text)"
   },
@@ -364,6 +397,7 @@
       390,
       820
     ],
+    "max": 2,
     "owner": "P2-B",
     "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text)"
   },

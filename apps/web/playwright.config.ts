@@ -24,16 +24,18 @@ export default defineConfig({
       use: { colorScheme: "dark", storageState: "./playwright/.auth/user.json" },
       dependencies: ["setup"],
     },
-    // Responsive audit: self-contained (own JWT cookies, mocked API), so it
-    // needs neither the setup project nor the Docker API. Run with
-    //   AUDIT_BASE_URL=http://localhost:3210 pnpm exec playwright test --project=audit
-    // against a dev server started from this checkout (see responsive-audit.spec.ts).
-    {
-      name: "audit",
-      testMatch: /responsive-audit\.spec\.ts/,
-      retries: 0,
-      use: { baseURL: process.env.AUDIT_BASE_URL ?? "http://localhost:3210" },
-    },
+    // Responsive audit: registered only when AUDIT_BASE_URL is set, so a plain
+    // `playwright test` / `pnpm verify --e2e` never runs it against an unserved port.
+    ...(process.env.AUDIT_BASE_URL
+      ? [
+          {
+            name: "audit",
+            testMatch: /responsive-audit\.spec\.ts/,
+            retries: 0,
+            use: { baseURL: process.env.AUDIT_BASE_URL },
+          },
+        ]
+      : []),
   ],
   // The audit (AUDIT_BASE_URL set) targets its own dev server and never touches
   // the Docker stack, so the stack probe below is skipped for it.

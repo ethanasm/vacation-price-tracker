@@ -29,6 +29,9 @@ import { AUDIT_ROUTES } from "./audit-routes";
  *   # then, in another shell:
  *   AUDIT_BASE_URL=http://localhost:3210 pnpm exec playwright test --project=audit
  *
+ * Note: `next dev` rewrites `next-env.d.ts` and creates `AGENTS.md` in apps/web;
+ * revert/delete both before committing.
+ *
  * `NEXT_PUBLIC_API_URL` points at an origin that never answers: every request
  * to it is served by `page.route` from `e2e/fixtures/audit/<fixture>.json`.
  * The middleware verifies an HS256 cookie with SECRET_KEY, so the spec mints
@@ -51,6 +54,8 @@ interface Failure {
   width: number;
   theme: Theme;
   detail: string;
+  /** Found by the 200% zoom pass (matches only `zoom` rows). */
+  zoom?: boolean;
 }
 
 interface Fixme {
@@ -59,6 +64,10 @@ interface Fixme {
   route: string;
   file?: string;
   widths: number[];
+  /** Row covers the 200% zoom pass only (width 390 at 195 CSS px). */
+  zoom?: boolean;
+  /** Most failures of this kind in any single width x theme pass the row covers. */
+  max?: number;
   owner: string;
   note?: string;
   manual?: boolean;
@@ -331,33 +340,45 @@ for (const route of AUDIT_ROUTES) {
       await settle(page, hasHeldRequest(fixture));
       const found = await page.evaluate(collectFindings, { overflow: true, controls: false });
       for (const f of found) {
-        failures.push({ kind: f.kind, route: route.id, width: 390, theme: "light", detail: `zoom200: ${f.detail}` });
+        failures.push({ kind: f.kind, route: route.id, width: 390, theme: "light", detail: `zoom200: ${f.detail}`, zoom: true });
       }
     } finally {
       await zoomContext.close();
     }
 
-    // Compare with the registry.
-    const rows = loadFixmes().filter((r) => r.route === route.id && r.kind !== "legacy-style");
-    const matches = (f: Failure) =>
-      rows.some((r) => !r.manual && r.kind === f.kind && r.widths.includes(f.width));
-    const unmatched = failures.filter((f) => !matches(f));
-    const stale: string[] = [];
-    for (const row of rows) {
-      if (row.manual) continue;
-      const stillFails = row.widths.every((w) =>
-        failures.some((f) => f.kind === row.kind && f.width === w),
-      );
-      if (!stillFails) {
-        stale.push(`stale fixme, delete the row: ${row.id} (${row.kind} @ ${row.widths.join(",")} on ${row.route})`);
+    // Compare with the registry. Zoom-pass failures match only `zoom` rows and
+    // normal failures only non-zoom rows; a row also caps how many failures of
+    // its kind one width x theme pass may produce (`max`).
+    const rows = loadFixmes().filter((r) => r.route === route.id && r.kind !== "legacy-style" && !r.manual);
+    const rowFor = (f: Failure) =>
+      rows.find((r) => r.kind === f.kind && Boolean(r.zoom) === Boolean(f.zoom) && r.widths.includes(f.width));
+    const lines: string[] = [];
+    const passCounts = new Map<string, Failure[]>();
+    for (const f of failures) {
+      const row = rowFor(f);
+      if (!row) {
+        lines.push(`unexpected ${f.kind} @ ${f.width}${f.zoom ? " zoom" : ""} ${f.theme} on ${f.route}: ${f.detail}`);
+        continue;
+      }
+      const key = `${row.id}|${f.width}|${f.theme}`;
+      passCounts.set(key, [...(passCounts.get(key) ?? []), f]);
+    }
+    for (const [key, list] of passCounts) {
+      const row = rows.find((r) => r.id === key.split("|")[0]);
+      if (row?.max !== undefined && list.length > row.max) {
+        lines.push(
+          `new ${row.kind} failures beyond ${row.id} (max ${row.max}, found ${list.length} @ ${list[0].width}${row.zoom ? " zoom" : ""} ${list[0].theme}): ${list.map((f) => f.detail).join(" | ")}`,
+        );
       }
     }
-
-    const lines: string[] = [];
-    for (const f of unmatched) {
-      lines.push(`unexpected ${f.kind} @ ${f.width} ${f.theme} on ${f.route}: ${f.detail}`);
+    for (const row of rows) {
+      const stillFails = row.widths.every((w) =>
+        failures.some((f) => f.kind === row.kind && f.width === w && Boolean(f.zoom) === Boolean(row.zoom)),
+      );
+      if (!stillFails) {
+        lines.push(`stale fixme, delete the row: ${row.id} (${row.kind}${row.zoom ? " zoom" : ""} @ ${row.widths.join(",")} on ${row.route})`);
+      }
     }
-    lines.push(...stale);
     // Always print the raw findings so rows can be written from the output.
     // eslint-disable-next-line no-console
     console.log(`AUDIT_FINDINGS ${JSON.stringify(failures)}`);
