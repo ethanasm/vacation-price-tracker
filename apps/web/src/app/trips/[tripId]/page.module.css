@@ -1,1315 +1,734 @@
-/* Compact Container */
-.containerCompact {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  height: 100%;
-  /* Scrolls only when the window is too short for the header, verdict strip
-     and the offers grid's minimum height; otherwise everything fits. */
-  overflow-x: hidden;
+/* Trip detail, Wayfinding. Grid areas pick, verdict, sides, chart, offers:
+   stacked at compact, pick beside verdict at medium, offers in a right-hand
+   column at expanded (500) and wide (540). Tokens and width classes only. */
+
+/* The trips layout's <main> is a fixed-height, overflow-hidden column that
+   already sets the side gutters, so the page is its own scroll area. The 4px
+   inline padding keeps focus rings clear of the clip edge. */
+.page {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  /* Bottom gutter so the panels' soft shadow fully fades before this boundary
-     clips, instead of cutting off hard at the panel's bottom edge. */
-  padding-bottom: 0.75rem;
+  margin: 0 -4px;
+  padding: 20px 4px 48px;
 }
 
-/* Header wrapper - single row that wraps below 50% viewport width */
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1rem;
-  row-gap: 0.5rem;
-  flex-shrink: 0;
-}
-
-/* Header Row 1: Back + Title + Route info */
-.headerRow1 {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.375rem 1rem;
-  min-width: 0;
-  max-width: 100%;
-}
-
-/* Force actions to next row below 50vw (approx 960px on 1920px screen) */
-@media (max-width: 960px) {
-  .header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
-
-/* Phone width: each wrapped header line spreads across the full width
-   (title/route, then dates/nights) instead of bunching left; the hairline
-   dividers come out since the distribution does the separating. */
-@media (max-width: 640px) {
-  .headerRow1 {
-    column-gap: 0.625rem;
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .headerDivider {
-    display: none;
-  }
-
-  .headerRow2 {
-    width: 100%;
-    justify-content: space-between;
-  }
-}
-
-.backButton {
-  flex-shrink: 0;
-}
-
-.titleCompact {
-  font-family: var(--font-display), "Space Grotesk", sans-serif;
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--ink);
-  margin: 0;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  max-width: 100%;
-}
-
-@media (max-width: 640px) {
-  .titleCompact {
-    font-size: 1.25rem;
-  }
-}
-
-.headerDivider {
+.srOnly {
+  position: absolute;
   width: 1px;
-  height: 1.25rem;
-  background: var(--border);
-  flex-shrink: 0;
-}
-
-.routeCompact {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: 1rem;
-  color: var(--ink-muted);
-  font-family: var(--font-mono, monospace);
-  flex-shrink: 0;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+  border: 0;
 }
 
-@media (max-width: 640px) {
-  .routeCompact {
-    font-size: 0.875rem;
-  }
+/* ---------- sign band ---------- */
+
+/* The band is sign-coloured in both themes: controls inside take its ink. */
+.bandActions {
+  --wf-ink: var(--wf-sign-ink);
+  --wf-muted: var(--wf-sign-muted);
+  --wf-primary: var(--wf-sign-ink);
+  --wf-on-primary: var(--wf-sign);
+  --wf-stop: var(--wf-sign-ink);
+  --wf-hold: var(--wf-sign-ink);
+  --wf-blue: var(--wf-sign-ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--wf-sign-ink);
 }
 
-.nightsBadge {
+.tracking {
   display: inline-flex;
   align-items: center;
-  padding: 0.125rem 0.625rem;
-  height: 1.5rem;
-  border-radius: 9999px;
-  background: var(--muted);
-  color: var(--ink-muted);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  flex-shrink: 0;
+  gap: 10px;
+  margin-right: 4px;
 }
 
-/* Header Row 2: Action buttons - right-aligned on wide screens */
-.headerRow2 {
-  display: flex;
+.trackingLabel {
+  display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-/* Reset margin when stacked on narrow screens */
-@media (max-width: 960px) {
-  .headerRow2 {
-    margin-left: 0;
-  }
-}
-
-.trackingToggle {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-/* Pair total hero: the picked pair's total leads the page; the flight and
-   hotel prices it adds up from sit on one quieter line beside or below it. */
-.pairHero {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.5rem 1.5rem;
-  flex-wrap: wrap;
-  padding: 0.875rem 1.125rem;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  flex-shrink: 0;
-}
-
-.pairHeroLead {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-
-.pairHeroLabel {
-  font-size: 0.6875rem;
+  min-height: 44px;
+  font-size: 14.5px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--ink-muted);
+  cursor: pointer;
 }
 
-.pairHeroTotalRow {
+.statusChip {
+  margin-right: 4px;
+}
+
+.tripName {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.od {
   display: flex;
-  align-items: baseline;
-  gap: 0.625rem;
-}
-
-.pairHeroTotal {
-  font-size: 2.5rem;
-  line-height: 1.05;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-  background: var(--aurora-grad-total);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* The light-mode violets sit near 3.4:1 on the dark glass; lighter stops keep
-   the headline number well clear of the large-text contrast floor. */
-:global(.dark) .pairHeroTotal {
-  background: linear-gradient(135deg, #a78bfa, #c4b5fd);
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-
-.pairBreakdown {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 0.375rem 0.625rem;
-  min-width: 0;
-  font-size: 0.875rem;
-  color: var(--ink-muted);
-}
-
-.pairPart {
-  display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 8px;
+  font-size: 44px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.odIcon {
+  width: 0.6em;
+  height: 0.6em;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  margin-top: 6px;
+  color: var(--wf-sign-ink);
+  font-size: 14.5px;
+}
+
+.facts > span {
+  padding: 0 12px;
+  border-left: 2px solid var(--wf-sign-ink);
+}
+
+.facts > span:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+/* ---------- surfaces ---------- */
+
+.panel {
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--wf-radius-panel);
+  background: var(--wf-surface);
+  color: var(--wf-ink);
+}
+
+.trip {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "pick" "verdict" "sides" "chart" "offers";
+}
+
+.trip > * {
   min-width: 0;
 }
 
-.pairPartIcon {
+.stack {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+/* The booked stack has no named areas: its panels flow in order. */
+.stack > .panel {
+  grid-area: auto;
+}
+
+.pick {
+  grid-area: pick;
+}
+
+.verdictSlot {
+  grid-area: verdict;
+  display: grid;
+}
+
+.sides {
+  grid-area: sides;
+  display: grid;
+  padding: 0;
+}
+
+.chartPanel {
+  grid-area: chart;
+}
+
+.offersPanel {
+  grid-area: offers;
+}
+
+.errorState {
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+/* ---------- pick ---------- */
+
+.pickLabel {
+  display: block;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.price {
+  display: block;
+  margin: 6px 0 12px;
+  font-size: 64px;
+  line-height: 0.95;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.delta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wf-go);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.deltaUp {
+  color: var(--wf-hold);
+}
+
+.deltaIcon {
+  width: 28px;
+  height: 28px;
+}
+
+.deltaIcon svg {
   width: 16px;
   height: 16px;
-  flex-shrink: 0;
 }
 
-.pairPartPrice {
+.allBookedLine {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 900;
+}
+
+.pickNote {
+  margin: 6px 0 0;
+  color: var(--wf-muted);
   font-weight: 700;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
 }
 
-.pairPartName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 16rem;
+/* ---------- sides: what the pick adds up from ---------- */
+
+.sideRow {
+  min-width: 0;
+  padding: 12px 16px;
 }
 
-.pairPlus {
-  font-weight: 500;
+.sideRow + .sideRow {
+  border-top: 2px solid var(--wf-bg);
 }
 
-/* Phone width: total stacks over the breakdown, a size down. */
-@media (max-width: 640px) {
-  .pairHero {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 0.75rem 0.875rem;
-  }
-
-  .pairHeroTotal {
-    font-size: 2rem;
-  }
-
-  .pairPartName {
-    max-width: 10rem;
-  }
-}
-
-.trendInline {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.1875rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.trendDown {
-  color: hsl(142 71% 45%);
-}
-
-.trendUp {
-  color: hsl(0 72% 50%);
-}
-
-/* Compact Grid - 40% chart, 30% hotels, 30% flights */
-.gridCompact {
+.side {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
-  flex: 1;
-  min-height: 0;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: start;
+  padding: 16px;
 }
 
-.gridCompactFlightsOnly {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
-  flex: 1;
-  min-height: 0;
+.sideIcon {
+  grid-row: 1 / 3;
 }
 
-@media (min-width: 900px) {
-  .gridCompactFlightsOnly {
-    grid-template-columns: minmax(360px, 2fr) minmax(480px, 3fr);
-  }
+.sideText {
+  min-width: 0;
 }
 
-/* Aurora offers layout — chart left, offers right; stacks below 820px.
-   The floor keeps the chart readable on short windows (e.g. 900x700, where
-   the verdict strip wraps to two rows); the page scrolls instead. */
-.offersGrid {
-  display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  gap: 16px;
-  flex: 1;
-  min-height: 300px;
+.sideText small {
+  display: block;
+  color: var(--wf-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 820px) {
-  .offersGrid {
-    grid-template-columns: 1fr;
-    flex: none;
-  }
+.sideText b {
+  display: block;
+  font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
-/* Sticky header + price summary region so the selection/total stays visible. */
-.stickyRegion {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  background: var(--aurora-page);
+.sideAmount {
+  font-size: 22px;
+  font-weight: 900;
 }
 
-/* "Now $X" badge anchored over the latest chart point. */
-.chartWrap {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
+.sideButton {
+  grid-column: 2 / -1;
+  justify-self: start;
+  margin-top: 10px;
+  white-space: normal;
+  text-align: left;
+}
+
+/* ---------- chart ---------- */
+
+.chartHead {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.chartHead h2 {
+  margin: 0 auto 0 0;
+  font-size: 18px;
+  font-weight: 800;
 }
 
 .nowBadge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 10px;
-  border-radius: 9999px;
-  background: var(--aurora-grad-total);
-  color: var(--wf-on-primary);
-  font-size: 0.75rem;
-  font-weight: 700;
-  box-shadow: var(--aurora-shadow-total);
-}
-
-/* Multi-carrier flight card accent. */
-.flightCardMulti {
-  border-left: 3px solid var(--aurora-layover);
-}
-
-/* Layover pill — warm Aurora tone. */
-.auroraLayoverPill {
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--aurora-layover);
-  background: var(--aurora-layover-bg);
-  border: 1px solid var(--aurora-layover-border);
-  border-radius: 9999px;
-  padding: 2px 10px;
-}
-
-/* Airline cell — chip + name/subtitle stack. */
-.headerAirlineCell {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.headerAirlineText {
-  display: inline-flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.headerSubtitle {
-  font-size: 10px;
-  color: var(--aurora-layover);
-  text-align: left;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.stopsBadge {
-  justify-self: center;
-}
-
-/* Selected offer emphasis. */
-.flightCardExpandable.flightCardBest {
-  background: var(--aurora-surface-2);
-  border: 1px solid var(--aurora-selected-border);
-}
-
-.hotelCardCompact.hotelSelected {
-  background: var(--aurora-surface-2);
-  border-color: var(--aurora-selected-border);
-}
-
-.cardPriceSelected,
-.hotelPriceSelected .hotelPerNight {
-  color: var(--aurora-violet-text);
+  padding: 5px 12px;
+  border-radius: var(--wf-radius-control);
+  background: var(--wf-ink);
+  color: var(--wf-surface);
+  font-size: 13.5px;
   font-weight: 800;
+  white-space: nowrap;
 }
 
-.offersTabs {
+.legend {
   display: flex;
-  gap: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
-  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  color: var(--wf-muted);
+  font-size: 13px;
 }
 
-.offersTab {
-  display: flex;
+.legend > span {
+  display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.5rem 1rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--ink-muted);
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-}
-
-.offersTab:hover {
-  color: var(--ink);
-}
-
-.offersTabActive {
-  color: var(--ink);
-  border-bottom-color: var(--primary);
-}
-
-/* Chart Card */
-.chartCard {
-  min-height: 0;
-  overflow: hidden;
-  /* Override the Card component's heavy floating shadow with the contained
-     panel shadow so it fades fully within the gutter instead of hard-clipping. */
-  box-shadow: var(--aurora-shadow-panel) !important;
-}
-
-.chartCardContent {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 0.75rem !important;
-}
-
-.chartHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  margin-bottom: 0.5rem;
-  flex-shrink: 0;
-}
-
-.chartTitle {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.chartLegendCompact {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  font-size: 0.75rem;
-  color: var(--ink-muted);
+  gap: 6px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.chartLegendCompact span {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
+.legendLine,
+.legendDashed,
+.legendBand {
+  display: block;
+  flex: none;
+  width: 20px;
 }
 
-.legendDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  display: inline-block;
-}
-
-/* Line-style legend marker — width matches the chart line style */
 .legendLine {
-  width: 18px;
-  height: 0;
-  display: inline-block;
-  border-top-width: 2px;
-  border-top-style: solid;
+  border-top: 3px solid var(--wf-ink);
 }
 
-.legendLineThick {
-  border-top-width: 2.5px;
+.legendDashed {
+  border-top: 2px dashed var(--wf-muted);
 }
 
-.legendLineDashed {
-  border-top-style: dashed;
-  border-top-width: 1.5px;
+.legendBand {
+  height: 10px;
+  background: var(--wf-soft);
 }
 
 .chartContainer {
-  flex: 1;
-  min-height: 0;
   width: 100%;
+  height: 260px;
+  margin-top: 8px;
+  aspect-ratio: auto;
 }
 
 .tooltipProvider {
-  color: var(--ink-muted);
+  color: var(--wf-muted);
+  font-weight: 600;
 }
 
 .emptyChart {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: var(--ink-muted);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 40px 16px;
+  color: var(--wf-muted);
   text-align: center;
-  font-size: 0.75rem;
 }
 
-.emptyChartIcon {
+.emptyChart p {
+  margin: 0;
+}
+
+.fetchingIcon {
   width: 24px;
   height: 24px;
-  opacity: 0.3;
-  margin-bottom: 0.375rem;
+  color: var(--wf-ink);
 }
 
-/* List Cards */
-.listCard {
-  min-height: 0;
-  overflow: hidden;
-  box-shadow: var(--aurora-shadow-panel) !important;
-  /* Size container so the flight-row grid adapts to the card's own width
-     (it can be a half-width column or the full viewport). */
-  container-type: inline-size;
-}
+/* ---------- offers ---------- */
 
-.listCardContent {
+.tabs {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 0.75rem !important;
-}
-
-.listHeader {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--ink);
-  margin-bottom: 0.5rem;
-  flex-shrink: 0;
-}
-
-.listHeader svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Flights List - Expandable Cards */
-.flightsList {
-  display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
 }
 
-.flightCardExpandable {
-  position: relative;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
-  background: color-mix(in srgb, var(--muted) 30%, transparent);
-  flex-shrink: 0;
-}
-
-:global(.dark) .flightCardExpandable {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-.flightCardExpandable.flightCardBest {
-  background: color-mix(in srgb, var(--primary) 8%, transparent);
-  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
-}
-
-:global(.dark) .flightCardExpandable.flightCardBest {
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
-}
-
-.flightRadio {
-  flex-shrink: 0;
-  cursor: pointer;
-  justify-self: center;
-}
-
-/* Header row above the flight cards - shares column template with
-   .cardHeaderRowMain (defined below) so columns align down the list. */
-.flightsHeaderRow {
-  display: grid;
-  grid-template-columns: 24px 150px minmax(180px, 1fr) 110px 96px 20px;
-  column-gap: 12px;
+.tabs .tab {
+  display: inline-flex;
   align-items: center;
-  padding: 6px 12px 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
-  margin-bottom: 2px;
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--ink-muted);
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--wf-radius-control);
+  background: transparent;
+  color: var(--wf-muted);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
 }
 
-.sortButton {
+.tabs .tab[aria-pressed="true"] {
+  background: var(--wf-primary);
+  color: var(--wf-on-primary);
+}
+
+.tab:focus-visible,
+.sortButton:focus-visible,
+.orowPick:focus-visible {
+  outline: 3px solid var(--wf-blue);
+  outline-offset: 2px;
+}
+
+.offersTitle {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.sortRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 0;
+  color: var(--wf-muted);
+  font-size: 13.5px;
+}
+
+.sortRow > span {
+  margin-right: 4px;
+}
+
+.sortRow .sortButton {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--wf-radius-control);
   background: transparent;
-  border: none;
+  color: var(--wf-muted);
+  font-size: 13.5px;
+  font-weight: 700;
   cursor: pointer;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  padding: 0;
-  border-radius: 4px;
-  transition: color 0.15s ease;
 }
 
-.sortButton:hover {
-  color: var(--ink);
-}
-
-.sortButtonRight {
-  justify-self: end;
-  /* Put the sort arrow before the label so the label is flush with the
-     column's right edge, matching right-aligned numeric data below. */
-  flex-direction: row-reverse;
-}
-
-.sortButtonCenter {
-  justify-self: center;
-}
-
-.sortButtonActive {
-  color: var(--ink);
+.sortRow .sortButton[aria-pressed="true"] {
+  background: var(--wf-soft);
+  color: var(--wf-ink);
 }
 
 .sortArrow {
-  width: 11px;
-  height: 11px;
-  stroke-width: 2.25;
+  width: 14px;
+  height: 14px;
 }
 
-.sortArrowIdle {
-  opacity: 0.35;
-}
-
-/* Card Header - Clickable collapsed view (two-row layout) */
-.cardHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 8px 12px;
-  width: 100%;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.15s ease;
-}
-
-.cardHeader:hover {
-  background: color-mix(in srgb, var(--muted) 50%, transparent);
-}
-
-:global(.dark) .cardHeader:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-/* Each itinerary row in the collapsed header */
-.cardHeaderRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-}
-
-/* The main (outbound) row overrides the flex layout above with a grid
-   template shared with .flightsHeaderRow so columns align down the list. */
-.cardHeaderRowMain {
+.offerList {
   display: grid;
-  grid-template-columns: 24px 150px minmax(180px, 1fr) 110px 96px 20px;
+  gap: 8px;
+}
+
+.hotelList {
+  margin-top: 8px;
+}
+
+/* An offer row: the pick control, then its Details button, then the panel.
+   Flex-wrap, so narrow rows (compact, 200% zoom) reflow instead of scrolling. */
+.orow {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  row-gap: 0;
-  column-gap: 12px;
+  gap: 4px 8px;
+  padding: 10px 12px;
+  border: 2px solid var(--wf-line);
+  border-radius: var(--wf-radius-chip);
+  background: var(--wf-surface);
 }
 
-.cardHeaderRowReturn {
-  opacity: 0.6;
+.orowOn {
+  border-color: var(--wf-ink);
+  box-shadow: inset 0 0 0 1px var(--wf-ink);
 }
 
-.dateRange {
-  font-family: var(--font-mono, ui-monospace, monospace);
+.orow .orowPick {
+  display: flex;
+  flex: 1 1 220px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--wf-radius-chip);
+  background: transparent;
+  color: var(--wf-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.radio {
+  display: block;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--wf-muted);
+  border-radius: 50%;
+}
+
+.orowOn .radio {
+  border: 7px solid var(--wf-ink);
+}
+
+.oinfo {
+  display: grid;
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.oinfo small {
+  display: block;
+  color: var(--wf-muted);
   font-size: 13px;
-  font-weight: 500;
-  color: var(--ink);
 }
 
-.headerAirline {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink);
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.headerTimes {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ink-muted);
-  white-space: nowrap;
-  justify-self: center;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.headerDepartTime {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-muted);
-  white-space: nowrap;
-}
-
-.headerReturnLabel {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--ink-muted);
-  flex-shrink: 0;
-}
-
-/* "Included in price" text where return times would go (round-trip totals
-   whose return leg the provider doesn't itemize). */
-.headerReturnIncluded {
-  font-size: 12px;
-  color: var(--ink-muted);
-  font-style: italic;
-}
-
-.returnIncludedNote {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-/* Expanded-card multi-carrier note — the full "Operated by …" text, mirroring
-   the mobile app's expanded detail (the collapsed header may clamp it). */
-.operatedByNote {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--aurora-layover);
-}
-
-.directBadge {
-  display: inline-flex;
+.oname {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px 8px;
+}
+
+.oname b {
+  font-weight: 800;
+}
+
+.stops,
+.stopsNon {
+  color: var(--wf-hold);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.stopsNon {
+  color: var(--wf-go);
+}
+
+.pickTag {
+  display: inline-block;
   padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  background: color-mix(in srgb, var(--muted) 60%, transparent);
-  color: var(--ink-muted);
-  justify-self: center;
+  border-radius: var(--wf-radius-tag);
+  background: var(--wf-sign);
+  color: var(--wf-sign-ink);
+  font-size: 12.5px;
+  font-weight: 800;
   white-space: nowrap;
 }
 
-.directBadge svg {
-  width: 12px;
-  height: 12px;
-}
-
-.directBadgeGreen {
-  background: hsl(142 55% 42% / 0.15);
-  color: hsl(142 55% 42%);
-}
-
-:global(.dark) .directBadgeGreen {
-  background: hsl(142 55% 55% / 0.2);
-  color: hsl(142 50% 55%);
-}
-
-.cardPrice {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
+.oamt {
+  margin-left: auto;
+  font-size: 19px;
+  font-weight: 900;
   text-align: right;
-  justify-self: end;
+  white-space: nowrap;
 }
 
-.chevron {
-  width: 16px;
-  height: 16px;
-  color: var(--ink-muted);
-  flex-shrink: 0;
-  transition: transform 0.2s ease;
+.oamt small {
+  display: block;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detailsButton {
+  flex: none;
 }
 
 .chevronUp {
   transform: rotate(180deg);
 }
 
-/* Card Content - Expanded view */
-.cardContent {
-  border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
-  padding: 10px 12px;
-  background: color-mix(in srgb, var(--muted) 15%, transparent);
+.oexp {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 2px solid var(--wf-bg);
+  font-size: 13.5px;
 }
 
-:global(.dark) .cardContent {
-  background: rgba(255, 255, 255, 0.02);
-  border-top-color: rgba(255, 255, 255, 0.08);
+.oexpNote {
+  margin: 6px 0 0;
+  color: var(--wf-muted);
 }
 
-/* Itinerary Section */
-.itinerarySection {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.removeOfferButton {
+  margin-top: 10px;
+}
+
+.itinerary + .itinerary {
+  margin-top: 6px;
 }
 
 .itineraryHeader {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 8px 0 2px;
+  font-size: 13.5px;
+  font-weight: 800;
 }
 
-.itineraryLabel {
-  font-size: 10px;
+.itineraryHeader span {
+  color: var(--wf-muted);
+  font-weight: 500;
+}
+
+.leg {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.legFlight b {
+  display: block;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ink-muted);
 }
 
-.itineraryDuration {
-  font-size: 10px;
-  color: var(--ink-muted);
+.legFlight small {
+  display: block;
+  color: var(--wf-muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 
-.itineraryDivider {
-  height: 1px;
-  background: color-mix(in srgb, var(--border) 40%, transparent);
-  margin: 8px 0;
+.legRoute {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-:global(.dark) .itineraryDivider {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-/* Segment Row - Cleaner horizontal layout */
-.segmentRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 0;
-}
-
-/* Airline + Flight Number Column */
-.segmentAirlineCol {
-  display: flex;
-  flex-direction: column;
-  min-width: 70px;
-}
-
-.segmentAirline {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.segmentFlightNum {
-  font-size: 10px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  color: var(--ink-muted);
-}
-
-/* Time Column */
-.segmentTimeCol {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 55px;
-}
-
-.segmentTime {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.segmentAirport {
-  font-size: 10px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  color: var(--ink-muted);
-}
-
-/* Arrow Column */
-.segmentArrowCol {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 4px;
-}
-
-.segmentArrow {
-  color: hsl(142 55% 42%);
-  font-weight: 500;
-  font-size: 14px;
-}
-
-:global(.dark) .segmentArrow {
-  color: hsl(142 50% 55%);
-}
-
-/* Meta Column */
-.segmentMetaCol {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin-left: auto;
-}
-
-.layoverRow {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 0;
-}
-
-.layoverText {
-  font-size: 11px;
-  color: var(--ink-muted);
-  border-top: 1px dashed var(--border);
-  border-bottom: 1px dashed var(--border);
-  padding: 2px 12px;
-  width: 100%;
-  text-align: center;
-}
-
-.segmentDuration {
-  font-size: 10px;
-  color: var(--ink-muted);
-}
-
-
-/* Compact Hotels */
-.hotelsListCompact {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.hotelCardCompact {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.625rem;
-  background: color-mix(in srgb, var(--muted) 30%, transparent);
-  border-radius: var(--radius);
-  border: 2px solid transparent;
-  cursor: pointer;
-  text-align: left;
-  width: 100%;
-  transition: all 0.1s ease;
-}
-
-:global(.dark) .hotelCardCompact {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.hotelCardCompact:hover {
-  background: color-mix(in srgb, var(--muted) 50%, transparent);
-}
-
-:global(.dark) .hotelCardCompact:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.hotelCardCompact.hotelSelected {
-  background: color-mix(in srgb, var(--primary) 5%, transparent);
-  border-color: var(--primary);
-}
-
-.hotelRadioCompact {
-  flex-shrink: 0;
-}
-
-/* A hotel row: the radio card, plus its panel when expanded. */
-.hotelRow {
-  display: flex;
-  flex-direction: column;
-}
-
-.hotelPanel {
-  padding: 2px 0.625rem 4px;
-}
-
-.hotelPanel .removeOfferRow {
-  margin-top: 0;
-}
-
-/* Quiet "Remove from tracking" text action in an expanded offer row. */
-.removeOfferRow {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
-}
-
-.removeOfferButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border: none;
-  border-radius: var(--aurora-radius-chip);
-  background: transparent;
-  color: var(--aurora-body-2);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
-}
-
-.removeOfferButton:hover:not(:disabled) {
-  color: var(--aurora-ink);
-  background: var(--aurora-surface-2);
-}
-
-.removeOfferButton:focus-visible {
-  outline: 2px solid var(--aurora-violet-text);
-  outline-offset: 2px;
-}
-
-.removeOfferButton:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.removeOfferIcon {
-  width: 14px;
-  height: 14px;
-}
-
-.radioOuter {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid var(--muted-foreground);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.radioOuter.radioSelected {
-  border-color: var(--primary);
-}
-
-.radioInner {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--primary);
-}
-
-.hotelNameCompact {
-  flex: 1;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hotelPriceCompact {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.hotelPerNight {
-  font-weight: 700;
-  font-size: 0.875rem;
-  color: var(--ink);
-}
-
-.hotelTotalSub {
-  font-size: 0.6875rem;
-  color: var(--ink-muted);
-  font-weight: 500;
-}
-
-.hotelRating {
-  font-size: 0.625rem;
-  color: hsl(45 93% 47%);
-  margin-left: 0.25rem;
-}
-
-/* Details List */
-.detailsList {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.detailRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.375rem 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
-}
-
-.detailRow:last-child {
-  border-bottom: none;
-}
-
-.detailLabel {
-  font-size: 0.8125rem;
-  color: var(--ink-muted);
-}
-
-.detailValue {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--ink);
-  text-align: right;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.legDuration {
+  color: var(--wf-muted);
   white-space: nowrap;
 }
 
-/* Error State */
-.container {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
+.layover {
+  display: inline-block;
+  margin: 2px 0 2px 74px;
+  padding: 2px 10px;
+  border-radius: var(--wf-radius-chip);
+  background: var(--wf-soft);
+  font-size: 12.5px;
+  font-weight: 700;
 }
 
-.errorState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4rem 2rem;
-  text-align: center;
-  gap: 1rem;
-  flex: 1;
-}
+/* ---------- compact ---------- */
 
-.errorState h2 {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0;
-}
-
-/* Responsive */
-@media (max-width: 899px) {
-  .gridCompact {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 180px 1fr;
+@media (max-width: 699px) {
+  .leg {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .chartCard {
+  .legFlight {
     grid-column: 1 / -1;
   }
-}
 
-/* ---------------------------------------------------------------------------
-   Flight-row grid tiers, keyed to the offers card's own width (it can be a
-   half-width column next to the chart or the full viewport when stacked).
-   Header row and card rows share each template so columns stay aligned. */
-
-/* Medium cards: tighten every column. */
-@container (max-width: 660px) {
-  .flightsHeaderRow,
-  .cardHeaderRowMain {
-    grid-template-columns: 20px minmax(90px, 130px) minmax(110px, 1fr) 84px 74px 16px;
-    column-gap: 8px;
+  .layover {
+    margin-left: 0;
   }
 }
 
-/* Narrow cards (phones): drop the collapsed times column and return row —
-   both remain visible by expanding the row. Airline flexes, price stays. */
-@container (max-width: 480px) {
-  .flightsHeaderRow,
-  .cardHeaderRowMain {
-    grid-template-columns: 20px minmax(0, 1fr) 80px 72px 14px;
-    column-gap: 8px;
+/* ---------- medium: pick beside verdict ---------- */
+
+@media (min-width: 700px) {
+  .od {
+    font-size: 56px;
   }
 
-  .headerTimes,
-  .timeSortHeader {
-    display: none;
+  .trip {
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-areas:
+      "pick verdict"
+      "sides sides"
+      "chart chart"
+      "offers offers";
   }
 
-  .cardHeaderRowReturn {
-    display: none;
-  }
-}
-
-/* ---------------------------------------------------------------------------
-   Stacked layout (≤820px): the page scrolls as a whole (the trips layout
-   `.main` becomes the scroller) instead of each card scrolling internally,
-   so the offers list is fully reachable on phones. */
-@media (max-width: 820px) {
-  .containerCompact {
-    height: auto;
-    overflow: visible;
+  .pick,
+  .verdictSlot {
+    align-self: stretch;
   }
 
-  .chartCard {
-    height: min(320px, 45vh);
-    flex-shrink: 0;
+  .sidesTwo {
+    grid-template-columns: 1fr 1fr;
   }
 
-  .listCard {
-    min-height: 180px;
-    overflow: visible;
-  }
-
-  .listCardContent {
-    height: auto;
-  }
-
-  .flightsList,
-  .hotelsListCompact {
-    overflow-y: visible;
-    flex: none;
+  .sidesTwo .sideRow + .sideRow {
+    border-top: 0;
+    border-left: 2px solid var(--wf-bg);
   }
 }
 
-/* Under the hero: what's been bought (with Undo) and the mark buttons. */
-.pairHeroFooter {
-  flex-basis: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  min-width: 0;
+/* ---------- expanded: offers in a 500 column ---------- */
+
+@media (min-width: 1100px) {
+  .od {
+    font-size: 64px;
+  }
+
+  .trip {
+    grid-template-columns: 264px minmax(0, 1fr) 500px;
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "pick verdict offers"
+      "sides sides offers"
+      "chart chart offers";
+  }
+
+  .price {
+    font-size: 58px;
+  }
 }
 
-.pairHeroFooter:empty {
-  display: none;
-}
+/* ---------- wide: 540 column ---------- */
 
-.purchaseLines {
-  display: grid;
-  gap: 0.25rem;
-  min-width: 0;
-}
+@media (min-width: 1400px) {
+  .trip {
+    grid-template-columns: 360px minmax(0, 1fr) 540px;
+  }
 
-.markActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-left: auto;
-}
-
-.allBookedLine {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--ink);
+  .price {
+    font-size: 80px;
+  }
 }

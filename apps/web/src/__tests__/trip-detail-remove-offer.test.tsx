@@ -136,6 +136,11 @@ function flightRadio(name: RegExp): HTMLElement {
   return matches[0];
 }
 
+/** A row's panel opens from its labelled Details button, not its radio. */
+async function openDetails(name: RegExp) {
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(`^Details: ${name.source}`) }));
+}
+
 async function openHotels() {
   await userEvent.click(screen.getByRole("button", { name: /^Hotels$/ }));
 }
@@ -151,13 +156,15 @@ describe("Remove from tracking on trip detail", () => {
     await renderPage();
     expect(screen.queryByRole("button", { name: /^Remove .+ from tracking$/ })).not.toBeInTheDocument();
     await userEvent.click(flightRadio(/Alaska/));
+    expect(screen.queryByRole("button", { name: /^Remove .+ from tracking$/ })).not.toBeInTheDocument();
+    await openDetails(/Alaska/);
     expect(screen.getByRole("button", { name: /^Remove .+ from tracking$/ })).toBeInTheDocument();
   });
 
   it("removes an expanded flight by its server stable_key and refetches the trip", async () => {
     await renderPage();
     expect(getDetails).toHaveBeenCalledTimes(1);
-    await userEvent.click(flightRadio(/Alaska/));
+    await openDetails(/Alaska/);
     await userEvent.click(screen.getByRole("button", { name: /^Remove .+ from tracking$/ }));
     expect(excludeOffer).toHaveBeenCalledWith("t1", "flight", "f1:2026-08-22:AS1");
     await waitFor(() => expect(getDetails).toHaveBeenCalledTimes(2));
@@ -165,7 +172,7 @@ describe("Remove from tracking on trip detail", () => {
 
   it("confirms the remove in a toast", async () => {
     await renderPage();
-    await userEvent.click(flightRadio(/Alaska/));
+    await openDetails(/Alaska/);
     await userEvent.click(screen.getByRole("button", { name: /^Remove .+ from tracking$/ }));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
@@ -176,18 +183,18 @@ describe("Remove from tracking on trip detail", () => {
 
   it("names the offer in the Remove button's accessible name", async () => {
     await renderPage();
-    await userEvent.click(flightRadio(/Alaska/));
+    await openDetails(/Alaska/);
     expect(
       screen.getByRole("button", { name: "Remove Alaska $177 from tracking" }),
     ).toBeInTheDocument();
     await openHotels();
-    await userEvent.click(screen.getByRole("radio", { name: /Riverhouse/ }));
+    await openDetails(/Riverhouse/);
     expect(screen.getByRole("button", { name: "Remove Riverhouse from tracking" })).toBeInTheDocument();
   });
 
   it("keeps the page and shows an error toast when the refetch after a remove fails", async () => {
     await renderPage();
-    await userEvent.click(flightRadio(/Alaska/));
+    await openDetails(/Alaska/);
     getDetails.mockRejectedValue(new ApiError(500, "Server Error", "Database error"));
     await userEvent.click(screen.getByRole("button", { name: /^Remove .+ from tracking$/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Database error"));
@@ -198,7 +205,7 @@ describe("Remove from tracking on trip detail", () => {
   it("removes an expanded hotel by its server stable_key", async () => {
     await renderPage();
     await openHotels();
-    await userEvent.click(screen.getByRole("radio", { name: /Riverhouse/ }));
+    await openDetails(/Riverhouse/);
     await userEvent.click(screen.getByRole("button", { name: /^Remove .+ from tracking$/ }));
     expect(excludeOffer).toHaveBeenCalledWith("t1", "hotel", "h1:riverhouse");
     await waitFor(() => expect(getDetails).toHaveBeenCalledTimes(2));
@@ -206,9 +213,8 @@ describe("Remove from tracking on trip detail", () => {
 
   it("hides the action for an offer without a stable_key", async () => {
     await renderPage();
-    const delta = flightRadio(/Delta/);
-    await userEvent.click(delta);
-    expect(delta).toHaveAttribute("aria-expanded", "true");
+    await openDetails(/Delta/);
+    expect(screen.getByRole("button", { name: /^Hide: Delta/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByRole("button", { name: /^Remove .+ from tracking$/ })).not.toBeInTheDocument();
   });
 
@@ -219,7 +225,8 @@ describe("Remove from tracking on trip detail", () => {
     const river = screen.getByRole("radio", { name: /Riverhouse/ });
     await userEvent.click(river);
     expect(river).toHaveAttribute("aria-checked", "true");
-    expect(river).not.toHaveAttribute("aria-expanded");
+    // Nothing to remove, so no panel and no Details button.
+    expect(screen.queryByRole("button", { name: /^Details: Riverhouse/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove .+ from tracking$/ })).not.toBeInTheDocument();
   });
 
@@ -229,6 +236,7 @@ describe("Remove from tracking on trip detail", () => {
     await userEvent.click(flightRadio(/Alaska/));
     await openHotels();
     await userEvent.click(screen.getByRole("radio", { name: /Riverhouse/ }));
+    await openDetails(/Riverhouse/);
     expect(within(screen.getByTestId("trip-total")).getByText("$789")).toBeInTheDocument();
 
     getDetails.mockResolvedValue(detail([AS, UA, DL], [EVIVA]));
@@ -248,7 +256,7 @@ describe("Remove from tracking on trip detail", () => {
     // United ($142) is preselected as the cheapest.
     const united = flightRadio(/United/);
     expect(united).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(united);
+    await openDetails(/United/);
 
     getDetails.mockResolvedValue(detail([AS, DL], [RIVER, EVIVA]));
     await userEvent.click(screen.getByRole("button", { name: /^Remove .+ from tracking$/ }));
@@ -262,7 +270,7 @@ describe("Remove from tracking on trip detail", () => {
     let resolve: (value: unknown) => void = () => {};
     excludeOffer.mockReturnValue(new Promise((r) => (resolve = r)));
     await renderPage();
-    await userEvent.click(flightRadio(/Alaska/));
+    await openDetails(/Alaska/);
     const button = screen.getByRole("button", { name: /^Remove .+ from tracking$/ });
     await userEvent.click(button);
     expect(button).toBeDisabled();
@@ -272,7 +280,7 @@ describe("Remove from tracking on trip detail", () => {
   it("shows an error toast and keeps the row when the request fails", async () => {
     excludeOffer.mockRejectedValue(new ApiError(422, "Unprocessable", "Too many removed options"));
     await renderPage();
-    await userEvent.click(flightRadio(/Alaska/));
+    await openDetails(/Alaska/);
     await userEvent.click(screen.getByRole("button", { name: /^Remove .+ from tracking$/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Too many removed options"));
     expect(getDetails).toHaveBeenCalledTimes(1);
@@ -282,7 +290,7 @@ describe("Remove from tracking on trip detail", () => {
   it("shows a generic error toast for a non-API failure", async () => {
     excludeOffer.mockRejectedValue(new Error("network"));
     await renderPage();
-    await userEvent.click(flightRadio(/Alaska/));
+    await openDetails(/Alaska/);
     await userEvent.click(screen.getByRole("button", { name: /^Remove .+ from tracking$/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to remove from tracking"));
   });
