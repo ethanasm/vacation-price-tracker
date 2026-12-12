@@ -9,14 +9,13 @@
  */
 import React from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
+import { ArrowLeft, Mail, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react-native';
 
 import { useTheme } from '@/lib/theme';
 import { useApiClient } from '@/lib/api/provider';
-import { AuroraCard, GradientButton } from '@/components/aurora';
+import { AuroraCard, Button, Pictogram, SignBand, StatusChip } from '@/components/aurora';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
@@ -35,14 +34,31 @@ function valueLabel(value: string): string {
     .join(' ');
 }
 
-function SectionTitle({ children, icon }: { children: string; icon?: React.ReactNode }): React.JSX.Element {
+function SectionTitle({
+  children,
+  icon,
+  trailing,
+}: {
+  children: string;
+  icon: LucideIcon;
+  trailing?: React.ReactNode;
+}): React.JSX.Element {
   const { tokens } = useTheme();
   return (
     <View style={styles.sectionTitleRow}>
-      {icon}
-      <Text style={{ color: tokens.color.textStrong, fontFamily: tokens.font[700], fontSize: 16 }}>
+      <Pictogram icon={icon} size="sm" />
+      <Text
+        accessibilityRole="header"
+        style={{
+          color: tokens.color.ink,
+          fontFamily: tokens.font[tokens.type.sectionTitle.weight],
+          fontSize: tokens.type.sectionTitle.fontSize,
+          flexShrink: 1,
+        }}
+      >
         {children}
       </Text>
+      {trailing}
     </View>
   );
 }
@@ -52,12 +68,12 @@ function SectionCaption({ children }: { children: string }): React.JSX.Element {
   return (
     <Text
       style={{
-        color: tokens.color.textMuted,
+        color: tokens.color.muted,
         fontFamily: tokens.font[500],
-        fontSize: 12,
-        marginTop: 2,
-        marginBottom: 8,
-        lineHeight: 17,
+        fontSize: 13.5,
+        marginTop: 8,
+        marginBottom: 10,
+        lineHeight: 19,
       }}
     >
       {children}
@@ -78,22 +94,21 @@ function SettingSegmentRow({
   const c = tokens.color;
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={flagLabel(setting.name)}>
-      <Text style={{ color: c.textStrong, fontFamily: tokens.font[600], fontSize: 14 }}>
+      <Text style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}>
         {flagLabel(setting.name)}
       </Text>
       <Text
         style={{
-          color: c.textMuted,
+          color: c.muted,
           fontFamily: tokens.font[500],
-          fontSize: 12,
+          fontSize: 13,
           marginTop: 2,
-          lineHeight: 17,
         }}
       >
         {setting.description}
       </Text>
-      <View style={[styles.segmentGroup, { borderColor: c.hairline }]}>
-        {setting.allowed_values.map((value) => {
+      <View style={[styles.segmentGroup, { borderColor: c.ink, borderRadius: tokens.radius.control }]}>
+        {setting.allowed_values.map((value, index) => {
           const active = setting.value === value;
           return (
             <Pressable
@@ -108,14 +123,15 @@ function SettingSegmentRow({
               }}
               style={[
                 styles.segmentButton,
-                active ? { backgroundColor: c.primary } : null,
+                index > 0 ? { borderLeftWidth: 2, borderLeftColor: c.ink } : null,
+                { backgroundColor: active ? c.primary : 'transparent' },
               ]}
             >
               <Text
                 style={{
-                  color: active ? '#FFFFFF' : c.textMuted,
-                  fontFamily: tokens.font[600],
-                  fontSize: 12,
+                  color: active ? c.onPrimary : c.ink,
+                  fontFamily: tokens.font[700],
+                  fontSize: 14.5,
                 }}
               >
                 {valueLabel(value)}
@@ -174,24 +190,22 @@ function AdminFlagsCard(): React.JSX.Element {
 
   return (
     <AuroraCard style={styles.card} testID="settings-admin-card">
-      <SectionTitle icon={<ShieldCheck size={18} color={c.textStrong} strokeWidth={2} />}>
-        Admin
-      </SectionTitle>
+      <SectionTitle icon={ShieldCheck}>Admin</SectionTitle>
       <SectionCaption>
         Operator feature flags — these change behavior for every user, instantly.
       </SectionCaption>
       {flagsQuery.isError || settingsQuery.isError ? (
-        <Text style={{ color: c.textMuted, fontFamily: tokens.font[500], fontSize: 13 }}>
+        <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13.5 }}>
           Failed to load feature flags.
         </Text>
       ) : flagsQuery.isLoading || settingsQuery.isLoading ? (
-        <ActivityIndicator color={c.primary} style={styles.cardSpinner} />
+        <ActivityIndicator color={c.ink} style={styles.cardSpinner} />
       ) : (
         <>
           {(settingsQuery.data ?? []).map((setting, index) => (
             <View
               key={setting.name}
-              style={index > 0 ? [styles.rowDivider, { borderTopColor: c.hairline }] : null}
+              style={index > 0 ? [styles.rowDivider, { borderTopColor: c.line }] : null}
             >
               <SettingSegmentRow
                 setting={setting}
@@ -205,7 +219,7 @@ function AdminFlagsCard(): React.JSX.Element {
               key={flag.name}
               style={
                 index > 0 || (settingsQuery.data ?? []).length > 0
-                  ? [styles.rowDivider, { borderTopColor: c.hairline }]
+                  ? [styles.rowDivider, { borderTopColor: c.line }]
                   : null
               }
             >
@@ -256,9 +270,11 @@ function DevNotificationPreviewCard(): React.JSX.Element {
 
   return (
     <AuroraCard style={styles.card} testID="settings-dev-card">
-      <SectionTitle>Developer</SectionTitle>
+      <SectionTitle icon={Wrench} trailing={<StatusChip kind="learn" label="Dev builds only" />}>
+        Developer
+      </SectionTitle>
       <SectionCaption>Fire a local price-drop notification to check how it renders.</SectionCaption>
-      <GradientButton
+      <Button
         label="Preview price-drop"
         variant="secondary"
         onPress={() => void onPreview()}
@@ -269,7 +285,7 @@ function DevNotificationPreviewCard(): React.JSX.Element {
 }
 
 export default function SettingsScreen(): React.JSX.Element {
-  const { tokens } = useTheme();
+  const { tokens, widthClass } = useTheme();
   const c = tokens.color;
   const router = useRouter();
   const api = useApiClient();
@@ -290,45 +306,36 @@ export default function SettingsScreen(): React.JSX.Element {
   });
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: c.pageBg }]} edges={['top']}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          testID="settings-back"
-          hitSlop={10}
-          onPress={() => router.back()}
-          style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.6 : 1 }]}
-        >
-          <ArrowLeft size={18} color={c.textMuted} strokeWidth={2} />
-          <Text style={{ color: c.textMuted, fontFamily: tokens.font[600], fontSize: 14 }}>Back</Text>
-        </Pressable>
-        <Text
-          accessibilityRole="header"
-          style={{
-            color: c.textStrong,
-            fontFamily: tokens.font[tokens.type.h1.weight],
-            fontSize: tokens.type.h1.fontSize,
-            letterSpacing: tokens.type.h1.letterSpacing,
-            marginTop: 10,
-          }}
-        >
-          Settings
-        </Text>
-      </View>
+    <View style={[styles.fill, { backgroundColor: c.bg }]}>
+      <SignBand
+        title="Settings"
+        actions={
+          <Button
+            label="Back"
+            variant="quiet"
+            icon={ArrowLeft}
+            onPress={() => router.back()}
+            testID="settings-back"
+          />
+        }
+      />
 
-      <ScrollView contentContainerStyle={styles.scroll} testID="settings-scroll-region">
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingHorizontal: GUTTER[widthClass] }]}
+        testID="settings-scroll-region"
+      >
+        <View style={styles.column}>
         <AuroraCard style={styles.card}>
-          <SectionTitle>Notifications</SectionTitle>
+          <SectionTitle icon={Mail}>Notifications</SectionTitle>
           <SectionCaption>
             Manage how you hear about price changes on your tracked trips.
           </SectionCaption>
           {meQuery.isError ? (
-            <Text style={{ color: c.textMuted, fontFamily: tokens.font[500], fontSize: 13 }}>
+            <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13.5 }}>
               Couldn’t load your settings. Pull to refresh or come back later.
             </Text>
           ) : meQuery.isLoading || !meQuery.data ? (
-            <ActivityIndicator color={c.primary} style={styles.cardSpinner} testID="settings-loading" />
+            <ActivityIndicator color={c.ink} style={styles.cardSpinner} testID="settings-loading" />
           ) : (
             <ToggleRow
               title="Email notifications"
@@ -344,32 +351,35 @@ export default function SettingsScreen(): React.JSX.Element {
         {meQuery.data?.is_admin ? <AdminFlagsCard /> : null}
 
         {__DEV__ ? <DevNotificationPreviewCard /> : null}
+        </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
+/** Page gutter by width class (spec: 16, 24, 32), matching SignBand. */
+const GUTTER = { compact: 16, medium: 24, expanded: 32, wide: 32 } as const;
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
-  scroll: { paddingHorizontal: 20, paddingBottom: 32 },
+  scroll: { paddingTop: 16, paddingBottom: 32 },
+  column: { width: '100%', maxWidth: 640, alignSelf: 'center' },
   card: { marginBottom: 16 },
   cardSpinner: { marginVertical: 12 },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 8, paddingTop: 8 },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  rowDivider: { borderTopWidth: 2, marginTop: 12, paddingTop: 12 },
   segmentGroup: {
     flexDirection: 'row',
-    alignSelf: 'flex-start',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 10,
-    padding: 2,
-    marginTop: 8,
-    gap: 2,
+    alignSelf: 'stretch',
+    borderWidth: 2,
+    overflow: 'hidden',
+    marginTop: 10,
   },
   segmentButton: {
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
