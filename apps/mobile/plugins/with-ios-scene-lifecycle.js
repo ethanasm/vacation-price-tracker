@@ -28,6 +28,9 @@ const {
 } = require("expo/config-plugins");
 
 const PROVIDER = "ExpoReactNativeFactoryProvider";
+// Left in the patched AppDelegate so reruns can tell our edit apart from a
+// template that adopts UIScene on its own (SDK 58+), which must fail loudly.
+const MARKER = "// [with-ios-scene-lifecycle]";
 
 const SCENE_DELEGATE_SWIFT = `internal import Expo
 
@@ -41,10 +44,16 @@ class SceneDelegate: ExpoAppSceneDelegate {
 
 // The SDK 57 template's window creation + startReactNative block.
 const START_RN_BLOCK =
-	/\n[ \t]*#if os\(iOS\) \|\| os\(tvOS\)\n[ \t]*window = UIWindow\(frame: UIScreen\.main\.bounds\)\n[ \t]*factory\.startReactNative\([\s\S]*?\)\n[ \t]*#endif\n/;
+	/\n[ \t]*#if os\(iOS\) \|\| os\(tvOS\)\n[ \t]*window = UIWindow\(frame: UIScreen\.main\.bounds\)\n[ \t]*factory\.startReactNative\([\s\S]*?\)\n[ \t]*#endif\n(?:[ \t]*\n)?/;
 
 function adoptSceneLifecycleInAppDelegate(contents) {
-	if (contents.includes(PROVIDER)) return contents; // already applied
+	if (contents.includes(MARKER)) return contents; // already applied (non-clean prebuild)
+	if (contents.includes(PROVIDER)) {
+		throw new Error(
+			"[with-ios-scene-lifecycle] the Expo template already adopts the UIScene life cycle; " +
+				"delete apps/mobile/plugins/with-ios-scene-lifecycle.js and its app.config.ts entry.",
+		);
+	}
 	const classDecl = /class AppDelegate: ExpoAppDelegate \{/;
 	if (!classDecl.test(contents) || !START_RN_BLOCK.test(contents)) {
 		throw new Error(
@@ -56,7 +65,8 @@ function adoptSceneLifecycleInAppDelegate(contents) {
 		.replace(classDecl, `class AppDelegate: ExpoAppDelegate, ${PROVIDER} {`)
 		.replace(
 			START_RN_BLOCK,
-			"\n    // The window is created and React Native is started by `SceneDelegate` under the\n" +
+			`\n    ${MARKER}\n` +
+				"    // The window is created and React Native is started by `SceneDelegate` under the\n" +
 				"    // scene-based life cycle (required by the iOS 27 SDK).\n",
 		);
 }
@@ -86,7 +96,7 @@ const withIosSceneLifecycle = (config) => {
 		const projectName = IOSConfig.XcodeUtils.getProjectName(cfg.modRequest.projectRoot);
 		const relPath = `${projectName}/SceneDelegate.swift`;
 		fs.writeFileSync(path.join(cfg.modRequest.platformProjectRoot, relPath), SCENE_DELEGATE_SWIFT);
-		// hasFile guards non-clean prebuild reruns (the add doesn't dedupe).
+		// Skip the add on non-clean prebuild reruns, where the file is already in the target.
 		if (!cfg.modResults.hasFile(relPath)) {
 			cfg.modResults = IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
 				filepath: relPath,

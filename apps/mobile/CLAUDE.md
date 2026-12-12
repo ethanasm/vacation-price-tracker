@@ -36,7 +36,8 @@ mobile app.
   UIScene life cycle at prebuild (wires expo's `ExpoAppSceneDelegate` into the
   SDK 57 template); without it, iOS 27 SDK builds crash at launch on iOS 27.
   **Delete it when upgrading to Expo SDK 58+**, whose template does this
-  itself (the plugin throws if the template's AppDelegate stops matching).
+  itself: prebuild fails with a "delete this plugin" error once the template
+  adopts UIScene, and with a mismatch error if the AppDelegate changes shape.
 - `e2e/flows/` — Maestro flow YAML. `redesign-shots.yaml` is a no-op unless
   run with `-e SHOTS=true`; drive it with `e2e/scripts/redesign-shots.sh`
   (iOS simulators, both schemes and orientations, large-text pass; output in
