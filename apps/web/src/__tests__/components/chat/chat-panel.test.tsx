@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChatPanel } from "../../../components/chat/chat-panel";
 import { ChatProvider } from "../../../lib/chat-provider";
@@ -545,6 +545,145 @@ describe("ChatPanel", () => {
 
       // Clean up
       resolveStream();
+    });
+  });
+
+  describe("failure", () => {
+    it("shows the failure block with Try again, which resends the last message", async () => {
+      const user = userEvent.setup();
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 500,
+          json: async () => ({ detail: "The assistant could not be reached." }),
+        })
+        .mockResolvedValueOnce(
+          createMockSSEStream([{ type: "content", content: "Back again" }])
+        );
+
+      renderWithProvider(<ChatPanel />);
+      await user.type(
+        screen.getByRole("textbox", { name: /message input/i }),
+        "What changed on Hawaii?{Enter}"
+      );
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Something went wrong");
+      expect(alert).toHaveTextContent("The assistant could not be reached.");
+
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    });
+  });
+
+  describe("drawer presentation", () => {
+    type Listener = (e: MediaQueryListEvent) => void;
+    let listeners: Listener[];
+    let matches: boolean;
+    const originalMatchMedia = window.matchMedia;
+
+    function setWidth(px: number) {
+      matches = px < 1100;
+      act(() => {
+        for (const l of listeners) l({ matches } as MediaQueryListEvent);
+      });
+    }
+
+    beforeEach(() => {
+      listeners = [];
+      matches = false;
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: jest.fn((query: string) => ({
+          media: query,
+          get matches() {
+            return matches;
+          },
+          addEventListener: (_: string, l: Listener) => listeners.push(l),
+          removeEventListener: (_: string, l: Listener) => {
+            listeners = listeners.filter((x) => x !== l);
+          },
+        })),
+      });
+      // jsdom lays nothing out; report the panel as rendered (visible).
+      jest
+        .spyOn(Element.prototype, "getClientRects")
+        .mockReturnValue([{}] as unknown as DOMRectList);
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+      jest.restoreAllMocks();
+    });
+
+    it("is a plain column at 1180", () => {
+      renderWithProvider(<ChatPanel showCloseButton onClose={jest.fn()} />);
+      const panel = screen.getByTestId("chat-panel");
+      expect(panel).toHaveAttribute("data-presentation", "column");
+      expect(panel).not.toHaveAttribute("role");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("resizing from 1180 to 820 while open keeps it open as a drawer with focus inside", () => {
+      const onClose = jest.fn();
+      renderWithProvider(<ChatPanel showCloseButton onClose={onClose} />);
+      expect(screen.getByTestId("chat-panel")).not.toContainElement(
+        document.activeElement as HTMLElement
+      );
+
+      setWidth(820);
+
+      const dialog = screen.getByRole("dialog", { name: "Assistant" });
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+      expect(dialog).toHaveAttribute("data-presentation", "drawer");
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(screen.getByRole("textbox", { name: /message input/i })).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("leaves focus where it is when it was already inside", async () => {
+      const user = userEvent.setup();
+      renderWithProvider(<ChatPanel showCloseButton onClose={jest.fn()} />);
+      const input = screen.getByRole("textbox", { name: /message input/i });
+      await user.click(input);
+
+      setWidth(820);
+      expect(document.activeElement).toBe(input);
+    });
+
+    it("closes on Escape and on the scrim, and keeps Tab inside", async () => {
+      const user = userEvent.setup();
+      const onClose = jest.fn();
+      matches = true;
+      renderWithProvider(<ChatPanel showCloseButton onClose={onClose} />);
+      const dialog = screen.getByRole("dialog", { name: "Assistant" });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+
+      // Shift+Tab from the panel itself wraps to the last control.
+      await user.keyboard("{Shift>}{Tab}{/Shift}");
+      const close = screen.getByRole("button", { name: "Close chat" });
+      const enabled = Array.from(
+        dialog.querySelectorAll<HTMLElement>("button:not([disabled]), textarea:not([disabled])")
+      );
+      const last = enabled[enabled.length - 1];
+      expect(document.activeElement).toBe(last);
+
+      // Tab from the last control wraps to the first.
+      await user.tab();
+      expect(document.activeElement).toBe(enabled[0]);
+
+      close.focus();
+      await user.keyboard("{Escape}");
+      expect(onClose).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByTestId("chat-scrim"));
+      expect(onClose).toHaveBeenCalledTimes(2);
     });
   });
 

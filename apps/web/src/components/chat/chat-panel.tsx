@@ -1,9 +1,18 @@
 "use client";
 
-import { useRef, useCallback, useLayoutEffect } from "react";
-import { RefreshCw, X, AlertCircle, Plus, Sparkles } from "lucide-react";
+import {
+  useRef,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { RefreshCw } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { WIDTH_CLASS } from "../../lib/width-class";
 import { Button } from "../ui/button";
+import { Panel } from "../ui/panel";
 import { useChatContext } from "../../lib/chat-provider";
 import { ChatMessageList } from "./chat-message";
 import { ChatInput } from "./chat-input";
@@ -15,9 +24,37 @@ interface ChatPanelProps {
   showCloseButton?: boolean;
 }
 
+/** Below the expanded width class the panel is a drawer over a scrim. */
+const DRAWER_QUERY = `(max-width: ${WIDTH_CLASS.expanded - 0.02}px)`;
+
+const FOCUSABLE =
+  'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
 /**
- * ChatPanel is the main chat interface component.
- * It displays the message list, input field, and handles auto-scrolling.
+ * Tracks whether the panel should present as a drawer. Follows the media query
+ * live, so crossing 1100 while the panel is open switches presentation without
+ * remounting (conversation, scroll and focus survive). SSR/jsdom without
+ * matchMedia: column.
+ */
+function useIsDrawer(): boolean {
+  const [isDrawer, setIsDrawer] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mql = window.matchMedia(DRAWER_QUERY);
+    setIsDrawer(mql.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsDrawer(e.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+  return isDrawer;
+}
+
+/**
+ * ChatPanel is the assistant: a 360 column at expanded and wide; below 1100 a
+ * right-hand drawer (full width under 700) over a scrim. The host page only
+ * shows or hides it; the panel owns its own drawer presentation.
  */
 export function ChatPanel({
   className,
@@ -36,9 +73,11 @@ export function ChatPanel({
     startNewThread,
   } = useChatContext();
 
+  const panelRef = useRef<HTMLElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const prevMessageCountRef = useRef(0);
+  const wasDrawerOpenRef = useRef(false);
+  const isDrawer = useIsDrawer();
 
   // Auto-scroll to bottom when message count changes
   useLayoutEffect(() => {
@@ -49,6 +88,19 @@ export function ChatPanel({
     }
   });
 
+  // Whenever the panel becomes a visible drawer (opened below 1100, or the
+  // window shrinks past 1100 while it is open), move focus inside it unless
+  // it is already there. Runs every render: the host toggles visibility with
+  // CSS, so there is no prop to depend on.
+  useEffect(() => {
+    const panel = panelRef.current;
+    const isOpenDrawer = Boolean(isDrawer && panel && panel.getClientRects().length > 0);
+    if (isOpenDrawer && !wasDrawerOpenRef.current && panel && !panel.contains(document.activeElement)) {
+      panel.focus();
+    }
+    wasDrawerOpenRef.current = isOpenDrawer;
+  });
+
   const handleSend = useCallback(
     async (content: string) => {
       await sendMessage(content);
@@ -56,118 +108,153 @@ export function ChatPanel({
     [sendMessage]
   );
 
+  // Drawer keyboard: Escape closes, Tab stays inside. Events from portaled
+  // menus (History) bubble here through React but are not inside the DOM node,
+  // so they are left to their own handlers.
+  const handleDrawerKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLElement>) => {
+      const panel = panelRef.current;
+      if (!panel || !panel.contains(e.target as Node)) return;
+      if (e.key === "Escape" && onClose) {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panel)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    },
+    [onClose]
+  );
+
   return (
-    <div
-      className={cn(
-        "flex flex-col h-full bg-background",
-        "border-l border-border/60",
-        className
-      )}
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--aurora-hairline)]">
-        <div className="flex items-center gap-2">
-          <span
-            className="aurora-logo flex-shrink-0 w-7 h-7"
-            aria-hidden="true"
-          >
-            <Sparkles className="h-4 w-4" />
-          </span>
-          <div className="flex flex-col leading-tight">
-            <h2 className="font-semibold text-sm">Assistant</h2>
-            <span className="text-[10px] text-muted-foreground">
-              Powered by Groq
-            </span>
-          </div>
-          {isLoading && (
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
-              </span>
-              Thinking
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1">
-          <ThreadHistoryDropdown
-            onSelectThread={switchThread}
-            disabled={isLoading}
-          />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={startNewThread}
-            disabled={isLoading}
-            aria-label="New thread"
-            title="New thread"
-          >
-            <Plus className="h-4 w-4" />
-          </Button>
-          {messages.length > 0 && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={clearMessages}
-              disabled={isLoading}
-              aria-label="Clear chat"
-              title="Clear chat"
-            >
-              <RefreshCw className="h-4 w-4" />
-            </Button>
-          )}
-          {showCloseButton && onClose && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={onClose}
-              aria-label="Close chat"
-              title="Close chat"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Messages */}
-      <div
-        ref={messagesContainerRef}
-        className="flex-1 overflow-y-auto px-4 py-4"
+    <>
+      <aside
+        ref={panelRef}
+        aria-label="Assistant"
+        role={isDrawer ? "dialog" : undefined}
+        aria-modal={isDrawer ? true : undefined}
+        tabIndex={-1}
+        onKeyDown={isDrawer ? handleDrawerKeyDown : undefined}
+        data-testid="chat-panel"
+        data-presentation={isDrawer ? "drawer" : "column"}
+        className={cn(
+          "flex h-full min-h-0 flex-col text-[var(--wf-ink)] outline-none",
+          "max-expanded:fixed max-expanded:inset-y-0 max-expanded:right-0 max-expanded:z-40 max-expanded:h-auto",
+          "max-expanded:w-full medium:max-expanded:w-[420px]",
+          "max-expanded:border-l-2 max-expanded:border-[var(--wf-ink)] max-expanded:bg-[var(--wf-bg)] max-expanded:px-3.5 max-expanded:py-3",
+          className
+        )}
       >
-        <ChatMessageList messages={messages} pendingUpdateIds={pendingRefreshIds} />
+        {/* Header */}
+        <div className="mb-2 flex min-h-11 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h2 className="text-lg font-extrabold">Assistant</h2>
+            {isLoading && (
+              <span className="text-[13.5px] text-[var(--wf-muted)]">Thinking</span>
+            )}
+          </div>
 
-        {/* Error state */}
-        {error && (
-          <div className="mt-4 flex items-start gap-2 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
-            <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="font-medium">Something went wrong</p>
-              <p className="text-xs mt-1 opacity-80">{error.message}</p>
+          <div className="flex items-center">
+            <ThreadHistoryDropdown
+              onSelectThread={switchThread}
+              disabled={isLoading}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2"
+              onClick={startNewThread}
+              disabled={isLoading}
+              aria-label="New thread"
+            >
+              New
+            </Button>
+            {messages.length > 0 && (
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={retryLastMessage}
-                className="mt-2 h-7 px-2 text-destructive hover:text-destructive"
+                className="px-2"
+                onClick={clearMessages}
+                disabled={isLoading}
+                aria-label="Clear chat"
               >
-                Try again
+                Clear
               </Button>
-            </div>
+            )}
+            {showCloseButton && onClose && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2"
+                onClick={onClose}
+                aria-label="Close chat"
+              >
+                Close
+              </Button>
+            )}
           </div>
-        )}
+        </div>
 
-        {/* Scroll anchor */}
-        <div ref={messagesEndRef} aria-hidden="true" />
-      </div>
+        <Panel as="div" className="flex min-h-0 flex-1 flex-col px-3.5 pb-3.5 pt-2">
+          {/* Messages */}
+          <div className="min-h-0 flex-1 overflow-y-auto py-2.5">
+            <ChatMessageList messages={messages} pendingUpdateIds={pendingRefreshIds} />
 
-      {/* Input */}
-      <ChatInput
-        onSend={handleSend}
-        isLoading={isLoading}
-        placeholder="Ask me to track a trip..."
+            {/* Error state */}
+            {error && (
+              <div
+                role="alert"
+                className="mt-2.5 max-w-[88%] rounded-[var(--wf-radius-panel)] bg-[var(--wf-bg)] px-3.5 py-2.5 text-[14.5px] shadow-[inset_0_0_0_2px_var(--wf-stop)]"
+              >
+                <p className="font-extrabold">Something went wrong</p>
+                <p className="mt-0.5">{error.message}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={retryLastMessage}
+                  className="mt-2"
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Try again
+                </Button>
+              </div>
+            )}
+
+            {/* Scroll anchor */}
+            <div ref={messagesEndRef} aria-hidden="true" />
+          </div>
+
+          {/* Input */}
+          <ChatInput
+            onSend={handleSend}
+            isLoading={isLoading}
+            placeholder="Ask me to track a trip..."
+          />
+          <small className="mt-2 text-center text-[13px] text-[var(--wf-muted)]">
+            Powered by Groq
+          </small>
+        </Panel>
+      </aside>
+
+      {/* Scrim: only shown in drawer presentation (CSS), closes the drawer. */}
+      <div
+        aria-hidden="true"
+        data-testid="chat-scrim"
+        onClick={onClose}
+        className="fixed inset-0 z-30 hidden bg-[var(--wf-scrim)] max-expanded:block"
       />
-    </div>
+    </>
   );
 }
 

@@ -17,7 +17,7 @@ import type { ElicitationData } from "../../lib/chat-types";
  */
 const COMPONENT_TITLES: Record<string, { title: string; description: string }> = {
   "create-trip-form": {
-    title: "Complete Trip Details",
+    title: "Complete trip details",
     description: "Fill in the remaining details to create your trip.",
   },
 };
@@ -86,7 +86,7 @@ export function ElicitationDrawer({
   // Get the component info for this elicitation
   const componentInfo = elicitation
     ? COMPONENT_TITLES[elicitation.component] || {
-        title: "Complete Details",
+        title: "Complete details",
         description: "Fill in the required information.",
       }
     : null;
@@ -107,7 +107,7 @@ export function ElicitationDrawer({
         );
       default:
         return (
-          <div className="text-center py-8 text-muted-foreground">
+          <div className="py-8 text-center text-[var(--wf-muted)]">
             Unknown form type: {elicitation.component}
           </div>
         );
@@ -117,11 +117,11 @@ export function ElicitationDrawer({
   return (
     <Sheet open={!!elicitation} onOpenChange={handleOpenChange}>
       <SheetContent
-        className="w-full sm:max-w-lg overflow-y-auto"
+        className="w-full overflow-y-auto bg-[var(--wf-bg)] p-5 sm:max-w-none medium:w-[520px]"
         side="right"
       >
         {componentInfo && (
-          <SheetHeader className="mb-6">
+          <SheetHeader className="mb-4 pr-12 text-left sm:text-left">
             <SheetTitle>{componentInfo.title}</SheetTitle>
             <SheetDescription>{componentInfo.description}</SheetDescription>
           </SheetHeader>

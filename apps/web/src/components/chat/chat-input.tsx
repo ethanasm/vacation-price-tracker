@@ -77,48 +77,39 @@ export function ChatInput({
   return (
     <form
       onSubmit={handleSubmit}
-      className={cn(
-        "flex items-center gap-2 p-4 border-t border-border/60 bg-background/80 backdrop-blur-sm",
-        className
-      )}
+      className={cn("flex items-end gap-2", className)}
     >
-      <div className="flex-1 relative">
-        <textarea
-          ref={textareaRef}
-          value={value}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          disabled={isDisabled}
-          placeholder={placeholder}
-          rows={1}
-          aria-label="Message input"
-          className={cn(
-            "w-full resize-none rounded-xl border border-border/60",
-            "bg-muted/50 backdrop-blur-sm",
-            "px-4 py-3 pr-12 text-sm",
-            "text-foreground",
-            "placeholder:text-muted-foreground",
-            "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
-            "focus:border-border",
-            "focus:bg-muted/80",
-            "disabled:cursor-not-allowed disabled:opacity-50",
-            "transition-all"
-          )}
-        />
-      </div>
+      <textarea
+        ref={textareaRef}
+        value={value}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        disabled={isDisabled}
+        placeholder={placeholder}
+        rows={1}
+        aria-label="Message input"
+        className={cn(
+          "block min-h-12 min-w-0 flex-1 resize-none",
+          "rounded-[var(--wf-radius-control)] border-2 border-[var(--wf-ink)] bg-[var(--wf-surface)]",
+          "px-3 py-[11px] text-[15px] leading-snug text-[var(--wf-ink)]",
+          "placeholder:text-[var(--wf-muted)]",
+          "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]",
+          "disabled:cursor-default disabled:opacity-45"
+        )}
+      />
 
       <Button
         type="submit"
-        size="icon"
         disabled={!canSubmit}
         aria-label={isLoading ? "Sending message" : "Send message"}
-        className="flex-shrink-0"
+        className="min-h-12 flex-shrink-0"
       >
         {isLoading ? (
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         ) : (
           <Send className="h-4 w-4" aria-hidden="true" />
         )}
+        Send
       </Button>
     </form>
   );
