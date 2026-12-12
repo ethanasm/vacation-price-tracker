@@ -1,118 +1,61 @@
-/* Page layout - scroll at page level for edge scrollbar */
+/* The page scrolls here, so the scrollbar sits at the window edge. */
 .container {
   width: 100%;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 1rem 3rem;
+  padding: 16px 16px 48px;
 }
 
-/* Inner wrapper for max-width centering */
+/* One 760 column. */
 .container > * {
-  max-width: 800px;
+  max-width: 760px;
   margin-left: auto;
   margin-right: auto;
 }
 
-/* Page header */
-.pageHeader {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 2rem;
+@media (min-width: 700px) {
+  .container {
+    padding: 24px 24px 64px;
+  }
 }
 
-.backButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--glass-border);
-  color: var(--ink);
-  transition: all 0.2s ease;
-  cursor: pointer;
-}
-
-.backButton:hover {
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transform: translateY(-1px);
-}
-
-:global(.dark) .backButton:hover {
-  background: rgba(40, 40, 60, 0.9);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.headerContent {
-  flex: 1;
-}
-
-.title {
-  font-family: var(--font-display), "Space Grotesk", sans-serif;
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: var(--ink);
-  margin: 0 0 0.25rem 0;
-}
-
-.subtitle {
-  font-size: 0.9rem;
-  color: var(--ink-muted);
-  margin: 0;
-}
-
-/* Form sections */
 .form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-  width: 100%;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
 }
 
-/* Form actions */
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 1rem;
-  padding-top: 1rem;
+  gap: 8px;
+  margin-top: 4px;
 }
 
-/* Loading state */
-.loadingState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4rem 2rem;
+.statusPanel {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 32px 16px;
   text-align: center;
-  gap: 1rem;
-  color: var(--ink-muted);
+  color: var(--wf-muted);
 }
 
-.loadingState p {
-  font-size: 0.9375rem;
-  margin: 0;
+.spinner {
+  width: 28px;
+  height: 28px;
+  color: var(--wf-ink);
 }
 
-/* Error state */
-.errorState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4rem 2rem;
-  text-align: center;
-  gap: 1rem;
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 
-.errorState h2 {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0;
+.skeletonPanel {
+  display: grid;
+  gap: 16px;
 }

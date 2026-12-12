@@ -61,7 +61,7 @@ export function TagInput({
             aria-label={`Remove ${tag}`}
             disabled={disabled}
           >
-            <X size={12} />
+            <X size={14} strokeWidth={2.5} aria-hidden="true" />
           </button>
         </span>
       ))}
