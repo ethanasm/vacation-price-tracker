@@ -28,18 +28,6 @@
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
   {
-    "id": "W-TRIP-2",
-    "kind": "overflow",
-    "route": "trip-booked",
-    "widths": [
-      390
-    ],
-    "zoom": true,
-    "max": 1,
-    "owner": "P2-D",
-    "note": "page scrolls sideways"
-  },
-  {
     "id": "W-TRIP-3",
     "kind": "target",
     "route": "trip-booked",
@@ -66,18 +54,6 @@
     "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
-  },
-  {
-    "id": "W-TRIP-5",
-    "kind": "overflow",
-    "route": "trip-flights-bought",
-    "widths": [
-      390
-    ],
-    "zoom": true,
-    "max": 1,
-    "owner": "P2-D",
-    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-6",
@@ -108,18 +84,6 @@
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
   {
-    "id": "W-TRIP-8",
-    "kind": "overflow",
-    "route": "trip-flights-only",
-    "widths": [
-      390
-    ],
-    "zoom": true,
-    "max": 1,
-    "owner": "P2-D",
-    "note": "page scrolls sideways"
-  },
-  {
     "id": "W-TRIP-9",
     "kind": "target",
     "route": "trip-flights-only",
@@ -148,18 +112,6 @@
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
   {
-    "id": "W-TRIP-11",
-    "kind": "overflow",
-    "route": "trip-hotel-only",
-    "widths": [
-      390
-    ],
-    "zoom": true,
-    "max": 1,
-    "owner": "P2-D",
-    "note": "page scrolls sideways"
-  },
-  {
     "id": "W-TRIP-12",
     "kind": "bare-icon",
     "route": "trip-no-prices",
@@ -172,18 +124,6 @@
     "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
-  },
-  {
-    "id": "W-TRIP-13",
-    "kind": "overflow",
-    "route": "trip-no-prices",
-    "widths": [
-      390
-    ],
-    "zoom": true,
-    "max": 1,
-    "owner": "P2-D",
-    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-14",
@@ -214,18 +154,6 @@
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
   },
   {
-    "id": "W-TRIP-16",
-    "kind": "overflow",
-    "route": "trip-oneway",
-    "widths": [
-      390
-    ],
-    "zoom": true,
-    "max": 1,
-    "owner": "P2-D",
-    "note": "page scrolls sideways"
-  },
-  {
     "id": "W-TRIP-17",
     "kind": "target",
     "route": "trip-oneway",
@@ -252,18 +180,6 @@
     "max": 5,
     "owner": "P2-D",
     "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
-  },
-  {
-    "id": "W-TRIP-19",
-    "kind": "overflow",
-    "route": "trip-round",
-    "widths": [
-      390
-    ],
-    "zoom": true,
-    "max": 1,
-    "owner": "P2-D",
-    "note": "page scrolls sideways"
   },
   {
     "id": "W-TRIP-20",
