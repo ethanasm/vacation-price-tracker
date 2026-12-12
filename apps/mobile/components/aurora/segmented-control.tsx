@@ -7,7 +7,11 @@ export interface SegmentedOption<V extends string> {
   label: string;
 }
 
-/** Rule-track segmented control with a white active pill (subtle shadow). */
+/**
+ * Wayfinding segmented control (wf.css `.seg.block`): a 2px ink outline split
+ * by 2px ink dividers; the selected segment takes the `primary` fill with
+ * `onPrimary` text. Each segment is at least 44 high.
+ */
 export function SegmentedControl<V extends string>({
   options,
   value,
@@ -20,9 +24,13 @@ export function SegmentedControl<V extends string>({
   testID?: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
+  const c = tokens.color;
   return (
-    <View testID={testID} style={[styles.track, { backgroundColor: tokens.color.surface, borderRadius: tokens.radius.pill }]}>
-      {options.map((opt) => {
+    <View
+      testID={testID}
+      style={[styles.track, { borderColor: c.ink, borderRadius: tokens.radius.control }]}
+    >
+      {options.map((opt, i) => {
         const active = opt.value === value;
         return (
           <Pressable
@@ -30,9 +38,13 @@ export function SegmentedControl<V extends string>({
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             onPress={() => onChange(opt.value)}
-            style={[styles.segment, { borderRadius: tokens.radius.pill }, active ? { backgroundColor: tokens.color.card, ...tokens.shadow.cardOnCanvas, shadowOpacity: 0.06, shadowRadius: 6 } : null]}
+            style={[
+              styles.segment,
+              i > 0 ? { borderLeftWidth: 2, borderLeftColor: c.ink } : null,
+              { backgroundColor: active ? c.primary : 'transparent' },
+            ]}
           >
-            <Text style={{ color: active ? tokens.color.textStrong : tokens.color.textMuted, fontFamily: tokens.font[active ? 700 : 500], fontSize: 13 }}>
+            <Text style={{ color: active ? c.onPrimary : c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}>
               {opt.label}
             </Text>
           </Pressable>
@@ -43,6 +55,6 @@ export function SegmentedControl<V extends string>({
 }
 
 const styles = StyleSheet.create({
-  track: { flexDirection: 'row', padding: 3 },
-  segment: { flex: 1, paddingVertical: 7, alignItems: 'center', justifyContent: 'center' },
+  track: { flexDirection: 'row', borderWidth: 2, overflow: 'hidden' },
+  segment: { flex: 1, minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
 });

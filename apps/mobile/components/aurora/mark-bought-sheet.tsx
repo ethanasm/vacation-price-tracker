@@ -8,6 +8,7 @@ import { sanitizeDecimal } from '@/lib/trip-form';
 import { GradientButton } from './gradient-button';
 import { FormField } from './form-field';
 import { DateField } from './date-field';
+import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
 export interface MarkBoughtRequest {
   kind: PurchaseKind;
@@ -77,7 +78,7 @@ export function MarkBoughtSheet({
   };
 
   return (
-    <Modal visible={request !== null} transparent animationType="slide" onRequestClose={cancel}>
+    <Modal visible={request !== null} transparent animationType="slide" supportedOrientations={SHEET_ORIENTATIONS} onRequestClose={cancel}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable
           accessibilityRole="button"

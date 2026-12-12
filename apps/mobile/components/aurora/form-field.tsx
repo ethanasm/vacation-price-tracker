@@ -1,14 +1,15 @@
 import React from 'react';
-import { View, Text, TextInput, StyleSheet, Platform, type TextInputProps } from 'react-native';
+import { View, Text, TextInput, StyleSheet, type TextInputProps } from 'react-native';
 import { useTheme } from '@/lib/theme';
 
 /**
- * Labelled text input. On iOS it's a filled `surface` field with `inner` radius;
- * on Android it's a Material text field — transparent with a violet bottom
- * underline. The label is rendered with the Aurora `label` token; `right` paints
- * an optional adornment (e.g. the ⇄ swap button) beside the input. `testID` is
- * forwarded to the inner TextInput so screens can attach the canonical E2E ids,
- * and `accessibilityLabel` defaults to the field label.
+ * Labelled text input, Wayfinding field style (wf.css `.fld` / `.inp`) on both
+ * platforms: a 700/14 label above a surface field with a 2px ink border,
+ * control radius and 48 min height; an error turns the border `stop` and
+ * renders the message below. `right` paints an optional adornment (e.g. the ⇄
+ * swap button) beside the input. `testID` is forwarded to the inner TextInput
+ * so screens can attach the canonical E2E ids, and `accessibilityLabel`
+ * defaults to the field label.
  */
 export function FormField({
   label,
@@ -39,38 +40,10 @@ export function FormField({
   error?: string | null;
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  const isAndroid = Platform.OS === 'android';
-  const inputStyle = isAndroid
-    ? {
-        backgroundColor: 'transparent',
-        borderBottomWidth: 2,
-        borderBottomColor: error ? tokens.color.warning : tokens.color.primary,
-        paddingHorizontal: 0,
-        color: tokens.color.textStrong,
-        fontFamily: tokens.font[600],
-      }
-    : {
-        backgroundColor: tokens.color.surface,
-        borderRadius: tokens.radius.inner,
-        borderWidth: error ? 1.5 : 0,
-        borderColor: error ? tokens.color.warning : 'transparent',
-        color: tokens.color.textStrong,
-        fontFamily: tokens.font[600],
-      };
+  const c = tokens.color;
   return (
     <View style={styles.wrap}>
-      <Text
-        style={{
-          color: tokens.color.textBodyAlt,
-          fontFamily: tokens.font[700],
-          fontSize: tokens.type.label.fontSize,
-          letterSpacing: tokens.type.label.letterSpacing,
-          textTransform: 'uppercase',
-          marginBottom: 6,
-        }}
-      >
-        {label}
-      </Text>
+      <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
       <View style={styles.row}>
         <TextInput
           testID={testID}
@@ -78,12 +51,21 @@ export function FormField({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={tokens.color.textFaint}
+          placeholderTextColor={c.muted}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           autoCorrect={autoCorrect}
           maxLength={maxLength}
-          style={[styles.input, inputStyle]}
+          style={[
+            styles.input,
+            {
+              backgroundColor: c.surface,
+              borderColor: error ? c.stop : c.ink,
+              borderRadius: tokens.radius.control,
+              color: c.ink,
+              fontFamily: tokens.font[500],
+            },
+          ]}
         />
         {right ? <View style={styles.right}>{right}</View> : null}
       </View>
@@ -93,7 +75,7 @@ export function FormField({
           // Announced once when it appears (iOS: alert role, Android: live region).
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
-          style={{ color: tokens.color.warning, fontFamily: tokens.font[600], fontSize: 12, marginTop: 5 }}
+          style={[styles.error, { color: c.stop, fontFamily: tokens.font[700] }]}
         >
           {error}
         </Text>
@@ -104,7 +86,9 @@ export function FormField({
 
 const styles = StyleSheet.create({
   wrap: { marginBottom: 14 },
+  label: { fontSize: 14, marginBottom: 6 },
   row: { flexDirection: 'row', alignItems: 'center' },
-  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 14, fontSize: 15 },
+  input: { flex: 1, minHeight: 48, borderWidth: 2, paddingVertical: 10, paddingHorizontal: 12, fontSize: 15 },
   right: { marginLeft: 8 },
+  error: { fontSize: 13.5, marginTop: 6 },
 });

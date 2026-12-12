@@ -91,8 +91,8 @@ importers:
 
   apps/mobile:
     dependencies:
-      '@expo-google-fonts/manrope':
-        specifier: ^0.4.1
+      '@expo-google-fonts/overpass':
+        specifier: ^0.4.2
         version: 0.4.2
       '@expo/metro-runtime':
         specifier: ~57.0.19
@@ -1779,11 +1779,11 @@ packages:
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@expo-google-fonts/manrope@0.4.2':
-    resolution: {integrity: sha512-BZsKe8d9BJrVnIQIZcTS7/Kac0TbXnqs/+8EBSiQxrmK6GoCO6eTkmr50D1weIk/EoF20pTmAkpWICnovATr/g==}
-
   '@expo-google-fonts/material-symbols@0.4.56':
     resolution: {integrity: sha512-XZjIkqFQ7Gg8Xwoqnes2Qc+IIiv3F21LZK88863aO0oYct2qizRB/31O37cZrzd0H9NVoR8qn4gLHGpvi3vO/g==}
+
+  '@expo-google-fonts/overpass@0.4.2':
+    resolution: {integrity: sha512-rjOQLchi2KGUrBseEQmKwcjcJL555CgNBMuBjcZrn2PxSxKiQ59u349QzHklw8RmQjeQbnYLwfH5ue2I9l3jJg==}
 
   '@expo/cli@57.0.35':
     resolution: {integrity: sha512-Vn2HjwHPMq0JSqaRm/67GbPpYzecfTZ/dz/O3ghpmPodpgqmCed7ubq8LWmtKEzVObKqeqOm5e+RbVpBste36w==}
@@ -11094,9 +11094,9 @@ snapshots:
       '@eslint/core': 0.17.0
       levn: 0.4.1
 
-  '@expo-google-fonts/manrope@0.4.2': {}
-
   '@expo-google-fonts/material-symbols@0.4.56': {}
+
+  '@expo-google-fonts/overpass@0.4.2': {}
 
   '@expo/cli@57.0.35(@expo/dom-webview@56.0.5)(@expo/metro-runtime@57.0.19)(expo-constants@57.0.25)(expo-font@57.0.4)(expo-router@57.0.32)(expo@57.0.34)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.17)(@react-native/metro-config@0.86.0(@babel/core@7.29.17))(@types/react@19.2.8)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)':
     dependencies:
