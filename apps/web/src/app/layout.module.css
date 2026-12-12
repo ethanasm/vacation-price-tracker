@@ -1,6 +1,6 @@
 .footer {
   font-size: 0.85rem;
-  color: var(--aurora-muted);
+  color: var(--wf-muted);
   text-align: center;
   display: flex;
   align-items: center;
@@ -22,5 +22,5 @@
 }
 
 .divider {
-  color: var(--aurora-hairline);
+  color: var(--wf-line);
 }

@@ -28,13 +28,10 @@ const oneStopMulti: ApiFlightOffer = {
 };
 
 describe("airlineChip", () => {
-  it("maps AS/UA/DL to their gradients", () => {
-    expect(airlineChip("AS")).toEqual({ initials: "AS", gradient: "linear-gradient(135deg,#10617F,#093247)" });
-    expect(airlineChip("UA")).toEqual({ initials: "UA", gradient: "linear-gradient(135deg,#2456C9,#13357F)" });
-    expect(airlineChip("DL")).toEqual({ initials: "DL", gradient: "linear-gradient(135deg,#C8102E,#7A0A1C)" });
-  });
-  it("falls back to two-letter initials + violet gradient", () => {
-    expect(airlineChip("b6")).toEqual({ initials: "B6", gradient: "linear-gradient(135deg,#A78BFA,#7C3AED)" });
+  it("uses the carrier code as the monogram", () => {
+    expect(airlineChip("AS")).toEqual({ initials: "AS" });
+    expect(airlineChip("b6")).toEqual({ initials: "B6" });
+    expect(airlineChip("F")).toEqual({ initials: "FF" });
     expect(airlineChip(null).initials).toBe("--");
   });
 });

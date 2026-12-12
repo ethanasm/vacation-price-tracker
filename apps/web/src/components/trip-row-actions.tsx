@@ -242,7 +242,7 @@ export function TripRowContextMenu({
           <ContextMenuSeparator />
           <ContextMenuItem
             onClick={() => actions.setShowDeleteDialog(true)}
-            className="text-destructive focus:text-destructive"
+            className="text-[var(--wf-stop)] focus:text-[var(--wf-stop)]"
           >
             <Trash2 className="mr-2 h-4 w-4" />
             Delete
@@ -308,7 +308,7 @@ export function TripRowActions({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onClick={() => actions.setShowDeleteDialog(true)}
-            className="text-destructive focus:text-destructive"
+            className="text-[var(--wf-stop)] focus:text-[var(--wf-stop)]"
           >
             <Trash2 className="mr-2 h-4 w-4" />
             Delete
