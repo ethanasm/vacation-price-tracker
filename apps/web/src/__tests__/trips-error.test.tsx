@@ -10,6 +10,10 @@ jest.mock("next/navigation", () => ({
   }),
 }));
 
+jest.mock("../components/shell/sign-band", () => ({
+  SignBand: ({ title }: { title: string }) => <header data-testid="sign-band">{title}</header>,
+}));
+
 // Mock CSS modules
 jest.mock("../app/trips/page.module.css", () => ({
   errorState: "errorState",
@@ -25,6 +29,11 @@ const setNodeEnv = (value: string | undefined) => {
 };
 
 describe("TripsError", () => {
+  it("renders the sign band so the account menu stays reachable", () => {
+    render(<TripsError error={new Error("boom")} reset={jest.fn()} />);
+    expect(screen.getByTestId("sign-band")).toHaveTextContent("Trips");
+  });
+
   const mockReset = jest.fn();
   const mockError = new Error("Test error message") as Error & { digest?: string };
 

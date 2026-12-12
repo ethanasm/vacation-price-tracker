@@ -124,11 +124,11 @@
   --aurora-muted: var(--wf-muted); /* alias: remove in P6 */
   --aurora-faint: var(--wf-muted); /* alias: remove in P6 */
   --aurora-success: var(--wf-go); /* alias: remove in P6 */
-  --aurora-success-bg: var(--wf-soft); /* alias: remove in P6 */
+  --aurora-success-bg: var(--wf-surface); /* alias: remove in P6 */
   --aurora-warn: var(--wf-hold); /* alias: remove in P6 */
-  --aurora-warn-bg: var(--wf-soft); /* alias: remove in P6 */
+  --aurora-warn-bg: var(--wf-surface); /* alias: remove in P6 */
   --aurora-layover: var(--wf-hold); /* alias: remove in P6 */
-  --aurora-layover-bg: var(--wf-soft); /* alias: remove in P6 */
+  --aurora-layover-bg: var(--wf-surface); /* alias: remove in P6 */
   --aurora-layover-border: var(--wf-line); /* alias: remove in P6 */
   --aurora-star: var(--wf-hold); /* alias: remove in P6 */
   --aurora-star-empty: var(--wf-line); /* alias: remove in P6 */
@@ -363,70 +363,14 @@ textarea::placeholder {
   opacity: 1;
 }
 
-/* All buttons and select triggers */
-button {
-  color: #1a1a2e;
-}
-
-button[role="combobox"],
-button[data-state] {
-  color: #1a1a2e !important;
-}
-
-button[role="combobox"] span,
-button[data-state] span {
-  color: #1a1a2e !important;
-}
-
-button [data-placeholder] {
-  color: #6b7280 !important;
-}
+/* Buttons, select triggers and popper portals own their colours through the
+   primitives' --wf-* utilities (components/ui/*). No blanket element colour
+   rules here: an unlayered rule would beat Tailwind's layered utilities. */
 
 /* Icons in form fields */
-button svg,
 .inputIcon,
 [class*="inputIcon"] {
   color: #6b7280 !important;
-}
-
-/* Portal content (dropdowns, popovers, menus) */
-[data-radix-popper-content-wrapper] {
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] * {
-  color: inherit;
-}
-
-[data-radix-popper-content-wrapper] [role="listbox"],
-[data-radix-popper-content-wrapper] [role="menu"],
-[data-radix-popper-content-wrapper] [role="dialog"] {
-  background-color: white !important;
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] [role="option"],
-[data-radix-popper-content-wrapper] [role="menuitem"],
-[data-radix-popper-content-wrapper] button {
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] [role="option"]:focus,
-[data-radix-popper-content-wrapper] [role="option"]:hover,
-[data-radix-popper-content-wrapper] [role="menuitem"]:focus,
-[data-radix-popper-content-wrapper] [role="menuitem"]:hover,
-[data-radix-popper-content-wrapper] [data-highlighted] {
-  background-color: rgba(124, 58, 237, 0.1) !important;
-  color: #1a1a2e !important;
-}
-
-/* Calendar specific */
-[data-radix-popper-content-wrapper] table {
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] table button {
-  color: #1a1a2e !important;
 }
 
 /* ===================
@@ -451,75 +395,14 @@ button svg,
 }
 
 
-/* All buttons and select triggers */
-.dark button {
-  color: white;
-}
-
-.dark button[role="combobox"],
-.dark button[data-state] {
-  color: white !important;
-}
-
-.dark button[role="combobox"] span,
-.dark button[data-state] span {
-  color: white !important;
-}
-
-.dark button [data-placeholder] {
-  color: rgba(255, 255, 255, 0.6) !important;
-}
-
 /* Icons in form fields */
-.dark button svg,
 .dark .inputIcon,
 .dark [class*="inputIcon"] {
   color: rgba(255, 255, 255, 0.7) !important;
 }
 
-/* Portal content (dropdowns, popovers, menus) */
-.dark [data-radix-popper-content-wrapper] {
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] * {
-  color: inherit;
-}
-
-.dark [data-radix-popper-content-wrapper] [role="listbox"],
-.dark [data-radix-popper-content-wrapper] [role="menu"],
-.dark [data-radix-popper-content-wrapper] [role="dialog"] {
-  background-color: rgb(18, 18, 28) !important;
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] [role="option"],
-.dark [data-radix-popper-content-wrapper] [role="menuitem"],
-.dark [data-radix-popper-content-wrapper] button {
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] [role="option"]:focus,
-.dark [data-radix-popper-content-wrapper] [role="option"]:hover,
-.dark [data-radix-popper-content-wrapper] [role="menuitem"]:focus,
-.dark [data-radix-popper-content-wrapper] [role="menuitem"]:hover,
-.dark [data-radix-popper-content-wrapper] [data-highlighted] {
-  background-color: rgba(124, 58, 237, 0.2) !important;
-  color: white !important;
-}
-
-/* Calendar specific */
-.dark [data-radix-popper-content-wrapper] table {
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] table button {
-  color: white !important;
-}
-
 /* Ensure primary buttons keep white text */
-.btn-primary,
-button[class*="btn-primary"] {
+.btn-primary {
   color: var(--wf-on-primary) !important;
 }
 
@@ -527,15 +410,6 @@ button[class*="btn-primary"] {
    "button svg" grey rule above wins and the icon all but disappears. */
 .btn-primary svg {
   color: var(--wf-on-primary) !important;
-}
-
-/* Chevron icons in selects */
-button[role="combobox"] svg {
-  color: #6b7280 !important;
-}
-
-.dark button[role="combobox"] svg {
-  color: rgba(255, 255, 255, 0.5) !important;
 }
 
 /* ============================================

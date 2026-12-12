@@ -15,7 +15,8 @@ import { AUDIT_ROUTES } from "./audit-routes";
  *
  * Every route in AUDIT_ROUTES is loaded at 390 / 820 / 1180 / 1440 in light and
  * dark and checked for horizontal overflow, touch targets under 44px high and
- * bare icon buttons; one extra pass at 390 with 200% zoom checks overflow only.
+ * bare icon buttons, and visible controls whose text is under 4.5:1 against its
+ * effective background; one extra pass at 390 with 200% zoom checks overflow only.
  * A failure must match a non-manual row in `redesign-fixmes.json` (same kind +
  * route + width; `manual` rows are notes for problems the audit cannot see); a non-manual row that no longer fails is "stale" and fails the run.
  *
@@ -41,7 +42,7 @@ import { AUDIT_ROUTES } from "./audit-routes";
 const WIDTHS = [390, 820, 1180, 1440] as const;
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
-type Kind = "overflow" | "target" | "bare-icon";
+type Kind = "overflow" | "target" | "bare-icon" | "contrast";
 
 const API_ORIGIN = process.env.AUDIT_API_ORIGIN ?? "http://audit-api.localhost:8999";
 const SECRET = process.env.AUDIT_SECRET_KEY ?? "audit-throwaway-secret";
@@ -210,6 +211,7 @@ function collectFindings(checks: { overflow: boolean; controls: boolean }): RawF
   }
 
   const SELECTOR = 'button, a[role="button"], [role="switch"], [role="tab"]';
+  const CONTRAST_SELECTOR = 'button, a[role="button"], [role="tab"], [role="switch"], [role="checkbox"]';
   const describe = (el: Element): string => {
     const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
     const label = el.getAttribute("aria-label");
@@ -285,7 +287,93 @@ function collectFindings(checks: { overflow: boolean; controls: boolean }): RawF
       findings.push({ kind: "bare-icon", detail: `${describe(el)} is icon-only (no visible text)` });
     }
   }
+  // Any CSS colour (rgb, color-mix, oklab, color(srgb)...) resolved to sRGB by a
+  // 1x1 canvas, so no colour maths is hand-rolled for modern colour functions.
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  type Rgba = [number, number, number, number];
+  const toRgba = (css: string): Rgba => {
+    if (!ctx) return [0, 0, 0, 0];
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "#000";
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const over = (top: Rgba, under: Rgba): Rgba => {
+    const a = top[3] + under[3] * (1 - top[3]);
+    if (a === 0) return [0, 0, 0, 0];
+    const mix = (i: number) => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / a;
+    return [mix(0), mix(1), mix(2), a];
+  };
+  const lum = ([r, g, b]: Rgba): number => {
+    const [R, G, B] = [r, g, b].map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+  };
+  const ratio = (a: Rgba, b: Rgba): number => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  /** Backgrounds from `el` up to the first opaque one, composited; the page canvas is the base. */
+  const effectiveBackground = (el: Element): Rgba | null => {
+    const layers: Rgba[] = [];
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== "none") return null; // gradients/images: not computable
+      const bg = toRgba(style.backgroundColor);
+      if (bg[3] > 0) layers.push(bg);
+      if (bg[3] >= 0.999) break;
+    }
+    let result: Rgba = toRgba(getComputedStyle(document.documentElement).backgroundColor);
+    if (result[3] < 1) result = over(result, [255, 255, 255, 1]);
+    for (let i = layers.length - 1; i >= 0; i--) result = over(layers[i], result);
+    return result;
+  };
+  const opacityOf = (el: Element): number => {
+    let o = 1;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      o *= Number.parseFloat(getComputedStyle(node).opacity);
+    }
+    return o;
+  };
+
+  for (const el of Array.from(document.querySelectorAll(CONTRAST_SELECTOR))) {
+    if (!isVisible(el)) continue;
+    if ((el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true") continue;
+    let worst: { ratio: number; text: string } | null = null;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const text = (n.textContent ?? "").trim();
+      const parent = n.parentElement;
+      if (!text || !parent) continue;
+      const rect = parent.getBoundingClientRect();
+      if (rect.width <= 2 || rect.height <= 2) continue;
+      const bg = effectiveBackground(parent);
+      if (!bg) continue;
+      let fg = toRgba(getComputedStyle(parent).color);
+      fg = [fg[0], fg[1], fg[2], fg[3] * opacityOf(parent)];
+      const r = ratio(over(fg, bg), bg);
+      if (!worst || r < worst.ratio) worst = { ratio: r, text: text.slice(0, 30) };
+    }
+    if (worst && worst.ratio < 4.5) {
+      findings.push({ kind: "contrast", detail: `${describe(el)} text "${worst.text}" is ${Math.round(worst.ratio * 100) / 100}:1` });
+    }
+  }
   return findings;
+}
+
+/** Fails the pass if navigation ended on a different page than the route asks for. */
+async function assertLanded(page: Page, route: { id: string; path: string }): Promise<void> {
+  const landed = new URL(page.url()).pathname;
+  expect(landed, `route ${route.id} landed on ${landed}, expected ${route.path}`).toBe(route.path);
+  // Ready marker: every audited page (loading states included) draws a SignBand or page heading.
+  await expect(page.locator("h1").first(), `route ${route.id} has no heading`).toBeVisible({ timeout: 10_000 });
 }
 
 function hasHeldRequest(fixture: Fixture): boolean {
@@ -312,6 +400,7 @@ for (const route of AUDIT_ROUTES) {
         try {
           await page.goto(route.path, { waitUntil: "domcontentloaded" });
           await settle(page, hasHeldRequest(fixture));
+          await assertLanded(page, route);
           const found = await page.evaluate(collectFindings, { overflow: true, controls: true });
           for (const f of found) {
             failures.push({ kind: f.kind, route: route.id, width, theme, detail: f.detail });
@@ -338,6 +427,7 @@ for (const route of AUDIT_ROUTES) {
       const page = await zoomContext.newPage();
       await page.goto(route.path, { waitUntil: "domcontentloaded" });
       await settle(page, hasHeldRequest(fixture));
+      await assertLanded(page, route);
       const found = await page.evaluate(collectFindings, { overflow: true, controls: false });
       for (const f of found) {
         failures.push({ kind: f.kind, route: route.id, width: 390, theme: "light", detail: `zoom200: ${f.detail}`, zoom: true });

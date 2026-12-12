@@ -13,6 +13,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { AUDIT_ROUTES } from "../../e2e/audit-routes";
 
 const WEB_ROOT = path.resolve(__dirname, "..", "..");
 const SRC_ROOT = path.join(WEB_ROOT, "src");
@@ -29,6 +30,7 @@ interface Fixme {
   owner: string;
   note?: string;
   manual?: boolean;
+  max?: number;
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -106,5 +108,44 @@ describe("style audit (colour literals and off-grid media queries)", () => {
   it("gives every legacy-style row an owner and a file", () => {
     const incomplete = rows.filter((row) => !row.owner || !row.file).map((row) => row.id);
     expect(incomplete).toEqual([]);
+  });
+});
+
+describe("redesign-fixmes.json registry", () => {
+  const rows: Fixme[] = JSON.parse(fs.readFileSync(path.join(WEB_ROOT, "redesign-fixmes.json"), "utf8"));
+  const routeIds = new Set(AUDIT_ROUTES.map((r) => r.id));
+  const KINDS = new Set(["overflow", "target", "bare-icon", "contrast", "legacy-style"]);
+  const OWNERS = new Set(["P2-A", "P2-B", "P2-C", "P2-D", "P2-E", "P2-F", "P2-Z"]);
+  const auditRows = rows.filter((row) => row.kind !== "legacy-style" && !row.manual);
+
+  it("has unique ids", () => {
+    const ids = rows.map((row) => row.id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+
+  it("uses only known kinds and owners", () => {
+    expect(rows.filter((row) => !KINDS.has(row.kind)).map((row) => row.id)).toEqual([]);
+    expect(rows.filter((row) => !OWNERS.has(row.owner)).map((row) => row.id)).toEqual([]);
+  });
+
+  it("points every row at an AUDIT_ROUTES id (or * for legacy-style rows)", () => {
+    const bad = rows
+      .filter((row) => !(routeIds.has(row.route) || (row.kind === "legacy-style" && row.route === "*")))
+      .map((row) => `${row.id}: ${row.route}`);
+    expect(bad).toEqual([]);
+  });
+
+  it("gives every non-manual audit row widths from the grid and a max of at least 1", () => {
+    const grid = new Set([390, 820, 1180, 1440]);
+    const bad = auditRows
+      .filter(
+        (row) =>
+          !Array.isArray(row.widths) ||
+          row.widths.length === 0 ||
+          row.widths.some((w) => !grid.has(w)) ||
+          !(typeof row.max === "number" && row.max >= 1),
+      )
+      .map((row) => row.id);
+    expect(bad).toEqual([]);
   });
 });

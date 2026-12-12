@@ -97,7 +97,7 @@ describe("AppHeader", () => {
     // The pairing itself lives in app-header.module.css (jest does not load CSS);
     // assert the real file so the two vars cannot drift to the same value.
     const css = fs.readFileSync(path.join(__dirname, "../components/shell/app-header.module.css"), "utf8");
-    expect(css).toMatch(/\.avatar\.avatar \{[^}]*background: var\(--wf-sign-ink\);[^}]*color: var\(--wf-sign\) !important/);
+    expect(css).toMatch(/\.avatar \{[^}]*background: var\(--wf-sign-ink\);[^}]*color: var\(--wf-sign\);/);
   });
 
   it("shows the email, Settings and Sign out in the account menu", async () => {
