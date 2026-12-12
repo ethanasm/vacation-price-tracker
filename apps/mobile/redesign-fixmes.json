@@ -66,32 +66,6 @@
     "note": "On iPad each tab item spans half the bar (no max width), so the Trips/Chat pictograms sit far apart. Cap the item width or centre the items. Trips tab owner takes it because it sees the iPad shots first."
   },
   {
-    "id": "M-CHAT-1",
-    "kind": "legacy-style",
-    "route": "chat",
-    "file": "app/(tabs)/chat.tsx",
-    "owner": "P4-C",
-    "checks": ["hex", "linear-gradient"],
-    "note": "Gradient header avatar (tokens.gradient.primary) and gradient send button, both with #FFFFFF glyphs."
-  },
-  {
-    "id": "M-CHAT-2",
-    "kind": "legacy-style",
-    "route": "chat",
-    "file": "app/(tabs)/chat.tsx",
-    "owner": "P4-C",
-    "note": "White header and send glyphs hard-coded on the primary fill: primary is the sign yellow in dark, so they are unreadable there. Use onPrimary."
-  },
-  {
-    "id": "M-CHAT-3",
-    "kind": "legacy-style",
-    "route": "chat",
-    "file": "components/aurora/chat-bubble.tsx",
-    "owner": "P4-C",
-    "checks": ["hex"],
-    "note": "User bubble text is #FFFFFF on the primary fill: unreadable in dark, where primary is the sign yellow. Use onPrimary."
-  },
-  {
     "id": "M-TRIP-1",
     "kind": "legacy-style",
     "route": "trip",
