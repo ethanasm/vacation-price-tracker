@@ -42,10 +42,6 @@ tags:
 - assertVisible:
     id: "create-trip-name-input"
 
-- tapOn:
-    id: "create-trip-name-input"
-- inputText: "Maestro Test Trip"
-
 # From/To are typeahead fields: typing ≥2 chars opens a suggestion list and
 # each row is `<input testID>-option-<CODE>`. Picking the exact-code row both
 # fills the field and exercises the autocomplete path.
@@ -80,6 +76,21 @@ tags:
 - inputText: "OGG"
 - tapOn:
     id: "create-trip-destination-input-option-OGG"
+
+# Name the trip after From/To: the name field sits below them, so typing it
+# first scrolled From up under the sign band and the next tap hit the band.
+# Picking OGG prefills a suggested name; erase it so the trip is named exactly.
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "create-trip-name-input"
+    direction: DOWN
+    visibilityPercentage: 80
+    timeout: 20000
+- tapOn:
+    id: "create-trip-name-input"
+- eraseText
+- inputText: "Maestro Test Trip"
 
 # Dates come from a bounded calendar sheet (no keyboard input). The form
 # defaults to a valid round trip (tomorrow → +8 days); re-pick the departure
