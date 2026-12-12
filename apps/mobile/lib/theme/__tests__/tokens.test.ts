@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  tokens,
   lightTokens,
   darkTokens,
   formatUsd,
@@ -195,64 +194,16 @@ test('nothing in the type scale is under 12.5', () => {
   for (const r of Object.values(lightTokens.type)) assert.ok(r.fontSize >= 12.5, `${r.fontSize}`);
 });
 
-test('Overpass 500-900 are registered; legacy 400 aliases 500', () => {
+test('Overpass 500-900 are registered, nothing lighter', () => {
   assert.equal(lightTokens.font[500], 'Overpass_500Medium');
   assert.equal(lightTokens.font[600], 'Overpass_600SemiBold');
   assert.equal(lightTokens.font[700], 'Overpass_700Bold');
   assert.equal(lightTokens.font[800], 'Overpass_800ExtraBold');
   assert.equal(lightTokens.font[900], 'Overpass_900Black');
-  assert.equal(lightTokens.font[400], 'Overpass_500Medium');
-});
-
-// --- legacy aliases (remove in P6) ------------------------------------------
-
-test('legacy Aurora colour keys point at Wayfinding values', () => {
-  for (const t of [lightTokens, darkTokens]) {
-    const c = t.color;
-    assert.equal(c.pageBg, c.bg);
-    assert.equal(c.card, c.surface);
-    assert.equal(c.textStrong, c.ink);
-    assert.equal(c.textMuted, c.muted);
-    assert.equal(c.hairline, c.line);
-    assert.equal(c.success, c.go);
-    assert.equal(c.destructive, c.stop);
-    assert.equal(c.warning, c.hold);
-    assert.equal(c.primaryDeep, c.primary);
-  }
-});
-
-test('legacy gradients are flat two-stop tuples usable by expo-linear-gradient', () => {
-  assert.deepEqual(lightTokens.gradient.primary, ['#1B1D21', '#1B1D21']);
-  assert.deepEqual(darkTokens.gradient.primary, ['#FFCE00', '#FFCE00']);
-  assert.equal(lightTokens.gradient.totalCard.length, 2);
-});
-
-test('legacy shadows carry no elevation', () => {
-  for (const s of Object.values(lightTokens.shadow)) {
-    assert.equal(s.shadowOpacity, 0);
-    assert.equal(s.elevation, 0);
-  }
-});
-
-test('legacy radius and type keys map onto the Wayfinding scale', () => {
-  assert.equal(tokens.radius.card, tokens.radius.panel);
-  assert.equal(tokens.radius.pill, tokens.radius.control);
-  assert.equal(tokens.radius.badge, tokens.radius.chip);
-  assert.equal(tokens.type.h1.fontSize, tokens.type.pageTitle.fontSize);
-  assert.equal(typeof tokens.font[tokens.type.h1.weight], 'string');
-});
-
-test('airline monogram chips carry the original-mark gradients', () => {
-  assert.deepEqual(tokens.airline.AS.colors, ['#10617F', '#093247']);
-  assert.deepEqual(tokens.airline.UA.colors, ['#2456C9', '#13357F']);
-  assert.deepEqual(tokens.airline.DL.colors, ['#C8102E', '#7A0A1C']);
+  assert.deepEqual(Object.keys(lightTokens.font).sort(), ['500', '600', '700', '800', '900']);
 });
 
 // --- scheme helpers ----------------------------------------------------------
-
-test('tokens stays an alias of the light set', () => {
-  assert.equal(tokens, lightTokens);
-});
 
 test('resolveScheme falls back to light for anything but "dark"', () => {
   assert.equal(resolveScheme('dark'), 'dark');
@@ -280,6 +231,5 @@ test('token objects are frozen so screens cannot mutate the shared source', () =
     assert.ok(Object.isFrozen(t.color));
     assert.ok(Object.isFrozen(t.radius));
     assert.ok(Object.isFrozen(t.type.body));
-    assert.ok(Object.isFrozen(t.shadow.cardOnCanvas));
   }
 });

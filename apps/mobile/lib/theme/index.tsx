@@ -11,7 +11,6 @@ import { useWidthClass, type WidthClass } from '../layout/width-class';
 import { resolveScheme, tokensFor, type ColorScheme, type Tokens } from './tokens';
 
 export {
-  tokens,
   lightTokens,
   darkTokens,
   formatUsd,

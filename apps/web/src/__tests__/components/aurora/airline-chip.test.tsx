@@ -10,7 +10,7 @@ describe("AirlineChip", () => {
     expect(img).toHaveAttribute("referrerpolicy", "no-referrer");
   });
 
-  it("falls back to the gradient monogram when the logo image errors", () => {
+  it("falls back to the monogram when the logo image errors", () => {
     const { container } = render(<AirlineChip carrierCode="AS" />);
     const img = container.querySelector("img");
     expect(img).not.toBeNull();

@@ -49,8 +49,8 @@ function Calendar({
         selected:
           "rounded-[var(--wf-radius-control)] bg-[var(--wf-primary)] text-[var(--wf-on-primary)] hover:bg-[var(--wf-primary)] focus:bg-[var(--wf-primary)]",
         today: "rounded-[var(--wf-radius-control)] bg-[var(--wf-soft)]",
-        outside: "text-muted-foreground aria-selected:text-muted-foreground",
-        disabled: "text-muted-foreground opacity-50",
+        outside: "text-[var(--wf-muted)] aria-selected:text-[var(--wf-muted)]",
+        disabled: "text-[var(--wf-muted)] opacity-50",
         hidden: "invisible",
         ...classNames,
       }}

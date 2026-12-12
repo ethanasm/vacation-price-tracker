@@ -121,68 +121,17 @@ describe("Wayfinding tokens", () => {
     });
   });
 
-  // Every legacy variable (non --wf-) in :root, .dark and @theme must be a pure
-  // alias: a var(--wf-*)/var(--font-*) reference or `none`, with the P6 marker.
-  // --breakpoint-* are raw Tailwind breakpoints (width classes), not aliases.
-  describe.each([":root", ".dark", "@theme"])("legacy vars in %s", (sel) => {
-    const lines = block(sel)
-      .split("\n")
-      .filter((l) => /^\s*--(?!wf-|breakpoint-)[a-z0-9-]+:/.test(l));
-
-    it("has a legacy alias set to check", () => {
-      if (sel !== ".dark") expect(lines.length).toBeGreaterThan(0);
-    });
-
-    // .dark holds only --wf-* overrides, so it has no legacy lines to check.
-    it.each(lines.length ? lines.map((l) => [l.trim().split(":")[0], l] as const) : [["(none)", ""]])(
-      "%s is a marked alias with no raw value",
-      (name, line) => {
-        if (!line) return;
-        const value = line.slice(line.indexOf(":") + 1, line.indexOf(";")).trim();
-        expect(value).toMatch(/^var\(--(wf|font)-[a-z-]+\)$|^none$/);
-        if (/shadow/.test(name)) expect(value).toBe("none");
-        if (/grad|glass/.test(name)) expect(value).toMatch(/^var\(--wf-[a-z-]+\)$/);
-        expect(line).toContain("/* alias: remove in P6 */");
-      },
-    );
+  // Phase 6 removed the legacy aliases (shadcn, Aurora, --font-display). The
+  // token blocks hold only --wf-* tokens, and @theme only the width classes, so
+  // nothing can quietly theme a component past the Wayfinding set again.
+  it.each([":root", ".dark", "@theme"])("%s declares only Wayfinding variables", (sel) => {
+    const legacy = Object.keys(parseVars(block(sel))).filter((name) => !/^--(wf|breakpoint)-/.test(name));
+    expect(legacy).toEqual([]);
   });
 
-  it("aliases the shadcn set at the spec's wf tokens", () => {
-    expect(light["--background"]).toBe("var(--wf-bg)");
-    expect(light["--foreground"]).toBe("var(--wf-ink)");
-    expect(light["--card"]).toBe("var(--wf-surface)");
-    expect(light["--popover"]).toBe("var(--wf-surface)");
-    expect(light["--primary"]).toBe("var(--wf-primary)");
-    expect(light["--secondary"]).toBe("var(--wf-soft)");
-    expect(light["--accent"]).toBe("var(--wf-soft)");
-    expect(light["--muted-foreground"]).toBe("var(--wf-muted)");
-    expect(light["--destructive"]).toBe("var(--wf-stop)");
-    expect(light["--border"]).toBe("var(--wf-line)");
-    expect(light["--input"]).toBe("var(--wf-line)");
-    expect(light["--ring"]).toBe("var(--wf-blue)");
-    expect(light["--font-display"]).toBe("var(--font-body)");
-  });
-
-  // Status text (go/hold) is rendered on the legacy -bg aliases (insight chips,
-  // verdict chips, layover pill), so the alias ground must clear 4.5:1 in both
-  // themes. They sit on --wf-surface, which the components were built against.
-  describe.each([
-    ["--aurora-success-bg", "--aurora-success"],
-    ["--aurora-warn-bg", "--aurora-warn"],
-    ["--aurora-layover-bg", "--aurora-layover"],
-  ])("%s consumer pair", (bgAlias, textAlias) => {
-    const resolve = (vars: Record<string, string>, name: string): string => {
-      const ref = light[name].match(/^var\((--wf-[a-z-]+)\)$/)?.[1];
-      if (!ref) throw new Error(`${name} is not a --wf alias`);
-      return vars[ref];
-    };
-    it("is the surface ground", () => {
-      expect(light[bgAlias]).toBe("var(--wf-surface)");
-    });
-    it.each(Object.keys(themes))("text clears 4.5:1 on it in %s", (theme) => {
-      const vars = themes[theme as keyof typeof themes];
-      expect(contrast(resolve(vars, textAlias), resolve(vars, bgAlias))).toBeGreaterThanOrEqual(4.5);
-    });
+  it("has no leftover alias markers or --font-display", () => {
+    expect(css).not.toContain("alias: remove in P6");
+    expect(css).not.toContain("--font-display");
   });
 
   // An unlayered element-wide colour rule beats Tailwind's layered utilities and

@@ -17,8 +17,8 @@ import { AUDIT_ROUTES } from "./audit-routes";
  * dark and checked for horizontal overflow, touch targets under 44px high and
  * bare icon buttons, and visible controls whose text is under 4.5:1 against its
  * effective background; one extra pass at 390 with 200% zoom checks overflow only.
- * A failure must match a non-manual row in `redesign-fixmes.json` (same kind +
- * route + width; `manual` rows are notes for problems the audit cannot see); a non-manual row that no longer fails is "stale" and fails the run.
+ * Any finding fails the run. `redesign-fixmes.json` held the known failures
+ * while the redesign was built; it is now empty, and a row in it fails too.
  *
  * Self-contained: no Docker stack, no auth.setup. It needs a dev server started
  * from this checkout and nothing else:
@@ -55,23 +55,8 @@ interface Failure {
   width: number;
   theme: Theme;
   detail: string;
-  /** Found by the 200% zoom pass (matches only `zoom` rows). */
+  /** Found by the 200% zoom pass. */
   zoom?: boolean;
-}
-
-interface Fixme {
-  id: string;
-  kind: Kind | "legacy-style";
-  route: string;
-  file?: string;
-  widths: number[];
-  /** Row covers the 200% zoom pass only (width 390 at 195 CSS px). */
-  zoom?: boolean;
-  /** Most failures of this kind in any single width x theme pass the row covers. */
-  max?: number;
-  owner: string;
-  note?: string;
-  manual?: boolean;
 }
 
 interface MockEntry {
@@ -91,7 +76,7 @@ function loadFixture(name: string): Fixture {
   return JSON.parse(readFileSync(path.join(FIXTURE_DIR, `${name}.json`), "utf8"));
 }
 
-function loadFixmes(): Fixme[] {
+function loadFixmes(): unknown[] {
   return JSON.parse(readFileSync(path.join(__dirname, "..", "redesign-fixmes.json"), "utf8"));
 }
 
@@ -380,6 +365,11 @@ function hasHeldRequest(fixture: Fixture): boolean {
   return fixture.mocks.some((m) => m.hold);
 }
 
+test("audit: fixme registry is empty", () => {
+  const rows = loadFixmes();
+  expect(rows, `redesign-fixmes.json must stay []: fix the failure instead of registering it\n${JSON.stringify(rows)}`).toEqual([]);
+});
+
 for (const route of AUDIT_ROUTES) {
   test(`audit: ${route.id}`, async ({ browser, baseURL }) => {
     test.setTimeout(300_000);
@@ -436,40 +426,10 @@ for (const route of AUDIT_ROUTES) {
       await zoomContext.close();
     }
 
-    // Compare with the registry. Zoom-pass failures match only `zoom` rows and
-    // normal failures only non-zoom rows; a row also caps how many failures of
-    // its kind one width x theme pass may produce (`max`).
-    const rows = loadFixmes().filter((r) => r.route === route.id && r.kind !== "legacy-style" && !r.manual);
-    const rowFor = (f: Failure) =>
-      rows.find((r) => r.kind === f.kind && Boolean(r.zoom) === Boolean(f.zoom) && r.widths.includes(f.width));
-    const lines: string[] = [];
-    const passCounts = new Map<string, Failure[]>();
-    for (const f of failures) {
-      const row = rowFor(f);
-      if (!row) {
-        lines.push(`unexpected ${f.kind} @ ${f.width}${f.zoom ? " zoom" : ""} ${f.theme} on ${f.route}: ${f.detail}`);
-        continue;
-      }
-      const key = `${row.id}|${f.width}|${f.theme}`;
-      passCounts.set(key, [...(passCounts.get(key) ?? []), f]);
-    }
-    for (const [key, list] of passCounts) {
-      const row = rows.find((r) => r.id === key.split("|")[0]);
-      if (row?.max !== undefined && list.length > row.max) {
-        lines.push(
-          `new ${row.kind} failures beyond ${row.id} (max ${row.max}, found ${list.length} @ ${list[0].width}${row.zoom ? " zoom" : ""} ${list[0].theme}): ${list.map((f) => f.detail).join(" | ")}`,
-        );
-      }
-    }
-    for (const row of rows) {
-      const stillFails = row.widths.every((w) =>
-        failures.some((f) => f.kind === row.kind && f.width === w && Boolean(f.zoom) === Boolean(row.zoom)),
-      );
-      if (!stillFails) {
-        lines.push(`stale fixme, delete the row: ${row.id} (${row.kind}${row.zoom ? " zoom" : ""} @ ${row.widths.join(",")} on ${row.route})`);
-      }
-    }
-    // Always print the raw findings so rows can be written from the output.
+    const lines = failures.map(
+      (f) => `${f.kind} @ ${f.width}${f.zoom ? " zoom" : ""} ${f.theme} on ${f.route}: ${f.detail}`,
+    );
+    // Always print the raw findings so a failure can be read from the output.
     // eslint-disable-next-line no-console
     console.log(`AUDIT_FINDINGS ${JSON.stringify(failures)}`);
     expect(lines, lines.join("\n")).toEqual([]);

@@ -24,10 +24,8 @@ mobile app.
     ID-token → session) → `storage.ts` (`expo-secure-store`). `contract.ts` is
     the `POST /v1/auth/mobile-token` request/response contract.
   - `theme/tokens.ts` — the **Wayfinding design tokens**: `lightTokens` and
-    `darkTokens` (same shape — colours, radii, spacing, Overpass type scale, the
-    AS/UA/DL monogram gradients). Aurora-era keys (`color.textStrong`,
-    `gradient.*`, `shadow.*`, …) survive as aliases until P6; `tokens` is the
-    light set. `theme/index.tsx` exposes `useTheme()` (`{ tokens, scheme, widthClass }`,
+    `darkTokens` (same shape — colours, radii, spacing, Overpass type scale).
+    `theme/index.tsx` exposes `useTheme()` (`{ tokens, scheme, widthClass }`,
     scheme from the OS) / `useThemedStyles()`. `layout/width-class.ts` holds
     the shared width classes (compact < 700, medium 700–1099, expanded
     1100–1399, wide ≥ 1400; `widthClassFor`, `useWidthClass`).
@@ -118,9 +116,9 @@ screen opens with (its `back` slot takes a contract testID such as
 `lib/layout/page-gutter.ts`. `GlassSurface` (imported directly) draws iOS 26
 Liquid Glass on system chrome only: tab bar, New-trip button, the two sheets,
 the chat composer. New screens consume the tokens via `useTheme()` — never
-hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this against the
-`redesign-fixmes.json` registry (a new finding needs a fix or a row; a row
-whose check passes must be deleted).
+hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this and fails
+on any finding (each occurrence reported with its line). `redesign-fixmes.json`
+must stay `[]`: the audit fails on any row.
 
 ## Maestro E2E flows
 

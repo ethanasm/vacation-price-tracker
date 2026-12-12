@@ -8,7 +8,6 @@ const TestRenderer = require('react-test-renderer');
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { StatusChip } = require('../aurora/status-chip.tsx');
 const { AirlineChip, AirlineChipPair } = require('../aurora/airline-chip.tsx');
-const { GradientButton } = require('../aurora/gradient-button.tsx');
 const { SegmentedControl } = require('../aurora/segmented-control.tsx');
 
 function render(node) {
@@ -55,16 +54,6 @@ describe('AirlineChipPair', () => {
     const r = render(React.createElement(AirlineChip, { code: 'ZZ' }));
     assert.equal(r.root.findAllByType('rn-image').length, 0);
     assert.ok(texts(r).includes('ZZ'));
-  });
-});
-
-describe('GradientButton', () => {
-  it('fires onPress', () => {
-    const onPress = mock.fn();
-    const r = render(React.createElement(GradientButton, { label: 'Create trip', onPress }));
-    const btn = r.root.findAllByType('rn-pressable')[0];
-    TestRenderer.act(() => btn.props.onPress?.());
-    assert.equal(onPress.mock.callCount(), 1);
   });
 });
 

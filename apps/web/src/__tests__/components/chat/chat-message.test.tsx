@@ -73,7 +73,6 @@ describe("ChatMessage", () => {
 
       const bubble = container.querySelector(".bg-\\[var\\(--wf-bg\\)\\]");
       expect(bubble).toHaveTextContent("Hi there! How can I help you?");
-      expect(container.querySelector(".bg-muted")).not.toBeInTheDocument();
     });
 
     it("announces the thinking placeholder as a status", () => {

@@ -1,13 +1,6 @@
 import type { ApiFlightOffer, ApiFlightSegment } from "@/lib/api";
 import { getAirlineName, formatDuration } from "@/lib/format";
 
-const CHIP_GRADIENTS: Record<string, string> = {
-  AS: "linear-gradient(135deg,#10617F,#093247)",
-  UA: "linear-gradient(135deg,#2456C9,#13357F)",
-  DL: "linear-gradient(135deg,#C8102E,#7A0A1C)",
-};
-const FALLBACK_GRADIENT = "linear-gradient(135deg,#A78BFA,#7C3AED)";
-
 const AIRPORT_CITIES: Record<string, string> = {
   DEN: "Denver", SFO: "San Francisco", RDM: "Redmond", LAX: "Los Angeles",
   JFK: "New York", SEA: "Seattle", ORD: "Chicago", DFW: "Dallas",
@@ -16,13 +9,10 @@ const AIRPORT_CITIES: Record<string, string> = {
 
 export function airlineChip(
   carrierCode: string | null | undefined,
-): { initials: string; gradient: string } {
+): { initials: string } {
   const code = (carrierCode ?? "").toUpperCase();
-  if (CHIP_GRADIENTS[code]) {
-    return { initials: code, gradient: CHIP_GRADIENTS[code] };
-  }
   const initials = code ? code.slice(0, 2).padEnd(2, code[0] ?? "-") : "--";
-  return { initials, gradient: FALLBACK_GRADIENT };
+  return { initials };
 }
 
 /**

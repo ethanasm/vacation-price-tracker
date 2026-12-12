@@ -1,8 +1,7 @@
 /* The frame every /trips page renders into (used by trips/layout.tsx).
    Gutters follow the width classes: 16 compact, 24 medium, 32 expanded.
-   Below expanded the page scrolls as one document (or, where globals.css
-   still pins the body, inside this frame); from expanded the frame is
-   pinned to the viewport and each page scrolls its own panels. */
+   Below expanded the page scrolls as one document; from expanded the frame
+   is pinned to the viewport and each page scrolls its own panels. */
 .main {
   --g: 16px;
   display: flex;

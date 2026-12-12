@@ -1,16 +1,1 @@
-[
-  {
-    "id": "M-SHELL-1",
-    "kind": "legacy-style",
-    "file": "components/aurora/toggle-row.tsx",
-    "owner": "P6",
-    "note": "ToggleRow uses the native Switch recoloured with tokens, not the square wf.css .sw switch."
-  },
-  {
-    "id": "M-SHELL-2",
-    "kind": "legacy-style",
-    "file": "components/aurora/collapsible-section.tsx",
-    "owner": "P6",
-    "note": "CollapsibleSection's header toggle uses the native Switch recoloured with tokens, not the square wf.css .sw switch."
-  }
-]
+[]

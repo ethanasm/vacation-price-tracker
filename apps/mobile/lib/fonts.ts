@@ -1,8 +1,7 @@
 /**
  * Loads the Overpass family (weights 500–900) used across the Wayfinding UI.
  * Called once during root-layout mount with the splash screen held up until
- * it resolves (see app/_layout.tsx). Re-exports FONT so screens can reference
- * family names without importing tokens twice.
+ * it resolves (see app/_layout.tsx).
  */
 import { useFonts } from 'expo-font';
 import {
@@ -12,9 +11,6 @@ import {
   Overpass_800ExtraBold,
   Overpass_900Black,
 } from '@expo-google-fonts/overpass';
-import { tokens } from './theme/tokens';
-
-export const FONT = tokens.font;
 
 export const APP_FONTS = {
   Overpass_500Medium,

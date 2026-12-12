@@ -16,14 +16,6 @@ export type PriceSnapshot = components['schemas']['PriceSnapshotResponse'];
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
-export type AirlineCode = 'AS' | 'UA' | 'DL';
-
-const AIRLINE: Record<AirlineCode, { colors: readonly [string, string]; label: string }> = {
-  AS: { colors: ['#10617F', '#093247'], label: 'AS' },
-  UA: { colors: ['#2456C9', '#13357F'], label: 'UA' },
-  DL: { colors: ['#C8102E', '#7A0A1C'], label: 'DL' },
-};
-const NEUTRAL: readonly [string, string] = ['#6B6680', '#4A4660'];
 
 /**
  * IATA codes with a verified square logo on the Kiwi image CDN — the corpus
@@ -52,16 +44,9 @@ export function airlineLogoUrl(code?: string | null): string | null {
   return `https://images.kiwi.com/airlines/64x64/${key}.png`;
 }
 
-export function airlineChip(code?: string | null): {
-  code: AirlineCode | null;
-  colors: readonly [string, string];
-  label: string;
-} {
-  const key = (code ?? '').toUpperCase();
-  if (key === 'AS' || key === 'UA' || key === 'DL') {
-    return { code: key, colors: AIRLINE[key].colors, label: AIRLINE[key].label };
-  }
-  return { code: null, colors: NEUTRAL, label: key.slice(0, 2) || '··' };
+/** The monogram chip: the carrier code's first two letters. */
+export function airlineChip(code?: string | null): { label: string } {
+  return { label: (code ?? '').toUpperCase().slice(0, 2) || '··' };
 }
 
 export function stopsBadge(
