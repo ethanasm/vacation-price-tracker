@@ -3,6 +3,7 @@ import { Modal, Pressable, Text, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, Pause, Play, Pencil, Trash2, type LucideIcon } from 'lucide-react-native';
 import { Button } from './button';
+import { GlassSurface } from './glass-surface';
 import { useTheme } from '@/lib/theme';
 import { CENTERED_SHEET_MAX_WIDTH, tripsLayout } from '@/lib/layout/trips-layout';
 import type { TripSummary } from '@/lib/api/client';
@@ -103,12 +104,12 @@ export function TripActionSheet({
           testID="trip-action-sheet-backdrop"
         />
         {shown ? (
-          <View
+          <GlassSurface
             testID="trip-action-sheet"
             accessibilityViewIsModal
             style={[
               styles.sheet,
-              { backgroundColor: c.surface, borderColor: c.ink },
+              { borderColor: c.ink },
               centered
                 ? [styles.sheetCentered, { borderRadius: tokens.radius.panel }]
                 : {
@@ -162,7 +163,7 @@ export function TripActionSheet({
             <View style={styles.cancel}>
               <Button label="Cancel" variant="secondary" onPress={onClose} testID="trip-action-cancel" />
             </View>
-          </View>
+          </GlassSurface>
         ) : null}
       </View>
     </Modal>

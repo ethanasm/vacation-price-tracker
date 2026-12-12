@@ -11,6 +11,7 @@
  * - expanded and wide: Insights moves to a 300 column beside the list, its
  *   cards one per row again.
  */
+import { PAGE_GUTTER } from './page-gutter';
 import type { WidthClass } from './width-class';
 
 export type TripRowLayout = 'stacked' | 'line';
@@ -38,7 +39,7 @@ export function tripsLayout(widthClass: WidthClass): TripsLayout {
   const compact = widthClass === 'compact';
   const beside = widthClass === 'expanded' || widthClass === 'wide';
   return {
-    gutter: compact ? 16 : beside ? 32 : 24,
+    gutter: PAGE_GUTTER[widthClass],
     row: compact ? 'stacked' : 'line',
     insightsBeside: beside,
     insightsWidth: INSIGHTS_COLUMN_WIDTH,

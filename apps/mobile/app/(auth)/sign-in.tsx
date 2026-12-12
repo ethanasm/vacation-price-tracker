@@ -2,12 +2,12 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { AlertCircle, Bed, Bell, Plane, type LucideIcon } from 'lucide-react-native';
+import { AlertCircle, Bed, Bell, Plane } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
+import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useAuth } from '@/lib/auth';
 import { GOOGLE_G } from '@/lib/brand/google-g';
-import { pictogramColors } from '@/components/aurora/pictogram';
-import { Button } from '@/components/aurora';
+import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
 
 /** Original 4-color Google "G" mark drawn from four quarter-arc paths. */
 function GoogleGlyph(): React.JSX.Element {
@@ -36,121 +36,103 @@ function GoogleGlyph(): React.JSX.Element {
 /** Headline size per width class (wf.css `.signin h1`: 44, 64, 80). */
 const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as const;
 
-/**
- * Pictogram tile on the yellow screen. The screen keeps its light (sign)
- * colours in both schemes, so it draws the band's pair (ink tile, sign glyph)
- * the same way `Pictogram` does inside a `SignBand`.
- */
-function SignPict({ icon: Icon, size = 'md' }: { icon: LucideIcon; size?: 'md' | 'sm' }): React.JSX.Element {
-  const { tokens } = useTheme();
-  const { bg, fg } = pictogramColors(tokens.color, 'sign', true);
-  const side = size === 'md' ? 44 : 36;
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[styles.pict, { width: side, height: side, borderRadius: tokens.radius.chip, backgroundColor: bg }]}
-    >
-      <Icon size={20} color={fg} strokeWidth={2.5} />
-    </View>
-  );
-}
-
 export default function SignInScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const { signIn, isSigningIn, error } = useAuth();
   const c = tokens.color;
   const split = widthClass === 'expanded' || widthClass === 'wide';
-  const gutter = widthClass === 'compact' ? 16 : widthClass === 'medium' ? 24 : 32;
+  const gutter = PAGE_GUTTER[widthClass];
   const headlineSize = HEADLINE_SIZE[widthClass];
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: c.sign }]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          split ? styles.contentSplit : styles.contentStack,
-          { paddingHorizontal: gutter },
-        ]}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={split ? styles.pitchSplit : undefined}>
-          <View style={styles.brand}>
-            <SignPict icon={Plane} />
-            <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 17 }}>Price Tracker</Text>
-          </View>
-          <Text
-            accessibilityRole="header"
-            style={{
-              color: c.signInk,
-              fontFamily: tokens.font[900],
-              fontSize: headlineSize,
-              lineHeight: headlineSize,
-              letterSpacing: -0.02 * headlineSize,
-            }}
-          >
-            Know when your trip gets cheaper.
-          </Text>
-          <Text style={{ color: c.signInk, fontFamily: tokens.font[600], fontSize: 17, lineHeight: 24, marginTop: 14, maxWidth: 560 }}>
-            Track the flights and hotel for a trip together, see how today&apos;s price compares with its own history, and
-            get an email when it drops.
-          </Text>
-          <View style={styles.feat}>
-            {(
-              [
-                [Plane, 'Flights'],
-                [Bed, 'Hotels'],
-                [Bell, 'Price alerts'],
-              ] as const
-            ).map(([icon, label]) => (
-              <View key={label} style={styles.featItem}>
-                <SignPict icon={icon} size="sm" />
-                <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 15 }}>{label}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-        <View
-          style={[
-            styles.card,
-            split ? styles.cardSplit : null,
-            { backgroundColor: c.surface, borderColor: c.signInk, borderRadius: tokens.radius.panel },
+    <OnSignProvider>
+      <SafeAreaView style={[styles.fill, { backgroundColor: c.sign }]}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            split ? styles.contentSplit : styles.contentStack,
+            { paddingHorizontal: gutter },
           ]}
+          keyboardShouldPersistTaps="handled"
         >
-          <Text style={{ color: c.ink, fontFamily: tokens.font[800], fontSize: 22 }}>Ready to get started?</Text>
-          <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 15, lineHeight: 21, marginTop: 4, marginBottom: 16 }}>
-            Sign in to create your first trip and start tracking prices.
-          </Text>
-          {error ? (
-            <View
-              accessibilityRole="alert"
-              style={[styles.alert, { borderColor: c.stop, borderRadius: tokens.radius.control }]}
-            >
-              <AlertCircle size={18} color={c.stop} strokeWidth={2.5} />
-              <Text style={{ flex: 1, color: c.stop, fontFamily: tokens.font[700], fontSize: 14.5 }}>{error}</Text>
+          <View style={split ? styles.pitchSplit : undefined}>
+            <View style={styles.brand}>
+              <Pictogram icon={Plane} />
+              <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 17 }}>Price Tracker</Text>
             </View>
-          ) : null}
-          <View style={styles.buttonRow}>
-            <Button
-              label="Continue with Google"
-              variant="secondary"
-              onPress={() => void signIn()}
-              loading={isSigningIn}
-              testID="sign-in-google-button"
-              accessibilityLabel="Continue with Google"
-            />
-            {isSigningIn ? null : (
-              <View style={styles.glyph} pointerEvents="none">
-                <GoogleGlyph />
-              </View>
-            )}
+            <Text
+              accessibilityRole="header"
+              style={{
+                color: c.signInk,
+                fontFamily: tokens.font[900],
+                fontSize: headlineSize,
+                lineHeight: headlineSize,
+                letterSpacing: -0.02 * headlineSize,
+              }}
+            >
+              Know when your trip gets cheaper.
+            </Text>
+            <Text style={{ color: c.signInk, fontFamily: tokens.font[600], fontSize: 17, lineHeight: 24, marginTop: 14, maxWidth: 560 }}>
+              Track the flights and hotel for a trip together, see how today&apos;s price compares with its own history, and
+              get an email when it drops.
+            </Text>
+            <View style={styles.feat}>
+              {(
+                [
+                  [Plane, 'Flights'],
+                  [Bed, 'Hotels'],
+                  [Bell, 'Price alerts'],
+                ] as const
+              ).map(([icon, label]) => (
+                <View key={label} style={styles.featItem}>
+                  <Pictogram icon={icon} size="sm" />
+                  <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 15 }}>{label}</Text>
+                </View>
+              ))}
+            </View>
           </View>
-          <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 12 }}>
-            We never store passwords.
-          </Text>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+          <View
+            style={[
+              styles.card,
+              split ? styles.cardSplit : null,
+              { backgroundColor: c.paper, borderColor: c.signInk, borderRadius: tokens.radius.panel },
+            ]}
+          >
+            <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 22 }}>Ready to get started?</Text>
+            <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 15, lineHeight: 21, marginTop: 4, marginBottom: 16 }}>
+              Sign in to create your first trip and start tracking prices.
+            </Text>
+            {error ? (
+              <View
+                accessibilityRole="alert"
+                style={[styles.alert, { borderColor: c.signInk, borderRadius: tokens.radius.control }]}
+              >
+                <AlertCircle size={18} color={c.signInk} strokeWidth={2.5} />
+                <Text style={{ flex: 1, color: c.signInk, fontFamily: tokens.font[700], fontSize: 14.5 }}>{error}</Text>
+              </View>
+            ) : null}
+            <View style={styles.buttonRow}>
+              <Button
+                label="Continue with Google"
+                variant="secondary"
+                onPress={() => void signIn()}
+                loading={isSigningIn}
+                testID="sign-in-google-button"
+                accessibilityLabel="Continue with Google"
+              />
+              {isSigningIn ? null : (
+                <View style={styles.glyph} pointerEvents="none">
+                  <GoogleGlyph />
+                </View>
+              )}
+            </View>
+            <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 12 }}>
+              We never store passwords.
+            </Text>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </OnSignProvider>
   );
 }
 

@@ -7,6 +7,7 @@ import { MARK_COPY, PURCHASE_MIN_DATE, validatePurchaseForm, type PurchaseForm }
 import { sanitizeDecimal } from '@/lib/trip-form';
 import { Check } from 'lucide-react-native';
 import { Button } from './button';
+import { GlassSurface } from './glass-surface';
 import { FormField } from './form-field';
 import { DateField } from './date-field';
 import { SHEET_ORIENTATIONS } from './sheet-orientations';
@@ -91,11 +92,11 @@ export function MarkBoughtSheet({
           testID="mark-bought-backdrop"
         />
         {copy ? (
-          <View
+          <GlassSurface
             testID="mark-bought-sheet"
             style={[
               styles.sheet,
-              { backgroundColor: c.surface, borderColor: c.ink },
+              { borderColor: c.ink },
               dialog
                 ? [styles.dialog, { borderRadius: tokens.radius.panel }]
                 : {
@@ -161,7 +162,7 @@ export function MarkBoughtSheet({
                 />
               </View>
             </View>
-          </View>
+          </GlassSurface>
         ) : null}
       </KeyboardAvoidingView>
     </Modal>

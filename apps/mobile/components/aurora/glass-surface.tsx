@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Platform, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Platform, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useTheme } from '@/lib/theme';
 import { glassEnabledFor, isGlassAvailable, subscribeReduceTransparency, withAlpha } from '@/lib/glass';
@@ -28,12 +28,11 @@ export function useGlassEnabled(): boolean {
   return glassEnabledFor({ os: Platform.OS, liquidGlass: LIQUID_GLASS, reduceTransparency });
 }
 
-export interface GlassSurfaceProps {
+export interface GlassSurfaceProps extends Omit<ViewProps, 'style' | 'children'> {
   children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   /** Pressable glass (buttons, chips): the system's interactive highlight. */
   interactive?: boolean;
-  testID?: string;
 }
 
 /**
@@ -43,22 +42,22 @@ export interface GlassSurfaceProps {
  * solid surface — byte-for-byte the pre-glass look. Borders, radii and
  * padding come from `style` and apply in both modes; never put content
  * panels on it (they stay flat with ink borders). Import it directly, not
- * via the aurora barrel: it pulls in a native module the component tests stub
- * only for react-native.
+ * via the aurora barrel, so screens that never draw glass don't load the
+ * native module (component tests stub it in `_setup-rn-mocks.cjs`).
  */
-export function GlassSurface({ children, style, interactive, testID }: GlassSurfaceProps): React.JSX.Element {
+export function GlassSurface({ children, style, interactive, ...rest }: GlassSurfaceProps): React.JSX.Element {
   const { tokens, scheme } = useTheme();
   const glass = useGlassEnabled();
   if (!glass) {
     return (
-      <View testID={testID} style={[{ backgroundColor: tokens.color.surface }, style]}>
+      <View {...rest} style={[{ backgroundColor: tokens.color.surface }, style]}>
         {children}
       </View>
     );
   }
   return (
     <GlassView
-      testID={testID}
+      {...rest}
       glassEffectStyle="regular"
       colorScheme={scheme}
       tintColor={withAlpha(tokens.color.surface, GLASS_TINT_ALPHA)}

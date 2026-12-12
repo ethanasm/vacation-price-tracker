@@ -8,14 +8,15 @@
  * heads-up rendering can be checked without waiting on a real drop.
  */
 import React from 'react';
-import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Mail, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react-native';
+import { Mail, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react-native';
 
 import { useTheme } from '@/lib/theme';
+import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
-import { AuroraCard, Button, Pictogram, SignBand, StatusChip } from '@/components/aurora';
+import { AuroraCard, Button, Pictogram, SegmentedControl, SignBand, StatusChip } from '@/components/aurora';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
@@ -93,7 +94,7 @@ function SettingSegmentRow({
   const { tokens } = useTheme();
   const c = tokens.color;
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={flagLabel(setting.name)}>
+    <View>
       <Text style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}>
         {flagLabel(setting.name)}
       </Text>
@@ -107,38 +108,18 @@ function SettingSegmentRow({
       >
         {setting.description}
       </Text>
-      <View style={[styles.segmentGroup, { borderColor: c.ink, borderRadius: tokens.radius.control }]}>
-        {setting.allowed_values.map((value, index) => {
-          const active = setting.value === value;
-          return (
-            <Pressable
-              key={value}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: active, disabled }}
-              accessibilityLabel={valueLabel(value)}
-              testID={`settings-setting-${setting.name}-${value}`}
-              disabled={disabled}
-              onPress={() => {
-                if (!active) onSelect(value);
-              }}
-              style={[
-                styles.segmentButton,
-                index > 0 ? { borderLeftWidth: 2, borderLeftColor: c.ink } : null,
-                { backgroundColor: active ? c.primary : 'transparent' },
-              ]}
-            >
-              <Text
-                style={{
-                  color: active ? c.onPrimary : c.ink,
-                  fontFamily: tokens.font[700],
-                  fontSize: 14.5,
-                }}
-              >
-                {valueLabel(value)}
-              </Text>
-            </Pressable>
-          );
-        })}
+      <View style={styles.segmentGap}>
+        <SegmentedControl
+          accessibilityLabel={flagLabel(setting.name)}
+          disabled={disabled}
+          value={setting.value}
+          onChange={onSelect}
+          options={setting.allowed_values.map((value) => ({
+            value,
+            label: valueLabel(value),
+            testID: `settings-setting-${setting.name}-${value}`,
+          }))}
+        />
       </View>
     </View>
   );
@@ -307,21 +288,10 @@ export default function SettingsScreen(): React.JSX.Element {
 
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
-      <SignBand
-        title="Settings"
-        actions={
-          <Button
-            label="Back"
-            variant="quiet"
-            icon={ArrowLeft}
-            onPress={() => router.back()}
-            testID="settings-back"
-          />
-        }
-      />
+      <SignBand title="Settings" back={{ label: 'Back', onPress: () => router.back(), testID: 'settings-back' }} />
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingHorizontal: GUTTER[widthClass] }]}
+        contentContainerStyle={[styles.scroll, { paddingHorizontal: PAGE_GUTTER[widthClass] }]}
         testID="settings-scroll-region"
       >
         <View style={styles.column}>
@@ -357,9 +327,6 @@ export default function SettingsScreen(): React.JSX.Element {
   );
 }
 
-/** Page gutter by width class (spec: 16, 24, 32), matching SignBand. */
-const GUTTER = { compact: 16, medium: 24, expanded: 32, wide: 32 } as const;
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   scroll: { paddingTop: 16, paddingBottom: 32 },
@@ -368,18 +335,5 @@ const styles = StyleSheet.create({
   cardSpinner: { marginVertical: 12 },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   rowDivider: { borderTopWidth: 2, marginTop: 12, paddingTop: 12 },
-  segmentGroup: {
-    flexDirection: 'row',
-    alignSelf: 'stretch',
-    borderWidth: 2,
-    overflow: 'hidden',
-    marginTop: 10,
-  },
-  segmentButton: {
-    flex: 1,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  segmentGap: { marginTop: 10 },
 });

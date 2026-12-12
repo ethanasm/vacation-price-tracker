@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { MessageCircle, Send } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
+import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import { parseSseChunk, initSseState, type SseState } from '@/lib/chat-stream';
 import { ChatBubble } from '@/components/aurora/chat-bubble';
@@ -17,6 +18,7 @@ import { QuickReplyChips } from '@/components/aurora/quick-reply-chips';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { SignBand } from '@/components/aurora/sign-band';
 import { Button } from '@/components/aurora/button';
+import { GlassSurface, useGlassEnabled } from '@/components/aurora/glass-surface';
 import { Pictogram } from '@/components/aurora/pictogram';
 
 interface Message {
@@ -27,9 +29,6 @@ interface Message {
   /** The assistant bubble is one of the two failure messages. */
   failed?: boolean;
 }
-
-/** Page gutter by width class (spec: 16, 24, 32), as SignBand uses. */
-const GUTTER = { compact: 16, medium: 24, expanded: 32, wide: 32 } as const;
 
 const QUICK_REPLIES = ['Track a new trip', 'Cheapest week to Maui?', 'Show my alerts'];
 
@@ -67,7 +66,8 @@ function applyState(
 export default function ChatScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
-  const gutter = GUTTER[widthClass];
+  const gutter = PAGE_GUTTER[widthClass];
+  const glass = useGlassEnabled();
   const api = useApiClient();
 
   const [messages, setMessages] = React.useState<Message[]>([]);
@@ -204,6 +204,8 @@ export default function ChatScreen(): React.JSX.Element {
         </ScrollView>
 
         <View style={[styles.inputBar, { backgroundColor: c.bg, paddingHorizontal: gutter }]}>
+          {/* iOS 26 Liquid Glass behind the composer, over bg like the tab bar; solid bg elsewhere. */}
+          {glass ? <GlassSurface style={StyleSheet.absoluteFill} pointerEvents="none" /> : null}
           <View style={[styles.column, styles.inputRow]}>
             <TextInput
               testID="chat-input"

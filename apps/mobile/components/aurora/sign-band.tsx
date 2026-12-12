@@ -1,9 +1,9 @@
 import React, { type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft, type LucideIcon } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
-import type { WidthClass } from '@/lib/layout/width-class';
+import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 
 /**
  * True inside a SignBand. The band keeps its light (sign) colours in both
@@ -27,14 +27,17 @@ export function OnSignProvider({ children }: { children: ReactNode }): React.JSX
   return <OnSignContext.Provider value>{children}</OnSignContext.Provider>;
 }
 
-/** Page gutter by width class (spec: 16, 24, 32). */
-const GUTTER: Record<WidthClass, number> = { compact: 16, medium: 24, expanded: 32, wide: 32 };
-
 export interface SignBandProps {
   title: string;
   kicker?: string;
   subtitle?: string;
-  back?: { label: string; onPress: () => void };
+  /**
+   * Labelled back control on the left of the top row. `testID` defaults to
+   * `sign-band-back`; screens whose back/close control carries a Maestro
+   * contract testID (`settings-back`, `create-trip-close`) pass it here.
+   * `icon` defaults to a left arrow; the form modals pass `X` for Close.
+   */
+  back?: { label: string; onPress: () => void; testID?: string; icon?: LucideIcon };
   actions?: ReactNode;
 }
 
@@ -46,6 +49,7 @@ export interface SignBandProps {
  */
 export function SignBand({ title, kicker, subtitle, back, actions }: SignBandProps): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
+  const BackIcon = back?.icon ?? ArrowLeft;
   const insets = useSafeAreaInsets();
   const c = tokens.color;
   const titleSize = tokens.type.pageTitle.byWidth?.[widthClass] ?? tokens.type.pageTitle.fontSize;
@@ -57,20 +61,20 @@ export function SignBand({ title, kicker, subtitle, back, actions }: SignBandPro
         testID="sign-band"
         style={[
           styles.band,
-          { backgroundColor: c.sign, paddingTop: insets.top, paddingHorizontal: GUTTER[widthClass] },
+          { backgroundColor: c.sign, paddingTop: insets.top, paddingHorizontal: PAGE_GUTTER[widthClass] },
         ]}
       >
         {showTopRow ? (
           <View style={styles.topRow}>
             {back ? (
               <Pressable
-                testID="sign-band-back"
+                testID={back.testID ?? 'sign-band-back'}
                 accessibilityRole="button"
                 accessibilityLabel={back.label}
                 onPress={back.onPress}
                 style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
               >
-                <ArrowLeft size={20} color={c.signInk} strokeWidth={2} />
+                <BackIcon size={20} color={c.signInk} strokeWidth={2} />
                 <Text style={[styles.backLabel, { color: c.signInk, fontFamily: tokens.font[700] }]}>
                   {back.label}
                 </Text>

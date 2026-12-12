@@ -24,7 +24,7 @@ import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/lib/theme';
-import type { WidthClass } from '@/lib/layout/width-class';
+import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
@@ -72,9 +72,6 @@ const ADULT_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
   value: String(i + 1),
   label: i === 0 ? '1 Adult' : `${i + 1} Adults`,
 }));
-
-/** Page gutter by width class (spec: 16, 24, 32), matching the sign band. */
-const GUTTER: Record<WidthClass, number> = { compact: 16, medium: 24, expanded: 32, wide: 32 };
 
 /** Which form card a validation error belongs to, for scroll-to-first-error. */
 type ErrorCard = 'details' | 'flight' | 'hotel';
@@ -294,14 +291,12 @@ export default function NewTripScreen(): React.JSX.Element {
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <SignBand
           title="Create new trip"
-          actions={
-            <Button label="Close" icon={X} variant="secondary" onPress={requestClose} testID="create-trip-close" />
-          }
+          back={{ label: 'Close', onPress: requestClose, testID: 'create-trip-close', icon: X }}
         />
 
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={[styles.scroll, { paddingHorizontal: GUTTER[widthClass] }]}
+          contentContainerStyle={[styles.scroll, { paddingHorizontal: PAGE_GUTTER[widthClass] }]}
           keyboardShouldPersistTaps="handled"
         >
           {/* zIndex keeps the airport dropdown overlay above the sibling cards

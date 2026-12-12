@@ -116,7 +116,8 @@ describe('TripActionSheet layout', () => {
     const modal = r.root.findByType('rn-modal');
     assert.equal(modal.props.visible, true);
     assert.equal(modal.props.animationType, 'slide');
-    assert.ok(modal.props.supportedOrientations.includes('landscape'));
+    assert.ok(modal.props.supportedOrientations.includes('landscape-left'));
+    assert.ok(modal.props.supportedOrientations.includes('landscape-right'));
     assert.ok(modal.props.supportedOrientations.includes('portrait'));
     assert.equal(sheetStyle(r).borderBottomWidth, 0);
   });

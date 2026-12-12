@@ -27,6 +27,7 @@ import {
 } from 'lucide-react-native';
 import { useApiClient } from '@/lib/api/provider';
 import { useTheme, formatUsd } from '@/lib/theme';
+import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
 import { Button } from '@/components/aurora/button';
 import { Pictogram } from '@/components/aurora/pictogram';
@@ -460,7 +461,7 @@ function TripDetailBody({
     nothingLeft,
     sideRows: sideRowCount(trip),
   });
-  const gutter = GUTTER[widthClass];
+  const gutter = PAGE_GUTTER[widthClass];
 
   const purchaseNoticeLine = purchaseNotice ? (
     <Text
@@ -802,9 +803,6 @@ function TripDetailBody({
 /** Pick column beside the verdict (wf.css `.trip.full` columns). */
 const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expanded: 264, wide: 360 };
 
-/** Page gutter by width class (spec: 16, 24, 32), as SignBand uses. */
-const GUTTER: Record<WidthClass, number> = { compact: 16, medium: 24, expanded: 32, wide: 32 };
-
 /** A flat surface panel (wf.css `.panel`). */
 function Panel({ children }: { children: React.ReactNode }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -990,7 +988,7 @@ function ShowMore({ count, onPress }: { count: number; onPress: () => void }): R
 function TripStatusScreen({ onBack, children }: { onBack: () => void; children: React.ReactNode }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const insets = useSafeAreaInsets();
-  const gutter = GUTTER[widthClass];
+  const gutter = PAGE_GUTTER[widthClass];
   return (
     <View style={[styles.fill, { backgroundColor: tokens.color.bg }]}>
       <TripBand trip={null} gutter={gutter} topInset={insets.top} onBack={onBack} refresh={null} />

@@ -7,6 +7,7 @@ import { AuroraCard, Button, Pictogram, SignBand, type PictogramTone } from '@/c
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { TripCard } from '@/components/aurora/trip-card';
 import { TripActionSheet } from '@/components/aurora/trip-action-sheet';
+import { GlassSurface, useGlassEnabled } from '@/components/aurora/glass-surface';
 import { InsightsSection } from '@/components/aurora/insights-section';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
@@ -69,6 +70,7 @@ function EmptyPanel({
 export default function TripsScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const layout = tripsLayout(widthClass);
+  const glass = useGlassEnabled();
   const router = useRouter();
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -257,9 +259,26 @@ export default function TripsScreen(): React.JSX.Element {
 
       <View style={[styles.fill, styles.body]}>{renderBody()}</View>
 
-      {/* The labelled "New trip" button (wf.css `.fab`), both platforms. */}
+      {/*
+        The labelled "New trip" button (wf.css `.fab`), both platforms. On iOS 26
+        (Reduce Transparency off) it floats as interactive Liquid Glass: an ink
+        outline on the surface-tinted glass, the tab bar's contrast pair. Elsewhere
+        it is the solid primary button.
+      */}
       <View style={[styles.fab, { right: layout.gutter }]}>
-        <Button label="New trip" icon={Plus} testID="new-trip-fab" onPress={() => router.push('/trip/new')} />
+        {glass ? (
+          <GlassSurface interactive style={{ borderRadius: tokens.radius.control }}>
+            <Button
+              label="New trip"
+              icon={Plus}
+              variant="secondary"
+              testID="new-trip-fab"
+              onPress={() => router.push('/trip/new')}
+            />
+          </GlassSurface>
+        ) : (
+          <Button label="New trip" icon={Plus} testID="new-trip-fab" onPress={() => router.push('/trip/new')} />
+        )}
       </View>
 
       <TripActionSheet
