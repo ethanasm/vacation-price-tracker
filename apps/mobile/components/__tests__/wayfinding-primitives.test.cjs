@@ -7,7 +7,6 @@ const TestRenderer = require('react-test-renderer');
 
 const { ThemeProvider, lightTokens, darkTokens } = require('../../lib/theme/index.tsx');
 const { Button, buttonColors } = require('../aurora/button.tsx');
-const { GradientButton } = require('../aurora/gradient-button.tsx');
 const { StatusChip, chipLook } = require('../aurora/status-chip.tsx');
 const { SignBand, OnSignProvider } = require('../aurora/sign-band.tsx');
 const { GlassSurface } = require('../aurora/glass-surface.tsx');
@@ -145,43 +144,6 @@ describe('Button', () => {
     assert.equal(buttonColors(D, 'secondary', true).border, D.signInk);
     assert.equal(buttonColors(D, 'danger', true).fg, D.signInk);
     assert.equal(buttonColors(D, 'quiet', true).fg, D.signInk);
-  });
-});
-
-describe('GradientButton (alias of Button)', () => {
-  it('maps primary onto the Button primary look', () => {
-    const r = render(React.createElement(GradientButton, { label: 'Create trip', onPress: () => {} }));
-    const style = pressStyle(button(r));
-    assert.equal(style.backgroundColor, L.primary);
-    assert.ok(style.minHeight >= 44);
-  });
-
-  it('maps secondary onto the Button secondary look', () => {
-    const r = render(React.createElement(GradientButton, { label: 'Cancel', onPress: () => {}, variant: 'secondary' }));
-    const style = pressStyle(button(r));
-    assert.equal(style.backgroundColor, 'transparent');
-    assert.equal(style.borderColor, L.ink);
-  });
-
-  it('keeps testID and accessibilityLabel, and the loading/disabled props', () => {
-    const r = render(
-      React.createElement(GradientButton, {
-        label: 'Save',
-        onPress: () => {},
-        testID: 'create-trip-submit',
-        accessibilityLabel: 'Save trip',
-        loading: true,
-      }),
-    );
-    const btn = byTestId(r, 'create-trip-submit');
-    assert.equal(btn.props.accessibilityLabel, 'Save trip');
-    assert.equal(btn.props.disabled, true);
-    assert.equal(r.root.findAllByType('rn-activityindicator').length, 1);
-  });
-
-  it('renders no gradient', () => {
-    const r = render(React.createElement(GradientButton, { label: 'Go', onPress: () => {} }));
-    assert.equal(r.root.findAll((n) => n.type === 'LinearGradient' || n.type === 'rn-lineargradient').length, 0);
   });
 });
 

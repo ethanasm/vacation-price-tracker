@@ -23,7 +23,6 @@ const RN_STUB = path.join(STUB_DIR, '_rn-stub.cjs');
 const ICON_STUB = path.join(STUB_DIR, '_icons-stub.cjs');
 const SAFE_AREA_STUB = path.join(STUB_DIR, '_safe-area-stub.cjs');
 const SVG_STUB = path.join(STUB_DIR, '_svg-stub.cjs');
-const LINEAR_GRADIENT_STUB = path.join(STUB_DIR, '_linear-gradient-stub.cjs');
 const GLASS_EFFECT_STUB = path.join(STUB_DIR, '_glass-effect-stub.cjs');
 
 const REPLACEMENTS = new Map([
@@ -31,7 +30,6 @@ const REPLACEMENTS = new Map([
   ['lucide-react-native', ICON_STUB],
   ['react-native-safe-area-context', SAFE_AREA_STUB],
   ['react-native-svg', SVG_STUB],
-  ['expo-linear-gradient', LINEAR_GRADIENT_STUB],
   ['expo-glass-effect', GLASS_EFFECT_STUB],
 ]);
 

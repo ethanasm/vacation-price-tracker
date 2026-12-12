@@ -68,8 +68,10 @@ const hotels = [
 ] as never[];
 
 test('airlineChip maps known carriers and falls back to null', () => {
-  assert.deepEqual(airlineChip('AS').colors, ['#10617F', '#093247']);
+  assert.equal(airlineChip('as').label, 'AS');
   assert.equal(airlineChip('UA').label, 'UA');
+  assert.equal(airlineChip('B6X').label, 'B6');
+  assert.equal(airlineChip(null).label, '··');
   assert.equal(airlineChip('DL').code, 'DL');
   assert.equal(airlineChip('XX').code, null);
   assert.equal(airlineChip(null).code, null);
