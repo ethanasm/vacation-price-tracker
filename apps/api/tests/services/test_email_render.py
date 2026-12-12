@@ -282,7 +282,7 @@ def test_health_digest_escapes_check_and_flag_text():
         _assert_escaped(html, payload)
         assert "<img" not in html
         assert "<script" not in html
-        assert "&" not in subject
+        assert subject == "[VPT health] FAIL — 1 failing check"
 
 
 def test_ampersands_in_text_are_escaped_once():
@@ -305,4 +305,15 @@ def test_autoescape_is_on_for_html_templates_whatever_their_extension():
     assert _env.autoescape("x.html") is True
     # A plain-text template stays unescaped: no "&amp;" in text emails.
     assert _env.autoescape("daily_digest.txt.j2") is False
+    assert _env.autoescape("A.HTML.J2") is True
+    assert _env.autoescape("welcome.j2") is True
     assert _env.from_string("{{ v }}").render(v="a & b") == "a &amp; b"
+
+
+def test_every_shipped_html_template_autoescapes():
+    from app.services.email_render import _TEMPLATE_DIR, _env
+
+    names = [p.name for p in _TEMPLATE_DIR.iterdir() if p.is_file()]
+    assert names
+    for name in names:
+        assert _env.autoescape(name) is (not name.endswith(".txt.j2")), name
