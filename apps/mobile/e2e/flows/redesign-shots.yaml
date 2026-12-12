@@ -105,7 +105,7 @@ tags:
             - tapOn:
                 id: "new-trip-fab"
             - assertVisible:
-                id: "create-trip-name-input"
+                id: "create-trip-origin-input"
 
       # Edit is reached from the trip card's long-press action sheet.
       - runFlow:
@@ -124,7 +124,7 @@ tags:
             - tapOn:
                 id: "trip-action-edit"
             - assertVisible:
-                id: "edit-trip-name-input"
+                id: "edit-trip-origin-input"
 
       - runFlow:
           when:
