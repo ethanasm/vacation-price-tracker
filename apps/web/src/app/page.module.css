@@ -79,15 +79,21 @@
   gap: 10px;
 }
 
-/* The sign-in card sits on the sign colour with a sign-ink rule. */
+/* The sign-in card sits on the sign colour with a sign-ink rule. It is paper
+   white in both themes (wf.css .gcard), so its controls read the sign pair
+   rather than the page's theme tokens. */
 .card {
   width: 100%;
   max-width: 440px;
   padding: 18px;
   border: 2px solid var(--wf-sign-ink);
   border-radius: var(--wf-radius-panel);
-  background: var(--wf-surface);
-  color: var(--wf-ink);
+  background: var(--wf-paper);
+  color: var(--wf-sign-ink);
+  --wf-ink: var(--wf-sign-ink);
+  --wf-muted: var(--wf-sign-muted);
+  --wf-blue: var(--wf-sign-ink);
+  --wf-surface: var(--wf-paper);
 }
 
 .card h2 {

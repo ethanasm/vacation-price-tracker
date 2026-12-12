@@ -594,7 +594,7 @@ export default function DashboardPage() {
     : "Refresh all";
 
   const bandActions = (
-    <span className={styles.bandActions}>
+    <>
       <Button variant="outline" onClick={handleRefreshAll} disabled={isRefreshing || trips.length === 0}>
         <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} aria-hidden="true" />
         {refreshLabel}
@@ -624,7 +624,7 @@ export default function DashboardPage() {
       </AlertDialog>
       <ChatToggle isExpanded={isChatExpanded} onToggle={setChatExpanded} />
       <NewTripLink />
-    </span>
+    </>
   );
 
   let list: ReactNode;

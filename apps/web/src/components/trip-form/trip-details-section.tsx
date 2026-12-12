@@ -135,7 +135,6 @@ export function TripDetailsSection({
           <div className={styles.field}>
             <Label className={styles.fieldLabel}>Departure Date</Label>
             <DatePicker
-              className="whitespace-normal"
               date={departDate}
               onSelect={onDepartDateChange}
               placeholder="Select departure"
@@ -150,7 +149,6 @@ export function TripDetailsSection({
             <div className={styles.field}>
               <Label className={styles.fieldLabel}>Return Date</Label>
               <DatePicker
-                className="whitespace-normal"
                 date={returnDate}
                 onSelect={onReturnDateChange}
                 placeholder="Select return"

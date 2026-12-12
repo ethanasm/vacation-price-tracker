@@ -43,6 +43,7 @@
   --wf-sign-muted: #4A4530;
   --wf-bg: #EEF0F2;
   --wf-surface: #FFFFFF;
+  --wf-paper: #FFFFFF; /* white in both themes: cards that sit on the sign colour */
   --wf-soft: #D9DDE2;
   --wf-line: #D9DDE2;
   --wf-ink: #1B1D21;
@@ -154,6 +155,7 @@
   --wf-sign-muted: #4A4530;
   --wf-bg: #111316;
   --wf-surface: #1E2126;
+  --wf-paper: #FFFFFF;
   --wf-soft: #33383F;
   --wf-line: #33383F;
   --wf-ink: #F4F5F6;

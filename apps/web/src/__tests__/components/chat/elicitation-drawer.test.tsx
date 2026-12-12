@@ -11,13 +11,10 @@ import type { ElicitationData } from "../../../lib/chat-types";
 jest.setTimeout(10000);
 
 // Mock CSS modules
-jest.mock("../../../components/trip-form/trip-details-section.module.css", () =>
+jest.mock("../../../components/trip-form/form-section.module.css", () =>
   new Proxy({}, { get: (_target, prop) => prop })
 );
 jest.mock("../../../components/trip-form/flight-prefs-section.module.css", () =>
-  new Proxy({}, { get: (_target, prop) => prop })
-);
-jest.mock("../../../components/trip-form/hotel-prefs-section.module.css", () =>
   new Proxy({}, { get: (_target, prop) => prop })
 );
 jest.mock("../../../components/trip-form/collapsible-section.module.css", () =>

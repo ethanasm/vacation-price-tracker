@@ -111,7 +111,6 @@ export function HotelPrefsSection({
       ) : (
         <div className={shared.toggleRow}>
           <Checkbox
-            className="before:-inset-[12px]"
             id="track-hotels"
             aria-labelledby="track-hotels-label"
             checked={trackEnabled}

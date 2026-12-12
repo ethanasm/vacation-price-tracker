@@ -114,9 +114,7 @@ function AdminFlagsCard() {
                     handleSelectValue(setting.name, value);
                   }
                 }}
-                // globals.css still sets `button { color }` unlayered, which beats the
-                // utility in Segmented's selected state (ink on ink in light mode).
-                className="max-w-full [&_[aria-checked=true]]:!text-[var(--wf-on-primary)]"
+                className="max-w-full"
               />
               <span className="text-[13px] text-[var(--wf-muted)]">
                 {setting.description}

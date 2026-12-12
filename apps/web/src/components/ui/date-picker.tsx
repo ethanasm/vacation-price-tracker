@@ -44,7 +44,7 @@ export function DatePicker({
           variant="outline"
           disabled={disabled}
           className={cn(
-            "relative min-h-12 w-full !justify-start bg-[var(--wf-surface)] !pl-10 text-left font-normal",
+            "relative min-h-12 w-full !justify-start whitespace-normal bg-[var(--wf-surface)] py-2 !pl-10 text-left font-normal",
             !date && "text-[var(--wf-muted)]",
             className
           )}

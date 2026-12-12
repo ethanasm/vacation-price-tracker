@@ -64,7 +64,6 @@ export function FlightPrefsSection({
       ) : (
         <div className={shared.toggleRow}>
           <Checkbox
-            className="before:-inset-[12px]"
             id="track-flights"
             aria-labelledby="track-flights-label"
             checked={trackEnabled}

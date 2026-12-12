@@ -9,6 +9,7 @@ const WF_NAMES = [
   "sign-muted",
   "bg",
   "surface",
+  "paper",
   "soft",
   "line",
   "ink",
@@ -111,6 +112,11 @@ describe("Wayfinding tokens", () => {
     it("sign-ink and sign-muted on sign are at least 4.5:1", () => {
       expect(contrast(hex("sign-ink"), hex("sign"))).toBeGreaterThanOrEqual(4.5);
       expect(contrast(hex("sign-muted"), hex("sign"))).toBeGreaterThanOrEqual(4.5);
+    });
+    it("paper is white and carries sign-ink and sign-muted at 4.5:1", () => {
+      expect(hex("paper").toUpperCase()).toBe("#FFFFFF");
+      expect(contrast(hex("sign-ink"), hex("paper"))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex("sign-muted"), hex("paper"))).toBeGreaterThanOrEqual(4.5);
     });
   });
 

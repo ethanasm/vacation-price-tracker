@@ -34,17 +34,6 @@
   margin: 0 calc(-1 * var(--g)) 20px;
 }
 
-/* The band's actions sit on the sign colour in both themes: re-point the
-   tokens the buttons read so outline, destructive and primary read as ink. */
-.bandActions {
-  display: contents;
-  --wf-ink: var(--wf-sign-ink);
-  --wf-stop: var(--wf-sign-ink);
-  --wf-blue: var(--wf-sign-ink);
-  --wf-primary: var(--wf-sign-ink);
-  --wf-on-primary: var(--wf-sign);
-}
-
 /* Home: insights, trip list and chat on named grid areas (wf.css .home).
    - Compact and medium: insights above the list; the chat is a drawer.
    - Expanded: insights column beside the list; with chat open, insights

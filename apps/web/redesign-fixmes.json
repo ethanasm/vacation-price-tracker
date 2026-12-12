@@ -280,15 +280,6 @@
     "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +5 more"
   },
   {
-    "id": "W-SHELL-1",
-    "kind": "legacy-style",
-    "route": "*",
-    "file": "src/app/layout.module.css",
-    "widths": [],
-    "owner": "P2-Z",
-    "note": "Colour literals / off-grid media queries: max820. Move to --wf-* tokens and the 700/1100/1400 width classes."
-  },
-  {
     "id": "W-TRIP-21",
     "kind": "legacy-style",
     "route": "trip-round",
