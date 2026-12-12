@@ -332,6 +332,12 @@ describe("InsightsColumn", () => {
   it("passes the page's class to the column", async () => {
     render(<InsightsColumn version={0} listState="ready" className="insightsArea" />);
     expect(screen.getByTestId("insights")).toHaveClass("insightsArea");
+    expect(screen.getByTestId("insights")).not.toHaveClass("withChat");
+  });
+
+  it("marks the section when the chat column is open, so expanded lays it out as a band", async () => {
+    render(<InsightsColumn version={0} listState="ready" chatOpen />);
+    expect(screen.getByTestId("insights")).toHaveClass("withChat");
   });
 
   describe("hidden", () => {

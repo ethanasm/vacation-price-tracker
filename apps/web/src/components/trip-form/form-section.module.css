@@ -1,0 +1,114 @@
+/* Shared Wayfinding styles for the trip-form sections (new and edit trip). */
+
+.section {
+  background: var(--wf-surface);
+  color: var(--wf-ink);
+  border-radius: var(--wf-radius-panel);
+  padding: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.sectionTitle {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+  margin: 0;
+}
+
+.sectionContent {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.fieldStack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.fieldStack[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+/* Field grids: one column at compact, paired from medium (700). */
+.gridTwo,
+.gridThree {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 700px) {
+  .gridTwo {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gridThree {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--wf-ink);
+}
+
+.fieldError {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--wf-stop);
+}
+
+/* Airport errors keep their line once the fields pair up, so the paired
+   column does not jump. Stacked at compact, an empty line is not reserved. */
+.fieldErrorReserved {
+  min-height: 1.3em;
+}
+
+@media (max-width: 699px) {
+  .fieldErrorReserved[data-empty="true"] {
+    display: none;
+  }
+}
+
+.fieldHint {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--wf-muted);
+}
+
+/* Checkbox or switch with its visible label, 44 high. */
+.toggleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.toggleText {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--wf-ink);
+  cursor: pointer;
+}

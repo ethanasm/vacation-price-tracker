@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Plane, MapPin } from "lucide-react";
 import { Input } from "../ui/input";
+import { Pictogram } from "../ui/pictogram";
 import type { LocationResult } from "../../lib/api";
 import styles from "./airport-autocomplete.module.css";
 
@@ -144,13 +145,11 @@ export function AirportAutocomplete({
               onClick={() => handleSelect(location)}
               onMouseEnter={() => setHighlightedIndex(index)}
             >
-              <div className={styles.optionIcon}>
-                {location.type === "AIRPORT" ? (
-                  <Plane size={16} />
-                ) : (
-                  <MapPin size={16} />
-                )}
-              </div>
+              <Pictogram
+                icon={location.type === "AIRPORT" ? Plane : MapPin}
+                tone={index === highlightedIndex ? "sign" : "mute"}
+                size="sm"
+              />
               <div className={styles.optionContent}>
                 <div className={styles.optionMain}>
                   <span className={styles.optionCode}>{location.code}</span>

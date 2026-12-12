@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { HotelPrefsSection } from "../components/trip-form/hotel-prefs-section";
 import { baseTripFormData } from "@/lib/fixtures/trip-form";
 
-jest.mock("../components/trip-form/hotel-prefs-section.module.css", () => new Proxy({}, {
+jest.mock("../components/trip-form/form-section.module.css", () => new Proxy({}, {
   get: (_target, prop) => prop,
 }));
 

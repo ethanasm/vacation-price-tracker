@@ -11,13 +11,10 @@ import type { ElicitationData } from "../../../lib/chat-types";
 jest.setTimeout(10000);
 
 // Mock CSS modules
-jest.mock("../../../components/trip-form/trip-details-section.module.css", () =>
+jest.mock("../../../components/trip-form/form-section.module.css", () =>
   new Proxy({}, { get: (_target, prop) => prop })
 );
 jest.mock("../../../components/trip-form/flight-prefs-section.module.css", () =>
-  new Proxy({}, { get: (_target, prop) => prop })
-);
-jest.mock("../../../components/trip-form/hotel-prefs-section.module.css", () =>
   new Proxy({}, { get: (_target, prop) => prop })
 );
 jest.mock("../../../components/trip-form/collapsible-section.module.css", () =>
@@ -99,7 +96,7 @@ describe("ElicitationDrawer", () => {
         />
       );
 
-      expect(screen.queryByText("Complete Trip Details")).not.toBeInTheDocument();
+      expect(screen.queryByText("Complete trip details")).not.toBeInTheDocument();
     });
 
     it("renders the drawer when elicitation is provided", () => {
@@ -111,7 +108,7 @@ describe("ElicitationDrawer", () => {
         />
       );
 
-      expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+      expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       expect(
         screen.getByText("Fill in the remaining details to create your trip.")
       ).toBeInTheDocument();

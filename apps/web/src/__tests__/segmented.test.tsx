@@ -68,3 +68,37 @@ describe("Segmented", () => {
     expect(radio("Gamma")).toHaveFocus();
   });
 });
+
+describe("Segmented options", () => {
+  const three = [
+    { value: "a", label: "Alpha" },
+    { value: "b", label: "Beta" },
+    { value: "c", label: "Gamma" },
+  ];
+  const radio = (name: string) => screen.getByRole("radio", { name });
+
+  it("manual activation: arrows move focus only, Enter or click commits", () => {
+    const onChange = jest.fn();
+    render(<Segmented value="a" onChange={onChange} options={three} label="Letters" activation="manual" />);
+    fireEvent.keyDown(radio("Alpha"), { key: "ArrowRight" });
+    fireEvent.keyDown(radio("Beta"), { key: "ArrowRight" });
+    expect(radio("Gamma")).toHaveFocus();
+    expect(radio("Gamma")).toHaveAttribute("tabindex", "0");
+    expect(radio("Alpha")).toHaveAttribute("aria-checked", "true");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(radio("Gamma"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("c");
+  });
+
+  it("disabled: ignores clicks and keys but stays focusable", () => {
+    const onChange = jest.fn();
+    render(<Segmented value="a" onChange={onChange} options={three} label="Letters" disabled />);
+    expect(screen.getByRole("radiogroup")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(radio("Beta"));
+    fireEvent.keyDown(radio("Alpha"), { key: "ArrowRight" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(radio("Alpha")).not.toBeDisabled();
+    expect(radio("Alpha")).toHaveAttribute("aria-disabled", "true");
+  });
+});

@@ -43,6 +43,7 @@
 
 .title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 32px;
   line-height: 1.05;
   font-weight: 900;
@@ -51,6 +52,7 @@
 
 .subtitle {
   margin: 4px 0 0;
+  overflow-wrap: anywhere;
   font-size: 15px;
   font-weight: 700;
   color: var(--wf-sign-muted);
@@ -61,6 +63,18 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  /* Controls in the band sit on sign yellow in both themes, so re-point the
+     tokens the button primitive reads at the sign pair (wf.css .band). Menus
+     and dialogs portal out of the band and keep the page tokens. */
+  --wf-ink: var(--wf-sign-ink);
+  --wf-muted: var(--wf-sign-muted);
+  --wf-stop: var(--wf-sign-ink);
+  --wf-hold: var(--wf-sign-ink);
+  --wf-go: var(--wf-sign-ink);
+  --wf-blue: var(--wf-sign-ink);
+  --wf-primary: var(--wf-sign-ink);
+  --wf-on-primary: var(--wf-sign);
+  --wf-on-status: var(--wf-sign);
 }
 
 @media (min-width: 700px) {

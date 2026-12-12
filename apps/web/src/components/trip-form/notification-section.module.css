@@ -1,107 +1,3 @@
-.section {
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-card);
-  overflow: hidden;
-  width: 100%;
-}
-
-.sectionHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--aurora-hairline);
-  cursor: default;
-}
-
-.sectionTitle {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.sectionIcon {
-  width: 20px;
-  height: 20px;
-  color: var(--aurora-violet-text);
-}
-
-.sectionTitleText {
-  font-weight: 700;
-  color: var(--aurora-ink);
-  font-size: 15px;
-}
-
-.sectionContent {
-  padding: 1.5rem;
-  display: grid;
-  gap: 1.25rem;
-}
-
-/* Form grid layouts */
-.gridTwo {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-
-@media (max-width: 640px) {
-  .gridTwo {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* Form field */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.fieldLabel {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--aurora-body-2);
-}
-
-.fieldError {
-  font-size: 0.75rem;
-  color: var(--destructive, #dc2626);
-}
-
-/* Toggle row */
-.toggleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 0;
-  border-bottom: 1px solid var(--aurora-hairline);
-}
-
-.toggleRow:last-child {
-  border-bottom: none;
-}
-
-.toggleLabel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-
-.toggleTitle {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--aurora-ink);
-}
-
-.toggleDescription {
-  font-size: 0.75rem;
-  color: var(--aurora-muted);
-}
-
-/* Currency input */
 .currencyInput {
   position: relative;
 }
@@ -111,8 +7,8 @@
   left: 12px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.875rem;
-  color: var(--aurora-muted);
+  font-weight: 800;
+  color: var(--wf-ink);
   pointer-events: none;
 }
 
@@ -120,10 +16,24 @@
   padding-left: 28px;
 }
 
-/* Why the alert works differently now a side is bought. */
 .adjustmentReason {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  color: var(--aurora-body-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--wf-ink);
+}
+
+.adjustmentIcon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.emailHint {
+  margin-top: 2px;
 }

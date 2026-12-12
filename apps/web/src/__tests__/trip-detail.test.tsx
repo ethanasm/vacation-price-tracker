@@ -39,11 +39,11 @@ jest.mock("recharts", () => ({
   LineChart: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="line-chart">{children}</div>
   ),
-  Line: ({ dot }: { dot?: unknown }) => {
+  Line: ({ dot, dataKey }: { dot?: unknown; dataKey?: string }) => {
     if (typeof dot === "function") {
       const renderDot = dot as (props: unknown) => React.ReactNode;
       return (
-        <div data-testid="chart-line">
+        <div data-testid="chart-line" data-key={dataKey}>
           {renderDot({ key: "d1", cx: 10, cy: 20, payload: { day: "2026-07-14", provider: "skiplagged" } })}
           {renderDot({ key: "d2", cx: 30, cy: 25, payload: { day: "2026-07-15", provider: "kiwi" } })}
           {renderDot({ key: "d3", cx: 50, cy: 15, payload: { day: "2026-07-16", provider: "fast_flights" } })}
@@ -52,7 +52,7 @@ jest.mock("recharts", () => ({
         </div>
       );
     }
-    return <div data-testid="chart-line" />;
+    return <div data-testid="chart-line" data-key={dataKey} />;
   },
   XAxis: () => null,
   YAxis: ({
@@ -88,6 +88,19 @@ jest.mock("@/components/ui/chart", () => ({
     </div>
   ),
 }));
+
+/** Opens an offer row's panel with its Details button (the radio only selects). */
+async function openRowDetails(user: ReturnType<typeof userEvent.setup>, inRow: HTMLElement) {
+  const radio = inRow.closest('[role="radio"]');
+  expect(radio).toBeTruthy();
+  const row = radio?.parentElement as HTMLElement;
+  await user.click(within(row).getByRole("button", { name: /^(Details|Hide): / }));
+}
+
+/** Which series the chart draws (data-key on the mocked recharts Line). */
+function drawnLines(): (string | null)[] {
+  return screen.queryAllByTestId("chart-line").map((l) => l.getAttribute("data-key"));
+}
 
 // Mock CSS modules
 jest.mock("../app/trips/[tripId]/page.module.css", () =>
@@ -437,13 +450,13 @@ describe("TripDetailPage", () => {
       expect(screen.getByText(/LAX/)).toBeInTheDocument();
     });
 
-    it("shows ACTIVE badge for active trips", async () => {
+    it("labels the tracking switch for active trips", async () => {
       await act(async () => {
         render(<TestWrapper tripId="test-trip" />);
       });
 
       await waitFor(() => {
-        expect(screen.getByText("ACTIVE")).toBeInTheDocument();
+        expect(screen.getByText("Tracking on")).toBeInTheDocument();
       });
     });
 
@@ -514,8 +527,8 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        // Flights section header
-        expect(screen.getByText("Flights")).toBeInTheDocument();
+        // Flights tab
+        expect(screen.getByRole("button", { name: "Flights" })).toBeInTheDocument();
         // Collapsed card shows price and a NON-STOP badge (stops === 0 for basePriceHistory flight)
         expect(screen.getAllByText("$250").length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText("NON-STOP")).toBeInTheDocument();
@@ -728,12 +741,8 @@ describe("TripDetailPage", () => {
         expect(screen.getAllByText("$250").length).toBeGreaterThanOrEqual(1);
       });
 
-      // Clicking the flight row (a radio) selects it and toggles its expansion.
-      const cardHeader = screen.getByText("1 STOP").closest("button");
-      expect(cardHeader).toBeTruthy();
-      if (cardHeader) {
-        await user.click(cardHeader);
-      }
+      // The row's Details button opens its itinerary.
+      await openRowDetails(user, screen.getByText("1 STOP"));
 
       // Now the expanded content should be visible with Outbound/Return labels
       // "Return" appears both in collapsed header row and expanded itinerary section
@@ -760,8 +769,8 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        // Find the route span that shows "SFO → LAX" (one-way) instead of "SFO ↔ LAX" (round-trip)
-        expect(screen.getByText(/SFO.*→.*LAX/)).toBeInTheDocument();
+        // The band's route reads "SFO to LAX" (one-way), not "to and from".
+        expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/SFO to LAX/);
       });
     });
 
@@ -872,11 +881,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("1 STOP · DEN")).toBeInTheDocument();
       });
 
-      const cardHeader = screen.getByText("1 STOP · DEN").closest("button");
-      expect(cardHeader).toBeTruthy();
-      if (cardHeader) {
-        await user.click(cardHeader);
-      }
+      await openRowDetails(user, screen.getByText("1 STOP · DEN"));
 
       // Expanded view should show both segments and layover info (city + code).
       await waitFor(() => {
@@ -952,11 +957,7 @@ describe("TripDetailPage", () => {
       expect(subtitle).toHaveAttribute("title", "Operated by United & Alaska");
 
       // Expanding spells out what "operated by" means.
-      const cardHeader = subtitle.closest("button");
-      expect(cardHeader).toBeTruthy();
-      if (cardHeader) {
-        await user.click(cardHeader);
-      }
+      await openRowDetails(user, subtitle);
       await waitFor(() => {
         expect(screen.getByTestId("operated-by-note")).toHaveTextContent(
           "Operated by United & Alaska — segments of this itinerary are flown by different airlines.",
@@ -964,7 +965,7 @@ describe("TripDetailPage", () => {
       });
     });
 
-    it("collapses an expanded flight card on second click", async () => {
+    it("collapses an expanded flight card with Hide", async () => {
       mockGetDetails.mockResolvedValue({
         data: {
           trip: baseTripData,
@@ -1033,22 +1034,17 @@ describe("TripDetailPage", () => {
         expect(screen.getAllByText("$250").length).toBeGreaterThanOrEqual(1);
       });
 
-      // Find and click the flight row (radio) to select + expand it.
-      const cardHeader = screen.getByText("1 STOP").closest("button");
-      expect(cardHeader).toBeTruthy();
-      if (cardHeader) {
-        await user.click(cardHeader);
-      }
+      // Details opens the row's itinerary.
+      const cardHeader = screen.getByText("1 STOP").closest('[role="radio"]');
+      await openRowDetails(user, screen.getByText("1 STOP"));
 
       // Should be expanded now
       await waitFor(() => {
         expect(screen.getByText("Outbound")).toBeInTheDocument();
       });
 
-      // Click again to collapse — selection is retained, only expansion toggles.
-      if (cardHeader) {
-        await user.click(cardHeader);
-      }
+      // Hide collapses it; the selection is untouched.
+      await openRowDetails(user, screen.getByText("1 STOP"));
 
       // Outbound label should disappear, but the row stays selected.
       await waitFor(() => {
@@ -1134,7 +1130,7 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("ACTIVE")).toBeInTheDocument();
+        expect(screen.getByText("Tracking on")).toBeInTheDocument();
       });
 
       const switchElement = screen.getByRole("switch");
@@ -1143,7 +1139,7 @@ describe("TripDetailPage", () => {
       await waitFor(() => {
         expect(mockUpdateStatus).toHaveBeenCalledWith("test-trip", "paused");
         expect(toast.success).toHaveBeenCalledWith("Tracking paused");
-        expect(screen.getByText("PAUSED")).toBeInTheDocument();
+        expect(screen.getByText("Tracking paused")).toBeInTheDocument();
       });
     });
 
@@ -1162,7 +1158,7 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("PAUSED")).toBeInTheDocument();
+        expect(screen.getByText("Tracking paused")).toBeInTheDocument();
       });
 
       const switchElement = screen.getByRole("switch");
@@ -1171,7 +1167,7 @@ describe("TripDetailPage", () => {
       await waitFor(() => {
         expect(mockUpdateStatus).toHaveBeenCalledWith("test-trip", "active");
         expect(toast.success).toHaveBeenCalledWith("Tracking resumed");
-        expect(screen.getByText("ACTIVE")).toBeInTheDocument();
+        expect(screen.getByText("Tracking on")).toBeInTheDocument();
       });
     });
 
@@ -1186,7 +1182,7 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("ACTIVE")).toBeInTheDocument();
+        expect(screen.getByText("Tracking on")).toBeInTheDocument();
       });
 
       await user.click(screen.getByRole("switch"));
@@ -1205,7 +1201,7 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("ACTIVE")).toBeInTheDocument();
+        expect(screen.getByText("Tracking on")).toBeInTheDocument();
       });
 
       await user.click(screen.getByRole("switch"));
@@ -1465,9 +1461,7 @@ describe("TripDetailPage", () => {
       });
     });
 
-    it("back button navigates to trips list", async () => {
-      const user = userEvent.setup();
-
+    it("the band's back link goes to the trips list", async () => {
       await act(async () => {
         render(<TestWrapper tripId="test-trip" />);
       });
@@ -1476,10 +1470,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const backButton = screen.getAllByRole("button")[0];
-      await user.click(backButton);
-
-      expect(mockRouterPush).toHaveBeenCalledWith("/trips");
+      expect(screen.getByRole("link", { name: "Trips" })).toHaveAttribute("href", "/trips");
     });
 
     it("edit button navigates to edit page", async () => {
@@ -1535,7 +1526,7 @@ describe("TripDetailPage", () => {
       });
     });
 
-    it("shows chart legend", async () => {
+    it("draws the total only in the Total view", async () => {
       mockGetDetails.mockResolvedValue({
         data: {
           trip: baseTripData,
@@ -1548,12 +1539,12 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        // Total appears as both the legend entry and the view switch segment.
-        expect(screen.getAllByText("Total").length).toBeGreaterThan(1);
-        expect(screen.getByText("Flight (min)")).toBeInTheDocument();
-        expect(screen.getByText("Hotel (min)")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Total" })).toHaveAttribute("aria-pressed", "true");
       });
-      expect(screen.getByRole("button", { name: "Total" })).toHaveAttribute("aria-pressed", "true");
+      // The Total view draws the total only, so it needs no legend.
+      expect(drawnLines()).toEqual(["total"]);
+      expect(screen.queryByText("Flight (min)")).not.toBeInTheDocument();
+      expect(screen.queryByText("Hotel (min)")).not.toBeInTheDocument();
       expect(screen.queryByText("Route typical range")).not.toBeInTheDocument();
       expect(screen.queryByTestId("reference-area")).not.toBeInTheDocument();
     });
@@ -1593,29 +1584,28 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Route typical range")).toBeInTheDocument();
         expect(screen.getByText("Route history (Google)")).toBeInTheDocument();
         expect(screen.getByTestId("reference-area")).toBeInTheDocument();
+        // The picked flight and Google's route history; no min line, no total.
+        expect(drawnLines()).toEqual(["routeHistory", "selectedFlight"]);
 
         await user.click(screen.getByRole("button", { name: "Hotel" }));
         expect(screen.queryByText("Route typical range")).not.toBeInTheDocument();
         expect(screen.queryByTestId("reference-area")).not.toBeInTheDocument();
-        expect(screen.queryByText("Flight (min)")).not.toBeInTheDocument();
-        expect(screen.getByText("Hotel (min)")).toBeInTheDocument();
+        expect(drawnLines()).toEqual(["selectedHotel"]);
       });
 
       it("treats track_hotels=false with hotel_prefs as flight-only everywhere", async () => {
         await renderTrip({ ...baseTripData, track_hotels: false });
         expect(screen.queryByRole("group", { name: "Chart view" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Hotel" })).not.toBeInTheDocument();
-        expect(screen.queryByText("Hotel (min)")).not.toBeInTheDocument();
-        expect(screen.getByText("Flight (min)")).toBeInTheDocument();
-        // No Hotel tile in the summary bar.
+        expect(drawnLines()).toEqual(["routeHistory", "selectedFlight"]);
+        // No Hotel side in the breakdown.
         expect(screen.queryByText("Hotel")).not.toBeInTheDocument();
       });
 
       it("hides the switch on a flight-only trip and shows the flight view", async () => {
         await renderTrip({ ...baseTripData, hotel_prefs: null });
         expect(screen.queryByRole("group", { name: "Chart view" })).not.toBeInTheDocument();
-        expect(screen.getByText("Flight (min)")).toBeInTheDocument();
-        expect(screen.queryByText("Hotel (min)")).not.toBeInTheDocument();
+        expect(drawnLines()).toEqual(["routeHistory", "selectedFlight"]);
       });
     });
 
@@ -1656,22 +1646,22 @@ describe("TripDetailPage", () => {
     it("leads with the pair's total under a Your pick label", async () => {
       await renderTrip(baseTripData);
       const hero = screen.getByTestId("pair-hero");
-      expect(within(hero).getByText("Your pick")).toBeInTheDocument();
+      expect(within(hero).getByText("Your pick, flights and hotel")).toBeInTheDocument();
       expect(within(hero).getByTestId("trip-total")).toBeInTheDocument();
     });
 
     it("breaks the total into the tracked flight and hotel", async () => {
       await renderTrip(baseTripData);
       const breakdown = screen.getByTestId("pair-breakdown");
-      expect(within(breakdown).getByLabelText("Flight")).toBeInTheDocument();
-      expect(within(breakdown).getByLabelText("Hotel")).toBeInTheDocument();
+      expect(within(breakdown).getByText("Flights")).toBeInTheDocument();
+      expect(within(breakdown).getByText("Hotel")).toBeInTheDocument();
     });
 
     it("leaves the hotel out of a flight-only trip's breakdown", async () => {
       await renderTrip({ ...baseTripData, track_hotels: false });
       const breakdown = screen.getByTestId("pair-breakdown");
-      expect(within(breakdown).getByLabelText("Flight")).toBeInTheDocument();
-      expect(within(breakdown).queryByLabelText("Hotel")).not.toBeInTheDocument();
+      expect(within(breakdown).getByText("Flights")).toBeInTheDocument();
+      expect(within(breakdown).queryByText("Hotel")).not.toBeInTheDocument();
     });
   });
 
@@ -1834,8 +1824,36 @@ describe("TripDetailPage", () => {
     });
   });
 
+  describe("thin trips", () => {
+    // Each shape keeps the five areas it has data for and no empty ones
+    // (flights bought and everything booked: trip-detail-purchases.test.tsx).
+    const shapes: [string, Record<string, unknown>, unknown[] | null, string][] = [
+      ["one-way", { is_round_trip: false, return_date: null }, null, "Your pick, flights and hotel"],
+      ["flights-only", { track_hotels: false }, null, "Your pick, flights"],
+      ["hotel-only", { track_flights: false }, null, "Your pick, hotel"],
+      ["no prices yet", {}, [], "Your pick, flights and hotel"],
+    ];
+    it.each(shapes)("lays out a %s trip", async (_name, overrides, history, pickLabel) => {
+      mockGetDetails.mockResolvedValue({
+        data: { trip: { ...baseTripData, ...overrides }, price_history: history ?? basePriceHistory },
+      });
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      await waitFor(() => expect(screen.getByTestId("pair-hero")).toBeInTheDocument());
+      expect(within(screen.getByTestId("pair-hero")).getByText(pickLabel)).toBeInTheDocument();
+      expect(screen.getByTestId("pair-verdict-strip")).toBeInTheDocument();
+      expect(screen.getByTestId("pair-breakdown")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Price history" })).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Offers" })).toBeInTheDocument();
+      if (history?.length === 0) {
+        expect(screen.getByText("No price history yet")).toBeInTheDocument();
+      }
+    });
+  });
+
   describe("status variants", () => {
-    it("shows PAUSED badge for paused trips", async () => {
+    it("labels the tracking switch for paused trips", async () => {
       mockGetDetails.mockResolvedValue({
         data: {
           trip: { ...baseTripData, status: "paused" },
@@ -1848,11 +1866,11 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("PAUSED")).toBeInTheDocument();
+        expect(screen.getByText("Tracking paused")).toBeInTheDocument();
       });
     });
 
-    it("shows ERROR badge for error trips", async () => {
+    it("shows an Error chip for error trips", async () => {
       mockGetDetails.mockResolvedValue({
         data: {
           trip: { ...baseTripData, status: "error" },
@@ -1865,7 +1883,8 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("ERROR")).toBeInTheDocument();
+        expect(screen.getByText("Error")).toBeInTheDocument();
+        expect(screen.getByText("Tracking off")).toBeInTheDocument();
       });
     });
 
@@ -1882,7 +1901,7 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("UNKNOWN")).toBeInTheDocument();
+        expect(screen.getByText("Unknown")).toBeInTheDocument();
       });
     });
   });
@@ -1927,7 +1946,7 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/SFO → LAX/)).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/SFO to LAX/);
       });
     });
 
@@ -2538,7 +2557,7 @@ describe("TripDetailPage", () => {
         render(<TestWrapper tripId="test-trip" />);
       });
       await waitFor(() => {
-        expect(screen.getByText("Flights")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Flights" })).toBeInTheDocument();
       });
     };
 
@@ -2563,8 +2582,9 @@ describe("TripDetailPage", () => {
       await user.click(screen.getByRole("button", { name: "Stops" }));
 
       // All four sort keys exercised (price is the default); list is still rendered.
-      expect(screen.getByText("United")).toBeInTheDocument();
-      expect(screen.getByText("Delta")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: /United/ })).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: /Delta/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Stops" })).toHaveAttribute("aria-pressed", "true");
     });
 
     it("says the return is included for round-trip totals without an itemized return", async () => {
@@ -2619,14 +2639,14 @@ describe("TripDetailPage", () => {
         render(<TestWrapper tripId="test-trip" />);
       });
       await waitFor(() => {
-        expect(screen.getByText("Flights")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Flights" })).toBeInTheDocument();
       });
 
       // Collapsed header: the return row says the price already covers it.
       expect(screen.getByText("Included in price")).toBeInTheDocument();
 
       // Expanding shows the explanatory RETURN note instead of silence.
-      await user.click(screen.getAllByRole("radio")[0]);
+      await openRowDetails(user, screen.getAllByRole("radio")[0]);
       await waitFor(() => {
         expect(screen.getByTestId("return-included-note")).toBeInTheDocument();
       });
@@ -2710,14 +2730,14 @@ describe("TripDetailPage", () => {
         render(<TestWrapper tripId="test-trip" />);
       });
       await waitFor(() => {
-        expect(screen.getByText("Flights")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Flights" })).toBeInTheDocument();
       });
 
       // With a real return itinerary the "included" placeholder is gone…
       expect(screen.queryByText("Included in price")).not.toBeInTheDocument();
 
       // …and expanding shows the return leg plus the pairing qualifier.
-      await user.click(screen.getAllByRole("radio")[0]);
+      await openRowDetails(user, screen.getAllByRole("radio")[0]);
       await waitFor(() => {
         expect(screen.getByTestId("return-option-qualifier")).toBeInTheDocument();
       });
@@ -2731,7 +2751,7 @@ describe("TripDetailPage", () => {
 
       // The sort fixture's offers are one-way/itemized shapes — no note anywhere.
       expect(screen.queryByText("Included in price")).not.toBeInTheDocument();
-      await user.click(screen.getAllByRole("radio")[0]);
+      await openRowDetails(user, screen.getAllByRole("radio")[0]);
       expect(screen.queryByTestId("return-included-note")).not.toBeInTheDocument();
     });
 

@@ -5,12 +5,16 @@ import styles from "./insights.module.css";
 const WIDTH = 88;
 const HEIGHT = 30;
 
-/** A side's priced days as a line with a dot on today. No axes; the label carries the numbers. */
+/**
+ * A side's priced days as a line with a square marker on today, drawn in the
+ * tone `className` sets (`--tone`). No axes; the label carries the numbers.
+ */
 export function Sparkline({
   points,
   label,
   testId,
-}: Readonly<{ points: readonly SparkPoint[]; label: string; testId: string }>) {
+  className,
+}: Readonly<{ points: readonly SparkPoint[]; label: string; testId: string; className?: string }>) {
   const geo = sparklinePath(points, WIDTH, HEIGHT);
   if (!geo) return null;
   return (
@@ -18,13 +22,13 @@ export function Sparkline({
       role="img"
       aria-label={label}
       data-testid={testId}
-      className={styles.spark}
+      className={`${styles.spark} ${className ?? ""}`}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       width={WIDTH}
       height={HEIGHT}
     >
       <path d={geo.d} className={styles.sparkLine} />
-      <circle cx={geo.end.x} cy={geo.end.y} r={2.75} className={styles.sparkDot} />
+      <rect x={geo.end.x - 3} y={geo.end.y - 3} width={6} height={6} className={styles.sparkDot} />
     </svg>
   );
 }

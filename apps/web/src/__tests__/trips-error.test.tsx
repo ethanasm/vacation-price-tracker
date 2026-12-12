@@ -14,26 +14,11 @@ jest.mock("../components/shell/sign-band", () => ({
   SignBand: ({ title }: { title: string }) => <header data-testid="sign-band">{title}</header>,
 }));
 
-// Mock CSS modules
-jest.mock("../app/trips/page.module.css", () => ({
-  errorState: "errorState",
-  errorIcon: "errorIcon",
-  errorTitle: "errorTitle",
-  errorText: "errorText",
-  errorActions: "errorActions",
-  errorDetails: "errorDetails",
-}));
-
 const setNodeEnv = (value: string | undefined) => {
   (process.env as Record<string, string | undefined>).NODE_ENV = value;
 };
 
 describe("TripsError", () => {
-  it("renders the sign band so the account menu stays reachable", () => {
-    render(<TripsError error={new Error("boom")} reset={jest.fn()} />);
-    expect(screen.getByTestId("sign-band")).toHaveTextContent("Trips");
-  });
-
   const mockReset = jest.fn();
   const mockError = new Error("Test error message") as Error & { digest?: string };
 
@@ -128,9 +113,10 @@ describe("TripsError", () => {
   it("displays alert triangle icon", () => {
     render(<TripsError error={mockError} reset={mockReset} />);
 
-    // The errorIcon div should contain the AlertTriangle icon
-    const errorIconDiv = document.querySelector(".errorIcon");
-    expect(errorIconDiv).toBeInTheDocument();
+    // The stop pictogram carries the AlertTriangle icon
+    expect(
+      document.querySelector(".lucide-triangle-alert, .lucide-alert-triangle")
+    ).toBeInTheDocument();
   });
 
   it("handles error with digest property", () => {
@@ -156,7 +142,7 @@ describe("TripsError", () => {
     expect(console.error).toHaveBeenLastCalledWith("Trips route error:", newError);
   });
 
-  it("renders RefreshCw and Home icons in buttons", () => {
+  it("renders the RefreshCw icon in Try again and a plain Go home link", () => {
     render(<TripsError error={mockError} reset={mockReset} />);
 
     // Check that buttons contain the expected SVG icons
@@ -164,7 +150,17 @@ describe("TripsError", () => {
     const homeLink = screen.getByRole("link", { name: /Go home/i });
 
     expect(tryAgainButton.querySelector("svg")).toBeInTheDocument();
-    expect(homeLink.querySelector("svg")).toBeInTheDocument();
+    expect(homeLink.querySelector("svg")).toBeNull();
+  });
+
+  describe("Wayfinding layout", () => {
+    it("renders the sign band so the account menu stays reachable", () => {
+      render(<TripsError error={mockError} reset={mockReset} />);
+      expect(screen.getByTestId("sign-band")).toHaveTextContent("Trips");
+      expect(
+        screen.getByRole("heading", { level: 2, name: "Something went wrong" })
+      ).toBeInTheDocument();
+    });
   });
 
   describe("authentication error handling", () => {
@@ -174,7 +170,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={authError} reset={mockReset} />);
 
-      expect(screen.getByText("Session Expired")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
       expect(
         screen.getByText(/Your session has expired. Please sign in again/)
       ).toBeInTheDocument();
@@ -186,7 +182,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={chatAuthError} reset={mockReset} />);
 
-      expect(screen.getByText("Session Expired")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows auth error UI for 401 in error message", () => {
@@ -194,7 +190,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={error401} reset={mockReset} />);
 
-      expect(screen.getByText("Session Expired")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows auth error UI for session expired message", () => {
@@ -202,7 +198,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={expiredError} reset={mockReset} />);
 
-      expect(screen.getByText("Session Expired")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows auth error UI for unauthorized message", () => {
@@ -210,7 +206,7 @@ describe("TripsError", () => {
 
       render(<TripsError error={unauthorizedError} reset={mockReset} />);
 
-      expect(screen.getByText("Session Expired")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Session expired" })).toBeInTheDocument();
     });
 
     it("shows Sign in button for auth errors", () => {

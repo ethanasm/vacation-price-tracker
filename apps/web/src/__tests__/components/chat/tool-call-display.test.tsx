@@ -13,6 +13,38 @@ describe("ToolCallDisplay", () => {
     arguments: {},
   };
 
+  describe("expanded (Wayfinding)", () => {
+    it("leads with the status, ends with the chevron and shows Arguments then Result", async () => {
+      const user = userEvent.setup();
+      const toolCall: ToolCall = {
+        id: "call-pause",
+        name: "pause_trip",
+        arguments: { trip_id: "2bd80c63" },
+      };
+      const result: ToolResult = {
+        toolCallId: "call-pause",
+        name: "pause_trip",
+        result: { status: "paused" },
+      };
+      const { container } = render(
+        <ToolCallDisplay toolCall={toolCall} result={result} />
+      );
+
+      const header = screen.getByRole("button", { name: /pause trip/i });
+      // status icon is the first child, not a chevron
+      expect(header.firstElementChild).toHaveAttribute(
+        "aria-label",
+        "Tool completed successfully"
+      );
+      expect(container.firstChild).toHaveClass("border-2");
+
+      await user.click(header);
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      const details = container.querySelector("#tool-details-call-pause");
+      expect(details).toHaveTextContent(/Arguments.*2bd80c63.*Result.*paused/s);
+    });
+  });
+
   describe("rendering", () => {
     it("renders tool name in title case", () => {
       render(<ToolCallDisplay toolCall={baseToolCall} />);

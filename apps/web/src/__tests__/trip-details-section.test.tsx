@@ -8,7 +8,7 @@ import {
   tripFormErrorsFixture,
 } from "@/lib/fixtures/trip-form";
 
-jest.mock("../components/trip-form/trip-details-section.module.css", () => new Proxy({}, {
+jest.mock("../components/trip-form/form-section.module.css", () => new Proxy({}, {
   get: (_target, prop) => prop,
 }));
 

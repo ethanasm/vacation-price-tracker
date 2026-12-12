@@ -1,6 +1,5 @@
 "use client";
 
-import { Plane } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 import { Label } from "../ui/label";
 import {
@@ -14,8 +13,10 @@ import { PurchaseRecord } from "../aurora/purchase-record";
 import type { Purchase } from "../../lib/api";
 import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
+import { trackingBadge } from "./tracking-badge";
 import { TagInput } from "./tag-input";
 import { CABIN_CLASSES, STOPS_MODES } from "./constants";
+import shared from "./form-section.module.css";
 import styles from "./flight-prefs-section.module.css";
 
 export interface FlightPrefsSectionProps {
@@ -54,52 +55,52 @@ export function FlightPrefsSection({
   return (
     <CollapsibleSection
       title="Flight Preferences"
-      icon={<Plane size={20} />}
-      badge={purchase ? PURCHASE_COPY.flight.chip : trackEnabled ? "Tracked" : "Not tracked"}
+      {...trackingBadge(purchase ? PURCHASE_COPY.flight.chip : null, trackEnabled)}
       isOpen={isOpen}
       onToggle={onToggle}
     >
       {purchase ? (
         <PurchaseRecord purchase={purchase} onUndo={onUndoPurchase} isUndoing={isUndoingPurchase} />
       ) : (
-        <div className={styles.checkboxRow}>
+        <div className={shared.toggleRow}>
           <Checkbox
             id="track-flights"
+            aria-labelledby="track-flights-label"
             checked={trackEnabled}
             onCheckedChange={(v) => onTrackEnabledChange(v === true)}
           />
-          <Label htmlFor="track-flights" className={styles.checkboxLabel}>
+          <Label id="track-flights-label" htmlFor="track-flights" className={shared.toggleText}>
             Track Flight Prices
           </Label>
         </div>
       )}
       <div
-        className={styles.fieldStack}
+        className={shared.fieldStack}
         aria-disabled={disabled}
       >
-        <div className={styles.gridTwo}>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Cabin Class</Label>
-            <div className={styles.cabinChips} role="group" aria-label="Cabin Class">
-              {CABIN_CLASSES.map((c) => {
-                const selected = c.value === cabin;
-                return (
-                  <button
-                    key={c.value}
-                    type="button"
-                    className={`${styles.cabinChip} ${selected ? styles.cabinChipSelected : ""}`}
-                    aria-pressed={selected}
-                    disabled={disabled}
-                    onClick={() => onCabinChange(c.value)}
-                  >
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
+        <div className={shared.field}>
+          <Label className={shared.fieldLabel}>Cabin Class</Label>
+          <div className={styles.cabinChips} role="group" aria-label="Cabin Class">
+            {CABIN_CLASSES.map((c) => {
+              const selected = c.value === cabin;
+              return (
+                <button
+                  key={c.value}
+                  type="button"
+                  className={`${styles.cabinChip} ${selected ? styles.cabinChipSelected : ""}`}
+                  aria-pressed={selected}
+                  disabled={disabled}
+                  onClick={() => onCabinChange(c.value)}
+                >
+                  {c.label}
+                </button>
+              );
+            })}
           </div>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Stops</Label>
+        </div>
+        <div className={shared.gridTwo}>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Stops</Label>
             <Select
               value={stopsMode}
               onValueChange={onStopsModeChange}
@@ -117,19 +118,19 @@ export function FlightPrefsSection({
               </SelectContent>
             </Select>
           </div>
-        </div>
-        <div className={styles.field}>
-          <Label className={styles.fieldLabel}>Preferred Airlines</Label>
-          <TagInput
-            tags={airlines}
-            onTagsChange={onAirlinesChange}
-            placeholder="Type airline codes (e.g., UA, AA, DL)"
-            id="airlines"
-            disabled={disabled}
-          />
-          <span className={styles.fieldHint}>
-            Enter 2-letter airline codes, press Enter to add
-          </span>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Preferred Airlines</Label>
+            <TagInput
+              tags={airlines}
+              onTagsChange={onAirlinesChange}
+              placeholder="Type airline codes (e.g., UA, AA, DL)"
+              id="airlines"
+              disabled={disabled}
+            />
+            <span className={shared.fieldHint}>
+              Enter 2-letter airline codes, press Enter to add
+            </span>
+          </div>
         </div>
       </div>
     </CollapsibleSection>

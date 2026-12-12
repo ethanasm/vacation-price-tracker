@@ -1,5 +1,7 @@
+import { Check, Undo2 } from "lucide-react";
 import type { Purchase } from "@/lib/api";
 import { purchaseRecordLine } from "@/lib/purchases";
+import { Pictogram } from "@/components/ui/pictogram";
 import styles from "./purchase-record.module.css";
 
 /**
@@ -22,12 +24,8 @@ export function PurchaseRecord({
       className={styles.record}
       data-testid={`purchase-record-${purchase.kind}`}
     >
-      <span className={styles.check} aria-hidden="true">
-        ✓
-      </span>
-      <span className={styles.line} title={line}>
-        {line}
-      </span>
+      <Pictogram icon={Check} tone="go" size="sm" />
+      <span className={styles.line}>{line}</span>
       <button
         type="button"
         className={styles.undo}
@@ -36,6 +34,7 @@ export function PurchaseRecord({
         disabled={isUndoing}
         onClick={() => onUndo(purchase)}
       >
+        <Undo2 className={styles.undoIcon} aria-hidden="true" />
         Undo
       </button>
     </div>

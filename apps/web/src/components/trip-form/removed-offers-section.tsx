@@ -1,10 +1,12 @@
 "use client";
 
 import { useId, useState } from "react";
-import { EyeOff, Hotel, Plane } from "lucide-react";
+import { Hotel, Plane, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
 import type { ExcludedOffer } from "../../lib/api";
+import { Button } from "../ui/button";
+import shared from "./form-section.module.css";
 import styles from "./removed-offers-section.module.css";
 
 export interface RemovedOffersSectionProps {
@@ -59,14 +61,11 @@ export function RemovedOffersSection({ tripId, offers, onRestored }: RemovedOffe
   };
 
   return (
-    <div className={styles.section}>
-      <div className={styles.sectionHeader}>
-        <div className={styles.sectionTitle}>
-          <EyeOff className={styles.sectionIcon} />
-          <span className={styles.sectionTitleText}>Removed from tracking</span>
-        </div>
+    <section className={shared.section}>
+      <div className={shared.sectionHeader}>
+        <h2 className={shared.sectionTitle}>Removed from tracking</h2>
       </div>
-      <div className={styles.sectionContent}>
+      <div>
         {visible.length === 0 ? (
           <p className={styles.emptyState}>
             Nothing removed. Remove a flight or hotel from its row on the trip page.
@@ -88,15 +87,18 @@ export function RemovedOffersSection({ tripId, offers, onRestored }: RemovedOffe
                       <span className={styles.label} title={offer.label}>
                         {offer.label}
                       </span>
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         className={styles.restoreButton}
                         aria-label={`Restore ${offer.label}`}
                         disabled={restoringId !== null}
                         onClick={() => handleRestore(offer)}
                       >
+                        <Undo2 aria-hidden="true" className="h-4 w-4" />
                         Restore
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -105,6 +107,6 @@ export function RemovedOffersSection({ tripId, offers, onRestored }: RemovedOffe
           })
         )}
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,60 +1,43 @@
-.section {
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-card);
-  overflow: hidden;
-  width: 100%;
-}
-
 .sectionHeader {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--aurora-hairline);
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
-  user-select: none;
-  transition: background 0.2s ease;
 }
 
-.sectionHeader:hover {
-  background: var(--aurora-surface-2);
-}
-
-.sectionTitle {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.sectionIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  color: var(--aurora-violet-text);
+.sectionHeader:focus-visible {
+  outline: 3px solid var(--wf-blue);
+  outline-offset: 2px;
+  border-radius: var(--wf-radius-control);
 }
 
 .sectionTitleText {
-  font-weight: 700;
-  color: var(--aurora-ink);
-  font-size: 15px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.sectionBadge {
-  font-size: 0.75rem;
-  color: var(--aurora-body-2);
-  background: var(--aurora-chip);
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.375rem;
+/* Chip and chevron wrap together and stay at the right edge. */
+.sectionMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 
 .chevron {
-  width: 20px;
-  height: 20px;
-  color: var(--aurora-faint);
+  width: 22px;
+  height: 22px;
+  flex: none;
+  stroke-width: 2.5;
   transition: transform 0.2s ease;
 }
 
@@ -63,11 +46,15 @@
 }
 
 .sectionContent {
-  padding: 1.5rem;
-  display: grid;
-  gap: 1.25rem;
+  margin-top: 14px;
 }
 
 .sectionCollapsed {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
 }

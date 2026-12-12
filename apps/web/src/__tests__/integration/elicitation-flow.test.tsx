@@ -25,13 +25,10 @@ const mockToastSuccess = toast.success as jest.Mock;
 const mockToastError = toast.error as jest.Mock;
 
 // Mock CSS modules
-jest.mock("../../components/trip-form/trip-details-section.module.css", () =>
+jest.mock("../../components/trip-form/form-section.module.css", () =>
   new Proxy({}, { get: (_target, prop) => prop })
 );
 jest.mock("../../components/trip-form/flight-prefs-section.module.css", () =>
-  new Proxy({}, { get: (_target, prop) => prop })
-);
-jest.mock("../../components/trip-form/hotel-prefs-section.module.css", () =>
   new Proxy({}, { get: (_target, prop) => prop })
 );
 jest.mock("../../components/trip-form/collapsible-section.module.css", () =>
@@ -261,7 +258,7 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByTestId("trigger-elicitation"));
 
       await waitFor(() => {
-        expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+        expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       });
     });
 
@@ -305,13 +302,13 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByTestId("trigger-elicitation"));
 
       await waitFor(() => {
-        expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+        expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       });
 
       await user.click(screen.getByRole("button", { name: /cancel/i }));
 
       await waitFor(() => {
-        expect(screen.queryByText("Complete Trip Details")).not.toBeInTheDocument();
+        expect(screen.queryByText("Complete trip details")).not.toBeInTheDocument();
       });
     });
   });
@@ -349,7 +346,7 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByTestId("trigger-elicitation"));
 
       await waitFor(() => {
-        expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+        expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       });
 
       // Select dates
@@ -411,7 +408,7 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByTestId("trigger-elicitation"));
 
       await waitFor(() => {
-        expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+        expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       });
 
       // Select dates
@@ -454,7 +451,7 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByTestId("trigger-elicitation"));
 
       await waitFor(() => {
-        expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+        expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       });
 
       // Select dates
@@ -495,7 +492,7 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByTestId("trigger-elicitation"));
 
       await waitFor(() => {
-        expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+        expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       });
 
       // Select dates
@@ -514,7 +511,7 @@ describe("Elicitation Flow Integration", () => {
 
       // Drawer should be closed
       await waitFor(() => {
-        expect(screen.queryByText("Complete Trip Details")).not.toBeInTheDocument();
+        expect(screen.queryByText("Complete trip details")).not.toBeInTheDocument();
       });
     }, 10000);
   });
@@ -551,7 +548,7 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByTestId("trigger-elicitation"));
 
       await waitFor(() => {
-        expect(screen.getByText("Complete Trip Details")).toBeInTheDocument();
+        expect(screen.getByText("Complete trip details")).toBeInTheDocument();
       });
 
       // Select dates
@@ -562,7 +559,7 @@ describe("Elicitation Flow Integration", () => {
       await user.click(screen.getByRole("button", { name: /create trip/i }));
 
       await waitFor(() => {
-        expect(screen.queryByText("Complete Trip Details")).not.toBeInTheDocument();
+        expect(screen.queryByText("Complete trip details")).not.toBeInTheDocument();
       });
     }, 10000);
   });

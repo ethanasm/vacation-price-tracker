@@ -36,7 +36,7 @@
           },
           {
             "id": "trip-b",
-            "name": "Lisbon with the whole extended family reunion weekend away",
+            "name": "Lisbon with the whole extended family for the reunion weekend away, then Porto and the Douro valley.",
             "origin_airport": "SFO",
             "destination_code": "LIS",
             "depart_date": "2027-03-14",
@@ -265,7 +265,7 @@
             },
             {
               "trip_id": "trip-b",
-              "name": "Lisbon with the whole extended family reunion weekend away",
+              "name": "Lisbon with the whole extended family for the reunion weekend away, then Porto and the Douro valley.",
               "origin_airport": "SFO",
               "destination_code": "LIS",
               "depart_date": "2027-03-14",

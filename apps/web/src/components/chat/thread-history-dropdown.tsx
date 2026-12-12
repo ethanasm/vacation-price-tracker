@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { History, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "../ui/button";
 import {
@@ -75,27 +75,27 @@ export function ThreadHistoryDropdown({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="sm"
+          className="px-2"
           disabled={disabled}
           aria-label="Chat history"
-          title="Chat history"
         >
-          <History className="h-4 w-4" />
+          History
         </Button>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Recent Conversations</DropdownMenuLabel>
+        <DropdownMenuLabel>Recent conversations</DropdownMenuLabel>
         <DropdownMenuSeparator />
 
         {isLoading ? (
           <div className="flex items-center justify-center py-4">
-            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--wf-muted)]" aria-label="Loading conversations" />
           </div>
         ) : error ? (
-          <div className="px-2 py-3 text-sm text-destructive">{error}</div>
+          <div className="px-2 py-3 text-sm text-[var(--wf-stop)]">{error}</div>
         ) : conversations.length === 0 ? (
-          <div className="px-2 py-3 text-sm text-muted-foreground">
+          <div className="px-2 py-3 text-sm text-[var(--wf-muted)]">
             No conversations yet
           </div>
         ) : (
@@ -104,12 +104,12 @@ export function ThreadHistoryDropdown({
               <DropdownMenuItem
                 key={conversation.id}
                 onClick={() => handleSelect(conversation.id)}
-                className="flex flex-col items-start gap-0.5 cursor-pointer"
+                className="flex min-h-11 cursor-pointer flex-col items-start justify-center gap-0.5"
               >
-                <span className="font-medium truncate w-full">
+                <span className="w-full truncate font-bold">
                   {conversation.title || "Untitled conversation"}
                 </span>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-[var(--wf-muted)]">
                   {formatTime(conversation.updated_at)}
                 </span>
               </DropdownMenuItem>

@@ -1,593 +1,175 @@
-/* Layout wrapper */
+/* The frame every /trips page renders into (used by trips/layout.tsx).
+   Gutters follow the width classes: 16 compact, 24 medium, 32 expanded.
+   Below expanded the page scrolls as one document (or, where globals.css
+   still pins the body, inside this frame); from expanded the frame is
+   pinned to the viewport and each page scrolls its own panels. */
 .main {
+  --g: 16px;
   display: flex;
   flex-direction: column;
-  flex: 1;
-  padding: 0.75rem 2rem 0.75rem;
+  flex: 1 1 auto;
   min-height: 0;
-  height: 100%;
-  overflow: hidden;
-  /* Bottom gutter so the panels' soft shadow fades fully within the visible
-     area before this boundary clips, instead of cutting off hard. */
-  padding-bottom: 1rem;
+  overflow-y: auto;
+  padding: 0 var(--g) 24px;
 }
 
-/* Tighter side gutters on phones so content isn't squeezed. */
-@media (max-width: 640px) {
+@media (min-width: 700px) {
   .main {
-    padding-left: 1rem;
-    padding-right: 1rem;
+    --g: 24px;
   }
 }
 
-/* Phone / half-width: the page scrolls as one document (body is the
-   scroller — see globals.css) instead of pinning panels to the viewport
-   and scrolling inside them. flex: none keeps the page exactly as tall as
-   its content, so the footer sits right after the last panel. */
-@media (max-width: 820px) {
+@media (min-width: 1100px) {
   .main {
-    height: auto;
-    flex: none;
-    overflow: visible;
+    --g: 32px;
+    height: 100%;
+    overflow: hidden;
+    padding-bottom: 16px;
   }
 }
 
-/* The sign band is full-bleed: cancel .main's padding so it spans the viewport
-   (and sits flush at the top). SignBand itself stays mount-agnostic. */
+/* The sign band is full-bleed: cancel the frame's side gutters. SignBand
+   itself stays mount-agnostic. */
 .main > header {
-  margin: -0.75rem -2rem 0.75rem;
+  margin: 0 calc(-1 * var(--g)) 20px;
 }
 
-@media (max-width: 640px) {
-  .main > header {
-    margin-left: -1rem;
-    margin-right: -1rem;
-  }
+/* Home: insights, trip list and chat on named grid areas (wf.css .home).
+   - Compact and medium: insights above the list; the chat is a drawer.
+   - Expanded: insights column beside the list; with chat open, insights
+     become a band over list and chat.
+   - Wide: insights, list and chat side by side.
+   Insights render nothing when there is nothing to read, so each layout
+   has a variant without them (:has). */
+.home {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "ins"
+    "list";
 }
 
-/* Page header with title and refresh button */
-.pageHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  margin-bottom: 0.75rem;
-  flex-shrink: 0;
+.home:not(:has(> .insightsArea)) {
+  grid-template-areas: "list";
 }
 
-.title {
-  font-family: var(--font-display), "Space Grotesk", sans-serif;
-  font-size: 1.75rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--aurora-ink);
-  margin: 0;
-  white-space: nowrap;
-}
-
-.headerActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+.insightsArea {
+  grid-area: ins;
   min-width: 0;
 }
 
-@media (max-width: 640px) {
-  .title {
-    font-size: 1.5rem;
-  }
+.listArea {
+  grid-area: list;
+  min-width: 0;
 }
 
-/* Insights, trip table and chat on named grid areas.
-   - 1280px and up: insights | table | chat, side by side.
-   - 821px to 1279px: insights as a capped band on top, table (and chat) below.
-   - 820px and below: everything stacked, flowing with the page.
-   The chat panel is display:none while collapsed, and the insights column
-   renders nothing when there is nothing to read, so each layout has a variant
-   without chat (.chatCollapsed) and one without insights (:has). */
-.columns {
-  display: grid;
-  grid-template-columns: 1fr;
-  grid-template-rows: auto 1fr auto;
-  grid-template-areas:
-    "insights"
-    "table"
-    "chat";
-  gap: 1rem;
-  flex: 1;
+/* A bare cell: ChatPanel draws its own header and surface. Below expanded
+   the panel is a fixed drawer (its own scrim and dialog role), so the cell
+   takes no grid row. No transform/filter/contain here or on any ancestor,
+   or the fixed drawer is trapped inside it. */
+.chatArea {
+  grid-area: chat;
+  min-width: 0;
   min-height: 0;
+  display: contents;
 }
 
-.columns.chatCollapsed {
-  grid-template-rows: auto 1fr;
-  grid-template-areas:
-    "insights"
-    "table";
-}
+@media (min-width: 1100px) {
+  .chatArea {
+    display: flex;
+    flex-direction: column;
+  }
 
-.columns:not(:has(> .insightsPanel)) {
-  grid-template-rows: 1fr auto;
-  grid-template-areas:
-    "table"
-    "chat";
-}
+  .home {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "ins list";
+  }
 
-.columns.chatCollapsed:not(:has(> .insightsPanel)) {
-  grid-template-rows: 1fr;
-  grid-template-areas: "table";
-}
+  .home:not(:has(> .insightsArea)) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "list";
+  }
 
-.insightsPanel {
-  grid-area: insights;
-}
+  .home.chatOpen {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "ins ins"
+      "list chat";
+  }
 
-/* The band above the list keeps the table's room: capped, scrolling inside. */
-@media (min-width: 821px) and (max-width: 1279px) {
-  .insightsPanel {
+  .home.chatOpen:not(:has(> .insightsArea)) {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "list chat";
+  }
+
+  .insightsArea,
+  .listArea {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* The band over list and chat keeps the list's room: capped, scrolling. */
+  .home.chatOpen > .insightsArea {
     max-height: 40vh;
   }
 }
 
-/* Below 1024px the chat stacks under the table too. Band, table and chat may
-   not all fit the pinned viewport: the table keeps a floor and the stack
-   scrolls, rather than the table collapsing to nothing. */
-@media (min-width: 821px) and (max-width: 1023px) {
-  .columns {
-    overflow-y: auto;
+@media (min-width: 1400px) {
+  .home.chatOpen {
+    grid-template-columns: 300px minmax(0, 1fr) 360px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "ins list chat";
   }
 
-  .columns > .tablePanel {
-    min-height: 240px;
-  }
-
-  .columns > .insightsPanel {
-    min-height: min(40vh, 240px);
-  }
-}
-
-/* Stacked panels flow naturally when the page itself scrolls (≤820px). */
-@media (max-width: 820px) {
-  .columns,
-  .columns.chatCollapsed,
-  .columns:not(:has(> .insightsPanel)),
-  .columns.chatCollapsed:not(:has(> .insightsPanel)) {
-    grid-template-rows: none;
-    grid-auto-rows: auto;
-    flex: none;
-    align-content: start;
-  }
-}
-
-@media (min-width: 1024px) {
-  .columns {
-    grid-template-columns: 1fr 360px;
-    grid-template-rows: auto 1fr;
-    grid-template-areas:
-      "insights insights"
-      "table chat";
-  }
-
-  .columns.chatCollapsed {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-    grid-template-areas:
-      "insights"
-      "table";
-  }
-
-  .columns:not(:has(> .insightsPanel)) {
-    grid-template-columns: 1fr 360px;
-    grid-template-rows: 1fr;
-    grid-template-areas: "table chat";
-  }
-
-  .columns.chatCollapsed:not(:has(> .insightsPanel)) {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr;
-    grid-template-areas: "table";
-  }
-}
-
-/* A left column that scrolls on its own, like the table panel. */
-@media (min-width: 1280px) {
-  .columns {
-    grid-template-columns: 300px 1fr 360px;
-    grid-template-rows: 1fr;
-    grid-template-areas: "insights table chat";
-  }
-
-  .columns.chatCollapsed {
-    grid-template-columns: 300px 1fr;
-    grid-template-rows: 1fr;
-    grid-template-areas: "insights table";
-  }
-}
-
-/* Trip table panel */
-.tablePanel {
-  grid-area: table;
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-panel);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-@media (max-width: 820px) {
-  .tablePanel {
-    min-height: 200px;
-  }
-}
-
-.tableWrapper {
-  overflow: auto;
-  flex: 1;
-}
-
-/* At compact widths the real table is swapped for cards; this only affects
-   the loading skeleton, which should flow with the page, not nest a scroller. */
-@media (max-width: 820px) {
-  .tableWrapper {
-    overflow: visible;
-    flex: none;
-  }
-}
-
-/* Chat panel */
-.chatPanel {
-  grid-area: chat;
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-panel);
-  display: flex;
-  flex-direction: column;
-  min-height: 300px;
-  max-height: 400px;
-  overflow: hidden;
-}
-
-@media (min-width: 1024px) {
-  .chatPanel {
+  .home.chatOpen > .insightsArea {
     max-height: none;
-    min-height: 0;
   }
 }
 
-.chatPlaceholderIcon {
-  width: 48px;
-  height: 48px;
-  color: var(--muted-foreground);
-  margin-bottom: 1rem;
-  opacity: 0.5;
-}
-
-.chatPlaceholderTitle {
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0 0 0.5rem 0;
-}
-
-.chatPlaceholderText {
-  font-size: 0.875rem;
-  color: var(--ink-muted);
-  margin: 0;
-}
-
-/* Empty state */
-.emptyState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  text-align: center;
-  height: 100%;
-}
-
-.emptyIcon {
-  width: 64px;
-  height: 64px;
-  color: var(--muted-foreground);
-  margin-bottom: 1rem;
-  opacity: 0.4;
-}
-
-.emptyTitle {
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0 0 0.5rem 0;
-}
-
-.emptyText {
-  font-size: 0.875rem;
-  color: var(--ink-muted);
-  margin: 0;
-}
-
-/* Table styling overrides */
-.tripTable {
-  width: 100%;
-}
-
-.tripTable thead {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-.tripTable th {
-  background: var(--aurora-card);
-  color: var(--aurora-muted);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-}
-
-:global(.dark) .tripTable th {
-  background: hsl(240 10% 10%);
-}
-
-.tripTable td {
-  white-space: nowrap;
-}
-
-.tripTable tbody tr:first-child {
-  background: var(--aurora-row-tint);
-}
-
-.clickableRow {
-  position: relative;
-  cursor: pointer;
-}
-
-.clickableRow:hover {
-  background: color-mix(in srgb, var(--muted) 50%, transparent);
-}
-
-/* Stretched link pattern - makes the entire row clickable via the Link */
-.rowLink {
-  color: inherit;
-  text-decoration: none;
-}
-
-.rowLink::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-}
-
-/* Route display */
-.route {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-family: var(--font-mono, monospace);
-  font-size: 0.875rem;
-}
-
-.routeArrow {
-  color: var(--muted-foreground);
-}
-
-/* Price cells */
-.price {
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
-
-.priceTotal {
-  font-weight: 800;
-  color: var(--aurora-violet-text);
-}
-
-/* Stacked card list (half-width / narrow viewports, <= 820px) */
-.tripCards {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.75rem;
-  overflow: visible;
-  flex: none;
-}
-
-.tripCard {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.875rem 1rem;
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-panel);
-  color: inherit;
-  text-decoration: none;
-  transition: border-color 0.15s ease;
-}
-
-.tripCard:hover {
-  border-color: var(--aurora-hairline-2);
-}
-
-.tripCardHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.tripCardName {
-  font-weight: 700;
-  color: var(--aurora-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Trip name with its (non-active only) status chip alongside. */
-.tripName {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.tripCardMeta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.8125rem;
-  color: var(--aurora-muted);
-}
-
-/* Pinned table footer */
-.tableFooter {
+/* Column header: what the list holds and when prices last moved. */
+.colHead {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.25rem 1rem;
-  padding: 10px 16px;
-  border-top: 1px solid var(--aurora-hairline);
-  font-size: 12px;
-  color: var(--aurora-muted);
-  flex-shrink: 0;
-}
-
-/* Date display */
-.dates {
-  font-size: 0.875rem;
-}
-
-/* Loading state */
-.loadingState {
-  display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  flex: 1;
-  min-height: 60vh;
+  gap: 2px 8px;
+  min-height: 44px;
+  margin-bottom: 8px;
 }
 
-.subtitle {
-  font-size: 1.1rem;
-  color: var(--ink-muted);
+.colTitle {
   margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--wf-ink);
 }
 
-/* Skeleton loading */
+.colAside {
+  font-size: 13.5px;
+  color: var(--wf-muted);
+}
+
+.rows {
+  min-width: 0;
+}
+
 .skeletonRow {
-  height: 57px;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  background: var(--wf-surface);
+  border-radius: var(--wf-radius-panel);
 }
 
-/* Error state */
-.errorState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  min-height: 60vh;
-  padding: 2rem;
-  text-align: center;
-}
-
-.errorIcon {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: hsl(0 84% 95%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 1.5rem;
-}
-
-.errorIcon svg {
-  width: 32px;
-  height: 32px;
-  color: hsl(0 84% 60%);
-}
-
-.errorTitle {
-  font-family: var(--font-display), "Space Grotesk", sans-serif;
-  font-size: 1.5rem;
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0 0 0.5rem 0;
-}
-
-.errorText {
-  font-size: 0.95rem;
-  color: var(--ink-muted);
-  margin: 0 0 1.5rem 0;
-  max-width: 400px;
-}
-
-.errorActions {
-  display: flex;
-  gap: 0.75rem;
-}
-
-.errorDetails {
-  margin-top: 2rem;
-  padding: 1rem;
-  background: color-mix(in srgb, var(--muted) 30%, transparent);
-  border-radius: var(--radius);
-  text-align: left;
-  max-width: 500px;
-  width: 100%;
-}
-
-.errorDetails summary {
-  cursor: pointer;
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--ink-muted);
-}
-
-.errorDetails pre {
-  margin-top: 0.75rem;
-  font-size: 0.75rem;
-  color: hsl(0 84% 40%);
-  overflow-x: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-/* Failed to load state (inline in table panel) */
-.failedState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  text-align: center;
-  height: 100%;
-}
-
-.failedIcon {
-  width: 48px;
-  height: 48px;
-  color: hsl(0 84% 60%);
-  margin-bottom: 1rem;
-  opacity: 0.7;
-}
-
-.failedTitle {
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0 0 0.5rem 0;
-}
-
-.failedText {
-  font-size: 0.875rem;
-  color: var(--ink-muted);
-  margin: 0 0 1rem 0;
+.emptyPanel {
+  background: var(--wf-surface);
+  border-radius: var(--wf-radius-panel);
 }

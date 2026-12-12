@@ -1,85 +1,32 @@
-/* Form grid layouts */
-.gridTwo {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-
-@media (max-width: 640px) {
-  .gridTwo {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* Form field */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.fieldLabel {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--aurora-body-2);
-}
-
-.fieldHint {
-  font-size: 0.75rem;
-  color: var(--aurora-muted);
-}
-
-/* Cabin class pill chips */
 .cabinChips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .cabinChip {
-  padding: 0.4375rem 0.875rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--aurora-body);
-  background: var(--aurora-surface);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-chip);
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--wf-ink);
+  border-radius: var(--wf-radius-control);
+  background: transparent;
+  color: var(--wf-ink);
+  font-size: 14.5px;
+  font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.cabinChip:hover:not(:disabled) {
-  border-color: var(--aurora-selected-border);
+.cabinChip:focus-visible {
+  outline: 3px solid var(--wf-blue);
+  outline-offset: 2px;
 }
 
 .cabinChipSelected {
-  background: var(--aurora-chip);
-  color: var(--aurora-on-chip);
-  border: 1px solid var(--aurora-selected-border);
+  border-color: var(--wf-primary);
+  background: var(--wf-primary);
+  color: var(--wf-on-primary);
 }
 
 .cabinChip:disabled {
   cursor: not-allowed;
-}
-
-.checkboxRow {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-
-.checkboxLabel {
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.fieldStack {
-  display: grid;
-  gap: 1.25rem;
-}
-
-.fieldStack[aria-disabled="true"] {
-  opacity: 0.5;
-  pointer-events: none;
 }

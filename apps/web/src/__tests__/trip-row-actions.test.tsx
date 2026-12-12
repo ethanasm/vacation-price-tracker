@@ -53,14 +53,7 @@ jest.mock("../lib/api", () => {
 });
 
 import { ApiError } from "../lib/api";
-import { TripRowKebab, TripRowContextMenu } from "../components/trip-row-actions";
-
-// Mock UI table component
-jest.mock("../components/ui/table", () => ({
-  TableCell: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <td className={className}>{children}</td>
-  ),
-}));
+import { TripRowActions, TripRowContextMenu } from "../components/trip-row-actions";
 
 const defaultProps = {
   tripId: "trip-1",
@@ -72,7 +65,7 @@ const defaultProps = {
   onUpdatedAtChange: jest.fn(),
 };
 
-describe("TripRowKebab", () => {
+describe("TripRowActions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
@@ -82,24 +75,20 @@ describe("TripRowKebab", () => {
     jest.useRealTimers();
   });
 
-  it("renders kebab menu button", () => {
+  it("renders a labelled Actions button, not a bare icon", () => {
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    expect(screen.getByLabelText("Trip actions")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Actions" })).toBeInTheDocument();
   });
 
   it("opens dropdown and shows menu items on click", async () => {
     jest.useRealTimers();
     const user = setupUser();
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => {
       expect(screen.getByText("Refresh")).toBeInTheDocument();
       expect(screen.getByText("Pause")).toBeInTheDocument();
@@ -112,11 +101,9 @@ describe("TripRowKebab", () => {
     jest.useRealTimers();
     const user = setupUser();
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} tripStatus="PAUSED" />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} tripStatus="PAUSED" />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => {
       expect(screen.getByText("Resume")).toBeInTheDocument();
       expect(screen.queryByText("Pause")).not.toBeInTheDocument();
@@ -127,11 +114,9 @@ describe("TripRowKebab", () => {
     jest.useRealTimers();
     const user = setupUser();
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} tripStatus="EXPIRED" />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} tripStatus="EXPIRED" />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => {
       // Edit/Delete remain available, but tracking actions are gone.
       expect(screen.getByText("Edit")).toBeInTheDocument();
@@ -146,11 +131,9 @@ describe("TripRowKebab", () => {
     jest.useRealTimers();
     const user = setupUser();
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} nothingToTrack />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} nothingToTrack />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => {
       expect(screen.getByText("Edit")).toBeInTheDocument();
       expect(screen.getByText("Pause")).toBeInTheDocument();
@@ -167,11 +150,9 @@ describe("TripRowKebab", () => {
     });
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Refresh"));
     await user.click(screen.getByText("Refresh"));
 
@@ -196,11 +177,9 @@ describe("TripRowKebab", () => {
     });
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Refresh"));
     await user.click(screen.getByText("Refresh"));
 
@@ -219,11 +198,9 @@ describe("TripRowKebab", () => {
     mockGetRefreshStatus.mockRejectedValue(new Error("Poll failed"));
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Refresh"));
     await user.click(screen.getByText("Refresh"));
 
@@ -243,11 +220,9 @@ describe("TripRowKebab", () => {
     mockRefresh.mockRejectedValue(new ApiError(500, "Server error", "Refresh failed"));
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Refresh"));
     await user.click(screen.getByText("Refresh"));
 
@@ -262,11 +237,9 @@ describe("TripRowKebab", () => {
     mockRefresh.mockRejectedValue(new Error("Network error"));
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Refresh"));
     await user.click(screen.getByText("Refresh"));
 
@@ -280,11 +253,9 @@ describe("TripRowKebab", () => {
     const user = setupUser();
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Edit"));
     await user.click(screen.getByText("Edit"));
 
@@ -297,11 +268,9 @@ describe("TripRowKebab", () => {
     mockDelete.mockResolvedValue({});
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Delete"));
     await user.click(screen.getByText("Delete"));
 
@@ -325,11 +294,9 @@ describe("TripRowKebab", () => {
     mockDelete.mockRejectedValue(new ApiError(500, "Server error", "Delete failed"));
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Delete"));
     await user.click(screen.getByText("Delete"));
     await waitFor(() => screen.getByText("Delete this trip?"));
@@ -346,11 +313,9 @@ describe("TripRowKebab", () => {
     mockDelete.mockRejectedValue(new Error("Network error"));
 
     render(
-      <table><tbody><tr>
-        <TripRowKebab {...defaultProps} />
-      </tr></tbody></table>
+      <TripRowActions {...defaultProps} />
     );
-    await user.click(screen.getByLabelText("Trip actions"));
+    await user.click(screen.getByRole("button", { name: "Actions" }));
     await waitFor(() => screen.getByText("Delete"));
     await user.click(screen.getByText("Delete"));
     await waitFor(() => screen.getByText("Delete this trip?"));
@@ -368,11 +333,9 @@ describe("TripRowKebab", () => {
       mockUpdateStatus.mockResolvedValue(undefined);
 
       render(
-        <table><tbody><tr>
-          <TripRowKebab {...defaultProps} tripStatus="ACTIVE" />
-        </tr></tbody></table>
+        <TripRowActions {...defaultProps} tripStatus="ACTIVE" />
       );
-      await user.click(screen.getByLabelText("Trip actions"));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await waitFor(() => screen.getByText("Pause"));
       await user.click(screen.getByText("Pause"));
 
@@ -389,11 +352,9 @@ describe("TripRowKebab", () => {
       mockUpdateStatus.mockResolvedValue(undefined);
 
       render(
-        <table><tbody><tr>
-          <TripRowKebab {...defaultProps} tripStatus="PAUSED" />
-        </tr></tbody></table>
+        <TripRowActions {...defaultProps} tripStatus="PAUSED" />
       );
-      await user.click(screen.getByLabelText("Trip actions"));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await waitFor(() => screen.getByText("Resume"));
       await user.click(screen.getByText("Resume"));
 
@@ -410,11 +371,9 @@ describe("TripRowKebab", () => {
       mockUpdateStatus.mockRejectedValue(new ApiError(500, "Server error", "Cannot pause"));
 
       render(
-        <table><tbody><tr>
-          <TripRowKebab {...defaultProps} tripStatus="ACTIVE" />
-        </tr></tbody></table>
+        <TripRowActions {...defaultProps} tripStatus="ACTIVE" />
       );
-      await user.click(screen.getByLabelText("Trip actions"));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await waitFor(() => screen.getByText("Pause"));
       await user.click(screen.getByText("Pause"));
 
@@ -429,11 +388,9 @@ describe("TripRowKebab", () => {
       mockUpdateStatus.mockRejectedValue(new Error("Network error"));
 
       render(
-        <table><tbody><tr>
-          <TripRowKebab {...defaultProps} tripStatus="ACTIVE" />
-        </tr></tbody></table>
+        <TripRowActions {...defaultProps} tripStatus="ACTIVE" />
       );
-      await user.click(screen.getByLabelText("Trip actions"));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await waitFor(() => screen.getByText("Pause"));
       await user.click(screen.getByText("Pause"));
 
@@ -448,11 +405,9 @@ describe("TripRowKebab", () => {
       mockUpdateStatus.mockRejectedValue(new Error("Network error"));
 
       render(
-        <table><tbody><tr>
-          <TripRowKebab {...defaultProps} tripStatus="PAUSED" />
-        </tr></tbody></table>
+        <TripRowActions {...defaultProps} tripStatus="PAUSED" />
       );
-      await user.click(screen.getByLabelText("Trip actions"));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await waitFor(() => screen.getByText("Resume"));
       await user.click(screen.getByText("Resume"));
 
