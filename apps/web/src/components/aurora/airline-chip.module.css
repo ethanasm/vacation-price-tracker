@@ -1,9 +1,40 @@
-.stack { display: inline-flex; align-items: center; }
-.chip {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: 8px;
-  color: #fff; font-weight: 800; font-size: 11px; letter-spacing: .02em;
+/* Carrier mark: the logo on a light tile, or a monogram in ink. 40 square, radius 6. */
+.stack {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
 }
-.logoChip { background: #fff; border: 1px solid rgba(15, 15, 35, 0.12); }
-.logoChip img { width: 22px; height: 22px; object-fit: contain; }
-.behind { margin-right: -10px; box-shadow: 0 0 0 2px #fff; }
+
+.chip {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--wf-radius-chip);
+  background: var(--wf-ink);
+  color: var(--wf-surface);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+/* Logos need a light tile in both themes: surface in light, ink (near white) in dark. */
+.logoChip {
+  background: var(--wf-surface);
+  box-shadow: inset 0 0 0 2px var(--wf-line);
+}
+
+:global(.dark) .logoChip {
+  background: var(--wf-ink);
+}
+
+.logoChip img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.behind {
+  margin-right: -14px;
+  box-shadow: 0 0 0 2px var(--wf-surface);
+}

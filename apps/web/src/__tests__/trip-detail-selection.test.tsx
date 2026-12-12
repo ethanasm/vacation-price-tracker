@@ -160,14 +160,18 @@ describe("Trip detail selection → total (verified)", () => {
     expect(screen.getByTestId("now-badge")).toHaveTextContent("Now $680");
   });
 
-  it("re-tapping the expanded flight collapses it but keeps it selected", async () => {
+  it("selects with the radio and opens the panel with the row's Details button", async () => {
     await renderPage();
     await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());
     const alaska = findFlightRadio(/Alaska/i);
     await userEvent.click(alaska);
-    expect(alaska).toHaveAttribute("aria-expanded", "true");
-    await userEvent.click(alaska);
-    expect(alaska).toHaveAttribute("aria-expanded", "false");
+    expect(alaska).toHaveAttribute("aria-checked", "true");
+    const details = screen.getByRole("button", { name: /^Details: Alaska/ });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(details);
+    expect(screen.getByRole("button", { name: /^Hide: Alaska/ })).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(screen.getByRole("button", { name: /^Hide: Alaska/ }));
+    expect(screen.getByRole("button", { name: /^Details: Alaska/ })).toHaveAttribute("aria-expanded", "false");
     expect(alaska).toHaveAttribute("aria-checked", "true");
   });
 });

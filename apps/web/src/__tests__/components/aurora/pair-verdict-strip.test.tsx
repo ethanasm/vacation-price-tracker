@@ -71,7 +71,9 @@ describe("PairVerdictStrip", () => {
         hotelLabel="Hotel Lumen"
       />
     );
-    expect(screen.getByText("◌ Still learning")).toBeInTheDocument();
+    expect(screen.getByText("Still learning")).toBeInTheDocument();
+    // Words and an icon, never colour alone.
+    expect(screen.getByText("Still learning").parentElement?.querySelector("svg.lucide-clock")).not.toBeNull();
     expect(screen.getByText("Tracking this pair for 3 days.")).toBeInTheDocument();
     expect(screen.getByText("A verdict needs about 5 days of prices.")).toBeInTheDocument();
     expect(container.querySelector('[data-testid="verdict-gauge"]')).toBeNull();
@@ -111,7 +113,9 @@ describe("PairVerdictStrip", () => {
     render(
       <PairVerdictStrip verdict={verdict()} insights={null} flightLabel="Delta 9:00 nonstop" hotelLabel="Hotel Lumen" />
     );
-    expect(screen.getByText("● Lowest in 23 days")).toBeInTheDocument();
+    expect(screen.getByText("Lowest in 23 days")).toBeInTheDocument();
+    // Words and an icon, never colour alone.
+    expect(screen.getByText("Lowest in 23 days").parentElement?.querySelector("svg.lucide-arrow-down")).not.toBeNull();
     expect(screen.getByText("A good time to book this pair.")).toBeInTheDocument();
     expect(screen.getByTestId("verdict-gauge")).toBeInTheDocument();
     expect(screen.getByText("Low $1,371")).toBeInTheDocument();
@@ -139,7 +143,9 @@ describe("PairVerdictStrip", () => {
         hotelLabel="H"
       />
     );
-    expect(screen.getByText("● Near its low")).toBeInTheDocument();
+    expect(screen.getByText("Near its low")).toBeInTheDocument();
+    // Words and an icon, never colour alone.
+    expect(screen.getByText("Near its low").parentElement?.querySelector("svg.lucide-arrow-down")).not.toBeNull();
     expect(screen.getByText("$19 above its low of $1,371.")).toBeInTheDocument();
   });
 
@@ -152,7 +158,9 @@ describe("PairVerdictStrip", () => {
         hotelLabel="H"
       />
     );
-    expect(screen.getByText("▲ Above usual")).toBeInTheDocument();
+    expect(screen.getByText("Above usual")).toBeInTheDocument();
+    // Words and an icon, never colour alone.
+    expect(screen.getByText("Above usual").parentElement?.querySelector("svg.lucide-arrow-up")).not.toBeNull();
     expect(screen.getByText("$119 above its low of $1,371.")).toBeInTheDocument();
   });
 

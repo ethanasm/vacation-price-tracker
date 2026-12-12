@@ -6,9 +6,9 @@ import styles from "./airline-chip.module.css";
 
 /**
  * One chip: the carrier's real logo when the code is in the logo corpus
- * (see airlineLogoUrl), falling back to the gradient monogram for unknown
- * carriers or when the image fails to load. The logo sits on a white tile
- * so colored marks stay legible in dark mode.
+ * (see airlineLogoUrl), falling back to the monogram for unknown
+ * carriers or when the image fails to load. The logo sits on a light tile
+ * so colored marks stay legible in dark mode; the monogram is ink on surface.
  */
 function ChipVisual({ code, behind }: { code: string | null | undefined; behind?: boolean }) {
   // Track the URL that failed (not a boolean) so a re-render with a different
@@ -26,11 +26,7 @@ function ChipVisual({ code, behind }: { code: string | null | undefined; behind?
     );
   }
   const chip = airlineChip(code);
-  return (
-    <span className={`${styles.chip}${behindClass}`} style={{ backgroundImage: chip.gradient }}>
-      {chip.initials}
-    </span>
-  );
+  return <span className={`${styles.chip}${behindClass}`}>{chip.initials}</span>;
 }
 
 export function AirlineChip({

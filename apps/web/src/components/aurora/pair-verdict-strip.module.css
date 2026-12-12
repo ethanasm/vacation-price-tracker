@@ -1,98 +1,151 @@
-/* Not sticky: scrolls with the page, sits under the Flight + Hotel = Total bar. */
-.strip {
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: 1.1fr 1.2fr 1fr;
-  grid-template-areas:
-    "verdict gauge route"
-    "foot foot foot";
-  column-gap: 24px;
-  row-gap: 8px;
+/* The verdict panel: one loud panel coloured by the verdict. Words and an icon
+   always name the verdict; colour only repeats it. Text uses currentColor so it
+   keeps the panel's own contrast pair. */
+.verdict {
+  --vbg: var(--wf-go);
+  min-width: 0;
+  padding: 18px;
+  border-radius: var(--wf-radius-panel);
+  background: var(--vbg);
+  color: var(--wf-on-status);
+}
+
+.lowest {
+  --vbg: var(--wf-go);
+}
+
+.above {
+  --vbg: var(--wf-hold);
+}
+
+.learning {
+  --vbg: var(--wf-soft);
+  color: var(--wf-ink);
+}
+
+.near {
+  --vbg: var(--wf-surface);
+  color: var(--wf-ink);
+  box-shadow: inset 0 0 0 3px var(--wf-go);
+}
+
+.kind {
+  display: flex;
   align-items: center;
-  padding: 16px;
-  background: var(--aurora-card);
-  border-radius: 16px;
-  box-shadow: var(--aurora-shadow-card);
-  color: var(--aurora-ink);
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 800;
 }
 
-.verdictCol { grid-area: verdict; min-width: 0; }
-.gaugeCol { grid-area: gauge; min-width: 0; }
-.routeCol { grid-area: route; min-width: 0; }
-.footnote { grid-area: foot; }
-
-.kickerRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.kicker {
-  font-size: 11px; font-weight: 700; letter-spacing: .5px;
-  color: var(--aurora-muted); text-transform: uppercase;
+.square {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--wf-radius-chip);
+  background: currentColor;
 }
-.chip {
-  display: inline-flex; align-items: center; gap: 5px; border-radius: 999px;
-  padding: 4px 10px; font-size: 12px; font-weight: 700; white-space: nowrap;
-}
-.toneGood { background: var(--aurora-success-bg); color: var(--aurora-success); }
-.toneWarn { background: var(--aurora-warn-bg); color: var(--aurora-warn); }
-.toneLearning { background: var(--aurora-chip); color: var(--aurora-muted); }
 
-.headline { margin-top: 6px; font-size: 17px; font-weight: 800; letter-spacing: -.3px; }
-.sub { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--aurora-body); }
-.src { margin-top: 4px; font-size: 10.5px; font-weight: 600; color: var(--aurora-faint); }
+.squareIcon {
+  width: 18px;
+  height: 18px;
+  color: var(--vbg);
+}
+
+.headline {
+  margin: 12px 0 4px;
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  margin: 0;
+  font-weight: 600;
+}
+
+.note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.gaugeBlock {
+  margin-top: 22px;
+}
 
 .gauge {
-  position: relative; height: 8px; border-radius: 999px; margin: 10px 0 4px;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--aurora-success) 35%, transparent) 0%,
-    var(--aurora-chip) 30%,
-    var(--aurora-chip) 70%,
-    color-mix(in srgb, var(--aurora-warn) 45%, transparent) 100%
-  );
+  position: relative;
+  height: 6px;
+  background: currentColor;
 }
-.dot {
-  position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%;
-  background: var(--aurora-violet); border: 3px solid var(--aurora-card);
-  box-shadow: 0 2px 8px rgba(124, 58, 237, .45); transform: translate(-50%, -50%);
+
+.marker {
+  position: absolute;
+  top: -9px;
+  width: 10px;
+  height: 24px;
+  border-radius: 2px;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--vbg);
 }
+
 .ends {
-  display: flex; justify-content: space-between; gap: 8px;
-  font-size: 11px; font-weight: 600; color: var(--aurora-muted);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-top: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
 }
 
 .srOnly {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.routeCol {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 2px solid currentColor;
 }
 
 .route {
-  display: flex; align-items: center; gap: 8px; padding: 9px 12px;
-  background: var(--aurora-surface-2); border-radius: 12px;
-  font-size: 12.5px; font-weight: 600; color: var(--aurora-body);
-}
-.level { color: var(--aurora-on-chip); font-weight: 800; }
-.route .src { margin: 0; font-size: 10.5px; }
-
-/* Medium: verdict + gauge side by side, route line full width below. */
-@media (max-width: 960px) {
-  .strip {
-    grid-template-columns: 1fr 1fr;
-    grid-template-areas:
-      "verdict gauge"
-      "route route"
-      "foot foot";
-    column-gap: 20px;
-  }
-  .routeCol { margin-top: 4px; }
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
-/* Small: everything stacked. */
-@media (max-width: 640px) {
-  .strip {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "verdict"
-      "gauge"
-      "route"
-      "foot";
-    padding: 14px;
-  }
+.routeIcon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+.level {
+  font-weight: 800;
+}
+
+.src {
+  font-weight: 600;
+}
+
+.footnote {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
 }
