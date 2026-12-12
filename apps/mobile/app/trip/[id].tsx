@@ -10,16 +10,31 @@ import {
   Animated,
   Platform,
   AccessibilityInfo,
+  useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  ChevronDown,
+  Clock,
+  RefreshCw,
+  RotateCw,
+  TriangleAlert,
+} from 'lucide-react-native';
 import { useApiClient } from '@/lib/api/provider';
 import { useTheme, formatUsd } from '@/lib/theme';
-import { StatusChip, PriceChart, GradientButton } from '@/components/aurora';
+import type { WidthClass } from '@/lib/layout/width-class';
+import { Button } from '@/components/aurora/button';
+import { Pictogram } from '@/components/aurora/pictogram';
+import { StatusChip } from '@/components/aurora/status-chip';
+import { OnSignProvider } from '@/components/aurora/sign-band';
+import { PriceChart } from '@/components/aurora/price-chart';
 import { SettingsCog } from '@/components/aurora/settings-cog';
-import { PairTotalHero } from '@/components/aurora/pair-total-hero';
+import { PairSide, PairTotalHero } from '@/components/aurora/pair-total-hero';
 import { PairVerdictCard } from '@/components/aurora/pair-verdict-card';
 import { ChartViewSwitch } from '@/components/aurora/chart-view-switch';
 import { FlightRow } from '@/components/aurora/flight-row';
@@ -66,31 +81,18 @@ import {
   type PurchaseForm,
 } from '@/lib/purchases';
 import { todayIso } from '@/lib/trip-form';
+import { pickLabel, sideRowCount, tripFacts, tripLayout, tripNights, type TripPanel } from '@/lib/trip-layout';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
 import { invalidateTrip, purchaseChanged } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
-/** Whole nights between two ISO/`YYYY-MM-DD` dates (min 1 when a return exists). */
-function nightsBetween(depart?: string | null, ret?: string | null): number {
-  if (!depart || !ret) return 1;
-  const a = Date.parse(depart);
-  const b = Date.parse(ret);
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 1;
-  return Math.max(Math.round((b - a) / 86400000), 1);
-}
-
-function formatDateRange(depart?: string | null, ret?: string | null): string {
-  const d = (depart ?? '').slice(5).replace('-', '/');
-  const r = (ret ?? '').slice(5).replace('-', '/');
-  return ret ? `${d}–${r}` : d;
-}
-
 export default function TripDetailScreen(): React.JSX.Element {
   const { id } = useLocalSearchParams<{ id: string }>();
   const api = useApiClient();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const { tokens } = useTheme();
   const c = tokens.color;
 
@@ -203,22 +205,38 @@ export default function TripDetailScreen(): React.JSX.Element {
 
   if (query.isLoading) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: c.pageBg }]}>
-        <ActivityIndicator color={c.primary} />
-      </SafeAreaView>
+      <TripStatusScreen onBack={() => router.back()}>
+        <View accessibilityLabel="Loading trip" style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
+          <Skeleton width="50%" />
+          <Skeleton width="80%" height={56} />
+          <Skeleton width="60%" />
+        </View>
+        <View style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
+          <Skeleton width="40%" height={28} />
+          <Skeleton width="90%" height={24} />
+        </View>
+        <View style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
+          <Skeleton width="30%" height={22} />
+          <Skeleton width="100%" height={200} />
+        </View>
+      </TripStatusScreen>
     );
   }
 
   if (query.isError || !query.data) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: c.pageBg }]}>
-        <Text style={[styles.errorTitle, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
-          Couldn’t load this trip
-        </Text>
-        <View style={styles.retryWrap}>
-          <GradientButton label="Try again" onPress={() => void query.refetch()} />
+      <TripStatusScreen onBack={() => router.back()}>
+        <View style={[styles.panel, styles.emptyBox, { backgroundColor: c.surface }]}>
+          <Pictogram icon={TriangleAlert} tone="stop" />
+          <Text accessibilityRole="header" style={[styles.errorTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>
+            Couldn’t load this trip
+          </Text>
+          <Text style={[styles.errorBody, { color: c.muted, fontFamily: tokens.font[500] }]}>
+            Check your connection and try again.
+          </Text>
+          <Button label="Try again" variant="secondary" icon={RotateCw} onPress={() => void query.refetch()} />
         </View>
-      </SafeAreaView>
+      </TripStatusScreen>
     );
   }
 
@@ -260,11 +278,17 @@ function TripDetailBody({
   awaitingInitialFetch?: boolean;
 }): React.JSX.Element {
   const router = useRouter();
-  const { tokens } = useTheme();
+  const { tokens, widthClass } = useTheme();
   const c = tokens.color;
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  // Scroll offset for Android's collapsed bar (created once, stable).
+  const [scrollY] = React.useState(() => new Animated.Value(0));
+  // The bar takes touches only once it shows, so it never blocks the band's buttons.
+  const [barShown, setBarShown] = React.useState(false);
 
-  const nights = nightsBetween(trip.depart_date, trip.return_date);
-  const adults = trip.adults ?? 1;
+  // Hotel prices divide by the stay; a one-way trip counts one night as before.
+  const nights = tripNights(trip.depart_date, trip.return_date) ?? 1;
 
   const [sel, dispatch] = React.useReducer(offerSelectionReducer, undefined, () =>
     initialSelection(flights, hotels),
@@ -428,134 +452,147 @@ function TripDetailBody({
   const visibleFlights = showAllFlights ? listedFlights : listedFlights.slice(0, MAX_VISIBLE);
   const visibleHotels = showAllHotels ? listedHotels : listedHotels.slice(0, MAX_VISIBLE);
 
-  const statusTone = trip.status === 'active' ? 'active' : 'paused';
-  const route = `${trip.origin_airport} → ${trip.destination_code}`;
-
   const markable = markableSides({ trackFlights, trackHotels }, purchases);
-  // Each bought side's record with Undo, then the mark/undo confirmation.
-  const purchaseRecords = (
-    <>
-      {purchases.map((p) => (
-        <PurchaseRecord
-          key={p.id}
-          purchase={p}
-          onUndo={() => undoPurchase.mutate(p)}
-          undoing={undoPurchase.isPending}
-        />
-      ))}
-      {purchaseNotice ? (
+  const purchaseFor = (kind: PurchaseKind) => purchases.find((p) => p.kind === kind) ?? null;
+  const layout = tripLayout({
+    widthClass,
+    platform: Platform.OS,
+    nothingLeft,
+    sideRows: sideRowCount(trip),
+  });
+  const gutter = GUTTER[widthClass];
+
+  const purchaseNoticeLine = purchaseNotice ? (
+    <Text
+      testID="purchase-notice"
+      accessibilityLiveRegion="polite"
+      style={[styles.notice, { color: c.muted, fontFamily: tokens.font[600] }]}
+    >
+      {purchaseNotice.message}
+    </Text>
+  ) : null;
+
+  // Pick: the pair total, or once everything is booked what was paid.
+  const pickPanel = nothingLeft ? (
+    <Panel>
+      <View testID="all-booked" accessible accessibilityLabel={everythingBookedLine(purchases)}>
+        <Text style={[styles.pickLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Everything’s booked</Text>
         <Text
-          testID="purchase-notice"
-          accessibilityLiveRegion="polite"
-          style={[styles.purchaseNotice, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[
+            styles.bookedPrice,
+            {
+              color: c.ink,
+              fontFamily: tokens.font[900],
+              fontSize: tokens.type.priceDisplay.byWidth?.[widthClass] ?? tokens.type.priceDisplay.fontSize,
+            },
+          ]}
         >
-          {purchaseNotice.message}
+          {formatMoney(paidTotal(purchases))}
         </Text>
-      ) : null}
-    </>
+        <Text style={[styles.pickLabel, { color: c.muted, fontFamily: tokens.font[700] }]}>
+          paid in total. Nothing left to track on this trip.
+        </Text>
+      </View>
+    </Panel>
+  ) : (
+    <Panel>
+      <PairTotalHero
+        total={tripTotal}
+        label={pickLabel(trackFlights, trackHotels)}
+        waiting={awaitingInitialFetch && flights.length === 0 && hotels.length === 0}
+        trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
+      />
+    </Panel>
   );
 
-  // The pinned-header content (shared by both platforms — Android collapses it).
-  const headerInner = (
-    <>
-      <View style={styles.breadcrumbRow}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.breadcrumbPress}>
-          <Text style={[styles.breadcrumb, { color: c.textMuted, fontFamily: tokens.font[600] }]}>
-            {`Your Trips  /  ${trip.name}`}
-          </Text>
-        </Pressable>
-        <SettingsCog />
-      </View>
+  const verdictPanel = <PairVerdictCard verdict={verdict} insights={routeInsights} {...pair} />;
 
-      <View style={styles.titleRow}>
-        <Text numberOfLines={1} style={[styles.title, { color: c.textStrong, fontFamily: tokens.font[800] }]}>
-          {trip.name}
-        </Text>
-        <StatusChip tone={statusTone} label={trip.status === 'active' ? 'ACTIVE' : 'PAUSED'} />
-      </View>
-
-      <Text style={[styles.meta, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
-        {`${route} · ${formatDateRange(trip.depart_date, trip.return_date)} · ${nights} night${nights === 1 ? '' : 's'} · ${adults} adult${adults === 1 ? '' : 's'}`}
-      </Text>
-
-      {nothingLeft ? (
-        // Nothing left to track: the records and what was paid, with no
-        // refresh, prices, verdict or chart.
-        <View style={styles.purchases}>
-          <Text
-            testID="all-booked"
-            style={[styles.booked, { color: c.textStrong, fontFamily: tokens.font[800] }]}
+  // One row per side: its purchase record, or the tracked pick with its mark button.
+  const sideRows = (['flight', 'hotel'] as const).flatMap((kind) => {
+    const bought = purchaseFor(kind);
+    if (bought) {
+      return [
+        <PurchaseRecord
+          key={kind}
+          purchase={bought}
+          onUndo={() => undoPurchase.mutate(bought)}
+          undoing={undoPurchase.isPending}
+        />,
+      ];
+    }
+    const label = kind === 'flight' ? pair.flightLabel : pair.hotelLabel;
+    if (label === null) return [];
+    return [
+      <PairSide
+        key={kind}
+        kind={kind}
+        price={kind === 'flight' ? flightPrice : hotelTotal}
+        label={label}
+        action={
+          markable.includes(kind) ? (
+            <MarkBoughtButton kind={kind} onPress={() => openMark(kind)} disabled={markBought.isPending} />
+          ) : undefined
+        }
+      />,
+    ];
+  });
+  const sidesPanel = layout.panels.includes('sides') ? (
+    <View style={[styles.sides, { backgroundColor: c.surface, borderRadius: tokens.radius.panel }]}>
+      <View style={layout.sidesColumns === 2 ? styles.row : null}>
+        {sideRows.map((row, i) => (
+          <View
+            key={i}
+            style={[
+              styles.side,
+              layout.sidesColumns === 2 ? styles.flex : null,
+              i > 0
+                ? layout.sidesColumns === 2
+                  ? { borderLeftWidth: 2, borderLeftColor: c.bg }
+                  : { borderTopWidth: 2, borderTopColor: c.bg }
+                : null,
+            ]}
           >
-            {everythingBookedLine(purchases)}
-          </Text>
-          {purchaseRecords}
+            {row}
+          </View>
+        ))}
+      </View>
+      {purchaseNoticeLine ? <View style={styles.sideNotice}>{purchaseNoticeLine}</View> : null}
+    </View>
+  ) : purchaseNoticeLine;
+
+  const chartPanel = (
+    <Panel>
+      <View style={styles.chartHead}>
+        <Text accessibilityRole="header" style={[styles.h2, styles.flex, { color: c.ink, fontFamily: tokens.font[800] }]}>
+          Price history
+        </Text>
+        {chartViews.length > 1 ? (
+          <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
+        ) : null}
+      </View>
+      {chart.points.length > 0 ? (
+        <View style={styles.chartBody}>
+          <PriceChart
+            points={chart.points}
+            nowLabel={chart.nowLabel}
+            showHotel={trackHotels}
+            view={chartView}
+            routeInsights={routeInsights}
+            selectedFlightLabel={selectedFlight ? flightDisplayLabel(selectedFlight) : null}
+            selectedHotelLabel={selectedHotel?.name ?? null}
+            markers={purchases.map((p) => ({ kind: p.kind, day: p.purchased_on, label: purchaseMarkerLabel(p) }))}
+            height={widthClass === 'compact' ? 200 : 240}
+          />
         </View>
       ) : (
-        <>
-          <View style={styles.actions}>
-            <View style={styles.actionBtn}>
-              <GradientButton
-                label={isRefreshing ? 'Refreshing…' : 'Refresh'}
-                loading={isRefreshing}
-                onPress={onRefresh}
-              />
-            </View>
-          </View>
-
-          <View style={styles.heroWrap}>
-            <PairTotalHero
-              flight={flightPrice}
-              hotel={hotelTotal}
-              total={tripTotal}
-              {...pair}
-              trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
-            />
-          </View>
-
-          {markable.length > 0 || purchases.length > 0 || purchaseNotice ? (
-            <View style={styles.purchases}>
-              {markable.length > 0 ? (
-                <View style={styles.markRow}>
-                  {markable.map((kind) => (
-                    <MarkBoughtButton
-                      key={kind}
-                      kind={kind}
-                      onPress={() => openMark(kind)}
-                      disabled={markBought.isPending}
-                    />
-                  ))}
-                </View>
-              ) : null}
-              {purchaseRecords}
-            </View>
-          ) : null}
-
-          <PairVerdictCard
-            verdict={verdict}
-            insights={routeInsights}
-            {...pair}
-          />
-
-          <View style={styles.chartWrap}>
-            {chartViews.length > 1 ? (
-              <View style={styles.chartSwitch}>
-                <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
-              </View>
-            ) : null}
-            <PriceChart
-              points={chart.points}
-              nowLabel={chart.nowLabel}
-              showHotel={trackHotels}
-              view={chartView}
-              routeInsights={routeInsights}
-              selectedFlightLabel={selectedFlight ? flightDisplayLabel(selectedFlight) : null}
-              selectedHotelLabel={selectedHotel?.name ?? null}
-              markers={purchases.map((p) => ({ kind: p.kind, day: p.purchased_on, label: purchaseMarkerLabel(p) }))}
-            />
-          </View>
-        </>
+        <View style={styles.emptyBox}>
+          <Pictogram icon={Clock} tone="mute" />
+          <Text style={[styles.emptyText, { color: c.muted, fontFamily: tokens.font[600] }]}>No price history yet</Text>
+        </View>
       )}
-    </>
+    </Panel>
   );
 
   const noticeKind = removedNoticePlacement(removedNotice?.kind ?? null, {
@@ -566,20 +603,27 @@ function TripDetailBody({
     <Text
       testID="offer-removed-notice"
       accessibilityLiveRegion="polite"
-      style={[styles.removedNotice, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}
+      style={[styles.notice, styles.centerText, { color: c.muted, fontFamily: tokens.font[600] }]}
     >
       {OFFER_REMOVED_MESSAGE}
     </Text>
   );
+  const sectionHead = (title: string, count: number) => (
+    <View style={styles.sectionHead}>
+      <Text accessibilityRole="header" style={[styles.h2, { color: c.ink, fontFamily: tokens.font[800] }]}>
+        {title}
+      </Text>
+      <Text style={[styles.count, { color: c.muted, fontFamily: tokens.font[600] }]}>{`${count} tracked`}</Text>
+    </View>
+  );
 
-  // The scrollable flight/hotel sections (shared by both platforms).
-  const sections = (
-    <>
+  // The Flights and Hotels lists, each with "Show n more", or the fetching /
+  // no-prices line while neither has offers.
+  const offersPanel = (
+    <Panel>
       {listedFlights.length > 0 ? (
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
-            Flights
-          </Text>
+          {sectionHead('Flights', listedFlights.length)}
           {visibleFlights.map((fl) => (
             <FlightRow
               key={fl.id}
@@ -601,9 +645,7 @@ function TripDetailBody({
 
       {listedHotels.length > 0 ? (
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
-            Hotels
-          </Text>
+          {sectionHead('Hotels', listedHotels.length)}
           {visibleHotels.map((ho) => (
             <HotelRow
               key={ho.id}
@@ -623,22 +665,22 @@ function TripDetailBody({
         </View>
       ) : null}
 
-      {!nothingLeft && listedFlights.length === 0 && listedHotels.length === 0 ? (
+      {listedFlights.length === 0 && listedHotels.length === 0 ? (
         awaitingInitialFetch ? (
-          <View style={styles.fetchingWrap} testID="initial-fetch-indicator">
-            <ActivityIndicator color={c.primary} />
-            <Text style={[styles.fetchingText, { color: c.textMuted, fontFamily: tokens.font[500] }]}>
+          <View style={styles.emptyBox} testID="initial-fetch-indicator">
+            <ActivityIndicator color={c.ink} />
+            <Text style={[styles.emptyText, { color: c.muted, fontFamily: tokens.font[600] }]}>
               Fetching latest prices…
             </Text>
           </View>
         ) : (
-          <Text style={[styles.empty, { color: c.textMuted, fontFamily: tokens.font[500] }]}>
-            No price snapshots yet. Pull Refresh to fetch the latest offers.
+          <Text style={[styles.emptyText, styles.emptyLine, { color: c.muted, fontFamily: tokens.font[600] }]}>
+            No price snapshots yet. Tap Refresh to fetch the latest offers.
           </Text>
         )
       ) : null}
       {noticeKind === 'end' ? removedNoticeLine : null}
-    </>
+    </Panel>
   );
 
   const markSheet = (
@@ -653,180 +695,381 @@ function TripDetailBody({
     />
   );
 
-  // Android: a scroll-driven collapsing gradient app bar that surfaces the trip
-  // total when the title region scrolls away. iOS keeps the Task-4 sticky region.
-  if (Platform.OS === 'android') {
+  // Panels before the offers: pick (beside the verdict from medium), sides, chart.
+  const show = (panel: TripPanel) => layout.panels.includes(panel);
+  const leadPanels = (
+    <View style={styles.stack}>
+      {layout.pickBesideVerdict ? (
+        <View style={[styles.row, styles.gap]}>
+          <View style={{ width: PICK_WIDTH[widthClass] }}>{pickPanel}</View>
+          <View style={styles.flex}>{verdictPanel}</View>
+        </View>
+      ) : (
+        <>
+          {pickPanel}
+          {show('verdict') ? verdictPanel : null}
+        </>
+      )}
+      {sidesPanel}
+      {show('chart') ? chartPanel : null}
+    </View>
+  );
+
+  const band = (topInset: number) => (
+    <TripBand
+      trip={trip}
+      gutter={gutter}
+      topInset={topInset}
+      onBack={() => router.back()}
+      refresh={nothingLeft ? null : { busy: isRefreshing, onPress: onRefresh }}
+    />
+  );
+
+  // iOS compact: band through chart stay put (the panels scroll inside a capped
+  // region so a tall pick never hides the offers); only the offers scroll.
+  if (layout.pinnedHeader) {
     return (
-      <AndroidCollapsingDetail
-        trip={trip}
-        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : formatUsd(tripTotal)}
-        onBack={() => router.back()}
-        headerInner={headerInner}
-        sections={sections}
-        overlay={markSheet}
-      />
+      <View style={[styles.fill, { backgroundColor: c.bg }]}>
+        {markSheet}
+        {band(insets.top)}
+        <ScrollView
+          style={[styles.pinned, { maxHeight: Math.round(windowHeight * 0.45), borderBottomColor: c.ink }]}
+          contentContainerStyle={{ padding: gutter }}
+          showsVerticalScrollIndicator={false}
+        >
+          {leadPanels}
+        </ScrollView>
+        <ScrollView
+          style={styles.fill}
+          contentContainerStyle={{ padding: gutter, paddingBottom: 40 + insets.bottom }}
+          showsVerticalScrollIndicator={false}
+        >
+          {offersPanel}
+        </ScrollView>
+      </View>
     );
   }
 
-  return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: c.pageBg }]} edges={['top']}>
-      {markSheet}
-      {/* Sticky top region — stays pinned while the lists scroll beneath. */}
-      <View style={[styles.header, { backgroundColor: c.pageBg, borderBottomColor: c.hairline }]}>
-        {headerInner}
-      </View>
-
-      <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
-        {sections}
-      </ScrollView>
-    </SafeAreaView>
+  const content = layout.offersColumn ? (
+    <View style={[styles.row, styles.gap, styles.start]}>
+      <View style={styles.flex}>{leadPanels}</View>
+      <View style={{ width: layout.offersColumn }}>{offersPanel}</View>
+    </View>
+  ) : (
+    <View style={styles.stack}>
+      {leadPanels}
+      {show('offers') ? offersPanel : null}
+    </View>
   );
-}
 
-/**
- * Android Material collapsing detail: a gradient app bar pinned at top surfaces
- * the trip total + status once the (scrollable) title/stat region collapses
- * past a threshold. The full header scrolls with the content; a scroll-offset
- * `Animated.Value` cross-fades the compact total chip into the app bar.
- */
-function AndroidCollapsingDetail({
-  trip,
-  totalLabel,
-  onBack,
-  headerInner,
-  sections,
-  overlay,
-}: {
-  trip: TripDetail;
-  /** The trip total, or what was paid once nothing is left to track. */
-  totalLabel: string;
-  onBack: () => void;
-  headerInner: React.ReactNode;
-  sections: React.ReactNode;
-  overlay?: React.ReactNode;
-}): React.JSX.Element {
-  const { tokens } = useTheme();
-  const c = tokens.color;
-  // useState (not useRef) so the lint rule doesn't flag a ref read during render;
-  // the Animated.Value is created once and stays stable across renders.
-  const [scrollY] = React.useState(() => new Animated.Value(0));
-
-  // Surface the app-bar total once the header has scrolled most of the way out.
-  const totalOpacity = scrollY.interpolate({
-    inputRange: [120, 200],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
-
+  // Everything else scrolls as one page under a sign-coloured status strip.
+  // Android keeps its compact bar that surfaces the total once the band has
+  // scrolled away.
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: c.pageBg }]} edges={['top']}>
-      {overlay}
-      <LinearGradient
-        colors={tokens.gradient.totalCard}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.appBar}
-      >
-        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}>
-          <Text style={[styles.appBarBack, { fontFamily: tokens.font[700] }]}>←</Text>
-        </Pressable>
-        <Text numberOfLines={1} style={[styles.appBarTitle, { fontFamily: tokens.font[800] }]}>
-          {trip.name}
-        </Text>
-        <Animated.View style={[styles.appBarTotal, { opacity: totalOpacity }]}>
-          <Text style={[styles.appBarTotalLabel, { fontFamily: tokens.font[700] }]}>
-            {trip.status === 'active' ? 'ACTIVE' : 'PAUSED'}
-          </Text>
-          <Text style={[styles.appBarTotalValue, { fontFamily: tokens.font[800] }]}>
-            {totalLabel}
-          </Text>
-        </Animated.View>
-      </LinearGradient>
-
+    <View style={[styles.fill, { backgroundColor: c.bg }]}>
+      {markSheet}
+      <View style={{ height: insets.top, backgroundColor: c.sign }} />
       <Animated.ScrollView
-        contentContainerStyle={styles.scrollBody}
+        style={styles.fill}
+        contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
           useNativeDriver: true,
+          listener: (e: { nativeEvent: { contentOffset: { y: number } } }) => {
+            const shown = e.nativeEvent.contentOffset.y > 160;
+            if (shown !== barShown) setBarShown(shown);
+          },
         })}
       >
-        <View style={styles.androidHeaderInner}>{headerInner}</View>
-        {sections}
+        {band(0)}
+        <View style={{ padding: gutter }}>{content}</View>
       </Animated.ScrollView>
-    </SafeAreaView>
+      {Platform.OS === 'android' ? (
+        <CollapsedBar
+          trip={trip}
+          top={insets.top}
+          totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : formatUsd(tripTotal)}
+          opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
+          shown={barShown}
+          onBack={() => router.back()}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** Pick column beside the verdict (wf.css `.trip.full` columns). */
+const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expanded: 264, wide: 360 };
+
+/** Page gutter by width class (spec: 16, 24, 32), as SignBand uses. */
+const GUTTER: Record<WidthClass, number> = { compact: 16, medium: 24, expanded: 32, wide: 32 };
+
+/** A flat surface panel (wf.css `.panel`). */
+function Panel({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const { tokens } = useTheme();
+  return (
+    <View style={[styles.panel, { backgroundColor: tokens.color.surface, borderRadius: tokens.radius.panel }]}>
+      {children}
+    </View>
+  );
+}
+
+/**
+ * Trip detail's sign band: Trips back and Settings on top, then the trip
+ * name, the route codes as the band's big type, and the facts row; the paused
+ * chip and Refresh sit at the right (wrapping under on a phone). `trip` null
+ * is the loading and error band: the top row only.
+ */
+function TripBand({
+  trip,
+  gutter,
+  topInset,
+  onBack,
+  refresh,
+}: {
+  trip: TripDetail | null;
+  gutter: number;
+  topInset: number;
+  onBack: () => void;
+  refresh: { busy: boolean; onPress: () => void } | null;
+}): React.JSX.Element {
+  const { tokens, widthClass } = useTheme();
+  const c = tokens.color;
+  const codes = tokens.type.routeCodesHeader;
+  const codeSize = codes.byWidth?.[widthClass] ?? codes.fontSize;
+  const RouteIcon = trip?.return_date ? ArrowLeftRight : ArrowRight;
+  const paused = trip !== null && trip.status !== 'active';
+  return (
+    <OnSignProvider>
+      <View style={[styles.band, { backgroundColor: c.sign, paddingTop: topInset, paddingHorizontal: gutter }]}>
+        <View style={styles.bandTop}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to trips"
+            onPress={onBack}
+            style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <ArrowLeft size={20} color={c.signInk} strokeWidth={2.5} />
+            <Text style={[styles.backLabel, { color: c.signInk, fontFamily: tokens.font[700] }]}>Trips</Text>
+          </Pressable>
+          <SettingsCog />
+        </View>
+        {trip ? (
+          <View style={styles.bandBody}>
+            <View style={styles.bandTitle}>
+              <Text
+                accessibilityRole="header"
+                numberOfLines={2}
+                style={[styles.tripName, { color: c.signInk, fontFamily: tokens.font[700] }]}
+              >
+                {trip.name}
+              </Text>
+              <View
+                accessible
+                accessibilityLabel={`${trip.origin_airport} to ${trip.destination_code}`}
+                style={styles.codes}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: c.signInk,
+                    fontFamily: tokens.font[codes.weight],
+                    fontSize: codeSize,
+                    lineHeight: Math.round(codeSize * 1.05),
+                    letterSpacing: -0.02 * codeSize,
+                  }}
+                >
+                  {trip.origin_airport}
+                </Text>
+                <RouteIcon size={Math.round(codeSize * 0.6)} color={c.signInk} strokeWidth={3} />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: c.signInk,
+                    fontFamily: tokens.font[codes.weight],
+                    fontSize: codeSize,
+                    lineHeight: Math.round(codeSize * 1.05),
+                    letterSpacing: -0.02 * codeSize,
+                  }}
+                >
+                  {trip.destination_code}
+                </Text>
+              </View>
+              <View style={styles.facts}>
+                {tripFacts(trip).map((fact, i) => (
+                  <Text
+                    key={fact}
+                    style={[
+                      styles.fact,
+                      { color: c.signInk, fontFamily: tokens.font[700] },
+                      i > 0 ? { borderLeftWidth: 2, borderLeftColor: c.signInk, paddingLeft: 12 } : null,
+                    ]}
+                  >
+                    {fact}
+                  </Text>
+                ))}
+              </View>
+            </View>
+            {paused || refresh ? (
+              <View style={styles.bandActions}>
+                {paused ? <StatusChip kind="paused" /> : null}
+                {refresh ? (
+                  <Button
+                    label={refresh.busy ? 'Refreshing…' : 'Refresh'}
+                    variant="secondary"
+                    icon={RefreshCw}
+                    loading={refresh.busy}
+                    onPress={refresh.onPress}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+    </OnSignProvider>
+  );
+}
+
+/**
+ * Android: a compact sign bar that fades in over the top once the band has
+ * scrolled away, with the trip name, its status and the total (or what was
+ * paid once everything is booked).
+ */
+function CollapsedBar({
+  trip,
+  top,
+  totalLabel,
+  opacity,
+  shown,
+  onBack,
+}: {
+  trip: TripDetail;
+  top: number;
+  totalLabel: string;
+  opacity: Animated.AnimatedInterpolation<number>;
+  shown: boolean;
+  onBack: () => void;
+}): React.JSX.Element {
+  const { tokens } = useTheme();
+  const c = tokens.color;
+  const ink = { color: c.signInk };
+  return (
+    <Animated.View
+      pointerEvents={shown ? 'auto' : 'none'}
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+      style={[styles.bar, { top, opacity, backgroundColor: c.sign, borderBottomColor: c.signInk }]}
+    >
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} style={styles.barBack}>
+        <ArrowLeft size={22} color={c.signInk} strokeWidth={2.5} />
+      </Pressable>
+      <Text numberOfLines={1} style={[styles.barTitle, ink, { fontFamily: tokens.font[800] }]}>
+        {trip.name}
+      </Text>
+      <View style={styles.barTotal}>
+        <Text style={[styles.barStatus, ink, { fontFamily: tokens.font[700] }]}>
+          {trip.status === 'active' ? 'Tracking' : 'Paused'}
+        </Text>
+        <Text style={[styles.barValue, ink, { fontFamily: tokens.font[900] }]}>{totalLabel}</Text>
+      </View>
+    </Animated.View>
   );
 }
 
 function ShowMore({ count, onPress }: { count: number; onPress: () => void }): React.JSX.Element {
-  const { tokens } = useTheme();
-  const c = tokens.color;
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={[styles.showMore, { borderColor: c.selectedBorder }]}
-    >
-      <Text style={{ color: c.primary, fontFamily: tokens.font[700], fontSize: 13 }}>
-        {`Show ${count} more`}
-      </Text>
-    </Pressable>
+    <View style={styles.more}>
+      <Button label={`Show ${count} more`} variant="secondary" icon={ChevronDown} onPress={onPress} />
+    </View>
   );
+}
+
+/** Loading and error: the band's top row over skeleton panels or the error panel. */
+function TripStatusScreen({ onBack, children }: { onBack: () => void; children: React.ReactNode }): React.JSX.Element {
+  const { tokens, widthClass } = useTheme();
+  const insets = useSafeAreaInsets();
+  const gutter = GUTTER[widthClass];
+  return (
+    <View style={[styles.fill, { backgroundColor: tokens.color.bg }]}>
+      <TripBand trip={null} gutter={gutter} topInset={insets.top} onBack={onBack} refresh={null} />
+      <View style={[styles.stack, { padding: gutter }]}>{children}</View>
+    </View>
+  );
+}
+
+function Skeleton({ width, height = 16 }: { width: `${number}%`; height?: number }): React.JSX.Element {
+  const { tokens } = useTheme();
+  return <View style={{ width, height, borderRadius: 6, backgroundColor: tokens.color.soft }} />;
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  center: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
-  errorTitle: { fontSize: 17 },
-  retryWrap: { minWidth: 160 },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 14,
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  flex: { flex: 1, minWidth: 0 },
+  row: { flexDirection: 'row' },
+  gap: { gap: 16 },
+  start: { alignItems: 'flex-start' },
+  stack: { gap: 16 },
+  panel: { padding: 16 },
+  pinned: { flexGrow: 0, borderBottomWidth: 2 },
+  band: { paddingBottom: 18 },
+  bandTop: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8 },
+  backLabel: { fontSize: 15 },
+  bandBody: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    columnGap: 24,
+    rowGap: 14,
   },
-  breadcrumb: { fontSize: 12 },
-  breadcrumbRow: { flexDirection: 'row', alignItems: 'center' },
-  breadcrumbPress: { flex: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { flex: 1, fontSize: 24, letterSpacing: -0.5 },
-  meta: { fontSize: 13 },
-  actions: { flexDirection: 'row', gap: 10 },
-  actionBtn: { flex: 1 },
-  heroWrap: { marginTop: 2 },
-  chartWrap: { marginTop: 4 },
-  chartSwitch: { marginBottom: 8 },
-  scrollBody: { padding: 16, paddingBottom: 40, gap: 20 },
-  appBar: {
+  bandTitle: { flexShrink: 1, minWidth: 0 },
+  tripName: { fontSize: 19, lineHeight: 24, marginBottom: 2 },
+  codes: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, marginTop: 10 },
+  fact: { fontSize: 14.5, paddingRight: 12 },
+  bandActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  pickLabel: { fontSize: 14.5 },
+  bookedPrice: { marginTop: 6, marginBottom: 10 },
+  sides: { overflow: 'hidden' },
+  side: { padding: 16 },
+  sideNotice: { paddingHorizontal: 16, paddingBottom: 14 },
+  notice: { fontSize: 13.5 },
+  centerText: { textAlign: 'center', paddingTop: 4 },
+  chartHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  chartBody: { marginTop: 12 },
+  h2: { fontSize: 18 },
+  emptyBox: { alignItems: 'center', gap: 10, paddingVertical: 32 },
+  emptyText: { fontSize: 15, textAlign: 'center' },
+  emptyLine: { paddingVertical: 24 },
+  section: { gap: 8, marginBottom: 6 },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 6,
+  },
+  count: { fontSize: 13.5 },
+  more: { flexDirection: 'row', marginTop: 2, marginBottom: 8 },
+  errorTitle: { fontSize: 22, textAlign: 'center' },
+  errorBody: { fontSize: 15, textAlign: 'center' },
+  bar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 16,
-    height: 56,
-    elevation: 4,
+    paddingHorizontal: 12,
+    borderBottomWidth: 2,
   },
-  appBarBack: { color: '#FFFFFF', fontSize: 22 },
-  appBarTitle: { flex: 1, color: '#FFFFFF', fontSize: 18, letterSpacing: -0.3 },
-  appBarTotal: { alignItems: 'flex-end' },
-  appBarTotalLabel: { color: '#FFFFFF', fontSize: 9, letterSpacing: 0.5, opacity: 0.85 },
-  appBarTotalValue: { color: '#FFFFFF', fontSize: 16, letterSpacing: -0.3 },
-  androidHeaderInner: { gap: 10, marginBottom: 4 },
-  section: { gap: 10 },
-  sectionTitle: { fontSize: 16 },
-  showMore: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderStyle: 'dashed',
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  empty: { fontSize: 14, textAlign: 'center', paddingVertical: 30 },
-  removedNotice: { fontSize: 13, textAlign: 'center', paddingTop: 8 },
-  purchases: { gap: 8 },
-  markRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  booked: { fontSize: 20, letterSpacing: -0.3 },
-  purchaseNotice: { fontSize: 13 },
-  fetchingWrap: { alignItems: 'center', gap: 10, paddingVertical: 30 },
-  fetchingText: { fontSize: 14, textAlign: 'center' },
+  barBack: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  barTitle: { flex: 1, fontSize: 18 },
+  barTotal: { alignItems: 'flex-end' },
+  barStatus: { fontSize: 12 },
+  barValue: { fontSize: 17 },
 });

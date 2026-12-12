@@ -30,7 +30,7 @@ function routeText(r) {
   const line = byTestId(r, 'route-line')[0];
   return line
     .findAllByType('rn-text')
-    .slice(0, 2)
+    .slice(0, 1)
     .map((n) => flat(n.props.children).flat(Infinity).join(''))
     .join('');
 }
@@ -59,6 +59,24 @@ const typical = {
 };
 const base = { insights: null, flightLabel: 'Delta 9:00 nonstop', hotelLabel: 'Hotel Lumen' };
 
+const { verdictLook } = require('../aurora/pair-verdict-card.tsx');
+const { lightTokens, darkTokens } = require('../../lib/theme/index.tsx');
+
+describe('verdictLook', () => {
+  it('fills lowest with go and above with hold, both with on-status text', () => {
+    for (const t of [lightTokens, darkTokens]) {
+      assert.deepEqual(verdictLook(t.color, 'lowest'), { bg: t.color.go, fg: t.color.onStatus, ring: null });
+      assert.deepEqual(verdictLook(t.color, 'above'), { bg: t.color.hold, fg: t.color.onStatus, ring: null });
+    }
+  });
+
+  it('keeps ink text on soft (learning) and on the go-ringed surface (near its low)', () => {
+    const c = lightTokens.color;
+    assert.deepEqual(verdictLook(c, 'learning'), { bg: c.soft, fg: c.ink, ring: null });
+    assert.deepEqual(verdictLook(c, 'near_low'), { bg: c.surface, fg: c.ink, ring: c.go });
+  });
+});
+
 describe('PairVerdictCard', () => {
   it('renders the learning state without a gauge', () => {
     const r = render({
@@ -66,10 +84,12 @@ describe('PairVerdictCard', () => {
       verdict: verdict({ state: 'learning', countedDays: 3, daysTracked: 9, low: 1400, high: 1450 }),
     });
     const t = texts(r);
-    assert.ok(t.includes('◌ Still learning'));
+    assert.ok(t.includes('Still learning'));
     assert.ok(t.includes('Tracking this pair for 3 days.'));
     assert.ok(t.includes('A verdict needs about 5 days of prices.'));
     assert.equal(byTestId(r, 'verdict-gauge').length, 0);
+    // Words and a glyph, never colour alone.
+    assert.equal(r.root.findAll((n) => n.type === 'rn-icon' && n.props.name === 'Clock').length, 1);
   });
 
   it('pluralizes counted days and waits at zero', () => {
@@ -96,7 +116,7 @@ describe('PairVerdictCard', () => {
   it('renders the lowest state with the gauge, range and names', () => {
     const r = render({ ...base, verdict: verdict() });
     const t = texts(r);
-    assert.ok(t.includes('● Lowest in 23 days'));
+    assert.ok(t.includes('Lowest in 23 days'));
     assert.ok(t.includes('A good time to book this pair.'));
     assert.equal(byTestId(r, 'verdict-gauge').length, 1);
     assert.ok(t.includes('Low $1,371'));
@@ -109,13 +129,26 @@ describe('PairVerdictCard', () => {
     const near = texts(
       render({ ...base, verdict: verdict({ state: 'near_low', current: 1390, aboveLow: 19 }) }),
     );
-    assert.ok(near.includes('● Near its low'));
+    assert.ok(near.includes('Near its low'));
     assert.ok(near.includes('$19 above its low of $1,371.'));
     const above = texts(
       render({ ...base, verdict: verdict({ state: 'above', current: 1490, aboveLow: 119 }) }),
     );
-    assert.ok(above.includes('▲ Above usual'));
+    assert.ok(above.includes('Above usual'));
     assert.ok(above.includes('$119 above its low of $1,371.'));
+  });
+
+  it('shows words and a glyph for every kind', () => {
+    for (const [state, words, icon] of [
+      ['lowest', 'Lowest in 23 days', 'ArrowDown'],
+      ['near_low', 'Near its low', 'ArrowDown'],
+      ['above', 'Above usual', 'ArrowUp'],
+      ['learning', 'Still learning', 'Clock'],
+    ]) {
+      const r = render({ ...base, verdict: verdict({ state, aboveLow: 19 }) });
+      assert.ok(texts(r).includes(words), state);
+      assert.equal(r.root.findAll((n) => n.type === 'rn-icon' && n.props.name === icon).length, 1, state);
+    }
   });
 
   it("exposes today's pair price via the gauge label", () => {
@@ -188,7 +221,7 @@ describe('PairVerdictCard', () => {
     assert.equal(byTestId(r, 'route-line').length, 1);
     assert.equal(
       routeText(r),
-      '✈Route fares are typical right now · usually $90–210 · via Google',
+      'Route fares are typical right now · usually $90–210 · via Google',
     );
   });
 
@@ -198,7 +231,7 @@ describe('PairVerdictCard', () => {
       verdict: verdict(),
       insights: { ...typical, price_level: 'high', price_level_code: 2 },
     });
-    assert.equal(routeText(r), '✈usually $90–210 · via Google');
+    assert.equal(routeText(r), 'usually $90–210 · via Google');
   });
 
   it('credits Google Flights in the footnote only when the route line renders', () => {

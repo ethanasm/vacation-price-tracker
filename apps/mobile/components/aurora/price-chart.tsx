@@ -1,14 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import Svg, {
-  Path,
-  Line,
-  Circle,
-  Rect,
-  Defs,
-  LinearGradient as SvgGradient,
-  Stop,
-} from 'react-native-svg';
+import Svg, { Path, Line, Circle, Rect } from 'react-native-svg';
 import { useTheme } from '@/lib/theme';
 import type { components } from '@/lib/api/types';
 import {
@@ -45,14 +37,15 @@ function providerLabel(provider: string): string {
 }
 
 /**
- * Price-history chart, mirroring the web trip-detail chart's series:
+ * Price-history chart (Wayfinding: flat lines, no area wash). Series:
  *
- * - hotel-tracking trips: violet Total line+area, dashed cyan "Flight (min)",
- *   solid cyan selected flight, dashed pink "Hotel (min)", solid pink selected
- *   hotel;
- * - flights-only trips: dashed cyan "Flight (min)" + solid cyan selected
- *   flight (with the area wash under the selected line) — no Total/Hotel
- *   series, which would only duplicate or flatline at $0.
+ * - Total view (hotel-tracking trips): the Total line alone, in ink.
+ * - Flight view (and flights-only trips): dashed muted "Flight (min)", the
+ *   selected flight in ink, Google's route history (dotted muted) and its
+ *   typical-range band (soft).
+ * - Hotel view: dashed muted "Hotel (min)" and the selected hotel in ink.
+ *
+ * A leg with nothing selected draws its minimum as the solid ink line.
  *
  * The y-axis scales to the plotted data (clean rounded ticks) instead of the
  * old fixed $0–$1000 window, and a compact legend names each visible series.
@@ -117,15 +110,16 @@ export function PriceChart({
   // tracked series.
   const isTracked = (p: ChartPoint) => p.routeHistory === undefined && !p.empty;
 
+  // The Total view draws the total only (no leg or pick lines).
   const hasSelectedFlight =
-    mode !== 'hotel' && points.some((p) => isTracked(p) && p.selectedFlight !== undefined);
+    mode === 'flight' && points.some((p) => isTracked(p) && p.selectedFlight !== undefined);
   const hasSelectedHotel =
-    mode !== 'flight' && showHotel && points.some((p) => p.selectedHotel !== undefined);
+    mode === 'hotel' && showHotel && points.some((p) => p.selectedHotel !== undefined);
 
   const plottedValues = points.filter(isTracked).flatMap((p) => [
-    ...(mode === 'total' ? [p.total, p.hotel] : []),
+    ...(mode === 'total' ? [p.total] : []),
     ...(mode === 'hotel' ? [p.hotel] : []),
-    ...(mode !== 'hotel' ? [p.minFlight] : []),
+    ...(mode === 'flight' ? [p.minFlight] : []),
     ...(hasSelectedFlight && p.selectedFlight !== undefined ? [p.selectedFlight] : []),
     ...(hasSelectedHotel && p.selectedHotel !== undefined ? [p.selectedHotel] : []),
   ]);
@@ -144,7 +138,8 @@ export function PriceChart({
   const yLo = fitted ? fitted[0] : 0;
   const yMax = fitted ? fitted[1] : ticks[ticks.length - 1];
 
-  const pad = { l: 34, r: 8, t: 12, b: 18 };
+  // Top room for the Now badge, which sits above the plot.
+  const pad = { l: 34, r: 8, t: 34, b: 18 };
   const innerW = Math.max(w - pad.l - pad.r, 1);
   const innerH = height - pad.t - pad.b;
   const n = Math.max(points.length - 1, 1);
@@ -159,32 +154,28 @@ export function PriceChart({
       .map((d, idx) => `${idx === 0 ? 'M' : 'L'} ${x(d.i)} ${y(d.v)}`)
       .join(' ');
 
-  // The hero series carries the gradient area and the "current" dot: Total in
-  // the total layout, the cheapest flight in the Flight view (as on web, where
-  // the provider markers ride that line), the selected hotel (falling back to
-  // the cheapest) in the Hotel view. Merged Google-only rows have no hero value.
-  const heroColor = mode === 'total' ? c.primary : mode === 'flight' ? c.accentCyan : c.accentPink;
+  // Nothing selected on a single-leg layout: the hero line IS the leg's
+  // minimum, so a separate dashed min line would just overdraw the same values.
+  const soloMinLine =
+    (mode === 'flight' && !hasSelectedFlight) || (mode === 'hotel' && !hasSelectedHotel);
+
+  // The hero series carries the day dots and the "current" dot: Total in the
+  // total layout, the cheapest flight in the Flight view (as on web, where the
+  // provider markers ride that line), the selected hotel (falling back to the
+  // cheapest) in the Hotel view. Merged Google-only rows have no hero value.
+  // Ink when it is the solid line, muted when it rides the dashed minimum.
+  const heroColor = mode === 'flight' && !soloMinLine ? c.muted : c.ink;
   const heroValue = (p: ChartPoint): number | undefined => {
     if (!isTracked(p)) return undefined;
     if (mode === 'total') return p.total;
     return mode === 'flight' ? p.minFlight : (p.selectedHotel ?? p.hotel);
   };
   const heroLine = linePath(heroValue);
-  const heroIdx = points.flatMap((p, i) => (heroValue(p) === undefined ? [] : [i]));
-  const area =
-    heroIdx.length > 0
-      ? `${heroLine} L ${x(heroIdx[heroIdx.length - 1])} ${pad.t + innerH} L ${x(heroIdx[0])} ${pad.t + innerH} Z`
-      : '';
-
-  // Nothing selected on a single-leg layout: the hero line IS the leg's
-  // minimum, so a separate dashed min line would just overdraw the same values.
-  const soloMinLine =
-    (mode === 'flight' && !hasSelectedFlight) || (mode === 'hotel' && !hasSelectedHotel);
   const minFlightLine =
-    mode === 'hotel' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined));
+    mode !== 'flight' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined));
   const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight) : '';
   const hotelLine =
-    mode === 'total' || (mode === 'hotel' && !soloMinLine)
+    mode === 'hotel' && !soloMinLine
       ? linePath((p) => (isTracked(p) ? p.hotel : undefined))
       : '';
   const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel) : '';
@@ -199,7 +190,7 @@ export function PriceChart({
     const index = purchaseMarkerIndex(points, m.day);
     return index === null
       ? []
-      : [{ ...m, index, color: m.kind === 'flight' ? c.accentCyan : c.accentPink }];
+      : [{ ...m, index, color: c.ink }];
   });
 
   // One entry per visible series: drives the legend, the scrub popup rows,
@@ -216,17 +207,17 @@ export function PriceChart({
       ? [
           {
             label: 'Total',
-            color: c.primary,
+            color: c.ink,
             dashed: false,
             valueOf: (p: ChartPoint) => (isTracked(p) ? p.total : undefined),
           },
         ]
       : []),
-    ...(mode !== 'hotel'
+    ...(mode === 'flight'
       ? [
           {
             label: 'Flight (min)',
-            color: c.accentCyan,
+            color: soloMinLine ? c.ink : c.muted,
             dashed: !soloMinLine,
             valueOf: (p: ChartPoint) => (isTracked(p) ? p.minFlight : undefined),
           },
@@ -236,7 +227,7 @@ export function PriceChart({
       ? [
           {
             label: 'Route history (Google)',
-            color: c.accentCyan,
+            color: c.muted,
             dashed: false,
             dotted: true,
             valueOf: (p: ChartPoint) => p.routeHistory,
@@ -247,17 +238,17 @@ export function PriceChart({
       ? [
           {
             label: selectedFlightLabel || 'Selected flight',
-            color: c.accentCyan,
+            color: c.ink,
             dashed: false,
             valueOf: (p: ChartPoint) => p.selectedFlight,
           },
         ]
       : []),
-    ...(mode !== 'flight'
+    ...(mode === 'hotel'
       ? [
           {
             label: 'Hotel (min)',
-            color: c.accentPink,
+            color: soloMinLine ? c.ink : c.muted,
             dashed: !soloMinLine,
             valueOf: (p: ChartPoint) => (isTracked(p) ? p.hotel : undefined),
           },
@@ -267,7 +258,7 @@ export function PriceChart({
       ? [
           {
             label: selectedHotelLabel || 'Selected hotel',
-            color: c.accentPink,
+            color: c.ink,
             dashed: false,
             valueOf: (p: ChartPoint) => p.selectedHotel,
           },
@@ -335,12 +326,6 @@ export function PriceChart({
       >
         {w > 0 ? (
           <Svg width={w} height={height}>
-            <Defs>
-              <SvgGradient id="heroFill" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={heroColor} stopOpacity={0.22} />
-                <Stop offset="1" stopColor={heroColor} stopOpacity={0.02} />
-              </SvgGradient>
-            </Defs>
             {ticks.map((g) => (
               <Line
                 key={g}
@@ -348,8 +333,8 @@ export function PriceChart({
                 x2={w - pad.r}
                 y1={y(g)}
                 y2={y(g)}
-                stroke={c.hairline}
-                strokeWidth={1}
+                stroke={c.line}
+                strokeWidth={1.5}
               />
             ))}
             {/* Google's typical fare range for the route (Flight view only). */}
@@ -359,11 +344,10 @@ export function PriceChart({
                 y={y(band.high)}
                 width={innerW}
                 height={Math.max(y(band.low) - y(band.high), 0)}
-                fill={c.accentCyan}
-                fillOpacity={0.12}
+                fill={c.soft}
+                fillOpacity={0.7}
               />
             ) : null}
-            {area ? <Path d={area} fill="url(#heroFill)" /> : null}
             {placedMarkers.map((m) => (
               <Line
                 key={`marker-${m.kind}`}
@@ -373,15 +357,15 @@ export function PriceChart({
                 y1={pad.t}
                 y2={pad.t + innerH}
                 stroke={m.color}
-                strokeWidth={1.5}
-                strokeDasharray="2 3"
+                strokeWidth={2}
+                strokeDasharray="4 4"
               />
             ))}
             {routeLine ? (
               <Path
                 d={routeLine}
-                stroke={c.accentCyan}
-                strokeWidth={1.5}
+                stroke={c.muted}
+                strokeWidth={2}
                 strokeDasharray="1 4"
                 strokeLinecap="round"
                 fill="none"
@@ -390,7 +374,7 @@ export function PriceChart({
             {minFlightLine ? (
               <Path
                 d={minFlightLine}
-                stroke={c.accentCyan}
+                stroke={c.muted}
                 strokeWidth={2}
                 strokeDasharray="5 4"
                 strokeLinecap="round"
@@ -400,7 +384,7 @@ export function PriceChart({
             {hotelLine ? (
               <Path
                 d={hotelLine}
-                stroke={c.accentPink}
+                stroke={c.muted}
                 strokeWidth={2}
                 strokeDasharray="5 4"
                 strokeLinecap="round"
@@ -410,33 +394,35 @@ export function PriceChart({
             {selectedHotelLine ? (
               <Path
                 d={selectedHotelLine}
-                stroke={c.accentPink}
-                strokeWidth={mode === 'hotel' ? 2.5 : 2}
+                stroke={c.ink}
+                strokeWidth={3}
+                strokeLinejoin="round"
                 strokeLinecap="round"
                 fill="none"
               />
             ) : null}
             {mode === 'total' && heroLine ? (
-              <Path d={heroLine} stroke={c.primary} strokeWidth={2.5} strokeLinecap="round" fill="none" />
+              <Path d={heroLine} stroke={c.ink} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" fill="none" />
             ) : null}
             {selectedFlightLine ? (
               <Path
                 d={selectedFlightLine}
-                stroke={c.accentCyan}
-                strokeWidth={2.5}
+                stroke={c.ink}
+                strokeWidth={3}
+                strokeLinejoin="round"
                 strokeLinecap="round"
                 fill="none"
               />
             ) : null}
             {soloMinLine && heroLine ? (
-              <Path d={heroLine} stroke={heroColor} strokeWidth={2.5} strokeLinecap="round" fill="none" />
+              <Path d={heroLine} stroke={heroColor} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" fill="none" />
             ) : null}
             {/* A plain dot per tracked day on the hero line; the scrub popup
                 names the day's provider. The last day gets the "current" dot. */}
             {points.slice(0, -1).map((p, i) => {
               const hv = heroValue(p);
               return mode !== 'hotel' && hv !== undefined ? (
-                <Circle key={`day-${i}`} cx={x(i)} cy={y(hv)} r={3} fill={heroColor} stroke="#FFFFFF" strokeWidth={1.5} />
+                <Circle key={`day-${i}`} cx={x(i)} cy={y(hv)} r={3} fill={heroColor} stroke={c.surface} strokeWidth={1.5} />
               ) : null;
             })}
             {last && heroValue(last) !== undefined ? (
@@ -445,7 +431,7 @@ export function PriceChart({
                 cy={y(heroValue(last) as number)}
                 r={5}
                 fill={heroColor}
-                stroke="#FFFFFF"
+                stroke={c.surface}
                 strokeWidth={2}
               />
             ) : null}
@@ -456,8 +442,8 @@ export function PriceChart({
                   x2={x(activeIdx)}
                   y1={pad.t}
                   y2={pad.t + innerH}
-                  stroke={c.textFaint}
-                  strokeWidth={1}
+                  stroke={c.muted}
+                  strokeWidth={1.5}
                   strokeDasharray="3 3"
                 />
                 {series.map((s) => {
@@ -469,7 +455,7 @@ export function PriceChart({
                       cy={y(v)}
                       r={4}
                       fill={s.color}
-                      stroke="#FFFFFF"
+                      stroke={c.surface}
                       strokeWidth={1.5}
                     />
                   );
@@ -487,7 +473,7 @@ export function PriceChart({
                   key={t}
                   style={[
                     styles.tickLabel,
-                    { color: c.textMuted, fontFamily: tokens.font[600], top: y(t) - 6 },
+                    { color: c.muted, fontFamily: tokens.font[700], top: y(t) - 7 },
                   ]}
                 >
                   {`$${t.toLocaleString('en-US')}`}
@@ -503,8 +489,8 @@ export function PriceChart({
                 style={[
                   styles.xLabel,
                   {
-                    color: c.textMuted,
-                    fontFamily: tokens.font[600],
+                    color: c.muted,
+                    fontFamily: tokens.font[700],
                     width: X_LABEL_W,
                     left: clamp(x(i) - X_LABEL_W / 2, 0, w - X_LABEL_W),
                   },
@@ -527,7 +513,7 @@ export function PriceChart({
                   markerLabelPlacement(x(m.index), w, k, pad.b),
                   {
                     color: m.color,
-                    backgroundColor: c.card,
+                    backgroundColor: c.surface,
                     fontFamily: tokens.font[700],
                   },
                 ]}
@@ -537,8 +523,8 @@ export function PriceChart({
             ))
           : null}
         {activeIdx === null ? (
-          <View style={[styles.nowBadge, { backgroundColor: c.primary, borderRadius: tokens.radius.pill }]}>
-            <Text style={{ color: '#FFFFFF', fontFamily: tokens.font[800], fontSize: 11 }}>{nowLabel}</Text>
+          <View style={[styles.nowBadge, { backgroundColor: c.ink, borderRadius: tokens.radius.control }]}>
+            <Text style={{ color: c.surface, fontFamily: tokens.font[800], fontSize: 13 }}>{nowLabel}</Text>
           </View>
         ) : null}
         {activeIdx !== null && active ? (
@@ -547,17 +533,16 @@ export function PriceChart({
             onLayout={(e) => setTipW(e.nativeEvent.layout.width)}
             style={[
               styles.tooltip,
-              tokens.shadow.cardOnCanvas,
               {
-                backgroundColor: c.card,
-                borderColor: c.hairlineAlt,
-                borderRadius: tokens.radius.inner,
+                backgroundColor: c.surface,
+                borderColor: c.ink,
+                borderRadius: tokens.radius.control,
                 left: clamp(x(activeIdx) - tipW / 2, 4, w - tipW - 4),
                 opacity: tipW > 0 ? 1 : 0,
               },
             ]}
           >
-            <Text style={[styles.tooltipDay, { color: c.textMuted, fontFamily: tokens.font[700] }]}>
+            <Text style={[styles.tooltipDay, { color: c.muted, fontFamily: tokens.font[700] }]}>
               {active.provider ? `${active.label} · via ${providerLabel(active.provider)}` : active.label}
             </Text>
             {series.map((s) => {
@@ -567,11 +552,11 @@ export function PriceChart({
                   <View style={[styles.tooltipDot, { backgroundColor: s.color }]} />
                   <Text
                     numberOfLines={1}
-                    style={[styles.tooltipLabel, { color: c.textBodyAlt, fontFamily: tokens.font[600] }]}
+                    style={[styles.tooltipLabel, { color: c.ink, fontFamily: tokens.font[600] }]}
                   >
                     {s.label}
                   </Text>
-                  <Text style={[styles.tooltipPrice, { color: c.textStrong, fontFamily: tokens.font[800] }]}>
+                  <Text style={[styles.tooltipPrice, { color: c.ink, fontFamily: tokens.font[800] }]}>
                     {`$${Math.round(v).toLocaleString('en-US')}`}
                   </Text>
                 </View>
@@ -599,7 +584,7 @@ export function PriceChart({
             )}
             <Text
               numberOfLines={1}
-              style={[styles.legendLabel, { color: c.textMuted, fontFamily: tokens.font[600] }]}
+              style={[styles.legendLabel, { color: c.muted, fontFamily: tokens.font[600] }]}
             >
               {item.label}
             </Text>
@@ -607,10 +592,10 @@ export function PriceChart({
         ))}
         {band ? (
           <View style={styles.legendItem}>
-            <View style={[styles.legendBand, { backgroundColor: c.accentCyan }]} />
+            <View style={[styles.legendBand, { backgroundColor: c.soft }]} />
             <Text
               numberOfLines={1}
-              style={[styles.legendLabel, { color: c.textMuted, fontFamily: tokens.font[600] }]}
+              style={[styles.legendLabel, { color: c.muted, fontFamily: tokens.font[600] }]}
             >
               Route typical range
             </Text>
@@ -622,30 +607,30 @@ export function PriceChart({
 }
 
 const styles = StyleSheet.create({
-  nowBadge: { position: 'absolute', top: 8, right: 8, paddingHorizontal: 8, paddingVertical: 3 },
-  tickLabel: { position: 'absolute', left: 0, fontSize: 9 },
-  xLabel: { position: 'absolute', bottom: 0, fontSize: 9, textAlign: 'center' },
+  nowBadge: { position: 'absolute', top: 0, right: 0, paddingHorizontal: 10, paddingVertical: 4 },
+  tickLabel: { position: 'absolute', left: 0, fontSize: 10 },
+  xLabel: { position: 'absolute', bottom: 0, fontSize: 11, textAlign: 'center' },
   tooltip: {
     position: 'absolute',
     top: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderWidth: 1,
+    borderWidth: 2,
     gap: 2,
-    maxWidth: 200,
+    maxWidth: 220,
   },
-  tooltipDay: { fontSize: 10 },
+  tooltipDay: { fontSize: 12 },
   tooltipRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   tooltipDot: { width: 6, height: 6, borderRadius: 3 },
-  tooltipLabel: { fontSize: 10, flexShrink: 1 },
-  tooltipPrice: { fontSize: 11 },
-  legendRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 2, marginTop: 4 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '48%' },
-  legendKey: { width: 14, height: 2, borderRadius: 1 },
-  legendKeyDashed: { width: 14, height: 2, flexDirection: 'row', justifyContent: 'space-between' },
-  legendDash: { width: 5, height: 2, borderRadius: 1 },
-  legendDot: { width: 2, height: 2, borderRadius: 1 },
-  markerLabel: { position: 'absolute', fontSize: 9, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4, overflow: 'hidden' },
-  legendBand: { width: 10, height: 8, borderRadius: 2, opacity: 0.25 },
-  legendLabel: { fontSize: 10 },
+  tooltipLabel: { fontSize: 12, flexShrink: 1 },
+  tooltipPrice: { fontSize: 13 },
+  legendRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 6, marginTop: 10 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
+  legendKey: { width: 20, height: 3 },
+  legendKeyDashed: { width: 20, height: 2, flexDirection: 'row', justifyContent: 'space-between' },
+  legendDash: { width: 8, height: 2 },
+  legendDot: { width: 3, height: 3, borderRadius: 1.5 },
+  markerLabel: { position: 'absolute', fontSize: 11, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4, overflow: 'hidden' },
+  legendBand: { width: 20, height: 10 },
+  legendLabel: { fontSize: 13, flexShrink: 1 },
 });
