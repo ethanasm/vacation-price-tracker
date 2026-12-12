@@ -188,12 +188,12 @@ describe("ThreadHistoryDropdown", () => {
       ).toBeInTheDocument();
     });
 
-    it("has accessible title attribute", () => {
+    it("is a labelled History button, not a bare icon", () => {
       render(<ThreadHistoryDropdown onSelectThread={jest.fn()} />);
 
       expect(
         screen.getByRole("button", { name: /chat history/i })
-      ).toHaveAttribute("title", "Chat history");
+      ).toHaveTextContent("History");
     });
   });
 });
