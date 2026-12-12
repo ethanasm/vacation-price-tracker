@@ -10,6 +10,9 @@
 				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_IOS": "222563763412-ba4ejjpfgdvq3pl64hrnf0u09sap919q.apps.googleusercontent.com",
 				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_ANDROID": "222563763412-9qslaeisquai4hsi930c2bihcj3p34bk.apps.googleusercontent.com",
 				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB": "222563763412-fuonu9krvmvpvpf4dq4m2ggriu8gv113.apps.googleusercontent.com"
+			},
+			"ios": {
+				"image": "macos-tahoe-26.6-xcode-27.2"
 			}
 		},
 		"development": {

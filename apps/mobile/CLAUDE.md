@@ -36,6 +36,12 @@ mobile app.
   **Delete it when upgrading to Expo SDK 58+**, whose template does this
   itself: prebuild fails with a "delete this plugin" error once the template
   adopts UIScene, and with a mismatch error if the AppDelegate changes shape.
+- `eas.json` pins `build.base.ios.image` to `macos-tahoe-26.6-xcode-27.2`
+  (every profile inherits it). EAS's default `auto` image for SDK 57 is
+  Xcode 26.6 with the iOS 26 SDK, and an iOS 26 SDK build runs on iPhone Duo
+  in compatibility mode instead of using the full display. The pin depends on
+  the scene plugin above, since Xcode 27 builds crash at launch without it.
+  Revisit the pin when upgrading Expo SDK.
 - `e2e/flows/` — Maestro flow YAML. `redesign-shots.yaml` is a no-op unless
   run with `-e SHOTS=true`; drive it with `e2e/scripts/redesign-shots.sh`
   (iOS simulators, both schemes and orientations, large-text pass; output in
