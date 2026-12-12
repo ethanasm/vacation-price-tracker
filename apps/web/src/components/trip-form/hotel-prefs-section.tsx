@@ -1,6 +1,6 @@
 "use client";
 
-import { Hotel } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -15,6 +15,7 @@ import { PurchaseRecord } from "../aurora/purchase-record";
 import type { Purchase } from "../../lib/api";
 import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
+import { trackingBadge } from "./tracking-badge";
 import { TagInput } from "./tag-input";
 import {
   ROOM_SELECTION_MODES,
@@ -24,7 +25,32 @@ import {
   ADULTS_PER_ROOM_COUNTS,
   MIN_STAR_RATINGS,
 } from "./constants";
-import styles from "./hotel-prefs-section.module.css";
+import shared from "./form-section.module.css";
+
+/**
+ * Opens Hotel Preferences when hotel tracking is on and the required city is
+ * empty, so the field that blocks Create or Save is visible (W-FORM-1). It
+ * opens once each time that condition becomes true; the user can still
+ * collapse the section afterwards.
+ */
+export function useRevealHotelCity({
+  trackHotels,
+  city,
+  isOpen,
+  setOpen,
+}: Readonly<{
+  trackHotels: boolean;
+  city: string;
+  isOpen: boolean;
+  setOpen: (open: boolean) => void;
+}>): void {
+  const needsCity = trackHotels && !city.trim();
+  const wasNeeded = useRef(false);
+  useEffect(() => {
+    if (needsCity && !wasNeeded.current && !isOpen) setOpen(true);
+    wasNeeded.current = needsCity;
+  }, [needsCity, isOpen, setOpen]);
+}
 
 export interface HotelPrefsSectionProps {
   isOpen: boolean;
@@ -80,31 +106,31 @@ export function HotelPrefsSection({
   return (
     <CollapsibleSection
       title="Hotel Preferences"
-      icon={<Hotel size={20} />}
-      badge={purchase ? PURCHASE_COPY.hotel.chip : trackEnabled ? "Tracked" : "Not tracked"}
+      {...trackingBadge(purchase ? PURCHASE_COPY.hotel.chip : null, trackEnabled)}
       isOpen={isOpen}
       onToggle={onToggle}
     >
       {purchase ? (
         <PurchaseRecord purchase={purchase} onUndo={onUndoPurchase} isUndoing={isUndoingPurchase} />
       ) : (
-        <div className={styles.checkboxRow}>
+        <div className={shared.toggleRow}>
           <Checkbox
             id="track-hotels"
+            aria-labelledby="track-hotels-label"
             checked={trackEnabled}
             onCheckedChange={(v) => onTrackEnabledChange(v === true)}
           />
-          <Label htmlFor="track-hotels" className={styles.checkboxLabel}>
+          <Label id="track-hotels-label" htmlFor="track-hotels" className={shared.toggleText}>
             Track Hotel Prices
           </Label>
         </div>
       )}
       <div
-        className={styles.fieldStack}
+        className={shared.fieldStack}
         aria-disabled={disabled}
       >
-        <div className={styles.field}>
-          <Label htmlFor="hotel-city" className={styles.fieldLabel}>
+        <div className={shared.field}>
+          <Label htmlFor="hotel-city" className={shared.fieldLabel}>
             City
           </Label>
           <Input
@@ -115,14 +141,14 @@ export function HotelPrefsSection({
             disabled={disabled}
             aria-invalid={Boolean(cityError)}
           />
-          {cityError && <span className={styles.errorText}>{cityError}</span>}
-          <span className={styles.fieldHint}>
+          {cityError && <span className={shared.fieldError}>{cityError}</span>}
+          <span className={shared.fieldHint}>
             Used instead of the destination airport when searching for hotels.
           </span>
         </div>
-        <div className={styles.gridThree}>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Rooms</Label>
+        <div className={shared.gridThree}>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Rooms</Label>
             <Select value={rooms} onValueChange={onRoomsChange} disabled={disabled}>
               <SelectTrigger>
                 <SelectValue />
@@ -136,8 +162,8 @@ export function HotelPrefsSection({
               </SelectContent>
             </Select>
           </div>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Adults per Room</Label>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Adults per Room</Label>
             <Select
               value={adultsPerRoom}
               onValueChange={onAdultsPerRoomChange}
@@ -155,8 +181,8 @@ export function HotelPrefsSection({
               </SelectContent>
             </Select>
           </div>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Room Selection</Label>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Room Selection</Label>
             <Select
               value={roomSelectionMode}
               onValueChange={onRoomSelectionModeChange}
@@ -175,30 +201,32 @@ export function HotelPrefsSection({
             </Select>
           </div>
         </div>
-        <div className={styles.field}>
-          <Label className={styles.fieldLabel}>Preferred Room Types</Label>
-          <TagInput
-            tags={roomTypes}
-            onTagsChange={onRoomTypesChange}
-            placeholder="e.g., King, Suite, Studio"
-            suggestions={ROOM_TYPES}
-            id="room-types"
-            disabled={disabled}
-          />
+        <div className={shared.gridTwo}>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Preferred Room Types</Label>
+            <TagInput
+              tags={roomTypes}
+              onTagsChange={onRoomTypesChange}
+              placeholder="e.g., King, Suite, Studio"
+              suggestions={ROOM_TYPES}
+              id="room-types"
+              disabled={disabled}
+            />
+          </div>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Preferred Views</Label>
+            <TagInput
+              tags={views}
+              onTagsChange={onViewsChange}
+              placeholder="e.g., Ocean, City, Garden"
+              suggestions={VIEW_TYPES}
+              id="views"
+              disabled={disabled}
+            />
+          </div>
         </div>
-        <div className={styles.field}>
-          <Label className={styles.fieldLabel}>Preferred Views</Label>
-          <TagInput
-            tags={views}
-            onTagsChange={onViewsChange}
-            placeholder="e.g., Ocean, City, Garden"
-            suggestions={VIEW_TYPES}
-            id="views"
-            disabled={disabled}
-          />
-        </div>
-        <div className={styles.field}>
-          <Label htmlFor="min-star-rating" className={styles.fieldLabel}>
+        <div className={shared.field}>
+          <Label htmlFor="min-star-rating" className={shared.fieldLabel}>
             Minimum Star Rating
           </Label>
           <Select
@@ -217,7 +245,7 @@ export function HotelPrefsSection({
               ))}
             </SelectContent>
           </Select>
-          <span className={styles.fieldHint}>
+          <span className={shared.fieldHint}>
             Hotels below this star rating are excluded from tracking.
           </span>
         </div>

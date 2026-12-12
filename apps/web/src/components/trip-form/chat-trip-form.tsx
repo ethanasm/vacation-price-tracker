@@ -211,22 +211,20 @@ export function ChatTripForm({
         onMinStarRatingChange={setters.setMinStarRating}
       />
 
-      <div className="flex gap-3 pt-4 border-t">
+      <div className="flex flex-wrap justify-end gap-2 border-t-2 border-[var(--wf-line)] pt-4">
         <Button
           type="button"
           variant="outline"
           onClick={onCancel}
           disabled={isSubmitting}
-          className="flex-1"
         >
           Cancel
         </Button>
         <Button
           type="submit"
           disabled={isSubmitting || !isValid}
-          className="flex-1"
         >
-          {isSubmitting ? "Creating..." : "Create Trip"}
+          {isSubmitting ? "Creating..." : "Create trip"}
         </Button>
       </div>
     </form>

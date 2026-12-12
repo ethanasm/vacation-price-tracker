@@ -189,6 +189,24 @@ describe("Settings flight-provider switch", () => {
     expect(mockSettingsSet).not.toHaveBeenCalled();
   });
 
+  it("arrow keys move focus without saving; the switch is locked while a save runs", async () => {
+    authAs(true);
+    mockSettingsSet.mockReturnValue(new Promise(() => {})); // never settles
+    render(<SettingsPage />);
+
+    const skiplagged = await screen.findByRole("radio", { name: "Skiplagged" });
+    skiplagged.focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "Fast Flights" })).toHaveFocus();
+    expect(mockSettingsSet).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Enter}");
+    expect(mockSettingsSet).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("radiogroup", { name: "Flight provider" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByRole("radio", { name: "Kiwi" }));
+    expect(mockSettingsSet).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps prior selection and toasts on a failed update", async () => {
     authAs(true);
     mockSettingsSet.mockRejectedValue(new Error("500"));

@@ -117,7 +117,7 @@ async function renderPage() {
       </Suspense>,
     );
   });
-  await waitFor(() => expect(screen.getByText("Edit Trip")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/^Update settings for/)).toBeInTheDocument());
 }
 
 function save() {

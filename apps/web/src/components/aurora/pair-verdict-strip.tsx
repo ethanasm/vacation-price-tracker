@@ -1,25 +1,34 @@
+import { ArrowDown, ArrowUp, Clock, Plane, type LucideIcon } from "lucide-react";
 import type { RouteInsights } from "@/lib/api";
 import { formatPrice, formatShortDate } from "@/lib/format";
 import { type PairVerdict, routeLevelWord, type VerdictCopy, verdictCopy } from "@/lib/pair-verdict";
 import styles from "./pair-verdict-strip.module.css";
 
-const TONE_CLASS = {
-  learning: "toneLearning",
-  lowest: "toneGood",
-  near_low: "toneGood",
-  above: "toneWarn",
+const STATE_CLASS = {
+  learning: "learning",
+  lowest: "lowest",
+  near_low: "near",
+  above: "above",
 } as const;
 
-function chipText(v: PairVerdict): string {
+const STATE_ICON: Record<PairVerdict["state"], LucideIcon> = {
+  learning: Clock,
+  lowest: ArrowDown,
+  near_low: ArrowDown,
+  above: ArrowUp,
+};
+
+/** The verdict in words; the icon beside it repeats it, never replaces it. */
+function kindText(v: PairVerdict): string {
   switch (v.state) {
     case "learning":
-      return "◌ Still learning";
+      return "Still learning";
     case "lowest":
-      return `● Lowest in ${v.daysTracked} days`;
+      return `Lowest in ${v.daysTracked} days`;
     case "near_low":
-      return "● Near its low";
+      return "Near its low";
     case "above":
-      return "▲ Above usual";
+      return "Above usual";
   }
 }
 
@@ -28,18 +37,18 @@ function Headline({ verdict, copy }: { verdict: PairVerdict; copy: VerdictCopy }
     const days = verdict.countedDays;
     return (
       <>
-        <div className={styles.headline}>{days === 0 ? copy.waiting : copy.tracking(days)}</div>
-        <div className={styles.sub}>A verdict needs about 5 days of prices.</div>
+        <h3 className={styles.headline}>{days === 0 ? copy.waiting : copy.tracking(days)}</h3>
+        <p className={styles.sub}>A verdict needs about 5 days of prices.</p>
       </>
     );
   }
   if (verdict.state === "lowest") {
-    return <div className={styles.headline}>{copy.goodTime}</div>;
+    return <h3 className={styles.headline}>{copy.goodTime}</h3>;
   }
   return (
-    <div className={styles.headline}>
+    <h3 className={styles.headline}>
       {formatPrice(verdict.aboveLow)} above its low of {formatPrice(verdict.low)}.
-    </div>
+    </h3>
   );
 }
 
@@ -49,10 +58,10 @@ function Gauge({ verdict }: { verdict: PairVerdict }) {
   const pct = span > 0 && current !== null && low !== null ? ((current - low) / span) * 100 : 0;
   const clamped = Math.min(100, Math.max(0, pct));
   return (
-    <div data-testid="verdict-gauge">
+    <div data-testid="verdict-gauge" className={styles.gaugeBlock}>
       <div className={styles.gauge}>
         <span className={styles.srOnly}>Now {formatPrice(current)}</span>
-        <div className={styles.dot} style={{ left: `${clamped}%` }} />
+        <div className={styles.marker} style={{ left: `calc(${clamped / 100} * (100% - 10px))` }} />
       </div>
       <div className={styles.ends}>
         <span>Low {formatPrice(low)}</span>
@@ -73,7 +82,7 @@ function RouteLine({ insights }: { insights: RouteInsights }) {
   const hasRange = lo != null && hi != null;
   return (
     <div className={styles.route} data-testid="route-line">
-      <span aria-hidden="true">✈</span>
+      <Plane className={styles.routeIcon} aria-hidden="true" />
       <span>
         {level && (
           <>
@@ -105,32 +114,33 @@ export function PairVerdictStrip({
   const copy = verdictCopy({ trackFlights: flightLabel !== null, trackHotels: hotelLabel !== null });
   const showRoute = insights !== null && hasRouteContent(insights);
   const showGauge = verdict.state !== "learning" && verdict.low !== null && verdict.high !== null;
+  const Icon = STATE_ICON[verdict.state];
   return (
-    <section className={styles.strip} aria-label={copy.label} data-testid="pair-verdict-strip">
-      <div className={styles.verdictCol}>
-        <div className={styles.kickerRow}>
-          <span className={styles.kicker}>Your pick right now</span>
-          <span className={`${styles.chip} ${styles[TONE_CLASS[verdict.state]]}`}>{chipText(verdict)}</span>
-        </div>
-        <Headline verdict={verdict} copy={copy} />
-        {names && <div className={styles.src}>{names}</div>}
-        {verdict.stale && verdict.lastCheckedAt && (
-          <div className={styles.src}>Last checked {formatShortDate(verdict.lastCheckedAt)}</div>
-        )}
+    <section
+      className={`${styles.verdict} ${styles[STATE_CLASS[verdict.state]]}`}
+      aria-label={copy.label}
+      data-testid="pair-verdict-strip"
+    >
+      <div className={styles.kind}>
+        <span className={styles.square}>
+          <Icon className={styles.squareIcon} aria-hidden="true" strokeWidth={3} />
+        </span>
+        <span>{kindText(verdict)}</span>
       </div>
-      {showGauge && (
-        <div className={styles.gaugeCol}>
-          <Gauge verdict={verdict} />
-        </div>
+      <Headline verdict={verdict} copy={copy} />
+      {names && <p className={styles.note}>{names}</p>}
+      {verdict.stale && verdict.lastCheckedAt && (
+        <p className={styles.note}>Last checked {formatShortDate(verdict.lastCheckedAt)}</p>
       )}
+      {showGauge && <Gauge verdict={verdict} />}
       {insights && showRoute && (
         <div className={styles.routeCol}>
           <RouteLine insights={insights} />
         </div>
       )}
-      <div className={`${styles.src} ${styles.footnote}`}>
+      <p className={styles.footnote}>
         {showRoute ? `${copy.range} · route fares via Google Flights` : copy.range}
-      </div>
+      </p>
     </section>
   );
 }

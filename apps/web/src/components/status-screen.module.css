@@ -1,0 +1,89 @@
+.wrap {
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.page {
+  min-height: 70vh;
+}
+
+.inline {
+  min-height: 400px;
+}
+
+.panel {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 480px;
+  padding: 20px;
+  border-radius: var(--wf-radius-panel);
+  background: var(--wf-surface);
+  color: var(--wf-ink);
+  text-align: center;
+}
+
+.title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1.15;
+  overflow-wrap: break-word;
+}
+
+.text {
+  margin: 0;
+  color: var(--wf-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+/* Long labels wrap rather than push past a narrow (or 200% zoomed) viewport. */
+.actions > a,
+.actions > button {
+  white-space: normal;
+  text-align: center;
+}
+
+.details {
+  width: 100%;
+  margin-top: 10px;
+  color: var(--wf-muted);
+  font-size: 13px;
+  text-align: left;
+}
+
+.details summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.details pre {
+  margin: 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 700px) {
+  .panel {
+    padding: 28px;
+  }
+}
+

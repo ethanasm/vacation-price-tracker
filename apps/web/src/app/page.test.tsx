@@ -9,30 +9,20 @@ jest.mock("../lib/navigation", () => ({
   redirectTo: (url: string) => mockRedirectTo(url),
 }));
 
-describe("HomePage", () => {
+describe("HomePage (sign-in)", () => {
   beforeEach(() => {
     mockRedirectTo.mockClear();
   });
 
-  it("renders the main heading", () => {
-    render(<HomePage />);
-
-    expect(screen.getByText("Find your cheapest")).toBeInTheDocument();
-    expect(screen.getByText("vacation window")).toBeInTheDocument();
-  });
-
-  it("renders the badge", () => {
-    render(<HomePage />);
-
-    expect(screen.getByText("Date-Range Optimizer")).toBeInTheDocument();
-  });
-
-  it("renders the tagline", () => {
+  it("renders the decided headline and body", () => {
     render(<HomePage />);
 
     expect(
+      screen.getByRole("heading", { level: 1, name: "Know when your trip gets cheaper." }),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText(
-        "We scan every flight and hotel combination across your flexible dates to find when your entire trip costs the least.",
+        "Track the flights and hotel for a trip together, see how today's price compares with its own history, and get an email when it drops.",
       ),
     ).toBeInTheDocument();
   });
@@ -45,33 +35,39 @@ describe("HomePage", () => {
     expect(screen.getByText("Price alerts")).toBeInTheDocument();
   });
 
-  it("renders the stats", () => {
-    render(<HomePage />);
+  it("drops the optimizer headline and the invented stats", () => {
+    const { container } = render(<HomePage />);
 
-    expect(screen.getByText("$186")).toBeInTheDocument();
-    expect(screen.getByText("avg. savings per trip")).toBeInTheDocument();
-    expect(screen.getByText("90+")).toBeInTheDocument();
-    expect(screen.getByText("date combinations checked")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/avg\. savings|date combinations/);
+    expect(container.textContent).not.toMatch(/Date-Range Optimizer|vacation window/);
   });
 
-  it("renders the CTA card with Google sign-in button", () => {
+  it("renders the sign-in card with the decided copy", () => {
     render(<HomePage />);
 
-    expect(screen.getByText("Ready to get started?")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Ready to get started?" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByText("Sign in to create your first trip and start tracking prices."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
     expect(
-      screen.getByText("Google OAuth only. We never store passwords."),
+      screen.getByText("Google sign-in only. We never store passwords."),
     ).toBeInTheDocument();
   });
 
-  it("calls redirectTo when Google button is clicked", async () => {
+  it("shows Google's mark on a labelled sign-in button", () => {
+    render(<HomePage />);
+
+    const button = screen.getByRole("button", { name: "Sign in with Google" });
+    expect(button.querySelector('img[src="/google-g.svg"]')).not.toBeNull();
+  });
+
+  it("calls redirectTo when the Google button is clicked", async () => {
     const user = userEvent.setup();
 
     render(<HomePage />);
-    await user.click(screen.getByRole("button", { name: /sign in/i }));
+    await user.click(screen.getByRole("button", { name: "Sign in with Google" }));
 
     expect(mockRedirectTo).toHaveBeenCalledWith(
       "https://localhost:8000/v1/auth/google/start",

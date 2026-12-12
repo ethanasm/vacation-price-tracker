@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, LogIn, RefreshCw, Home } from "lucide-react";
+import { AlertTriangle, Clock, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { Button } from "../../components/ui/button";
 import { logClientEvent } from "../../lib/telemetry";
 import { SignBand } from "../../components/shell/sign-band";
-import styles from "./page.module.css";
+import { DevErrorDetails, StatusScreen } from "../../components/status-screen";
 
 interface ErrorPageProps {
   error: Error & { digest?: string };
@@ -63,24 +63,18 @@ export default function TripsError({ error, reset }: ErrorPageProps) {
     return (
       <>
         <SignBand title="Trips" />
-        <div className={styles.errorState}>
-          <div className={styles.errorIcon}>
-            <LogIn />
-          </div>
-          <h2 className={styles.errorTitle}>Session Expired</h2>
-          <p className={styles.errorText}>
-            Your session has expired. Please sign in again to continue.
-            Redirecting to home page...
-          </p>
-          <div className={styles.errorActions}>
+        <StatusScreen
+          icon={Clock}
+          tone="mute"
+          headingLevel={2}
+          title="Session expired"
+          text="Your session has expired. Please sign in again to continue. Redirecting to home page..."
+          actions={
             <Button asChild>
-              <Link href="/">
-                <LogIn className="h-4 w-4 mr-2" />
-                Sign in
-              </Link>
+              <Link href="/">Sign in</Link>
             </Button>
-          </div>
-        </div>
+          }
+        />
       </>
     );
   }
@@ -88,33 +82,28 @@ export default function TripsError({ error, reset }: ErrorPageProps) {
   return (
     <>
       <SignBand title="Trips" />
-      <div className={styles.errorState}>
-        <div className={styles.errorIcon}>
-          <AlertTriangle />
-        </div>
-        <h2 className={styles.errorTitle}>Something went wrong</h2>
-        <p className={styles.errorText}>
-          We couldn&apos;t load your trips. This might be a temporary issue.
-        </p>
-        <div className={styles.errorActions}>
-          <Button variant="outline" onClick={reset}>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            Try again
-          </Button>
-          <Button asChild>
-            <Link href="/">
-              <Home className="h-4 w-4 mr-2" />
-              Go home
-            </Link>
-          </Button>
-        </div>
+      <StatusScreen
+        icon={AlertTriangle}
+        tone="stop"
+        headingLevel={2}
+        title="Something went wrong"
+        text="We couldn't load your trips. This might be a temporary issue."
+        actions={
+          <>
+            <Button onClick={reset}>
+              <RefreshCw size={20} aria-hidden="true" />
+              Try again
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/">Go home</Link>
+            </Button>
+          </>
+        }
+      >
         {process.env.NODE_ENV === "development" && (
-          <details className={styles.errorDetails}>
-            <summary>Error details (development only)</summary>
-            <pre>{error.message}</pre>
-          </details>
+          <DevErrorDetails>{error.message}</DevErrorDetails>
         )}
-      </div>
+      </StatusScreen>
     </>
   );
 }

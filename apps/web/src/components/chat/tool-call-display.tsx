@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, Wrench, CheckCircle2, XCircle } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Wrench, CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { ToolCall, ToolResult } from "../../lib/chat-types";
 
@@ -35,23 +35,18 @@ function StatusIcon({ isExecuting, hasResult, isError, isPendingUpdate }: {
   isPendingUpdate: boolean;
 }) {
   if (isExecuting) {
-    return <Loader2 className="h-4 w-4 text-primary animate-spin" aria-label="Executing tool" />;
+    return <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" aria-label="Executing tool" />;
   }
   if (isPendingUpdate) {
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-        <span>Fetching prices</span>
-      </span>
-    );
+    return <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" aria-hidden="true" />;
   }
   if (hasResult && !isError) {
-    return <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400" aria-label="Tool completed successfully" />;
+    return <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-[var(--wf-go)]" aria-label="Tool completed successfully" />;
   }
   if (hasResult && isError) {
-    return <XCircle className="h-4 w-4 text-destructive" aria-label="Tool failed" />;
+    return <XCircle className="h-4 w-4 flex-shrink-0 text-[var(--wf-stop)]" aria-label="Tool failed" />;
   }
-  return null;
+  return <Wrench className="h-4 w-4 flex-shrink-0" aria-hidden="true" />;
 }
 
 /**
@@ -68,14 +63,14 @@ function ToolDetails({ toolCall, result, isError }: {
   return (
     <div
       id={`tool-details-${toolCall.id}`}
-      className="px-3 pb-3 space-y-3 border-t border-border/40 dark:border-white/10"
+      className="space-y-3 border-t-2 border-[var(--wf-line)] px-3 py-2.5"
     >
       {hasArguments && (
-        <div className="pt-3">
-          <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
+        <div>
+          <h4 className="mb-0.5 text-[13.5px] font-extrabold text-[var(--wf-ink)]">
             Arguments
           </h4>
-          <pre className="text-xs bg-background dark:bg-black/20 rounded-md p-2 overflow-x-auto">
+          <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[12.5px] font-medium leading-[1.45] text-[var(--wf-muted)]">
             <code>{JSON.stringify(toolCall.arguments, null, 2)}</code>
           </pre>
         </div>
@@ -83,13 +78,13 @@ function ToolDetails({ toolCall, result, isError }: {
 
       {hasResult && (
         <div>
-          <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
+          <h4 className="mb-0.5 text-[13.5px] font-extrabold text-[var(--wf-ink)]">
             {isError ? "Error" : "Result"}
           </h4>
           <pre
             className={cn(
-              "text-xs rounded-md p-2 overflow-x-auto",
-              isError ? "bg-destructive/10 text-destructive" : "bg-background dark:bg-black/20"
+              "overflow-x-auto whitespace-pre-wrap break-words font-mono text-[12.5px] font-medium leading-[1.45]",
+              isError ? "text-[var(--wf-stop)]" : "text-[var(--wf-muted)]"
             )}
           >
             <code>
@@ -108,9 +103,9 @@ function ToolDetails({ toolCall, result, isError }: {
  * Chevron icon for expand/collapse state
  */
 function ExpandChevron({ isExpanded }: { isExpanded: boolean }) {
-  const Icon = isExpanded ? ChevronDown : ChevronRight;
+  const Icon = isExpanded ? ChevronUp : ChevronDown;
   return (
-    <span className="flex-shrink-0 text-muted-foreground">
+    <span className="flex-shrink-0">
       <Icon className="h-4 w-4" aria-hidden="true" />
     </span>
   );
@@ -148,8 +143,9 @@ function ToolCallHeader({
   return (
     <div
       className={cn(
-        "w-full flex items-center gap-2 px-3 py-2 text-left rounded-full bg-[var(--aurora-surface)] border border-[var(--aurora-hairline)] dark:bg-white/5 dark:border-white/10",
-        hasExpandableContent && "hover:bg-muted/50 dark:hover:bg-white/5 transition-colors cursor-pointer"
+        "flex min-h-11 w-full items-center gap-2 rounded-[calc(var(--wf-radius-control)-2px)] px-3 text-left",
+        hasExpandableContent &&
+          "cursor-pointer hover:bg-[var(--wf-soft)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
       )}
       onClick={hasExpandableContent ? onToggle : undefined}
       onKeyDown={hasExpandableContent ? handleKeyDown : undefined}
@@ -158,12 +154,12 @@ function ToolCallHeader({
       aria-expanded={hasExpandableContent ? isExpanded : undefined}
       aria-controls={hasExpandableContent ? `tool-details-${toolCall.id}` : undefined}
     >
+      <StatusIcon isExecuting={isExecuting} hasResult={hasResult} isError={isError} isPendingUpdate={isPendingUpdate} />
+      <span className="min-w-0 truncate">{formatToolName(toolCall.name)}</span>
+      {isPendingUpdate && (
+        <span className="flex-shrink-0 font-semibold text-[var(--wf-muted)]">Fetching prices</span>
+      )}
       {hasExpandableContent && <ExpandChevron isExpanded={isExpanded} />}
-      <Wrench className="h-4 w-4 text-primary flex-shrink-0" aria-hidden="true" />
-      <span className="font-medium text-sm truncate">{formatToolName(toolCall.name)}</span>
-      <span className="ml-auto flex-shrink-0">
-        <StatusIcon isExecuting={isExecuting} hasResult={hasResult} isError={isError} isPendingUpdate={isPendingUpdate} />
-      </span>
     </div>
   );
 }
@@ -189,7 +185,7 @@ export function ToolCallDisplay({
   return (
     <div
       className={cn(
-        "rounded-lg border border-border/60 dark:border-white/20 bg-muted/30 dark:bg-white/5 overflow-hidden",
+        "max-w-full overflow-hidden rounded-[var(--wf-radius-control)] border-2 border-[var(--wf-line)] text-[13.5px] font-bold text-[var(--wf-ink)]",
         className
       )}
     >
@@ -238,7 +234,7 @@ export function ToolCallList({
   }
 
   return (
-    <div className={cn("space-y-2", className)}>
+    <div className={cn("flex flex-col items-start gap-2", className)}>
       {toolCalls.map((toolCall) => (
         <ToolCallDisplay
           key={toolCall.id}

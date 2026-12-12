@@ -24,18 +24,19 @@ describe("ChatMessage", () => {
       expect(messageItem).toBeInTheDocument();
     });
 
-    it("applies reverse flex direction for user messages", () => {
+    it("aligns user messages to the end", () => {
       const { container } = render(<ChatMessage message={baseMessage} />);
 
       const messageWrapper = container.querySelector('[role="listitem"]');
-      expect(messageWrapper).toHaveClass("flex-row-reverse");
+      expect(messageWrapper).toHaveClass("items-end");
+      expect(messageWrapper).not.toHaveClass("flex-row-reverse");
     });
 
-    it("uses primary color for user message bubble", () => {
+    it("uses the primary token for the user bubble", () => {
       const { container } = render(<ChatMessage message={baseMessage} />);
 
-      const bubble = container.querySelector(".bg-primary");
-      expect(bubble).toBeInTheDocument();
+      const bubble = container.querySelector(".bg-\\[var\\(--wf-primary\\)\\]");
+      expect(bubble).toHaveTextContent("Hello world");
     });
   });
 
@@ -67,11 +68,47 @@ describe("ChatMessage", () => {
       expect(messageWrapper).not.toHaveClass("flex-row-reverse");
     });
 
-    it("uses muted color for assistant message bubble", () => {
+    it("uses the page background token for the assistant bubble", () => {
       const { container } = render(<ChatMessage message={assistantMessage} />);
 
-      const bubble = container.querySelector(".bg-muted");
-      expect(bubble).toBeInTheDocument();
+      const bubble = container.querySelector(".bg-\\[var\\(--wf-bg\\)\\]");
+      expect(bubble).toHaveTextContent("Hi there! How can I help you?");
+      expect(container.querySelector(".bg-muted")).not.toBeInTheDocument();
+    });
+
+    it("announces the thinking placeholder as a status", () => {
+      render(
+        <ChatMessage
+          message={{ ...assistantMessage, id: "thinking", content: "" }}
+        />
+      );
+
+      expect(screen.getByRole("status")).toHaveTextContent("Thinking...");
+    });
+
+    it("renders the rate-limit countdown as a status without the emoji", () => {
+      render(
+        <ChatMessage
+          message={{
+            ...assistantMessage,
+            id: "rl",
+            content:
+              "\u23f3 Rate limited by AI service. Retrying in 8s... (attempt 2/3)",
+          }}
+        />
+      );
+
+      const status = screen.getByRole("status");
+      expect(status).toHaveTextContent(
+        "Rate limited by AI service. Retrying in 8s... (attempt 2/3)"
+      );
+      expect(status.textContent).not.toContain("\u23f3");
+      expect(status.querySelector("svg")).toBeInTheDocument();
+    });
+
+    it("keeps an ordinary assistant reply out of the status role", () => {
+      render(<ChatMessage message={assistantMessage} />);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
 
     it('shows "Thinking..." when content is empty and no tool calls', () => {

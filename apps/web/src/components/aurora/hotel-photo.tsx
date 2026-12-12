@@ -1,4 +1,4 @@
-import { Hotel } from "lucide-react";
+import { BedDouble } from "lucide-react";
 import styles from "./hotel-photo.module.css";
 
 export function HotelPhoto({
@@ -14,7 +14,7 @@ export function HotelPhoto({
   }
   return (
     <span className={styles.placeholder} aria-hidden="true">
-      <Hotel className={styles.placeholderIcon} />
+      <BedDouble className={styles.placeholderIcon} strokeWidth={2.5} />
     </span>
   );
 }

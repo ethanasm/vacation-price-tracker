@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { Chip } from "@/components/ui/chip";
 import type { SideInsight, TripInsight } from "@/lib/api";
 import { formatShortDate } from "@/lib/format";
 import { actionTone, sideLabel } from "@/lib/insights";
@@ -6,6 +8,12 @@ import { Sparkline } from "./sparkline";
 import styles from "./insights.module.css";
 
 const TONE_CLASS = { good: styles.toneGood, warn: styles.toneWarn, neutral: styles.toneNeutral } as const;
+// Words and an icon, never colour alone: low reads down, above reads up.
+const TONE_CHIP = {
+  good: { kind: "low", icon: ArrowDown },
+  warn: { kind: "above", icon: ArrowUp },
+  neutral: { kind: "learn", icon: undefined },
+} as const;
 
 /** One side's read. Every string comes from the API and is rendered as text. */
 function SideRow({ side, tripId }: Readonly<{ side: SideInsight; tripId: string }>) {
@@ -14,7 +22,11 @@ function SideRow({ side, tripId }: Readonly<{ side: SideInsight; tripId: string 
     <div className={styles.side} data-testid={`insight-side-${side.kind}-${tripId}`}>
       <div className={styles.sideHead}>
         <span className={styles.sideLabel}>{sideLabel(side.kind)}</span>
-        {side.chip && <span className={`${styles.chip} ${TONE_CLASS[tone]}`}>{side.chip}</span>}
+        {side.chip && (
+          <Chip kind={TONE_CHIP[tone].kind} icon={TONE_CHIP[tone].icon} className={TONE_CLASS[tone]}>
+            {side.chip}
+          </Chip>
+        )}
       </div>
       <div className={styles.sideBody}>
         <div className={styles.sideText}>
@@ -26,6 +38,7 @@ function SideRow({ side, tripId }: Readonly<{ side: SideInsight; tripId: string 
             points={side.points}
             label={side.spark_label}
             testId={`insight-sparkline-${side.kind}-${tripId}`}
+            className={TONE_CLASS[tone]}
           />
         )}
       </div>

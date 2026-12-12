@@ -142,8 +142,9 @@ describe("ErrorBoundary", () => {
     );
 
     // The AlertTriangle icon should be present
-    const iconContainer = document.querySelector(".bg-red-50");
-    expect(iconContainer).toBeInTheDocument();
+    expect(
+      document.querySelector(".lucide-triangle-alert, .lucide-alert-triangle")
+    ).toBeInTheDocument();
   });
 
   it("shows error details in development mode", () => {

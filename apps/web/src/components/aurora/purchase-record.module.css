@@ -1,49 +1,48 @@
+/* A bought side: go pictogram, the record line, and a labelled Undo. */
 .record {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 10px 12px;
   min-width: 0;
-  font-size: 0.875rem;
-  color: var(--aurora-body-2);
-}
-
-.check {
-  flex-shrink: 0;
-  font-weight: 700;
-  color: var(--aurora-violet-text);
+  color: var(--wf-ink);
 }
 
 .line {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--aurora-ink);
+  flex: 1;
+  min-width: min(200px, 100%);
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .undo {
-  flex-shrink: 0;
-  padding: 2px 10px;
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-chip);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 2px solid var(--wf-ink);
+  border-radius: var(--wf-radius-control);
   background: transparent;
-  color: var(--aurora-violet-text);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--wf-ink);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease;
 }
 
-.undo:hover:not(:disabled) {
-  background: var(--aurora-surface-2);
+.undoIcon {
+  width: 18px;
+  height: 18px;
 }
 
 .undo:focus-visible {
-  outline: 2px solid var(--aurora-violet-text);
+  outline: 3px solid var(--wf-blue);
   outline-offset: 2px;
 }
 
 .undo:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }

@@ -1,96 +1,85 @@
-/* Home page insights: a panel like the table's, holding the summary and one
-   card per active trip. The page decides where it sits (grid area) and how
-   tall it may get; here it only scrolls on its own when it has to. */
+/* Home page insights (wf.css .ins): a heading, the summary on the primary
+   fill, then one card per active trip. The page decides where the section
+   sits (grid area) and how tall it may get. */
 .column {
+  min-width: 0;
+  color: var(--wf-ink);
+}
+
+.head {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-  overflow: auto;
-  padding: 14px;
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-panel);
-  color: var(--aurora-ink);
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 8px;
 }
 
 .heading {
   margin: 0;
-  font-family: var(--font-display), "Space Grotesk", sans-serif;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
+  font-size: 18px;
+  font-weight: 800;
 }
 
-/* Summary: a soft violet wash, the kicker says who wrote it. */
 .summary {
-  padding: 12px 14px;
-  border-radius: var(--aurora-radius-inner);
-  background: var(--aurora-surface-2);
-  border: 1px solid var(--aurora-hairline-2);
+  padding: 14px 16px;
+  border-radius: var(--wf-radius-panel);
+  background: var(--wf-primary);
+  color: var(--wf-bg);
+  font-size: 14.5px;
+}
+
+.summaryLoading {
+  padding: 14px 16px;
+  border-radius: var(--wf-radius-panel);
+  background: var(--wf-surface);
 }
 
 .kicker {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--aurora-muted);
+  margin-bottom: 2px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--wf-on-primary);
 }
 
+/* Both kickers share the look; the class marks who wrote it. */
 .kickerAi {
-  color: var(--aurora-on-chip);
+  letter-spacing: 0;
 }
 
 .summaryText {
-  margin: 6px 0 0;
-  font-size: 13.5px;
-  font-weight: 600;
+  margin: 0;
   line-height: 1.45;
-  color: var(--aurora-body);
 }
 
 .list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 10px;
+  margin-top: 10px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* A card is one link to its trip: the name's link stretches over the card. */
 .card {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   min-width: 0;
-  padding: 12px 14px;
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline-2);
-  border-radius: var(--aurora-radius-inner);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.card:hover,
-.card:focus-within {
-  border-color: var(--aurora-selected-border);
-  box-shadow: var(--aurora-shadow-soft);
+  padding: 14px 16px 8px;
+  background: var(--wf-surface);
+  border-radius: var(--wf-radius-panel);
 }
 
 .cardHead {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .cardName {
   margin: 0;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -108,73 +97,69 @@
   border-radius: inherit;
 }
 
+.cardLink:hover {
+  text-decoration: underline;
+}
+
 .cardLink:focus-visible {
   outline: none;
 }
 
 .card:has(.cardLink:focus-visible) {
-  outline: 2px solid var(--aurora-violet);
+  outline: 3px solid var(--wf-blue);
   outline-offset: 2px;
 }
 
 .cardDates {
   flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--aurora-muted);
+  font-size: 13px;
+  color: var(--wf-muted);
+  white-space: nowrap;
 }
 
 .headline {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: -0.3px;
-  color: var(--aurora-violet-text);
+  margin: 2px 0 10px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--wf-blue);
   font-variant-numeric: tabular-nums;
 }
 
 .side {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--aurora-hairline);
+  padding: 10px 0 8px;
+  border-top: 2px solid var(--wf-bg);
 }
 
-.sideHead {
+.sideHead,
+.sideBody {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.sideLabel {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--aurora-muted);
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  padding: 3px 9px;
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.toneGood { background: var(--aurora-success-bg); color: var(--aurora-success); }
-.toneWarn { background: var(--aurora-warn-bg); color: var(--aurora-warn); }
-.toneNeutral { background: var(--aurora-chip); color: var(--aurora-muted); }
-
 .sideBody {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  margin-top: 4px;
+}
+
+.sideLabel {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--wf-muted);
+}
+
+/* Tone markers: the chip carries its colour from the Chip primitive; the
+   sparkline draws in the same tone. */
+.toneGood {
+  --tone: var(--wf-go);
+}
+
+.toneWarn {
+  --tone: var(--wf-hold);
+}
+
+.toneNeutral {
+  --tone: var(--wf-muted);
 }
 
 .sideText {
@@ -183,67 +168,89 @@
 
 .line {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  color: var(--aurora-ink);
   font-variant-numeric: tabular-nums;
 }
 
 .detail {
   margin: 2px 0 0;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12.5px;
   line-height: 1.4;
-  color: var(--aurora-body-2);
+  color: var(--wf-muted);
 }
 
 .spark {
-  flex-shrink: 0;
+  flex: none;
   overflow: visible;
+  color: var(--tone, var(--wf-ink));
 }
 
 .sparkLine {
   fill: none;
-  stroke: var(--aurora-violet);
-  stroke-width: 1.75;
+  stroke: currentColor;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.85;
 }
 
 .sparkDot {
-  fill: var(--aurora-violet);
-  stroke: var(--aurora-card);
-  stroke-width: 1.5;
+  fill: currentColor;
 }
 
 .footnote {
-  margin: 0;
-  font-size: 10.5px;
-  font-weight: 600;
+  margin: 8px 2px 0;
+  font-size: 12.5px;
   line-height: 1.45;
-  color: var(--aurora-faint);
+  color: var(--wf-muted);
 }
 
 .error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: grid;
+  justify-items: center;
   gap: 10px;
-  padding: 16px 8px;
+  padding: 24px 16px;
   text-align: center;
-}
-
-.errorIcon {
-  width: 28px;
-  height: 28px;
-  color: hsl(0 84% 60%);
-  opacity: 0.7;
+  background: var(--wf-surface);
+  border-radius: var(--wf-radius-panel);
 }
 
 .errorText {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--aurora-body);
+  color: var(--wf-muted);
+}
+
+@media (min-width: 700px) {
+  .list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A band over list and chat (expanded with chat open): summary and cards
+     side by side, three across. */
+  .withChat .body {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    align-items: start;
+  }
+
+  .withChat .list {
+    display: contents;
+  }
+}
+
+@media (min-width: 1400px) {
+  .withChat .body {
+    display: block;
+  }
+
+  .withChat .list {
+    display: grid;
+  }
 }
