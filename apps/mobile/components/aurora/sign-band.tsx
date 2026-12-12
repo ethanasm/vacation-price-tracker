@@ -61,7 +61,12 @@ export function SignBand({ title, kicker, subtitle, back, actions }: SignBandPro
         testID="sign-band"
         style={[
           styles.band,
-          { backgroundColor: c.sign, paddingTop: insets.top, paddingHorizontal: PAGE_GUTTER[widthClass] },
+          {
+            backgroundColor: c.sign,
+            paddingTop: insets.top,
+            paddingLeft: PAGE_GUTTER[widthClass] + insets.left,
+            paddingRight: PAGE_GUTTER[widthClass] + insets.right,
+          },
         ]}
       >
         {showTopRow ? (

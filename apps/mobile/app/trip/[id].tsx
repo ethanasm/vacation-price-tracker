@@ -837,10 +837,22 @@ function TripBand({
   const codes = tokens.type.routeCodesHeader;
   const codeSize = codes.byWidth?.[widthClass] ?? codes.fontSize;
   const RouteIcon = trip?.return_date ? ArrowLeftRight : ArrowRight;
+  const sideInsets = useSafeAreaInsets();
   const paused = trip !== null && trip.status !== 'active';
   return (
     <OnSignProvider>
-      <View style={[styles.band, { backgroundColor: c.sign, paddingTop: topInset, paddingHorizontal: gutter }]}>
+      <View
+        style={[
+          styles.band,
+          {
+            backgroundColor: c.sign,
+            paddingTop: topInset,
+            // Side insets keep the band's controls clear of a side camera / status column.
+            paddingLeft: gutter + sideInsets.left,
+            paddingRight: gutter + sideInsets.right,
+          },
+        ]}
+      >
         <View style={styles.bandTop}>
           <Pressable
             accessibilityRole="button"
