@@ -12,12 +12,12 @@ function Toaster({ ...props }: ToasterProps) {
       toastOptions={{
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
-          description: "group-[.toast]:text-muted-foreground",
+            "group toast group-[.toaster]:rounded-[var(--wf-radius-panel)] group-[.toaster]:border-2 group-[.toaster]:border-[var(--wf-ink)] group-[.toaster]:bg-[var(--wf-ink)] group-[.toaster]:text-[var(--wf-surface)] group-[.toaster]:shadow-none",
+          description: "group-[.toast]:text-[var(--wf-surface)]",
           actionButton:
-            "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
+            "group-[.toast]:min-h-11 group-[.toast]:bg-[var(--wf-primary)] group-[.toast]:text-[var(--wf-on-primary)]",
           cancelButton:
-            "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
+            "group-[.toast]:min-h-11 group-[.toast]:bg-[var(--wf-soft)] group-[.toast]:text-[var(--wf-ink)]",
         },
       }}
       {...props}

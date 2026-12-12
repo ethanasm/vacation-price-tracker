@@ -1,0 +1,111 @@
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap; /* at 200% zoom on a phone the controls drop under the brand */
+  gap: 4px 12px;
+  min-height: 64px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--wf-sign-ink);
+}
+
+.brandIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--wf-radius-chip);
+  background: var(--wf-sign-ink);
+  color: var(--wf-sign);
+}
+
+.brandIcon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 2px solid transparent;
+  border-radius: var(--wf-radius-control);
+  background: transparent;
+  color: var(--wf-sign-ink);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.account:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.account:focus-visible {
+  outline: 3px solid var(--wf-sign-ink);
+  outline-offset: 2px;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--wf-sign-ink);
+  color: var(--wf-sign);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.details {
+  display: none;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.greeting {
+  color: var(--wf-sign-muted);
+  font-weight: 500;
+}
+
+.userName {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Compact (under 700): the brand name and greeting collapse. Both buttons keep
+   their accessible names through aria-label. */
+.brandName {
+  display: none;
+}
+
+@media (min-width: 700px) {
+  .brandName {
+    display: inline;
+  }
+
+  .details {
+    display: inline-flex;
+  }
+}

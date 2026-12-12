@@ -19,6 +19,9 @@ import TripDetailLoading from "../app/trips/[tripId]/loading";
 import NewTripLoading from "../app/trips/new/loading";
 import EditTripLoading from "../app/trips/[tripId]/edit/loading";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 describe("Loading skeletons", () => {
   it("renders trips dashboard loading skeleton", () => {
     const { container } = render(<TripsLoading />);

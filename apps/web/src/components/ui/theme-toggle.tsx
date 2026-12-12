@@ -2,14 +2,25 @@
 
 import { useEffect, useState } from "react";
 import { Moon, Sun, Monitor } from "lucide-react";
-import { Button } from "./button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 import { useTheme } from "../../context/ThemeContext";
+import menu from "../shell/menu.module.css";
+import styles from "./theme-toggle.module.css";
+
+type Mode = "light" | "dark" | "system";
+
+const OPTIONS: { mode: Mode; label: string; Icon: typeof Sun }[] = [
+  { mode: "light", label: "Light", Icon: Sun },
+  { mode: "dark", label: "Dark", Icon: Moon },
+  // "Auto" is the existing time-based `system` mode.
+  { mode: "system", label: "Auto", Icon: Monitor },
+];
 
 export function ThemeToggle() {
   const { mode, setMode } = useTheme();
@@ -23,68 +34,46 @@ export function ThemeToggle() {
   // Render a placeholder with the same dimensions during SSR
   if (!mounted) {
     return (
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="relative"
-        title="Toggle theme"
-        disabled
-      >
-        <Sun className="h-4 w-4" />
-        <span className="sr-only">Toggle theme</span>
-      </Button>
+      <button type="button" className={styles.trigger} aria-label="Theme" disabled>
+        <Sun className={styles.icon} aria-hidden="true" />
+        <span className={styles.label}>Theme</span>
+      </button>
     );
   }
+
+  const current = OPTIONS.find((o) => o.mode === mode) ?? OPTIONS[2];
+  const CurrentIcon = current.Icon;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="relative"
-          title="Toggle theme"
+        <button
+          type="button"
+          className={styles.trigger}
+          aria-label={`Theme: ${current.label}`}
         >
-          <Sun
-            className={`h-4 w-4 transition-all ${
-              mode === "light" ? "rotate-0 scale-100" : "rotate-90 scale-0 absolute"
-            }`}
-          />
-          <Moon
-            className={`h-4 w-4 transition-all ${
-              mode === "dark" ? "rotate-0 scale-100" : "-rotate-90 scale-0 absolute"
-            }`}
-          />
-          <Monitor
-            className={`h-4 w-4 transition-all ${
-              mode === "system" ? "rotate-0 scale-100" : "rotate-90 scale-0 absolute"
-            }`}
-          />
-          <span className="sr-only">Toggle theme</span>
-        </Button>
+          <CurrentIcon className={styles.icon} aria-hidden="true" />
+          <span className={styles.label} aria-hidden="true">
+            {current.label}
+          </span>
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          onClick={() => setMode("light")}
-          className={mode === "light" ? "bg-accent/50" : ""}
+      <DropdownMenuContent align="end" className={menu.menu}>
+        <DropdownMenuRadioGroup
+          value={mode}
+          onValueChange={(value) => setMode(value as Mode)}
         >
-          <Sun className="mr-2 h-4 w-4" />
-          <span>Light</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => setMode("dark")}
-          className={mode === "dark" ? "bg-accent/50" : ""}
-        >
-          <Moon className="mr-2 h-4 w-4" />
-          <span>Dark</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => setMode("system")}
-          className={mode === "system" ? "bg-accent/50" : ""}
-        >
-          <Monitor className="mr-2 h-4 w-4" />
-          <span>Auto</span>
-        </DropdownMenuItem>
+          {OPTIONS.map(({ mode: optionMode, label, Icon }) => (
+            <DropdownMenuRadioItem
+              key={optionMode}
+              value={optionMode}
+              className={`${menu.item} ${menu.radio}`}
+            >
+              <Icon className={styles.icon} aria-hidden="true" />
+              <span>{label}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

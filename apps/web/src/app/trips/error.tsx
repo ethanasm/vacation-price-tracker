@@ -6,6 +6,7 @@ import { AlertTriangle, LogIn, RefreshCw, Home } from "lucide-react";
 import Link from "next/link";
 import { Button } from "../../components/ui/button";
 import { logClientEvent } from "../../lib/telemetry";
+import { SignBand } from "../../components/shell/sign-band";
 import styles from "./page.module.css";
 
 interface ErrorPageProps {
@@ -60,54 +61,60 @@ export default function TripsError({ error, reset }: ErrorPageProps) {
 
   if (isAuth) {
     return (
-      <div className={styles.errorState}>
-        <div className={styles.errorIcon}>
-          <LogIn />
+      <>
+        <SignBand title="Trips" />
+        <div className={styles.errorState}>
+          <div className={styles.errorIcon}>
+            <LogIn />
+          </div>
+          <h2 className={styles.errorTitle}>Session Expired</h2>
+          <p className={styles.errorText}>
+            Your session has expired. Please sign in again to continue.
+            Redirecting to home page...
+          </p>
+          <div className={styles.errorActions}>
+            <Button asChild>
+              <Link href="/">
+                <LogIn className="h-4 w-4 mr-2" />
+                Sign in
+              </Link>
+            </Button>
+          </div>
         </div>
-        <h2 className={styles.errorTitle}>Session Expired</h2>
-        <p className={styles.errorText}>
-          Your session has expired. Please sign in again to continue.
-          Redirecting to home page...
-        </p>
-        <div className={styles.errorActions}>
-          <Button asChild>
-            <Link href="/">
-              <LogIn className="h-4 w-4 mr-2" />
-              Sign in
-            </Link>
-          </Button>
-        </div>
-      </div>
+      </>
     );
   }
 
   return (
-    <div className={styles.errorState}>
-      <div className={styles.errorIcon}>
-        <AlertTriangle />
+    <>
+      <SignBand title="Trips" />
+      <div className={styles.errorState}>
+        <div className={styles.errorIcon}>
+          <AlertTriangle />
+        </div>
+        <h2 className={styles.errorTitle}>Something went wrong</h2>
+        <p className={styles.errorText}>
+          We couldn&apos;t load your trips. This might be a temporary issue.
+        </p>
+        <div className={styles.errorActions}>
+          <Button variant="outline" onClick={reset}>
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Try again
+          </Button>
+          <Button asChild>
+            <Link href="/">
+              <Home className="h-4 w-4 mr-2" />
+              Go home
+            </Link>
+          </Button>
+        </div>
+        {process.env.NODE_ENV === "development" && (
+          <details className={styles.errorDetails}>
+            <summary>Error details (development only)</summary>
+            <pre>{error.message}</pre>
+          </details>
+        )}
       </div>
-      <h2 className={styles.errorTitle}>Something went wrong</h2>
-      <p className={styles.errorText}>
-        We couldn&apos;t load your trips. This might be a temporary issue.
-      </p>
-      <div className={styles.errorActions}>
-        <Button variant="outline" onClick={reset}>
-          <RefreshCw className="h-4 w-4 mr-2" />
-          Try again
-        </Button>
-        <Button asChild>
-          <Link href="/">
-            <Home className="h-4 w-4 mr-2" />
-            Go home
-          </Link>
-        </Button>
-      </div>
-      {process.env.NODE_ENV === "development" && (
-        <details className={styles.errorDetails}>
-          <summary>Error details (development only)</summary>
-          <pre>{error.message}</pre>
-        </details>
-      )}
-    </div>
+    </>
   );
 }

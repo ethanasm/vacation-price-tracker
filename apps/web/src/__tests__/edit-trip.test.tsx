@@ -2,6 +2,9 @@ import { render, screen, waitFor, act, fireEvent } from "@testing-library/react"
 import { Suspense } from "react";
 import { toast } from "sonner";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 // All jest.mock calls are hoisted - define mock data inside factory functions
 
 // Mock next/navigation

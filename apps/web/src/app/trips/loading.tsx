@@ -7,11 +7,13 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table";
+import { SignBand } from "../../components/shell/sign-band";
 import styles from "./page.module.css";
 
 export default function TripsLoading() {
   return (
     <>
+      <SignBand title="Trips" />
       {/* Page header skeleton */}
       <div className={styles.pageHeader}>
         <Skeleton className="h-8 w-36" />

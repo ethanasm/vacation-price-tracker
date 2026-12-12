@@ -1,6 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import DashboardPage from "@/app/trips/page";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 // next/navigation router (used by trip-row-actions and elsewhere)
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
@@ -123,7 +126,7 @@ describe("Dashboard (Aurora)", () => {
     expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
     // Active is the normal state, so it gets no chip; paused calls attention.
     expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
-    expect(screen.getByText("PAUSED")).toHaveClass("aurora-chip-paused");
+    expect(screen.getByText("PAUSED")).toHaveClass("bg-[var(--wf-soft)]", "text-[var(--wf-muted)]");
     expect(screen.getByText("$789")).toBeInTheDocument();
     expect(screen.getByText(/^2 trips$/)).toBeInTheDocument();
     expect(screen.getByText(/Last refreshed .* · daily at 6:00 AM/i)).toBeInTheDocument();
@@ -168,7 +171,7 @@ describe("Dashboard (Aurora)", () => {
       // Stacked cards, not the table.
       expect(screen.queryByRole("table")).not.toBeInTheDocument();
       expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
-      expect(screen.getByText("PAUSED")).toHaveClass("aurora-chip-paused");
+      expect(screen.getByText("PAUSED")).toHaveClass("bg-[var(--wf-soft)]", "text-[var(--wf-muted)]");
       // The Flight/Hotel breakdown lives on the trip page now…
       expect(screen.queryByText("Flight")).not.toBeInTheDocument();
       expect(screen.queryByText("Hotel")).not.toBeInTheDocument();

@@ -5,163 +5,171 @@
    Tailwind v4 requires this explicit variant declaration to honor it). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Tailwind v4 theme configuration */
+/* Tailwind v4 theme configuration. Wayfinding: every colour resolves through a
+   --wf-* token, so these flip with .dark without a second override block. */
 @theme {
-  --color-background: hsl(250 30% 98%);
-  --color-foreground: hsl(240 20% 14%);
-  --color-card: hsl(0 0% 100%);
-  --color-card-foreground: hsl(240 20% 14%);
-  --color-popover: hsl(0 0% 100%);
-  --color-popover-foreground: hsl(240 20% 14%);
-  --color-primary: hsl(262 83% 58%);
-  --color-primary-foreground: hsl(0 0% 100%);
-  --color-secondary: hsl(190 60% 90%);
-  --color-secondary-foreground: hsl(240 20% 16%);
-  --color-muted: hsl(240 10% 92%);
-  --color-muted-foreground: hsl(240 10% 40%);
-  --color-accent: hsl(340 75% 65%);
-  --color-accent-foreground: hsl(0 0% 100%);
-  --color-destructive: hsl(0 72% 50%);
-  --color-destructive-foreground: hsl(0 0% 98%);
-  --color-border: hsl(240 10% 85%);
-  --color-input: hsl(240 10% 85%);
-  --color-ring: hsl(262 83% 58%);
-  --radius-xl: 1rem;
-  --radius-lg: 0.875rem;
-  --radius-md: 0.75rem;
-  --radius-sm: 0.5rem;
+  --breakpoint-medium: 700px;
+  --breakpoint-expanded: 1100px;
+  --breakpoint-wide: 1400px;
+  --color-background: var(--wf-bg); /* alias: remove in P6 */
+  --color-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --color-card: var(--wf-surface); /* alias: remove in P6 */
+  --color-card-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --color-popover: var(--wf-surface); /* alias: remove in P6 */
+  --color-popover-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --color-primary: var(--wf-primary); /* alias: remove in P6 */
+  --color-primary-foreground: var(--wf-on-primary); /* alias: remove in P6 */
+  --color-secondary: var(--wf-soft); /* alias: remove in P6 */
+  --color-secondary-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --color-muted: var(--wf-soft); /* alias: remove in P6 */
+  --color-muted-foreground: var(--wf-muted); /* alias: remove in P6 */
+  --color-accent: var(--wf-soft); /* alias: remove in P6 */
+  --color-accent-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --color-destructive: var(--wf-stop); /* alias: remove in P6 */
+  --color-destructive-foreground: var(--wf-on-status); /* alias: remove in P6 */
+  --color-border: var(--wf-line); /* alias: remove in P6 */
+  --color-input: var(--wf-line); /* alias: remove in P6 */
+  --color-ring: var(--wf-blue); /* alias: remove in P6 */
+  --radius-xl: var(--wf-radius-panel); /* alias: remove in P6 */
+  --radius-lg: var(--wf-radius-panel); /* alias: remove in P6 */
+  --radius-md: var(--wf-radius-control); /* alias: remove in P6 */
+  --radius-sm: var(--wf-radius-chip); /* alias: remove in P6 */
 }
 
 :root {
-  --ink: #1a1a2e;
-  --ink-muted: #4a4a6a;
-  --paper: #faf8ff;
-  --panel: rgba(255, 255, 255, 0.7);
-  --shadow: 0 25px 60px rgba(31, 26, 23, 0.15);
-  --radius: 1.1rem;
-  --background: 250 30% 98%;
-  --foreground: 240 20% 14%;
-  --card: 0 0% 100%;
-  --card-foreground: 240 20% 14%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 240 20% 14%;
-  --primary: 262 83% 58%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 190 60% 90%;
-  --secondary-foreground: 240 20% 16%;
-  --muted: 240 10% 92%;
-  --muted-foreground: 240 10% 40%;
-  --accent: 340 75% 65%;
-  --accent-foreground: 0 0% 100%;
-  --destructive: 0 72% 50%;
-  --destructive-foreground: 0 0% 98%;
-  --border: 240 10% 85%;
-  --input: 240 10% 85%;
-  --ring: 262 83% 58%;
+  /* ===== Wayfinding tokens (light; source of truth) ===== */
+  --wf-sign: #FFCE00;
+  --wf-sign-ink: #1B1D21;
+  --wf-sign-muted: #4A4530;
+  --wf-bg: #EEF0F2;
+  --wf-surface: #FFFFFF;
+  --wf-soft: #D9DDE2;
+  --wf-line: #D9DDE2;
+  --wf-ink: #1B1D21;
+  --wf-muted: #555B66;
+  --wf-blue: #0057B8;
+  --wf-go: #00794F;
+  --wf-hold: #C2410C;
+  --wf-stop: #B3261E;
+  --wf-on-status: #FFFFFF;
+  --wf-primary: #1B1D21;
+  --wf-on-primary: #FFCE00;
+  --wf-scrim: rgba(17, 19, 22, 0.55);
+  --wf-radius-panel: 8px;
+  --wf-radius-control: 8px;
+  --wf-radius-chip: 6px;
+  --wf-radius-tag: 4px;
 
-  /* Gradient palette for depth effects */
-  --gradient-warm: linear-gradient(135deg, #ff6b6b 0%, #feca57 100%);
-  --gradient-cool: linear-gradient(135deg, #5f72be 0%, #9b59b6 50%, #3498db 100%);
-  --gradient-ocean: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  --glass-bg: rgba(255, 255, 255, 0.75);
-  --glass-border: rgba(255, 255, 255, 0.5);
+  /* ===== Legacy aliases, all re-pointed at --wf-* ===== */
+  --ink: var(--wf-ink); /* alias: remove in P6 */
+  --ink-muted: var(--wf-muted); /* alias: remove in P6 */
+  --paper: var(--wf-bg); /* alias: remove in P6 */
+  --panel: var(--wf-surface); /* alias: remove in P6 */
+  --shadow: none; /* alias: remove in P6 */
+  --radius: var(--wf-radius-panel); /* alias: remove in P6 */
+  --font-display: var(--font-body); /* alias: remove in P6 */
+
+  /* shadcn set: full colours (consumers use var(--x), not hsl(var(--x))) */
+  --background: var(--wf-bg); /* alias: remove in P6 */
+  --foreground: var(--wf-ink); /* alias: remove in P6 */
+  --card: var(--wf-surface); /* alias: remove in P6 */
+  --card-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --popover: var(--wf-surface); /* alias: remove in P6 */
+  --popover-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --primary: var(--wf-primary); /* alias: remove in P6 */
+  --primary-foreground: var(--wf-on-primary); /* alias: remove in P6 */
+  --secondary: var(--wf-soft); /* alias: remove in P6 */
+  --secondary-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --muted: var(--wf-soft); /* alias: remove in P6 */
+  --muted-foreground: var(--wf-muted); /* alias: remove in P6 */
+  --accent: var(--wf-soft); /* alias: remove in P6 */
+  --accent-foreground: var(--wf-ink); /* alias: remove in P6 */
+  --destructive: var(--wf-stop); /* alias: remove in P6 */
+  --destructive-foreground: var(--wf-on-status); /* alias: remove in P6 */
+  --border: var(--wf-line); /* alias: remove in P6 */
+  --input: var(--wf-line); /* alias: remove in P6 */
+  --ring: var(--wf-blue); /* alias: remove in P6 */
+
+  /* No gradients in Wayfinding: flat colours */
+  --gradient-warm: var(--wf-sign); /* alias: remove in P6 */
+  --gradient-cool: var(--wf-blue); /* alias: remove in P6 */
+  --gradient-ocean: var(--wf-primary); /* alias: remove in P6 */
+  --glass-bg: var(--wf-surface); /* alias: remove in P6 */
+  --glass-border: var(--wf-line); /* alias: remove in P6 */
 
   /* Chart colors */
-  --chart-1: 262 83% 58%;
-  --chart-2: 190 60% 50%;
-  --chart-3: 340 75% 55%;
-  --chart-4: 30 80% 55%;
-  --chart-5: 160 60% 45%;
+  --chart-1: var(--wf-blue); /* alias: remove in P6 */
+  --chart-2: var(--wf-go); /* alias: remove in P6 */
+  --chart-3: var(--wf-hold); /* alias: remove in P6 */
+  --chart-4: var(--wf-stop); /* alias: remove in P6 */
+  --chart-5: var(--wf-muted); /* alias: remove in P6 */
 
-  /* ===== Aurora design tokens (light theme; source of truth) ===== */
-  --aurora-violet: #7C3AED;
-  --aurora-violet-deep: #6D28D9;
-  --aurora-pink: #EC4899;
-  --aurora-pink-light: #F9A8D4;
-  --aurora-cyan: #22D3EE;
-  --aurora-page: #FAF8FF;
-  --aurora-surface: #F4F1FC;
-  --aurora-surface-2: #F8F5FE;
-  --aurora-chip: #EDE9FE;
-  --aurora-card: #FFFFFF;
-  --aurora-hairline: #F1EEF8;
-  --aurora-hairline-2: #ECE8F5;
-  --aurora-selected-border: #C9B8F5;
-  --aurora-ink: #1A1A2E;
-  --aurora-body: #4A4660;
-  --aurora-body-2: #6B6680;
-  --aurora-muted: #8B86A0;
-  --aurora-faint: #BDB6D4;
-  --aurora-success: #059669;
-  --aurora-success-bg: #ECFDF5;
-  --aurora-warn: #9A7B18;
-  --aurora-warn-bg: #FEF6DD;
-  --aurora-layover: #C98A3A;
-  --aurora-layover-bg: #FDF6E9;
-  --aurora-layover-border: #F6E7C8;
-  --aurora-star: #F5A623;
-  --aurora-star-empty: #E0D9EF;
-  --aurora-grad-primary: linear-gradient(135deg, #A78BFA, #7C3AED);
-  --aurora-grad-total: linear-gradient(135deg, #7C3AED, #9333EA);
-  --aurora-shadow-card: 0 16px 50px rgba(60, 40, 120, .13);
-  --aurora-shadow-soft: 0 2px 10px rgba(60, 40, 120, .04);
-  --aurora-shadow-btn: 0 5px 14px rgba(124, 58, 237, .32);
-  --aurora-shadow-total: 0 8px 22px rgba(124, 58, 237, .30);
-  --aurora-radius-card: 15px;
-  --aurora-radius-inner: 12px;
-  --aurora-radius-chip: 9px;
-  /* Theme-aware indirections (overridden under .dark): chip/selected text,
-     violet-as-text, and the dashboard first-row tint. Light = current values. */
-  --aurora-on-chip: var(--aurora-violet-deep);
-  --aurora-violet-text: var(--aurora-violet);
-  --aurora-row-tint: #FBFAFF;
-  /* Soft, low-reach elevation for large viewport-filling panels — fits inside
-     the small gutter of their clipping container so it is never hard-clipped
-     (unlike the big floating-card shadow). */
-  --aurora-shadow-panel: 0 2px 12px rgba(60, 40, 120, 0.08);
+  /* Aurora set */
+  --aurora-violet: var(--wf-primary); /* alias: remove in P6 */
+  --aurora-violet-deep: var(--wf-primary); /* alias: remove in P6 */
+  --aurora-pink: var(--wf-hold); /* alias: remove in P6 */
+  --aurora-pink-light: var(--wf-soft); /* alias: remove in P6 */
+  --aurora-cyan: var(--wf-blue); /* alias: remove in P6 */
+  --aurora-page: var(--wf-bg); /* alias: remove in P6 */
+  --aurora-surface: var(--wf-surface); /* alias: remove in P6 */
+  --aurora-surface-2: var(--wf-bg); /* alias: remove in P6 */
+  --aurora-chip: var(--wf-soft); /* alias: remove in P6 */
+  --aurora-card: var(--wf-surface); /* alias: remove in P6 */
+  --aurora-hairline: var(--wf-line); /* alias: remove in P6 */
+  --aurora-hairline-2: var(--wf-line); /* alias: remove in P6 */
+  --aurora-selected-border: var(--wf-ink); /* alias: remove in P6 */
+  --aurora-ink: var(--wf-ink); /* alias: remove in P6 */
+  --aurora-body: var(--wf-ink); /* alias: remove in P6 */
+  --aurora-body-2: var(--wf-muted); /* alias: remove in P6 */
+  --aurora-muted: var(--wf-muted); /* alias: remove in P6 */
+  --aurora-faint: var(--wf-muted); /* alias: remove in P6 */
+  --aurora-success: var(--wf-go); /* alias: remove in P6 */
+  --aurora-success-bg: var(--wf-surface); /* alias: remove in P6 */
+  --aurora-warn: var(--wf-hold); /* alias: remove in P6 */
+  --aurora-warn-bg: var(--wf-surface); /* alias: remove in P6 */
+  --aurora-layover: var(--wf-hold); /* alias: remove in P6 */
+  --aurora-layover-bg: var(--wf-surface); /* alias: remove in P6 */
+  --aurora-layover-border: var(--wf-line); /* alias: remove in P6 */
+  --aurora-star: var(--wf-hold); /* alias: remove in P6 */
+  --aurora-star-empty: var(--wf-line); /* alias: remove in P6 */
+  --aurora-grad-primary: var(--wf-primary); /* alias: remove in P6 */
+  --aurora-grad-total: var(--wf-primary); /* alias: remove in P6 */
+  --aurora-shadow-card: none; /* alias: remove in P6 */
+  --aurora-shadow-soft: none; /* alias: remove in P6 */
+  --aurora-shadow-btn: none; /* alias: remove in P6 */
+  --aurora-shadow-total: none; /* alias: remove in P6 */
+  --aurora-shadow-panel: none; /* alias: remove in P6 */
+  --aurora-radius-card: var(--wf-radius-panel); /* alias: remove in P6 */
+  --aurora-radius-inner: var(--wf-radius-control); /* alias: remove in P6 */
+  --aurora-radius-chip: var(--wf-radius-chip); /* alias: remove in P6 */
+  --aurora-on-chip: var(--wf-ink); /* alias: remove in P6 */
+  --aurora-violet-text: var(--wf-blue); /* alias: remove in P6 */
+  --aurora-row-tint: var(--wf-bg); /* alias: remove in P6 */
 }
 
-/* Dark mode theme - active from 6pm to 8am */
+/* Dark theme. The sign band keeps its light values; primary inverts. */
 .dark {
-  --ink: #ffffff;
-  --ink-muted: rgba(255, 255, 255, 0.8);
-  --paper: #0d0d14;
-  --panel: rgba(20, 20, 32, 0.85);
-  --shadow: 0 25px 60px rgba(0, 0, 0, 0.5);
-
-  --background: 250 20% 6%;
-  --foreground: 0 0% 100%;
-  --card: 250 15% 10%;
-  --card-foreground: 0 0% 100%;
-  --popover: 250 15% 12%;
-  --popover-foreground: 0 0% 100%;
-  --primary: 262 83% 65%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 200 50% 20%;
-  --secondary-foreground: 200 40% 90%;
-  --muted: 250 15% 25%;
-  --muted-foreground: 0 0% 80%;
-  --accent: 340 75% 60%;
-  --accent-foreground: 0 0% 100%;
-  --destructive: 0 72% 55%;
-  --destructive-foreground: 0 0% 98%;
-  --border: 0 0% 45%;
-  --input: 0 0% 40%;
-  --ring: 262 83% 65%;
-
-  /* Dark mode gradients */
-  --gradient-warm: linear-gradient(135deg, #ff6b6b 0%, #feca57 100%);
-  --gradient-cool: linear-gradient(135deg, #7c8cf8 0%, #b06ab3 50%, #5dade2 100%);
-  --gradient-ocean: linear-gradient(135deg, #8093f1 0%, #9b6dff 100%);
-  --glass-bg: rgba(20, 20, 32, 0.75);
-  --glass-border: rgba(255, 255, 255, 0.3);
-
-  /* Dark mode chart colors - slightly brighter for visibility */
-  --chart-1: 262 83% 68%;
-  --chart-2: 190 60% 55%;
-  --chart-3: 340 75% 62%;
-  --chart-4: 30 80% 60%;
-  --chart-5: 160 60% 50%;
+  --wf-sign: #FFCE00;
+  --wf-sign-ink: #1B1D21;
+  --wf-sign-muted: #4A4530;
+  --wf-bg: #111316;
+  --wf-surface: #1E2126;
+  --wf-soft: #33383F;
+  --wf-line: #33383F;
+  --wf-ink: #F4F5F6;
+  --wf-muted: #A9AFB8;
+  --wf-blue: #7DB7FF;
+  --wf-go: #4ADE9B;
+  --wf-hold: #FF9A62;
+  --wf-stop: #FF8F85;
+  --wf-on-status: #111316;
+  --wf-primary: #FFCE00;
+  --wf-on-primary: #1B1D21;
+  --wf-scrim: rgba(0, 0, 0, 0.62);
+  --wf-radius-panel: 8px;
+  --wf-radius-control: 8px;
+  --wf-radius-chip: 6px;
+  --wf-radius-tag: 4px;
 }
 
 * {
@@ -175,28 +183,13 @@ html {
 
 html.dark {
   color-scheme: dark;
-
-  /* Override Tailwind v4 theme colors for dark mode */
-  --color-background: hsl(250 20% 6%);
-  --color-foreground: hsl(0 0% 100%);
-  --color-card: hsl(250 15% 10%);
-  --color-card-foreground: hsl(0 0% 100%);
-  --color-popover: hsl(250 15% 12%);
-  --color-popover-foreground: hsl(0 0% 100%);
-  --color-primary: hsl(262 83% 65%);
-  --color-primary-foreground: hsl(0 0% 100%);
-  --color-secondary: hsl(200 50% 20%);
-  --color-secondary-foreground: hsl(200 40% 90%);
-  --color-muted: hsl(250 15% 25%);
-  --color-muted-foreground: hsl(0 0% 80%);
-  --color-accent: hsl(340 75% 60%);
-  --color-accent-foreground: hsl(0 0% 100%);
-  --color-destructive: hsl(0 72% 55%);
-  --color-destructive-foreground: hsl(0 0% 98%);
-  --color-border: hsl(0 0% 45%);
-  --color-input: hsl(0 0% 40%);
-  --color-ring: hsl(262 83% 65%);
 }
+
+:focus-visible {
+  outline: 3px solid var(--wf-blue);
+  outline-offset: 2px;
+}
+
 
 html,
 body {
@@ -206,12 +199,10 @@ body {
 }
 
 body {
-  font-family: var(--font-body), "Manrope", "Helvetica Neue", sans-serif;
-  color: var(--ink);
-  /* Continuous Aurora canvas across the whole viewport (was flat white), so
-     card shadows fade into the page tint instead of being clipped against a
-     hard white viewport edge. Dark resolves to the dark canvas. */
-  background: var(--aurora-page);
+  font-family: var(--font-body), "Overpass", system-ui, sans-serif;
+  font-weight: 500;
+  color: var(--wf-ink);
+  background: var(--wf-bg);
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -267,16 +258,14 @@ body {
 /* Primary button - gradient with glow */
 .btn-primary {
   background: var(--aurora-violet);
-  color: white;
+  color: var(--wf-on-primary);
   border: none;
   box-shadow: var(--aurora-shadow-btn);
 }
 
 .btn-primary:hover {
   background: var(--aurora-violet-deep);
-  box-shadow:
-    0 4px 16px rgba(124, 58, 237, 0.4),
-    0 2px 4px rgba(0, 0, 0, 0.1);
+  box-shadow: none;
   transform: translateY(-1px);
 }
 
@@ -374,70 +363,14 @@ textarea::placeholder {
   opacity: 1;
 }
 
-/* All buttons and select triggers */
-button {
-  color: #1a1a2e;
-}
-
-button[role="combobox"],
-button[data-state] {
-  color: #1a1a2e !important;
-}
-
-button[role="combobox"] span,
-button[data-state] span {
-  color: #1a1a2e !important;
-}
-
-button [data-placeholder] {
-  color: #6b7280 !important;
-}
+/* Buttons, select triggers and popper portals own their colours through the
+   primitives' --wf-* utilities (components/ui/*). No blanket element colour
+   rules here: an unlayered rule would beat Tailwind's layered utilities. */
 
 /* Icons in form fields */
-button svg,
 .inputIcon,
 [class*="inputIcon"] {
   color: #6b7280 !important;
-}
-
-/* Portal content (dropdowns, popovers, menus) */
-[data-radix-popper-content-wrapper] {
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] * {
-  color: inherit;
-}
-
-[data-radix-popper-content-wrapper] [role="listbox"],
-[data-radix-popper-content-wrapper] [role="menu"],
-[data-radix-popper-content-wrapper] [role="dialog"] {
-  background-color: white !important;
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] [role="option"],
-[data-radix-popper-content-wrapper] [role="menuitem"],
-[data-radix-popper-content-wrapper] button {
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] [role="option"]:focus,
-[data-radix-popper-content-wrapper] [role="option"]:hover,
-[data-radix-popper-content-wrapper] [role="menuitem"]:focus,
-[data-radix-popper-content-wrapper] [role="menuitem"]:hover,
-[data-radix-popper-content-wrapper] [data-highlighted] {
-  background-color: rgba(124, 58, 237, 0.1) !important;
-  color: #1a1a2e !important;
-}
-
-/* Calendar specific */
-[data-radix-popper-content-wrapper] table {
-  color: #1a1a2e !important;
-}
-
-[data-radix-popper-content-wrapper] table button {
-  color: #1a1a2e !important;
 }
 
 /* ===================
@@ -462,91 +395,21 @@ button svg,
 }
 
 
-/* All buttons and select triggers */
-.dark button {
-  color: white;
-}
-
-.dark button[role="combobox"],
-.dark button[data-state] {
-  color: white !important;
-}
-
-.dark button[role="combobox"] span,
-.dark button[data-state] span {
-  color: white !important;
-}
-
-.dark button [data-placeholder] {
-  color: rgba(255, 255, 255, 0.6) !important;
-}
-
 /* Icons in form fields */
-.dark button svg,
 .dark .inputIcon,
 .dark [class*="inputIcon"] {
   color: rgba(255, 255, 255, 0.7) !important;
 }
 
-/* Portal content (dropdowns, popovers, menus) */
-.dark [data-radix-popper-content-wrapper] {
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] * {
-  color: inherit;
-}
-
-.dark [data-radix-popper-content-wrapper] [role="listbox"],
-.dark [data-radix-popper-content-wrapper] [role="menu"],
-.dark [data-radix-popper-content-wrapper] [role="dialog"] {
-  background-color: rgb(18, 18, 28) !important;
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] [role="option"],
-.dark [data-radix-popper-content-wrapper] [role="menuitem"],
-.dark [data-radix-popper-content-wrapper] button {
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] [role="option"]:focus,
-.dark [data-radix-popper-content-wrapper] [role="option"]:hover,
-.dark [data-radix-popper-content-wrapper] [role="menuitem"]:focus,
-.dark [data-radix-popper-content-wrapper] [role="menuitem"]:hover,
-.dark [data-radix-popper-content-wrapper] [data-highlighted] {
-  background-color: rgba(124, 58, 237, 0.2) !important;
-  color: white !important;
-}
-
-/* Calendar specific */
-.dark [data-radix-popper-content-wrapper] table {
-  color: white !important;
-}
-
-.dark [data-radix-popper-content-wrapper] table button {
-  color: white !important;
-}
-
 /* Ensure primary buttons keep white text */
-.btn-primary,
-button[class*="btn-primary"] {
-  color: white !important;
+.btn-primary {
+  color: var(--wf-on-primary) !important;
 }
 
-/* Icons on violet primary buttons stay white. Without this the light-mode
+/* Icons on primary buttons use the on-primary colour. Without this the light-mode
    "button svg" grey rule above wins and the icon all but disappears. */
 .btn-primary svg {
-  color: white !important;
-}
-
-/* Chevron icons in selects */
-button[role="combobox"] svg {
-  color: #6b7280 !important;
-}
-
-.dark button[role="combobox"] svg {
-  color: rgba(255, 255, 255, 0.5) !important;
+  color: var(--wf-on-primary) !important;
 }
 
 /* ============================================
@@ -565,7 +428,7 @@ button[role="combobox"] svg {
   align-items: center;
   justify-content: center;
   background: var(--aurora-grad-primary);
-  color: #fff;
+  color: var(--wf-on-primary);
   border-radius: 11px;
   box-shadow: var(--aurora-shadow-btn);
 }
@@ -574,7 +437,7 @@ button[role="combobox"] svg {
   align-items: center;
   justify-content: center;
   background: var(--aurora-grad-primary);
-  color: #fff;
+  color: var(--wf-on-primary);
   border-radius: 50%;
   font-weight: 700;
   letter-spacing: .02em;
@@ -582,7 +445,7 @@ button[role="combobox"] svg {
 
 .aurora-total-card {
   background: var(--aurora-grad-total);
-  color: #fff;
+  color: var(--wf-on-primary);
   border-radius: var(--aurora-radius-inner);
   box-shadow: var(--aurora-shadow-total);
 }
@@ -617,43 +480,4 @@ button[role="combobox"] svg {
   padding: 3px 10px;
   font-size: 11px;
   font-weight: 600;
-}
-
-/* ============================================
-   AURORA DARK THEME (issue #34)
-   Redefines the Aurora token set under .dark so every surface that reads
-   var(--aurora-*) inverts automatically. Values mirror the Aurora dark spec
-   (docs/design/aurora/Price Tracker - Aurora - Dark.html).
-   ============================================ */
-.dark {
-  --aurora-page: #15121E;
-  --aurora-surface: #211C30;
-  --aurora-surface-2: #2A2440;
-  --aurora-chip: #2F2552;
-  --aurora-card: #1A1A2E;
-  --aurora-hairline: #322B46;
-  --aurora-hairline-2: #272040;
-  --aurora-selected-border: #5B4D80;
-  --aurora-ink: #F2EEFB;
-  --aurora-body: #CDC7E0;
-  --aurora-body-2: #A8A1BD;
-  --aurora-muted: #8D86A3;
-  --aurora-faint: #7D7796;
-  --aurora-success: #34D399;
-  --aurora-success-bg: #11321F;
-  --aurora-warn: #E0B84A;
-  --aurora-warn-bg: #3A2F17;
-  --aurora-layover: #E0B84A;
-  --aurora-layover-bg: #3A2F17;
-  --aurora-layover-border: #5A4A28;
-  --aurora-star: #F5A623;
-  /* indirections */
-  --aurora-on-chip: #C9B6FF;
-  --aurora-violet-text: #A78BFA;
-  --aurora-row-tint: #211C30;
-  --aurora-shadow-panel: 0 2px 12px rgba(0, 0, 0, 0.38);
-  /* shadows read better as depth, not violet glow, on a dark canvas */
-  --aurora-shadow-card: 0 16px 50px rgba(0, 0, 0, .45);
-  --aurora-shadow-soft: 0 2px 10px rgba(0, 0, 0, .30);
-  --aurora-shadow-total: 0 8px 22px rgba(124, 58, 237, .40);
 }

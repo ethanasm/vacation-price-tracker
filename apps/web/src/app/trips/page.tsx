@@ -40,6 +40,7 @@ import { ChatToggle, useChatExpanded, FloatingChatToggle } from "@/components/da
 import { useSSE, type PriceUpdateEvent } from "@/hooks/use-sse";
 import { ElicitationDrawer } from "@/components/chat/elicitation-drawer";
 import { InsightsColumn, type InsightsListState } from "@/components/insights/insights-column";
+import { SignBand } from "@/components/shell/sign-band";
 import styles from "./page.module.css";
 
 const REFRESH_POLL_INTERVAL = 2000; // Poll every 2 seconds
@@ -709,6 +710,7 @@ export default function DashboardPage() {
 
   return (
     <>
+      <SignBand title="Trips" />
       {/* Page header with title and action buttons */}
       <div className={styles.pageHeader}>
         <h1 className={styles.title}>Your Trips</h1>

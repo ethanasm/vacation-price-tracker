@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import SettingsPage from "@/app/trips/settings/page";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/context/AuthContext", () => ({
   useAuth: () => ({

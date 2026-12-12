@@ -1,0 +1,434 @@
+{
+  "session": true,
+  "mocks": [
+    {
+      "method": "GET",
+      "path": "/v1/auth/me",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "email": "audit@example.com",
+        "email_notifications_enabled": true,
+        "is_admin": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/trips/trip-audit-1",
+      "status": 200,
+      "body": {
+        "data": {
+          "trip": {
+            "id": "trip-audit-1",
+            "name": "Flights only",
+            "origin_airport": "SFO",
+            "destination_code": "JFK",
+            "depart_date": "2027-03-14",
+            "return_date": "2027-03-21",
+            "status": "active",
+            "track_flights": true,
+            "track_hotels": false,
+            "current_flight_price": "548",
+            "current_hotel_price": null,
+            "total_price": "548",
+            "last_refreshed": "2026-12-10T09:00:00Z",
+            "purchases": [],
+            "is_round_trip": true,
+            "adults": 2,
+            "flight_prefs": {
+              "airlines": [],
+              "stops_mode": "any",
+              "max_stops": null,
+              "cabin": "economy"
+            },
+            "hotel_prefs": null,
+            "notification_prefs": {
+              "threshold_type": "trip_total",
+              "threshold_value": "1500.00",
+              "notify_without_threshold": false,
+              "email_enabled": true
+            },
+            "created_at": "2026-11-27T09:00:00Z",
+            "updated_at": "2026-12-10T09:00:00Z",
+            "excluded_offers": [],
+            "alert_adjustment": null
+          },
+          "price_history": [
+            {
+              "id": "snap-0",
+              "flight_price": "548",
+              "hotel_price": null,
+              "total_price": "548",
+              "created_at": "2026-11-27T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-1",
+              "flight_price": "585",
+              "hotel_price": null,
+              "total_price": "585",
+              "created_at": "2026-11-28T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-2",
+              "flight_price": "622",
+              "hotel_price": null,
+              "total_price": "622",
+              "created_at": "2026-11-29T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-3",
+              "flight_price": "569",
+              "hotel_price": null,
+              "total_price": "569",
+              "created_at": "2026-11-30T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-4",
+              "flight_price": "606",
+              "hotel_price": null,
+              "total_price": "606",
+              "created_at": "2026-12-01T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-5",
+              "flight_price": "553",
+              "hotel_price": null,
+              "total_price": "553",
+              "created_at": "2026-12-02T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-6",
+              "flight_price": "590",
+              "hotel_price": null,
+              "total_price": "590",
+              "created_at": "2026-12-03T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-7",
+              "flight_price": "627",
+              "hotel_price": null,
+              "total_price": "627",
+              "created_at": "2026-12-04T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-8",
+              "flight_price": "574",
+              "hotel_price": null,
+              "total_price": "574",
+              "created_at": "2026-12-05T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-9",
+              "flight_price": "611",
+              "hotel_price": null,
+              "total_price": "611",
+              "created_at": "2026-12-06T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-10",
+              "flight_price": "558",
+              "hotel_price": null,
+              "total_price": "558",
+              "created_at": "2026-12-07T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-11",
+              "flight_price": "595",
+              "hotel_price": null,
+              "total_price": "595",
+              "created_at": "2026-12-08T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-12",
+              "flight_price": "632",
+              "hotel_price": null,
+              "total_price": "632",
+              "created_at": "2026-12-09T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [],
+              "hotel_offers": [],
+              "route_insights": null
+            },
+            {
+              "id": "snap-13",
+              "flight_price": "579",
+              "hotel_price": null,
+              "total_price": "579",
+              "created_at": "2026-12-10T09:00:00Z",
+              "provider": "skiplagged",
+              "flight_offers": [
+                {
+                  "id": "fo-1",
+                  "airline_code": "DL",
+                  "flight_number": "DL101",
+                  "airline_name": "Delta",
+                  "price": "548",
+                  "departure_time": "2027-03-14T08:00:00",
+                  "arrival_time": "2027-03-14T16:30:00",
+                  "duration_minutes": 330,
+                  "stops": 0,
+                  "return_flight": null,
+                  "itineraries": [
+                    {
+                      "direction": "outbound",
+                      "segments": [
+                        {
+                          "carrier_code": "DL",
+                          "flight_number": "DL101",
+                          "departure_airport": "SFO",
+                          "arrival_airport": "JFK",
+                          "departure_time": "2027-03-14T08:00:00",
+                          "arrival_time": "2027-03-14T16:30:00",
+                          "duration_minutes": 330
+                        }
+                      ],
+                      "total_duration_minutes": 330,
+                      "stops": 0
+                    },
+                    {
+                      "direction": "return",
+                      "segments": [
+                        {
+                          "carrier_code": "DL",
+                          "flight_number": "DL201",
+                          "departure_airport": "JFK",
+                          "arrival_airport": "SFO",
+                          "departure_time": "2027-03-21T10:00:00",
+                          "arrival_time": "2027-03-21T13:30:00",
+                          "duration_minutes": 390
+                        }
+                      ],
+                      "total_duration_minutes": 390,
+                      "stops": 0
+                    }
+                  ],
+                  "round_trip_total": true,
+                  "stable_key": "DL101|2027-03-14"
+                },
+                {
+                  "id": "fo-2",
+                  "airline_code": "UA",
+                  "flight_number": "UA102",
+                  "airline_name": "United",
+                  "price": "578",
+                  "departure_time": "2027-03-14T08:00:00",
+                  "arrival_time": "2027-03-14T16:30:00",
+                  "duration_minutes": 330,
+                  "stops": 1,
+                  "return_flight": null,
+                  "itineraries": [
+                    {
+                      "direction": "outbound",
+                      "segments": [
+                        {
+                          "carrier_code": "UA",
+                          "flight_number": "UA102",
+                          "departure_airport": "SFO",
+                          "arrival_airport": "LAX",
+                          "departure_time": "2027-03-14T08:00:00",
+                          "arrival_time": "2027-03-14T16:30:00",
+                          "duration_minutes": 330
+                        }
+                      ],
+                      "total_duration_minutes": 330,
+                      "stops": 1
+                    },
+                    {
+                      "direction": "return",
+                      "segments": [
+                        {
+                          "carrier_code": "UA",
+                          "flight_number": "UA202",
+                          "departure_airport": "JFK",
+                          "arrival_airport": "SFO",
+                          "departure_time": "2027-03-21T10:00:00",
+                          "arrival_time": "2027-03-21T13:30:00",
+                          "duration_minutes": 390
+                        }
+                      ],
+                      "total_duration_minutes": 390,
+                      "stops": 1
+                    }
+                  ],
+                  "round_trip_total": true,
+                  "stable_key": "UA102|2027-03-14"
+                },
+                {
+                  "id": "fo-3",
+                  "airline_code": "B6",
+                  "flight_number": "B6103",
+                  "airline_name": "JetBlue",
+                  "price": "608",
+                  "departure_time": "2027-03-14T08:00:00",
+                  "arrival_time": "2027-03-14T16:30:00",
+                  "duration_minutes": 330,
+                  "stops": 0,
+                  "return_flight": null,
+                  "itineraries": [
+                    {
+                      "direction": "outbound",
+                      "segments": [
+                        {
+                          "carrier_code": "B6",
+                          "flight_number": "B6103",
+                          "departure_airport": "SFO",
+                          "arrival_airport": "JFK",
+                          "departure_time": "2027-03-14T08:00:00",
+                          "arrival_time": "2027-03-14T16:30:00",
+                          "duration_minutes": 330
+                        }
+                      ],
+                      "total_duration_minutes": 330,
+                      "stops": 0
+                    },
+                    {
+                      "direction": "return",
+                      "segments": [
+                        {
+                          "carrier_code": "B6",
+                          "flight_number": "B6203",
+                          "departure_airport": "JFK",
+                          "arrival_airport": "SFO",
+                          "departure_time": "2027-03-21T10:00:00",
+                          "arrival_time": "2027-03-21T13:30:00",
+                          "duration_minutes": 390
+                        }
+                      ],
+                      "total_duration_minutes": 390,
+                      "stops": 0
+                    }
+                  ],
+                  "round_trip_total": true,
+                  "stable_key": "B6103|2027-03-14"
+                },
+                {
+                  "id": "fo-4",
+                  "airline_code": "AA",
+                  "flight_number": "AA104",
+                  "airline_name": "American",
+                  "price": "638",
+                  "departure_time": "2027-03-14T08:00:00",
+                  "arrival_time": "2027-03-14T16:30:00",
+                  "duration_minutes": 330,
+                  "stops": 1,
+                  "return_flight": null,
+                  "itineraries": [
+                    {
+                      "direction": "outbound",
+                      "segments": [
+                        {
+                          "carrier_code": "AA",
+                          "flight_number": "AA104",
+                          "departure_airport": "SFO",
+                          "arrival_airport": "LAX",
+                          "departure_time": "2027-03-14T08:00:00",
+                          "arrival_time": "2027-03-14T16:30:00",
+                          "duration_minutes": 330
+                        }
+                      ],
+                      "total_duration_minutes": 330,
+                      "stops": 1
+                    },
+                    {
+                      "direction": "return",
+                      "segments": [
+                        {
+                          "carrier_code": "AA",
+                          "flight_number": "AA204",
+                          "departure_airport": "JFK",
+                          "arrival_airport": "SFO",
+                          "departure_time": "2027-03-21T10:00:00",
+                          "arrival_time": "2027-03-21T13:30:00",
+                          "duration_minutes": 390
+                        }
+                      ],
+                      "total_duration_minutes": 390,
+                      "stops": 1
+                    }
+                  ],
+                  "round_trip_total": true,
+                  "stable_key": "AA104|2027-03-14"
+                }
+              ],
+              "hotel_offers": [],
+              "route_insights": {
+                "price_level": "low",
+                "price_level_code": 1,
+                "lowest_price": 520,
+                "typical_low": 560,
+                "typical_high": 720,
+                "history": [
+                  [
+                    "2026-10-30",
+                    640
+                  ],
+                  [
+                    "2026-11-06",
+                    610
+                  ],
+                  [
+                    "2026-11-13",
+                    590
+                  ],
+                  [
+                    "2026-11-20",
+                    575
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "meta": null
+      }
+    }
+  ]
+}

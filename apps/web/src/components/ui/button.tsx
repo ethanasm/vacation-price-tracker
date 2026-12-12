@@ -4,24 +4,30 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "../../lib/utils"
 
+const FILLED = "bg-[var(--wf-primary)] text-[var(--wf-on-primary)] border-[var(--wf-primary)]"
+const OUTLINED = "bg-transparent text-[var(--wf-ink)] border-[var(--wf-ink)]"
+
 const buttonVariants = cva(
-  "btn-modern focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+  "relative inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-[var(--wf-radius-control)] border-2 text-[15px] font-bold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)] disabled:cursor-default disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "btn-primary",
-        destructive: "btn-primary bg-destructive",
-        outline: "btn-outline",
-        secondary: "btn-outline",
-        ghost: "btn-ghost",
-        link: "text-primary underline-offset-4 hover:underline bg-transparent border-none",
+        default: FILLED,
+        outline: OUTLINED,
+        secondary: OUTLINED,
+        ghost: "bg-transparent text-[var(--wf-ink)] border-transparent",
+        destructive:
+          "bg-transparent text-[var(--wf-stop)] border-[var(--wf-stop)]",
+        "destructive-solid":
+          "bg-[var(--wf-stop)] text-[var(--wf-on-status)] border-[var(--wf-stop)]",
+        link: "min-h-11 border-transparent bg-transparent text-[var(--wf-blue)] underline-offset-4 hover:underline",
       },
       size: {
-        default: "",
-        sm: "btn-sm",
-        lg: "btn-lg",
-        icon: "!p-2.5 aspect-square",
-        "icon-sm": "!p-2 aspect-square",
+        default: "px-4",
+        sm: "px-3 text-sm",
+        lg: "px-6 text-base",
+        icon: "min-w-11 px-2.5",
+        "icon-sm": "min-w-11 px-2",
       },
     },
     defaultVariants: {

@@ -18,6 +18,7 @@ import type { Purchase, TripDetail } from "../../../../lib/api";
 import { PURCHASE_COPY, UNDO_FAILED, boughtSides, purchaseOf } from "../../../../lib/purchases";
 import type { Location } from "../../../../components/trip-form";
 import { logClientEvent, errorMessage } from "../../../../lib/telemetry";
+import { SignBand } from "../../../../components/shell/sign-band";
 import styles from "./page.module.css";
 
 export default function EditTripPage({
@@ -198,143 +199,152 @@ export default function EditTripPage({
   // Loading state
   if (isLoading) {
     return (
-      <div className={styles.container}>
-        <div className={styles.loadingState}>
-          <Loader2 className="h-8 w-8 animate-spin" />
-          <p>Loading trip...</p>
+      <>
+        <SignBand title="Edit trip" back={{ href: "/trips", label: "Trips" }} />
+        <div className={styles.container}>
+          <div className={styles.loadingState}>
+            <Loader2 className="h-8 w-8 animate-spin" />
+            <p>Loading trip...</p>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   // Error state
   if (loadError || !trip) {
     return (
-      <div className={styles.container}>
-        <div className={styles.errorState}>
-          <h2>{loadError || "Trip not found"}</h2>
-          <Button variant="outline" onClick={() => router.push("/trips")}>
-            <ArrowLeft className="h-4 w-4" /> Back to trips
-          </Button>
+      <>
+        <SignBand title="Edit trip" back={{ href: "/trips", label: "Trips" }} />
+        <div className={styles.container}>
+          <div className={styles.errorState}>
+            <h2>{loadError || "Trip not found"}</h2>
+            <Button variant="outline" onClick={() => router.push("/trips")}>
+              <ArrowLeft className="h-4 w-4" /> Back to trips
+            </Button>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <button
-          type="button"
-          className={styles.backButton}
-          onClick={() => router.push(`/trips/${tripId}`)}
-        >
-          <ArrowLeft size={20} />
-        </button>
-        <div className={styles.headerContent}>
-          <h1 className={styles.title}>Edit Trip</h1>
-          <p className={styles.subtitle}>
-            Update settings for &quot;{trip.name}&quot;
-          </p>
-        </div>
-      </div>
-
-      <form className={styles.form} onSubmit={handleSubmit}>
-        <TripDetailsSection
-          name={formData.name}
-          originAirport={formData.originAirport}
-          destinationCode={formData.destinationCode}
-          isRoundTrip={formData.isRoundTrip}
-          departDate={formData.departDate}
-          returnDate={formData.returnDate}
-          adults={formData.adults}
-          errors={errors}
-          onNameChange={setters.setName}
-          onOriginAirportChange={setters.setOriginAirport}
-          onDestinationCodeChange={setters.setDestinationCode}
-          onOriginAirportBlur={setters.blurOriginAirport}
-          onDestinationCodeBlur={setters.blurDestinationCode}
-          onIsRoundTripChange={setters.setIsRoundTrip}
-          onDepartDateChange={setters.setDepartDate}
-          onReturnDateChange={setters.setReturnDate}
-          onAdultsChange={setters.setAdults}
-          searchLocations={searchLocations}
-        />
-
-        <FlightPrefsSection
-          isOpen={formData.flightPrefsOpen}
-          trackEnabled={formData.trackFlights}
-          cabin={formData.flightPrefs.cabin}
-          stopsMode={formData.flightPrefs.stopsMode}
-          airlines={formData.flightPrefs.airlines}
-          onToggle={() => setters.setFlightPrefsOpen(!formData.flightPrefsOpen)}
-          onTrackEnabledChange={setters.setTrackFlights}
-          purchase={formData.boughtFlights ? purchaseOf(trip.purchases, "flight") : null}
-          onUndoPurchase={handleUndoPurchase}
-          isUndoingPurchase={undoingPurchaseId !== null}
-          onCabinChange={setters.setCabin}
-          onStopsModeChange={setters.setStopsMode}
-          onAirlinesChange={setters.setAirlines}
-        />
-
-        <HotelPrefsSection
-          isOpen={formData.hotelPrefsOpen}
-          trackEnabled={formData.trackHotels}
-          rooms={formData.hotelPrefs.rooms}
-          adultsPerRoom={formData.hotelPrefs.adultsPerRoom}
-          city={formData.hotelPrefs.city}
-          cityError={errors.hotelCity}
-          roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
-          roomTypes={formData.hotelPrefs.roomTypes}
-          views={formData.hotelPrefs.views}
-          minStarRating={formData.hotelPrefs.minStarRating}
-          onToggle={() => setters.setHotelPrefsOpen(!formData.hotelPrefsOpen)}
-          onTrackEnabledChange={setters.setTrackHotels}
-          purchase={formData.boughtHotels ? purchaseOf(trip.purchases, "hotel") : null}
-          onUndoPurchase={handleUndoPurchase}
-          isUndoingPurchase={undoingPurchaseId !== null}
-          onRoomsChange={setters.setRooms}
-          onAdultsPerRoomChange={setters.setAdultsPerRoom}
-          onCityChange={setters.setCity}
-          onRoomSelectionModeChange={setters.setRoomSelectionMode}
-          onRoomTypesChange={setters.setRoomTypes}
-          onViewsChange={setters.setViews}
-          onMinStarRatingChange={setters.setMinStarRating}
-        />
-
-        <NotificationSection
-          thresholdType={formData.notificationPrefs.thresholdType}
-          thresholdValue={formData.notificationPrefs.thresholdValue}
-          emailEnabled={formData.notificationPrefs.emailEnabled}
-          adjustmentReason={trip.alert_adjustment?.reason ?? null}
-          errors={errors}
-          onThresholdTypeChange={setters.setThresholdType}
-          onThresholdValueChange={setters.setThresholdValue}
-          onEmailEnabledChange={setters.setEmailEnabled}
-        />
-
-        <RemovedOffersSection
-          tripId={tripId}
-          offers={trip.excluded_offers ?? []}
-          onRestored={reloadTrip}
-        />
-
-        {/* Actions */}
-        <div className={styles.actions}>
-          <Button
+    <>
+      <SignBand title="Edit trip" back={{ href: `/trips/${tripId}`, label: "Trip" }} />
+      <div className={styles.container}>
+        {/* Header */}
+        <div className={styles.pageHeader}>
+          <button
             type="button"
-            variant="ghost"
+            className={styles.backButton}
             onClick={() => router.push(`/trips/${tripId}`)}
-            disabled={isSubmitting}
           >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={isSubmitting || !isValid}>
-            {isSubmitting ? "Saving..." : "Save Changes"}
-          </Button>
+            <ArrowLeft size={20} />
+          </button>
+          <div className={styles.headerContent}>
+            <h1 className={styles.title}>Edit Trip</h1>
+            <p className={styles.subtitle}>
+              Update settings for &quot;{trip.name}&quot;
+            </p>
+          </div>
         </div>
-      </form>
-    </div>
+
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <TripDetailsSection
+            name={formData.name}
+            originAirport={formData.originAirport}
+            destinationCode={formData.destinationCode}
+            isRoundTrip={formData.isRoundTrip}
+            departDate={formData.departDate}
+            returnDate={formData.returnDate}
+            adults={formData.adults}
+            errors={errors}
+            onNameChange={setters.setName}
+            onOriginAirportChange={setters.setOriginAirport}
+            onDestinationCodeChange={setters.setDestinationCode}
+            onOriginAirportBlur={setters.blurOriginAirport}
+            onDestinationCodeBlur={setters.blurDestinationCode}
+            onIsRoundTripChange={setters.setIsRoundTrip}
+            onDepartDateChange={setters.setDepartDate}
+            onReturnDateChange={setters.setReturnDate}
+            onAdultsChange={setters.setAdults}
+            searchLocations={searchLocations}
+          />
+
+          <FlightPrefsSection
+            isOpen={formData.flightPrefsOpen}
+            trackEnabled={formData.trackFlights}
+            cabin={formData.flightPrefs.cabin}
+            stopsMode={formData.flightPrefs.stopsMode}
+            airlines={formData.flightPrefs.airlines}
+            onToggle={() => setters.setFlightPrefsOpen(!formData.flightPrefsOpen)}
+            onTrackEnabledChange={setters.setTrackFlights}
+            purchase={formData.boughtFlights ? purchaseOf(trip.purchases, "flight") : null}
+            onUndoPurchase={handleUndoPurchase}
+            isUndoingPurchase={undoingPurchaseId !== null}
+            onCabinChange={setters.setCabin}
+            onStopsModeChange={setters.setStopsMode}
+            onAirlinesChange={setters.setAirlines}
+          />
+
+          <HotelPrefsSection
+            isOpen={formData.hotelPrefsOpen}
+            trackEnabled={formData.trackHotels}
+            rooms={formData.hotelPrefs.rooms}
+            adultsPerRoom={formData.hotelPrefs.adultsPerRoom}
+            city={formData.hotelPrefs.city}
+            cityError={errors.hotelCity}
+            roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
+            roomTypes={formData.hotelPrefs.roomTypes}
+            views={formData.hotelPrefs.views}
+            minStarRating={formData.hotelPrefs.minStarRating}
+            onToggle={() => setters.setHotelPrefsOpen(!formData.hotelPrefsOpen)}
+            onTrackEnabledChange={setters.setTrackHotels}
+            purchase={formData.boughtHotels ? purchaseOf(trip.purchases, "hotel") : null}
+            onUndoPurchase={handleUndoPurchase}
+            isUndoingPurchase={undoingPurchaseId !== null}
+            onRoomsChange={setters.setRooms}
+            onAdultsPerRoomChange={setters.setAdultsPerRoom}
+            onCityChange={setters.setCity}
+            onRoomSelectionModeChange={setters.setRoomSelectionMode}
+            onRoomTypesChange={setters.setRoomTypes}
+            onViewsChange={setters.setViews}
+            onMinStarRatingChange={setters.setMinStarRating}
+          />
+
+          <NotificationSection
+            thresholdType={formData.notificationPrefs.thresholdType}
+            thresholdValue={formData.notificationPrefs.thresholdValue}
+            emailEnabled={formData.notificationPrefs.emailEnabled}
+            adjustmentReason={trip.alert_adjustment?.reason ?? null}
+            errors={errors}
+            onThresholdTypeChange={setters.setThresholdType}
+            onThresholdValueChange={setters.setThresholdValue}
+            onEmailEnabledChange={setters.setEmailEnabled}
+          />
+
+          <RemovedOffersSection
+            tripId={tripId}
+            offers={trip.excluded_offers ?? []}
+            onRestored={reloadTrip}
+          />
+
+          {/* Actions */}
+          <div className={styles.actions}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => router.push(`/trips/${tripId}`)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSubmitting || !isValid}>
+              {isSubmitting ? "Saving..." : "Save Changes"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </>
   );
 }
