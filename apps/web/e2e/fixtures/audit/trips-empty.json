@@ -1,0 +1,50 @@
+{
+  "session": true,
+  "mocks": [
+    {
+      "method": "GET",
+      "path": "/v1/auth/me",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "email": "audit@example.com",
+        "email_notifications_enabled": true,
+        "is_admin": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/trips",
+      "status": 200,
+      "body": {
+        "data": [],
+        "meta": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/insights",
+      "status": 200,
+      "body": {
+        "data": {
+          "trips": [],
+          "generated_at": "2026-12-10T09:00:00Z"
+        },
+        "meta": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/insights/summary",
+      "status": 200,
+      "body": {
+        "data": {
+          "text": "Two of your trips are near their lowest prices this month.",
+          "source": "fallback",
+          "generated_at": "2026-12-10T09:00:00Z"
+        },
+        "meta": null
+      }
+    }
+  ]
+}

@@ -32,13 +32,8 @@
   flex: none;
 }
 
-/* Compact: icon only. The button keeps its accessible name via aria-label. */
+/* The mode name shows at every width: an icon-only button is a bare icon
+   (responsive audit), and the label fits beside the avatar at 390. */
 .label {
-  display: none;
-}
-
-@media (min-width: 700px) {
-  .label {
-    display: inline;
-  }
+  display: inline;
 }

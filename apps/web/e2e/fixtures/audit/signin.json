@@ -1,0 +1,13 @@
+{
+  "session": false,
+  "mocks": [
+    {
+      "method": "GET",
+      "path": "/v1/auth/me",
+      "status": 401,
+      "body": {
+        "detail": "unauthorized"
+      }
+    }
+  ]
+}

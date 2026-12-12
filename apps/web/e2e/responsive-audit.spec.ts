@@ -1,0 +1,366 @@
+import { createHmac } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
+import { AUDIT_ROUTES } from "./audit-routes";
+
+/**
+ * Responsive audit for the Wayfinding redesign.
+ *
+ * Every route in AUDIT_ROUTES is loaded at 390 / 820 / 1180 / 1440 in light and
+ * dark and checked for horizontal overflow, touch targets under 44px high and
+ * bare icon buttons; one extra pass at 390 with 200% zoom checks overflow only.
+ * A failure must match a non-manual row in `redesign-fixmes.json` (same kind +
+ * route + width; `manual` rows are notes for problems the audit cannot see); a non-manual row that no longer fails is "stale" and fails the run.
+ *
+ * Self-contained: no Docker stack, no auth.setup. It needs a dev server started
+ * from this checkout and nothing else:
+ *
+ *   cd apps/web
+ *   SECRET_KEY=audit-throwaway-secret \
+ *   NEXT_PUBLIC_API_URL=http://audit-api.localhost:8999 \
+ *     pnpm exec next dev -p 3210
+ *   # then, in another shell:
+ *   AUDIT_BASE_URL=http://localhost:3210 pnpm exec playwright test --project=audit
+ *
+ * `NEXT_PUBLIC_API_URL` points at an origin that never answers: every request
+ * to it is served by `page.route` from `e2e/fixtures/audit/<fixture>.json`.
+ * The middleware verifies an HS256 cookie with SECRET_KEY, so the spec mints
+ * its own tokens with the same secret (AUDIT_SECRET_KEY overrides the default).
+ */
+
+const WIDTHS = [390, 820, 1180, 1440] as const;
+const THEMES = ["light", "dark"] as const;
+type Theme = (typeof THEMES)[number];
+type Kind = "overflow" | "target" | "bare-icon";
+
+const API_ORIGIN = process.env.AUDIT_API_ORIGIN ?? "http://audit-api.localhost:8999";
+const SECRET = process.env.AUDIT_SECRET_KEY ?? "audit-throwaway-secret";
+const SHOT_DIR = path.join("test-results", "audit");
+const FIXTURE_DIR = path.join(__dirname, "fixtures", "audit");
+
+interface Failure {
+  kind: Kind;
+  route: string;
+  width: number;
+  theme: Theme;
+  detail: string;
+}
+
+interface Fixme {
+  id: string;
+  kind: Kind | "legacy-style";
+  route: string;
+  file?: string;
+  widths: number[];
+  owner: string;
+  note?: string;
+  manual?: boolean;
+}
+
+interface MockEntry {
+  method: string;
+  path: string;
+  status: number;
+  body: unknown;
+  hold?: boolean;
+}
+
+interface Fixture {
+  session: boolean;
+  mocks: MockEntry[];
+}
+
+function loadFixture(name: string): Fixture {
+  return JSON.parse(readFileSync(path.join(FIXTURE_DIR, `${name}.json`), "utf8"));
+}
+
+function loadFixmes(): Fixme[] {
+  return JSON.parse(readFileSync(path.join(__dirname, "..", "redesign-fixmes.json"), "utf8"));
+}
+
+function b64url(value: string | Buffer): string {
+  return Buffer.from(value).toString("base64url");
+}
+
+function mintJwt(type: "access" | "refresh"): string {
+  const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60;
+  const payload = b64url(JSON.stringify({ sub: "audit-user", type, exp }));
+  const signature = createHmac("sha256", SECRET).update(`${header}.${payload}`).digest("base64url");
+  return `${header}.${payload}.${signature}`;
+}
+
+async function newAuditContext(
+  browser: Browser,
+  opts: {
+    fixture: Fixture;
+    theme: Theme;
+    viewport: { width: number; height: number };
+    deviceScaleFactor?: number;
+    baseURL: string;
+  },
+): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    baseURL: opts.baseURL,
+    viewport: opts.viewport,
+    deviceScaleFactor: opts.deviceScaleFactor ?? 1,
+    colorScheme: opts.theme,
+    reducedMotion: "reduce",
+  });
+  await context.addInitScript((mode) => {
+    localStorage.setItem("theme-mode", mode);
+  }, opts.theme);
+  if (opts.fixture.session) {
+    const host = new URL(opts.baseURL).hostname;
+    const base = { domain: host, path: "/", httpOnly: false, secure: false, sameSite: "Lax" as const };
+    await context.addCookies([
+      { ...base, name: "access_token_cookie", value: mintJwt("access") },
+      { ...base, name: "refresh_token_cookie", value: mintJwt("refresh") },
+      { ...base, name: "csrf_token", value: "audit-csrf" },
+    ]);
+  }
+
+  // Every request to the (unreachable) API origin is answered here.
+  await context.route(
+    (url) => url.origin === new URL(API_ORIGIN).origin,
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/v1/sse/updates")) {
+        await route.abort();
+        return;
+      }
+      if (url.pathname === "/v1/telemetry/client") {
+        await route.fulfill({ status: 204, body: "" });
+        return;
+      }
+      const mock = opts.fixture.mocks.find(
+        (m) => m.method === request.method() && m.path === url.pathname,
+      );
+      if (mock?.hold) {
+        // Never answered: the page stays in its loading state.
+        return;
+      }
+      if (mock) {
+        await route.fulfill({
+          status: mock.status,
+          contentType: "application/json",
+          body: JSON.stringify(mock.body),
+        });
+        return;
+      }
+      if (url.pathname === "/v1/sse/status") {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ connected: false }) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ data: [], meta: null }),
+      });
+    },
+  );
+  return context;
+}
+
+async function settle(page: Page, hold: boolean): Promise<void> {
+  if (!hold) {
+    await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(hold ? 1_200 : 600);
+}
+
+interface RawFinding {
+  kind: Kind;
+  detail: string;
+}
+
+/** Runs in the page: returns the audit findings for the current document. */
+function collectFindings(checks: { overflow: boolean; controls: boolean }): RawFinding[] {
+  const findings: RawFinding[] = [];
+
+  if (checks.overflow) {
+    const root = document.documentElement;
+    if (root.scrollWidth > root.clientWidth + 1) {
+      findings.push({
+        kind: "overflow",
+        detail: `scrollWidth ${root.scrollWidth} > clientWidth ${root.clientWidth}`,
+      });
+    }
+  }
+  if (!checks.controls) {
+    return findings;
+  }
+
+  const SELECTOR = 'button, a[role="button"], [role="switch"], [role="tab"]';
+  const describe = (el: Element): string => {
+    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    const label = el.getAttribute("aria-label");
+    const cls = (el.getAttribute("class") ?? "").split(/\s+/)[0]?.slice(0, 40) ?? "";
+    return `<${el.tagName.toLowerCase()}${el.getAttribute("role") ? ` role=${el.getAttribute("role")}` : ""}${cls ? ` .${cls}` : ""}> ${label ? `aria-label="${label}"` : text ? `"${text}"` : "(no text)"}`;
+  };
+
+  const isVisible = (el: Element): boolean => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+    if (el.closest("nextjs-portal, [data-nextjs-dialog-overlay], [hidden], [inert], [aria-hidden='true']")) return false;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      if (node === el && Number.parseFloat(style.opacity) === 0) return false;
+    }
+    return true;
+  };
+
+  const hitHeight = (el: Element): number => {
+    const own = el.getBoundingClientRect().height;
+    const before = getComputedStyle(el, "::before");
+    if (before.position === "absolute" && before.content !== "none") {
+      const h = Number.parseFloat(before.height);
+      if (Number.isFinite(h)) return Math.max(own, h);
+    }
+    return own;
+  };
+
+  const accessibleName = (el: Element): string => {
+    const aria = el.getAttribute("aria-label")?.trim();
+    if (aria) return aria;
+    const labelledBy = el.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      const text = labelledBy
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ")
+        .trim();
+      if (text) return text;
+    }
+    const text = (el.textContent ?? "").trim();
+    if (text) return text;
+    const img = el.querySelector("img[alt]")?.getAttribute("alt")?.trim();
+    if (img) return img;
+    const svgTitle = el.querySelector("svg title")?.textContent?.trim();
+    if (svgTitle) return svgTitle;
+    return el.getAttribute("title")?.trim() ?? "";
+  };
+
+  const hasVisibleText = (el: Element): boolean => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!(n.textContent ?? "").trim()) continue;
+      const parent = n.parentElement;
+      if (!parent) continue;
+      const rect = parent.getBoundingClientRect();
+      if (rect.width > 2 && rect.height > 2) return true;
+    }
+    return false;
+  };
+
+  for (const el of Array.from(document.querySelectorAll(SELECTOR))) {
+    if (!isVisible(el)) continue;
+    const height = hitHeight(el);
+    if (height < 44) {
+      findings.push({ kind: "target", detail: `${describe(el)} is ${Math.round(height * 10) / 10}px high` });
+    }
+    if (!accessibleName(el)) {
+      findings.push({ kind: "bare-icon", detail: `${describe(el)} has no accessible name` });
+    } else if (!hasVisibleText(el) && !["switch", "checkbox"].includes(el.getAttribute("role") ?? "")) {
+      // Switches and checkboxes are named by aria-label and never carry text.
+      findings.push({ kind: "bare-icon", detail: `${describe(el)} is icon-only (no visible text)` });
+    }
+  }
+  return findings;
+}
+
+function hasHeldRequest(fixture: Fixture): boolean {
+  return fixture.mocks.some((m) => m.hold);
+}
+
+for (const route of AUDIT_ROUTES) {
+  test(`audit: ${route.id}`, async ({ browser, baseURL }) => {
+    test.setTimeout(300_000);
+    const base = baseURL ?? "http://localhost:3210";
+    const fixture = loadFixture(route.fixture);
+    const failures: Failure[] = [];
+    mkdirSync(SHOT_DIR, { recursive: true });
+
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        const context = await newAuditContext(browser, {
+          fixture,
+          theme,
+          viewport: { width, height: 900 },
+          baseURL: base,
+        });
+        const page = await context.newPage();
+        try {
+          await page.goto(route.path, { waitUntil: "domcontentloaded" });
+          await settle(page, hasHeldRequest(fixture));
+          const found = await page.evaluate(collectFindings, { overflow: true, controls: true });
+          for (const f of found) {
+            failures.push({ kind: f.kind, route: route.id, width, theme, detail: f.detail });
+          }
+          await page.screenshot({
+            path: path.join(SHOT_DIR, `${route.id}-${width}-${theme}.png`),
+            fullPage: true,
+          });
+        } finally {
+          await context.close();
+        }
+      }
+    }
+
+    // 200% zoom at 390: a 195 CSS-px viewport at 2x device pixels, overflow only.
+    const zoomContext = await newAuditContext(browser, {
+      fixture,
+      theme: "light",
+      viewport: { width: 195, height: 450 },
+      deviceScaleFactor: 2,
+      baseURL: base,
+    });
+    try {
+      const page = await zoomContext.newPage();
+      await page.goto(route.path, { waitUntil: "domcontentloaded" });
+      await settle(page, hasHeldRequest(fixture));
+      const found = await page.evaluate(collectFindings, { overflow: true, controls: false });
+      for (const f of found) {
+        failures.push({ kind: f.kind, route: route.id, width: 390, theme: "light", detail: `zoom200: ${f.detail}` });
+      }
+    } finally {
+      await zoomContext.close();
+    }
+
+    // Compare with the registry.
+    const rows = loadFixmes().filter((r) => r.route === route.id && r.kind !== "legacy-style");
+    const matches = (f: Failure) =>
+      rows.some((r) => !r.manual && r.kind === f.kind && r.widths.includes(f.width));
+    const unmatched = failures.filter((f) => !matches(f));
+    const stale: string[] = [];
+    for (const row of rows) {
+      if (row.manual) continue;
+      const stillFails = row.widths.every((w) =>
+        failures.some((f) => f.kind === row.kind && f.width === w),
+      );
+      if (!stillFails) {
+        stale.push(`stale fixme, delete the row: ${row.id} (${row.kind} @ ${row.widths.join(",")} on ${row.route})`);
+      }
+    }
+
+    const lines: string[] = [];
+    for (const f of unmatched) {
+      lines.push(`unexpected ${f.kind} @ ${f.width} ${f.theme} on ${f.route}: ${f.detail}`);
+    }
+    lines.push(...stale);
+    // Always print the raw findings so rows can be written from the output.
+    // eslint-disable-next-line no-console
+    console.log(`AUDIT_FINDINGS ${JSON.stringify(failures)}`);
+    expect(lines, lines.join("\n")).toEqual([]);
+  });
+}

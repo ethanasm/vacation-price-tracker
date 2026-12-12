@@ -2,7 +2,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap; /* at 200% zoom on a phone the controls drop under the brand */
+  gap: 4px 12px;
   min-height: 64px;
 }
 

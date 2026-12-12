@@ -11,7 +11,7 @@ const Switch = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SwitchPrimitives.Root
     className={cn(
-      "peer relative inline-flex h-[30px] w-[52px] shrink-0 cursor-pointer items-center rounded-[var(--wf-radius-chip)] border-2 border-[var(--wf-ink)] px-[2px] before:absolute before:-inset-x-0 before:-inset-y-[7px] before:content-[''] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)] disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-[var(--wf-primary)] data-[state=checked]:bg-[var(--wf-primary)] data-[state=unchecked]:bg-transparent",
+      "peer relative inline-flex h-[30px] w-[52px] shrink-0 cursor-pointer items-center rounded-[var(--wf-radius-chip)] border-2 border-[var(--wf-ink)] px-[2px] before:absolute before:-inset-x-0 before:-inset-y-[9px] before:content-[''] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)] disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-[var(--wf-primary)] data-[state=checked]:bg-[var(--wf-primary)] data-[state=unchecked]:bg-transparent",
       className
     )}
     {...props}

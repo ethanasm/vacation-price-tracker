@@ -1,0 +1,523 @@
+[
+  {
+    "id": "W-HOME-1",
+    "kind": "target",
+    "route": "trips-data",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-B",
+    "note": "Row actions only appear on hover, so touch users never see them. Replace with a labelled Actions button on every row.",
+    "manual": true
+  },
+  {
+    "id": "W-FORM-1",
+    "kind": "target",
+    "route": "new",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-E",
+    "note": "Create trip is disabled with no visible reason until a hotel city is entered. Open Hotel preferences by default when hotel tracking is on and the city is empty.",
+    "manual": true
+  },
+  {
+    "id": "W-AUTH-1",
+    "kind": "bare-icon",
+    "route": "signin",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-A",
+    "note": "Sign-in copy describes the unbuilt optimizer and shows invented stats (avg. savings, date combinations). Replace with the decided copy.",
+    "manual": true
+  },
+  {
+    "id": "W-FORM-2",
+    "kind": "bare-icon",
+    "route": "edit",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-E",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button role=checkbox> (no text) has no accessible name"
+  },
+  {
+    "id": "W-FORM-3",
+    "kind": "target",
+    "route": "edit",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-E",
+    "note": "<button> (no text) under 44px; <button> aria-label=\"Undo: Flights bought Dec 5 \u00b7 $640 \u00b7 Delta DL100\" under 44px; <button> \"Economy\" under 44px; <button> \"Premium Economy\" under 44px; +4 more"
+  },
+  {
+    "id": "W-FORM-4",
+    "kind": "bare-icon",
+    "route": "new",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-E",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name"
+  },
+  {
+    "id": "W-FORM-5",
+    "kind": "target",
+    "route": "new",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-E",
+    "note": "<button> (no text) under 44px"
+  },
+  {
+    "id": "W-TRIP-1",
+    "kind": "bare-icon",
+    "route": "trip-booked",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
+  },
+  {
+    "id": "W-TRIP-2",
+    "kind": "overflow",
+    "route": "trip-booked",
+    "widths": [
+      390
+    ],
+    "owner": "P2-D",
+    "note": "zoom200: page scrolls sideways"
+  },
+  {
+    "id": "W-TRIP-3",
+    "kind": "target",
+    "route": "trip-booked",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> aria-label=\"Undo: Flights bought Dec 5 \u00b7 $640 \u00b7 Delta DL100\" under 44px; <button> aria-label=\"Undo: Hotel booked Dec 5 \u00b7 $1,320 \u00b7 Harbor View\" under 44px"
+  },
+  {
+    "id": "W-TRIP-4",
+    "kind": "bare-icon",
+    "route": "trip-flights-bought",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
+  },
+  {
+    "id": "W-TRIP-5",
+    "kind": "overflow",
+    "route": "trip-flights-bought",
+    "widths": [
+      390
+    ],
+    "owner": "P2-D",
+    "note": "zoom200: page scrolls sideways"
+  },
+  {
+    "id": "W-TRIP-6",
+    "kind": "target",
+    "route": "trip-flights-bought",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> aria-label=\"Undo: Flights bought Dec 5 \u00b7 $640 \u00b7 Delta DL100\" under 44px"
+  },
+  {
+    "id": "W-TRIP-7",
+    "kind": "bare-icon",
+    "route": "trip-flights-only",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
+  },
+  {
+    "id": "W-TRIP-8",
+    "kind": "overflow",
+    "route": "trip-flights-only",
+    "widths": [
+      390
+    ],
+    "owner": "P2-D",
+    "note": "zoom200: page scrolls sideways"
+  },
+  {
+    "id": "W-TRIP-9",
+    "kind": "target",
+    "route": "trip-flights-only",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> \"Airline\" under 44px; <button> \"Stops\" under 44px; <button> \"Price\" under 44px; <button> \"Time\" under 44px"
+  },
+  {
+    "id": "W-TRIP-10",
+    "kind": "bare-icon",
+    "route": "trip-hotel-only",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
+  },
+  {
+    "id": "W-TRIP-11",
+    "kind": "overflow",
+    "route": "trip-hotel-only",
+    "widths": [
+      390
+    ],
+    "owner": "P2-D",
+    "note": "zoom200: page scrolls sideways"
+  },
+  {
+    "id": "W-TRIP-12",
+    "kind": "bare-icon",
+    "route": "trip-no-prices",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
+  },
+  {
+    "id": "W-TRIP-13",
+    "kind": "overflow",
+    "route": "trip-no-prices",
+    "widths": [
+      390
+    ],
+    "owner": "P2-D",
+    "note": "zoom200: page scrolls sideways"
+  },
+  {
+    "id": "W-TRIP-14",
+    "kind": "target",
+    "route": "trip-no-prices",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +1 more"
+  },
+  {
+    "id": "W-TRIP-15",
+    "kind": "bare-icon",
+    "route": "trip-oneway",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
+  },
+  {
+    "id": "W-TRIP-16",
+    "kind": "overflow",
+    "route": "trip-oneway",
+    "widths": [
+      390
+    ],
+    "owner": "P2-D",
+    "note": "zoom200: page scrolls sideways"
+  },
+  {
+    "id": "W-TRIP-17",
+    "kind": "target",
+    "route": "trip-oneway",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +5 more"
+  },
+  {
+    "id": "W-TRIP-18",
+    "kind": "bare-icon",
+    "route": "trip-round",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> (no text) has no accessible name; <button role=switch> (no text) has no accessible name; <button> (no text) is icon-only (no visible text)"
+  },
+  {
+    "id": "W-TRIP-19",
+    "kind": "overflow",
+    "route": "trip-round",
+    "widths": [
+      390
+    ],
+    "owner": "P2-D",
+    "note": "zoom200: page scrolls sideways"
+  },
+  {
+    "id": "W-TRIP-20",
+    "kind": "target",
+    "route": "trip-round",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-D",
+    "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +5 more"
+  },
+  {
+    "id": "W-HOME-2",
+    "kind": "bare-icon",
+    "route": "trips-data",
+    "widths": [
+      390,
+      820,
+      1180,
+      1440
+    ],
+    "owner": "P2-B",
+    "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text); <button> aria-label=\"Trip actions\" is icon-only (no visible text)"
+  },
+  {
+    "id": "W-HOME-3",
+    "kind": "bare-icon",
+    "route": "trips-empty",
+    "widths": [
+      390,
+      820
+    ],
+    "owner": "P2-B",
+    "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text)"
+  },
+  {
+    "id": "W-HOME-4",
+    "kind": "bare-icon",
+    "route": "trips-loading",
+    "widths": [
+      390,
+      820
+    ],
+    "owner": "P2-B",
+    "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text)"
+  },
+  {
+    "id": "W-SHELL-1",
+    "kind": "legacy-style",
+    "route": "*",
+    "file": "src/app/layout.module.css",
+    "widths": [],
+    "owner": "P2-Z",
+    "note": "Colour literals / off-grid media queries: max820. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-AUTH-2",
+    "kind": "legacy-style",
+    "route": "signin",
+    "file": "src/app/page.module.css",
+    "widths": [],
+    "owner": "P2-A",
+    "note": "Colour literals / off-grid media queries: rgb max820 max719. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-6",
+    "kind": "legacy-style",
+    "route": "edit",
+    "file": "src/app/trips/[tripId]/edit/page.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: rgb. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-TRIP-21",
+    "kind": "legacy-style",
+    "route": "trip-round",
+    "file": "src/app/trips/[tripId]/page.module.css",
+    "widths": [],
+    "owner": "P2-D",
+    "note": "Colour literals / off-grid media queries: #a78bfa #c4b5fd rgb max960 max640 min900 max820 max899 max660 max480. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-7",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "src/app/trips/new/page.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: #dc2626 max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-HOME-5",
+    "kind": "legacy-style",
+    "route": "trips-data",
+    "file": "src/app/trips/page.module.css",
+    "widths": [],
+    "owner": "P2-B",
+    "note": "Colour literals / off-grid media queries: max640 max820 min821 max1279 max1023 min1024 min1280. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-HOME-6",
+    "kind": "legacy-style",
+    "route": "trips-data",
+    "file": "src/app/trips/page.tsx",
+    "widths": [],
+    "owner": "P2-B",
+    "note": "Colour literals / off-grid media queries: max820. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-TRIP-22",
+    "kind": "legacy-style",
+    "route": "trip-round",
+    "file": "src/components/aurora/airline-chip.module.css",
+    "widths": [],
+    "owner": "P2-D",
+    "note": "Colour literals / off-grid media queries: #fff rgb. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-TRIP-23",
+    "kind": "legacy-style",
+    "route": "trip-round",
+    "file": "src/components/aurora/chart-view-switch.module.css",
+    "widths": [],
+    "owner": "P2-D",
+    "note": "Colour literals / off-grid media queries: rgb. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-TRIP-24",
+    "kind": "legacy-style",
+    "route": "trip-round",
+    "file": "src/components/aurora/mark-bought-dialog.module.css",
+    "widths": [],
+    "owner": "P2-D",
+    "note": "Colour literals / off-grid media queries: max480. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-TRIP-25",
+    "kind": "legacy-style",
+    "route": "trip-round",
+    "file": "src/components/aurora/pair-verdict-strip.module.css",
+    "widths": [],
+    "owner": "P2-D",
+    "note": "Colour literals / off-grid media queries: rgb max960 max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-8",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "src/components/trip-form/airport-autocomplete.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: rgb. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-9",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "src/components/trip-form/flight-prefs-section.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-10",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "src/components/trip-form/hotel-prefs-section.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: #dc2626 max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-11",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "src/components/trip-form/notification-section.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: #dc2626 max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-12",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "src/components/trip-form/tag-input.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: #ffffff rgb. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  },
+  {
+    "id": "W-FORM-13",
+    "kind": "legacy-style",
+    "route": "new",
+    "file": "src/components/trip-form/trip-details-section.module.css",
+    "widths": [],
+    "owner": "P2-E",
+    "note": "Colour literals / off-grid media queries: rgb max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
+  }
+]
