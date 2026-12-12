@@ -37,7 +37,7 @@ const sheetVariants = cva(
       side: {
         top: "inset-x-0 top-0 border-b-2 data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
         bottom:
-          "inset-x-0 bottom-0 rounded-t-2xl border-2 border-b-0 px-4 pb-8 pt-2.5 before:mx-auto before:mb-3 before:block before:h-[5px] before:w-11 before:rounded-[3px] before:bg-[var(--wf-soft)] before:content-[''] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom medium:inset-x-auto medium:bottom-auto medium:left-1/2 medium:top-1/2 medium:w-[min(520px,calc(100%-3rem))] medium:-translate-x-1/2 medium:-translate-y-1/2 medium:rounded-[var(--wf-radius-panel)] medium:border-2 medium:p-5 medium:before:hidden",
+          "inset-x-0 bottom-0 rounded-t-2xl border-2 border-b-0 px-4 pb-8 pt-2.5 before:mx-auto before:mb-3 before:block before:h-[5px] before:w-11 before:rounded-[3px] before:bg-[var(--wf-soft)] before:content-[''] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom medium:data-[state=open]:slide-in-from-bottom-0 medium:data-[state=closed]:slide-out-to-bottom-0 medium:data-[state=open]:zoom-in-95 medium:data-[state=closed]:zoom-out-95 medium:inset-x-auto medium:bottom-auto medium:left-1/2 medium:top-1/2 medium:w-[min(520px,calc(100%-3rem))] medium:-translate-x-1/2 medium:-translate-y-1/2 medium:rounded-[var(--wf-radius-panel)] medium:border-2 medium:p-5 medium:before:hidden",
         left: "inset-y-0 left-0 h-full w-3/4 border-r-2 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
         right:
           "inset-y-0 right-0 h-full w-3/4 border-l-2 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",

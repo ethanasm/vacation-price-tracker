@@ -13,7 +13,7 @@ const badgeVariants = cva(
         destructive: "bg-[var(--wf-stop)] text-[var(--wf-on-status)]",
         outline: "text-[var(--wf-ink)] outline-2 -outline-offset-2 outline-current",
         active: "bg-[var(--wf-soft)] text-[var(--wf-ink)]",
-        paused: "bg-[var(--wf-soft)] text-[var(--wf-ink)]",
+        paused: "bg-[var(--wf-soft)] text-[var(--wf-muted)]",
         nonstop: "text-[var(--wf-go)] outline-2 -outline-offset-2 outline-current",
         stop: "text-[var(--wf-hold)] outline-2 -outline-offset-2 outline-current",
       },

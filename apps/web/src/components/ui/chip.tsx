@@ -8,7 +8,7 @@ const KINDS = {
   near: "text-[var(--wf-go)] outline-2 -outline-offset-2 outline-current",
   above: "bg-[var(--wf-hold)] text-[var(--wf-on-status)]",
   learn: "bg-[var(--wf-soft)] text-[var(--wf-ink)]",
-  paused: "bg-[var(--wf-soft)] text-[var(--wf-ink)]",
+  paused: "bg-[var(--wf-soft)] text-[var(--wf-muted)]",
   expired: "text-[var(--wf-hold)] outline-2 -outline-offset-2 outline-current",
   error: "bg-[var(--wf-stop)] text-[var(--wf-on-status)]",
   stale: "text-[var(--wf-hold)] outline-2 -outline-offset-2 outline-current",

@@ -19,11 +19,19 @@ function Segmented<T extends string>({
   label,
   className,
 }: SegmentedProps<T>) {
+  const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
+
   const onKeyDown = (e: React.KeyboardEvent, index: number) => {
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
+    const last = options.length - 1;
+    let target: number;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") target = index === last ? 0 : index + 1;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") target = index === 0 ? last : index - 1;
+    else if (e.key === "Home") target = 0;
+    else if (e.key === "End") target = last;
+    else return;
     e.preventDefault();
-    onChange(options[(index + step + options.length) % options.length].value);
+    onChange(options[target].value);
+    refs.current[target]?.focus();
   };
 
   return (
@@ -40,6 +48,9 @@ function Segmented<T extends string>({
         return (
           <button
             key={opt.value}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={selected}

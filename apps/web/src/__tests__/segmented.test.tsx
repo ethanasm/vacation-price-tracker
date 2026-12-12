@@ -1,3 +1,4 @@
+import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Segmented } from "@/components/ui/segmented";
 
@@ -37,5 +38,27 @@ describe("Segmented", () => {
     expect(onChange).toHaveBeenLastCalledWith("a");
     fireEvent.keyDown(screen.getByRole("radio", { name: "Beta" }), { key: "Enter" });
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("advances twice through 3 options with focus following, plus Home/End", () => {
+    const three = [...options, { value: "c", label: "Gamma" }];
+    function Harness() {
+      const [v, setV] = React.useState("a");
+      return <Segmented value={v} onChange={setV} options={three} label="Letters" />;
+    }
+    render(<Harness />);
+    const radio = (n: string) => screen.getByRole("radio", { name: n });
+    radio("Alpha").focus();
+    fireEvent.keyDown(radio("Alpha"), { key: "ArrowRight" });
+    expect(radio("Beta")).toHaveFocus();
+    expect(radio("Beta")).toHaveAttribute("aria-checked", "true");
+    fireEvent.keyDown(radio("Beta"), { key: "ArrowRight" });
+    expect(radio("Gamma")).toHaveFocus();
+    expect(radio("Gamma")).toHaveAttribute("aria-checked", "true");
+    expect(radio("Gamma")).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(radio("Gamma"), { key: "Home" });
+    expect(radio("Alpha")).toHaveFocus();
+    fireEvent.keyDown(radio("Alpha"), { key: "End" });
+    expect(radio("Gamma")).toHaveFocus();
   });
 });
