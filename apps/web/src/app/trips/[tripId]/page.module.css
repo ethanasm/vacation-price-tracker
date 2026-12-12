@@ -27,22 +27,6 @@
 
 /* ---------- sign band ---------- */
 
-/* The band is sign-coloured in both themes: controls inside take its ink. */
-.bandActions {
-  --wf-ink: var(--wf-sign-ink);
-  --wf-muted: var(--wf-sign-muted);
-  --wf-primary: var(--wf-sign-ink);
-  --wf-on-primary: var(--wf-sign);
-  --wf-stop: var(--wf-sign-ink);
-  --wf-hold: var(--wf-sign-ink);
-  --wf-blue: var(--wf-sign-ink);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--wf-sign-ink);
-}
-
 .tracking {
   display: inline-flex;
   align-items: center;

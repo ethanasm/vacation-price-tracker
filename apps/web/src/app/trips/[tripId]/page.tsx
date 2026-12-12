@@ -1473,7 +1473,7 @@ export default function TripDetailPage({
   const trackingLabel = isActive ? "Tracking on" : trip.status.toLowerCase() === "paused" ? "Tracking paused" : "Tracking off";
   const statusWord = trip.status.toLowerCase();
   const bandActions = (
-    <div className={styles.bandActions}>
+    <>
       <span className={styles.tracking}>
         <Switch
           id="tracking"
@@ -1531,7 +1531,7 @@ export default function TripDetailPage({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 
   const dates = trip.return_date

@@ -67,6 +67,8 @@
   --wf-ink: var(--wf-sign-ink);
   --wf-muted: var(--wf-sign-muted);
   --wf-stop: var(--wf-sign-ink);
+  --wf-hold: var(--wf-sign-ink);
+  --wf-go: var(--wf-sign-ink);
   --wf-blue: var(--wf-sign-ink);
   --wf-primary: var(--wf-sign-ink);
   --wf-on-primary: var(--wf-sign);
