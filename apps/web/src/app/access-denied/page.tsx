@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ShieldX } from "lucide-react";
+import { ArrowLeft, ShieldX } from "lucide-react";
+import { Button } from "../../components/ui/button";
+import { StatusScreen } from "../../components/status-screen";
 
 /**
  * Shown when the OAuth callback rejects a sign-in that isn't on the
@@ -8,23 +10,22 @@ import { ShieldX } from "lucide-react";
  */
 export default function AccessDeniedPage() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 px-6 text-center">
-      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-        <ShieldX size={32} aria-hidden="true" />
-      </div>
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">Access denied</h1>
-        <p className="max-w-md text-muted-foreground">
-          This Google account isn&apos;t on the allowlist. If you think it should
-          be, reach out to the owner.
-        </p>
-      </div>
-      <Link
-        href="/"
-        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-      >
-        Back to sign in
-      </Link>
+    <main>
+      <StatusScreen
+        icon={ShieldX}
+        tone="stop"
+        fill="screen"
+        title="Access denied"
+        text="This Google account isn't on the allowlist. If you think it should be, reach out to the owner."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/">
+              <ArrowLeft size={20} aria-hidden="true" />
+              Back to sign in
+            </Link>
+          </Button>
+        }
+      />
     </main>
   );
 }

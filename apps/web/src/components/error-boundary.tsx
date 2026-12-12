@@ -4,6 +4,7 @@ import { Component, type ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Button } from "./ui/button";
 import { logClientEvent } from "../lib/telemetry";
+import { DevErrorDetails, StatusScreen } from "./status-screen";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -49,39 +50,33 @@ export class ErrorBoundary extends Component<
       }
 
       return (
-        <div className="flex flex-col items-center justify-center min-h-[400px] p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-red-50 flex items-center justify-center mb-4">
-            <AlertTriangle className="w-8 h-8 text-red-500" />
-          </div>
-          <h2 className="text-xl font-semibold text-gray-900 mb-2">
-            Something went wrong
-          </h2>
-          <p className="text-gray-500 mb-6 max-w-md">
-            An unexpected error occurred. Please try refreshing the page or
-            contact support if the problem persists.
-          </p>
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={this.handleReset}>
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Try again
-            </Button>
-            <Button onClick={() => window.location.reload()}>
-              Refresh page
-            </Button>
-          </div>
+        <StatusScreen
+          icon={AlertTriangle}
+          tone="stop"
+          fill="inline"
+          headingLevel={2}
+          title="Something went wrong"
+          text="An unexpected error occurred. Please try refreshing the page or contact support if the problem persists."
+          actions={
+            <>
+              <Button onClick={this.handleReset}>
+                <RefreshCw size={20} aria-hidden="true" />
+                Try again
+              </Button>
+              <Button variant="outline" onClick={() => window.location.reload()}>
+                Refresh page
+              </Button>
+            </>
+          }
+        >
           {process.env.NODE_ENV === "development" && this.state.error && (
-            <details className="mt-6 p-4 bg-gray-50 rounded-lg text-left max-w-xl w-full">
-              <summary className="cursor-pointer text-sm font-medium text-gray-700">
-                Error details (development only)
-              </summary>
-              <pre className="mt-2 text-xs text-red-600 overflow-auto">
-                {this.state.error.message}
-                {"\n\n"}
-                {this.state.error.stack}
-              </pre>
-            </details>
+            <DevErrorDetails>
+              {this.state.error.message}
+              {"\n\n"}
+              {this.state.error.stack}
+            </DevErrorDetails>
           )}
-        </div>
+        </StatusScreen>
       );
     }
 

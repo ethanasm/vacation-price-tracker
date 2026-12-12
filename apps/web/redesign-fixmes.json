@@ -28,20 +28,6 @@
     "manual": true
   },
   {
-    "id": "W-AUTH-1",
-    "kind": "bare-icon",
-    "route": "signin",
-    "widths": [
-      390,
-      820,
-      1180,
-      1440
-    ],
-    "owner": "P2-A",
-    "note": "Sign-in copy describes the unbuilt optimizer and shows invented stats (avg. savings, date combinations). Replace with the decided copy.",
-    "manual": true
-  },
-  {
     "id": "W-FORM-2",
     "kind": "bare-icon",
     "route": "edit",
@@ -409,15 +395,6 @@
     "widths": [],
     "owner": "P2-Z",
     "note": "Colour literals / off-grid media queries: max820. Move to --wf-* tokens and the 700/1100/1400 width classes."
-  },
-  {
-    "id": "W-AUTH-2",
-    "kind": "legacy-style",
-    "route": "signin",
-    "file": "src/app/page.module.css",
-    "widths": [],
-    "owner": "P2-A",
-    "note": "Colour literals / off-grid media queries: rgb max820 max719. Move to --wf-* tokens and the 700/1100/1400 width classes."
   },
   {
     "id": "W-FORM-6",
