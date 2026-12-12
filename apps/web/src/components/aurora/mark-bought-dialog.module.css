@@ -23,7 +23,7 @@
 .error {
   margin: 0;
   font-size: 0.8125rem;
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 
 @media (max-width: 480px) {

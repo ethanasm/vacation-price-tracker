@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 1rem 1.5rem;
-  border-bottom: 1px solid hsl(var(--border) / 0.5);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
   cursor: default;
 }
 
@@ -31,7 +31,7 @@
 .sectionIcon {
   width: 20px;
   height: 20px;
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 
 .sectionTitleText {
@@ -77,7 +77,7 @@
   font-size: 0.75rem;
   line-height: 1.1rem;
   min-height: 1.1rem;
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 
 /* Toggle row */
@@ -86,7 +86,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 0;
-  border-bottom: 1px solid hsl(var(--border) / 0.3);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
 }
 
 .toggleRow:last-child {

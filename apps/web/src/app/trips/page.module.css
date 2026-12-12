@@ -371,7 +371,7 @@
 .chatPlaceholderIcon {
   width: 48px;
   height: 48px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   margin-bottom: 1rem;
   opacity: 0.5;
 }
@@ -402,7 +402,7 @@
 .emptyIcon {
   width: 64px;
   height: 64px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   margin-bottom: 1rem;
   opacity: 0.4;
 }
@@ -457,7 +457,7 @@
 }
 
 .clickableRow:hover {
-  background: hsl(var(--muted) / 0.5);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
 }
 
 /* Stretched link pattern - makes the entire row clickable via the Link */
@@ -483,7 +483,7 @@
 }
 
 .routeArrow {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 
 /* Price cells */
@@ -647,7 +647,7 @@
 .errorDetails {
   margin-top: 2rem;
   padding: 1rem;
-  background: hsl(var(--muted) / 0.3);
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
   border-radius: var(--radius);
   text-align: left;
   max-width: 500px;

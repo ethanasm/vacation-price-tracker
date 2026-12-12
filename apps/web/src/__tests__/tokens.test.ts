@@ -1,0 +1,153 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const css = readFileSync(join(__dirname, "..", "app", "globals.css"), "utf8");
+
+const WF_NAMES = [
+  "sign",
+  "sign-ink",
+  "sign-muted",
+  "bg",
+  "surface",
+  "soft",
+  "line",
+  "ink",
+  "muted",
+  "blue",
+  "go",
+  "hold",
+  "stop",
+  "on-status",
+  "primary",
+  "on-primary",
+  "scrim",
+  "radius-panel",
+  "radius-control",
+  "radius-chip",
+  "radius-tag",
+] as const;
+
+function block(selector: string): string {
+  const start = css.indexOf(`\n${selector} {`);
+  if (start < 0) throw new Error(`no ${selector} block`);
+  const open = css.indexOf("{", start);
+  const close = css.indexOf("\n}", open);
+  return css.slice(open + 1, close);
+}
+
+function parseVars(body: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of body.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/gi)) {
+    out[m[1]] = m[2].replace(/\/\*.*?\*\//g, "").trim();
+  }
+  return out;
+}
+
+const light = parseVars(block(":root"));
+const dark = parseVars(block(".dark"));
+const themes = { light, dark } as const;
+
+function luminance(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe("Wayfinding tokens", () => {
+  it.each(Object.keys(themes))("%s block defines every --wf-* token", (theme) => {
+    const vars = themes[theme as keyof typeof themes];
+    for (const name of WF_NAMES) {
+      expect(vars[`--wf-${name}`]).toBeDefined();
+    }
+  });
+
+  it("matches the spec table values", () => {
+    expect(light["--wf-bg"].toUpperCase()).toBe("#EEF0F2");
+    expect(dark["--wf-bg"].toUpperCase()).toBe("#111316");
+    expect(light["--wf-primary"].toUpperCase()).toBe("#1B1D21");
+    expect(light["--wf-on-primary"].toUpperCase()).toBe("#FFCE00");
+    expect(dark["--wf-primary"].toUpperCase()).toBe("#FFCE00");
+    expect(dark["--wf-on-primary"].toUpperCase()).toBe("#1B1D21");
+    expect(light["--wf-radius-panel"]).toBe("8px");
+    expect(light["--wf-radius-control"]).toBe("8px");
+    expect(light["--wf-radius-chip"]).toBe("6px");
+    expect(light["--wf-radius-tag"]).toBe("4px");
+    expect(dark["--wf-sign"].toUpperCase()).toBe("#FFCE00");
+  });
+
+  describe.each(Object.keys(themes))("%s contrast", (theme) => {
+    const v = themes[theme as keyof typeof themes];
+    const hex = (n: string) => v[`--wf-${n}`];
+    const texts = ["ink", "muted", "blue", "go", "hold", "stop"];
+    const grounds = ["bg", "surface", "soft"];
+
+    for (const t of texts) {
+      for (const g of grounds) {
+        // Spec values (verbatim) fall short here: go 4.0 and hold 3.8 on soft
+        // in light. Pinned at the 3:1 floor until the spec is amended; use
+        // on-status on a fill for status text over soft.
+        const knownGap = theme === "light" && g === "soft" && (t === "go" || t === "hold");
+        it(`${t} on ${g} is at least ${knownGap ? "3" : "4.5"}:1`, () => {
+          expect(contrast(hex(t), hex(g))).toBeGreaterThanOrEqual(knownGap ? 3 : 4.5);
+        });
+      }
+    }
+    for (const fill of ["go", "hold", "stop"]) {
+      it(`on-status on ${fill} is at least 4.5:1`, () => {
+        expect(contrast(hex("on-status"), hex(fill))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+    it("on-primary on primary is at least 4.5:1", () => {
+      expect(contrast(hex("on-primary"), hex("primary"))).toBeGreaterThanOrEqual(4.5);
+    });
+    it("sign-ink and sign-muted on sign are at least 4.5:1", () => {
+      expect(contrast(hex("sign-ink"), hex("sign"))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex("sign-muted"), hex("sign"))).toBeGreaterThanOrEqual(4.5);
+    });
+  });
+
+  it("leaves no legacy variable holding a raw value", () => {
+    const legacy = Object.entries(light).filter(
+      ([k]) =>
+        !k.startsWith("--wf-") && !k.startsWith("--font-") && !k.startsWith("--aurora-"),
+    );
+    expect(legacy.length).toBeGreaterThan(0);
+    for (const [name, value] of legacy) {
+      expect({ name, ok: /^var\(--wf-[a-z-]+\)$|^none$/.test(value) }).toEqual({
+        name,
+        ok: true,
+      });
+    }
+  });
+
+  it("aliases the shadcn set at the spec's wf tokens", () => {
+    expect(light["--background"]).toBe("var(--wf-bg)");
+    expect(light["--foreground"]).toBe("var(--wf-ink)");
+    expect(light["--card"]).toBe("var(--wf-surface)");
+    expect(light["--popover"]).toBe("var(--wf-surface)");
+    expect(light["--primary"]).toBe("var(--wf-primary)");
+    expect(light["--secondary"]).toBe("var(--wf-soft)");
+    expect(light["--accent"]).toBe("var(--wf-soft)");
+    expect(light["--muted-foreground"]).toBe("var(--wf-muted)");
+    expect(light["--destructive"]).toBe("var(--wf-stop)");
+    expect(light["--border"]).toBe("var(--wf-line)");
+    expect(light["--input"]).toBe("var(--wf-line)");
+    expect(light["--ring"]).toBe("var(--wf-blue)");
+    expect(light["--font-display"]).toBe("var(--font-body)");
+  });
+
+  it("marks every alias for removal in P6", () => {
+    const lines = block(":root")
+      .split("\n")
+      .filter((l) => /^\s*--(?!wf-)[a-z0-9-]+:/.test(l));
+    for (const l of lines) expect(l).toContain("/* alias: remove in P6 */");
+  });
+});

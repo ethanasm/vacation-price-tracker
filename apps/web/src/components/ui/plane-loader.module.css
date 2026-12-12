@@ -14,12 +14,12 @@
 }
 
 .path {
-  stroke: hsl(var(--muted-foreground) / 0.3);
+  stroke: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
   animation: loader-path 1.4s ease-in-out infinite;
 }
 
 .plane {
-  fill: hsl(var(--primary));
+  fill: var(--primary);
 }
 
 .message {

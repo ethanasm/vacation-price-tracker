@@ -248,12 +248,12 @@ function PriceHistoryChart({
 
   // Paired lines share a color; line style differentiates min vs. selected.
   const chartConfig = {
-    total: { label: "Total", color: "hsl(var(--chart-1))" },
-    minFlight: { label: "Flight (min)", color: "hsl(var(--chart-2))" },
-    selectedFlight: { label: selectedFlightLineLabel, color: "hsl(var(--chart-2))" },
-    routeHistory: { label: "Route history (Google)", color: "hsl(var(--chart-2))" },
-    minHotel: { label: "Hotel (min)", color: "hsl(var(--chart-3))" },
-    selectedHotel: { label: selectedHotelLineLabel, color: "hsl(var(--chart-3))" },
+    total: { label: "Total", color: "var(--chart-1)" },
+    minFlight: { label: "Flight (min)", color: "var(--chart-2)" },
+    selectedFlight: { label: selectedFlightLineLabel, color: "var(--chart-2)" },
+    routeHistory: { label: "Route history (Google)", color: "var(--chart-2)" },
+    minHotel: { label: "Hotel (min)", color: "var(--chart-3)" },
+    selectedHotel: { label: selectedHotelLineLabel, color: "var(--chart-3)" },
   } satisfies ChartConfig;
 
   return (
@@ -318,7 +318,7 @@ function PriceHistoryChart({
             <ReferenceArea
               y1={band.low}
               y2={band.high}
-              fill="hsl(var(--chart-2))"
+              fill="var(--chart-2)"
               fillOpacity={0.12}
               ifOverflow="extendDomain"
             />
@@ -328,7 +328,7 @@ function PriceHistoryChart({
             <ReferenceLine
               key={marker.label}
               x={marker.x}
-              stroke="hsl(var(--muted-foreground))"
+              stroke="var(--muted-foreground)"
               strokeDasharray="3 3"
               label={{
                 value: marker.label,
@@ -336,7 +336,7 @@ function PriceHistoryChart({
                 // At the foot of the plot, clear of the Now badge; each later label climbs a line.
                 dy: marker.dy,
                 fontSize: 11,
-                fill: "hsl(var(--muted-foreground))",
+                fill: "var(--muted-foreground)",
               }}
             />
           ))}
@@ -1708,7 +1708,7 @@ export default function TripDetailPage({
                     <span>
                       <span
                         className={`${styles.legendLine} ${styles.legendLineThick}`}
-                        style={{ borderTopColor: "hsl(var(--chart-1))" }}
+                        style={{ borderTopColor: "var(--chart-1)" }}
                       />{" "}
                       Total
                     </span>
@@ -1717,7 +1717,7 @@ export default function TripDetailPage({
                     <span>
                       <span
                         className={`${styles.legendLine} ${styles.legendLineDashed}`}
-                        style={{ borderTopColor: "hsl(var(--chart-2))" }}
+                        style={{ borderTopColor: "var(--chart-2)" }}
                       />{" "}
                       Flight (min)
                     </span>
@@ -1727,7 +1727,7 @@ export default function TripDetailPage({
                       <span
                         className={styles.legendLine}
                         style={{
-                          borderTopColor: "hsl(var(--chart-2))",
+                          borderTopColor: "var(--chart-2)",
                           borderTopStyle: "dotted",
                         }}
                       />{" "}
@@ -1738,7 +1738,7 @@ export default function TripDetailPage({
                     <span>
                       <span
                         className={styles.legendDot}
-                        style={{ background: "hsl(var(--chart-2) / 0.25)" }}
+                        style={{ background: "color-mix(in srgb, var(--chart-2) 25%, transparent)" }}
                       />{" "}
                       Route typical range
                     </span>
@@ -1747,7 +1747,7 @@ export default function TripDetailPage({
                     <span>
                       <span
                         className={styles.legendLine}
-                        style={{ borderTopColor: "hsl(var(--chart-2))" }}
+                        style={{ borderTopColor: "var(--chart-2)" }}
                       />{" "}
                       {selectedFlightLabel ?? "Selected Flight"}
                     </span>
@@ -1756,7 +1756,7 @@ export default function TripDetailPage({
                     <span>
                       <span
                         className={`${styles.legendLine} ${styles.legendLineDashed}`}
-                        style={{ borderTopColor: "hsl(var(--chart-3))" }}
+                        style={{ borderTopColor: "var(--chart-3)" }}
                       />{" "}
                       Hotel (min)
                     </span>
@@ -1765,7 +1765,7 @@ export default function TripDetailPage({
                     <span>
                       <span
                         className={styles.legendLine}
-                        style={{ borderTopColor: "hsl(var(--chart-3))" }}
+                        style={{ borderTopColor: "var(--chart-3)" }}
                       />{" "}
                       {selectedHotelLabel ?? "Selected Hotel"}
                     </span>

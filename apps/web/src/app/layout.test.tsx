@@ -22,8 +22,7 @@ jest.mock("./layout.module.css", () => ({
 
 // Mock next/font/google
 jest.mock("next/font/google", () => ({
-  Space_Grotesk: () => ({ variable: "--font-display" }),
-  Manrope: () => ({ variable: "--font-body" }),
+  Overpass: () => ({ variable: "--font-body" }),
 }));
 
 // We need to import after mocks are set up

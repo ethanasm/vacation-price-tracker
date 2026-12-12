@@ -1,15 +1,15 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * Theme color expectations derived from apps/web/src/app/globals.css.
- *
- * body background-color comes from: background: hsl(var(--card))
- *   Light: --card: 0 0% 100%  → hsl(0, 0%, 100%) = rgb(255, 255, 255)
- *   Dark:  --card: 250 15% 10% → hsl(250, 15%, 10%) ≈ rgb(23, 22, 29)
+ * Wayfinding theme expectations (apps/web/src/app/globals.css):
+ *   body background = var(--wf-bg)
+ *   Light: #EEF0F2 = rgb(238, 240, 242)
+ *   Dark:  #111316 = rgb(17, 19, 22)
  *
  * html.dark is detected by the `.dark` class on <html>.
  */
-const LIGHT_BODY_BG = "rgb(255, 255, 255)";
+const LIGHT_BODY_BG = "rgb(238, 240, 242)";
+const DARK_BODY_BG = "rgb(17, 19, 22)";
 
 type Mode = "light" | "dark";
 
@@ -24,11 +24,7 @@ async function assertLightMode(page: Page) {
 
 async function assertDarkMode(page: Page) {
   await expect(page.locator("html")).toHaveClass(/dark/);
-  // Dark background should not equal the light white background
-  const bgColor = await page
-    .locator("body")
-    .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(bgColor).not.toBe(LIGHT_BODY_BG);
+  await expect(page.locator("body")).toHaveCSS("background-color", DARK_BODY_BG);
 }
 
 async function assertModeMatches(page: Page, mode: Mode) {
@@ -71,23 +67,13 @@ test.describe("Theme Validation", () => {
   });
 
   test("dashboard renders in the project's mode", async ({ page }, testInfo) => {
-    const mode = modeFor(testInfo);
     await page.goto("/trips");
-    await assertModeMatches(page, mode);
-
-    // Cards (if any visible) should match the body background in light mode
-    if (mode === "light") {
-      const card = page.locator("[class*='card']").first();
-      if (await card.isVisible()) {
-        await expect(card).toHaveCSS("background-color", LIGHT_BODY_BG);
-      }
-    }
+    await assertModeMatches(page, modeFor(testInfo));
   });
 
   test("create trip page renders in the project's mode", async ({ page }, testInfo) => {
-    const mode = modeFor(testInfo);
     await page.goto("/trips/new");
-    await assertModeMatches(page, mode);
+    await assertModeMatches(page, modeFor(testInfo));
 
     // Form inputs should be visible regardless of theme
     await expect(page.locator("#name")).toBeVisible();
@@ -111,6 +97,40 @@ test.describe("Theme Validation", () => {
     // by the other tests against /trips and /trips/new.
   });
 
+  test("first paint is already dark when theme-mode is dark", async ({ browser }) => {
+    // Fresh context so the per-project init script above does not apply.
+    const context = await browser.newContext();
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem("theme-mode", "dark");
+      } catch {}
+    });
+    const page = await context.newPage();
+    // The FOUC script in <head> must add .dark before first paint: sample the
+    // class and background as soon as the document element exists.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __firstPaint?: { dark: boolean; bg: string } };
+      const sample = () => {
+        if (w.__firstPaint || !document.body) return;
+        w.__firstPaint = {
+          dark: document.documentElement.classList.contains("dark"),
+          bg: getComputedStyle(document.body).backgroundColor,
+        };
+      };
+      document.addEventListener("readystatechange", sample);
+      document.addEventListener("DOMContentLoaded", sample);
+    });
+    await page.goto("/trips");
+    const first = await page.evaluate(
+      () =>
+        (window as unknown as { __firstPaint?: { dark: boolean; bg: string } }).__firstPaint,
+    );
+    expect(first?.dark).toBe(true);
+    expect(first?.bg).toBe(DARK_BODY_BG);
+    await assertDarkMode(page);
+    await context.close();
+  });
+
   test("toggling theme switches modes correctly", async ({ page }, testInfo) => {
     const startingMode = modeFor(testInfo);
     await page.goto("/trips");
@@ -130,7 +150,9 @@ test.describe("Theme Validation", () => {
     }
   });
 
-  test("css variables resolve to colors in the project's mode", async ({ page }, testInfo) => {
+  test("css variables resolve to Wayfinding colors in the project's mode", async ({
+    page,
+  }, testInfo) => {
     const mode = modeFor(testInfo);
     await page.goto("/trips");
     await assertModeMatches(page, mode);
@@ -141,12 +163,12 @@ test.describe("Theme Validation", () => {
         name,
       );
 
-    // Tailwind v4 normalizes `hsl(...)` tokens to hex/rgb at build time, so we
-    // assert the variables resolve to *some* color rather than matching the raw HSL string.
-    const colorRegex = /^(#[0-9a-f]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\))$/i;
-
-    expect(await readVar("--color-primary")).toMatch(colorRegex);
-    expect(await readVar("--color-background")).toMatch(colorRegex);
+    expect((await readVar("--wf-bg")).toUpperCase()).toBe(mode === "dark" ? "#111316" : "#EEF0F2");
+    expect((await readVar("--wf-primary")).toUpperCase()).toBe(
+      mode === "dark" ? "#FFCE00" : "#1B1D21",
+    );
+    // The sign band keeps its light value in dark.
+    expect((await readVar("--wf-sign")).toUpperCase()).toBe("#FFCE00");
   });
 
   test("toggling between modes changes css variables", async ({ page }, testInfo) => {
@@ -160,8 +182,8 @@ test.describe("Theme Validation", () => {
         name,
       );
 
-    const startBg = await readVar("--color-background");
-    const startPrimary = await readVar("--color-primary");
+    const startBg = await readVar("--wf-bg");
+    const startPrimary = await readVar("--wf-primary");
 
     if (startingMode === "light") {
       await toggleToDark(page);
@@ -169,10 +191,7 @@ test.describe("Theme Validation", () => {
       await toggleToLight(page);
     }
 
-    const endBg = await readVar("--color-background");
-    const endPrimary = await readVar("--color-primary");
-
-    expect(endBg).not.toBe(startBg);
-    expect(endPrimary).not.toBe(startPrimary);
+    expect(await readVar("--wf-bg")).not.toBe(startBg);
+    expect(await readVar("--wf-primary")).not.toBe(startPrimary);
   });
 });
