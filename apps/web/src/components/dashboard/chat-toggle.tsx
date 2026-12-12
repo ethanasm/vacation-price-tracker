@@ -55,7 +55,7 @@ export function ChatToggle({ isExpanded, onToggle, className }: ChatToggleProps)
       variant="outline"
       size="sm"
       onClick={() => onToggle(!isExpanded)}
-      className={cn("max-[1099px]:!hidden", className)}
+      className={cn("max-[1100px]:!hidden", className)}
       aria-expanded={isExpanded}
     >
       <MessageSquare className="h-4 w-4" aria-hidden="true" />

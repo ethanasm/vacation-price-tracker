@@ -221,6 +221,27 @@ describe("useRevealHotelCity (W-FORM-1)", () => {
     renderHook(() => useRevealHotelCity({ ...props, setOpen }));
     expect(setOpen).not.toHaveBeenCalled();
   });
+
+  it("lets the user collapse the section while the city is still empty", () => {
+    const setOpen = jest.fn();
+    const { rerender } = renderHook((isOpen: boolean) =>
+      useRevealHotelCity({ trackHotels: true, city: "", isOpen, setOpen }),
+    { initialProps: false });
+    expect(setOpen).toHaveBeenCalledTimes(1);
+    rerender(true);
+    rerender(false); // the user collapsed it
+    expect(setOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens again when the city is cleared after being filled", () => {
+    const setOpen = jest.fn();
+    const { rerender } = renderHook((city: string) =>
+      useRevealHotelCity({ trackHotels: true, city, isOpen: false, setOpen }),
+    { initialProps: "Kona" });
+    expect(setOpen).not.toHaveBeenCalled();
+    rerender("");
+    expect(setOpen).toHaveBeenCalledWith(true);
+  });
 });
 
 describe("tag input remove button", () => {

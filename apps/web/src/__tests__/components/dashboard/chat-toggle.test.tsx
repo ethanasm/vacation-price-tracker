@@ -43,7 +43,7 @@ describe("ChatToggle", () => {
 
     const button = screen.getByRole("button", { name: "Hide chat" });
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(button).toHaveClass("max-[1099px]:!hidden");
+    expect(button).toHaveClass("max-[1100px]:!hidden");
   });
 
   it("renders collapsed state", () => {

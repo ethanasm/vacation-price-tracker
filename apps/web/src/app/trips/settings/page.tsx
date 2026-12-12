@@ -115,6 +115,8 @@ function AdminFlagsCard() {
                   }
                 }}
                 className="max-w-full"
+                activation="manual"
+                disabled={savingFlag !== null}
               />
               <span className="text-[13px] text-[var(--wf-muted)]">
                 {setting.description}

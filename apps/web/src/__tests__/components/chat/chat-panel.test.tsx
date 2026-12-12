@@ -1,3 +1,4 @@
+import * as React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChatPanel } from "../../../components/chat/chat-panel";
@@ -663,9 +664,10 @@ describe("ChatPanel", () => {
       matches = true;
       renderWithProvider(<ChatPanel showCloseButton onClose={onClose} />);
       const dialog = screen.getByRole("dialog", { name: "Assistant" });
-      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /message input/i }));
 
       // Shift+Tab from the panel itself wraps to the last control.
+      act(() => dialog.focus());
       await user.keyboard("{Shift>}{Tab}{/Shift}");
       const close = screen.getByRole("button", { name: "Close chat" });
       const enabled = Array.from(
@@ -684,6 +686,66 @@ describe("ChatPanel", () => {
 
       await user.click(screen.getByTestId("chat-scrim"));
       expect(onClose).toHaveBeenCalledTimes(2);
+    });
+
+    describe("focus on close", () => {
+      // Hidden hosts report no boxes, as in a browser.
+      beforeEach(() => {
+        jest
+          .spyOn(Element.prototype, "getClientRects")
+          .mockImplementation(function (this: Element) {
+            return (this.closest("[hidden]") ? [] : [{}]) as unknown as DOMRectList;
+          });
+      });
+
+      function Host({ opener }: { opener: "kept" | "floating" }) {
+        const [open, setOpen] = React.useState(false);
+        return (
+          <>
+            {opener === "kept" ? (
+              <button type="button" onClick={() => setOpen(true)}>Open chat</button>
+            ) : (
+              !open && (
+                <button type="button" data-floating-chat-toggle onClick={() => setOpen(true)}>
+                  Chat
+                </button>
+              )
+            )}
+            <div hidden={!open}>
+              <ChatPanel showCloseButton onClose={() => setOpen(false)} />
+            </div>
+          </>
+        );
+      }
+
+      it("opens on the composer and returns focus to the opener on Escape", async () => {
+        const user = userEvent.setup();
+        matches = true;
+        renderWithProvider(<Host opener="kept" />);
+        await user.click(screen.getByRole("button", { name: "Open chat" }));
+        expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /message input/i }));
+        await user.keyboard("{Escape}");
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open chat" }));
+      });
+
+      it("falls back to the remounted Chat button when the opener is gone", async () => {
+        const user = userEvent.setup();
+        matches = true;
+        renderWithProvider(<Host opener="floating" />);
+        await user.click(screen.getByRole("button", { name: "Chat" }));
+        await user.click(screen.getByRole("button", { name: "Close chat" }));
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Chat" }));
+      });
+
+      it("keeps focus inside when widened into the column", async () => {
+        const user = userEvent.setup();
+        matches = true;
+        renderWithProvider(<Host opener="kept" />);
+        await user.click(screen.getByRole("button", { name: "Open chat" }));
+        const input = screen.getByRole("textbox", { name: /message input/i });
+        setWidth(1180);
+        expect(document.activeElement).toBe(input);
+      });
     });
   });
 

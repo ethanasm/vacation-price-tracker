@@ -54,15 +54,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Chip and chevron wrap together and stay at the right edge. */
-.sectionMeta {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
-}
-
-.chevron {
+  .chevron {
     transition: none;
   }
 }

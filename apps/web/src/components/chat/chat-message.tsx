@@ -27,10 +27,6 @@ function formatTime(date: Date): string {
   }).format(date);
 }
 
-/**
- * ChatMessage renders a single message in the chat interface.
- * Supports user, assistant, and tool message types.
- */
 /** The hook writes rate-limit progress into the assistant bubble as text. */
 const RATE_LIMIT_PREFIX = /^\u23f3\s*(Rate limited[\s\S]*)$/u;
 

@@ -716,3 +716,25 @@
     font-size: 80px;
   }
 }
+
+/* ---------- expanded and wide: the offers column scrolls on its own ---------- */
+
+/* Flights can run to 300 rows. Without a bound, the offers column sets the
+   page's scroll height and picking a row far down scrolls the pick total and
+   chart out of view. Cap the column at the page's visible height and keep it
+   in view while the left-hand panels scroll. .page has a definite height from
+   1100 (the trips frame is pinned there), so it can be a size container. */
+@media (min-width: 1100px) {
+  .page {
+    container-type: size;
+  }
+
+  .offersPanel {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100cqh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}

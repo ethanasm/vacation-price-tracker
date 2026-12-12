@@ -55,13 +55,6 @@ jest.mock("../lib/api", () => {
 import { ApiError } from "../lib/api";
 import { TripRowActions, TripRowContextMenu } from "../components/trip-row-actions";
 
-// Mock UI table component
-jest.mock("../components/ui/table", () => ({
-  TableCell: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <td className={className}>{children}</td>
-  ),
-}));
-
 const defaultProps = {
   tripId: "trip-1",
   tripName: "Test Trip",

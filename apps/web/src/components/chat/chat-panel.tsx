@@ -77,6 +77,7 @@ export function ChatPanel({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const prevMessageCountRef = useRef(0);
   const wasDrawerOpenRef = useRef(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const isDrawer = useIsDrawer();
 
   // Auto-scroll to bottom when message count changes
@@ -89,14 +90,28 @@ export function ChatPanel({
   });
 
   // Whenever the panel becomes a visible drawer (opened below 1100, or the
-  // window shrinks past 1100 while it is open), move focus inside it unless
-  // it is already there. Runs every render: the host toggles visibility with
-  // CSS, so there is no prop to depend on.
+  // window shrinks past 1100 while it is open), move focus inside it (the
+  // composer, else the panel) unless it is already there, remembering where it
+  // came from. When the drawer closes (hidden, not merely widened into the
+  // column), give focus back: to that element if it is still on the page,
+  // else to the fixed "Chat" button, which remounts on close. Runs every
+  // render: the host toggles visibility with CSS, so there is no prop to
+  // depend on.
   useEffect(() => {
     const panel = panelRef.current;
-    const isOpenDrawer = Boolean(isDrawer && panel && panel.getClientRects().length > 0);
+    const isVisible = Boolean(panel && panel.getClientRects().length > 0);
+    const isOpenDrawer = isDrawer && isVisible;
     if (isOpenDrawer && !wasDrawerOpenRef.current && panel && !panel.contains(document.activeElement)) {
-      panel.focus();
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      (panel.querySelector<HTMLElement>("textarea:not([disabled])") ?? panel).focus();
+    } else if (!isOpenDrawer && wasDrawerOpenRef.current && !isVisible) {
+      const back = returnFocusRef.current;
+      returnFocusRef.current = null;
+      const target =
+        back && back.isConnected && back !== document.body
+          ? back
+          : document.querySelector<HTMLElement>("[data-floating-chat-toggle]");
+      target?.focus();
     }
     wasDrawerOpenRef.current = isOpenDrawer;
   });

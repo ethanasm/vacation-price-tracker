@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -28,8 +28,10 @@ import {
 import shared from "./form-section.module.css";
 
 /**
- * Keeps Hotel Preferences open while hotel tracking is on and the required
- * city is empty, so the field that blocks Create or Save is always visible.
+ * Opens Hotel Preferences when hotel tracking is on and the required city is
+ * empty, so the field that blocks Create or Save is visible (W-FORM-1). It
+ * opens once each time that condition becomes true; the user can still
+ * collapse the section afterwards.
  */
 export function useRevealHotelCity({
   trackHotels,
@@ -43,8 +45,10 @@ export function useRevealHotelCity({
   setOpen: (open: boolean) => void;
 }>): void {
   const needsCity = trackHotels && !city.trim();
+  const wasNeeded = useRef(false);
   useEffect(() => {
-    if (needsCity && !isOpen) setOpen(true);
+    if (needsCity && !wasNeeded.current && !isOpen) setOpen(true);
+    wasNeeded.current = needsCity;
   }, [needsCity, isOpen, setOpen]);
 }
 

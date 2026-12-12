@@ -43,6 +43,7 @@
 
 .title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 32px;
   line-height: 1.05;
   font-weight: 900;
@@ -51,6 +52,7 @@
 
 .subtitle {
   margin: 4px 0 0;
+  overflow-wrap: anywhere;
   font-size: 15px;
   font-weight: 700;
   color: var(--wf-sign-muted);
