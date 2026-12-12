@@ -18,6 +18,15 @@ export function useOnSign(): boolean {
   return React.useContext(OnSignContext);
 }
 
+/**
+ * Marks a custom sign-coloured header (one that cannot use SignBand's fixed
+ * title layout, like trip detail's name + route codes band) as the band, so
+ * Button, Pictogram and SettingsCog inside it take the on-sign colours.
+ */
+export function OnSignProvider({ children }: { children: ReactNode }): React.JSX.Element {
+  return <OnSignContext.Provider value>{children}</OnSignContext.Provider>;
+}
+
 /** Page gutter by width class (spec: 16, 24, 32). */
 const GUTTER: Record<WidthClass, number> = { compact: 16, medium: 24, expanded: 32, wide: 32 };
 

@@ -5,7 +5,8 @@ import { useTheme } from '@/lib/theme';
 import type { PurchaseKind } from '@/lib/api/client';
 import { MARK_COPY, PURCHASE_MIN_DATE, validatePurchaseForm, type PurchaseForm } from '@/lib/purchases';
 import { sanitizeDecimal } from '@/lib/trip-form';
-import { GradientButton } from './gradient-button';
+import { Check } from 'lucide-react-native';
+import { Button } from './button';
 import { FormField } from './form-field';
 import { DateField } from './date-field';
 import { SHEET_ORIENTATIONS } from './sheet-orientations';
@@ -37,8 +38,10 @@ export function MarkBoughtSheet({
   onSubmit: (form: PurchaseForm) => void;
   onCancel: () => void;
 }): React.JSX.Element {
-  const { tokens } = useTheme();
+  const { tokens, widthClass } = useTheme();
   const c = tokens.color;
+  // From medium the sheet is a centred dialog (wf.css `.sheetp` at 700+).
+  const dialog = widthClass !== 'compact';
   const insets = useSafeAreaInsets();
 
   // Reseed the fields each time the sheet opens for a new request, and keep
@@ -78,12 +81,12 @@ export function MarkBoughtSheet({
   };
 
   return (
-    <Modal visible={request !== null} transparent animationType="slide" supportedOrientations={SHEET_ORIENTATIONS} onRequestClose={cancel}>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Modal visible={request !== null} transparent animationType={dialog ? 'fade' : 'slide'} supportedOrientations={SHEET_ORIENTATIONS} onRequestClose={cancel}>
+      <KeyboardAvoidingView style={[styles.fill, dialog ? styles.centred : null]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
-          style={[styles.backdrop, { backgroundColor: 'rgba(26, 26, 46, 0.45)' }]}
+          style={[styles.backdrop, { backgroundColor: c.scrim }]}
           onPress={cancel}
           testID="mark-bought-backdrop"
         />
@@ -92,12 +95,22 @@ export function MarkBoughtSheet({
             testID="mark-bought-sheet"
             style={[
               styles.sheet,
-              tokens.shadow.cardOnCanvas,
-              { backgroundColor: c.card, paddingBottom: Math.max(insets.bottom, 16) },
+              { backgroundColor: c.surface, borderColor: c.ink },
+              dialog
+                ? [styles.dialog, { borderRadius: tokens.radius.panel }]
+                : {
+                    borderTopLeftRadius: tokens.radius.sheet,
+                    borderTopRightRadius: tokens.radius.sheet,
+                    borderBottomWidth: 0,
+                    paddingBottom: Math.max(insets.bottom, 16) + 14,
+                  },
             ]}
           >
-            <View style={[styles.handle, { backgroundColor: c.starEmpty }]} />
-            <Text accessibilityRole="header" style={[styles.title, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
+            {dialog ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
+            <Text
+              accessibilityRole="header"
+              style={[styles.title, { color: c.ink, fontFamily: tokens.font[tokens.type.dialogTitle.weight] }]}
+            >
               {copy.title}
             </Text>
             <FormField
@@ -129,7 +142,7 @@ export function MarkBoughtSheet({
             />
             <View style={styles.footer}>
               <View style={styles.footerBtn}>
-                <GradientButton
+                <Button
                   label="Cancel"
                   variant="secondary"
                   onPress={cancel}
@@ -138,8 +151,9 @@ export function MarkBoughtSheet({
                 />
               </View>
               <View style={styles.footerBtn}>
-                <GradientButton
+                <Button
                   label={copy.submit}
+                  icon={Check}
                   onPress={submit}
                   loading={submitting}
                   testID="mark-bought-submit"
@@ -156,10 +170,12 @@ export function MarkBoughtSheet({
 
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
+  centred: { justifyContent: 'center', alignItems: 'center', padding: 24 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 8 },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginBottom: 12 },
-  title: { fontSize: 17, marginBottom: 14 },
+  sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10, gap: 14 },
+  dialog: { width: '100%', maxWidth: 520, padding: 20 },
+  handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3 },
+  title: { fontSize: 20 },
   footer: { flexDirection: 'row', gap: 12, marginTop: 4 },
   footerBtn: { flex: 1 },
 });

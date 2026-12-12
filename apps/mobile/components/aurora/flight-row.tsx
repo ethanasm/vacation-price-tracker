@@ -1,9 +1,10 @@
 import React from 'react';
 import { Pressable, View, Text, StyleSheet } from 'react-native';
-import { ChevronDown, ChevronUp, Plane } from 'lucide-react-native';
-import { AuroraCard, StatusChip, AirlineChip, AirlineChipPair } from '@/components/aurora';
-import { useTheme } from '@/lib/theme';
+import { StatusChip } from './status-chip';
+import { AirlineChip, AirlineChipPair } from './airline-chip';
 import { RemoveOfferButton } from './remove-offer-button';
+import { DetailsCue, OfferRadio, PickTag, useOfferFrame } from './offer-row-parts';
+import { useTheme } from '@/lib/theme';
 import {
   airlineChip,
   offerStopsBadge,
@@ -38,9 +39,13 @@ function minutesBetween(aIso?: string | null, bIso?: string | null): number {
   return Math.max(Math.round((b - a) / 60000), 0);
 }
 
-/** Collapsed: radio + airline chip + name + stops badge + price + chevron, with a
- * one-line summary. Expanded: per-leg detail (multi-stop) or OUTBOUND block,
- * then the "Remove from tracking" action when the offer can be removed. */
+/**
+ * A flight offer row (wf.css `.orow`). Collapsed: radio, airline chip, name,
+ * stops, "Your pick" tag, price, the summary lines and a Details cue; the
+ * whole collapsed row is one press target (select + expand, press again to
+ * collapse). Expanded: per-leg detail, then "Remove from tracking" when the
+ * offer can be removed.
+ */
 export function FlightRow({
   offer,
   nights: _nights,
@@ -62,6 +67,7 @@ export function FlightRow({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
+  const frame = useOfferFrame(selected);
   const legs = displayLegs(offer);
   // Carrier codes span every leg so a return-only codeshare still reads as multi-carrier.
   const codes = carrierCodes(legs.flatMap((l) => l.segments));
@@ -70,92 +76,64 @@ export function FlightRow({
   const price = formatMoneyString(offer.price);
   const returnLine = returnSummaryLine(offer);
   const rowLabel = `${offer.airline_name ?? ''} ${price}`.trim();
+  const small = [styles.small, { color: c.muted, fontFamily: tokens.font[500] }];
+  const returnText = returnLine
+    ? `Return · ${returnLine}`
+    : // Round-trip price without an itemized return leg (e.g. Google Flights
+      // lists departing options at the round-trip total): say the return is
+      // included instead of silently showing outbound only.
+      offer.round_trip_total
+      ? 'Return · included in price'
+      : null;
 
   return (
-    <AuroraCard
-      accent={multiCarrier ? c.layover : undefined}
-      style={[
-        styles.card,
-        selected ? { backgroundColor: c.surfaceAlt, borderWidth: 1, borderColor: c.selectedBorder } : null,
-      ]}
-    >
+    <View style={frame}>
       <Pressable
         testID={`flight-option-${offer.id}`}
         accessibilityRole="button"
         accessibilityLabel={rowLabel}
-        accessibilityState={{ selected }}
+        accessibilityState={{ selected, expanded }}
         onPress={onPress}
-        style={styles.headerRow}
+        style={styles.header}
       >
-        <View
-          style={[
-            styles.radio,
-            { borderColor: selected ? c.primary : c.textFaint },
-            selected ? { backgroundColor: c.primary } : null,
-          ]}
-        >
-          {selected ? <View style={styles.radioDot} /> : null}
-        </View>
-
-        {multiCarrier ? (
-          <AirlineChipPair codes={codes as [string, string]} />
-        ) : (
-          <AirlineChip code={offer.airline_code} />
-        )}
-
-        <View style={styles.titleCol}>
-          <Text numberOfLines={1} style={[styles.airlineName, { color: c.textStrong, fontFamily: tokens.font[600] }]}>
-            {offer.airline_name ?? airlineChip(offer.airline_code).label}
-          </Text>
-          <StatusChip tone={badge.tone} label={badge.label} />
-        </View>
-
-        <View style={styles.priceCol}>
-          <Text
-            style={[styles.price, { color: selected ? c.primary : c.textStrong, fontFamily: tokens.font[800] }]}
-          >
-            {price}
-          </Text>
-          {expanded ? (
-            <ChevronUp size={18} color={c.textMuted} strokeWidth={2} />
-          ) : (
-            <ChevronDown size={18} color={c.textMuted} strokeWidth={2} />
-          )}
+        <OfferRadio selected={selected} />
+        <View style={styles.body}>
+          <View style={styles.top}>
+            {multiCarrier ? <AirlineChipPair codes={codes as [string, string]} /> : <AirlineChip code={offer.airline_code} />}
+            <View style={styles.names}>
+              <Text style={[styles.name, { color: c.ink, fontFamily: tokens.font[800] }]}>
+                {offer.airline_name ?? airlineChip(offer.airline_code).label}
+              </Text>
+              <View style={styles.tags}>
+                <Text
+                  style={[
+                    styles.stops,
+                    { color: badge.tone === 'nonstop' ? c.go : c.hold, fontFamily: tokens.font[800] },
+                  ]}
+                >
+                  {badge.label}
+                </Text>
+                {selected ? <PickTag /> : null}
+              </View>
+            </View>
+            <Text style={[styles.price, { color: c.ink, fontFamily: tokens.font[900] }]}>{price}</Text>
+          </View>
+          <Text style={small}>{flightSummaryLine(offer)}</Text>
+          {returnText ? <Text style={small}>{returnText}</Text> : null}
+          <DetailsCue expanded={expanded} />
         </View>
       </Pressable>
 
-      <Text numberOfLines={1} style={[styles.summary, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
-        {flightSummaryLine(offer)}
-      </Text>
-      {returnLine ? (
-        <Text numberOfLines={1} style={[styles.summary, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
-          {`Return · ${returnLine}`}
-        </Text>
-      ) : offer.round_trip_total ? (
-        // Round-trip price without an itemized return leg (e.g. Google
-        // Flights lists departing options at the round-trip total): say the
-        // return is included instead of silently showing outbound only.
-        <Text numberOfLines={1} style={[styles.summary, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
-          Return · included in price
-        </Text>
-      ) : null}
-
       {expanded ? (
-        <View testID={`flight-detail-${offer.id}`} style={[styles.detail, { borderTopColor: c.hairline }]}>
+        <View testID={`flight-detail-${offer.id}`} style={[styles.detail, { borderTopColor: c.bg }]}>
           {legs.map((leg, legIdx) => {
             const total = durationLabel(leg.totalMinutes);
             return (
-              <View
-                key={`leg-${legIdx}`}
-                testID={`flight-itinerary-${offer.id}-${legIdx}`}
-                style={legIdx > 0 ? [styles.itinerary, { borderTopColor: c.hairline }] : null}
-              >
-                <View style={styles.itineraryHeadingRow}>
-                  <Text style={[styles.detailHeading, { color: c.textMuted, fontFamily: tokens.font[700] }]}>
-                    {leg.label}
-                  </Text>
+              <View key={`leg-${legIdx}`} testID={`flight-itinerary-${offer.id}-${legIdx}`} style={styles.leg}>
+                <View style={styles.headingRow}>
+                  <Text style={[styles.heading, { color: c.ink, fontFamily: tokens.font[800] }]}>{leg.label}</Text>
                   {total ? (
-                    <Text style={[styles.itineraryTotal, { color: c.textMuted, fontFamily: tokens.font[500] }]}>
+                    <Text style={[styles.heading, { color: c.muted, fontFamily: tokens.font[500] }]}>
                       {`${total} total`}
                     </Text>
                   ) : null}
@@ -165,28 +143,19 @@ export function FlightRow({
                   const layMin = next ? minutesBetween(seg.arrival_time, next.departure_time) : 0;
                   return (
                     <View key={`${seg.carrier_code}-${seg.flight_number}-${i}`}>
-                      <View style={styles.legRow}>
-                        <AirlineChip code={seg.carrier_code} size={24} />
-                        <View style={styles.legTimes}>
-                          <Text style={[styles.legPort, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
-                            {`${clockLabel(seg.departure_time)} ${seg.departure_airport ?? ''}`}
-                          </Text>
-                          <View style={styles.progress}>
-                            <View style={[styles.progressLine, { backgroundColor: c.hairlineAlt }]} />
-                            <Plane size={12} color={c.primary} strokeWidth={2} />
-                          </View>
-                          <Text style={[styles.legPort, { color: c.textStrong, fontFamily: tokens.font[700] }]}>
-                            {`${clockLabel(seg.arrival_time)} ${seg.arrival_airport ?? ''}`}
-                          </Text>
-                        </View>
-                        <Text style={[styles.legMeta, { color: c.textMuted, fontFamily: tokens.font[500] }]}>
+                      <View style={styles.segment}>
+                        <AirlineChip code={seg.carrier_code} size={28} />
+                        <Text style={[styles.segTimes, { color: c.ink, fontFamily: tokens.font[700] }]}>
+                          {`${clockLabel(seg.departure_time)} ${seg.departure_airport ?? ''} → ${clockLabel(seg.arrival_time)} ${seg.arrival_airport ?? ''}`}
+                        </Text>
+                        <Text style={[styles.segMeta, { color: c.muted, fontFamily: tokens.font[500] }]}>
                           {segmentMetaLabel(seg)}
                         </Text>
                       </View>
                       {next ? (
-                        <View style={styles.layoverRow}>
+                        <View style={styles.layover}>
                           <StatusChip
-                            tone="layover"
+                            kind="learn"
                             label={layoverLabel(layMin, seg.arrival_airport ?? '', seg.arrival_airport ?? '')}
                           />
                         </View>
@@ -198,29 +167,20 @@ export function FlightRow({
             );
           })}
           {offer.round_trip_total && !legs.some((l) => l.label === 'RETURN') ? (
-            <View
-              testID={`flight-return-included-${offer.id}`}
-              style={[styles.itinerary, { borderTopColor: c.hairline }]}
-            >
-              <Text style={[styles.detailHeading, { color: c.textMuted, fontFamily: tokens.font[700] }]}>
-                RETURN
-              </Text>
-              <Text style={[styles.summary, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
-                Included in the round-trip price — this source doesn&apos;t itemize return
-                flight details.
+            <View testID={`flight-return-included-${offer.id}`} style={styles.leg}>
+              <Text style={[styles.heading, { color: c.ink, fontFamily: tokens.font[800] }]}>RETURN</Text>
+              <Text style={small}>
+                Included in the round-trip price — this source doesn&apos;t itemize return flight details.
               </Text>
             </View>
           ) : null}
           {offer.round_trip_total && legs.some((l) => l.label === 'RETURN') ? (
-            <Text
-              testID={`flight-return-qualifier-${offer.id}`}
-              style={[styles.summary, { color: c.textMuted, fontFamily: tokens.font[500] }]}
-            >
+            <Text testID={`flight-return-qualifier-${offer.id}`} style={small}>
               Same-airline return option — Google prices this trip as a round-trip total.
             </Text>
           ) : null}
           {multiCarrier ? (
-            <Text style={[styles.subtitle, { color: c.textBodyAlt, fontFamily: tokens.font[500] }]}>
+            <Text style={small}>
               {`${multiCarrierSubtitle(codes.map(carrierName)) ?? ''} — segments of this itinerary are flown by different airlines.`}
             </Text>
           ) : null}
@@ -229,31 +189,26 @@ export function FlightRow({
           ) : null}
         </View>
       ) : null}
-    </AuroraCard>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 14, gap: 8 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  radioDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#FFFFFF' },
-  titleCol: { flex: 1, gap: 4 },
-  airlineName: { fontSize: 15 },
-  priceCol: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  price: { fontSize: 16, letterSpacing: -0.3 },
-  summary: { fontSize: 12 },
-  detail: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8 },
-  itinerary: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8, marginTop: 2 },
-  itineraryHeadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  itineraryTotal: { fontSize: 10, letterSpacing: 0.3 },
-  detailHeading: { fontSize: 10, letterSpacing: 0.6 },
-  legRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  legTimes: { flex: 1, gap: 2 },
-  legPort: { fontSize: 13 },
-  progress: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  progressLine: { flex: 1, height: 2, borderRadius: 1 },
-  legMeta: { fontSize: 11, textAlign: 'right' },
-  layoverRow: { paddingLeft: 34, paddingVertical: 4 },
-  subtitle: { fontSize: 12, marginTop: 2 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  body: { flex: 1, minWidth: 0, gap: 2 },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 },
+  names: { flex: 1, minWidth: 0, gap: 2 },
+  name: { fontSize: 15, lineHeight: 20 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  stops: { fontSize: 12.5 },
+  price: { fontSize: 19 },
+  small: { fontSize: 13.5, lineHeight: 19 },
+  detail: { borderTopWidth: 2, paddingTop: 6, paddingBottom: 12, gap: 6 },
+  leg: { gap: 4, marginTop: 6 },
+  headingRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  heading: { fontSize: 13.5 },
+  segment: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 3 },
+  segTimes: { flex: 1, minWidth: 0, fontSize: 13.5 },
+  segMeta: { fontSize: 13, textAlign: 'right' },
+  layover: { paddingLeft: 38, paddingVertical: 2 },
 });
