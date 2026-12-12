@@ -1,5 +1,7 @@
 """Tests for daily digest email rendering."""
 
+import html as html_lib
+import re
 from decimal import Decimal
 
 from app.services.email_render import DigestTrip, render_daily_digest, render_health_digest
@@ -192,6 +194,43 @@ def test_health_digest_uses_wayfinding_palette_and_keeps_content():
         "summary 3",
         "check_3",
         "beta_optimizer: <strong>off</strong>",
-        "Vacation Price Tracker — ",
     ):
         assert expected in html, expected
+    # An unrecognised check status falls back to the muted UNKNOWN chip.
+    assert html.count("wf-st-unknown") == 2  # the bogus check's chip + its dark-mode rule
+    assert ">UNKNOWN</span>" in html
+
+
+def _visible_text(html: str) -> str:
+    """Rendered copy a reader sees: no head, comments or tags, whitespace collapsed."""
+    html = re.sub(r"(?s)<head>.*?</head>|<!--.*?-->", "", html)
+    return re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", html))).strip()
+
+
+def test_daily_digest_copy_is_unchanged_by_the_restyle():
+    _, html = render_daily_digest(
+        trips=[{**_trip(), "threshold_note": "Note"}],
+        app_url="https://app.test",
+        unsubscribe_url="https://u.test",
+        physical_address="1 St",
+    )
+    assert _visible_text(html) == (
+        "Good news — prices dropped One of your tracked trips just hit your price target: "
+        "Maui Getaway $2,500.00 → $1,900.00 Trip total target: $2,000.00 Note "
+        "View your dashboard You're receiving this because you set a price alert in "
+        "Vacation Price Tracker. Unsubscribe from these emails . 1 St"
+    )
+
+
+def test_health_digest_copy_is_unchanged_by_the_restyle():
+    _, html = render_health_digest(
+        status="warn",
+        checks=_checks("ok", "bogus"),
+        flags=[{"name": "f", "description": "", "enabled": True}],
+        run_at="now",
+        app_url="https://app.test",
+    )
+    assert _visible_text(html) == (
+        "Vacation Price Tracker — WARN now OK check_0 summary 0 UNKNOWN check_1 summary 1 "
+        "Feature flags f: on Open dashboard · Automated system-health digest."
+    )

@@ -183,15 +183,10 @@ export async function presentLocalPriceDrop(args: PriceDropArgs): Promise<void> 
   await Notifications.scheduleNotificationAsync({
     content: {
       ...buildPriceDropNotification(args),
-      // Android: route to the heads-up channel, attach the VIEW TRIP /
-      // DISMISS action category, and tint with the Wayfinding sign yellow
-      // accent. iOS keeps the plain lock-screen banner.
+      // Android: route to the heads-up channel and attach the VIEW TRIP /
+      // DISMISS action category. iOS keeps the plain lock-screen banner.
       ...(Platform.OS === 'android'
-        ? {
-            channelId: PRICE_DROP_CHANNEL_ID,
-            categoryIdentifier: PRICE_DROP_CATEGORY_ID,
-            color: '#FFCE00',
-          }
+        ? { channelId: PRICE_DROP_CHANNEL_ID, categoryIdentifier: PRICE_DROP_CATEGORY_ID }
         : null),
     },
     trigger: null,
