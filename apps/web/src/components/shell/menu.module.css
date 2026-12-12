@@ -42,10 +42,10 @@
   background: var(--wf-soft);
 }
 
-.check {
-  margin-left: auto;
-  width: 16px;
-  height: 16px;
+/* Radio rows keep the primitive's single left indicator; this clears it so it
+   never overlaps the row icon. */
+.radio {
+  padding-left: 36px;
 }
 
 .rule {

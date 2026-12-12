@@ -32,6 +32,18 @@
   }
 }
 
+/* The sign band is full-bleed: cancel .main's padding so it spans the viewport
+   (and sits flush at the top). SignBand itself stays mount-agnostic. */
+.main > header {
+  margin: -0.75rem -2rem 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .main > header {
+    margin-left: -1rem;
+    margin-right: -1rem;
+  }
+}
 
 /* Page header with title and refresh button */
 .pageHeader {

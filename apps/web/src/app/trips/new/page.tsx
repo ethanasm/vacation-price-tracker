@@ -78,108 +78,108 @@ export default function CreateTripPage() {
 
   return (
     <>
-    <SignBand title="New trip" back={{ href: "/trips", label: "Trips" }} />
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <button
-          type="button"
-          className={styles.backButton}
-          onClick={() => router.back()}
-        >
-          <ArrowLeft size={20} />
-        </button>
-        <div className={styles.headerContent}>
-          <h1 className={styles.title}>Create New Trip</h1>
-          <p className={styles.subtitle}>
-            Set up price tracking for your vacation
-          </p>
-        </div>
-      </div>
-
-      <form className={styles.form} onSubmit={handleSubmit}>
-        <TripDetailsSection
-          name={formData.name}
-          originAirport={formData.originAirport}
-          destinationCode={formData.destinationCode}
-          isRoundTrip={formData.isRoundTrip}
-          departDate={formData.departDate}
-          returnDate={formData.returnDate}
-          adults={formData.adults}
-          errors={errors}
-          onNameChange={setters.setName}
-          onOriginAirportChange={setters.setOriginAirport}
-          onDestinationCodeChange={setters.setDestinationCode}
-          onOriginAirportBlur={setters.blurOriginAirport}
-          onDestinationCodeBlur={setters.blurDestinationCode}
-          onIsRoundTripChange={setters.setIsRoundTrip}
-          onDepartDateChange={setters.setDepartDate}
-          onReturnDateChange={setters.setReturnDate}
-          onAdultsChange={setters.setAdults}
-          searchLocations={searchLocations}
-        />
-
-        <FlightPrefsSection
-          isOpen={formData.flightPrefsOpen}
-          trackEnabled={formData.trackFlights}
-          cabin={formData.flightPrefs.cabin}
-          stopsMode={formData.flightPrefs.stopsMode}
-          airlines={formData.flightPrefs.airlines}
-          onToggle={() => setters.setFlightPrefsOpen(!formData.flightPrefsOpen)}
-          onTrackEnabledChange={setters.setTrackFlights}
-          onCabinChange={setters.setCabin}
-          onStopsModeChange={setters.setStopsMode}
-          onAirlinesChange={setters.setAirlines}
-        />
-
-        <HotelPrefsSection
-          isOpen={formData.hotelPrefsOpen}
-          trackEnabled={formData.trackHotels}
-          rooms={formData.hotelPrefs.rooms}
-          adultsPerRoom={formData.hotelPrefs.adultsPerRoom}
-          city={formData.hotelPrefs.city}
-          cityError={errors.hotelCity}
-          roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
-          roomTypes={formData.hotelPrefs.roomTypes}
-          views={formData.hotelPrefs.views}
-          minStarRating={formData.hotelPrefs.minStarRating}
-          onToggle={() => setters.setHotelPrefsOpen(!formData.hotelPrefsOpen)}
-          onTrackEnabledChange={setters.setTrackHotels}
-          onRoomsChange={setters.setRooms}
-          onAdultsPerRoomChange={setters.setAdultsPerRoom}
-          onCityChange={setters.setCity}
-          onRoomSelectionModeChange={setters.setRoomSelectionMode}
-          onRoomTypesChange={setters.setRoomTypes}
-          onViewsChange={setters.setViews}
-          onMinStarRatingChange={setters.setMinStarRating}
-        />
-
-        <NotificationSection
-          thresholdType={formData.notificationPrefs.thresholdType}
-          thresholdValue={formData.notificationPrefs.thresholdValue}
-          emailEnabled={formData.notificationPrefs.emailEnabled}
-          errors={errors}
-          onThresholdTypeChange={setters.setThresholdType}
-          onThresholdValueChange={setters.setThresholdValue}
-          onEmailEnabledChange={setters.setEmailEnabled}
-        />
-
-        {/* Actions */}
-        <div className={styles.actions}>
-          <Button
+      <SignBand title="New trip" back={{ href: "/trips", label: "Trips" }} />
+      <div className={styles.container}>
+        {/* Header */}
+        <div className={styles.pageHeader}>
+          <button
             type="button"
-            variant="ghost"
+            className={styles.backButton}
             onClick={() => router.back()}
-            disabled={isSubmitting}
           >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={isSubmitting || !isValid}>
-            {isSubmitting ? "Creating..." : "Create Trip"}
-          </Button>
+            <ArrowLeft size={20} />
+          </button>
+          <div className={styles.headerContent}>
+            <h1 className={styles.title}>Create New Trip</h1>
+            <p className={styles.subtitle}>
+              Set up price tracking for your vacation
+            </p>
+          </div>
         </div>
-      </form>
-    </div>
+
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <TripDetailsSection
+            name={formData.name}
+            originAirport={formData.originAirport}
+            destinationCode={formData.destinationCode}
+            isRoundTrip={formData.isRoundTrip}
+            departDate={formData.departDate}
+            returnDate={formData.returnDate}
+            adults={formData.adults}
+            errors={errors}
+            onNameChange={setters.setName}
+            onOriginAirportChange={setters.setOriginAirport}
+            onDestinationCodeChange={setters.setDestinationCode}
+            onOriginAirportBlur={setters.blurOriginAirport}
+            onDestinationCodeBlur={setters.blurDestinationCode}
+            onIsRoundTripChange={setters.setIsRoundTrip}
+            onDepartDateChange={setters.setDepartDate}
+            onReturnDateChange={setters.setReturnDate}
+            onAdultsChange={setters.setAdults}
+            searchLocations={searchLocations}
+          />
+
+          <FlightPrefsSection
+            isOpen={formData.flightPrefsOpen}
+            trackEnabled={formData.trackFlights}
+            cabin={formData.flightPrefs.cabin}
+            stopsMode={formData.flightPrefs.stopsMode}
+            airlines={formData.flightPrefs.airlines}
+            onToggle={() => setters.setFlightPrefsOpen(!formData.flightPrefsOpen)}
+            onTrackEnabledChange={setters.setTrackFlights}
+            onCabinChange={setters.setCabin}
+            onStopsModeChange={setters.setStopsMode}
+            onAirlinesChange={setters.setAirlines}
+          />
+
+          <HotelPrefsSection
+            isOpen={formData.hotelPrefsOpen}
+            trackEnabled={formData.trackHotels}
+            rooms={formData.hotelPrefs.rooms}
+            adultsPerRoom={formData.hotelPrefs.adultsPerRoom}
+            city={formData.hotelPrefs.city}
+            cityError={errors.hotelCity}
+            roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
+            roomTypes={formData.hotelPrefs.roomTypes}
+            views={formData.hotelPrefs.views}
+            minStarRating={formData.hotelPrefs.minStarRating}
+            onToggle={() => setters.setHotelPrefsOpen(!formData.hotelPrefsOpen)}
+            onTrackEnabledChange={setters.setTrackHotels}
+            onRoomsChange={setters.setRooms}
+            onAdultsPerRoomChange={setters.setAdultsPerRoom}
+            onCityChange={setters.setCity}
+            onRoomSelectionModeChange={setters.setRoomSelectionMode}
+            onRoomTypesChange={setters.setRoomTypes}
+            onViewsChange={setters.setViews}
+            onMinStarRatingChange={setters.setMinStarRating}
+          />
+
+          <NotificationSection
+            thresholdType={formData.notificationPrefs.thresholdType}
+            thresholdValue={formData.notificationPrefs.thresholdValue}
+            emailEnabled={formData.notificationPrefs.emailEnabled}
+            errors={errors}
+            onThresholdTypeChange={setters.setThresholdType}
+            onThresholdValueChange={setters.setThresholdValue}
+            onEmailEnabledChange={setters.setEmailEnabled}
+          />
+
+          {/* Actions */}
+          <div className={styles.actions}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => router.back()}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSubmitting || !isValid}>
+              {isSubmitting ? "Creating..." : "Create Trip"}
+            </Button>
+          </div>
+        </form>
+      </div>
     </>
   );
 }

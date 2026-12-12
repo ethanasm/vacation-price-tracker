@@ -237,54 +237,54 @@ export default function SettingsPage() {
     // the viewport and content below the fold (e.g. the Admin card's last
     // rows) is unreachable.
     <>
-    <SignBand title="Settings" back={{ href: "/trips", label: "Trips" }} />
-    <div
-      data-testid="settings-scroll-region"
-      className="min-h-0 flex-1 overflow-y-auto"
-    >
-      <div className="mx-auto max-w-2xl px-4 py-8">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mb-4"
-          onClick={() => router.push("/trips")}
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back
-        </Button>
+      <SignBand title="Settings" back={{ href: "/trips", label: "Trips" }} />
+      <div
+        data-testid="settings-scroll-region"
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        <div className="mx-auto max-w-2xl px-4 py-8">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mb-4"
+            onClick={() => router.push("/trips")}
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Back
+          </Button>
 
-        <h1 className="mb-6 text-2xl font-extrabold">Settings</h1>
+          <h1 className="mb-6 text-2xl font-extrabold">Settings</h1>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Notifications</CardTitle>
-            <CardDescription>
-              Manage how you hear about price changes on your tracked trips.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between gap-4">
-              <div className="space-y-0.5">
-                <Label htmlFor="email-notifications">Email notifications</Label>
-                <p className="text-sm text-muted-foreground">
-                  Get a daily digest when a tracked trip drops below your price
-                  target.
-                </p>
+          <Card>
+            <CardHeader>
+              <CardTitle>Notifications</CardTitle>
+              <CardDescription>
+                Manage how you hear about price changes on your tracked trips.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <Label htmlFor="email-notifications">Email notifications</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Get a daily digest when a tracked trip drops below your price
+                    target.
+                  </p>
+                </div>
+                <Switch
+                  id="email-notifications"
+                  checked={user.email_notifications_enabled}
+                  disabled={saving}
+                  onCheckedChange={handleToggleEmail}
+                  aria-label="Email notifications"
+                />
               </div>
-              <Switch
-                id="email-notifications"
-                checked={user.email_notifications_enabled}
-                disabled={saving}
-                onCheckedChange={handleToggleEmail}
-                aria-label="Email notifications"
-              />
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        {user.is_admin && <AdminFlagsCard />}
+          {user.is_admin && <AdminFlagsCard />}
+        </div>
       </div>
-    </div>
     </>
   );
 }

@@ -1019,35 +1019,35 @@ function HotelsList({
 function LoadingSkeleton() {
   return (
     <>
-    <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
-    <div className={styles.containerCompact}>
-      <div className={styles.header}>
-        <div className={styles.headerRow1}>
-          <Skeleton className="h-10 w-10 rounded-md" />
-          <Skeleton className="h-6 w-48" />
-          <Skeleton className="h-4 w-32" />
+      <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
+      <div className={styles.containerCompact}>
+        <div className={styles.header}>
+          <div className={styles.headerRow1}>
+            <Skeleton className="h-10 w-10 rounded-md" />
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+          <div className={styles.headerRow2}>
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-8" />
+            <Skeleton className="h-8 w-8" />
+          </div>
         </div>
-        <div className={styles.headerRow2}>
-          <Skeleton className="h-8 w-24" />
-          <Skeleton className="h-8 w-8" />
-          <Skeleton className="h-8 w-8" />
+        <div className={styles.pairHero}>
+          <div className={styles.pairHeroLead}>
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-10 w-36" />
+          </div>
+          <Skeleton className="h-5 w-64" />
+        </div>
+        <div className={styles.gridCompact}>
+          <Card className={styles.chartCard}>
+            <CardContent className={styles.chartCardContent}>
+              <Skeleton className="h-[200px] w-full" />
+            </CardContent>
+          </Card>
         </div>
       </div>
-      <div className={styles.pairHero}>
-        <div className={styles.pairHeroLead}>
-          <Skeleton className="h-3 w-16" />
-          <Skeleton className="h-10 w-36" />
-        </div>
-        <Skeleton className="h-5 w-64" />
-      </div>
-      <div className={styles.gridCompact}>
-        <Card className={styles.chartCard}>
-          <CardContent className={styles.chartCardContent}>
-            <Skeleton className="h-[200px] w-full" />
-          </CardContent>
-        </Card>
-      </div>
-    </div>
     </>
   );
 }
@@ -1520,322 +1520,341 @@ export default function TripDetailPage({
 
   return (
     <>
-    <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
-    <div className={styles.containerCompact}>
-      {/* Header */}
-      <div className={`${styles.header} ${styles.stickyRegion}`}>
-        <div className={styles.headerRow1}>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleBack}
-            className={styles.backButton}
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <h1 className={styles.titleCompact}>{trip.name}</h1>
-          <span className={styles.headerDivider} />
-          <span className={styles.routeCompact}>
-            {trip.origin_airport} {trip.is_round_trip ? "↔" : "→"}{" "}
-            {trip.destination_code}
-          </span>
-          <span className={styles.headerDivider} />
-          <span className={styles.routeCompact}>
-            {trip.return_date
-              ? `${formatShortDate(trip.depart_date)}–${formatShortDate(trip.return_date)}`
-              : formatShortDate(trip.depart_date)}
-          </span>
-          {nights > 0 && (
-            <>
-              <span className={styles.headerDivider} />
-              <span className={styles.nightsBadge}>{nights} nights</span>
-            </>
-          )}
-        </div>
-        <div className={styles.headerRow2}>
-          <div className={styles.trackingToggle}>
-            <Switch
-              id="tracking"
-              checked={isActive}
-              onCheckedChange={handleStatusToggle}
-              disabled={isUpdatingStatus}
-            />
-            <Badge variant={getStatusVariant(trip.status)}>
-              {trip.status.toUpperCase()}
-            </Badge>
-          </div>
-          {/* Nothing left to track: the API refuses a refresh (409 nothing-to-track). */}
-          {!allBooked && (
+      <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
+      <div className={styles.containerCompact}>
+        {/* Header */}
+        <div className={`${styles.header} ${styles.stickyRegion}`}>
+          <div className={styles.headerRow1}>
             <Button
               variant="ghost"
               size="icon"
-              onClick={handleRefresh}
-              disabled={isRefreshing}
-              title="Refresh prices"
+              onClick={handleBack}
+              className={styles.backButton}
             >
-              {isRefreshing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
+              <ArrowLeft className="h-5 w-5" />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => router.push(`/trips/${tripId}/edit`)}
-            title="Edit trip"
-          >
-            <Pencil className="h-4 w-4" />
-          </Button>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button variant="ghost" size="icon" disabled={isDeleting}>
-                {isDeleting ? (
+            <h1 className={styles.titleCompact}>{trip.name}</h1>
+            <span className={styles.headerDivider} />
+            <span className={styles.routeCompact}>
+              {trip.origin_airport} {trip.is_round_trip ? "↔" : "→"}{" "}
+              {trip.destination_code}
+            </span>
+            <span className={styles.headerDivider} />
+            <span className={styles.routeCompact}>
+              {trip.return_date
+                ? `${formatShortDate(trip.depart_date)}–${formatShortDate(trip.return_date)}`
+                : formatShortDate(trip.depart_date)}
+            </span>
+            {nights > 0 && (
+              <>
+                <span className={styles.headerDivider} />
+                <span className={styles.nightsBadge}>{nights} nights</span>
+              </>
+            )}
+          </div>
+          <div className={styles.headerRow2}>
+            <div className={styles.trackingToggle}>
+              <Switch
+                id="tracking"
+                checked={isActive}
+                onCheckedChange={handleStatusToggle}
+                disabled={isUpdatingStatus}
+              />
+              <Badge variant={getStatusVariant(trip.status)}>
+                {trip.status.toUpperCase()}
+              </Badge>
+            </div>
+            {/* Nothing left to track: the API refuses a refresh (409 nothing-to-track). */}
+            {!allBooked && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+                title="Refresh prices"
+              >
+                {isRefreshing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Trash2 className="h-4 w-4" />
+                  <RefreshCw className="h-4 w-4" />
                 )}
               </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete this trip?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will permanently delete &quot;{trip.name}&quot; and all
-                  price history.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={handleDelete}>
-                  Delete
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      </div>
-
-      {/* Pair total hero: the picked flight + hotel's total leads the page,
-          with the two prices it adds up from on one quieter line. */}
-      {allBooked ? (
-        <section className={styles.pairHero} data-testid="all-booked" aria-labelledby="all-booked-label">
-          <div className={styles.pairHeroLead}>
-            <span id="all-booked-label" className={styles.allBookedLine}>
-              {everythingBookedLine(purchases)}
-            </span>
-          </div>
-          <div className={styles.pairHeroFooter}>
-            <div className={styles.purchaseLines}>{purchaseLines}</div>
-          </div>
-        </section>
-      ) : (
-        <section className={styles.pairHero} data-testid="pair-hero" aria-labelledby="pair-hero-label">
-          <div className={styles.pairHeroLead}>
-            <span id="pair-hero-label" className={styles.pairHeroLabel}>
-              Your pick
-            </span>
-            <div className={styles.pairHeroTotalRow}>
-              <span className={styles.pairHeroTotal} data-testid="trip-total">
-                {formatPrice(effectiveTotalPrice)}
-              </span>
-              {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
-            </div>
-          </div>
-          <div className={styles.pairBreakdown} data-testid="pair-breakdown">
-            {pair.flightLabel !== null && (
-              <span className={styles.pairPart}>
-                <Plane className={styles.pairPartIcon} aria-label="Flight" role="img" />
-                <span className={styles.pairPartPrice}>{formatPrice(effectiveFlightPrice)}</span>
-                <span className={styles.pairPartName} title={pair.flightLabel}>
-                  {pair.flightLabel}
-                </span>
-              </span>
             )}
-            {pair.hotelLabel !== null && (
-              <span className={styles.pairPart}>
-                {pair.flightLabel !== null && (
-                  <span className={styles.pairPlus} aria-hidden="true">
-                    +
-                  </span>
-                )}
-                <Hotel className={styles.pairPartIcon} aria-label="Hotel" role="img" />
-                <span className={styles.pairPartPrice}>{formatPrice(effectiveHotelPrice)}</span>
-                <span className={styles.pairPartName} title={pair.hotelLabel}>
-                  {pair.hotelLabel}
-                </span>
-              </span>
-            )}
-          </div>
-          <div className={styles.pairHeroFooter}>
-            {purchaseLines.length > 0 && <div className={styles.purchaseLines}>{purchaseLines}</div>}
-            <div className={styles.markActions}>
-              {PURCHASE_KINDS.filter(tracksSide).map((kind) => (
-                <Button
-                  key={kind}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid={`mark-bought-${kind}`}
-                  onClick={() => openMarkBought(kind)}
-                >
-                  {PURCHASE_COPY[kind].button}
-                </Button>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      <MarkBoughtDialog
-        request={markRequest}
-        isSubmitting={isMarking}
-        onCancel={() => setMarkRequest(null)}
-        onSubmit={handleMarkBought}
-      />
-
-      {!allBooked && <PairVerdictStrip verdict={pairVerdict} insights={routeInsights} {...pair} />}
-
-      {/* Main Content Grid — chart left, offers right */}
-      {!allBooked && (
-        <div className={styles.offersGrid}>
-          {/* Chart */}
-          <Card className={styles.chartCard}>
-            <CardContent className={styles.chartCardContent}>
-              <div className={styles.chartHeader}>
-                <span className={styles.chartTitle}>Price History</span>
-                {chartViews.length > 1 && (
-                  <ChartViewSwitch
-                    views={chartViews}
-                    value={chartView}
-                    onChange={setRequestedChartView}
-                  />
-                )}
-                <div className={styles.chartLegendCompact}>
-                  {chartView === "total" && (
-                    <span>
-                      <span
-                        className={`${styles.legendLine} ${styles.legendLineThick}`}
-                        style={{ borderTopColor: "var(--chart-1)" }}
-                      />{" "}
-                      Total
-                    </span>
-                  )}
-                  {chartView !== "hotel" && (
-                    <span>
-                      <span
-                        className={`${styles.legendLine} ${styles.legendLineDashed}`}
-                        style={{ borderTopColor: "var(--chart-2)" }}
-                      />{" "}
-                      Flight (min)
-                    </span>
-                  )}
-                  {chartView === "flight" && routePoints.length > 0 && (
-                    <span>
-                      <span
-                        className={styles.legendLine}
-                        style={{
-                          borderTopColor: "var(--chart-2)",
-                          borderTopStyle: "dotted",
-                        }}
-                      />{" "}
-                      Route history (Google)
-                    </span>
-                  )}
-                  {chartView === "flight" && routeTypicalBand && (
-                    <span>
-                      <span
-                        className={styles.legendDot}
-                        style={{ background: "color-mix(in srgb, var(--chart-2) 25%, transparent)" }}
-                      />{" "}
-                      Route typical range
-                    </span>
-                  )}
-                  {chartView !== "hotel" && selectedFlightKey && (
-                    <span>
-                      <span
-                        className={styles.legendLine}
-                        style={{ borderTopColor: "var(--chart-2)" }}
-                      />{" "}
-                      {selectedFlightLabel ?? "Selected Flight"}
-                    </span>
-                  )}
-                  {chartView !== "flight" && (
-                    <span>
-                      <span
-                        className={`${styles.legendLine} ${styles.legendLineDashed}`}
-                        style={{ borderTopColor: "var(--chart-3)" }}
-                      />{" "}
-                      Hotel (min)
-                    </span>
-                  )}
-                  {chartView !== "flight" && selectedHotelKey && (
-                    <span>
-                      <span
-                        className={styles.legendLine}
-                        style={{ borderTopColor: "var(--chart-3)" }}
-                      />{" "}
-                      {selectedHotelLabel ?? "Selected Hotel"}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <PriceHistoryChart
-                chartData={trackedChartData}
-                view={chartView}
-                routePoints={routePoints}
-                band={routeTypicalBand}
-                selectedHotelKey={selectedHotelKey}
-                selectedHotelLabel={selectedHotelLabel}
-                selectedFlightKey={selectedFlightKey}
-                selectedFlightLabel={selectedFlightLabel}
-                nowValue={
-                  chartView === "flight"
-                    ? effectiveFlightPrice
-                    : chartView === "hotel"
-                      ? effectiveHotelPrice
-                      : effectiveTotalPrice
-                }
-                purchases={purchases}
-              />
-            </CardContent>
-          </Card>
-
-          {/* Offers panel — tabs when tracking both, a plain list of the one side tracked */}
-          <Card className={styles.listCard}>
-            <CardContent className={styles.listCardContent}>
-              {trackFlights && trackHotels && (
-                <>
-                  <div className={styles.offersTabs}>
-                    <button
-                      type="button"
-                      className={`${styles.offersTab} ${offersTab === "flights" ? styles.offersTabActive : ""}`}
-                      onClick={() => setOffersTab("flights")}
-                    >
-                      <Plane className="h-4 w-4" />
-                      Flights
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.offersTab} ${offersTab === "hotels" ? styles.offersTabActive : ""}`}
-                      onClick={() => setOffersTab("hotels")}
-                    >
-                      <Hotel className="h-4 w-4" />
-                      Hotels
-                    </button>
-                  </div>
-                  {offersTab === "flights" ? (
-                    <FlightsList
-                      flights={latestOffers.flights}
-                      selectedFlightKey={selectedFlightKey}
-                      expandedFlightKey={selection.expandedFlightId}
-                      onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
-                      isRemoving={isRemovingOffer}
-                      onRemove={handleRemoveOffer}
-                      isFetching={isRefreshing}
-                    />
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => router.push(`/trips/${tripId}/edit`)}
+              title="Edit trip"
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="ghost" size="icon" disabled={isDeleting}>
+                  {isDeleting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
+                    <Trash2 className="h-4 w-4" />
+                  )}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete this trip?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This will permanently delete &quot;{trip.name}&quot; and all
+                    price history.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleDelete}>
+                    Delete
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        </div>
+
+        {/* Pair total hero: the picked flight + hotel's total leads the page,
+            with the two prices it adds up from on one quieter line. */}
+        {allBooked ? (
+          <section className={styles.pairHero} data-testid="all-booked" aria-labelledby="all-booked-label">
+            <div className={styles.pairHeroLead}>
+              <span id="all-booked-label" className={styles.allBookedLine}>
+                {everythingBookedLine(purchases)}
+              </span>
+            </div>
+            <div className={styles.pairHeroFooter}>
+              <div className={styles.purchaseLines}>{purchaseLines}</div>
+            </div>
+          </section>
+        ) : (
+          <section className={styles.pairHero} data-testid="pair-hero" aria-labelledby="pair-hero-label">
+            <div className={styles.pairHeroLead}>
+              <span id="pair-hero-label" className={styles.pairHeroLabel}>
+                Your pick
+              </span>
+              <div className={styles.pairHeroTotalRow}>
+                <span className={styles.pairHeroTotal} data-testid="trip-total">
+                  {formatPrice(effectiveTotalPrice)}
+                </span>
+                {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
+              </div>
+            </div>
+            <div className={styles.pairBreakdown} data-testid="pair-breakdown">
+              {pair.flightLabel !== null && (
+                <span className={styles.pairPart}>
+                  <Plane className={styles.pairPartIcon} aria-label="Flight" role="img" />
+                  <span className={styles.pairPartPrice}>{formatPrice(effectiveFlightPrice)}</span>
+                  <span className={styles.pairPartName} title={pair.flightLabel}>
+                    {pair.flightLabel}
+                  </span>
+                </span>
+              )}
+              {pair.hotelLabel !== null && (
+                <span className={styles.pairPart}>
+                  {pair.flightLabel !== null && (
+                    <span className={styles.pairPlus} aria-hidden="true">
+                      +
+                    </span>
+                  )}
+                  <Hotel className={styles.pairPartIcon} aria-label="Hotel" role="img" />
+                  <span className={styles.pairPartPrice}>{formatPrice(effectiveHotelPrice)}</span>
+                  <span className={styles.pairPartName} title={pair.hotelLabel}>
+                    {pair.hotelLabel}
+                  </span>
+                </span>
+              )}
+            </div>
+            <div className={styles.pairHeroFooter}>
+              {purchaseLines.length > 0 && <div className={styles.purchaseLines}>{purchaseLines}</div>}
+              <div className={styles.markActions}>
+                {PURCHASE_KINDS.filter(tracksSide).map((kind) => (
+                  <Button
+                    key={kind}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid={`mark-bought-${kind}`}
+                    onClick={() => openMarkBought(kind)}
+                  >
+                    {PURCHASE_COPY[kind].button}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        <MarkBoughtDialog
+          request={markRequest}
+          isSubmitting={isMarking}
+          onCancel={() => setMarkRequest(null)}
+          onSubmit={handleMarkBought}
+        />
+
+        {!allBooked && <PairVerdictStrip verdict={pairVerdict} insights={routeInsights} {...pair} />}
+
+        {/* Main Content Grid — chart left, offers right */}
+        {!allBooked && (
+          <div className={styles.offersGrid}>
+            {/* Chart */}
+            <Card className={styles.chartCard}>
+              <CardContent className={styles.chartCardContent}>
+                <div className={styles.chartHeader}>
+                  <span className={styles.chartTitle}>Price History</span>
+                  {chartViews.length > 1 && (
+                    <ChartViewSwitch
+                      views={chartViews}
+                      value={chartView}
+                      onChange={setRequestedChartView}
+                    />
+                  )}
+                  <div className={styles.chartLegendCompact}>
+                    {chartView === "total" && (
+                      <span>
+                        <span
+                          className={`${styles.legendLine} ${styles.legendLineThick}`}
+                          style={{ borderTopColor: "var(--chart-1)" }}
+                        />{" "}
+                        Total
+                      </span>
+                    )}
+                    {chartView !== "hotel" && (
+                      <span>
+                        <span
+                          className={`${styles.legendLine} ${styles.legendLineDashed}`}
+                          style={{ borderTopColor: "var(--chart-2)" }}
+                        />{" "}
+                        Flight (min)
+                      </span>
+                    )}
+                    {chartView === "flight" && routePoints.length > 0 && (
+                      <span>
+                        <span
+                          className={styles.legendLine}
+                          style={{
+                            borderTopColor: "var(--chart-2)",
+                            borderTopStyle: "dotted",
+                          }}
+                        />{" "}
+                        Route history (Google)
+                      </span>
+                    )}
+                    {chartView === "flight" && routeTypicalBand && (
+                      <span>
+                        <span
+                          className={styles.legendDot}
+                          style={{ background: "color-mix(in srgb, var(--chart-2) 25%, transparent)" }}
+                        />{" "}
+                        Route typical range
+                      </span>
+                    )}
+                    {chartView !== "hotel" && selectedFlightKey && (
+                      <span>
+                        <span
+                          className={styles.legendLine}
+                          style={{ borderTopColor: "var(--chart-2)" }}
+                        />{" "}
+                        {selectedFlightLabel ?? "Selected Flight"}
+                      </span>
+                    )}
+                    {chartView !== "flight" && (
+                      <span>
+                        <span
+                          className={`${styles.legendLine} ${styles.legendLineDashed}`}
+                          style={{ borderTopColor: "var(--chart-3)" }}
+                        />{" "}
+                        Hotel (min)
+                      </span>
+                    )}
+                    {chartView !== "flight" && selectedHotelKey && (
+                      <span>
+                        <span
+                          className={styles.legendLine}
+                          style={{ borderTopColor: "var(--chart-3)" }}
+                        />{" "}
+                        {selectedHotelLabel ?? "Selected Hotel"}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <PriceHistoryChart
+                  chartData={trackedChartData}
+                  view={chartView}
+                  routePoints={routePoints}
+                  band={routeTypicalBand}
+                  selectedHotelKey={selectedHotelKey}
+                  selectedHotelLabel={selectedHotelLabel}
+                  selectedFlightKey={selectedFlightKey}
+                  selectedFlightLabel={selectedFlightLabel}
+                  nowValue={
+                    chartView === "flight"
+                      ? effectiveFlightPrice
+                      : chartView === "hotel"
+                        ? effectiveHotelPrice
+                        : effectiveTotalPrice
+                  }
+                  purchases={purchases}
+                />
+              </CardContent>
+            </Card>
+
+            {/* Offers panel — tabs when tracking both, a plain list of the one side tracked */}
+            <Card className={styles.listCard}>
+              <CardContent className={styles.listCardContent}>
+                {trackFlights && trackHotels && (
+                  <>
+                    <div className={styles.offersTabs}>
+                      <button
+                        type="button"
+                        className={`${styles.offersTab} ${offersTab === "flights" ? styles.offersTabActive : ""}`}
+                        onClick={() => setOffersTab("flights")}
+                      >
+                        <Plane className="h-4 w-4" />
+                        Flights
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.offersTab} ${offersTab === "hotels" ? styles.offersTabActive : ""}`}
+                        onClick={() => setOffersTab("hotels")}
+                      >
+                        <Hotel className="h-4 w-4" />
+                        Hotels
+                      </button>
+                    </div>
+                    {offersTab === "flights" ? (
+                      <FlightsList
+                        flights={latestOffers.flights}
+                        selectedFlightKey={selectedFlightKey}
+                        expandedFlightKey={selection.expandedFlightId}
+                        onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
+                        isRemoving={isRemovingOffer}
+                        onRemove={handleRemoveOffer}
+                        isFetching={isRefreshing}
+                      />
+                    ) : (
+                      <HotelsList
+                        hotels={latestOffers.hotels}
+                        selectedHotelKey={selectedHotelKey}
+                        expandedHotelKey={selection.expandedHotelId}
+                        onSelectHotel={(id) => dispatchSelection({ type: "selectHotel", id })}
+                        isRemoving={isRemovingOffer}
+                        onRemove={handleRemoveOffer}
+                        nights={nights}
+                        isFetching={isRefreshing}
+                      />
+                    )}
+                  </>
+                )}
+                {trackHotels && !trackFlights && (
+                  <>
+                    <div className={styles.listHeader}>
+                      <Hotel className="h-4 w-4" />
+                      <span>Hotels</span>
+                    </div>
                     <HotelsList
                       hotels={latestOffers.hotels}
                       selectedHotelKey={selectedHotelKey}
@@ -1846,49 +1865,30 @@ export default function TripDetailPage({
                       nights={nights}
                       isFetching={isRefreshing}
                     />
-                  )}
-                </>
-              )}
-              {trackHotels && !trackFlights && (
-                <>
-                  <div className={styles.listHeader}>
-                    <Hotel className="h-4 w-4" />
-                    <span>Hotels</span>
-                  </div>
-                  <HotelsList
-                    hotels={latestOffers.hotels}
-                    selectedHotelKey={selectedHotelKey}
-                    expandedHotelKey={selection.expandedHotelId}
-                    onSelectHotel={(id) => dispatchSelection({ type: "selectHotel", id })}
-                    isRemoving={isRemovingOffer}
-                    onRemove={handleRemoveOffer}
-                    nights={nights}
-                    isFetching={isRefreshing}
-                  />
-                </>
-              )}
-              {trackFlights && !trackHotels && (
-                <>
-                  <div className={styles.listHeader}>
-                    <Plane className="h-4 w-4" />
-                    <span>Flights</span>
-                  </div>
-                  <FlightsList
-                    flights={latestOffers.flights}
-                    selectedFlightKey={selectedFlightKey}
-                    expandedFlightKey={selection.expandedFlightId}
-                    onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
-                    isRemoving={isRemovingOffer}
-                    onRemove={handleRemoveOffer}
-                    isFetching={isRefreshing}
-                  />
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-    </div>
+                  </>
+                )}
+                {trackFlights && !trackHotels && (
+                  <>
+                    <div className={styles.listHeader}>
+                      <Plane className="h-4 w-4" />
+                      <span>Flights</span>
+                    </div>
+                    <FlightsList
+                      flights={latestOffers.flights}
+                      selectedFlightKey={selectedFlightKey}
+                      expandedFlightKey={selection.expandedFlightId}
+                      onSelectFlight={(id) => dispatchSelection({ type: "selectFlight", id })}
+                      isRemoving={isRemovingOffer}
+                      onRemove={handleRemoveOffer}
+                      isFetching={isRefreshing}
+                    />
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+      </div>
     </>
   );
 }

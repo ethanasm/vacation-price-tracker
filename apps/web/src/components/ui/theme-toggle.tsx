@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Moon, Sun, Monitor, Check } from "lucide-react";
+import { Moon, Sun, Monitor } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,13 +67,10 @@ export function ThemeToggle() {
             <DropdownMenuRadioItem
               key={optionMode}
               value={optionMode}
-              className={menu.item}
+              className={`${menu.item} ${menu.radio}`}
             >
               <Icon className={styles.icon} aria-hidden="true" />
               <span>{label}</span>
-              {optionMode === mode ? (
-                <Check className={menu.check} aria-hidden="true" />
-              ) : null}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
