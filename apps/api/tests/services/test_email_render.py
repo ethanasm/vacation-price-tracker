@@ -5,6 +5,7 @@ import re
 from decimal import Decimal
 
 from app.services.email_render import DigestTrip, render_daily_digest, render_health_digest
+from markupsafe import escape
 
 
 def _checks(*statuses: str):
@@ -234,3 +235,74 @@ def test_health_digest_copy_is_unchanged_by_the_restyle():
         "Vacation Price Tracker — WARN now OK check_0 summary 0 UNKNOWN check_1 summary 1 "
         "Feature flags f: on Open dashboard · Automated system-health digest."
     )
+
+
+# Templates are named ``*.html.j2``; ``select_autoescape(["html"])`` matches by
+# the final extension, so they once rendered with autoescape off and a trip
+# named ``<script>…`` reached the email as live markup.
+_PAYLOADS = ("<script>x</script>", '"><img src=x>')
+
+
+def _assert_escaped(html: str, payload: str) -> None:
+    assert payload not in html
+    assert str(escape(payload)) in html
+
+
+def test_daily_digest_escapes_user_controlled_text():
+    for payload in _PAYLOADS:
+        trip = {
+            **_trip(payload),
+            "threshold_label": payload,
+            "threshold_note": payload,
+            "trip_url": f"https://app.test/trips/{payload}",
+        }
+        subject, html = render_daily_digest(
+            trips=[trip],
+            app_url=f"https://app.test/{payload}",
+            unsubscribe_url=f"https://u.test/{payload}",
+            physical_address=payload,
+        )
+        _assert_escaped(html, payload)
+        assert "<img" not in html
+        assert "<script" not in html
+        # The subject is a plain-text header: it must not be HTML-escaped.
+        assert subject == f"Price drop: {payload}"
+        assert "&amp;" not in subject and "&lt;" not in subject
+
+
+def test_health_digest_escapes_check_and_flag_text():
+    for payload in _PAYLOADS:
+        subject, html = render_health_digest(
+            status="fail",
+            checks=[{"name": payload, "status": "fail", "summary": payload, "detail": None}],
+            flags=[{"name": payload, "description": payload, "enabled": True}],
+            run_at=payload,
+            app_url=f"https://app.test/{payload}",
+        )
+        _assert_escaped(html, payload)
+        assert "<img" not in html
+        assert "<script" not in html
+        assert "&" not in subject
+
+
+def test_ampersands_in_text_are_escaped_once():
+    subject, html = render_daily_digest(
+        trips=[_trip("Rock & Roll")],
+        app_url="https://app.test",
+        unsubscribe_url="https://u.test/u?token=a&x=1",
+        physical_address="",
+    )
+    assert subject == "Price drop: Rock & Roll"
+    assert "Rock &amp; Roll" in html
+    assert "&amp;amp;" not in html
+    assert 'href="https://u.test/u?token=a&amp;x=1"' in html
+
+
+def test_autoescape_is_on_for_html_templates_whatever_their_extension():
+    from app.services.email_render import _env
+
+    assert _env.autoescape("daily_digest.html.j2") is True
+    assert _env.autoescape("x.html") is True
+    # A plain-text template stays unescaped: no "&amp;" in text emails.
+    assert _env.autoescape("daily_digest.txt.j2") is False
+    assert _env.from_string("{{ v }}").render(v="a & b") == "a &amp; b"
