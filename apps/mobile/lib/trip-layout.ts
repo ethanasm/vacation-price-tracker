@@ -7,10 +7,11 @@
  * purchase record), `chart`, `offers` (the Flights and Hotels lists, or the
  * fetching / no-prices line).
  *
- * - compact: one column. On iOS the band through the chart is pinned and only
- *   the offers scroll; on Android, and at medium and up, the whole page scrolls.
+ * - compact: one column.
  * - medium: the pick sits beside the verdict, two sides share a row.
  * - expanded / wide: the offers move to a right column (500 / 540 wide).
+ *
+ * The whole page scrolls as one at every width, on both platforms.
  */
 import type { WidthClass } from './layout/width-class';
 import { trackedSides } from './offer-snapshot';
@@ -19,7 +20,6 @@ export type TripPanel = 'pick' | 'verdict' | 'sides' | 'chart' | 'offers';
 
 export interface TripLayoutInput {
   widthClass: WidthClass;
-  platform: string;
   /** Every tracked side is bought (`nothingLeftToTrack`). */
   nothingLeft: boolean;
   /** Rows in the sides panel: tracked, unbought sides plus purchase records. */
@@ -28,8 +28,6 @@ export interface TripLayoutInput {
 
 export interface TripLayout {
   panels: TripPanel[];
-  /** iOS compact: band through chart stay put while the offers scroll. */
-  pinnedHeader: boolean;
   /** Width of the right-hand offers column, or null when offers stack below. */
   offersColumn: number | null;
   /** Pick and verdict share a row (pick 300 wide). */
@@ -46,7 +44,7 @@ const OFFERS_COLUMN: Record<WidthClass, number | null> = {
 };
 
 /** Which panels a trip shows and how they are arranged at a width class. */
-export function tripLayout({ widthClass, platform, nothingLeft, sideRows }: TripLayoutInput): TripLayout {
+export function tripLayout({ widthClass, nothingLeft, sideRows }: TripLayoutInput): TripLayout {
   const compact = widthClass === 'compact';
   // Everything booked: what was paid and the records, nothing to price or pick.
   const panels: TripPanel[] = nothingLeft
@@ -55,7 +53,6 @@ export function tripLayout({ widthClass, platform, nothingLeft, sideRows }: Trip
   const hasOffers = panels.includes('offers');
   return {
     panels,
-    pinnedHeader: compact && platform === 'ios' && hasOffers,
     offersColumn: hasOffers ? OFFERS_COLUMN[widthClass] : null,
     pickBesideVerdict: !compact && panels.includes('verdict'),
     sidesColumns: !compact && sideRows === 2 ? 2 : 1,
