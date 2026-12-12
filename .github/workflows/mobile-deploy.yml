@@ -111,7 +111,8 @@ jobs:
       # bundle). We watch the paths that flow into the native binary; anything
       # else under apps/mobile/ (app/, components/, lib/, e2e/, tests) is
       # OTA-shippable. VPT mobile has no local Expo Modules dir, so the watched
-      # set is package.json + app.config.ts + eas.json + assets/.
+      # set is package.json + app.config.ts + eas.json + assets/ + plugins/
+      # (local config plugins run at prebuild and change the native project).
       - name: Detect native changes
         id: detect-native
         run: |
@@ -121,6 +122,8 @@ jobs:
               'apps/mobile/app.config.ts' \
               'apps/mobile/eas.json' \
               'apps/mobile/assets/' \
+              'apps/mobile/plugins/' \
+              ':(exclude)apps/mobile/plugins/__tests__/' \
               || true)
             if [ -n "$CHANGED" ]; then
               echo "needs_build=true" >> "$GITHUB_OUTPUT"

@@ -40,8 +40,10 @@ mobile app.
   (every profile inherits it). EAS's default `auto` image for SDK 57 is
   Xcode 26.6 with the iOS 26 SDK, and an iOS 26 SDK build runs on iPhone Duo
   in compatibility mode instead of using the full display. The pin depends on
-  the scene plugin above, since Xcode 27 builds crash at launch without it.
-  Revisit the pin when upgrading Expo SDK.
+  the scene plugin above: without it, Xcode 27 builds crash at launch on
+  iOS 27. `ios.cocoapods` is pinned to 1.16.2, the version the local Xcode
+  27.2 builds were tested with. On Expo SDK 58, delete the image and
+  CocoaPods pins and the scene plugin, and go back to the `auto` image.
 - `e2e/flows/` — Maestro flow YAML. `redesign-shots.yaml` is a no-op unless
   run with `-e SHOTS=true`; drive it with `e2e/scripts/redesign-shots.sh`
   (iOS simulators, both schemes and orientations, large-text pass; output in
