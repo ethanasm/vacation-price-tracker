@@ -2,7 +2,6 @@
 
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../components/ui/button";
 import {
@@ -11,6 +10,7 @@ import {
   HotelPrefsSection,
   NotificationSection,
 } from "../../../components/trip-form";
+import { useRevealHotelCity } from "../../../components/trip-form/hotel-prefs-section";
 import { useTripForm } from "../../../lib/hooks/use-trip-form";
 import { api, ApiError } from "../../../lib/api";
 import type { Location } from "../../../components/trip-form";
@@ -30,6 +30,12 @@ export default function CreateTripPage() {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { formData, setters, errors, isValid, validate, getPayload } = useTripForm();
+  useRevealHotelCity({
+    trackHotels: formData.trackHotels,
+    city: formData.hotelPrefs.city,
+    isOpen: formData.hotelPrefsOpen,
+    setOpen: setters.setHotelPrefsOpen,
+  });
 
   // Memoized search function that uses static airport data
   const searchLocations = useCallback((query: string): Location[] => {
@@ -78,25 +84,12 @@ export default function CreateTripPage() {
 
   return (
     <>
-      <SignBand title="New trip" back={{ href: "/trips", label: "Trips" }} />
+      <SignBand
+        title="New trip"
+        subtitle="Set up price tracking for your vacation"
+        back={{ href: "/trips", label: "Trips" }}
+      />
       <div className={styles.container}>
-        {/* Header */}
-        <div className={styles.pageHeader}>
-          <button
-            type="button"
-            className={styles.backButton}
-            onClick={() => router.back()}
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <div className={styles.headerContent}>
-            <h1 className={styles.title}>Create New Trip</h1>
-            <p className={styles.subtitle}>
-              Set up price tracking for your vacation
-            </p>
-          </div>
-        </div>
-
         <form className={styles.form} onSubmit={handleSubmit}>
           <TripDetailsSection
             name={formData.name}
@@ -168,7 +161,7 @@ export default function CreateTripPage() {
           <div className={styles.actions}>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               onClick={() => router.back()}
               disabled={isSubmitting}
             >

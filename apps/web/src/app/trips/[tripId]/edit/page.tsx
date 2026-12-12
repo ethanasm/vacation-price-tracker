@@ -2,7 +2,7 @@
 
 import { use, useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../../components/ui/button";
 import {
@@ -12,6 +12,9 @@ import {
   NotificationSection,
   RemovedOffersSection,
 } from "../../../../components/trip-form";
+import { useRevealHotelCity } from "../../../../components/trip-form/hotel-prefs-section";
+import { Panel } from "../../../../components/ui/panel";
+import { EmptyState } from "../../../../components/ui/empty-state";
 import { useTripForm, tripDetailToFormData } from "../../../../lib/hooks/use-trip-form";
 import { api, ApiError } from "../../../../lib/api";
 import type { Purchase, TripDetail } from "../../../../lib/api";
@@ -37,6 +40,12 @@ export default function EditTripPage({
 
   // Initialize form with empty state; will be populated after loading trip
   const { formData, setters, errors, isValid, validate, getPayload } = useTripForm();
+  useRevealHotelCity({
+    trackHotels: formData.trackHotels && !isLoading,
+    city: formData.hotelPrefs.city,
+    isOpen: formData.hotelPrefsOpen,
+    setOpen: setters.setHotelPrefsOpen,
+  });
 
   // Load trip data on mount
   useEffect(() => {
@@ -202,10 +211,10 @@ export default function EditTripPage({
       <>
         <SignBand title="Edit trip" back={{ href: "/trips", label: "Trips" }} />
         <div className={styles.container}>
-          <div className={styles.loadingState}>
-            <Loader2 className="h-8 w-8 animate-spin" />
+          <Panel className={styles.statusPanel} role="status">
+            <Loader2 className={`${styles.spinner} animate-spin`} aria-hidden="true" />
             <p>Loading trip...</p>
-          </div>
+          </Panel>
         </div>
       </>
     );
@@ -217,12 +226,19 @@ export default function EditTripPage({
       <>
         <SignBand title="Edit trip" back={{ href: "/trips", label: "Trips" }} />
         <div className={styles.container}>
-          <div className={styles.errorState}>
-            <h2>{loadError || "Trip not found"}</h2>
-            <Button variant="outline" onClick={() => router.push("/trips")}>
-              <ArrowLeft className="h-4 w-4" /> Back to trips
-            </Button>
-          </div>
+          <Panel>
+            <EmptyState
+              icon={AlertTriangle}
+              tone="stop"
+              title={loadError || "Trip not found"}
+              body=""
+              action={
+                <Button variant="outline" onClick={() => router.push("/trips")}>
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to trips
+                </Button>
+              }
+            />
+          </Panel>
         </div>
       </>
     );
@@ -230,25 +246,12 @@ export default function EditTripPage({
 
   return (
     <>
-      <SignBand title="Edit trip" back={{ href: `/trips/${tripId}`, label: "Trip" }} />
+      <SignBand
+        title="Edit trip"
+        subtitle={`Update settings for "${trip.name}"`}
+        back={{ href: `/trips/${tripId}`, label: "Trip" }}
+      />
       <div className={styles.container}>
-        {/* Header */}
-        <div className={styles.pageHeader}>
-          <button
-            type="button"
-            className={styles.backButton}
-            onClick={() => router.push(`/trips/${tripId}`)}
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <div className={styles.headerContent}>
-            <h1 className={styles.title}>Edit Trip</h1>
-            <p className={styles.subtitle}>
-              Update settings for &quot;{trip.name}&quot;
-            </p>
-          </div>
-        </div>
-
         <form className={styles.form} onSubmit={handleSubmit}>
           <TripDetailsSection
             name={formData.name}
@@ -333,7 +336,7 @@ export default function EditTripPage({
           <div className={styles.actions}>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               onClick={() => router.push(`/trips/${tripId}`)}
               disabled={isSubmitting}
             >

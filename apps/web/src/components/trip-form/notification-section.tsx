@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { Bell } from "lucide-react";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -13,6 +14,7 @@ import {
 } from "../ui/select";
 import { THRESHOLD_TYPES } from "./constants";
 import type { TripFormErrors } from "./types";
+import shared from "./form-section.module.css";
 import styles from "./notification-section.module.css";
 
 export interface NotificationSectionProps {
@@ -37,18 +39,16 @@ export function NotificationSection({
   onThresholdValueChange,
   onEmailEnabledChange,
 }: NotificationSectionProps) {
+  const emailId = useId();
   return (
-    <div className={styles.section}>
-      <div className={styles.sectionHeader}>
-        <div className={styles.sectionTitle}>
-          <Bell className={styles.sectionIcon} />
-          <span className={styles.sectionTitleText}>Price Alerts</span>
-        </div>
+    <section className={shared.section}>
+      <div className={shared.sectionHeader}>
+        <h2 className={shared.sectionTitle}>Price Alerts</h2>
       </div>
-      <div className={styles.sectionContent}>
-        <div className={styles.gridTwo}>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Alert me when</Label>
+      <div className={shared.sectionContent}>
+        <div className={shared.gridTwo}>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Alert me when</Label>
             <Select value={thresholdType} onValueChange={onThresholdTypeChange}>
               <SelectTrigger>
                 <SelectValue />
@@ -62,8 +62,8 @@ export function NotificationSection({
               </SelectContent>
             </Select>
           </div>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Drops below</Label>
+          <div className={shared.field}>
+            <Label className={shared.fieldLabel}>Drops below</Label>
             <div className={styles.currencyInput}>
               <span className={styles.currencySymbol}>$</span>
               <Input
@@ -76,32 +76,40 @@ export function NotificationSection({
               />
             </div>
             {errors.thresholdValue && (
-              <span className={styles.fieldError}>{errors.thresholdValue}</span>
+              <span className={shared.fieldError}>{errors.thresholdValue}</span>
             )}
           </div>
         </div>
 
         {adjustmentReason && (
           <p className={styles.adjustmentReason} data-testid="alert-adjustment-reason">
+            <Bell className={styles.adjustmentIcon} aria-hidden="true" />
             {adjustmentReason}
           </p>
         )}
 
         <div>
-          <div className={styles.toggleRow}>
-            <div className={styles.toggleLabel}>
-              <span className={styles.toggleTitle}>Email Notifications</span>
-              <span className={styles.toggleDescription}>
-                Get notified via email when prices drop
-              </span>
-            </div>
+          <div className={shared.toggleRow}>
             <Switch
+              id={`${emailId}-switch`}
               checked={emailEnabled}
               onCheckedChange={onEmailEnabledChange}
+              aria-labelledby={`${emailId}-label`}
+              aria-describedby={`${emailId}-hint`}
             />
+            <Label
+              id={`${emailId}-label`}
+              htmlFor={`${emailId}-switch`}
+              className={shared.toggleText}
+            >
+              Email Notifications
+            </Label>
           </div>
+          <span id={`${emailId}-hint`} className={`${shared.fieldHint} ${styles.emailHint}`}>
+            Get notified via email when prices drop
+          </span>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

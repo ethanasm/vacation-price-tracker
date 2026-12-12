@@ -147,17 +147,15 @@ describe("CreateTripPage", () => {
     expect(screen.getByTestId("notification-section")).toBeInTheDocument();
   });
 
-  it("navigates back when the header button is clicked", async () => {
-    const user = userEvent.setup();
+  it("shows the title and subtitle in the sign band with a link back to trips", () => {
     mockUseTripForm.mockReturnValue(createHookReturn());
 
     render(<CreateTripPage />);
 
-    const backButton = screen.getAllByRole("button")[0];
-    expect(backButton).toBeInTheDocument();
-
-    await user.click(backButton);
-    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { level: 1, name: "New trip" })).toBeInTheDocument();
+    expect(screen.getByText("Set up price tracking for your vacation")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Trips" })).toHaveAttribute("href", "/trips");
+    expect(screen.queryByRole("button", { name: "" })).not.toBeInTheDocument();
   });
 
   it("navigates back when cancel is clicked", async () => {

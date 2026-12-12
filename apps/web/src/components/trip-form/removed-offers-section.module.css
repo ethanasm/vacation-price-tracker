@@ -1,123 +1,53 @@
-.section {
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-card);
-  overflow: hidden;
-  width: 100%;
-}
-
-.sectionHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--aurora-hairline);
-}
-
-.sectionTitle {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.sectionIcon {
-  width: 20px;
-  height: 20px;
-  color: var(--aurora-violet-text);
-}
-
-.sectionTitleText {
-  font-weight: 700;
-  color: var(--aurora-ink);
-  font-size: 15px;
-}
-
-.sectionContent {
-  padding: 1.25rem 1.5rem;
-  display: grid;
-  gap: 1.25rem;
-}
-
 .emptyState {
   margin: 0;
-  font-size: 0.875rem;
-  color: var(--aurora-body-2);
+  color: var(--wf-muted);
+  line-height: 1.45;
 }
 
-.group {
-  display: grid;
-  gap: 0.5rem;
+.group + .group {
+  margin-top: 12px;
 }
 
 .groupTitle {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--aurora-body-2);
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--wf-ink);
 }
 
 .groupIcon {
-  width: 14px;
-  height: 14px;
-  color: var(--aurora-faint);
+  width: 16px;
+  height: 16px;
 }
 
 .list {
-  list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
+  list-style: none;
 }
 
 .row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--aurora-hairline);
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 2px solid var(--wf-bg);
 }
 
-.row:last-child {
-  border-bottom: none;
+.row:first-child {
+  border-top: 0;
 }
 
 .label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.875rem;
-  color: var(--aurora-ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .restoreButton {
-  flex-shrink: 0;
-  padding: 4px 10px;
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-chip);
-  background: transparent;
-  color: var(--aurora-violet-text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.restoreButton:hover:not(:disabled) {
-  background: var(--aurora-surface-2);
-}
-
-.restoreButton:focus-visible {
-  outline: 2px solid var(--aurora-violet-text);
-  outline-offset: 2px;
-}
-
-.restoreButton:disabled {
-  opacity: 0.5;
-  cursor: default;
+  flex: none;
 }

@@ -276,7 +276,7 @@ describe("EditTripPage", () => {
       // Initially shows loading (briefly)
       // Then loads the trip
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
     });
   });
@@ -310,7 +310,7 @@ describe("EditTripPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
         expect(
           screen.getByText('Update settings for "Test Vacation"')
         ).toBeInTheDocument();
@@ -398,7 +398,7 @@ describe("EditTripPage", () => {
 
       // Wait for form to load
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
       // Click Save Changes button - waitFor handles async state updates
@@ -461,7 +461,7 @@ describe("EditTripPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
       const saveButton = screen.getByRole("button", { name: "Save Changes" });
@@ -484,7 +484,7 @@ describe("EditTripPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
       const saveButton = screen.getByRole("button", { name: "Save Changes" });
@@ -508,7 +508,7 @@ describe("EditTripPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
       const saveButton = screen.getByRole("button", { name: "Save Changes" });
@@ -531,7 +531,7 @@ describe("EditTripPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
       const saveButton = screen.getByRole("button", { name: "Save Changes" });
@@ -554,7 +554,7 @@ describe("EditTripPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
       const saveButton = screen.getByRole("button", { name: "Save Changes" });
@@ -604,7 +604,7 @@ describe("EditTripPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
       const cancelButton = screen.getByRole("button", { name: "Cancel" });
@@ -615,22 +615,18 @@ describe("EditTripPage", () => {
       expect(mockRouterPush).toHaveBeenCalledWith("/trips/test-trip");
     });
 
-    it("navigates back to trip details when back button is clicked", async () => {
+    it("links back to trip details from the sign band", async () => {
       await act(async () => {
         render(<TestWrapper tripId="test-trip" />);
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
       });
 
-      // The back button is a button element before the header content
-      const backButton = screen.getByRole("button", { name: "" });
-      await act(async () => {
-        fireEvent.click(backButton);
-      });
-
-      expect(mockRouterPush).toHaveBeenCalledWith("/trips/test-trip");
+      expect(screen.getByRole("link", { name: "Trip" })).toHaveAttribute("href", "/trips/test-trip");
+      // No unlabelled icon button is left in the page header.
+      expect(screen.queryByRole("button", { name: "" })).not.toBeInTheDocument();
     });
 
     it("navigates to trips list when back button is clicked in error state", async () => {
@@ -791,7 +787,7 @@ describe("EditTripPage", () => {
       });
 
       expect(screen.getByText("United UA508")).toBeInTheDocument();
-      expect(screen.getByText("Edit Trip")).toBeInTheDocument();
+      expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
     });
   });
 

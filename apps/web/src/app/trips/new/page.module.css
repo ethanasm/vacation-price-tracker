@@ -1,325 +1,40 @@
-/* Page layout - scroll at page level for edge scrollbar */
+/* The page scrolls here, so the scrollbar sits at the window edge. */
 .container {
   width: 100%;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 1rem 3rem;
+  padding: 16px 16px 48px;
 }
 
-/* Inner wrapper for max-width centering */
+/* One 760 column. */
 .container > * {
-  max-width: 720px;
+  max-width: 760px;
   margin-left: auto;
   margin-right: auto;
 }
 
-/* Page header */
-.pageHeader {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 2rem;
-}
-
-.backButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  color: var(--aurora-ink);
-  transition: all 0.2s ease;
-  cursor: pointer;
-}
-
-.backButton:hover {
-  background: var(--aurora-surface-2);
-  box-shadow: var(--aurora-shadow-soft);
-  transform: translateY(-1px);
-}
-
-.headerContent {
-  flex: 1;
-}
-
-.title {
-  font-family: var(--font-display), "Space Grotesk", sans-serif;
-  font-size: 1.75rem;
-  font-weight: 800;
-  color: var(--aurora-ink);
-  margin: 0 0 0.25rem 0;
-}
-
-.subtitle {
-  font-size: 0.9rem;
-  color: var(--aurora-muted);
-  margin: 0;
-}
-
-/* Form sections */
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-  width: 100%;
-}
-
-.section {
-  background: var(--aurora-card);
-  border: 1px solid var(--aurora-hairline);
-  border-radius: var(--aurora-radius-card);
-  box-shadow: var(--aurora-shadow-card);
-  overflow: hidden;
-  width: 100%;
-}
-
-.sectionHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--aurora-hairline);
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.2s ease;
-}
-
-.sectionHeader:hover {
-  background: var(--aurora-surface-2);
-}
-
-.sectionHeaderStatic {
-  cursor: default;
-}
-
-.sectionHeaderStatic:hover {
-  background: transparent;
-}
-
-.sectionTitle {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.sectionIcon {
-  width: 20px;
-  height: 20px;
-  color: var(--aurora-violet-text);
-}
-
-.sectionTitleText {
-  font-weight: 700;
-  color: var(--aurora-ink);
-  font-size: 15px;
-}
-
-.sectionBadge {
-  font-size: 0.75rem;
-  color: var(--aurora-body-2);
-  background: var(--aurora-chip);
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.375rem;
-}
-
-.chevron {
-  width: 20px;
-  height: 20px;
-  color: var(--aurora-faint);
-  transition: transform 0.2s ease;
-}
-
-.chevronOpen {
-  transform: rotate(180deg);
-}
-
-.sectionContent {
-  padding: 1.5rem;
-  display: grid;
-  gap: 1.25rem;
-}
-
-.sectionCollapsed {
-  display: none;
-}
-
-/* Form grid layouts */
-.gridTwo {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-
-.gridThree {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 1rem;
-}
-
-@media (max-width: 640px) {
-  .gridTwo,
-  .gridThree {
-    grid-template-columns: 1fr;
+@media (min-width: 700px) {
+  .container {
+    padding: 24px 24px 64px;
   }
 }
 
-/* Form field */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+.form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
 }
 
-.fieldLabel {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--aurora-body-2);
-}
-
-.fieldHint {
-  font-size: 0.75rem;
-  color: var(--aurora-muted);
-}
-
-.fieldError {
-  font-size: 0.75rem;
-  color: var(--destructive, #dc2626);
-}
-
-/* Toggle row */
-.toggleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 0;
-  border-bottom: 1px solid var(--aurora-hairline);
-}
-
-.toggleRow:last-child {
-  border-bottom: none;
-}
-
-.toggleLabel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-
-.toggleTitle {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--aurora-ink);
-}
-
-.toggleDescription {
-  font-size: 0.75rem;
-  color: var(--aurora-muted);
-}
-
-/* Tag input */
-.tagInput {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  min-height: 42px;
-  border: 1px solid var(--aurora-hairline-2);
-  border-radius: 0.75rem;
-  background: var(--aurora-surface);
-}
-
-.tagInput:focus-within {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--aurora-selected-border);
-  border-color: var(--aurora-selected-border);
-  background: var(--aurora-card);
-}
-
-.tag {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.25rem 0.5rem;
-  background: var(--aurora-chip);
-  color: var(--aurora-on-chip);
-  border-radius: 0.375rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.tagRemove {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.tagRemove:hover {
-  background: var(--aurora-selected-border);
-}
-
-.tagInputField {
-  flex: 1;
-  min-width: 100px;
-  border: none;
-  background: transparent;
-  outline: none;
-  font-size: 0.875rem;
-  padding: 0.25rem;
-}
-
-/* Form actions */
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 1rem;
-  padding-top: 1rem;
+  gap: 8px;
+  margin-top: 4px;
 }
 
-/* Airport input with icon */
-.airportInput {
-  position: relative;
-}
-
-.airportIcon {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 18px;
-  height: 18px;
-  color: var(--aurora-muted);
-  pointer-events: none;
-}
-
-.airportInput input {
-  padding-left: 40px;
-  text-transform: uppercase;
-}
-
-/* Currency input */
-.currencyInput {
-  position: relative;
-}
-
-.currencySymbol {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 0.875rem;
-  color: var(--aurora-muted);
-  pointer-events: none;
-}
-
-.currencyInput input {
-  padding-left: 28px;
+.skeletonPanel {
+  display: grid;
+  gap: 16px;
 }

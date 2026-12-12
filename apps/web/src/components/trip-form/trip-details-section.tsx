@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin } from "lucide-react";
+import { useId } from "react";
 import { addDays } from "date-fns";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -16,7 +16,7 @@ import {
 import { TRAVELER_COUNTS } from "./constants";
 import { AirportAutocomplete, type Location } from "./airport-autocomplete";
 import type { TripFormErrors } from "./types";
-import styles from "./trip-details-section.module.css";
+import styles from "./form-section.module.css";
 
 export interface TripDetailsSectionProps {
   name: string;
@@ -61,14 +61,12 @@ export function TripDetailsSection({
 }: TripDetailsSectionProps) {
   const today = new Date();
   const maxDate = addDays(today, 359);
+  const roundTripLabelId = useId();
 
   return (
-    <div className={styles.section}>
+    <section className={styles.section}>
       <div className={styles.sectionHeader}>
-        <div className={styles.sectionTitle}>
-          <MapPin className={styles.sectionIcon} />
-          <span className={styles.sectionTitleText}>Trip Details</span>
-        </div>
+        <h2 className={styles.sectionTitle}>Trip Details</h2>
       </div>
       <div className={styles.sectionContent}>
         {/* Trip Name */}
@@ -103,8 +101,11 @@ export function TripDetailsSection({
               icon="departure"
               searchLocations={searchLocations}
             />
-            <span className={styles.fieldError}>
-              {errors.originAirport ?? " "}
+            <span
+              className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
+              data-empty={!errors.originAirport}
+            >
+              {errors.originAirport ?? "\u00a0"}
             </span>
           </div>
           <div className={styles.field}>
@@ -120,8 +121,11 @@ export function TripDetailsSection({
               icon="arrival"
               searchLocations={searchLocations}
             />
-            <span className={styles.fieldError}>
-              {errors.destinationCode ?? " "}
+            <span
+              className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
+              data-empty={!errors.destinationCode}
+            >
+              {errors.destinationCode ?? "\u00a0"}
             </span>
           </div>
         </div>
@@ -131,6 +135,7 @@ export function TripDetailsSection({
           <div className={styles.field}>
             <Label className={styles.fieldLabel}>Departure Date</Label>
             <DatePicker
+              className="whitespace-normal"
               date={departDate}
               onSelect={onDepartDateChange}
               placeholder="Select departure"
@@ -145,6 +150,7 @@ export function TripDetailsSection({
             <div className={styles.field}>
               <Label className={styles.fieldLabel}>Return Date</Label>
               <DatePicker
+                className="whitespace-normal"
                 date={returnDate}
                 onSelect={onReturnDateChange}
                 placeholder="Select return"
@@ -178,16 +184,24 @@ export function TripDetailsSection({
           </div>
           <div className={styles.field}>
             <Label className={styles.fieldLabel}>Trip Type</Label>
-            <div
-              className={styles.toggleRow}
-              style={{ padding: "0.5rem 0", border: "none" }}
-            >
-              <span className={styles.toggleTitle}>Round Trip</span>
-              <Switch checked={isRoundTrip} onCheckedChange={onIsRoundTripChange} />
+            <div className={styles.toggleRow}>
+              <Switch
+                checked={isRoundTrip}
+                onCheckedChange={onIsRoundTripChange}
+                id={`${roundTripLabelId}-switch`}
+                aria-labelledby={roundTripLabelId}
+              />
+              <Label
+                id={roundTripLabelId}
+                htmlFor={`${roundTripLabelId}-switch`}
+                className={styles.toggleText}
+              >
+                Round Trip
+              </Label>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CollapsibleSection } from "../components/trip-form/collapsible-section";
 
@@ -11,7 +11,6 @@ describe("CollapsibleSection", () => {
     render(
       <CollapsibleSection
         title="Flight Preferences"
-        icon={<span>icon</span>}
         badge="Optional"
         isOpen
         onToggle={jest.fn()}
@@ -25,14 +24,13 @@ describe("CollapsibleSection", () => {
     expect(screen.getByText("Section Body")).toBeInTheDocument();
   });
 
-  it("calls onToggle on click and Enter", async () => {
+  it("is a native button, so click and Enter both toggle", async () => {
     const onToggle = jest.fn();
     const user = userEvent.setup();
 
     render(
       <CollapsibleSection
         title="Details"
-        icon={<span>icon</span>}
         isOpen={false}
         onToggle={onToggle}
       >
@@ -40,11 +38,15 @@ describe("CollapsibleSection", () => {
       </CollapsibleSection>
     );
 
-    const header = screen.getByRole("button");
+    const header = screen.getByRole("button", { name: "Details" });
+    expect(header.tagName).toBe("BUTTON");
+    expect(header).toHaveAttribute("type", "button");
     await user.click(header);
-    fireEvent.keyDown(header, { key: "Enter" });
+    header.focus();
+    await user.keyboard("{Enter}");
 
     expect(onToggle).toHaveBeenCalledTimes(2);
     expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(header).toHaveAttribute("aria-controls", screen.getByText("Content").parentElement?.id);
   });
 });
