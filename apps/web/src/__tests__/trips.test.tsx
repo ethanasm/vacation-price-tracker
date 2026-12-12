@@ -1,5 +1,4 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import DashboardLayout from "../app/trips/layout";
 
 // Mock next/navigation
@@ -20,31 +19,6 @@ jest.mock("../context/AuthContext", () => ({
   useAuth: () => mockUseAuth(),
 }));
 
-// Mock ThemeContext
-jest.mock("../context/ThemeContext", () => ({
-  useTheme: () => ({
-    mode: "system",
-    theme: "light",
-    setMode: jest.fn(),
-  }),
-}));
-
-// Mock CSS modules
-jest.mock("../app/trips/page.module.css", () => ({
-  main: "main",
-  loadingState: "loadingState",
-  header: "header",
-  brandSection: "brandSection",
-  brandIcon: "brandIcon",
-  brandName: "brandName",
-  userSection: "userSection",
-  userCard: "userCard",
-  avatar: "avatar",
-  userDetails: "userDetails",
-  greeting: "greeting",
-  userName: "userName",
-}));
-
 // Mock PlaneLoader component
 jest.mock("../components/ui/plane-loader", () => ({
   PlaneLoader: ({ message }: { message?: string }) => (
@@ -58,10 +32,10 @@ describe("DashboardLayout", () => {
     mockLogout.mockResolvedValue(undefined);
   });
 
-  it("shows skeleton avatar while auth is loading", () => {
+  it("renders its children without drawing a header (pages render their own SignBand)", () => {
     mockUseAuth.mockReturnValue({
-      user: null,
-      isLoading: true,
+      user: { id: "123", email: "test@example.com" },
+      isLoading: false,
       logout: mockLogout,
     });
 
@@ -71,93 +45,10 @@ describe("DashboardLayout", () => {
       </DashboardLayout>,
     );
 
-    // Shows skeleton avatar with "--" placeholder while loading
-    expect(screen.getByText("--")).toBeInTheDocument();
-    // Children are still rendered (loading state is handled by individual pages)
     expect(screen.getByText("Child content")).toBeInTheDocument();
-  });
-
-  it("displays user name when authenticated", async () => {
-    mockUseAuth.mockReturnValue({
-      user: { id: "123", email: "test.user@example.com" },
-      isLoading: false,
-      logout: mockLogout,
-    });
-
-    render(
-      <DashboardLayout>
-        <div>Child content</div>
-      </DashboardLayout>,
-    );
-
-    await waitFor(() => {
-      // getDisplayName converts "test.user" to "Test User"
-      expect(screen.getByText("Test User")).toBeInTheDocument();
-    });
-  });
-
-  it("shows Settings and Sign out in the account menu", async () => {
-    const user = userEvent.setup();
-    mockUseAuth.mockReturnValue({
-      user: { id: "123", email: "test@example.com" },
-      isLoading: false,
-      logout: mockLogout,
-    });
-
-    render(
-      <DashboardLayout>
-        <div>Child content</div>
-      </DashboardLayout>,
-    );
-
-    await user.click(screen.getByTitle("Account menu"));
-
-    expect(await screen.findByRole("menuitem", { name: /settings/i })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /sign out/i })).toBeInTheDocument();
-  });
-
-  it("navigates to settings from the account menu", async () => {
-    const user = userEvent.setup();
-    mockUseAuth.mockReturnValue({
-      user: { id: "123", email: "test@example.com" },
-      isLoading: false,
-      logout: mockLogout,
-    });
-
-    render(
-      <DashboardLayout>
-        <div>Child content</div>
-      </DashboardLayout>,
-    );
-
-    await user.click(screen.getByTitle("Account menu"));
-    await user.click(await screen.findByRole("menuitem", { name: /settings/i }));
-
-    expect(mockPush).toHaveBeenCalledWith("/trips/settings");
-  });
-
-  it("calls logout and redirects when sign out clicked", async () => {
-    const user = userEvent.setup();
-
-    mockUseAuth.mockReturnValue({
-      user: { id: "123", email: "test@example.com" },
-      isLoading: false,
-      logout: mockLogout,
-    });
-
-    render(
-      <DashboardLayout>
-        <div>Child content</div>
-      </DashboardLayout>,
-    );
-
-    await user.click(screen.getByTitle("Account menu"));
-    await user.click(await screen.findByRole("menuitem", { name: /sign out/i }));
-
-    await waitFor(() => {
-      expect(mockLogout).toHaveBeenCalledTimes(1);
-      expect(mockPush).toHaveBeenCalledWith("/");
-    });
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(mockLogout).not.toHaveBeenCalled();
   });
 
   it("clears the dead session and returns to landing when auth resolves signed-out", async () => {
@@ -172,9 +63,6 @@ describe("DashboardLayout", () => {
         <div>Child content</div>
       </DashboardLayout>,
     );
-
-    // Component shows the skeleton shell while the self-heal kicks in
-    expect(screen.getByText("--")).toBeInTheDocument();
 
     // The middleware let the request through on a cookie the server had
     // revoked; the layout clears it and sends the visitor back to landing.

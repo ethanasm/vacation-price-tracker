@@ -15,6 +15,7 @@ import { Switch } from "../../../components/ui/switch";
 import { Label } from "../../../components/ui/label";
 import { Button } from "../../../components/ui/button";
 import { useAuth } from "../../../context/AuthContext";
+import { SignBand } from "../../../components/shell/sign-band";
 import { api, type AppSettingItem, type FeatureFlagItem } from "../../../lib/api";
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
@@ -197,11 +198,14 @@ export default function SettingsPage() {
   // Middleware redirects unauthenticated users; show a shell while auth loads.
   if (isLoading || !user) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-2xl px-4 py-8 text-muted-foreground">
-          Loading…
+      <>
+        <SignBand title="Settings" back={{ href: "/trips", label: "Trips" }} />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-2xl px-4 py-8 text-muted-foreground">
+            Loading…
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -232,6 +236,8 @@ export default function SettingsPage() {
     // route must scroll internally — without this wrapper the page clips at
     // the viewport and content below the fold (e.g. the Admin card's last
     // rows) is unreachable.
+    <>
+    <SignBand title="Settings" back={{ href: "/trips", label: "Trips" }} />
     <div
       data-testid="settings-scroll-region"
       className="min-h-0 flex-1 overflow-y-auto"
@@ -279,5 +285,6 @@ export default function SettingsPage() {
         {user.is_admin && <AdminFlagsCard />}
       </div>
     </div>
+    </>
   );
 }

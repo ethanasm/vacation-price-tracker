@@ -1,7 +1,10 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { SignBand } from "@/components/shell/sign-band";
 
 export default function EditTripLoading() {
   return (
+    <>
+    <SignBand title="Edit trip" back={{ href: "/trips", label: "Trips" }} />
     <div className="w-full max-w-[800px] mx-auto px-4 pb-12 flex-1 overflow-y-auto">
       {/* Header */}
       <div className="flex items-center gap-4 mb-8">
@@ -42,5 +45,6 @@ export default function EditTripLoading() {
         </div>
       </div>
     </div>
+    </>
   );
 }

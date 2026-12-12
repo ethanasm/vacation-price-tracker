@@ -3,6 +3,9 @@ import { render, screen, waitFor, fireEvent, act } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 // Radix >= 2.1.17 applies pointer-events: none scroll-locking that jsdom cannot
 // resolve back to "auto" via stylesheets, so user-event would refuse every click
 // on open menus/dialogs. Real browsers route these clicks fine — skip the check.

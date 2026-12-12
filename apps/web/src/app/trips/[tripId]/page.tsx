@@ -94,6 +94,7 @@ import {
 } from "@/lib/purchases";
 import { MarkBoughtDialog, type MarkBoughtRequest } from "@/components/aurora/mark-bought-dialog";
 import { PurchaseRecord } from "@/components/aurora/purchase-record";
+import { SignBand } from "@/components/shell/sign-band";
 import styles from "./page.module.css";
 
 /**
@@ -1017,6 +1018,8 @@ function HotelsList({
 
 function LoadingSkeleton() {
   return (
+    <>
+    <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
     <div className={styles.containerCompact}>
       <div className={styles.header}>
         <div className={styles.headerRow1}>
@@ -1045,6 +1048,7 @@ function LoadingSkeleton() {
         </Card>
       </div>
     </div>
+    </>
   );
 }
 
@@ -1056,15 +1060,18 @@ function ErrorState({
   onBack: () => void;
 }) {
   return (
-    <div className={styles.container}>
-      <div className={styles.errorState}>
-        <AlertCircle className="h-12 w-12 text-destructive mb-4" />
-        <h2>{error}</h2>
-        <Button variant="outline" onClick={onBack}>
-          <ArrowLeft className="h-4 w-4 mr-2" /> Back to trips
-        </Button>
+    <>
+      <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
+      <div className={styles.container}>
+        <div className={styles.errorState}>
+          <AlertCircle className="h-12 w-12 text-destructive mb-4" />
+          <h2>{error}</h2>
+          <Button variant="outline" onClick={onBack}>
+            <ArrowLeft className="h-4 w-4 mr-2" /> Back to trips
+          </Button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -1512,6 +1519,8 @@ export default function TripDetailPage({
     ));
 
   return (
+    <>
+    <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
     <div className={styles.containerCompact}>
       {/* Header */}
       <div className={`${styles.header} ${styles.stickyRegion}`}>
@@ -1880,5 +1889,6 @@ export default function TripDetailPage({
         </div>
       )}
     </div>
+    </>
   );
 }

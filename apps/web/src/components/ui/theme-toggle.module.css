@@ -1,0 +1,44 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--wf-sign-ink);
+  border-radius: var(--wf-radius-control);
+  background: transparent;
+  color: var(--wf-sign-ink);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trigger:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.trigger:focus-visible {
+  outline: 3px solid var(--wf-sign-ink);
+  outline-offset: 2px;
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+/* Compact: icon only. The button keeps its accessible name via aria-label. */
+.label {
+  display: none;
+}
+
+@media (min-width: 700px) {
+  .label {
+    display: inline;
+  }
+}

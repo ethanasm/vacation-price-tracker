@@ -1,8 +1,11 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { SignBand } from "@/components/shell/sign-band";
 import styles from "./page.module.css";
 
 export default function NewTripLoading() {
   return (
+    <>
+    <SignBand title="New trip" back={{ href: "/trips", label: "Trips" }} />
     <div className={styles.container}>
       {/* Header */}
       <div className={styles.pageHeader}>
@@ -46,5 +49,6 @@ export default function NewTripLoading() {
         </div>
       </div>
     </div>
+    </>
   );
 }

@@ -1,0 +1,56 @@
+/* Menus open from the sign band but render in a portal on the page body, so
+   they use the normal surface tokens (they flip with the theme; the band does not). */
+.menu {
+  background: var(--wf-surface);
+  color: var(--wf-ink);
+  border: 2px solid var(--wf-ink);
+  border-radius: var(--wf-radius-panel);
+  padding: 6px;
+  min-width: 210px;
+  z-index: 50;
+}
+
+.heading {
+  display: block;
+  padding: 8px 12px 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--wf-muted);
+  overflow-wrap: anywhere;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--wf-radius-chip);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+}
+
+.item:focus-visible,
+.item[data-highlighted] {
+  background: var(--wf-soft);
+}
+
+.item[aria-checked="true"] {
+  background: var(--wf-soft);
+}
+
+.check {
+  margin-left: auto;
+  width: 16px;
+  height: 16px;
+}
+
+.rule {
+  border: 0;
+  border-top: 2px solid var(--wf-bg);
+  margin: 6px 0;
+  height: 0;
+}

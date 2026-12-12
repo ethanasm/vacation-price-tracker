@@ -4,6 +4,9 @@ import { toast } from "sonner";
 import SettingsPage from "./page";
 import { api } from "../../../lib/api";
 
+// The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),

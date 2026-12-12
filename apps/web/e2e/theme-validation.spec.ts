@@ -36,20 +36,20 @@ async function assertModeMatches(page: Page, mode: Mode) {
 }
 
 async function openThemeMenu(page: Page) {
-  const toggle = page.getByRole("button", { name: /toggle theme/i });
+  const toggle = page.getByRole("button", { name: /^theme:/i });
   await expect(toggle).toBeVisible({ timeout: 5_000 });
   await toggle.click();
 }
 
 async function toggleToDark(page: Page) {
   await openThemeMenu(page);
-  await page.getByRole("menuitem", { name: /^dark$/i }).click();
+  await page.getByRole("menuitemradio", { name: /^dark$/i }).click();
   await expect(page.locator("html")).toHaveClass(/dark/, { timeout: 5_000 });
 }
 
 async function toggleToLight(page: Page) {
   await openThemeMenu(page);
-  await page.getByRole("menuitem", { name: /^light$/i }).click();
+  await page.getByRole("menuitemradio", { name: /^light$/i }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/, { timeout: 5_000 });
 }
 

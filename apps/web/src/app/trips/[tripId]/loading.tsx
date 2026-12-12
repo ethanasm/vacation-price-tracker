@@ -1,9 +1,12 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent } from "@/components/ui/card";
+import { SignBand } from "@/components/shell/sign-band";
 import styles from "./page.module.css";
 
 export default function TripDetailLoading() {
   return (
+    <>
+    <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />
     <div className={styles.containerCompact}>
       {/* Header */}
       <div className={styles.header}>
@@ -67,5 +70,6 @@ export default function TripDetailLoading() {
         </Card>
       </div>
     </div>
+    </>
   );
 }

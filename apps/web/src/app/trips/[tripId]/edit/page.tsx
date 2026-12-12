@@ -18,6 +18,7 @@ import type { Purchase, TripDetail } from "../../../../lib/api";
 import { PURCHASE_COPY, UNDO_FAILED, boughtSides, purchaseOf } from "../../../../lib/purchases";
 import type { Location } from "../../../../components/trip-form";
 import { logClientEvent, errorMessage } from "../../../../lib/telemetry";
+import { SignBand } from "../../../../components/shell/sign-band";
 import styles from "./page.module.css";
 
 export default function EditTripPage({
@@ -198,30 +199,38 @@ export default function EditTripPage({
   // Loading state
   if (isLoading) {
     return (
-      <div className={styles.container}>
-        <div className={styles.loadingState}>
-          <Loader2 className="h-8 w-8 animate-spin" />
-          <p>Loading trip...</p>
+      <>
+        <SignBand title="Edit trip" back={{ href: "/trips", label: "Trips" }} />
+        <div className={styles.container}>
+          <div className={styles.loadingState}>
+            <Loader2 className="h-8 w-8 animate-spin" />
+            <p>Loading trip...</p>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   // Error state
   if (loadError || !trip) {
     return (
-      <div className={styles.container}>
-        <div className={styles.errorState}>
-          <h2>{loadError || "Trip not found"}</h2>
-          <Button variant="outline" onClick={() => router.push("/trips")}>
-            <ArrowLeft className="h-4 w-4" /> Back to trips
-          </Button>
+      <>
+        <SignBand title="Edit trip" back={{ href: "/trips", label: "Trips" }} />
+        <div className={styles.container}>
+          <div className={styles.errorState}>
+            <h2>{loadError || "Trip not found"}</h2>
+            <Button variant="outline" onClick={() => router.push("/trips")}>
+              <ArrowLeft className="h-4 w-4" /> Back to trips
+            </Button>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
+    <>
+    <SignBand title="Edit trip" back={{ href: `/trips/${tripId}`, label: "Trip" }} />
     <div className={styles.container}>
       {/* Header */}
       <div className={styles.pageHeader}>
@@ -336,5 +345,6 @@ export default function EditTripPage({
         </div>
       </form>
     </div>
+    </>
   );
 }

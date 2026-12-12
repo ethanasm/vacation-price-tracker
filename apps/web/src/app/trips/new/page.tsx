@@ -15,6 +15,7 @@ import { useTripForm } from "../../../lib/hooks/use-trip-form";
 import { api, ApiError } from "../../../lib/api";
 import type { Location } from "../../../components/trip-form";
 import { logClientEvent, errorMessage } from "../../../lib/telemetry";
+import { SignBand } from "../../../components/shell/sign-band";
 import styles from "./page.module.css";
 
 /**
@@ -76,6 +77,8 @@ export default function CreateTripPage() {
   };
 
   return (
+    <>
+    <SignBand title="New trip" back={{ href: "/trips", label: "Trips" }} />
     <div className={styles.container}>
       {/* Header */}
       <div className={styles.pageHeader}>
@@ -177,5 +180,6 @@ export default function CreateTripPage() {
         </div>
       </form>
     </div>
+    </>
   );
 }
