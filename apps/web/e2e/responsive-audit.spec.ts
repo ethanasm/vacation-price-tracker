@@ -429,7 +429,7 @@ for (const route of AUDIT_ROUTES) {
     const lines = failures.map(
       (f) => `${f.kind} @ ${f.width}${f.zoom ? " zoom" : ""} ${f.theme} on ${f.route}: ${f.detail}`,
     );
-    // Always print the raw findings so rows can be written from the output.
+    // Always print the raw findings so a failure can be read from the output.
     // eslint-disable-next-line no-console
     console.log(`AUDIT_FINDINGS ${JSON.stringify(failures)}`);
     expect(lines, lines.join("\n")).toEqual([]);

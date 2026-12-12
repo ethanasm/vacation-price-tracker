@@ -5,7 +5,9 @@
  * redesign removed, so they cannot come back:
  *
  * - `hex`             a quoted hex colour literal (`'#FFFFFF'`)
- * - `rgba`            an `rgba(` colour literal
+ * - `colour-fn`       a colour function literal: `rgb(`, `rgba(`, `hsl(`, `hwb(`,
+ *                     `lab(`, `lch(`, `oklab(`, `oklch(` (lower case, so copy such as
+ *                     "Lab (" passes)
  * - `tokens-import`   a static `tokens` / `lightTokens` / `darkTokens` import
  *                     from the theme (screens read colours via `useTheme()`)
  * - `gradient-button` a `GradientButton` import or JSX use
@@ -21,7 +23,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-export const CHECKS = ['hex', 'rgba', 'tokens-import', 'gradient-button', 'linear-gradient'] as const;
+export const CHECKS = ['hex', 'colour-fn', 'tokens-import', 'gradient-button', 'linear-gradient'] as const;
 export type Check = (typeof CHECKS)[number];
 
 export interface Finding {
@@ -31,7 +33,7 @@ export interface Finding {
 
 const PATTERNS: Record<Check, RegExp> = {
   hex: /['"`]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})['"`]/g,
-  rgba: /\brgba\s*\(/g,
+  'colour-fn': /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\s*\(/g,
   'tokens-import':
     /\bimport\s+(?:type\s+)?(?:\w+\s*,\s*)?\{[^}]*\b(?:tokens|lightTokens|darkTokens)\b[^}]*\}\s*from\s*['"][^'"]*\btheme(?:\/tokens|\/index)?['"]/g,
   'gradient-button': /<GradientButton\b|\bimport\s+(?:type\s+)?(?:\w+\s*,\s*)?\{[^}]*\bGradientButton\b[^}]*\}\s*from/g,
@@ -93,8 +95,8 @@ describe('style audit helpers', () => {
       { check: 'hex', line: 1 },
       { check: 'hex', line: 2 },
       { check: 'hex', line: 2 },
-      { check: 'rgba', line: 3 },
-      { check: 'rgba', line: 4 },
+      { check: 'colour-fn', line: 3 },
+      { check: 'colour-fn', line: 4 },
     ]);
   });
 
@@ -107,7 +109,9 @@ describe('style audit helpers', () => {
     for (const hex of ['"#fff"', "'#FFFF'", "'#1B1D21'", '`#00000080`']) {
       assert.deepEqual(findChecks(`fill=${hex}`), ['hex'], hex);
     }
-    assert.deepEqual(findChecks('rgba (1, 2, 3, 0.5)'), ['rgba']);
+    for (const fn of ['rgba (1, 2, 3, 0.5)', 'rgb(1, 2, 3)', 'hsl(0 0% 50%)', 'oklch(0.7 0.1 200)']) {
+      assert.deepEqual(findChecks(fn), ['colour-fn'], fn);
+    }
     for (const imp of [
       "import { tokens } from '../lib/theme';",
       "import { useTheme, lightTokens } from '@/lib/theme/tokens';",
@@ -128,7 +132,8 @@ describe('style audit helpers', () => {
       'const { tokens } = useTheme();',
       'const c = tokens.color.ink; // see issue #123, colour #FFF in wf.css',
       '// GradientButton and LinearGradient are gone',
-      "const rgb = 'rgb(1, 2, 3)';",
+      'const lightBlue = palette.lab;',
+      "<Text>Lab (and more)</Text>",
     ].join('\n');
     assert.deepEqual(findOffences(src), []);
   });

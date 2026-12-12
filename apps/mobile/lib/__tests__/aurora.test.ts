@@ -67,14 +67,11 @@ const hotels = [
   { id: 'h-eviva', name: 'Eviva', price: '538.00', rating: 3 },
 ] as never[];
 
-test('airlineChip maps known carriers and falls back to null', () => {
+test('airlineChip uses the carrier code as the monogram', () => {
   assert.equal(airlineChip('as').label, 'AS');
   assert.equal(airlineChip('UA').label, 'UA');
   assert.equal(airlineChip('B6X').label, 'B6');
   assert.equal(airlineChip(null).label, '··');
-  assert.equal(airlineChip('DL').code, 'DL');
-  assert.equal(airlineChip('XX').code, null);
-  assert.equal(airlineChip(null).code, null);
 });
 
 test('stopsBadge renders NON-STOP green vs 1 STOP amber with via airport', () => {

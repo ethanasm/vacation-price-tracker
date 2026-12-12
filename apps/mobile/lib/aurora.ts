@@ -16,9 +16,6 @@ export type PriceSnapshot = components['schemas']['PriceSnapshotResponse'];
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
-export type AirlineCode = 'AS' | 'UA' | 'DL';
-
-const KNOWN_AIRLINES: readonly string[] = ['AS', 'UA', 'DL'];
 
 /**
  * IATA codes with a verified square logo on the Kiwi image CDN — the corpus
@@ -48,10 +45,8 @@ export function airlineLogoUrl(code?: string | null): string | null {
 }
 
 /** The monogram chip: the carrier code's first two letters. */
-export function airlineChip(code?: string | null): { code: AirlineCode | null; label: string } {
-  const key = (code ?? '').toUpperCase();
-  if (KNOWN_AIRLINES.includes(key)) return { code: key as AirlineCode, label: key };
-  return { code: null, label: key.slice(0, 2) || '··' };
+export function airlineChip(code?: string | null): { label: string } {
+  return { label: (code ?? '').toUpperCase().slice(0, 2) || '··' };
 }
 
 export function stopsBadge(

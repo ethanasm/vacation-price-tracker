@@ -2,8 +2,9 @@
    stacked at compact, pick beside verdict at medium, offers in a right-hand
    column at expanded (500) and wide (540). Tokens and width classes only. */
 
-/* The trips layout's <main> is a fixed-height, overflow-hidden column that
-   already sets the side gutters, so the page is its own scroll area. The 4px
+/* From expanded, the trips layout's <main> is a fixed-height, overflow-hidden
+   column that already sets the side gutters, so the page is its own scroll
+   area; below that the document scrolls. The 4px
    inline padding keeps focus rings clear of the clip edge. */
 .page {
   flex: 1;
