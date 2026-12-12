@@ -12,7 +12,8 @@
 				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB": "222563763412-fuonu9krvmvpvpf4dq4m2ggriu8gv113.apps.googleusercontent.com"
 			},
 			"ios": {
-				"image": "macos-tahoe-26.6-xcode-27.2"
+				"image": "macos-tahoe-26.6-xcode-27.2",
+				"cocoapods": "1.16.2"
 			}
 		},
 		"development": {
