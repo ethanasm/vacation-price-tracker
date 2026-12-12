@@ -134,6 +134,9 @@ const config: ExpoConfig = {
 				resizeMode: "contain",
 			},
 		],
+		// iOS 27 SDK builds crash at launch without the UIScene life cycle;
+		// drop when upgrading to Expo SDK 58 (its template adopts it).
+		"./plugins/with-ios-scene-lifecycle",
 	],
 	experiments: {
 		typedRoutes: true,
