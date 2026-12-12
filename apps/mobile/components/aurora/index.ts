@@ -10,6 +10,8 @@ export { PairVerdictCard } from './pair-verdict-card';
 export { Sparkline } from './sparkline';
 export { TripInsightCard } from './trip-insight-card';
 export { InsightsSection, type InsightsApi } from './insights-section';
+export { SignBand, useOnSign, type SignBandProps } from './sign-band';
+export { Pictogram, pictogramColors, type PictogramTone } from './pictogram';
 // NOTE: settings-cog is deliberately NOT re-exported here — it imports
 // expo-router, and this barrel is consumed by node-run component tests that
 // stub react-native only. Import it directly from './settings-cog'.
