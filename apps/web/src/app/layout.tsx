@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Overpass } from "next/font/google";
+import localFont from "next/font/local";
 import { AuthProvider } from "../context/AuthContext";
 import { ThemeProvider } from "../context/ThemeContext";
 import { SSEProvider } from "../lib/sse-provider";
@@ -7,10 +7,17 @@ import { Toaster } from "../components/ui/sonner";
 import "./globals.css";
 import styles from "./layout.module.css";
 
-const body = Overpass({
-  subsets: ["latin"],
+// Overpass, self-hosted: the upstream font gives the " · " separator no
+// width, so these files are patched (scripts/patch-overpass-fonts.py).
+const body = localFont({
+  src: [
+    { path: "./fonts/overpass-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/overpass-600.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/overpass-700.woff2", weight: "700", style: "normal" },
+    { path: "./fonts/overpass-800.woff2", weight: "800", style: "normal" },
+    { path: "./fonts/overpass-900.woff2", weight: "900", style: "normal" },
+  ],
   variable: "--font-body",
-  weight: ["500", "600", "700", "800", "900"],
 });
 
 export const metadata: Metadata = {

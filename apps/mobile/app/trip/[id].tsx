@@ -2,7 +2,6 @@ import React from 'react';
 import {
   View,
   Text,
-  ScrollView,
   Pressable,
   StyleSheet,
   ActivityIndicator,
@@ -10,7 +9,6 @@ import {
   Animated,
   Platform,
   AccessibilityInfo,
-  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -282,8 +280,7 @@ function TripDetailBody({
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
-  // Scroll offset for Android's collapsed bar (created once, stable).
+  // Scroll offset for the collapsed bar (created once, stable).
   const [scrollY] = React.useState(() => new Animated.Value(0));
   // The bar takes touches only once it shows, so it never blocks the band's buttons.
   const [barShown, setBarShown] = React.useState(false);
@@ -457,7 +454,6 @@ function TripDetailBody({
   const purchaseFor = (kind: PurchaseKind) => purchases.find((p) => p.kind === kind) ?? null;
   const layout = tripLayout({
     widthClass,
-    platform: Platform.OS,
     nothingLeft,
     sideRows: sideRowCount(trip),
   });
@@ -472,6 +468,10 @@ function TripDetailBody({
       {purchaseNotice.message}
     </Text>
   ) : null;
+
+  // No offers on either side (a new trip, or a check that found nothing): the
+  // total is unknown, not $0.
+  const noPrices = flights.length === 0 && hotels.length === 0;
 
   // Pick: the pair total, or once everything is booked what was paid.
   const pickPanel = nothingLeft ? (
@@ -500,9 +500,9 @@ function TripDetailBody({
   ) : (
     <Panel>
       <PairTotalHero
-        total={tripTotal}
+        total={noPrices ? null : tripTotal}
         label={pickLabel(trackFlights, trackHotels)}
-        waiting={awaitingInitialFetch && flights.length === 0 && hotels.length === 0}
+        waiting={awaitingInitialFetch && noPrices}
         trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
       />
     </Panel>
@@ -529,7 +529,7 @@ function TripDetailBody({
       <PairSide
         key={kind}
         kind={kind}
-        price={kind === 'flight' ? flightPrice : hotelTotal}
+        price={(kind === 'flight' ? selectedFlight : selectedHotel) ? (kind === 'flight' ? flightPrice : hotelTotal) : null}
         label={label}
         action={
           markable.includes(kind) ? (
@@ -645,7 +645,7 @@ function TripDetailBody({
       ) : null}
 
       {listedHotels.length > 0 ? (
-        <View style={styles.section}>
+        <View style={[styles.section, listedFlights.length > 0 ? styles.sectionNext : null]}>
           {sectionHead('Hotels', listedHotels.length)}
           {visibleHotels.map((ho) => (
             <HotelRow
@@ -726,31 +726,6 @@ function TripDetailBody({
     />
   );
 
-  // iOS compact: band through chart stay put (the panels scroll inside a capped
-  // region so a tall pick never hides the offers); only the offers scroll.
-  if (layout.pinnedHeader) {
-    return (
-      <View style={[styles.fill, { backgroundColor: c.bg }]}>
-        {markSheet}
-        {band(insets.top)}
-        <ScrollView
-          style={[styles.pinned, { maxHeight: Math.round(windowHeight * 0.45), borderBottomColor: c.ink }]}
-          contentContainerStyle={{ padding: gutter }}
-          showsVerticalScrollIndicator={false}
-        >
-          {leadPanels}
-        </ScrollView>
-        <ScrollView
-          style={styles.fill}
-          contentContainerStyle={{ padding: gutter, paddingBottom: 40 + insets.bottom }}
-          showsVerticalScrollIndicator={false}
-        >
-          {offersPanel}
-        </ScrollView>
-      </View>
-    );
-  }
-
   const content = layout.offersColumn ? (
     <View style={[styles.row, styles.gap, styles.start]}>
       <View style={styles.flex}>{leadPanels}</View>
@@ -763,9 +738,9 @@ function TripDetailBody({
     </View>
   );
 
-  // Everything else scrolls as one page under a sign-coloured status strip.
-  // Android keeps its compact bar that surfaces the total once the band has
-  // scrolled away.
+  // The whole page scrolls as one under a sign-coloured status strip. A compact
+  // bar surfaces the total once the band has scrolled away, so it stays in
+  // view while picking offers.
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
       {markSheet}
@@ -783,19 +758,19 @@ function TripDetailBody({
           },
         })}
       >
+        {/* Keeps the band's colour behind an iOS pull-down bounce. */}
+        <View style={[styles.overscroll, { backgroundColor: c.sign }]} />
         {band(0)}
         <View style={{ padding: gutter }}>{content}</View>
       </Animated.ScrollView>
-      {Platform.OS === 'android' ? (
-        <CollapsedBar
-          trip={trip}
-          top={insets.top}
-          totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : formatUsd(tripTotal)}
-          opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
-          shown={barShown}
-          onBack={() => router.back()}
-        />
-      ) : null}
+      <CollapsedBar
+        trip={trip}
+        top={insets.top}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : noPrices ? '—' : formatUsd(tripTotal)}
+        opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
+        shown={barShown}
+        onBack={() => router.back()}
+      />
     </View>
   );
 }
@@ -943,7 +918,7 @@ function TripBand({
 }
 
 /**
- * Android: a compact sign bar that fades in over the top once the band has
+ * A compact sign bar that fades in over the top once the band has
  * scrolled away, with the trip name, its status and the total (or what was
  * paid once everything is booked).
  */
@@ -1022,7 +997,7 @@ const styles = StyleSheet.create({
   start: { alignItems: 'flex-start' },
   stack: { gap: 16 },
   panel: { padding: 16 },
-  pinned: { flexGrow: 0, borderBottomWidth: 2 },
+  overscroll: { position: 'absolute', left: 0, right: 0, top: -600, height: 600 },
   band: { paddingBottom: 18 },
   bandTop: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8 },
@@ -1055,6 +1030,7 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 15, textAlign: 'center' },
   emptyLine: { paddingVertical: 24 },
   section: { gap: 8, marginBottom: 6 },
+  sectionNext: { marginTop: 14 },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',

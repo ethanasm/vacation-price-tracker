@@ -120,7 +120,7 @@ const role = <R extends TypeRole>(r: R): Readonly<R> => {
   return Object.freeze(r);
 };
 
-// Overpass family names exactly as @expo-google-fonts/overpass exports them
+// Overpass family names, the keys lib/fonts.ts registers the files under
 // (loaded in lib/fonts.ts). Weight key -> RN fontFamily string.
 const FONT = Object.freeze({
   500: 'Overpass_500Medium',

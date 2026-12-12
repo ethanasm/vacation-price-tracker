@@ -63,7 +63,25 @@ describe('PairTotalHero', () => {
   });
 });
 
+describe('PairTotalHero with no prices', () => {
+  it('shows a dash, not $0, and no change line when the total is unknown', () => {
+    const r = render({ ...base, total: null, trend: { percent: '-2.5%', down: true } });
+    const [total] = byTestId(r, 'trip-detail-total-stat');
+    assert.equal(total.props.children, '$ —');
+    assert.equal(total.props.accessibilityLabel, 'Trip total not known yet');
+    assert.ok(!texts(r).includes('Waiting for the first check.'));
+    assert.equal(byTestId(r, 'pair-total-trend').length, 0);
+  });
+});
+
 describe('PairSide', () => {
+  it('shows a dash for a side with no offer yet', () => {
+    const r = render({ kind: 'flight', price: null, label: 'Your flight' }, PairSide);
+    const [stat] = byTestId(r, 'trip-detail-flight-stat');
+    assert.equal(stat.props.children, '—');
+    assert.equal(stat.props.accessibilityLabel, 'Flight price not known yet, Your flight');
+  });
+
   it('names the side and the pick, with the price under the flight stat testID', () => {
     const r = render({ kind: 'flight', price: 317, label: 'UA523' }, PairSide);
     assert.ok(texts(r).includes('Flights'));

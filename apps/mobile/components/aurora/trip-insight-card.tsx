@@ -59,6 +59,36 @@ export function TripInsightCard({
   );
 }
 
+/**
+ * A trip's side rows on their own, for the compact trip row (trip-card.tsx),
+ * which already shows the name, dates and total the card header and headline
+ * repeat. Null when the trip has no side to read (everything booked). It
+ * keeps the insight card's testID and its whole-card screen-reader label.
+ */
+export function TripInsightRows({
+  insight,
+  onPress,
+}: {
+  insight: TripInsight;
+  onPress: () => void;
+}): React.JSX.Element | null {
+  const sides = [insight.flights, insight.hotels].filter((s): s is SideInsight => s != null);
+  if (sides.length === 0) return null;
+  return (
+    <Pressable
+      testID={`insight-card-${insight.trip_id}`}
+      accessibilityRole="button"
+      accessibilityLabel={insightCardLabel(insight)}
+      onPress={onPress}
+      style={({ pressed }) => [styles.rows, { opacity: pressed ? 0.7 : 1 }]}
+    >
+      {sides.map((side) => (
+        <SideRow key={side.kind} side={side} tripId={insight.trip_id} />
+      ))}
+    </Pressable>
+  );
+}
+
 function SideRow({ side, tripId }: { side: SideInsight; tripId: string }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -93,7 +123,9 @@ const styles = StyleSheet.create({
   card: { paddingTop: 14, paddingHorizontal: 16, paddingBottom: 8 },
   header: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
   name: { flexShrink: 1, fontSize: 15 },
-  dates: { fontSize: 13 },
+  // Never squeezed by a long name: the name truncates instead.
+  dates: { flexShrink: 0, fontSize: 13 },
+  rows: { marginTop: 10, marginBottom: -4 },
   headline: { fontSize: 14.5, marginTop: 2, marginBottom: 10 },
   side: { borderTopWidth: 2, paddingTop: 10, paddingBottom: 8, gap: 4 },
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },

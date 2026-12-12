@@ -4,9 +4,10 @@ import { Check, Plane } from 'lucide-react-native';
 import { StatusChip, type ChipKind } from './status-chip';
 import { Button } from './button';
 import { Pictogram } from './pictogram';
+import { TripInsightRows } from './trip-insight-card';
 import { useTheme } from '@/lib/theme';
 import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
-import type { TripSummary } from '@/lib/api/client';
+import type { TripInsight, TripSummary } from '@/lib/api/client';
 import type { TripRowLayout } from '@/lib/layout/trips-layout';
 import { bookedCardTotal, nothingLeftToTrack, orderedPurchases, purchaseChipLabel } from '@/lib/purchases';
 
@@ -49,6 +50,9 @@ function statusChip(trip: TripSummary): ChipKind | null {
  * it on its own. The total (`trip-card-total`) reads `Booked · {paid}` once
  * nothing is left to track, else the formatted total, else "—"; a bought
  * side gets a `Flights bought` / `Hotel booked` chip.
+ *
+ * `insight` (stacked only) puts the trip's insight reads under the row, so a
+ * phone shows one card per trip instead of an insight card and a trip row.
  */
 export function TripCard({
   trip,
@@ -56,6 +60,7 @@ export function TripCard({
   onLongPress,
   onActions,
   layout = 'stacked',
+  insight,
 }: {
   trip: TripSummary;
   onPress: () => void;
@@ -63,6 +68,8 @@ export function TripCard({
   /** Opens the trip action sheet. Without it there is no Actions button. */
   onActions?: () => void;
   layout?: TripRowLayout;
+  /** The trip's insight, shown under the stacked row. */
+  insight?: TripInsight | null;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -118,6 +125,44 @@ export function TripCard({
     />
   ) : null;
 
+  const press = (
+    <Pressable
+      // Bare canonical row testID the Maestro flows match (they tap/assert the
+      // first `trip-card`). A `trip-card-${id}` form would NOT full-match Maestro's
+      // bare `id: "trip-card"`, and a `trip-card.*` regex would collide with the
+      // always-present `trip-card-total` below — so the row stays bare and
+      // per-trip targeting uses accessibilityLabel.
+      testID="trip-card"
+      accessibilityRole="button"
+      accessibilityLabel={`Trip ${trip.name}`}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      style={({ pressed }) => [line ? styles.pressLine : styles.pressStacked, { opacity: pressed ? 0.7 : 1 }]}
+    >
+      {line ? (
+        <>
+          <Pictogram icon={booked ? Check : Plane} />
+          {codes}
+          <View style={styles.mainLine}>
+            {nameAndChips}
+            {dates}
+          </View>
+          {totalText}
+        </>
+      ) : (
+        <>
+          <View style={styles.topRow}>
+            {codes}
+            {totalText}
+          </View>
+          {nameAndChips}
+          {/* Leaves room for the Actions button, drawn over this row's end. */}
+          <View style={[styles.datesRow, actions ? styles.datesRowWithActions : null]}>{dates}</View>
+        </>
+      )}
+    </Pressable>
+  );
+
   return (
     <View
       style={[
@@ -126,42 +171,20 @@ export function TripCard({
         { backgroundColor: c.surface, borderColor: c.line, borderRadius: tokens.radius.panel },
       ]}
     >
-      <Pressable
-        // Bare canonical row testID the Maestro flows match (they tap/assert the
-        // first `trip-card`). A `trip-card-${id}` form would NOT full-match Maestro's
-        // bare `id: "trip-card"`, and a `trip-card.*` regex would collide with the
-        // always-present `trip-card-total` below — so the row stays bare and
-        // per-trip targeting uses accessibilityLabel.
-        testID="trip-card"
-        accessibilityRole="button"
-        accessibilityLabel={`Trip ${trip.name}`}
-        onPress={onPress}
-        onLongPress={onLongPress}
-        style={({ pressed }) => [line ? styles.pressLine : styles.pressStacked, { opacity: pressed ? 0.7 : 1 }]}
-      >
-        {line ? (
-          <>
-            <Pictogram icon={booked ? Check : Plane} />
-            {codes}
-            <View style={styles.mainLine}>
-              {nameAndChips}
-              {dates}
-            </View>
-            {totalText}
-          </>
-        ) : (
-          <>
-            <View style={styles.topRow}>
-              {codes}
-              {totalText}
-            </View>
-            {nameAndChips}
-            {/* Leaves room for the Actions button, drawn over this row's end. */}
-            <View style={[styles.datesRow, actions ? styles.datesRowWithActions : null]}>{dates}</View>
-          </>
-        )}
-      </Pressable>
-      {actions ? <View style={line ? null : styles.actionsStacked}>{actions}</View> : null}
+      {line ? (
+        <>
+          {press}
+          {actions}
+        </>
+      ) : (
+        <>
+          <View>
+            {press}
+            {actions ? <View style={styles.actionsStacked}>{actions}</View> : null}
+          </View>
+          {insight ? <TripInsightRows insight={insight} onPress={onPress} /> : null}
+        </>
+      )}
     </View>
   );
 }
@@ -192,5 +215,5 @@ const styles = StyleSheet.create({
   datesRow: { minHeight: 20, justifyContent: 'center' },
   datesRowWithActions: { minHeight: 44, paddingRight: ACTIONS_ROOM },
   total: { flexShrink: 0, fontSize: 20, letterSpacing: -0.2, textAlign: 'right' },
-  actionsStacked: { position: 'absolute', right: CARD_PAD, bottom: 12 },
+  actionsStacked: { position: 'absolute', right: 0, bottom: 0 },
 });

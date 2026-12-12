@@ -11,6 +11,7 @@ import {
   hasInsightCards,
   insightCardLabel,
   insightDates,
+  insightsByTrip,
   reportInsightsLoadFailed,
   sideLabel,
   sparklineGeometry,
@@ -143,6 +144,17 @@ describe('hasInsightCards', () => {
       hasInsightCards({ trips: [{ trip_id: 't1' }] as never, generated_at: '2026-12-11T08:00:00Z' }),
       true,
     );
+  });
+});
+
+describe('insightsByTrip', () => {
+  it('keys each trip insight by its trip id, and is empty before the cards load', () => {
+    assert.equal(insightsByTrip(undefined).size, 0);
+    const trips = [{ trip_id: 't1', name: 'Maui' }, { trip_id: 't2', name: 'Tokyo' }] as never;
+    const byTrip = insightsByTrip({ trips, generated_at: '2026-12-11T08:00:00Z' });
+    assert.equal(byTrip.size, 2);
+    assert.equal(byTrip.get('t2')?.name, 'Tokyo');
+    assert.equal(byTrip.get('t3'), undefined);
   });
 });
 

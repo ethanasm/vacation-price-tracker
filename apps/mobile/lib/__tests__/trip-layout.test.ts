@@ -32,11 +32,10 @@ const SHAPES = {
   'no prices yet': { track_flights: true, track_hotels: true, hotel_prefs: {}, purchases: [] },
 } as const;
 
-const layoutFor = (shape: keyof typeof SHAPES, widthClass: WidthClass, platform = 'ios') => {
+const layoutFor = (shape: keyof typeof SHAPES, widthClass: WidthClass) => {
   const trip = SHAPES[shape];
   const input: TripLayoutInput = {
     widthClass,
-    platform,
     nothingLeft: nothingLeftToTrack({ ...trip, purchases: [...trip.purchases] }),
     sideRows: sideRowCount({ ...trip, purchases: [...trip.purchases] }),
   };
@@ -66,7 +65,6 @@ describe('tripLayout thin-trip shapes', () => {
     const l = layoutFor('all booked', 'expanded');
     assert.deepEqual(l.panels, ['pick', 'sides']);
     assert.equal(l.offersColumn, null);
-    assert.equal(l.pinnedHeader, false);
     assert.equal(l.pickBesideVerdict, false);
     assert.equal(l.sidesColumns, 2);
   });
@@ -85,20 +83,12 @@ describe('tripLayout thin-trip shapes', () => {
   });
 
   it('drops the sides panel when nothing is tracked or bought', () => {
-    const l = tripLayout({ widthClass: 'compact', platform: 'ios', nothingLeft: false, sideRows: 0 });
+    const l = tripLayout({ widthClass: 'compact', nothingLeft: false, sideRows: 0 });
     assert.deepEqual(l.panels, ['pick', 'verdict', 'chart', 'offers']);
   });
 });
 
 describe('tripLayout width classes', () => {
-  it('pins band through chart on iOS compact only', () => {
-    assert.equal(layoutFor('round trip, both sides', 'compact', 'ios').pinnedHeader, true);
-    assert.equal(layoutFor('round trip, both sides', 'compact', 'android').pinnedHeader, false);
-    for (const w of ['medium', 'expanded', 'wide'] as const) {
-      assert.equal(layoutFor('round trip, both sides', w, 'ios').pinnedHeader, false);
-    }
-  });
-
   it('moves offers to a right column from expanded (500, then 540)', () => {
     assert.equal(layoutFor('round trip, both sides', 'compact').offersColumn, null);
     assert.equal(layoutFor('round trip, both sides', 'medium').offersColumn, null);

@@ -29,7 +29,12 @@ mobile app.
     scheme from the OS) / `useThemedStyles()`. `layout/width-class.ts` holds
     the shared width classes (compact < 700, medium 700–1099, expanded
     1100–1399, wide ≥ 1400; `widthClassFor`, `useWidthClass`).
-  - `fonts.ts` — Overpass 500–900 loader. `env.ts` — `EXPO_PUBLIC_*` access.
+  - `fonts.ts` — Overpass 500–900 loader. It loads the patched files in
+    `assets/fonts/`, not `@expo-google-fonts/overpass` directly: upstream
+    Overpass gives the " · " separator no width, so it sits on the space after
+    it. `scripts/patch-overpass-fonts.py` (repo root) rebuilds them, and the
+    web's `src/app/fonts/` copies, from that package. `env.ts` —
+    `EXPO_PUBLIC_*` access.
 - `plugins/` — local config plugins. `with-ios-scene-lifecycle.js` adopts the
   UIScene life cycle at prebuild (wires expo's `ExpoAppSceneDelegate` into the
   SDK 57 template); without it, iOS 27 SDK builds crash at launch on iOS 27.
@@ -125,6 +130,13 @@ the chat composer. New screens consume the tokens via `useTheme()` — never
 hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this and fails
 on any finding (each occurrence reported with its line). `redesign-fixmes.json`
 must stay `[]`: the audit fails on any row.
+
+On a phone (compact) each trip is **one card** on the Trips tab: `TripCard`
+shows the trip's insight reads under the row (`insight` prop, rows from
+`TripInsightRows`), and `InsightsSection` renders only the summary
+(`cards={false}`). Separate insight cards exist from medium up
+(`lib/layout/trips-layout.ts`, `insightsInRows`). Trip detail scrolls as one
+page at every width on both platforms; `CollapsedBar` keeps the total in view.
 
 ## Maestro E2E flows
 

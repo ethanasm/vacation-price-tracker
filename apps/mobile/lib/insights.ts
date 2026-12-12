@@ -139,6 +139,11 @@ export function hasInsightCards(data: InsightsResponse | undefined): boolean {
   return (data?.trips.length ?? 0) > 0;
 }
 
+/** Each trip's insight by trip id, for the phone's trip rows. */
+export function insightsByTrip(data: InsightsResponse | undefined): Map<string, TripInsight> {
+  return new Map((data?.trips ?? []).map((trip) => [trip.trip_id, trip]));
+}
+
 /** Reports a failed cards load: the event, a fixed message and the HTTP status, nothing else. */
 export function reportInsightsLoadFailed(error: unknown): void {
   const status = error instanceof ApiError ? error.status : undefined;
