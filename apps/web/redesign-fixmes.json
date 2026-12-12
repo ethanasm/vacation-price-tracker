@@ -1,19 +1,5 @@
 [
   {
-    "id": "W-HOME-1",
-    "kind": "target",
-    "route": "trips-data",
-    "widths": [
-      390,
-      820,
-      1180,
-      1440
-    ],
-    "owner": "P2-B",
-    "note": "Row actions only appear on hover, so touch users never see them. Replace with a labelled Actions button on every row.",
-    "manual": true
-  },
-  {
     "id": "W-FORM-1",
     "kind": "target",
     "route": "new",
@@ -364,44 +350,6 @@
     "note": "<button> \"Total\" under 44px; <button> \"Flight\" under 44px; <button> \"Hotel\" under 44px; <button> \"Flights\" under 44px; +5 more"
   },
   {
-    "id": "W-HOME-2",
-    "kind": "bare-icon",
-    "route": "trips-data",
-    "widths": [
-      390,
-      820,
-      1180,
-      1440
-    ],
-    "max": 5,
-    "owner": "P2-B",
-    "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text); <button> aria-label=\"Trip actions\" is icon-only (no visible text)"
-  },
-  {
-    "id": "W-HOME-3",
-    "kind": "bare-icon",
-    "route": "trips-empty",
-    "widths": [
-      390,
-      820
-    ],
-    "max": 2,
-    "owner": "P2-B",
-    "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text)"
-  },
-  {
-    "id": "W-HOME-4",
-    "kind": "bare-icon",
-    "route": "trips-loading",
-    "widths": [
-      390,
-      820
-    ],
-    "max": 2,
-    "owner": "P2-B",
-    "note": "<button> aria-label=\"Expand chat panel\" is icon-only (no visible text); <button> aria-label=\"Open chat\" is icon-only (no visible text)"
-  },
-  {
     "id": "W-SHELL-1",
     "kind": "legacy-style",
     "route": "*",
@@ -445,24 +393,6 @@
     "widths": [],
     "owner": "P2-E",
     "note": "Colour literals / off-grid media queries: #dc2626 max640. Move to --wf-* tokens and the 700/1100/1400 width classes."
-  },
-  {
-    "id": "W-HOME-5",
-    "kind": "legacy-style",
-    "route": "trips-data",
-    "file": "src/app/trips/page.module.css",
-    "widths": [],
-    "owner": "P2-B",
-    "note": "Colour literals / off-grid media queries: max640 max820 min821 max1279 max1023 min1024 min1280. Move to --wf-* tokens and the 700/1100/1400 width classes."
-  },
-  {
-    "id": "W-HOME-6",
-    "kind": "legacy-style",
-    "route": "trips-data",
-    "file": "src/app/trips/page.tsx",
-    "widths": [],
-    "owner": "P2-B",
-    "note": "Colour literals / off-grid media queries: max820. Move to --wf-* tokens and the 700/1100/1400 width classes."
   },
   {
     "id": "W-TRIP-22",

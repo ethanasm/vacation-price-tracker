@@ -162,9 +162,7 @@ beforeEach(() => {
 
 async function rowFor(name: string): Promise<HTMLElement> {
   await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
-  // A table row, or a compact card (a link).
-  const name_ = screen.getByText(name);
-  return (name_.closest("tr") ?? name_.closest("a")) as HTMLElement;
+  return screen.getByText(name).closest('[role="row"]') as HTMLElement;
 }
 
 describe("Trip list with purchases", () => {
@@ -192,7 +190,7 @@ describe("Trip list with purchases", () => {
   it("offers no Refresh for a trip with nothing left to track", async () => {
     render(<DashboardPage />);
     const lisbon = await rowFor("Lisbon");
-    await userEvent.click(within(lisbon).getByLabelText("Trip actions"));
+    await userEvent.click(within(lisbon).getByRole("button", { name: "Actions" }));
     await waitFor(() => expect(screen.getByText("Edit")).toBeInTheDocument());
     expect(screen.queryByText("Refresh")).not.toBeInTheDocument();
   });
@@ -204,7 +202,7 @@ describe("Trip list with purchases", () => {
     expect(within(row).getByText("$300")).toBeInTheDocument();
   });
 
-  describe("compact cards", () => {
+  describe("below expanded (one row layout at every width)", () => {
     beforeEach(() => {
       Object.defineProperty(window, "matchMedia", {
         writable: true,
@@ -223,9 +221,9 @@ describe("Trip list with purchases", () => {
       Object.defineProperty(window, "matchMedia", { writable: true, configurable: true, value: undefined });
     });
 
-    it("shows the chip and the booked card", async () => {
+    it("shows the chip and the booked row", async () => {
       render(<DashboardPage />);
-      await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getByRole("table", { name: "Trips" })).toBeInTheDocument());
       const bend = await rowFor("Bend");
       expect(within(bend).getByText("Flights bought")).toBeInTheDocument();
       const lisbon = await rowFor("Lisbon");

@@ -276,7 +276,7 @@ describe("DashboardPage", () => {
   describe("Initial loading and data display", () => {
     it("renders the trips heading", async () => {
       render(<DashboardPage />);
-      expect(screen.getByRole("heading", { name: "Your Trips" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Your trips" })).toBeInTheDocument();
       await waitFor(() => {
         expect(api.trips.list).toHaveBeenCalledTimes(1);
       });
@@ -284,7 +284,7 @@ describe("DashboardPage", () => {
 
     it("renders the refresh button", async () => {
       render(<DashboardPage />);
-      expect(screen.getByRole("button", { name: "Refresh All" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Refresh all" })).toBeInTheDocument();
       await waitFor(() => {
         expect(api.trips.list).toHaveBeenCalled();
       });
@@ -339,7 +339,7 @@ describe("DashboardPage", () => {
       expect(screen.getByText("LAX")).toBeInTheDocument();
     });
 
-    it("renders a status chip, uppercased, only for non-active trips", async () => {
+    it("renders a status chip only for non-active trips", async () => {
       render(<DashboardPage />);
 
       // Check for status badges (API returns lowercase, displayed as uppercase).
@@ -347,7 +347,7 @@ describe("DashboardPage", () => {
       // list call resolving doesn't guarantee the resulting state update has
       // flushed to the DOM yet.
       await waitFor(() => {
-        expect(screen.getByText("PAUSED")).toBeInTheDocument();
+        expect(screen.getByText("Paused")).toBeInTheDocument();
       });
       // Active is the normal state and gets no chip.
       expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
@@ -356,8 +356,8 @@ describe("DashboardPage", () => {
     it("renders table headers", async () => {
       render(<DashboardPage />);
 
-      const headers = screen
-        .getAllByRole("columnheader")
+      // The rows are an ARIA table; its headers are for assistive tech only.
+      const headers = (await screen.findAllByRole("columnheader"))
         .map((th) => th.textContent?.trim());
       expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
 
@@ -381,7 +381,7 @@ describe("DashboardPage", () => {
       // since the list call resolving doesn't guarantee the resulting state
       // update has flushed to the DOM yet.
       await waitFor(() => {
-        expect(screen.getAllByText("↔")).toHaveLength(3);
+        expect(screen.getAllByRole("img", { name: "round trip" })).toHaveLength(3);
       });
     });
 
@@ -653,7 +653,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       // Button should show "Starting refresh..." initially
       expect(screen.getByRole("button", { name: /Starting refresh/ })).toBeInTheDocument();
@@ -691,7 +691,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith("Refresh failed", {
@@ -717,7 +717,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith("Refresh already in progress", {
@@ -749,7 +749,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       const refreshingButton = screen.getByRole("button", { name: /Starting refresh|Refreshing/ });
       expect(refreshingButton).toBeDisabled();
@@ -778,7 +778,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       // Advance past the 500ms delay
       await act(async () => {
@@ -786,7 +786,7 @@ describe("DashboardPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Refresh All" })).not.toBeDisabled();
+        expect(screen.getByRole("button", { name: "Refresh all" })).not.toBeDisabled();
       });
 
       jest.useRealTimers();
@@ -813,7 +813,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       // Advance past 500ms delay
       await act(async () => {
@@ -851,7 +851,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       // Advance past 500ms delay
       await act(async () => {
@@ -868,7 +868,7 @@ describe("DashboardPage", () => {
 
       // Button should be re-enabled
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Refresh All" })).not.toBeDisabled();
+        expect(screen.getByRole("button", { name: "Refresh all" })).not.toBeDisabled();
       });
 
       consoleErrorSpy.mockRestore();
@@ -896,7 +896,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       // Advance past 500ms delay to trigger the immediate status check
       await act(async () => {
@@ -932,7 +932,7 @@ describe("DashboardPage", () => {
         expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "Refresh All" }));
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
 
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith("Refresh failed", {
@@ -986,7 +986,7 @@ describe("DashboardPage", () => {
       expect(await screen.findByText("Prices refresh daily at 6:00 AM")).toBeInTheDocument();
       expect(screen.queryByText(/Last refreshed/)).not.toBeInTheDocument();
       // A trip that has never refreshed is new, not stuck.
-      expect(screen.queryByText("STALE")).not.toBeInTheDocument();
+      expect(screen.queryByText("Stale")).not.toBeInTheDocument();
     });
 
     it("flags an active trip whose prices have not refreshed in over a day", async () => {
@@ -1006,11 +1006,11 @@ describe("DashboardPage", () => {
 
       render(<DashboardPage />);
 
-      const stale = await screen.findByText("STALE");
-      expect(stale).toHaveAttribute("title", "Prices last refreshed 3d ago");
-      expect(screen.getAllByText("STALE")).toHaveLength(1);
+      const stale = await screen.findByText("Stale");
+      expect(stale.closest("[title]")).toHaveAttribute("title", "Prices last refreshed 3d ago");
+      expect(screen.getAllByText("Stale")).toHaveLength(1);
       // Paused trips aren't refreshed, so they keep their own chip instead.
-      expect(screen.getByText("PAUSED")).toBeInTheDocument();
+      expect(screen.getByText("Paused")).toBeInTheDocument();
     });
 
     it("moves the footer forward when an SSE price update arrives", async () => {
@@ -1064,7 +1064,7 @@ describe("DashboardPage", () => {
       render(<DashboardPage />);
 
       await waitFor(() => {
-        expect(screen.getByText("ERROR")).toBeInTheDocument();
+        expect(screen.getByText("Error")).toBeInTheDocument();
       });
     });
 
@@ -1155,7 +1155,7 @@ describe("DashboardPage", () => {
       });
 
       // Should show one-way arrow
-      expect(screen.getByText("→")).toBeInTheDocument();
+      expect(screen.getByRole("img", { name: "one way" })).toBeInTheDocument();
     });
   });
 

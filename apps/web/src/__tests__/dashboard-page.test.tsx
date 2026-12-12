@@ -256,7 +256,7 @@ describe("DashboardPage", () => {
       render(<DashboardPage />);
 
       await waitFor(() => {
-        expect(screen.getByText("PAUSED")).toBeInTheDocument();
+        expect(screen.getByText("Paused")).toBeInTheDocument();
       });
     });
 
@@ -265,7 +265,7 @@ describe("DashboardPage", () => {
 
       // This tests line 36 - the ERROR case returning "outline"
       await waitFor(() => {
-        expect(screen.getByText("ERROR")).toBeInTheDocument();
+        expect(screen.getByText("Error")).toBeInTheDocument();
       });
     });
   });
@@ -621,7 +621,7 @@ describe("DashboardPage", () => {
     it("renders page title", () => {
       render(<DashboardPage />);
 
-      expect(screen.getByRole("heading", { name: "Your Trips" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Your trips" })).toBeInTheDocument();
     });
 
     it("renders new trip button", () => {
@@ -649,7 +649,7 @@ describe("DashboardPage", () => {
       });
 
       // One-way trip should show → not ↔
-      expect(screen.getByText("→")).toBeInTheDocument();
+      expect(screen.getByRole("img", { name: "one way" })).toBeInTheDocument();
     });
 
     it("renders chat panel", () => {
@@ -722,13 +722,13 @@ describe("DashboardPage", () => {
   describe("default status handling", () => {
     it("handles unknown status with outline variant", async () => {
       // The getStatusVariant function has a default case that returns "outline"
-      // This is tested by having a trip with "ERROR" status which uses the same path
+      // This is tested by having a trip with "Error" status which uses the same path
       // The default case (line 38) is unreachable with TypeScript type checking
       render(<DashboardPage />);
 
       // ERROR status renders with outline variant, confirming the variant logic works
       await waitFor(() => {
-        expect(screen.getByText("ERROR")).toBeInTheDocument();
+        expect(screen.getByText("Error")).toBeInTheDocument();
       });
     });
   });
@@ -775,7 +775,7 @@ describe("DashboardPage", () => {
       render(<DashboardPage />);
       await screen.findByText("Hawaii Vacation");
 
-      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(screen.getAllByRole("button", { name: "Actions" })[0]);
       await user.click(await screen.findByText("Delete"));
       await screen.findByText(/permanently delete/i);
       await user.click(screen.getByRole("button", { name: /delete$/i }));
@@ -791,7 +791,7 @@ describe("DashboardPage", () => {
       render(<DashboardPage />);
       await screen.findByText("Hawaii Vacation");
 
-      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(screen.getAllByRole("button", { name: "Actions" })[0]);
       await user.click(await screen.findByText("Pause"));
 
       await waitFor(() => expect(mockUpdateStatus).toHaveBeenCalledWith("trip-1", "paused"));
@@ -854,7 +854,7 @@ describe("DashboardPage", () => {
       // The list reload after the refresh fails, so only the refresh itself bumps.
       mockList.mockRejectedValueOnce(new Error("Network error"));
 
-      await user.click(screen.getAllByLabelText("Trip actions")[0]);
+      await user.click(screen.getAllByRole("button", { name: "Actions" })[0]);
       await user.click(await screen.findByText("Refresh"));
 
       await waitFor(() => expect(mockGetRefreshStatus).toHaveBeenCalledWith("g1"), { timeout: 4000 });
@@ -875,7 +875,7 @@ describe("DashboardPage", () => {
       });
 
       // Hawaii Vacation is ACTIVE - click its kebab to pause
-      const actionButtons = screen.getAllByLabelText("Trip actions");
+      const actionButtons = screen.getAllByRole("button", { name: "Actions" });
       await user.click(actionButtons[0]);
 
       await waitFor(() => {
@@ -890,7 +890,7 @@ describe("DashboardPage", () => {
 
       // Both Hawaii and Paris should now show PAUSED (Paris was already paused)
       await waitFor(() => {
-        expect(screen.getAllByText("PAUSED")).toHaveLength(2);
+        expect(screen.getAllByText("Paused")).toHaveLength(2);
       });
     });
 
@@ -906,7 +906,7 @@ describe("DashboardPage", () => {
       });
 
       // Paris Trip is PAUSED - click its kebab to resume
-      const actionButtons = screen.getAllByLabelText("Trip actions");
+      const actionButtons = screen.getAllByRole("button", { name: "Actions" });
       await user.click(actionButtons[1]);
 
       await waitFor(() => {
@@ -934,7 +934,7 @@ describe("DashboardPage", () => {
       });
 
       // Click the first trip's kebab menu
-      const actionButtons = screen.getAllByLabelText("Trip actions");
+      const actionButtons = screen.getAllByRole("button", { name: "Actions" });
       await user.click(actionButtons[0]);
 
       await waitFor(() => {

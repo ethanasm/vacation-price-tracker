@@ -126,17 +126,16 @@ describe("Dashboard (Aurora)", () => {
     expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
     // Active is the normal state, so it gets no chip; paused calls attention.
     expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
-    expect(screen.getByText("PAUSED")).toHaveClass("bg-[var(--wf-soft)]", "text-[var(--wf-muted)]");
+    expect(screen.getByText("Paused")).toHaveClass("bg-[var(--wf-soft)]", "text-[var(--wf-muted)]");
     expect(screen.getByText("$789")).toBeInTheDocument();
     expect(screen.getByText(/^2 trips$/)).toBeInTheDocument();
     expect(screen.getByText(/Last refreshed .* · daily at 6:00 AM/i)).toBeInTheDocument();
   });
 
-  describe("compact viewport (≤820px)", () => {
+  describe("with a matching media query (narrow widths)", () => {
     beforeEach(() => {
-      // The dashboard swaps the table for stacked trip cards below 820px,
-      // driven by useMediaQuery -> window.matchMedia. jsdom has no matchMedia,
-      // so emulate a matching (mobile) query for this branch.
+      // The rows keep one layout at every width, reflowed by CSS alone; a
+      // matching media query must not swap them for another view.
       Object.defineProperty(window, "matchMedia", {
         writable: true,
         configurable: true,
@@ -162,20 +161,19 @@ describe("Dashboard (Aurora)", () => {
       });
     });
 
-    it("renders stacked trip cards with the total only and a chip only for non-active trips", async () => {
+    it("renders the same rows with the total only and a chip only for non-active trips", async () => {
       render(<DashboardPage />);
       await waitFor(() =>
         expect(screen.getByText("Test 2")).toBeInTheDocument(),
       );
 
-      // Stacked cards, not the table.
-      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(screen.getByRole("table", { name: "Trips" })).toBeInTheDocument();
       expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
-      expect(screen.getByText("PAUSED")).toHaveClass("bg-[var(--wf-soft)]", "text-[var(--wf-muted)]");
+      expect(screen.getByText("Paused")).toHaveClass("bg-[var(--wf-soft)]", "text-[var(--wf-muted)]");
       // The Flight/Hotel breakdown lives on the trip page now…
       expect(screen.queryByText("Flight")).not.toBeInTheDocument();
       expect(screen.queryByText("Hotel")).not.toBeInTheDocument();
-      // …each card keeps just the violet/bold per-trip total.
+      // …each row keeps just the per-trip total.
       expect(screen.getByText("$789")).toBeInTheDocument();
       expect(screen.getByText("$2,022")).toBeInTheDocument();
     });
