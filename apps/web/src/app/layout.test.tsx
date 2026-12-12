@@ -20,9 +20,10 @@ jest.mock("./layout.module.css", () => ({
   divider: "divider",
 }));
 
-// Mock next/font/google
-jest.mock("next/font/google", () => ({
-  Overpass: () => ({ variable: "--font-body" }),
+// Mock next/font/local
+jest.mock("next/font/local", () => ({
+  __esModule: true,
+  default: () => ({ variable: "--font-body" }),
 }));
 
 // We need to import after mocks are set up
