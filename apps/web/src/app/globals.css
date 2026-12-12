@@ -551,7 +551,7 @@ button[role="combobox"] svg {
   align-items: center;
   justify-content: center;
   background: var(--aurora-grad-primary);
-  color: #fff;
+  color: var(--wf-on-primary);
   border-radius: 11px;
   box-shadow: var(--aurora-shadow-btn);
 }
@@ -560,7 +560,7 @@ button[role="combobox"] svg {
   align-items: center;
   justify-content: center;
   background: var(--aurora-grad-primary);
-  color: #fff;
+  color: var(--wf-on-primary);
   border-radius: 50%;
   font-weight: 700;
   letter-spacing: .02em;
@@ -568,7 +568,7 @@ button[role="combobox"] svg {
 
 .aurora-total-card {
   background: var(--aurora-grad-total);
-  color: #fff;
+  color: var(--wf-on-primary);
   border-radius: var(--aurora-radius-inner);
   box-shadow: var(--aurora-shadow-total);
 }

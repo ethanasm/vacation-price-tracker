@@ -57,7 +57,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
+  color: var(--wf-on-primary);
   box-shadow: var(--aurora-shadow-btn);
 }
 
@@ -110,7 +110,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
+  color: var(--wf-on-primary);
   font-size: 0.8125rem;
   font-weight: 600;
   text-transform: uppercase;

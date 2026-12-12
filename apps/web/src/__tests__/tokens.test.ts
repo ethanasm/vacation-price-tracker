@@ -114,18 +114,29 @@ describe("Wayfinding tokens", () => {
     });
   });
 
-  it("leaves no legacy variable holding a raw value", () => {
-    const legacy = Object.entries(light).filter(
-      ([k]) =>
-        !k.startsWith("--wf-") && !k.startsWith("--font-") && !k.startsWith("--aurora-"),
+  // Every legacy variable (non --wf-) in :root, .dark and @theme must be a pure
+  // alias: a var(--wf-*)/var(--font-*) reference or `none`, with the P6 marker.
+  describe.each([":root", ".dark", "@theme"])("legacy vars in %s", (sel) => {
+    const lines = block(sel)
+      .split("\n")
+      .filter((l) => /^\s*--(?!wf-)[a-z0-9-]+:/.test(l));
+
+    it("has a legacy alias set to check", () => {
+      if (sel !== ".dark") expect(lines.length).toBeGreaterThan(0);
+    });
+
+    // .dark holds only --wf-* overrides, so it has no legacy lines to check.
+    it.each(lines.length ? lines.map((l) => [l.trim().split(":")[0], l] as const) : [["(none)", ""]])(
+      "%s is a marked alias with no raw value",
+      (name, line) => {
+        if (!line) return;
+        const value = line.slice(line.indexOf(":") + 1, line.indexOf(";")).trim();
+        expect(value).toMatch(/^var\(--(wf|font)-[a-z-]+\)$|^none$/);
+        if (/shadow/.test(name)) expect(value).toBe("none");
+        if (/grad|glass/.test(name)) expect(value).toMatch(/^var\(--wf-[a-z-]+\)$/);
+        expect(line).toContain("/* alias: remove in P6 */");
+      },
     );
-    expect(legacy.length).toBeGreaterThan(0);
-    for (const [name, value] of legacy) {
-      expect({ name, ok: /^var\(--wf-[a-z-]+\)$|^none$/.test(value) }).toEqual({
-        name,
-        ok: true,
-      });
-    }
   });
 
   it("aliases the shadcn set at the spec's wf tokens", () => {
@@ -144,10 +155,4 @@ describe("Wayfinding tokens", () => {
     expect(light["--font-display"]).toBe("var(--font-body)");
   });
 
-  it("marks every alias for removal in P6", () => {
-    const lines = block(":root")
-      .split("\n")
-      .filter((l) => /^\s*--(?!wf-)[a-z0-9-]+:/.test(l));
-    for (const l of lines) expect(l).toContain("/* alias: remove in P6 */");
-  });
 });
