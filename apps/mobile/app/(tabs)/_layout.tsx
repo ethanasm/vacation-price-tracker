@@ -6,6 +6,7 @@ import { Plane, MessageCircle, type LucideIcon } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
 import { pictogramColors } from '@/components/aurora/pictogram';
 import { TAB_ITEM_MAX_WIDTH, tabBarSidePadding } from '@/lib/layout/trips-layout';
+import { GlassSurface } from '@/components/aurora/glass-surface';
 
 /** Item area of the bar, above the bottom safe area (wf.css `.tabbar a`). */
 const TAB_BAR_CONTENT_HEIGHT = 52;
@@ -43,6 +44,12 @@ function TabPictogram({
  * wf.css `.tabbar .pict` size). Items cap at 240 and sit centred, so on an
  * iPad the two tabs stay together instead of half the bar apart. Labels "Trips" / "Chat" are the Maestro
  * selectors — keep them verbatim.
+ *
+ * Liquid Glass (iOS 26+): the bar's fill is a `GlassSurface`, which falls back
+ * to the solid surface on older iOS, Android and with Reduce Transparency.
+ * The bar stays in the layout flow (not floating), so screens need no bottom
+ * inset and the glass always sits over the theme background — which keeps the
+ * label contrast exactly the solid bar's. The ink top border stays in both.
  */
 export default function TabsLayout(): React.JSX.Element {
   const { tokens } = useTheme();
@@ -61,8 +68,14 @@ export default function TabsLayout(): React.JSX.Element {
         tabBarInactiveTintColor: tokens.color.muted,
         // Stacked on every width (iPad would otherwise put labels beside icons).
         tabBarLabelPosition: 'below-icon',
+        // The fill comes from tabBarBackground; the bar itself is clear.
+        tabBarBackground: () => (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: tokens.color.bg }]}>
+            <GlassSurface style={StyleSheet.absoluteFill} />
+          </View>
+        ),
         tabBarStyle: {
-          backgroundColor: tokens.color.surface,
+          backgroundColor: 'transparent',
           borderTopColor: tokens.color.ink,
           borderTopWidth: TAB_BAR_BORDER,
           paddingBottom: bottomPad,
