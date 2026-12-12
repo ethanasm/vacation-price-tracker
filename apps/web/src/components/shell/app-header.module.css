@@ -109,3 +109,25 @@
     display: inline-flex;
   }
 }
+
+/* Legacy globals.css forces `button[data-state] span` (and `.dark …`) to a
+   fixed colour with !important, which turned the initials the same colour as
+   the avatar fill. Out-specify it here, with the same sign pairings in both
+   themes (the band keeps its light values in dark). Remove with the legacy
+   rules in P6. */
+button.account.account[data-state] {
+  color: var(--wf-sign-ink) !important;
+}
+
+button.account.account .avatar.avatar {
+  background: var(--wf-sign-ink);
+  color: var(--wf-sign) !important;
+}
+
+button.account.account .greeting.greeting {
+  color: var(--wf-sign-muted) !important;
+}
+
+button.account.account .userName.userName {
+  color: var(--wf-sign-ink) !important;
+}

@@ -37,3 +37,12 @@
 .label {
   display: inline;
 }
+
+/* Legacy globals.css forces button/span/svg colours with !important (fixed
+   light and dark values). Keep the trigger in sign-ink on the band in both
+   themes. Remove with the legacy rules in P6. */
+button.trigger.trigger[data-state],
+button.trigger.trigger .label.label,
+button.trigger.trigger .icon.icon {
+  color: var(--wf-sign-ink) !important;
+}
