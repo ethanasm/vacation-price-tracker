@@ -3,9 +3,10 @@
  * `.home` / `.row` / `.icards` / `.sheetp` / `.tabbar`). Pure, so the screen
  * and its components only read the answer.
  *
- * - compact: trip rows stack (codes + total, name + chips, dates + Actions),
- *   Insights is the list's header, insight cards one per row, the action
- *   sheet is a bottom sheet.
+ * - compact: trip rows stack (codes + total, name + chips, dates + Actions)
+ *   and each row carries its own insight reads, so a trip is one card and
+ *   the list starts on the first screen. Only the summary heads the list.
+ *   The action sheet is a bottom sheet.
  * - medium: trip rows go one line (tile, codes, name, total, Actions),
  *   insight cards pair up, the action sheet is centred.
  * - expanded and wide: Insights moves to a 300 column beside the list, its
@@ -25,6 +26,8 @@ export interface TripsLayout {
   gutter: number;
   /** Trip card arrangement. */
   row: TripRowLayout;
+  /** Each trip row shows its own insight reads; there are no separate insight cards. */
+  insightsInRows: boolean;
   /** Insights beside the list (a column of `insightsWidth`) rather than above it. */
   insightsBeside: boolean;
   insightsWidth: number;
@@ -57,6 +60,7 @@ export function tripsLayout(
   return {
     gutter: PAGE_GUTTER[widthClass],
     row: compact ? 'stacked' : 'line',
+    insightsInRows: compact,
     insightsBeside: beside,
     insightsWidth: INSIGHTS_COLUMN_WIDTH,
     insightColumns: widthClass === 'medium' && !beside ? 2 : 1,

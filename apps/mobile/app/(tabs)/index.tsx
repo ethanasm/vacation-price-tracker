@@ -8,12 +8,12 @@ import { SettingsCog } from '@/components/aurora/settings-cog';
 import { TripCard } from '@/components/aurora/trip-card';
 import { TripActionSheet } from '@/components/aurora/trip-action-sheet';
 import { GlassSurface, useGlassEnabled } from '@/components/aurora/glass-surface';
-import { InsightsSection } from '@/components/aurora/insights-section';
+import { InsightsFootnote, InsightsSection } from '@/components/aurora/insights-section';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { useTheme } from '@/lib/theme';
 import { INSIGHTS_COLUMN_GAP, tripsLayout } from '@/lib/layout/trips-layout';
-import { hasInsightCards } from '@/lib/insights';
+import { hasInsightCards, insightsByTrip } from '@/lib/insights';
 import { INSIGHTS_KEY, invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
 
@@ -79,32 +79,37 @@ export default function TripsScreen(): React.JSX.Element {
 
   const trips = query.data ?? [];
   const count = trips.length;
+  const emptyList = query.data !== undefined && count === 0 && !query.isError;
 
   // Trip whose action sheet is open (null = closed). Lives here, not in the
   // sheet, so a rotation that changes the width class re-lays the sheet out
   // without closing it.
   const [actionTrip, setActionTrip] = React.useState<TripSummary | null>(null);
 
-  // Insights: the list's header below expanded, a column beside the list from
-  // expanded (or a big medium window, lib/layout/trips-layout). Its
-  // own queries ('insights', then the summary) refetch whenever the trips do
-  // (lib/trip-queries).
+  // Insights: on a phone each trip row carries its own reads and only the
+  // summary heads the list; the cards head the list at medium and sit in a
+  // column beside it from expanded (or a big medium window,
+  // lib/layout/trips-layout). Its own queries ('insights', then the summary)
+  // refetch whenever the trips do (lib/trip-queries).
   const insights = (
     <InsightsSection
       api={api}
       onOpenTrip={(tripId) => router.push(`/trip/${tripId}`)}
       columns={layout.insightColumns}
+      cards={!layout.insightsInRows}
     />
   );
   // Same query as InsightsSection (shared cache): with no cards the section
-  // renders nothing, so the side column is left out instead of standing empty.
-  // Only observed while the column can show, so no other state gains a fetch.
+  // renders nothing, so the side column is left out instead of standing empty,
+  // and on a phone the rows read their trip's insight from it.
+  // Only observed where one of those can show, so no other state gains a fetch.
   const insightCards = useQuery({
     queryKey: INSIGHTS_KEY,
     queryFn: () => api.getInsights(),
-    enabled: layout.insightsBeside && count > 0,
+    enabled: (layout.insightsBeside || layout.insightsInRows) && count > 0,
   });
   const showInsightsColumn = !(insightCards.data && !hasInsightCards(insightCards.data));
+  const rowInsights = layout.insightsInRows ? insightsByTrip(insightCards.data) : null;
 
   const refreshMutation = useMutation({
     // Same poll loop as trip detail's Refresh button (lib/api/trip-refresh);
@@ -204,7 +209,7 @@ export default function TripsScreen(): React.JSX.Element {
             title="No trips yet"
             body="Track a vacation’s flight and hotel prices to get started."
           >
-            <Button label="New trip" icon={Plus} onPress={() => router.push('/trip/new')} />
+            <Button label="New trip" icon={Plus} testID="new-trip-fab" onPress={() => router.push('/trip/new')} />
           </EmptyPanel>
         </View>
       );
@@ -217,10 +222,18 @@ export default function TripsScreen(): React.JSX.Element {
         data={trips}
         keyExtractor={(t) => t.id}
         ListHeaderComponent={layout.insightsBeside ? null : insights}
+        ListFooterComponent={
+          rowInsights && rowInsights.size > 0 ? (
+            <View style={styles.footnote}>
+              <InsightsFootnote />
+            </View>
+          ) : null
+        }
         renderItem={({ item }) => (
           <TripCard
             trip={item}
             layout={layout.row}
+            insight={rowInsights?.get(item.id)}
             onPress={() => router.push(`/trip/${item.id}`)}
             onLongPress={() => setActionTrip(item)}
             onActions={() => setActionTrip(item)}
@@ -257,7 +270,8 @@ export default function TripsScreen(): React.JSX.Element {
   }
   return (
     <View style={[styles.fill, { backgroundColor: tokens.color.bg }]}>
-      <SignBand title="Your trips" subtitle={`${count} tracked`} actions={<SettingsCog />} />
+      {/* No count until the list has loaded: "0 tracked" would be wrong while it loads. */}
+      <SignBand title="Your trips" subtitle={query.data ? `${count} tracked` : ' '} actions={<SettingsCog />} />
 
       <View style={[styles.fill, styles.body]}>{renderBody()}</View>
 
@@ -265,23 +279,26 @@ export default function TripsScreen(): React.JSX.Element {
         The labelled "New trip" button (wf.css `.fab`), both platforms. On iOS 26
         (Reduce Transparency off) it floats as interactive Liquid Glass: an ink
         outline on the surface-tinted glass, the tab bar's contrast pair. Elsewhere
-        it is the solid primary button.
+        it is the solid primary button. The empty panel has its own New trip
+        button, so there the floating one is left out.
       */}
-      <View style={[styles.fab, { right: layout.gutter }]}>
-        {glass ? (
-          <GlassSurface interactive style={{ borderRadius: tokens.radius.control }}>
-            <Button
-              label="New trip"
-              icon={Plus}
-              variant="secondary"
-              testID="new-trip-fab"
-              onPress={() => router.push('/trip/new')}
-            />
-          </GlassSurface>
-        ) : (
-          <Button label="New trip" icon={Plus} testID="new-trip-fab" onPress={() => router.push('/trip/new')} />
-        )}
-      </View>
+      {emptyList ? null : (
+        <View style={[styles.fab, { right: layout.gutter }]}>
+          {glass ? (
+            <GlassSurface interactive style={{ borderRadius: tokens.radius.control }}>
+              <Button
+                label="New trip"
+                icon={Plus}
+                variant="secondary"
+                testID="new-trip-fab"
+                onPress={() => router.push('/trip/new')}
+              />
+            </GlassSurface>
+          ) : (
+            <Button label="New trip" icon={Plus} testID="new-trip-fab" onPress={() => router.push('/trip/new')} />
+          )}
+        </View>
+      )}
 
       <TripActionSheet
         trip={actionTrip}
@@ -317,4 +334,5 @@ const styles = StyleSheet.create({
   emptyBody: { fontSize: 15, lineHeight: 21, textAlign: 'center', maxWidth: 360 },
   emptyCta: { marginTop: 6 },
   fab: { position: 'absolute', bottom: 16 },
+  footnote: { marginTop: 12 },
 });

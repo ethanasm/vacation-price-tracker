@@ -106,6 +106,71 @@ describe('TripCard', () => {
   });
 });
 
+describe('TripCard with its insight (compact)', () => {
+  const side = {
+    kind: 'flight',
+    action: 'above_low',
+    chip: 'Above its low',
+    line: '$601 above the Dec 10 low of $3,820',
+    detail: 'Steady since Fri · Route fares typical · usually $3,050–$5,500 · via Google',
+    points: [
+      { day: '2026-12-09', price: 4200 },
+      { day: '2026-12-10', price: 3820 },
+      { day: '2026-12-11', price: 4421 },
+    ],
+    spark_label: 'Cheapest flights, last 3 days: low $3,820, high $4,421, now $4,421',
+  };
+  const insight = {
+    trip_id: 't1',
+    name: 'Hawaii Longer',
+    depart_date: '2026-12-20',
+    return_date: '2026-12-26',
+    headline: 'Cheapest now $4,421',
+    flights: side,
+    hotels: null,
+  };
+
+  it('puts the trip\'s reads under the row, in the same card, without repeating the header', () => {
+    const r = render(TripCard, { trip, insight, onPress: () => {}, onActions: () => {} });
+    const t = texts(r);
+    assert.ok(t.indexOf('Dec 20 – Dec 26') < t.indexOf('Cheapest flights'), 'reads come after the row');
+    assert.ok(t.includes('Above its low'));
+    assert.ok(t.includes('$601 above the Dec 10 low of $3,820'));
+    assert.ok(t.includes('Steady since Fri · Route fares typical · usually $3,050–$5,500 · via Google'));
+    assert.equal(byTestId(r, 'rn-view', 'insight-side-flight-t1').length, 1);
+    // The row already shows the name, dates and total: no second name, no headline.
+    assert.equal(t.filter((x) => x === 'Hawaii Longer').length, 1);
+    assert.ok(!t.includes('Cheapest now $4,421'));
+    // The trip-card pressable is unchanged, and the Actions button still sits outside it.
+    const card = byTestId(r, 'rn-pressable', 'trip-card');
+    assert.equal(card.length, 1);
+    assert.equal(card[0].props.accessibilityLabel, 'Trip Hawaii Longer');
+    assert.equal(card[0].findAll((n) => n.props.testID === 'insight-card-t1').length, 0);
+  });
+
+  it('opens the trip from the reads and speaks them as one element', () => {
+    let opened = 0;
+    const r = render(TripCard, { trip, insight, onPress: () => opened++, onActions: () => {} });
+    const [rows] = byTestId(r, 'rn-pressable', 'insight-card-t1');
+    assert.match(rows.props.accessibilityLabel, /^Hawaii Longer, Dec 20 – Dec 26\. Cheapest now \$4,421\. Cheapest flights: Above its low\./);
+    TestRenderer.act(() => rows.props.onPress());
+    assert.equal(opened, 1);
+  });
+
+  it('adds nothing for a trip with no side to read, or without an insight', () => {
+    const booked = render(TripCard, { trip, insight: { ...insight, flights: null }, onPress: () => {} });
+    assert.equal(byTestId(booked, 'rn-pressable', 'insight-card-t1').length, 0);
+    const none = render(TripCard, { trip, onPress: () => {} });
+    assert.equal(byTestId(none, 'rn-pressable', 'insight-card-t1').length, 0);
+  });
+
+  it('keeps the reads out of the one-line row used from medium', () => {
+    const r = render(TripCard, { trip, insight, onPress: () => {}, onActions: () => {}, layout: 'line' });
+    assert.equal(byTestId(r, 'rn-pressable', 'insight-card-t1').length, 0);
+    assert.equal(byTestId(r, 'rn-pressable', 'trip-card-actions').length, 1);
+  });
+});
+
 describe('TripActionSheet layout', () => {
   const handlers = { onClose() {}, onRefresh() {}, onToggleStatus() {}, onEdit() {}, onDelete() {} };
   const sheetStyle = (r) => flat(byTestId(r, 'rn-view', 'trip-action-sheet')[0].props.style);

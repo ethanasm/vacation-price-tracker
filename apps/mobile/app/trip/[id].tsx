@@ -469,6 +469,10 @@ function TripDetailBody({
     </Text>
   ) : null;
 
+  // No offers on either side (a new trip, or a check that found nothing): the
+  // total is unknown, not $0.
+  const noPrices = flights.length === 0 && hotels.length === 0;
+
   // Pick: the pair total, or once everything is booked what was paid.
   const pickPanel = nothingLeft ? (
     <Panel>
@@ -496,9 +500,9 @@ function TripDetailBody({
   ) : (
     <Panel>
       <PairTotalHero
-        total={tripTotal}
+        total={noPrices ? null : tripTotal}
         label={pickLabel(trackFlights, trackHotels)}
-        waiting={awaitingInitialFetch && flights.length === 0 && hotels.length === 0}
+        waiting={awaitingInitialFetch && noPrices}
         trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
       />
     </Panel>
@@ -525,7 +529,7 @@ function TripDetailBody({
       <PairSide
         key={kind}
         kind={kind}
-        price={kind === 'flight' ? flightPrice : hotelTotal}
+        price={(kind === 'flight' ? selectedFlight : selectedHotel) ? (kind === 'flight' ? flightPrice : hotelTotal) : null}
         label={label}
         action={
           markable.includes(kind) ? (
@@ -641,7 +645,7 @@ function TripDetailBody({
       ) : null}
 
       {listedHotels.length > 0 ? (
-        <View style={styles.section}>
+        <View style={[styles.section, listedFlights.length > 0 ? styles.sectionNext : null]}>
           {sectionHead('Hotels', listedHotels.length)}
           {visibleHotels.map((ho) => (
             <HotelRow
@@ -762,7 +766,7 @@ function TripDetailBody({
       <CollapsedBar
         trip={trip}
         top={insets.top}
-        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : formatUsd(tripTotal)}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : noPrices ? '—' : formatUsd(tripTotal)}
         opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
         shown={barShown}
         onBack={() => router.back()}
@@ -1026,6 +1030,7 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 15, textAlign: 'center' },
   emptyLine: { paddingVertical: 24 },
   section: { gap: 8, marginBottom: 6 },
+  sectionNext: { marginTop: 14 },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',

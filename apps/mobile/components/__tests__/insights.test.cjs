@@ -112,7 +112,7 @@ async function flush() {
   }
 }
 
-async function render(api, onOpenTrip = () => {}) {
+async function render(api, onOpenTrip = () => {}, props = {}) {
   // retryDelay 0: the summary's own `retry: 1` runs without a real delay.
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   let r;
@@ -121,7 +121,7 @@ async function render(api, onOpenTrip = () => {}) {
       React.createElement(
         QueryClientProvider,
         { client },
-        React.createElement(ThemeProvider, null, React.createElement(InsightsSection, { api, onOpenTrip })),
+        React.createElement(ThemeProvider, null, React.createElement(InsightsSection, { api, onOpenTrip, ...props })),
       ),
     );
   });
@@ -304,6 +304,43 @@ describe('InsightsSection', () => {
     const r = await render(makeApi({ insights: () => pending.promise }));
     assert.equal(byTestId(r, 'insights-loading').length, 1);
     assert.equal(byTestId(r, 'insight-card-t1').length, 0);
+  });
+
+  describe('summary only (a phone, where the trip rows carry the reads)', () => {
+    const summaryOnly = (api) => render(api, () => {}, { cards: false });
+
+    it('renders the summary with no heading, cards or footnote', async () => {
+      const r = await summaryOnly(makeApi());
+      const t = texts(r);
+      assert.equal(byTestId(r, 'insights-summary').length, 1);
+      assert.ok(t.includes('AI summary'));
+      assert.ok(t.includes('Maui flights are at their lowest.'));
+      assert.ok(!t.includes('Insights'));
+      assert.equal(byTestId(r, 'insight-card-t1').length, 0);
+      assert.ok(!t.some((x) => x.startsWith('Reads come from')));
+    });
+
+    it('holds the summary\'s place while the cards load, then while the summary does', async () => {
+      const pendingCards = deferred();
+      const pendingSummary = deferred();
+      const r = await summaryOnly(makeApi({ insights: () => pendingCards.promise, summary: () => pendingSummary.promise }));
+      assert.equal(byTestId(r, 'insights-loading').length, 1);
+      await TestRenderer.act(async () => pendingCards.resolve(cards));
+      await flush();
+      assert.equal(byTestId(r, 'insights-loading').length, 0);
+      assert.equal(byTestId(r, 'insights-summary-loading').length, 1);
+    });
+
+    it('renders nothing when the summary fails', async () => {
+      const r = await summaryOnly(makeApi({ summary: () => Promise.reject(new ApiError(500, 'boom')) }));
+      assert.equal(byTestId(r, 'insights').length, 0);
+    });
+
+    it('still shows the inline error with Try again when the cards fail', async () => {
+      const r = await summaryOnly(makeApi({ insights: () => Promise.reject(new ApiError(503, 'Service Unavailable')) }));
+      assert.ok(texts(r).includes("Couldn't load insights."));
+      assert.equal(byTestId(r, 'insights-retry').length, 1);
+    });
   });
 
   it('renders nothing when no trip has a card', async () => {
