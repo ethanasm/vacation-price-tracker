@@ -1,19 +1,9 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  Platform,
-  Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, StyleSheet, FlatList, ScrollView, RefreshControl, Platform, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react-native';
-import { AuroraCard, GradientButton } from '@/components/aurora';
+import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from 'lucide-react-native';
+import { AuroraCard, Button, Pictogram, SignBand, type PictogramTone } from '@/components/aurora';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { TripCard } from '@/components/aurora/trip-card';
 import { TripActionSheet } from '@/components/aurora/trip-action-sheet';
@@ -21,7 +11,9 @@ import { InsightsSection } from '@/components/aurora/insights-section';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { useTheme } from '@/lib/theme';
-import { invalidateTrip, refetchInsights } from '@/lib/trip-queries';
+import { tripsLayout } from '@/lib/layout/trips-layout';
+import { hasInsightCards } from '@/lib/insights';
+import { INSIGHTS_KEY, invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
 
 /** Grey placeholder card shown while the trip list loads. */
@@ -33,8 +25,8 @@ function SkeletonCard(): React.JSX.Element {
         width: w,
         height: h,
         marginTop: mt,
-        borderRadius: 6,
-        backgroundColor: tokens.color.surface,
+        borderRadius: 4,
+        backgroundColor: tokens.color.soft,
       }}
     />
   );
@@ -49,8 +41,34 @@ function SkeletonCard(): React.JSX.Element {
   );
 }
 
-export default function TripsScreen(): React.JSX.Element {
+/** Centred empty / error panel (wf.css `.panel.empty`). */
+function EmptyPanel({
+  icon,
+  tone,
+  title,
+  body,
+  children,
+}: {
+  icon: LucideIcon;
+  tone?: PictogramTone;
+  title: string;
+  body: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
   const { tokens } = useTheme();
+  return (
+    <AuroraCard style={styles.empty}>
+      <Pictogram icon={icon} tone={tone} />
+      <Text style={[styles.emptyTitle, { color: tokens.color.ink, fontFamily: tokens.font[800] }]}>{title}</Text>
+      <Text style={[styles.emptyBody, { color: tokens.color.muted, fontFamily: tokens.font[500] }]}>{body}</Text>
+      <View style={styles.emptyCta}>{children}</View>
+    </AuroraCard>
+  );
+}
+
+export default function TripsScreen(): React.JSX.Element {
+  const { tokens, widthClass } = useTheme();
+  const layout = tripsLayout(widthClass);
   const router = useRouter();
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -59,14 +77,30 @@ export default function TripsScreen(): React.JSX.Element {
   const trips = query.data ?? [];
   const count = trips.length;
 
-  // Long-pressed trip whose action sheet is open (null = closed).
+  // Trip whose action sheet is open (null = closed). Lives here, not in the
+  // sheet, so a rotation that changes the width class re-lays the sheet out
+  // without closing it.
   const [actionTrip, setActionTrip] = React.useState<TripSummary | null>(null);
 
-  // The list's header. Its own queries ('insights', then the summary) refetch
-  // whenever the trips do (lib/trip-queries).
-  const insightsHeader = (
-    <InsightsSection api={api} onOpenTrip={(tripId) => router.push(`/trip/${tripId}`)} />
+  // Insights: the list's header below expanded, a column beside the list from
+  // expanded. Its own queries ('insights', then the summary) refetch whenever
+  // the trips do (lib/trip-queries).
+  const insights = (
+    <InsightsSection
+      api={api}
+      onOpenTrip={(tripId) => router.push(`/trip/${tripId}`)}
+      columns={layout.insightColumns}
+    />
   );
+  // Same query as InsightsSection (shared cache): with no cards the section
+  // renders nothing, so the side column is left out instead of standing empty.
+  // Only observed while the column can show, so no other state gains a fetch.
+  const insightCards = useQuery({
+    queryKey: INSIGHTS_KEY,
+    queryFn: () => api.getInsights(),
+    enabled: layout.insightsBeside && count > 0,
+  });
+  const showInsightsColumn = !(insightCards.data && !hasInsightCards(insightCards.data));
 
   const refreshMutation = useMutation({
     // Same poll loop as trip detail's Refresh button (lib/api/trip-refresh);
@@ -131,7 +165,7 @@ export default function TripsScreen(): React.JSX.Element {
     // Initial load: skeletons.
     if (query.isLoading) {
       return (
-        <View style={styles.listContent}>
+        <View style={[styles.listContent, { paddingHorizontal: layout.gutter }]}>
           <SkeletonCard />
           <View style={{ height: 12 }} />
           <SkeletonCard />
@@ -141,106 +175,92 @@ export default function TripsScreen(): React.JSX.Element {
       );
     }
 
-    // Error: centered message + Try again.
+    // Error: centred panel + Try again.
     if (query.isError) {
       return (
-        <View style={styles.center}>
-          <Text style={[styles.centerTitle, { color: tokens.color.textStrong, fontFamily: tokens.font[700] }]}>
-            Couldn’t load your trips
-          </Text>
-          <Text style={[styles.centerBody, { color: tokens.color.textMuted, fontFamily: tokens.font[500] }]}>
-            Check your connection and try again.
-          </Text>
-          <View style={styles.centerCta}>
-            <GradientButton label="Try again" onPress={() => void query.refetch()} />
-          </View>
+        <View style={[styles.center, { paddingHorizontal: layout.gutter }]}>
+          <EmptyPanel
+            icon={CircleAlert}
+            tone="stop"
+            title="Couldn’t load your trips"
+            body="Check your connection and try again."
+          >
+            <Button label="Try again" variant="secondary" icon={RefreshCw} onPress={() => void query.refetch()} />
+          </EmptyPanel>
         </View>
       );
     }
 
-    // Empty: centered copy + New trip CTA.
+    // Empty: centred panel + New trip.
     if (count === 0) {
       return (
-        <View style={styles.center}>
-          <Text style={[styles.centerTitle, { color: tokens.color.textStrong, fontFamily: tokens.font[700] }]}>
-            No trips yet
-          </Text>
-          <Text style={[styles.centerBody, { color: tokens.color.textMuted, fontFamily: tokens.font[500] }]}>
-            Track a vacation’s flight and hotel prices to get started.
-          </Text>
-          <View style={styles.centerCta}>
-            <GradientButton
-              label="New trip"
-              onPress={() => router.push('/trip/new')}
-              accessibilityLabel="New trip"
-            />
-          </View>
+        <View style={[styles.center, { paddingHorizontal: layout.gutter }]}>
+          <EmptyPanel
+            icon={Plane}
+            title="No trips yet"
+            body="Track a vacation’s flight and hotel prices to get started."
+          >
+            <Button label="New trip" icon={Plus} onPress={() => router.push('/trip/new')} />
+          </EmptyPanel>
         </View>
       );
     }
 
-    return (
+    const list = (
       <FlatList<TripSummary>
         testID="trips-list"
+        style={styles.fill}
         data={trips}
         keyExtractor={(t) => t.id}
-        ListHeaderComponent={insightsHeader}
+        ListHeaderComponent={layout.insightsBeside ? null : insights}
         renderItem={({ item }) => (
           <TripCard
             trip={item}
+            layout={layout.row}
             onPress={() => router.push(`/trip/${item.id}`)}
             onLongPress={() => setActionTrip(item)}
+            onActions={() => setActionTrip(item)}
           />
         )}
-        ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
-        contentContainerStyle={styles.listContent}
+        ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingHorizontal: layout.insightsBeside ? 0 : layout.gutter },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={refreshControl}
       />
     );
-  }
 
-  return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: tokens.color.pageBg }]}>
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text
-            accessibilityRole="header"
-            style={{
-              color: tokens.color.textStrong,
-              fontFamily: tokens.font[tokens.type.h1.weight],
-              fontSize: tokens.type.h1.fontSize,
-              letterSpacing: tokens.type.h1.letterSpacing,
-            }}
+    if (!layout.insightsBeside) return list;
+
+    // Expanded and wide: Insights in a 300 column beside the list.
+    return (
+      <View style={[styles.beside, { paddingHorizontal: layout.gutter }]}>
+        {showInsightsColumn ? (
+          <ScrollView
+            testID="insights-column"
+            style={{ width: layout.insightsWidth, flexGrow: 0 }}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
           >
-            Your Trips
-          </Text>
-          <Text style={{ color: tokens.color.textMuted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 2 }}>
-            {`${count} tracked`}
-          </Text>
-        </View>
-        <SettingsCog />
-      </View>
-
-      <View style={styles.fill}>{renderBody()}</View>
-
-      {/* Android: Material extended FAB (a "New trip" pill). iOS: circular FAB. */}
-      <Pressable
-        testID="new-trip-fab"
-        accessibilityRole="button"
-        accessibilityLabel="New trip"
-        onPress={() => router.push('/trip/new')}
-        style={({ pressed }) => [
-          Platform.OS === 'android' ? styles.fabExtended : styles.fab,
-          tokens.shadow.primaryButton,
-          { backgroundColor: tokens.color.primary, opacity: pressed ? 0.85 : 1 },
-        ]}
-      >
-        <Plus color="#FFFFFF" size={Platform.OS === 'android' ? 22 : 26} strokeWidth={2.5} />
-        {Platform.OS === 'android' ? (
-          <Text style={[styles.fabLabel, { fontFamily: tokens.font[700] }]}>New trip</Text>
+            {insights}
+          </ScrollView>
         ) : null}
-      </Pressable>
+        {list}
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.fill, { backgroundColor: tokens.color.bg }]}>
+      <SignBand title="Your trips" subtitle={`${count} tracked`} actions={<SettingsCog />} />
+
+      <View style={[styles.fill, styles.body]}>{renderBody()}</View>
+
+      {/* The labelled "New trip" button (wf.css `.fab`), both platforms. */}
+      <View style={[styles.fab, { right: layout.gutter }]}>
+        <Button label="New trip" icon={Plus} testID="new-trip-fab" onPress={() => router.push('/trip/new')} />
+      </View>
 
       <TripActionSheet
         trip={actionTrip}
@@ -259,46 +279,21 @@ export default function TripsScreen(): React.JSX.Element {
         }}
         onDelete={confirmDelete}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  headerText: { flex: 1 },
-  listContent: { paddingHorizontal: 20, paddingBottom: 96 },
+  body: { paddingTop: 16 },
+  // Bottom room for the New trip button.
+  listContent: { paddingBottom: 96 },
+  beside: { flex: 1, flexDirection: 'row', alignItems: 'stretch', gap: 20 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
-  centerTitle: { fontSize: 18, textAlign: 'center' },
-  centerBody: { fontSize: 14, textAlign: 'center', marginTop: 6, lineHeight: 20 },
-  centerCta: { marginTop: 20, alignSelf: 'stretch' },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fabExtended: {
-    position: 'absolute',
-    right: 20,
-    bottom: 24,
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    borderRadius: 16,
-  },
-  fabLabel: { color: '#FFFFFF', fontSize: 15, marginLeft: 8 },
+  center: { flex: 1, justifyContent: 'center', paddingBottom: 72 },
+  empty: { alignItems: 'center', gap: 10, paddingVertical: 40, paddingHorizontal: 16 },
+  emptyTitle: { fontSize: 22, textAlign: 'center' },
+  emptyBody: { fontSize: 15, lineHeight: 21, textAlign: 'center', maxWidth: 360 },
+  emptyCta: { marginTop: 6 },
+  fab: { position: 'absolute', bottom: 16 },
 });

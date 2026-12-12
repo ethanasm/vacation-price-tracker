@@ -17,55 +17,6 @@
     "note": "White plane glyph hard-coded on the primary-filled logo tile: primary is the sign yellow in dark, so the glyph is unreadable there. Use onPrimary (or the SignBand pictogram)."
   },
   {
-    "id": "M-TRIPS-1",
-    "kind": "target",
-    "route": "trips",
-    "file": "app/(tabs)/index.tsx",
-    "owner": "P4-B",
-    "note": "Trip row actions (refresh, pause/resume, edit, delete) are reachable only by long-pressing a trip card, which opens TripActionSheet. There is no visible affordance on the row."
-  },
-  {
-    "id": "M-TRIPS-2",
-    "kind": "legacy-style",
-    "route": "trips",
-    "file": "app/(tabs)/index.tsx",
-    "owner": "P4-B",
-    "checks": ["hex", "gradient-button"],
-    "note": "New-trip FAB: #FFFFFF plus glyph and label, tokens.shadow.primaryButton alias, circular/pill Aurora FAB shape; GradientButton for 'Try again' (error) and 'New trip' (empty state)."
-  },
-  {
-    "id": "M-TRIPS-3",
-    "kind": "legacy-style",
-    "route": "trips",
-    "file": "app/(tabs)/index.tsx",
-    "owner": "P4-B",
-    "note": "White plus glyph and 'New trip' label hard-coded on the primary-filled FAB: primary is the sign yellow in dark, so they are unreadable there. Use onPrimary."
-  },
-  {
-    "id": "M-TRIPS-4",
-    "kind": "legacy-style",
-    "route": "trips",
-    "file": "components/aurora/trip-action-sheet.tsx",
-    "owner": "P4-B",
-    "checks": ["rgba"],
-    "note": "Sheet backdrop is a hard-coded Aurora navy scrim rgba(26, 26, 46, 0.45). Needs a scrim token that works in both schemes."
-  },
-  {
-    "id": "M-TRIPS-5",
-    "kind": "legacy-style",
-    "file": "app/_layout.tsx",
-    "owner": "P4-B",
-    "note": "Root <StatusBar style=\"dark\" /> draws dark status-bar content on the dark page in the dark scheme. Every screen owner fixes this as their screen adopts SignBand (the band stays light in dark, so dark content is right over it); one row for all screens, tracked here, delete when every screen has the band or the status bar follows the scheme."
-  },
-  {
-    "id": "M-TRIPS-6",
-    "kind": "overflow",
-    "file": "app/(tabs)/_layout.tsx",
-    "owner": "P4-B",
-    "widths": [834, 1194],
-    "note": "On iPad each tab item spans half the bar (no max width), so the Trips/Chat pictograms sit far apart. Cap the item width or centre the items. Trips tab owner takes it because it sees the iPad shots first."
-  },
-  {
     "id": "M-CHAT-1",
     "kind": "legacy-style",
     "route": "chat",

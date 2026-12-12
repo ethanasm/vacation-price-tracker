@@ -2,9 +2,18 @@ import React from 'react';
 import { Modal, Pressable, Text, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, Pause, Play, Pencil, Trash2, type LucideIcon } from 'lucide-react-native';
+import { Button } from './button';
 import { useTheme } from '@/lib/theme';
+import { CENTERED_SHEET_MAX_WIDTH, tripsLayout } from '@/lib/layout/trips-layout';
 import type { TripSummary } from '@/lib/api/client';
 import { nothingLeftToTrack } from '@/lib/purchases';
+
+/**
+ * Every orientation, so an iPad rotated with the sheet open keeps the sheet
+ * (iOS Modal defaults to portrait only) and it re-lays out for the new width
+ * class: bottom sheet when compact, centred from medium.
+ */
+const ALL_ORIENTATIONS = ['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right'] as const;
 
 function ActionRow({
   icon: Icon,
@@ -22,7 +31,7 @@ function ActionRow({
   testID?: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  const color = destructive ? tokens.color.destructive : tokens.color.textStrong;
+  const color = destructive ? tokens.color.stop : tokens.color.ink;
   return (
     <Pressable
       accessibilityRole="button"
@@ -32,21 +41,27 @@ function ActionRow({
       disabled={disabled}
       style={({ pressed }) => [
         styles.row,
-        { backgroundColor: pressed ? tokens.color.surface : 'transparent', opacity: disabled ? 0.4 : 1 },
+        {
+          borderRadius: tokens.radius.chip,
+          backgroundColor: pressed ? tokens.color.soft : 'transparent',
+          opacity: disabled ? 0.45 : 1,
+        },
       ]}
     >
-      <Icon color={color} size={20} strokeWidth={2} />
-      <Text style={{ color, fontFamily: tokens.font[600], fontSize: 15 }}>{label}</Text>
+      <Icon color={color} size={20} strokeWidth={2.5} />
+      <Text style={{ color, fontFamily: tokens.font[700], fontSize: 15 }}>{label}</Text>
     </Pressable>
   );
 }
 
 /**
- * Bottom action sheet opened by long-pressing a trip on the Trips list — the
- * mobile twin of web's right-click context menu (trip-row-actions.tsx): Refresh
- * and Pause/Resume (both hidden for expired trips, which Skiplagged can no
- * longer price), Edit, and a destructive Delete. Purely presentational — the
- * screen owns the mutations and closes the sheet by clearing `trip`.
+ * The trip action sheet, opened from a trip card's "Actions" button or a long
+ * press — the mobile twin of web's row Actions menu (trip-row-actions.tsx):
+ * Refresh and Pause/Resume (both hidden for expired trips, which Skiplagged
+ * can no longer price), Edit, and a destructive Delete, then Cancel. A bottom
+ * sheet when compact, a centred panel from medium (wf.css `.sheetp`). Purely
+ * presentational — the screen owns the mutations and closes the sheet by
+ * clearing `trip`.
  */
 export function TripActionSheet({
   trip,
@@ -63,8 +78,10 @@ export function TripActionSheet({
   onEdit: (trip: TripSummary) => void;
   onDelete: (trip: TripSummary) => void;
 }): React.JSX.Element {
-  const { tokens } = useTheme();
+  const { tokens, widthClass } = useTheme();
+  const c = tokens.color;
   const insets = useSafeAreaInsets();
+  const centered = tripsLayout(widthClass).sheet === 'centered';
 
   // Keep rendering the last trip while the Modal slides out (trip goes null on
   // close, but the sheet body shouldn't vanish mid-animation).
@@ -76,35 +93,47 @@ export function TripActionSheet({
   const isExpired = shown?.status === 'expired';
 
   return (
-    <Modal visible={trip !== null} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.fill}>
+    <Modal
+      visible={trip !== null}
+      transparent
+      animationType={centered ? 'fade' : 'slide'}
+      supportedOrientations={[...ALL_ORIENTATIONS]}
+      onRequestClose={onClose}
+    >
+      <View style={[styles.fill, centered ? styles.fillCentered : null]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close trip actions"
-          style={[styles.backdrop, { backgroundColor: 'rgba(26, 26, 46, 0.45)' }]}
+          style={[styles.backdrop, { backgroundColor: c.scrim }]}
           onPress={onClose}
           testID="trip-action-sheet-backdrop"
         />
         {shown ? (
           <View
             testID="trip-action-sheet"
+            accessibilityViewIsModal
             style={[
               styles.sheet,
-              tokens.shadow.cardOnCanvas,
-              { backgroundColor: tokens.color.card, paddingBottom: Math.max(insets.bottom, 12) },
+              { backgroundColor: c.surface, borderColor: c.ink },
+              centered
+                ? [styles.sheetCentered, { borderRadius: tokens.radius.panel }]
+                : {
+                    borderTopLeftRadius: tokens.radius.sheet,
+                    borderTopRightRadius: tokens.radius.sheet,
+                    borderBottomWidth: 0,
+                    paddingBottom: Math.max(insets.bottom, 12) + 8,
+                  },
             ]}
           >
-            <View style={[styles.handle, { backgroundColor: tokens.color.starEmpty }]} />
+            {centered ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
             <Text
-              numberOfLines={1}
-              style={[styles.title, { color: tokens.color.textStrong, fontFamily: tokens.font[700] }]}
+              accessibilityRole="header"
+              numberOfLines={2}
+              style={[styles.title, { color: c.ink, fontFamily: tokens.font[800] }]}
             >
               {shown.name}
             </Text>
-            <Text
-              numberOfLines={1}
-              style={[styles.subtitle, { color: tokens.color.textMuted, fontFamily: tokens.font[500] }]}
-            >
+            <Text numberOfLines={1} style={[styles.subtitle, { color: c.muted, fontFamily: tokens.font[700] }]}>
               {`${shown.origin_airport} ↔ ${shown.destination_code}`}
             </Text>
 
@@ -128,7 +157,7 @@ export function TripActionSheet({
               </>
             ) : null}
             <ActionRow icon={Pencil} label="Edit" onPress={() => onEdit(shown)} testID="trip-action-edit" />
-            <View style={[styles.separator, { backgroundColor: tokens.color.hairline }]} />
+            <View style={[styles.separator, { backgroundColor: c.bg }]} />
             <ActionRow
               icon={Trash2}
               label="Delete"
@@ -136,6 +165,9 @@ export function TripActionSheet({
               onPress={() => onDelete(shown)}
               testID="trip-action-delete"
             />
+            <View style={styles.cancel}>
+              <Button label="Cancel" variant="secondary" onPress={onClose} testID="trip-action-cancel" />
+            </View>
           </View>
         ) : null}
       </View>
@@ -145,23 +177,14 @@ export function TripActionSheet({
 
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
+  fillCentered: { justifyContent: 'center', alignItems: 'center', padding: 24 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: 12,
-    paddingTop: 8,
-  },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginBottom: 10 },
-  title: { fontSize: 16, paddingHorizontal: 8 },
-  subtitle: { fontSize: 12, paddingHorizontal: 8, marginTop: 2, marginBottom: 8 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 13,
-    paddingHorizontal: 8,
-    borderRadius: 12,
-  },
-  separator: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 8 },
+  sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10 },
+  sheetCentered: { width: '100%', maxWidth: CENTERED_SHEET_MAX_WIDTH, padding: 20 },
+  handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 12 },
+  title: { fontSize: 20, lineHeight: 25 },
+  subtitle: { fontSize: 13.5, marginTop: 2, marginBottom: 8 },
+  row: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12 },
+  separator: { height: 2, marginVertical: 6 },
+  cancel: { marginTop: 10 },
 });
