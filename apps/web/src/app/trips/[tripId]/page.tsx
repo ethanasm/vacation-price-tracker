@@ -1064,8 +1064,9 @@ export default function TripDetailPage({
   // showLoading=true is the initial load: a failure replaces the page with
   // ErrorState. false is a background refetch (after a remove, a refresh, an
   // SSE update) over a page already on screen: a failure is a toast and the
-  // current view stays.
-  const fetchTripDetails = useCallback(async (showLoading = true) => {
+  // current view stays. quiet is a timed poll, which tries again on its next
+  // tick, so one failed read says nothing. Returns whether the read landed.
+  const fetchTripDetails = useCallback(async (showLoading = true, quiet = false): Promise<boolean> => {
     try {
       if (showLoading) {
         setIsLoading(true);
@@ -1073,12 +1074,14 @@ export default function TripDetailPage({
       const response = await api.trips.getDetails(tripId);
       setError(null);
       applyDetail(response.data);
+      return true;
     } catch (err) {
       if (showLoading) {
         setError(resolveTripErrorMessage(err));
-      } else {
+      } else if (!quiet) {
         toast.error(resolveTripErrorMessage(err));
       }
+      return false;
     } finally {
       if (showLoading) {
         setIsLoading(false);
@@ -1096,13 +1099,18 @@ export default function TripDetailPage({
     features.multiCityTrips && !legsRefused && trip?.track_flights !== false ? (trip?.flight_basis_key ?? null) : null;
   const onTicketPath = ticketBasisKey !== null;
 
-  // While a ticket is being priced, read trip detail every 3 seconds.
+  // While a ticket is being priced, read trip detail every 3 seconds. A read
+  // that lands replaces the trip, which schedules the next one; a failed read
+  // leaves the trip as it was, so the miss count schedules it instead.
   const pricingNow = onTicketPath && isPricing(trip?.tickets ?? []);
+  const [pricingMisses, setPricingMisses] = useState(0);
   useEffect(() => {
     if (!pricingNow) return;
-    const timer = setTimeout(() => void fetchTripDetails(false), 3000);
+    const timer = setTimeout(async () => {
+      if (!(await fetchTripDetails(false, true))) setPricingMisses((misses) => misses + 1);
+    }, 3000);
     return () => clearTimeout(timer);
-  }, [pricingNow, trip, fetchTripDetails]);
+  }, [pricingNow, trip, pricingMisses, fetchTripDetails]);
 
   const legRequest = useCallback(
     async (legId: string, call: () => Promise<{ trip: TripDetail; price_history: PriceSnapshot[] }>) => {
@@ -1185,7 +1193,7 @@ export default function TripDetailPage({
         return next;
       });
       setBoardTick((tick) => tick + 1);
-      void fetchTripDetails(false);
+      void fetchTripDetails(false, true);
     }, BOARD_POLL_MS);
     return () => clearTimeout(timer);
   }, [boardsLoading, boardTick, fetchTripDetails]);

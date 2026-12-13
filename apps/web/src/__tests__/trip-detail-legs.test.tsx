@@ -361,6 +361,33 @@ describe("multi-city trips", () => {
     expect(screen.getByText("Total with your other flights")).toBeInTheDocument();
   });
 
+  test("a failed read while pricing keeps polling, without a toast", async () => {
+    jest.useFakeTimers();
+    const pricing = multiCityTrip(fullBoard, {
+      tickets: [{ id: "t-mc", position: 0, kind: "multi_city", leg_ids: ["leg-0", "leg-1", "leg-2"], status: "pricing" }],
+    });
+    getDetails.mockResolvedValue({ data: { trip: pricing, price_history: HISTORY } });
+    await renderPage();
+    const before = getDetails.mock.calls.length;
+
+    getDetails.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(getDetails.mock.calls.length).toBe(before + 1);
+    expect(toast.error).not.toHaveBeenCalled();
+
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(fullBoard), price_history: HISTORY } });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(getDetails.mock.calls.length).toBe(before + 2);
+    await act(async () => {
+      jest.advanceTimersByTime(9000);
+    });
+    expect(getDetails.mock.calls.length).toBe(before + 2);
+  });
+
   test("polls every 3 seconds until the board is complete", async () => {
     jest.useFakeTimers();
     getDetails.mockResolvedValue({ data: { trip: multiCityTrip(partialBoard), price_history: HISTORY } });
