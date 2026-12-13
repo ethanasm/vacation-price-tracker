@@ -211,8 +211,10 @@ production counters on deploy.
   provider chokepoints so the worker's scheduled refreshes are covered too.
   They are **derived, not configured**: `MAX_USERS` x `USER_DAILY_USD_CAP`
   dollars and `MAX_USERS` x `PROVIDER_DAILY_CALLS_PER_USER` calls per provider.
-  They cannot bind before the per-user limits do unless accounting is wrong
-  somewhere, which is what they are for. When one trips, the chat middleware
+  For capped users they cannot bind before the per-user limits do unless
+  accounting is wrong somewhere, which is what they are for. Exempt accounts
+  are the exception: they skip the per-user limits but still draw on the
+  backstop, so heavy exempt use can trip it for everyone. When one trips, the chat middleware
   rejects new work (503 `GlobalBudgetExceeded`) and the clients raise
   `GlobalBudgetExceeded` so in-flight chat (SSE error chunk) and worker
   activities (non-retriable Temporal error) stop. Logged at WARNING as
@@ -231,8 +233,10 @@ budget shared with other users.** Groq is the only paid API today.
   `max_tokens` output, priced from `MODEL_PRICES`. A user without that much left
   gets `DailyLimitReached` and nothing is sent. After the call the reservation
   is settled down to Groq's reported usage. No usage reported, a cancelled
-  stream, or a failure after output started: the reservation stays charged. A
-  request that failed before producing anything is released. Because the
+  stream, a failure after output started, or a failure that does not say what
+  Groq did (timeout, dropped connection, 5xx, a retried malformed tool call):
+  the reservation stays charged. Only a 4xx refusal, which happens before any
+  generation, releases it (`GroqClient._may_have_billed`). Because the
   reservation is taken atomically before the call, concurrent requests cannot
   pass the cap together.
 - **`max_tokens` is always set** (`CHAT_MAX_TOKENS`, default 4096). An unset
@@ -254,7 +258,9 @@ budget shared with other users.** Groq is the only paid API today.
   before the session handshake too). `PROVIDER_DAILY_CALLS_PER_USER` (600; one
   price check is about `PRICE_CHECK_CALLS` = 30) covers all three, and Google
   calls also draw on `GOOGLE_DAILY_CALLS_PER_USER` (40) because they leave from
-  the server's own IP. Route insights are cached per query for 24 hours
+  the server's own IP. Google is charged per attempt, retries included;
+  Skiplagged and Kiwi are charged once per logical call, so their transient
+  retries (up to 2) are not counted. Route insights are cached per query for 24 hours
   (`CacheKeys.route_insights`).
 - **Fail closed.** The meter is built with `FailMode.CLOSED` and no local
   fallback: if Redis cannot answer, chat, the insights summary, manual refresh
@@ -273,13 +279,16 @@ budget shared with other users.** Groq is the only paid API today.
   tools, trip create (which starts the first check) and undo-purchase (which
   skips its re-check inside the cooldown). The refresh-all lock is released
   only by the run that holds it (`release_refresh_lock_if_owner`, compare and
-  delete in Lua).
+  delete in Lua), by the status route and by the worker's
+  `release_refresh_lock` activity alike. Refresh-all itself has no cooldown:
+  the lock stops overlapping runs and the provider budget bounds the total.
 - **Admission** (`app/core/admission.py`): `MAX_USERS` caps accounts (sign-up
   past it is refused: web `/access-denied?reason=full`, mobile 403
   `signups_full`) and `AUTH_BLOCKED_EMAILS` removes individual ones. Both are
   env. `users.approved` is the runtime switch: an admin turns one account off
   or back on, and with `SIGNUP_REQUIRES_APPROVAL=true` a new account starts
   unapproved (web `/access-denied?reason=approval`, mobile 403 `not_approved`).
+  `ADMIN_EMAILS` accounts are always created approved and cannot be turned off.
   `may_use_app` (approved and admitted) is re-checked on every request, on
   refresh, and by the worker's cron, so turning an account off ends its session
   on the next request and stops its scheduled price checks.
@@ -287,8 +296,8 @@ budget shared with other users.** Groq is the only paid API today.
   routes like `/v1/app-settings`: session + CSRF, `ADMIN_EMAILS`-gated):
   `GET /v1/user-access` lists every account with today's paid spend, the cap,
   seats used, and who hit the cap; `PATCH /v1/user-access/{id}`
-  `{"approved": bool}` flips the switch. An admin cannot turn off their own
-  account (400), and approving past `MAX_USERS` is refused (409).
+  `{"approved": bool}` flips the switch. Admin accounts cannot be turned off
+  (400), and approving past `MAX_USERS` is refused (409).
 - **Spend ledger and the owner's alert.** `SpendLedger` in `spend.py` mirrors
   every reserve, settle and release into a per-day Redis sorted set
   (`spend:ledger:{YYYYMMDD}`, kept 3 days, exempt users included) and records

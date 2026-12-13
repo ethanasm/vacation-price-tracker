@@ -63,21 +63,23 @@ MAX_HOTEL_DETAIL_CALLS = 20
 
 
 def _budget_application_error(exc: Exception) -> ApplicationError:
-    """Wrap a spend stop as a non-retriable Temporal error.
+    """Wrap a spend stop as a Temporal error.
 
     Covers the three reasons a provider call is refused before it is made: a
     tripped global breaker, the trip owner's daily call budget, and a meter
-    that cannot be read. None of them clears on an immediate retry (the first
-    two reset at UTC midnight), so the error is non-retryable. With the
-    workflow's `return_exceptions=True`, a one-sided stop still snapshots the
-    other side's data with this error recorded.
+    that cannot be read. The first two reset at UTC midnight, so they are
+    non-retryable. An unreadable meter is usually a Redis blip, so it stays
+    retryable: nothing is sent until the meter answers. With the workflow's
+    `return_exceptions=True`, a one-sided stop still snapshots the other
+    side's data with this error recorded.
     """
     logger.warning(
         "Provider calls stopped during fetch: %s",
         type(exc).__name__,
         extra={"event": "activity.fetch.budget_stop", "error_type": type(exc).__name__},
     )
-    return ApplicationError(str(exc), type=type(exc).__name__, non_retryable=True)
+    retryable = isinstance(exc, spend.MeterUnavailable)
+    return ApplicationError(str(exc), type=type(exc).__name__, non_retryable=not retryable)
 
 
 async def _load_owner_subject(trip_id: str) -> spend.Subject:

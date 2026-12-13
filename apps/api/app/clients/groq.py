@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import tiktoken
-from groq import APIError, AsyncGroq, RateLimitError
+from groq import APIConnectionError, APIError, AsyncGroq, RateLimitError
 
 from app.core import spend
 from app.core.config import settings
@@ -492,15 +492,22 @@ class GroqClient:
         )
 
         self._record_generation_input(messages, tools, stream, temperature, max_tokens)
-        # "produced" is set once the model has returned anything. A request that
-        # fails before that was not billed and gives its reservation back; one
-        # that dies mid-stream may have been, so its reservation stays charged.
-        accumulator: dict[str, Any] = {"content": [], "tool_calls": [], "usage": None, "produced": False}
+        # "produced" is set once the model has returned anything, and
+        # "uncertain" once an attempt failed in a way that may still have been
+        # billed (see `_may_have_billed`). The reservation is given back only
+        # when neither happened: the request was refused before any generation.
+        accumulator: dict[str, Any] = {
+            "content": [],
+            "tool_calls": [],
+            "usage": None,
+            "produced": False,
+            "uncertain": False,
+        }
         try:
             async for chunk in self._chat_with_retries(kwargs, stream, accumulator):
                 yield chunk
         except GroqClientError:
-            if not accumulator["produced"]:
+            if not accumulator["produced"] and not accumulator["uncertain"]:
                 await spend.release_paid(reservation)
             raise
         self._record_generation_output(accumulator)
@@ -528,15 +535,33 @@ class GroqClient:
                 await asyncio.sleep(delay)
                 attempt += 1
             except APIError as e:
+                if self._may_have_billed(e):
+                    accumulator["uncertain"] = True
                 attempt = await self._handle_api_error_in_chat(e, attempt)
             except GroqClientError:
                 raise
             except Exception as e:
+                # An unknown failure says nothing about what Groq did.
+                accumulator["uncertain"] = True
                 logger.exception(
                     "Groq API request failed",
                     extra={"event": "groq.request.failed", "error": str(e)},
                 )
                 raise GroqRequestError(f"Groq request failed: {e}") from e
+
+    @classmethod
+    def _may_have_billed(cls, error: APIError) -> bool:
+        """Whether Groq may have generated (and billed) tokens before this error.
+
+        A timeout or a dropped connection says nothing about what the server
+        did, a 5xx can come after generation started, and a malformed tool
+        call is a completed generation. A 4xx refusal (auth, validation, rate
+        limit) happens before any tokens are produced.
+        """
+        if cls._is_tool_call_error(error) or isinstance(error, APIConnectionError):
+            return True
+        status = getattr(error, "status_code", None)
+        return not isinstance(status, int) or status >= 500
 
     @staticmethod
     def _request_bytes(kwargs: dict[str, Any]) -> int:
@@ -547,8 +572,17 @@ class GroqClient:
     async def _settle(self, reservation: spend.PaidReservation, accumulator: dict[str, Any]) -> None:
         """Reconcile the reservation to the completion's reported token usage.
 
-        With no usage reported the reservation stays charged in full.
+        With no usage reported the reservation stays charged in full. It also
+        stays in full when an earlier attempt of this call may have been billed
+        (a malformed tool call that was retried): the reported usage covers
+        only the last attempt, and the worst case covers more than one.
         """
+        if accumulator.get("uncertain"):
+            logger.info(
+                "An earlier attempt may have been billed; charging the reserved worst case",
+                extra={"event": "groq.usage_uncertain", "reserved_micros": reservation.amount},
+            )
+            return
         usage = accumulator.get("usage")
         if not usage:
             logger.warning(

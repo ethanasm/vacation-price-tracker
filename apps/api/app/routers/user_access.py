@@ -145,6 +145,9 @@ async def update_user_access(
     if str(user.id) == str(current_user.id) and not payload.approved:
         # An admin who turns themself off cannot turn themself back on.
         raise BadRequestError("You cannot turn off your own account.")
+    if is_admin_email(user.email) and not payload.approved:
+        # Admins are set in ADMIN_EMAILS; one admin cannot lock another out.
+        raise BadRequestError("Admin accounts cannot be turned off. Remove the address from ADMIN_EMAILS first.")
     if payload.approved and not user.approved and is_admitted(user.email) and not await has_free_seat(db):
         # The global backstops are sized from MAX_USERS, so approval respects it.
         raise ConflictError("All seats are taken. Raise MAX_USERS or turn off another account first.")

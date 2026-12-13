@@ -8,7 +8,7 @@ from temporalio import workflow
 from worker.wf_logging import wf_logger
 
 with workflow.unsafe.imports_passed_through():
-    from worker.activities.trips import clear_refresh_lock, get_active_trips
+    from worker.activities.trips import clear_refresh_lock, get_active_trips, release_refresh_lock
 
 PRICE_CHECK_WORKFLOW_NAME = "PriceCheckWorkflow"
 MAX_PARALLEL_PRICE_CHECKS = 5
@@ -82,12 +82,20 @@ class RefreshAllTripsWorkflow:
                 "failed": self._failed,
             }
         finally:
-            # Always clear the refresh lock when workflow completes
-            await workflow.execute_activity(
-                clear_refresh_lock,
-                user_id,
-                start_to_close_timeout=timedelta(seconds=10),
-            )
+            # Release the refresh lock when the run ends, if this run holds it.
+            # Runs recorded before the patch replay the unconditional clear.
+            if workflow.patched("refresh-lock-owner-v1"):
+                await workflow.execute_activity(
+                    release_refresh_lock,
+                    args=[user_id, workflow.info().workflow_id],
+                    start_to_close_timeout=timedelta(seconds=10),
+                )
+            else:
+                await workflow.execute_activity(
+                    clear_refresh_lock,
+                    user_id,
+                    start_to_close_timeout=timedelta(seconds=10),
+                )
 
     async def _run_child(self, trip_id: str) -> None:
         self._in_progress += 1

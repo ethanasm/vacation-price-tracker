@@ -912,18 +912,75 @@ async def test_chat_without_reported_usage_keeps_the_worst_case_charged():
 
 
 @pytest.mark.asyncio
-async def test_chat_that_fails_before_any_output_is_not_charged():
+def _status_error(status: int) -> APIError:
+    import httpx
+    from groq import APIStatusError
+
+    response = httpx.Response(status, request=httpx.Request("POST", "https://api.groq.test/chat"))
+    return APIStatusError(f"status {status}", response=response, body=None)
+
+
+async def _failing_chat(error: Exception) -> None:
     client = GroqClient(api_key="test-key", model="test-model")
     groq = MagicMock()
-    groq.chat.completions.create = AsyncMock(side_effect=RuntimeError("connection reset"))
+    groq.chat.completions.create = AsyncMock(side_effect=error)
 
     with patch.object(client, "_get_client", return_value=groq):  # noqa: SIM117
         with pytest.raises(GroqRequestError):
             async for _ in client.chat([Message(role="user", content="hi")], stream=True):
                 pass
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 404, 422])
+async def test_chat_refused_before_any_generation_is_not_charged(status):
+    """A 4xx refusal happens before Groq generates anything, so nothing is owed."""
+    await _failing_chat(_status_error(status))
+
     assert await spend.paid_spend_today(_BILLED) == 0
     assert await spend.global_paid_spend_today() == 0
+
+
+def _connection_error() -> APIError:
+    import httpx
+    from groq import APIConnectionError, APITimeoutError
+
+    assert issubclass(APITimeoutError, APIConnectionError)
+    return APITimeoutError(request=httpx.Request("POST", "https://api.groq.test/chat"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [_status_error(500), _status_error(503), _connection_error(), RuntimeError("connection reset")],
+    ids=["500", "503", "timeout", "unknown"],
+)
+async def test_chat_that_fails_without_saying_what_groq_did_stays_charged(error):
+    """A timeout, a dropped connection or a 5xx may follow a billed generation."""
+    await _failing_chat(error)
+
+    assert await spend.paid_spend_today(_BILLED) > 0
+    assert await spend.paid_spend_today(_BILLED) == await spend.global_paid_spend_today()
+
+
+@pytest.mark.asyncio
+async def test_a_retried_malformed_tool_call_keeps_the_worst_case_charged():
+    """The failed attempt was a generation; the reported usage covers only the retry."""
+    client = GroqClient(api_key="test-key", model="test-model")
+    failed = APIError(message="Failed to call a function.", request=MagicMock(), body=None)
+    groq = _groq_returning(failed, _stream_of(_content_chunk(), MockChunk(choices=[], usage=_usage_mock(42))))
+    messages = [Message(role="user", content="hi")]
+    kwargs = client._build_chat_kwargs(messages, None, True, 0.7, 100)
+    worst_case = spend.model_worst_case_micros(
+        "test-model", request_bytes=client._request_bytes(kwargs), max_tokens=100
+    )
+
+    with patch.object(client, "_get_client", return_value=groq), patch("asyncio.sleep", new=AsyncMock()):
+        async for _ in client.chat(messages, stream=True, max_tokens=100):
+            pass
+
+    assert worst_case > 74  # more than the retry's reported usage alone
+    assert await spend.paid_spend_today(_BILLED) == worst_case
 
 
 @pytest.mark.asyncio

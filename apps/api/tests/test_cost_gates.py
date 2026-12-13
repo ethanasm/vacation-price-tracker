@@ -800,3 +800,15 @@ def test_may_use_app_needs_both_approval_and_admission(monkeypatch):
     assert admission.may_use_app(email="a@example.com", approved=False) is False
     assert admission.may_use_app(email="blocked@example.com", approved=True) is False
 
+
+async def test_with_signup_approval_on_an_admin_is_never_left_waiting(client, test_session, monkeypatch):
+    """On an empty database there would be nobody to approve the first admin."""
+    monkeypatch.setattr(settings, "signup_requires_approval", True)
+    monkeypatch.setattr(settings, "admin_emails", "owner@example.com")
+    _google_userinfo(monkeypatch, "sub-owner", "owner@example.com")
+
+    web = client.get("/v1/auth/google/callback", follow_redirects=False)
+
+    assert "access-denied" not in web.headers["location"]
+    rows = (await test_session.execute(select(User.email, User.approved))).all()
+    assert rows == [("owner@example.com", True)]

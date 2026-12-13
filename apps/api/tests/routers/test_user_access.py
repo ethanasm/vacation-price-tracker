@@ -219,3 +219,17 @@ async def test_the_switch_needs_a_csrf_token(client, test_session):
 
     await test_session.refresh(member)
     assert member.approved is True
+
+
+async def test_one_admin_cannot_turn_off_another(client_with_csrf, test_session, monkeypatch):
+    """Admins are set in ADMIN_EMAILS; the switch cannot lock the owner out."""
+    monkeypatch.setattr(settings, "admin_emails", f"{ADMIN},owner@example.com")
+    _sign_in(client_with_csrf, await _user(test_session, ADMIN))
+    owner = await _user(test_session, "owner@example.com")
+
+    response = client_with_csrf.patch(f"/v1/user-access/{owner.id}", json={"approved": False})
+
+    assert response.status_code == 400
+    assert "ADMIN_EMAILS" in response.json()["detail"]
+    await test_session.refresh(owner)
+    assert owner.approved is True

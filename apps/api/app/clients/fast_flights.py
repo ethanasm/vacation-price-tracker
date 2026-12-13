@@ -201,8 +201,6 @@ class FastFlightsClient:
             input={"route": route_label},
             metadata={"provider": PROVIDER_NAME},
         )
-        await self._enforce_global_budget()
-
         last_error: Exception | None = None
         for attempt in range(max_retries + 1):
             if attempt:
@@ -222,6 +220,9 @@ class FastFlightsClient:
                     },
                 )
                 await asyncio.sleep(delay)
+            # Charged per attempt, retries included: every one of them is a
+            # request to Google from this server's IP.
+            await self._enforce_global_budget()
             try:
                 html = await asyncio.to_thread(_fetch_page_html, query, proxy=self._proxy)
                 page = parse_flights_page(html)

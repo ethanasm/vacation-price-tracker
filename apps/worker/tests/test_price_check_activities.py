@@ -1365,8 +1365,8 @@ async def test_fetch_flights_budget_exceeded_is_non_retryable(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("error_name", ["DailyLimitReached", "MeterUnavailable"])
-async def test_fetch_flights_user_budget_and_meter_stops_are_non_retryable(monkeypatch, error_name):
-    """The owner's own budget and an unreadable meter stop the fetch like the breaker does."""
+async def test_fetch_flights_user_budget_stops_and_an_unreadable_meter_retries(monkeypatch, error_name):
+    """The owner's daily budget ends the fetch; an unreadable meter is retried."""
     from unittest.mock import AsyncMock, patch
 
     from app.core import errors
@@ -1384,7 +1384,7 @@ async def test_fetch_flights_user_budget_and_meter_stops_are_non_retryable(monke
         with pytest.raises(ApplicationError) as exc_info:
             await pc.fetch_flights_activity(_trip_details())
 
-    assert exc_info.value.non_retryable is True
+    assert exc_info.value.non_retryable is (error_name == "DailyLimitReached")
     assert exc_info.value.type == error_name
 
 

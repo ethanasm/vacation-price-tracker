@@ -231,3 +231,49 @@ async def test_users_with_only_fully_booked_trips_are_not_swept(db_factory):
     await _seed(db_factory, [(False, False, ("flight", "hotel"))])
 
     assert await trips_activity.get_all_user_ids_with_active_trips() == []
+
+
+# --- The refresh-all lock -----------------------------------------------------
+
+
+class _LockRedis:
+    """The two Redis calls the lock activities make, over a dict."""
+
+    def __init__(self, store: dict[str, str]) -> None:
+        self.store = store
+
+    async def eval(self, _script, _numkeys, key, owner):
+        if self.store.get(key) == owner:
+            del self.store[key]
+            return 1
+        return 0
+
+    async def delete(self, key):
+        return 1 if self.store.pop(key, None) is not None else 0
+
+
+@pytest.mark.asyncio
+async def test_release_refresh_lock_clears_only_the_run_that_holds_it(monkeypatch):
+    from app.core.cache_keys import CacheKeys
+
+    key = CacheKeys.refresh_lock("user-1")
+    store = {key: "refresh-manual"}
+    monkeypatch.setattr(trips_activity, "redis_client", _LockRedis(store))
+
+    # The daily cron's run for the same user does not hold the lock.
+    assert await trips_activity.release_refresh_lock("user-1", "scheduled-refresh-user-1-run") is False
+    assert store == {key: "refresh-manual"}
+
+    assert await trips_activity.release_refresh_lock("user-1", "refresh-manual") is True
+    assert store == {}
+
+
+@pytest.mark.asyncio
+async def test_clear_refresh_lock_still_serves_runs_started_before_the_change(monkeypatch):
+    from app.core.cache_keys import CacheKeys
+
+    store = {CacheKeys.refresh_lock("user-1"): "refresh-old"}
+    monkeypatch.setattr(trips_activity, "redis_client", _LockRedis(store))
+
+    assert await trips_activity.clear_refresh_lock("user-1") is True
+    assert await trips_activity.clear_refresh_lock("user-1") is False

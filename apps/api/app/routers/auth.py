@@ -120,8 +120,13 @@ def _may_continue(user: User) -> bool:
 
 
 def _new_user(*, google_sub: str, email: str) -> User:
-    """A new account, approved unless sign-ups wait for an admin."""
-    return User(google_sub=google_sub, email=email, approved=not settings.signup_requires_approval)
+    """A new account, approved unless sign-ups wait for an admin.
+
+    An admin's own account is always approved: with approval required and an
+    empty database there would be nobody to approve them.
+    """
+    approved = is_admin_email(email) or not settings.signup_requires_approval
+    return User(google_sub=google_sub, email=email, approved=approved)
 
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:

@@ -163,8 +163,14 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 
     trip_ids = ["trip-1", "trip-2", "trip-3"]
     called_ids: list[str] = []
+    released: list[list[str]] = []
 
-    async def fake_execute_activity(_activity, *_args, **_kwargs):
+    async def fake_execute_activity(activity, *_args, **kwargs):
+        if activity is refresh_module.release_refresh_lock:
+            released.append(kwargs["args"])
+            return True
+        if activity is refresh_module.clear_refresh_lock:
+            raise AssertionError("new runs release the lock by owner")
         return trip_ids
 
     async def fake_execute_child_workflow(_name, trip_id, *, id=None):
@@ -175,11 +181,15 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
     monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
-    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="run-1"))
+    monkeypatch.setattr(
+        refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="run-1", workflow_id="refresh-abc")
+    )
 
     workflow = RefreshAllTripsWorkflow()
     result = await workflow.run("user-1")
 
+    # The lock is released only for this run's own id.
+    assert released == [["user-1", "refresh-abc"]]
     assert result["total"] == 3
     assert result["successful"] == 2
     assert result["failed"] == 1
@@ -195,15 +205,22 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 async def test_refresh_all_trips_returns_empty(monkeypatch):
     import worker.workflows.refresh_all_trips as refresh_module
 
-    async def fake_execute_activity(_activity, *_args, **_kwargs):
+    cleared: list[str] = []
+
+    async def fake_execute_activity(activity, *args, **_kwargs):
+        if activity is refresh_module.clear_refresh_lock:
+            cleared.append(args[0])
         return []
 
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
+    # A run recorded before the patch replays the unconditional clear.
+    monkeypatch.setattr(refresh_module.workflow, "patched", lambda _patch_id: False)
 
     workflow = RefreshAllTripsWorkflow()
     result = await workflow.run("user-2")
 
     assert result == {"total": 0, "successful": 0, "failed": 0}
+    assert cleared == ["user-2"]
 
 
 @pytest.mark.asyncio

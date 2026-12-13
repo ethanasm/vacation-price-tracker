@@ -6,6 +6,8 @@ the server, so every call is charged to a user before it is sent.
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 from app.clients.fast_flights import FastFlightsClient
 from app.clients.kiwi import KiwiClient
@@ -187,3 +189,45 @@ async def test_global_budget_used_reads_the_counter_the_breaker_counts_under(mon
 
     assert used == 4321
     assert peek.await_args.args == ("mcpbg:paid_usd:global:20261212",)
+
+
+async def test_every_google_attempt_is_charged_retries_included(monkeypatch):
+    """Each retry is another request to Google from this server's IP."""
+    import app.clients.fast_flights as ff
+
+    attempts = 0
+
+    def blocked(*_args, **_kwargs):
+        nonlocal attempts
+        attempts += 1
+        raise RuntimeError("blocked")
+
+    monkeypatch.setattr(ff, "_fetch_page_html", blocked)
+    monkeypatch.setattr(ff.asyncio, "sleep", AsyncMock())
+    before = await spend.provider_calls_remaining(USER)
+
+    with pytest.raises(ff.FastFlightsTransientError):
+        await FastFlightsClient().search_flights("SFO", "HNL", "2027-03-03")
+
+    assert attempts == ff.MAX_TRANSIENT_RETRIES + 1
+    assert before - await spend.provider_calls_remaining(USER) == attempts
+
+
+async def test_a_google_retry_stops_when_the_share_runs_out(monkeypatch):
+    import app.clients.fast_flights as ff
+
+    monkeypatch.setattr(settings, "google_daily_calls_per_user", 1)
+    attempts = 0
+
+    def blocked(*_args, **_kwargs):
+        nonlocal attempts
+        attempts += 1
+        raise RuntimeError("blocked")
+
+    monkeypatch.setattr(ff, "_fetch_page_html", blocked)
+    monkeypatch.setattr(ff.asyncio, "sleep", AsyncMock())
+
+    with pytest.raises(DailyLimitReached):
+        await FastFlightsClient().search_flights("SFO", "HNL", "2027-03-03")
+
+    assert attempts == 1

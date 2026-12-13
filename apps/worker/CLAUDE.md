@@ -56,7 +56,10 @@ duplicate send.
 ### RefreshAllTripsWorkflow
 Orchestrates updating all active trips for a user. Triggered by the manual refresh
 button (`POST /v1/trips/refresh-all`) and the daily cron (`daily_refresh_cron`,
-default `0 6 * * *`).
+default `0 6 * * *`). When it ends it releases the user's refresh-all lock only
+if the lock holds this run's workflow id (`release_refresh_lock`, behind
+`workflow.patched("refresh-lock-owner-v1")`), so a cron run cannot clear a lock
+a manual run is holding.
 
 ### RunHealthCheckWorkflow
 Daily system-health digest (showbook's `runHealthCheck` analog). One activity
@@ -83,7 +86,9 @@ the fetch activities run under `_billed_to_owner`. Before fetching,
 skips the check when the owner has fewer than `PRICE_CHECK_CALLS` (30) calls
 left today: the run returns `skipped: "provider_budget"` and logs
 `price_check.skipped_budget`, and the trip is picked up again after the UTC
-reset. The daily cron also drops users who may no longer use the app
+reset. In the fetch activities a refused call (the owner's budget or a global
+backstop) is non-retryable; an unreadable meter is retried, and nothing is
+sent until it answers. The daily cron also drops users who may no longer use the app
 (`get_all_user_ids_with_active_trips` filters on `may_use_app`: approved and
 admitted, logging `trips.users.not_admitted`), so an account an admin turned
 off, removed or blocked stops costing calls. Steps:
