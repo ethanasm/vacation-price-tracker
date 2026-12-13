@@ -100,9 +100,7 @@ async def _check_data_freshness() -> CheckResult:
         async with AsyncSessionLocal() as session:
             count = (
                 await session.execute(
-                    select(func.count())
-                    .select_from(PriceSnapshot)
-                    .where(PriceSnapshot.created_at >= cutoff)
+                    select(func.count()).select_from(PriceSnapshot).where(PriceSnapshot.created_at >= cutoff)
                 )
             ).scalar_one()
         detail = {"snapshots_24h": count}
@@ -122,18 +120,10 @@ async def _check_failed_trips() -> CheckResult:
     try:
         async with AsyncSessionLocal() as session:
             errored = (
-                await session.execute(
-                    select(func.count())
-                    .select_from(Trip)
-                    .where(Trip.status == TripStatus.ERROR)
-                )
+                await session.execute(select(func.count()).select_from(Trip).where(Trip.status == TripStatus.ERROR))
             ).scalar_one()
             active = (
-                await session.execute(
-                    select(func.count())
-                    .select_from(Trip)
-                    .where(Trip.status == TripStatus.ACTIVE)
-                )
+                await session.execute(select(func.count()).select_from(Trip).where(Trip.status == TripStatus.ACTIVE))
             ).scalar_one()
         detail = {"error": errored, "active": active}
         if errored:
@@ -162,12 +152,8 @@ async def _check_notifications() -> CheckResult:
             ).scalar_one()
         detail = {"failed": failed, "pending": pending}
         if failed:
-            return _result(
-                "notifications", "warn", f"{failed} notification(s) failed to send", detail
-            )
-        return _result(
-            "notifications", "ok", f"No failed notifications ({pending} pending)", detail
-        )
+            return _result("notifications", "warn", f"{failed} notification(s) failed to send", detail)
+        return _result("notifications", "ok", f"No failed notifications ({pending} pending)", detail)
     except Exception as exc:
         return _errored("notifications", "fail", f"Outbox query failed: {exc}", exc)
 
@@ -229,10 +215,7 @@ async def _check_spend_yesterday(now: datetime) -> CheckResult:
         def who(user_id: str) -> str:
             return emails.get(user_id, "deleted account")
 
-        counts = (
-            f"Paid spend yesterday: {_dollars(report.total)} across "
-            f"{spenders} user{'' if spenders == 1 else 's'}"
-        )
+        counts = f"Paid spend yesterday: {_dollars(report.total)} across {spenders} user{'' if spenders == 1 else 's'}"
         parts = [counts]
         if top:
             parts.append("Top: " + ", ".join(f"{who(user_id)} {_dollars(micros)}" for user_id, micros in top))
@@ -274,8 +257,7 @@ def _summarize_chained_refresh(refresh_summary: dict) -> CheckResult:
         return _result(
             "refresh_run",
             "warn",
-            f"Today's refresh completed with {failed} user failure(s)"
-            f" ({ok}/{total} ok){digest_note}",
+            f"Today's refresh completed with {failed} user failure(s) ({ok}/{total} ok){digest_note}",
             dict(refresh_summary),
         )
     return _result(
@@ -286,9 +268,7 @@ def _summarize_chained_refresh(refresh_summary: dict) -> CheckResult:
     )
 
 
-async def _refresh_run_check(
-    client: Client | None, refresh_summary: dict | None
-) -> CheckResult:
+async def _refresh_run_check(client: Client | None, refresh_summary: dict | None) -> CheckResult:
     """Chained runs report their own results; cron runs read schedule history."""
     if refresh_summary is not None:
         return _summarize_chained_refresh(refresh_summary)
@@ -305,9 +285,7 @@ async def _check_refresh_run(client: Client | None) -> CheckResult:
         if not actions:
             return _result("refresh_run", "warn", "No recorded refresh runs yet")
         last = actions[-1]
-        wf = client.get_workflow_handle(
-            last.action.workflow_id, run_id=last.action.first_execution_run_id
-        )
+        wf = client.get_workflow_handle(last.action.workflow_id, run_id=last.action.first_execution_run_id)
         wf_desc = await wf.describe()
         status_name = wf_desc.status.name if wf_desc.status else "UNKNOWN"
         detail: dict = {"workflow_id": last.action.workflow_id, "status": status_name}
@@ -327,8 +305,7 @@ async def _check_refresh_run(client: Client | None) -> CheckResult:
                     return _result(
                         "refresh_run",
                         "ok",
-                        f"Last refresh OK ({result.get('users_successful', 0)}/"
-                        f"{result.get('users_total', 0)} users)",
+                        f"Last refresh OK ({result.get('users_successful', 0)}/{result.get('users_total', 0)} users)",
                         detail,
                     )
             except Exception as exc:  # pragma: no cover - result fetch best-effort
@@ -342,9 +319,7 @@ async def _check_refresh_run(client: Client | None) -> CheckResult:
             # The cron health check fires an hour after the refresh; a run
             # still open at that point is stuck or badly delayed (the Jun 2026
             # outage sat "RUNNING" for 11 days and read as ok here).
-            return _result(
-                "refresh_run", "warn", "Refresh still running at health-check time", detail
-            )
+            return _result("refresh_run", "warn", "Refresh still running at health-check time", detail)
         if status_name in {"FAILED", "TERMINATED", "TIMED_OUT", "CANCELED"}:
             return _result("refresh_run", "fail", f"Last refresh {status_name}", detail)
         return _result("refresh_run", "warn", f"Last refresh status: {status_name}", detail)
@@ -356,10 +331,7 @@ async def _check_error_volume() -> CheckResult:
     if not settings.axiom_query_enabled:
         return _result("error_volume", "unknown", "Axiom query token unset — skipped")
     # axiom_dataset is trusted operator config (env), not user input — safe to interpolate.
-    apl = (
-        f'["{settings.axiom_dataset}"] '
-        '| where _time > ago(24h) and level == "error" | count'
-    )
+    apl = f'["{settings.axiom_dataset}"] | where _time > ago(24h) and level == "error" | count'
     count = await query_count(apl)
     if count is None:
         return _result("error_volume", "unknown", "Axiom query failed")
@@ -373,9 +345,7 @@ async def _check_error_volume() -> CheckResult:
 
 async def _connect_temporal() -> Client | None:
     try:
-        return await Client.connect(
-            settings.temporal_address, namespace=settings.temporal_namespace
-        )
+        return await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
     except Exception as exc:
         logger.warning(
             "Health check could not connect to Temporal",

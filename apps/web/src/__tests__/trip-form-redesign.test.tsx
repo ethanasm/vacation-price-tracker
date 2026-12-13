@@ -131,7 +131,7 @@ describe("trip form inventory", () => {
       expect(screen.getByText(hint)).toBeInTheDocument();
     }
     // Defaults: round trip, 1 adult, economy, any stops, both sides tracked, email off.
-    expect(screen.getByRole("switch", { name: "Round Trip" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Round trip" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getAllByText("1 Adult").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Economy" })).toHaveAttribute("aria-pressed", "true");
     for (const cabin of ["Premium Economy", "Business", "First Class"]) {

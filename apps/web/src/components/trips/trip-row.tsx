@@ -6,6 +6,7 @@ import { Pictogram } from "@/components/ui/pictogram";
 import type { Purchase } from "@/lib/api";
 import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
 import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, purchaseOf } from "@/lib/purchases";
+import { routeChain } from "@/lib/leg-board";
 import styles from "./trip-row.module.css";
 
 export type TripStatus = "ACTIVE" | "PAUSED" | "ERROR" | "EXPIRED";
@@ -27,6 +28,8 @@ export interface TripSummary {
   purchases: Purchase[];
   /** Every side bought or never tracked: show what was paid, not a price. */
   all_booked: boolean;
+  /** The trip's flights in order, when multi-city trips are on: the codes become the chain. */
+  legs?: { origin: string; destination: string }[];
 }
 
 /**
@@ -104,11 +107,27 @@ export const TripRow = forwardRef<HTMLDivElement, TripRowProps>(function TripRow
           </Chip>
         ))}
       </div>
-      <div role="cell" className={styles.codes}>
-        <span>{trip.origin_airport}</span>
-        <RouteIcon className={styles.routeIcon} strokeWidth={3} role="img" aria-label={trip.is_round_trip ? "round trip" : "one way"} />
-        <span>{trip.destination_code}</span>
-      </div>
+      {trip.legs && trip.legs.length > 0 ? (
+        <div role="cell" className={styles.codes} data-testid="trip-row-route">
+          {routeChain(trip.legs).map((code, index) => (
+            <span key={`${code}-${index}`} className="contents">
+              {index > 0 && (
+                <>
+                  <ArrowRight className={styles.routeIcon} strokeWidth={3} aria-hidden="true" />
+                  <span className="sr-only"> to </span>
+                </>
+              )}
+              <span>{code}</span>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div role="cell" className={styles.codes}>
+          <span>{trip.origin_airport}</span>
+          <RouteIcon className={styles.routeIcon} strokeWidth={3} role="img" aria-label={trip.is_round_trip ? "round trip" : "one way"} />
+          <span>{trip.destination_code}</span>
+        </div>
+      )}
       <div role="cell" className={styles.dates}>
         {formatShortDate(trip.depart_date)}
         {trip.return_date && ` – ${formatShortDate(trip.return_date)}`}

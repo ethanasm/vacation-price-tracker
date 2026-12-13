@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsPage from "@/app/trips/settings/page";
 
@@ -30,6 +30,11 @@ jest.mock("@/lib/api", () => ({
   },
 }));
 
+const mockRefreshFeatures = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/context/FeaturesContext", () => ({
+  useFeatures: () => ({ multiCityTrips: true, ready: true, refresh: mockRefreshFeatures }),
+}));
+
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
@@ -47,6 +52,11 @@ const FLAGS = [
     name: "beta_optimizer",
     description: "Enable the flexible-date optimizer (beta).",
     enabled: false,
+  },
+  {
+    name: "multi_city_trips",
+    description: "Multi-city trips and per-flight picks.",
+    enabled: true,
   },
   {
     name: "email_notifications",
@@ -258,5 +268,25 @@ describe("Settings page scroll container", () => {
     render(<SettingsPage />);
     const region = screen.getByTestId("settings-scroll-region");
     expect(region).toHaveClass("overflow-y-auto", "flex-1", "min-h-0");
+  });
+
+  it("splits the card into Providers and Feature flags", async () => {
+    authAs(true);
+    render(<SettingsPage />);
+    const providers = await screen.findByRole("region", { name: "Providers" });
+    const flags = screen.getByRole("region", { name: "Feature flags" });
+    expect(within(providers).getByRole("radiogroup", { name: "Flight provider" })).toBeInTheDocument();
+    expect(within(providers).queryByRole("switch")).not.toBeInTheDocument();
+    expect(within(flags).getAllByRole("switch")).toHaveLength(FLAGS.length);
+    expect(within(flags).getByRole("switch", { name: "Multi-city trips flag" })).toBeChecked();
+  });
+
+  it("refreshes the client features after a toggle", async () => {
+    authAs(true);
+    mockSet.mockResolvedValue({ ...FLAGS[1], enabled: false });
+    render(<SettingsPage />);
+    await userEvent.click(await screen.findByRole("switch", { name: "Multi-city trips flag" }));
+    expect(mockSet).toHaveBeenCalledWith("multi_city_trips", false);
+    await waitFor(() => expect(mockRefreshFeatures).toHaveBeenCalled());
   });
 });

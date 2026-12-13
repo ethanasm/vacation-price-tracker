@@ -42,10 +42,12 @@ from app.routers import (
     chat,
     device_tokens,
     feature_flags,
+    features,
     insights,
     notifications,
     sse,
     telemetry,
+    trip_legs,
     trips,
     user_access,
     users,
@@ -163,6 +165,7 @@ app.include_router(auth.router, tags=["auth"])
 app.include_router(chat.router, tags=["chat"])
 app.include_router(sse.router, tags=["sse"])
 app.include_router(trips.router, tags=["trips"])
+app.include_router(trip_legs.router)
 app.include_router(insights.router, tags=["insights"])
 app.include_router(notifications.router)
 app.include_router(device_tokens.router)
@@ -170,6 +173,7 @@ app.include_router(users.router)
 app.include_router(telemetry.router)
 app.include_router(admin.router)
 app.include_router(feature_flags.router)
+app.include_router(features.router)
 app.include_router(app_settings.router)
 app.include_router(user_access.router)
 

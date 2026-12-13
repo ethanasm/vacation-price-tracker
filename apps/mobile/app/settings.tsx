@@ -13,6 +13,7 @@ import { View, Text, ScrollView, ActivityIndicator, Alert, Pressable, StyleSheet
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { FEATURES_KEY } from '@/lib/features';
 import { ExternalLink, FileText, Mail, ShieldCheck, Trash2, Wrench, type LucideIcon } from '@/lib/icons';
 
 import { useTheme } from '@/lib/theme';
@@ -29,7 +30,11 @@ import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from 
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
+/** Flags whose name does not read well spaced out. */
+const FLAG_LABELS: Record<string, string> = { multi_city_trips: 'Multi-city trips' };
+
 function flagLabel(name: string): string {
+  if (FLAG_LABELS[name]) return FLAG_LABELS[name];
   const spaced = name.replace(/_/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
@@ -132,6 +137,25 @@ function SettingSegmentRow({
   );
 }
 
+/** A group heading inside the Admin card: Providers, then Feature flags. */
+function AdminHeading({ children, spaced }: { children: string; spaced?: boolean }): React.JSX.Element {
+  const { tokens } = useTheme();
+  return (
+    <Text
+      accessibilityRole="header"
+      style={{
+        color: tokens.color.ink,
+        fontFamily: tokens.font[800],
+        fontSize: 15,
+        marginTop: spaced ? 18 : 4,
+        marginBottom: 2,
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
 function AdminFlagsCard(): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -155,6 +179,8 @@ function AdminFlagsCard(): React.JSX.Element {
       queryClient.setQueryData<FeatureFlagItem[]>(['feature-flags'], (current) =>
         (current ?? []).map((flag) => (flag.name === updated.name ? updated : flag)),
       );
+      // A flag can change which screens show (multi-city trips): read them again.
+      void queryClient.invalidateQueries({ queryKey: FEATURES_KEY });
     },
     onError: () => {
       Alert.alert('Failed to update flag', 'Please try again.');
@@ -190,6 +216,7 @@ function AdminFlagsCard(): React.JSX.Element {
         <ActivityIndicator color={c.ink} style={styles.cardSpinner} />
       ) : (
         <>
+          {(settingsQuery.data ?? []).length > 0 ? <AdminHeading>Providers</AdminHeading> : null}
           {(settingsQuery.data ?? []).map((setting, index) => (
             <View
               key={setting.name}
@@ -202,14 +229,13 @@ function AdminFlagsCard(): React.JSX.Element {
               />
             </View>
           ))}
+          {(flagsQuery.data ?? []).length > 0 ? (
+            <AdminHeading spaced={(settingsQuery.data ?? []).length > 0}>Feature flags</AdminHeading>
+          ) : null}
           {(flagsQuery.data ?? []).map((flag, index) => (
             <View
               key={flag.name}
-              style={
-                index > 0 || (settingsQuery.data ?? []).length > 0
-                  ? [styles.rowDivider, { borderTopColor: c.line }]
-                  : null
-              }
+              style={index > 0 ? [styles.rowDivider, { borderTopColor: c.line }] : null}
             >
               <ToggleRow
                 title={flagLabel(flag.name)}

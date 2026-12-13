@@ -237,6 +237,7 @@ async def test_purge_user_redis_revokes_every_session_and_cache(monkeypatch):
         f"refresh_token_grace:{user_id}:jti-web",
         f"insights:summary:{user_id}:abc",
         f"insights:memo:{trip_id}:d1",
+        f"insights:memo:v2:{trip_id}:d1",
         f"insights:card:{trip_id}:f1",
     ]
     theirs = [f"refresh_token:{other_id}:jti", f"refresh_token_grace:{other_id}", f"insights:summary:{other_id}:x"]

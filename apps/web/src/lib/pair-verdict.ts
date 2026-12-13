@@ -29,6 +29,31 @@ export interface VerdictInput {
   trackFlights: boolean;
   trackHotels: boolean;
   now: Date;
+  /**
+   * The trip's flight basis key (per-ticket pricing). When set, the flight side
+   * is each check's flight_price for these flights and selectedFlightKey is ignored.
+   */
+  flightBasisKey?: string | null;
+}
+
+/** The flight side of a day's (or one check's) snapshots, or null when none priced it. */
+function flightSide(snapshots: PriceSnapshot[], input: Omit<VerdictInput, "now">): number | null {
+  const { selectedFlightKey, flightBasisKey } = input;
+  if (flightBasisKey) {
+    const prices = snapshots
+      .filter((s) => s.flight_basis_key === flightBasisKey)
+      .map((s) => (s.flight_price == null ? Number.NaN : Number(s.flight_price)))
+      .filter((n) => Number.isFinite(n));
+    return prices.length > 0 ? Math.min(...prices) : null;
+  }
+  return selectedFlightKey
+    ? selectedOfferDailyMin(
+        snapshots,
+        (s) => (s.flight_offers ?? []) as ApiFlightOffer[],
+        flightStableKey,
+        selectedFlightKey,
+      )
+    : null;
 }
 
 export const VERDICT_MIN_DAYS = 5;
@@ -45,18 +70,11 @@ function newestPairPrice(
   input: Omit<VerdictInput, "now">,
 ): number | null {
   if (!snapshot) return null;
-  const { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels } = input;
+  const { selectedHotelKey, trackFlights, trackHotels } = input;
   if (!trackFlights && !trackHotels) return null;
   let total = 0;
   if (trackFlights) {
-    const flight = selectedFlightKey
-      ? selectedOfferDailyMin(
-          [snapshot],
-          (s) => (s.flight_offers ?? []) as ApiFlightOffer[],
-          flightStableKey,
-          selectedFlightKey,
-        )
-      : null;
+    const flight = flightSide([snapshot], input);
     if (flight === null) return null;
     total += flight;
   }
@@ -114,7 +132,7 @@ export function pairTrend(
 }
 
 export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput): PairVerdict {
-  const { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels, now } = input;
+  const { selectedHotelKey, trackFlights, trackHotels, now } = input;
 
   const byDay = new Map<string, PriceSnapshot[]>();
   let lastCheckedAt: string | null = null;
@@ -133,14 +151,7 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
     let total = 0;
     let counted = trackFlights || trackHotels;
     if (trackFlights) {
-      const flight = selectedFlightKey
-        ? selectedOfferDailyMin(
-            snapshots,
-            (s) => (s.flight_offers ?? []) as ApiFlightOffer[],
-            flightStableKey,
-            selectedFlightKey
-          )
-        : null;
+      const flight = flightSide(snapshots, input);
       if (flight === null) counted = false;
       else total += flight;
     }

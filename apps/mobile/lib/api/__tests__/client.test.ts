@@ -780,6 +780,42 @@ test('the insights calls surface failures as ApiError with the status', async ()
   assert.ok(reportedEvents.some((e) => e.event === 'api.request.failed' && e.context?.path === '/v1/insights'));
 });
 
+test('getFeatures GETs /v1/features and returns the body', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      assert.equal(String(url), 'https://api.test/v1/features');
+      assert.equal(init?.method, 'GET');
+      return jsonResponse({ multi_city_trips: true });
+    },
+  });
+  assert.deepEqual(await client.getFeatures(), { multi_city_trips: true });
+});
+
+test('pickFlight and setLegGrouping PATCH the leg and unwrap trip detail', async () => {
+  const seen: { url: string; method: string; body: unknown }[] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seen.push({ url: String(url), method: init?.method ?? '', body: JSON.parse(String(init?.body)) });
+      return jsonResponse({ data: { trip: { id: 't 1' }, price_history: [] } });
+    },
+  });
+  const picked = await client.pickFlight('t 1', 'leg-0', '2027-05-04:UA837');
+  await client.pickFlight('t 1', 'leg-0', null);
+  await client.setLegGrouping('t 1', 'leg-1', true);
+  assert.equal(picked.trip.id, 't 1');
+  assert.deepEqual(seen, [
+    { url: 'https://api.test/v1/trips/t%201/legs/leg-0/pick', method: 'PATCH', body: { key: '2027-05-04:UA837' } },
+    { url: 'https://api.test/v1/trips/t%201/legs/leg-0/pick', method: 'PATCH', body: { key: null } },
+    { url: 'https://api.test/v1/trips/t%201/legs/leg-1/grouping', method: 'PATCH', body: { separate: true } },
+  ]);
+});
+
 const PROBLEMS = 'https://vacation-price-tracker.dev/problems';
 
 const ACCESS_USER = {

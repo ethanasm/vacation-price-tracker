@@ -54,7 +54,18 @@ import {
   type HotelOffer,
   type PriceSnapshot,
 } from '@/lib/aurora';
-import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
+import { computePairVerdict, formatShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
+import {
+  flightSeries,
+  heroLabel,
+  isPricing,
+  routeChain,
+  separatedLeg as findSeparatedLeg,
+  ticketTripTotal,
+} from '@/lib/leg-board';
+import { FEATURES_KEY } from '@/lib/features';
+import { useFeatures } from '@/components/use-features';
+import { LegRows } from '@/components/aurora/leg-rows';
 import { trackedSides, tripOffers } from '@/lib/offer-snapshot';
 import { offerSelectionReducer, offerSetKey } from '@/lib/offer-selection';
 import type { ExcludedOfferKind, Purchase, PurchaseKind, TripDetail, TripDetailResponse } from '@/lib/api/client';
@@ -101,16 +112,19 @@ export default function TripDetailScreen(): React.JSX.Element {
   // is ever saved on failure, so waiting further is pointless).
   const [initialFetchFailed, setInitialFetchFailed] = React.useState(false);
 
+  const features = useFeatures();
   const query = useQuery<TripDetailResponse>({
     queryKey: ['trip', id],
     queryFn: () => api.getTrip(id as string),
     enabled: Boolean(id),
     // A just-created trip has its initial price fetch running server-side
     // (creation starts a PriceCheckWorkflow) — poll until the snapshot lands.
+    // A changed pick reprices its ticket the same way; mobile has no SSE.
     refetchInterval: (q) =>
-      !initialFetchFailed &&
-      q.state.data &&
-      isAwaitingInitialFetch(q.state.data.trip, q.state.data.price_history ?? [])
+      (!initialFetchFailed &&
+        q.state.data &&
+        isAwaitingInitialFetch(q.state.data.trip, q.state.data.price_history ?? [])) ||
+      (features.multiCityTrips && q.state.data && isPricing(q.state.data.trip.tickets ?? []))
         ? 3000
         : false,
   });
@@ -389,7 +403,39 @@ function TripDetailBody({
 
   const selectedFlight = flights.find((f) => f.id === sel.selectedFlightId) ?? null;
   const selectedHotel = hotels.find((h) => h.id === sel.selectedHotelId) ?? null;
-  const flightPrice = selectedFlight ? parsePrice(selectedFlight.price) ?? 0 : 0;
+  // One row per flight, with a saved pick, when the flag is on and the server
+  // priced this trip by ticket. Otherwise the screen is the combinations list.
+  const features = useFeatures();
+  const [legsRefused, setLegsRefused] = React.useState(false);
+  const ticketBasisKey =
+    features.multiCityTrips && !legsRefused && trackedSides(trip).trackFlights ? (trip.flight_basis_key ?? null) : null;
+  const onTicketPath = ticketBasisKey !== null;
+  // The tickets' prices summed: the flight side the hero, verdict and chart use.
+  const ticketFlightPrice = onTicketPath ? parsePrice(trip.current_flight_price) : null;
+  const legChange = useMutation({
+    mutationFn: (change: { legId: string; key?: string | null; separate?: boolean }) =>
+      change.separate === undefined
+        ? api.pickFlight(trip.id, change.legId, change.key ?? null)
+        : api.setLegGrouping(trip.id, change.legId, change.separate),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['trip', trip.id], data);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) {
+        // Picking was turned off: fall back to the combinations list at once.
+        setLegsRefused(true);
+        void queryClient.invalidateQueries({ queryKey: FEATURES_KEY });
+      }
+      Alert.alert('Couldn’t save that', err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+    },
+  });
+  const busyLegId = legChange.isPending ? (legChange.variables?.legId ?? null) : null;
+
+  const flightPrice = onTicketPath
+    ? (ticketFlightPrice ?? 0)
+    : selectedFlight
+      ? (parsePrice(selectedFlight.price) ?? 0)
+      : 0;
   // A hotel offer's price is the whole stay; the per-night figure is derived.
   const hotelTotal = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : 0;
   const hotelOfferPrices = hotels.flatMap((h) => {
@@ -400,16 +446,24 @@ function TripDetailBody({
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);
   // Only tracked sides count, so the total always matches the hero's breakdown.
-  const tripTotal = computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);
-  const selectedFlightKey = selectedFlight ? flightStableKey(selectedFlight) : null;
+  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelTotal, { trackFlights, trackHotels }) : null;
+  // No total on the ticket path while the flight side has no price.
+  const totalMissing = onTicketPath && ticketTotal === null;
+  const tripTotal = onTicketPath
+    ? (ticketTotal ?? 0)
+    : computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);
+  // The combinations selection does not apply to tickets: legs carry their picks.
+  const selectedFlightKey = !onTicketPath && selectedFlight ? flightStableKey(selectedFlight) : null;
   const selectedHotelKey = selectedHotel ? hotelStableKey(selectedHotel) : null;
   const chartViews = availableChartViews({ trackFlights, trackHotels });
   const [requestedView, setRequestedView] = React.useState<ChartView>('total');
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
-  const chart = buildChartSeries(history, tripTotal, hotelTotal, {
+  // On the ticket path the chart starts again with the current flights.
+  const chartHistory = ticketBasisKey ? flightSeries(history, ticketBasisKey) : history;
+  const chart = buildChartSeries(chartHistory, tripTotal, hotelTotal, {
     selectedFlightKey,
     selectedHotelKey,
-    nowSelectedFlight: selectedFlight ? flightPrice : null,
+    nowSelectedFlight: onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null,
     nowSelectedHotel: selectedHotel ? hotelTotal : null,
     nowCheapestHotel: cheapestHotelOffer,
     view: chartView,
@@ -420,6 +474,7 @@ function TripDetailBody({
     trackFlights,
     trackHotels,
     now: new Date(),
+    flightBasisKey: ticketBasisKey,
   });
   // Google's flight-route band is about flights: hidden once they aren't tracked.
   const routeInsights = latestRouteInsights(history, { trackFlights });
@@ -434,7 +489,8 @@ function TripDetailBody({
   // Bought or never-tracked sides have no list; everything below reads these.
   const purchases = orderedPurchases(trip.purchases);
   const nothingLeft = nothingLeftToTrack(trip);
-  const listedFlights = trackFlights && !nothingLeft ? flights : [];
+  const listedFlights = trackFlights && !nothingLeft && !onTicketPath ? flights : [];
+  const showLegs = onTicketPath && !nothingLeft && (trip.legs ?? []).length > 0;
   const listedHotels = trackHotels && !nothingLeft ? hotels : [];
   const openMark = (kind: PurchaseKind) => {
     const pick = kind === 'flight' ? selectedFlight : selectedHotel;
@@ -477,6 +533,25 @@ function TripDetailBody({
   // total is unknown, not $0.
   const noPrices = flights.length === 0 && hotels.length === 0;
 
+  // After "Book this flight separately": the new price beside the old, with the way back.
+  const separatedLeg = findSeparatedLeg(trip.legs ?? [], trip.tickets ?? []);
+  const splitNote =
+    onTicketPath && trip.separated_from_price != null && ticketFlightPrice != null && separatedLeg ? (
+      <View testID="split-note" style={styles.splitNote}>
+        <Text style={[styles.flex, styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
+          {`Booked separately: ${formatMoney(ticketFlightPrice)}. Together it was ${formatMoney(trip.separated_from_price)}.`}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busyLegId !== null}
+          onPress={() => legChange.mutate({ legId: separatedLeg.id, separate: false })}
+          hitSlop={8}
+        >
+          <Text style={[styles.undoLink, { color: c.ink, fontFamily: tokens.font[800] }]}>Undo</Text>
+        </Pressable>
+      </View>
+    ) : null;
+
   // Pick: the pair total, or once everything is booked what was paid.
   const pickPanel = nothingLeft ? (
     <Panel>
@@ -504,11 +579,18 @@ function TripDetailBody({
   ) : (
     <Panel>
       <PairTotalHero
-        total={noPrices ? null : tripTotal}
-        label={pickLabel(trackFlights, trackHotels)}
+        total={noPrices || totalMissing ? null : tripTotal}
+        label={onTicketPath ? heroLabel(trip.legs ?? [], trackHotels) : pickLabel(trackFlights, trackHotels)}
         waiting={awaitingInitialFetch && noPrices}
-        trend={pairTrend(history, { selectedFlightKey, selectedHotelKey, trackFlights, trackHotels })}
+        trend={pairTrend(history, {
+          selectedFlightKey,
+          selectedHotelKey,
+          trackFlights,
+          trackHotels,
+          flightBasisKey: ticketBasisKey,
+        })}
       />
+      {splitNote}
     </Panel>
   );
 
@@ -533,7 +615,17 @@ function TripDetailBody({
       <PairSide
         key={kind}
         kind={kind}
-        price={(kind === 'flight' ? selectedFlight : selectedHotel) ? (kind === 'flight' ? flightPrice : hotelTotal) : null}
+        price={
+          kind === 'flight'
+            ? onTicketPath
+              ? ticketFlightPrice
+              : selectedFlight
+                ? flightPrice
+                : null
+            : selectedHotel
+              ? hotelTotal
+              : null
+        }
         label={label}
         action={
           markable.includes(kind) ? (
@@ -577,6 +669,11 @@ function TripDetailBody({
           <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
         ) : null}
       </View>
+      {onTicketPath && trip.flight_series_since ? (
+        <Text style={[styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
+          {`Tracking these flights since ${formatShortDate(trip.flight_series_since)}`}
+        </Text>
+      ) : null}
       {chart.points.length > 0 ? (
         <View style={styles.chartBody}>
           <PriceChart
@@ -626,6 +723,22 @@ function TripDetailBody({
   // no-prices line while neither has offers.
   const offersPanel = (
     <Panel>
+      {showLegs ? (
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <Text accessibilityRole="header" style={[styles.h2, { color: c.ink, fontFamily: tokens.font[800] }]}>
+              Flights
+            </Text>
+          </View>
+          <LegRows
+            trip={trip}
+            busyLegId={busyLegId}
+            onPick={(legId, key) => legChange.mutate({ legId, key })}
+            onGrouping={(legId, separate) => legChange.mutate({ legId, separate })}
+            onRetry={onRefresh}
+          />
+        </View>
+      ) : null}
       {listedFlights.length > 0 ? (
         <View style={styles.section}>
           {sectionHead('Flights', listedFlights.length)}
@@ -649,7 +762,7 @@ function TripDetailBody({
       ) : null}
 
       {listedHotels.length > 0 ? (
-        <View style={[styles.section, listedFlights.length > 0 ? styles.sectionNext : null]}>
+        <View style={[styles.section, listedFlights.length > 0 || showLegs ? styles.sectionNext : null]}>
           {sectionHead('Hotels', listedHotels.length)}
           {visibleHotels.map((ho) => (
             <HotelRow
@@ -670,7 +783,7 @@ function TripDetailBody({
         </View>
       ) : null}
 
-      {listedFlights.length === 0 && listedHotels.length === 0 ? (
+      {listedFlights.length === 0 && listedHotels.length === 0 && !showLegs ? (
         awaitingInitialFetch ? (
           <View style={styles.emptyBox} testID="initial-fetch-indicator">
             <ActivityIndicator color={c.ink} />
@@ -727,6 +840,7 @@ function TripDetailBody({
       topInset={topInset}
       onBack={() => router.back()}
       refresh={nothingLeft ? null : { busy: isRefreshing, onPress: onRefresh }}
+      chain={onTicketPath && (trip.legs ?? []).length > 0 ? routeChain(trip.legs ?? []) : null}
     />
   );
 
@@ -770,7 +884,7 @@ function TripDetailBody({
       <CollapsedBar
         trip={trip}
         top={insets.top}
-        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : noPrices ? '—' : formatUsd(tripTotal)}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : noPrices || totalMissing ? '—' : formatUsd(tripTotal)}
         opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
         shown={barShown}
         onBack={() => router.back()}
@@ -804,18 +918,22 @@ function TripBand({
   topInset,
   onBack,
   refresh,
+  chain = null,
 }: {
   trip: TripDetail | null;
   gutter: number;
   topInset: number;
   onBack: () => void;
   refresh: { busy: boolean; onPress: () => void } | null;
+  /** The legs' airports in order, when the trip is priced by ticket: replaces origin and destination. */
+  chain?: string[] | null;
 }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
   const codes = tokens.type.routeCodesHeader;
   const codeSize = codes.byWidth?.[widthClass] ?? codes.fontSize;
-  const RouteIcon = trip?.return_date ? ArrowLeftRight : ArrowRight;
+  // A chain of legs reads left to right; the two-code band keeps its round-trip arrow.
+  const RouteIcon = !chain && trip?.return_date ? ArrowLeftRight : ArrowRight;
   const sideInsets = useSafeAreaInsets();
   const paused = trip !== null && trip.status !== 'active';
   return (
@@ -856,34 +974,29 @@ function TripBand({
               </Text>
               <View
                 accessible
-                accessibilityLabel={`${trip.origin_airport} to ${trip.destination_code}`}
+                accessibilityLabel={(chain ?? [trip.origin_airport, trip.destination_code]).join(' to ')}
                 style={styles.codes}
+                testID={chain ? 'route-chain' : undefined}
               >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: c.signInk,
-                    fontFamily: tokens.font[codes.weight],
-                    fontSize: codeSize,
-                    lineHeight: Math.round(codeSize * 1.05),
-                    letterSpacing: -0.02 * codeSize,
-                  }}
-                >
-                  {trip.origin_airport}
-                </Text>
-                <RouteIcon size={Math.round(codeSize * 0.6)} color={c.signInk} strokeWidth={3} />
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: c.signInk,
-                    fontFamily: tokens.font[codes.weight],
-                    fontSize: codeSize,
-                    lineHeight: Math.round(codeSize * 1.05),
-                    letterSpacing: -0.02 * codeSize,
-                  }}
-                >
-                  {trip.destination_code}
-                </Text>
+                {(chain ?? [trip.origin_airport, trip.destination_code]).map((code, index) => (
+                  <React.Fragment key={`${code}-${index}`}>
+                    {index > 0 ? (
+                      <RouteIcon size={Math.round(codeSize * 0.6)} color={c.signInk} strokeWidth={3} />
+                    ) : null}
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: c.signInk,
+                        fontFamily: tokens.font[codes.weight],
+                        fontSize: codeSize,
+                        lineHeight: Math.round(codeSize * 1.05),
+                        letterSpacing: -0.02 * codeSize,
+                      }}
+                    >
+                      {code}
+                    </Text>
+                  </React.Fragment>
+                ))}
               </View>
               <View style={styles.facts}>
                 {tripFacts(trip).map((fact, i) => (
@@ -994,6 +1107,9 @@ function Skeleton({ width, height = 16 }: { width: `${number}%`; height?: number
 }
 
 const styles = StyleSheet.create({
+  seriesNote: { fontSize: 13.5, lineHeight: 19, marginBottom: 6 },
+  splitNote: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 10 },
+  undoLink: { fontSize: 14, textDecorationLine: 'underline' },
   fill: { flex: 1 },
   flex: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row' },

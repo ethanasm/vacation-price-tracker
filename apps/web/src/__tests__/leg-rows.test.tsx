@@ -1,0 +1,169 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { LegRows, type LegRowsTrip } from "@/components/trip/leg-rows";
+
+const seg = (n: string, day: string) => ({
+  carrier_code: n.slice(0, 2),
+  flight_number: n,
+  departure_airport: "SFO",
+  arrival_airport: "NRT",
+  departure_time: `${day}T11:45:00`,
+  arrival_time: `${day}T15:00:00`,
+  duration_minutes: 615,
+});
+const opt = (n: string, day: string, price: string) => ({
+  key: `${day}:${n}`,
+  label: n,
+  price,
+  price_kind: "from",
+  departure_time: `${day}T11:45:00`,
+  arrival_time: `${day}T15:00:00`,
+  duration_minutes: 615,
+  stops: 0,
+  segments: [seg(n, day)],
+});
+
+function trip(overrides: Partial<LegRowsTrip> = {}): LegRowsTrip {
+  return {
+    purchases: [],
+    legs: [
+      {
+        id: "leg-0",
+        position: 0,
+        origin: "SFO",
+        destination: "NRT",
+        depart_date: "2027-05-04",
+        ticket_id: "t-0",
+        picked_key: "2027-05-04:UA837",
+        picked_label: "UA837",
+        board: {
+          created_at: "2027-05-01T06:00:00Z",
+          stale: false,
+          options: [opt("UA837", "2027-05-04", "1446.00"), opt("NH7", "2027-05-04", "1510.00")],
+        },
+      },
+      {
+        id: "leg-1",
+        position: 1,
+        origin: "NRT",
+        destination: "SFO",
+        depart_date: "2027-05-18",
+        ticket_id: "t-0",
+        picked_key: null,
+        picked_label: null,
+        board: { created_at: "2027-05-01T06:00:00Z", stale: false, options: [opt("UA838", "2027-05-18", "1446.00")] },
+      },
+    ],
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "ok", price: "1446.00" }],
+    ...overrides,
+  } as LegRowsTrip;
+}
+
+const handlers = () => ({ onPick: jest.fn(), onGrouping: jest.fn(), onRetry: jest.fn() });
+
+test("rows are buttons and options are radios", () => {
+  render(<LegRows trip={trip()} busyLegId={null} {...handlers()} />);
+  const row = screen.getByTestId("leg-row-0");
+  expect(row.tagName).toBe("BUTTON");
+  expect(row).toHaveTextContent("UA837");
+  expect(screen.getByTestId("leg-row-1")).toHaveTextContent("Cheapest today: UA838");
+  fireEvent.click(row);
+  const group = screen.getByRole("radiogroup", { name: "Flights from SFO to NRT on May 4" });
+  const radios = within(group).getAllByRole("radio");
+  expect(radios).toHaveLength(2);
+  expect(radios[0]).toHaveAttribute("aria-checked", "true");
+  expect(radios[0]).toHaveTextContent("Your pick");
+  expect(within(group).getByText("Round trip from")).toBeInTheDocument();
+});
+
+test("opens one row at a time and marks it aria-expanded", () => {
+  render(<LegRows trip={trip()} busyLegId={null} {...handlers()} />);
+  const first = screen.getByTestId("leg-row-0");
+  const second = screen.getByTestId("leg-row-1");
+  expect(first).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(first);
+  expect(first).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(second);
+  expect(first).toHaveAttribute("aria-expanded", "false");
+  expect(second).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
+  fireEvent.click(second);
+  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+});
+
+test("choosing an option calls onPick with its key", () => {
+  const h = handlers();
+  render(<LegRows trip={trip()} busyLegId={null} {...h} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  fireEvent.click(screen.getByTestId("leg-option-0-1"));
+  expect(h.onPick).toHaveBeenCalledWith("leg-0", "2027-05-04:NH7");
+});
+
+test("Track the cheapest calls onPick(legId, null), shown only with a pick", () => {
+  const h = handlers();
+  render(<LegRows trip={trip()} busyLegId={null} {...h} />);
+  fireEvent.click(screen.getByTestId("leg-row-1"));
+  expect(screen.queryByTestId("leg-track-cheapest-1")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  fireEvent.click(screen.getByTestId("leg-track-cheapest-0"));
+  expect(h.onPick).toHaveBeenCalledWith("leg-0", null);
+});
+
+test("book separately and book together", () => {
+  const h = handlers();
+  const { rerender } = render(<LegRows trip={trip()} busyLegId={null} {...h} />);
+  fireEvent.click(screen.getByTestId("leg-row-1"));
+  fireEvent.click(screen.getByTestId("leg-book-separately-1"));
+  expect(h.onGrouping).toHaveBeenCalledWith("leg-1", true);
+
+  const split = trip();
+  const splitLegs = split.legs ?? [];
+  splitLegs[1] = { ...splitLegs[1], ticket_id: "t-1" };
+  split.tickets = [
+    { id: "t-0", position: 0, kind: "one_way", leg_ids: ["leg-0"], status: "ok" },
+    { id: "t-1", position: 1, kind: "one_way", leg_ids: ["leg-1"], status: "ok" },
+  ];
+  rerender(<LegRows trip={split} busyLegId={null} {...h} />);
+  const together = screen.getByTestId("leg-book-separately-1");
+  expect(together).toHaveTextContent("Book with the other flights");
+  fireEvent.click(together);
+  expect(h.onGrouping).toHaveBeenCalledWith("leg-1", false);
+  // Leg 0 is on the shared ticket: it has nothing to rejoin.
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  expect(screen.queryByTestId("leg-book-separately-0")).not.toBeInTheDocument();
+});
+
+test("a failed ticket offers a retry; a busy leg locks its options", () => {
+  const h = handlers();
+  const failed = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "failed" }],
+  } as Partial<LegRowsTrip>);
+  render(<LegRows trip={failed} busyLegId="leg-0" {...h} />);
+  expect(screen.getByTestId("leg-row-0")).toHaveTextContent("Couldn't price this. Try again");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(h.onRetry).toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  fireEvent.click(screen.getByTestId("leg-option-0-1"));
+  expect(h.onPick).not.toHaveBeenCalled();
+});
+
+test("bought flights show no board", () => {
+  render(
+    <LegRows
+      trip={trip({ purchases: [{ kind: "flight" }] })}
+      busyLegId={null}
+      {...handlers()}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+});
+
+test("a never-priced ticket offers a check without polling copy", () => {
+  const h = handlers();
+  const pending = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "pending" }],
+  } as Partial<LegRowsTrip>);
+  render(<LegRows trip={pending} busyLegId={null} {...h} />);
+  expect(screen.getByTestId("leg-row-0")).toHaveTextContent("Not priced yet");
+  expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+});

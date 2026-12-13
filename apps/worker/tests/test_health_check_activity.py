@@ -214,10 +214,7 @@ async def test_email_idempotency_conflict_is_benign(configured, monkeypatch, cap
 
     assert result["sent"] == 0
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert any(
-        getattr(r, "event", None) == "health.check.email.duplicate_skipped"
-        for r in caplog.records
-    )
+    assert any(getattr(r, "event", None) == "health.check.email.duplicate_skipped" for r in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -408,9 +405,7 @@ def _schedule_averse_client():
 async def test_refresh_run_uses_chained_summary(configured, monkeypatch):
     """A chained run reports the passed-in results (including the digest
     outcome) instead of reading Temporal schedule history."""
-    monkeypatch.setattr(
-        hc, "_connect_temporal", AsyncMock(return_value=_schedule_averse_client())
-    )
+    monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=_schedule_averse_client()))
     fake = _FakeResend()
     monkeypatch.setattr(hc, "ResendClient", lambda: fake)
     await _seed(configured, snapshots_24h=2)
@@ -424,16 +419,15 @@ async def test_refresh_run_uses_chained_summary(configured, monkeypatch):
     result = await hc.run_health_check_activity(summary)
 
     assert result["status"] == "ok"
-    assert "Today&#39;s refresh OK (2/2 users); digests sent 1/2 (skipped 1)" in fake.calls[0][
-        "html"
-    ] or "Today's refresh OK (2/2 users); digests sent 1/2 (skipped 1)" in fake.calls[0]["html"]
+    assert (
+        "Today&#39;s refresh OK (2/2 users); digests sent 1/2 (skipped 1)" in fake.calls[0]["html"]
+        or "Today's refresh OK (2/2 users); digests sent 1/2 (skipped 1)" in fake.calls[0]["html"]
+    )
 
 
 @pytest.mark.asyncio
 async def test_refresh_run_chained_summary_with_failures_is_warn(configured, monkeypatch):
-    monkeypatch.setattr(
-        hc, "_connect_temporal", AsyncMock(return_value=_schedule_averse_client())
-    )
+    monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=_schedule_averse_client()))
     monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
@@ -626,4 +620,3 @@ async def test_the_digest_email_names_spenders_and_the_log_does_not(configured, 
     logged = [r.getMessage() for r in caplog.records if getattr(r, "event", "") == "health.check.spend_yesterday.ok"]
     assert logged == ["Health check spend_yesterday: ok — Paid spend yesterday: $0.42 across 1 user. 1 hit the cap."]
     assert not any("spender@example.com" in r.getMessage() for r in caplog.records)
-

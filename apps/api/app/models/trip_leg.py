@@ -1,9 +1,13 @@
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import Column, Date, ForeignKey, Index, Integer, String, text
 from sqlalchemy.sql import func
 from sqlmodel import DateTime, Field, SQLModel
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 class TripTicket(SQLModel, table=True):
@@ -23,7 +27,7 @@ class TripTicket(SQLModel, table=True):
     kind: str = Field(sa_column=Column(String(12), nullable=False))
     retired_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     created_at: datetime = Field(
-        default=None,
+        default_factory=_now,
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
     )
 
@@ -61,6 +65,6 @@ class TripLeg(SQLModel, table=True):
     picked_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     retired_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     created_at: datetime = Field(
-        default=None,
+        default_factory=_now,
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
     )

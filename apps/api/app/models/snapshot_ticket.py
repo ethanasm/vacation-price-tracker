@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -7,6 +7,11 @@ from sqlalchemy import JSON, Boolean, Column, ForeignKey, Index, Numeric, String
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.sql import func
 from sqlmodel import DateTime, Field, SQLModel
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
 
 _JSON = JSON().with_variant(postgresql.JSONB(), "postgresql")
 
@@ -28,7 +33,7 @@ class SnapshotTicketPrice(SQLModel, table=True):
     ticket_id: uuid.UUID = Field(sa_column=Column(ForeignKey("trip_tickets.id", ondelete="CASCADE"), primary_key=True))
     trip_id: uuid.UUID = Field(sa_column=Column(ForeignKey("trips.id", ondelete="CASCADE"), nullable=False))
     created_at: datetime = Field(
-        default=None,
+        default_factory=_now,
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
     )
     price: Decimal | None = Field(default=None, sa_column=Column(Numeric(10, 2), nullable=True))
@@ -59,7 +64,7 @@ class SnapshotLegOffers(SQLModel, table=True):
     leg_id: uuid.UUID = Field(sa_column=Column(ForeignKey("trip_legs.id", ondelete="CASCADE"), primary_key=True))
     trip_id: uuid.UUID = Field(sa_column=Column(ForeignKey("trips.id", ondelete="CASCADE"), nullable=False))
     created_at: datetime = Field(
-        default=None,
+        default_factory=_now,
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
     )
     offers: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(_JSON, nullable=False))

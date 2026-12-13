@@ -1,0 +1,322 @@
+"""Ticket pricing from leg boards (pure)."""
+
+from datetime import datetime
+from decimal import Decimal
+
+from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage, ParsedSegment
+from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment
+from app.services.ticket_pricing import (
+    BOARD_MAX_OPTIONS,
+    boards_from_combinations,
+    build_board,
+    choose_outbound,
+    excluded_leg_keys,
+    failed_price,
+    option_from_flight,
+    option_from_itinerary,
+    option_label,
+    price_one_way,
+    price_round_trip,
+)
+
+
+def opt(key, price, kind, assumes=None):
+    return {
+        "key": key,
+        "label": key.split(":")[1],
+        "price": price,
+        "price_kind": kind,
+        "assumes": assumes or {},
+        "departure_time": "",
+        "arrival_time": "",
+        "duration_minutes": None,
+        "stops": 0,
+        "stop_airports": [],
+        "carriers": [],
+        "segments": [],
+    }
+
+
+OUT = [opt("2027-05-04:UA837", "1446", "from"), opt("2027-05-04:NH7", "1512", "from")]
+RET = [
+    opt("2027-05-18:UA838", "1446", "total", {"0": "2027-05-04:UA837"}),
+    opt("2027-05-18:UA876", "1481", "total", {"0": "2027-05-04:UA837"}),
+]
+
+
+def test_no_picks_prices_the_cheapest_round_trip():
+    p = price_round_trip(OUT, RET, None, None, "fast_flights")
+    assert (p.price, p.basis, p.status, p.picks_key, p.cheapest_price) == (
+        Decimal("1446"),
+        "cheapest",
+        "ok",
+        "",
+        Decimal("1446"),
+    )
+    assert p.provider == "fast_flights"
+
+
+def test_both_legs_picked_prices_exactly_that_pair():
+    p = price_round_trip(OUT, RET, "2027-05-04:UA837", "2027-05-18:UA876", "fast_flights")
+    assert (p.price, p.basis, p.status) == (Decimal("1481"), "picked", "ok")
+    assert p.picks_key == "2027-05-04:UA837|2027-05-18:UA876" and p.cheapest_price == Decimal("1446")
+
+
+def test_outbound_picked_only_prices_its_cheapest_return():
+    p = price_round_trip(OUT, RET, "2027-05-04:UA837", None, "fast_flights")
+    assert (p.price, p.basis, p.picks_key) == (Decimal("1446"), "cheapest", "2027-05-04:UA837|-")
+
+
+def test_missing_outbound_pick_is_not_found_never_a_substitute():
+    p = price_round_trip(OUT, [], "2027-05-04:UA1", None, "fast_flights")
+    assert p.status == "pick_not_found" and p.price is None
+
+
+def test_missing_return_pick_is_not_found():
+    p = price_round_trip(OUT, RET, "2027-05-04:UA837", "2027-05-18:ZZ1", "fast_flights")
+    assert p.status == "pick_not_found" and p.price is None
+    assert p.cheapest_price == Decimal("1446")
+
+
+def test_a_return_priced_with_another_outbound_is_never_used():
+    stray = [opt("2027-05-18:NH8", "900", "total", {"0": "2027-05-04:NH7"})]
+    p = price_round_trip(OUT, stray + RET, "2027-05-04:UA837", None, "fast_flights")
+    assert p.price == Decimal("1446")
+    assert price_round_trip(OUT, stray, "2027-05-04:UA837", "2027-05-18:NH8", "x").status == "pick_not_found"
+
+
+def test_no_returns_listed_uses_the_outbounds_own_round_trip_price():
+    p = price_round_trip(OUT, [], "2027-05-04:NH7", None, "fast_flights")
+    assert (p.price, p.status) == (Decimal("1512"), "ok")
+
+
+def test_empty_boards_fail():
+    assert price_round_trip([], [], None, None, "x").status == "failed"
+    assert price_one_way([], None, "x").status == "failed"
+
+
+def test_one_way_pick_and_no_pick():
+    board = [opt("2027-05-04:UA837", "700", "one_way"), opt("2027-05-04:NH7", "650", "one_way")]
+    picked = price_one_way(board, "2027-05-04:UA837", "kiwi")
+    assert (picked.price, picked.basis, picked.picks_key, picked.cheapest_price) == (
+        Decimal("700"),
+        "picked",
+        "2027-05-04:UA837",
+        Decimal("650"),
+    )
+    cheapest = price_one_way(board, None, "kiwi")
+    assert (cheapest.price, cheapest.basis, cheapest.picks_key) == (Decimal("650"), "cheapest", "")
+    assert price_one_way(board, "2027-05-04:ZZ1", "kiwi").status == "pick_not_found"
+
+
+def test_build_board_keeps_the_pick_past_the_cap():
+    options = [opt(f"2027-05-04:XX{i}", str(1000 + i), "one_way") for i in range(60)]
+    board = build_board(options, keep="2027-05-04:XX55", excluded=frozenset())
+    assert len(board) == BOARD_MAX_OPTIONS == 40 and "2027-05-04:XX55" in [o["key"] for o in board]
+    assert [o["price"] for o in board] == sorted((o["price"] for o in board), key=Decimal)
+
+
+def test_build_board_drops_excluded_but_not_the_pick():
+    options = [opt("2027-05-04:A1", "100", "one_way"), opt("2027-05-04:B1", "200", "one_way")]
+    board = build_board(options, keep="2027-05-04:A1", excluded=frozenset({"2027-05-04:A1", "2027-05-04:B1"}))
+    assert [o["key"] for o in board] == ["2027-05-04:A1"]
+
+
+def test_build_board_keeps_the_cheapest_per_key():
+    options = [opt("2027-05-04:A1", "300", "one_way"), opt("2027-05-04:A1", "250", "one_way")]
+    assert [o["price"] for o in build_board(options, keep=None, excluded=frozenset())] == ["250"]
+
+
+def test_choose_outbound():
+    assert choose_outbound(OUT, None)["key"] == "2027-05-04:UA837"
+    assert choose_outbound(OUT, "2027-05-04:NH7")["key"] == "2027-05-04:NH7"
+    assert choose_outbound(OUT, "2027-05-04:ZZ") is None
+    assert choose_outbound([], None) is None
+
+
+def _seg(number, frm, to, dep):
+    return FlightSegment(
+        flight_number=number, carrier_code=number[:2], departure_airport=frm, arrival_airport=to, departure_time=dep
+    )
+
+
+def _combo(out_numbers, ret_numbers, price):
+    return FlightOffer(
+        id=f"{out_numbers}-{ret_numbers}",
+        price=Decimal(price),
+        itineraries=[
+            FlightItinerary(direction="outbound", segments=[_seg(out_numbers, "SFO", "NRT", "2027-05-04T11:00:00")]),
+            FlightItinerary(direction="return", segments=[_seg(ret_numbers, "NRT", "SFO", "2027-05-18T17:00:00")]),
+        ],
+    )
+
+
+OFFERS = [_combo("UA837", "UA838", "3087"), _combo("UA837", "UA876", "3120"), _combo("NH7", "NH8", "2900")]
+
+
+def test_combinations_price_only_the_exact_pair():
+    out, ret = boards_from_combinations(OFFERS, "2027-05-04:UA837")
+    assert price_round_trip(out, ret, "2027-05-04:UA837", "2027-05-18:UA838", "skiplagged").price == Decimal("3087")
+    assert price_round_trip(out, ret, "2027-05-04:UA837", "2027-05-18:ZZ9", "skiplagged").status == "pick_not_found"
+    assert {o["key"]: o["price"] for o in out} == {"2027-05-04:UA837": "3087", "2027-05-04:NH7": "2900"}
+    assert all(o["price_kind"] == "from" for o in out)
+    assert [(o["key"], o["price_kind"], o["assumes"]) for o in ret] == [
+        ("2027-05-18:UA838", "total", {"0": "2027-05-04:UA837"}),
+        ("2027-05-18:UA876", "total", {"0": "2027-05-04:UA837"}),
+    ]
+
+
+def test_combinations_with_no_picks_take_the_cheapest_combination():
+    out, ret = boards_from_combinations(OFFERS, None)
+    assert [o["key"] for o in ret] == ["2027-05-18:NH8"]
+    assert price_round_trip(out, ret, None, None, "skiplagged").price == Decimal("2900")
+
+
+def test_combinations_with_a_missing_outbound_pick_list_no_returns():
+    out, ret = boards_from_combinations(OFFERS, "2027-05-04:ZZ1")
+    assert ret == [] and len(out) == 2
+
+
+def test_combinations_skip_one_way_and_round_trip_total_offers():
+    one_way = FlightOffer(id="x", price=Decimal("10"), itineraries=[OFFERS[0].itineraries[0]])
+    rt_total = OFFERS[0].model_copy(update={"round_trip_total": True})
+    assert boards_from_combinations([one_way, rt_total], None) == ([], [])
+
+
+def test_excluded_leg_keys():
+    ex = frozenset({"f1:A|rt", "f1:A|B", "f1:C", "h1:hotel"})
+    assert excluded_leg_keys(ex, 0, None) == {"A", "C"}
+    assert excluded_leg_keys(ex, 1, "A") == {"B", "C"}
+    assert excluded_leg_keys(ex, 1, "X") == {"C"}
+
+
+def test_option_label():
+    assert option_label([_seg("UA837", "SFO", "NRT", "")]) == "UA837"
+    assert option_label([_seg("NH96", "SFO", "HND", ""), _seg("UA876", "HND", "NRT", "")]) == "NH96 + UA876"
+
+
+def test_option_from_itinerary_builds_a_board_row():
+    itinerary = ParsedItinerary(
+        price=1446,
+        segments=[
+            ParsedSegment(
+                from_code="SMF",
+                to_code="SEA",
+                departure=datetime(2027, 5, 4, 6, 0),
+                arrival=datetime(2027, 5, 4, 8, 0),
+                carrier="AS",
+                flight_number="3030",
+                duration_minutes=120,
+            ),
+            ParsedSegment(
+                from_code="SEA",
+                to_code="NRT",
+                departure=datetime(2027, 5, 4, 12, 0),
+                arrival=datetime(2027, 5, 5, 15, 0),
+                carrier="JL",
+                flight_number="65",
+                duration_minutes=660,
+            ),
+        ],
+    )
+    option = option_from_itinerary(itinerary, ParsedPage(), price_kind="from", assumes={})
+    assert option["key"] == "2027-05-04:AS3030,JL65" and option["label"] == "AS3030 + JL65"
+    assert (option["price"], option["price_kind"], option["stops"], option["stop_airports"]) == (
+        "1446",
+        "from",
+        1,
+        ["SEA"],
+    )
+    assert option["carriers"] == ["AS", "JL"] and option["departure_time"].startswith("2027-05-04T06:00")
+    assert (
+        option["arrival_time"].startswith("2027-05-05T15:00") and option["duration_minutes"] == 1020
+    )  # 120 + 240 layover + 660
+    assert option["segments"][0]["flight_number"] == "AS3030"
+
+
+def test_option_from_itinerary_drops_rows_without_price_or_number():
+    seg = ParsedSegment(from_code="SFO", to_code="NRT", departure=datetime(2027, 5, 4, 11), carrier="UA")
+    assert (
+        option_from_itinerary(ParsedItinerary(price=900, segments=[seg]), ParsedPage(), price_kind="from", assumes={})
+        is None
+    )
+    priced = ParsedSegment(
+        from_code="SFO", to_code="NRT", departure=datetime(2027, 5, 4, 11), carrier="UA", flight_number="837"
+    )
+    assert (
+        option_from_itinerary(
+            ParsedItinerary(price=None, segments=[priced]), ParsedPage(), price_kind="from", assumes={}
+        )
+        is None
+    )
+
+
+def test_option_from_flight_reads_a_worker_offer():
+    kiwi = {
+        "provider": "kiwi",
+        "price": 650,
+        "outbound": {
+            "segments": [
+                {
+                    "carrier": "NH",
+                    "flightNumber": "7",
+                    "from": "SFO",
+                    "to": "NRT",
+                    "departureTime": "2027-05-04T11:00:00",
+                    "arrivalTime": "2027-05-05T14:30:00",
+                }
+            ]
+        },
+    }
+    option = option_from_flight(kiwi, price_kind="one_way")
+    assert option is not None and option["key"] == "2027-05-04:NH7" and option["price"] == "650"
+    assert option_from_flight({"provider": "kiwi"}, price_kind="one_way") is None
+    assert option_from_flight("junk", price_kind="one_way") is None
+
+
+def test_failed_price():
+    partial = failed_price("A|-")
+    assert (partial.basis, partial.picks_key, partial.status) == ("cheapest", "A|-", "failed")
+    assert failed_price("A|B").basis == "picked"
+    p = failed_price("")
+    assert (p.price, p.status, p.picks_key, p.provider) == (None, "failed", "", None)
+
+
+def test_option_duration_is_unknown_without_every_segment_time():
+    segs = [
+        ParsedSegment(
+            from_code="SMF",
+            to_code="SEA",
+            departure=datetime(2027, 5, 4, 6),
+            arrival=None,
+            carrier="AS",
+            flight_number="1",
+            duration_minutes=120,
+        ),
+        ParsedSegment(
+            from_code="SEA",
+            to_code="NRT",
+            departure=datetime(2027, 5, 4, 12),
+            carrier="JL",
+            flight_number="65",
+            duration_minutes=660,
+        ),
+    ]
+    option = option_from_itinerary(
+        ParsedItinerary(price=900, segments=segs), ParsedPage(), price_kind="from", assumes={}
+    )
+    assert option["duration_minutes"] is None
+    segs[0] = ParsedSegment(
+        from_code="SMF", to_code="SEA", departure=datetime(2027, 5, 4, 6), carrier="AS", flight_number="1"
+    )
+    option = option_from_itinerary(
+        ParsedItinerary(price=900, segments=segs), ParsedPage(), price_kind="from", assumes={}
+    )
+    assert option["duration_minutes"] is None
+
+
+def test_option_from_flight_without_an_outbound_is_dropped():
+    assert (
+        option_from_flight({"provider": "kiwi", "price": 10, "outbound": {"segments": []}}, price_kind="one_way")
+        is None
+    )

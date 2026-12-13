@@ -96,3 +96,32 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
   }
   return body;
 }
+
+/** The route fields a saved pick depends on. */
+export interface RouteFields {
+  origin: string;
+  destination: string;
+  departDate: string;
+  returnDate: string;
+}
+
+/**
+ * The changed fields that would clear a saved pick, in form order: an airport
+ * when either flight is picked, a date when that date's flight is picked.
+ */
+export function pickNoteFields(
+  trip: Pick<TripDetail, 'legs'>,
+  saved: RouteFields,
+  edited: RouteFields,
+): (keyof RouteFields)[] {
+  const legs = trip.legs ?? [];
+  const departurePicked = Boolean(legs[0]?.picked_key);
+  const returnPicked = Boolean(legs[1]?.picked_key);
+  const changed = (field: keyof RouteFields) => saved[field] !== edited[field];
+  const fields: (keyof RouteFields)[] = [];
+  if ((departurePicked || returnPicked) && changed('origin')) fields.push('origin');
+  if ((departurePicked || returnPicked) && changed('destination')) fields.push('destination');
+  if (departurePicked && changed('departDate')) fields.push('departDate');
+  if (returnPicked && changed('returnDate')) fields.push('returnDate');
+  return fields;
+}

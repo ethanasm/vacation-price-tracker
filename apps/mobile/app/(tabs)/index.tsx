@@ -17,6 +17,7 @@ import { INSIGHTS_COLUMN_GAP, tripsLayout } from '@/lib/layout/trips-layout';
 import { hasInsightCards, insightsByTrip } from '@/lib/insights';
 import { INSIGHTS_KEY, invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
+import { useFeatures } from '@/components/use-features';
 
 /** Grey placeholder card shown while the trip list loads. */
 function SkeletonCard(): React.JSX.Element {
@@ -75,6 +76,7 @@ export default function TripsScreen(): React.JSX.Element {
   const glass = useGlassEnabled();
   const router = useRouter();
   const api = useApiClient();
+  const { multiCityTrips } = useFeatures();
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ['trips'], queryFn: () => api.listTrips() });
 
@@ -240,6 +242,7 @@ export default function TripsScreen(): React.JSX.Element {
             trip={item}
             layout={layout.row}
             insight={rowInsights?.get(item.id)}
+            multiCity={multiCityTrips}
             onPress={() => router.push(`/trip/${item.id}`)}
             onLongPress={() => setActionTrip(item)}
             onActions={() => setActionTrip(item)}
@@ -308,6 +311,7 @@ export default function TripsScreen(): React.JSX.Element {
 
       <TripActionSheet
         trip={actionTrip}
+        multiCity={multiCityTrips}
         onClose={() => setActionTrip(null)}
         onRefresh={(trip) => {
           setActionTrip(null);

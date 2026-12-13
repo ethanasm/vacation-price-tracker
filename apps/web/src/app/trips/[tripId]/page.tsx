@@ -50,6 +50,9 @@ import { refreshErrorCopy } from "@/lib/limits";
 import { formatPrice, formatShortDate, formatDuration, formatFlightTime, renderStars, getAirlineName } from "@/lib/format";
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
+import { useFeatures } from "@/context/FeaturesContext";
+import { LegRows } from "@/components/trip/leg-rows";
+import { flightSeries, heroLabel, isPricing, routeChain, separatedLeg as findSeparatedLeg } from "@/lib/leg-board";
 import {
   PROVIDER_META,
   aggregateDailyPriceHistory,
@@ -1019,6 +1022,20 @@ export default function TripDetailPage({
   const [markRequest, setMarkRequest] = useState<MarkBoughtRequest | null>(null);
   const [isMarking, setIsMarking] = useState(false);
   const [undoingId, setUndoingId] = useState<string | null>(null);
+  const features = useFeatures();
+  // The leg being saved (a pick or a grouping change), and whether the server
+  // refused picking (the flag went off): the page then shows the old list.
+  const [busyLegId, setBusyLegId] = useState<string | null>(null);
+  const [legsRefused, setLegsRefused] = useState(false);
+
+  const applyDetail = useCallback((data: { trip: TripDetail; price_history: PriceSnapshot[] }) => {
+    setTrip(data.trip);
+    setPriceHistory(data.price_history);
+    dispatchSelection({
+      type: "offersLoaded",
+      snapshot: offerSnapshot(data.price_history, trackedSides(data.trip)),
+    });
+  }, []);
 
   // showLoading=true is the initial load: a failure replaces the page with
   // ErrorState. false is a background refetch (after a remove, a refresh, an
@@ -1031,12 +1048,7 @@ export default function TripDetailPage({
       }
       const response = await api.trips.getDetails(tripId);
       setError(null);
-      setTrip(response.data.trip);
-      setPriceHistory(response.data.price_history);
-      dispatchSelection({
-        type: "offersLoaded",
-        snapshot: offerSnapshot(response.data.price_history, trackedSides(response.data.trip)),
-      });
+      applyDetail(response.data);
     } catch (err) {
       if (showLoading) {
         setError(resolveTripErrorMessage(err));
@@ -1048,11 +1060,54 @@ export default function TripDetailPage({
         setIsLoading(false);
       }
     }
-  }, [tripId]);
+  }, [tripId, applyDetail]);
 
   useEffect(() => {
     fetchTripDetails();
   }, [fetchTripDetails]);
+
+  // One row per flight, with a saved pick, when the flag is on and the server
+  // priced this trip by ticket. Otherwise the page is the combinations list.
+  const ticketBasisKey =
+    features.multiCityTrips && !legsRefused && trip?.track_flights !== false ? (trip?.flight_basis_key ?? null) : null;
+  const onTicketPath = ticketBasisKey !== null;
+
+  // While a ticket is being priced, read trip detail every 3 seconds.
+  const pricingNow = onTicketPath && isPricing(trip?.tickets ?? []);
+  useEffect(() => {
+    if (!pricingNow) return;
+    const timer = setTimeout(() => void fetchTripDetails(false), 3000);
+    return () => clearTimeout(timer);
+  }, [pricingNow, trip, fetchTripDetails]);
+
+  const legRequest = useCallback(
+    async (legId: string, call: () => Promise<{ trip: TripDetail; price_history: PriceSnapshot[] }>) => {
+      setBusyLegId(legId);
+      try {
+        applyDetail(await call());
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          toast.error(err.detail);
+          setLegsRefused(true);
+          await features.refresh();
+        } else {
+          toast.error(err instanceof ApiError ? err.detail : "Couldn't save that. Try again");
+        }
+      } finally {
+        setBusyLegId(null);
+      }
+    },
+    [applyDetail, features],
+  );
+  const handlePick = useCallback(
+    (legId: string, key: string | null) => legRequest(legId, () => api.trips.pickFlight(tripId, legId, key)),
+    [legRequest, tripId],
+  );
+  const handleGrouping = useCallback(
+    (legId: string, separate: boolean) =>
+      legRequest(legId, () => api.trips.setLegGrouping(tripId, legId, separate)),
+    [legRequest, tripId],
+  );
 
   // Listen for SSE price updates for this trip
   const sseContext = useSSEContextOptional();
@@ -1314,6 +1369,7 @@ export default function TripDetailPage({
         trackFlights: trackFlights,
         trackHotels: trackHotels,
         now: new Date(),
+        flightBasisKey: ticketBasisKey,
       }),
     [
       priceHistory,
@@ -1321,6 +1377,7 @@ export default function TripDetailPage({
       selection.selectedHotelId,
       trackFlights,
       trackHotels,
+      ticketBasisKey,
     ]
   );
   // Hidden once flights aren't tracked (never tracked, or bought).
@@ -1333,11 +1390,16 @@ export default function TripDetailPage({
   // header legend and the chart agree on what Google's data adds to the Flight view.
   const trackedChartData = useMemo(
     () =>
-      aggregateDailyPriceHistory(priceHistory, {
-        selectedFlightKey: selection.selectedFlightId,
-        selectedHotelKey: selection.selectedHotelId,
-      }),
-    [priceHistory, selection.selectedFlightId, selection.selectedHotelId]
+      // On the ticket path the chart starts again with the current flights.
+      ticketBasisKey
+        ? aggregateDailyPriceHistory(flightSeries(priceHistory, ticketBasisKey), {
+            selectedHotelKey: selection.selectedHotelId,
+          })
+        : aggregateDailyPriceHistory(priceHistory, {
+            selectedFlightKey: selection.selectedFlightId,
+            selectedHotelKey: selection.selectedHotelId,
+          }),
+    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, ticketBasisKey]
   );
   const routePoints = useMemo(
     () => routeHistoryPoints(routeInsights, trackedChartData[0]?.day ?? null),
@@ -1384,7 +1446,8 @@ export default function TripDetailPage({
 
   // Derive effective prices from selections (fall back to aggregate minimum)
   const selectedHotelKey = selection.selectedHotelId;
-  const selectedFlightKey = selection.selectedFlightId;
+  // The old flight selection does not apply to tickets: legs carry their picks.
+  const selectedFlightKey = onTicketPath ? null : selection.selectedFlightId;
   const selectedHotel = selectedHotelKey
     ? latestOffers.hotels.find((h) => hotelStableKey(h) === selectedHotelKey)
     : null;
@@ -1403,8 +1466,12 @@ export default function TripDetailPage({
     flightLabel: selectedFlightLabel,
     hotelLabel: selectedHotelLabel,
   });
-  const effectiveTotalPrice =
-    effectiveFlightPrice != null && effectiveHotelPrice != null
+  // A tracked flight side with no price (a failed ticket, an unlisted pick)
+  // has no total: the hotel alone is not the trip's price.
+  const ticketPriceMissing = onTicketPath && trackFlights && effectiveFlightPrice == null;
+  const effectiveTotalPrice = ticketPriceMissing
+    ? null
+    : effectiveFlightPrice != null && effectiveHotelPrice != null
       ? effectiveFlightPrice + effectiveHotelPrice
       : effectiveFlightPrice ?? effectiveHotelPrice;
 
@@ -1417,6 +1484,7 @@ export default function TripDetailPage({
     selectedHotelKey: selection.selectedHotelId,
     trackFlights,
     trackHotels,
+    flightBasisKey: ticketBasisKey,
   });
 
   // The mark form starts from the current pick: the name and price the hero shows.
@@ -1538,6 +1606,23 @@ export default function TripDetailPage({
     </>
   );
 
+  // After "Book this flight separately": the new price beside the old, with the way back.
+  const separatedLeg = findSeparatedLeg(trip.legs ?? [], trip.tickets ?? []);
+  const splitNote =
+    onTicketPath && trip.separated_from_price != null && flightPriceValue != null && separatedLeg ? (
+      <p className={styles.pickNote} data-testid="split-note">
+        Booked separately: {formatPrice(flightPriceValue)}. Together it was {formatPrice(trip.separated_from_price)}.{" "}
+        <button
+          type="button"
+          className="font-bold underline underline-offset-[3px]"
+          disabled={busyLegId !== null}
+          onClick={() => void handleGrouping(separatedLeg.id, false)}
+        >
+          Undo
+        </button>
+      </p>
+    ) : null;
+
   const dates = trip.return_date
     ? `${formatShortDate(trip.depart_date)}–${formatShortDate(trip.return_date)}`
     : formatShortDate(trip.depart_date);
@@ -1551,12 +1636,28 @@ export default function TripDetailPage({
         title={
           <>
             <span className={styles.tripName}>{trip.name}</span>
-            <span className={styles.od}>
-              <span>{trip.origin_airport}</span>
-              <RouteIcon className={styles.odIcon} aria-hidden="true" strokeWidth={3} />
-              <span className={styles.srOnly}>{trip.is_round_trip ? " to and from " : " to "}</span>
-              <span>{trip.destination_code}</span>
-            </span>
+            {onTicketPath && (trip.legs ?? []).length > 0 ? (
+              <span className={styles.od} data-testid="route-chain">
+                {routeChain(trip.legs ?? []).map((code, index) => (
+                  <React.Fragment key={`${code}-${index}`}>
+                    {index > 0 && (
+                      <>
+                        <ArrowRight className={styles.odIcon} aria-hidden="true" strokeWidth={3} />
+                        <span className={styles.srOnly}> to </span>
+                      </>
+                    )}
+                    <span>{code}</span>
+                  </React.Fragment>
+                ))}
+              </span>
+            ) : (
+              <span className={styles.od}>
+                <span>{trip.origin_airport}</span>
+                <RouteIcon className={styles.odIcon} aria-hidden="true" strokeWidth={3} />
+                <span className={styles.srOnly}>{trip.is_round_trip ? " to and from " : " to "}</span>
+                <span>{trip.destination_code}</span>
+              </span>
+            )}
           </>
         }
         subtitle={
@@ -1597,12 +1698,13 @@ export default function TripDetailPage({
             {/* The picked pair's total leads the page. */}
             <section className={`${styles.panel} ${styles.pick}`} data-testid="pair-hero" aria-labelledby="pair-hero-label">
               <span id="pair-hero-label" className={styles.pickLabel}>
-                Your pick, {pickLabel}
+                {onTicketPath ? heroLabel(trip.legs ?? [], trackHotels) : `Your pick, ${pickLabel}`}
               </span>
               <span className={styles.price} data-testid="trip-total">
                 {formatPrice(effectiveTotalPrice)}
               </span>
               {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
+              {splitNote}
             </section>
 
             <div className={styles.verdictSlot}>
@@ -1630,6 +1732,11 @@ export default function TripDetailPage({
                   </span>
                 )}
               </div>
+              {onTicketPath && trip.flight_series_since && (
+                <p className={styles.pickNote}>
+                  Tracking these flights since {formatShortDate(trip.flight_series_since)}
+                </p>
+              )}
               {trackedChartData.length > 0 && (
                 <ChartLegend
                   view={chartView}
@@ -1678,7 +1785,15 @@ export default function TripDetailPage({
               ) : (
                 <h2 className={styles.offersTitle}>{trackFlights ? "Flights" : "Hotels"}</h2>
               )}
-              {trackFlights && (!trackHotels || offersTab === "flights") ? (
+              {trackFlights && (!trackHotels || offersTab === "flights") && onTicketPath ? (
+                <LegRows
+                  trip={trip}
+                  busyLegId={busyLegId}
+                  onPick={handlePick}
+                  onGrouping={handleGrouping}
+                  onRetry={() => void handleRefresh()}
+                />
+              ) : trackFlights && (!trackHotels || offersTab === "flights") ? (
                 <FlightsList
                   flights={latestOffers.flights}
                   selectedFlightKey={selectedFlightKey}

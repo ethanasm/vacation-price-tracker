@@ -260,9 +260,8 @@ describe("ElicitationDrawer", () => {
         />
       );
 
-      // When is_round_trip is false, the switch should be unchecked
-      const roundTripSwitch = screen.getByRole("switch");
-      expect(roundTripSwitch).toHaveAttribute("aria-checked", "false");
+      // When is_round_trip is false, "One-way" is selected
+      expect(screen.getByRole("radio", { name: "One-way" })).toHaveAttribute("aria-checked", "true");
     });
 
     it("prefills is_round_trip as true from elicitation data", () => {
@@ -276,9 +275,8 @@ describe("ElicitationDrawer", () => {
         />
       );
 
-      // When is_round_trip is true, the switch should be checked
-      const roundTripSwitch = screen.getByRole("switch");
-      expect(roundTripSwitch).toHaveAttribute("aria-checked", "true");
+      // When is_round_trip is true, "Round trip" is selected
+      expect(screen.getByRole("radio", { name: "Round trip" })).toHaveAttribute("aria-checked", "true");
     });
   });
 

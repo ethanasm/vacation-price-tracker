@@ -1380,6 +1380,66 @@ export interface components {
             generated_at: string;
         };
         /**
+         * LegBoard
+         * @description A leg's options from its newest check.
+         *
+         *     ``stale`` marks a return board priced with an outbound other than the one
+         *     now picked; ``assumes_label`` names the outbound it was priced with.
+         */
+        LegBoard: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /** Assumes Label */
+            assumes_label?: string | null;
+            /** Options */
+            options?: components["schemas"]["LegOptionOut"][];
+        };
+        /**
+         * LegOptionOut
+         * @description One flight on a leg's board, priced the way it would be booked.
+         *
+         *     ``price_kind`` is "from" (the cheapest ticket that includes this flight),
+         *     "total" (the ticket with the other legs as assumed) or "one_way".
+         */
+        LegOptionOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Price */
+            price: string;
+            /**
+             * Price Kind
+             * @default from
+             */
+            price_kind: string;
+            /** Departure Time */
+            departure_time?: string | null;
+            /** Arrival Time */
+            arrival_time?: string | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /**
+             * Stops
+             * @default 0
+             */
+            stops: number;
+            /** Stop Airports */
+            stop_airports?: string[];
+            /** Carriers */
+            carriers?: string[];
+            /** Segments */
+            segments?: components["schemas"]["FlightSegment"][];
+        };
+        /**
          * MobileTokenRequest
          * @description Body the native app POSTs: a Google ID token obtained via Expo AuthSession.
          */
@@ -1482,6 +1542,8 @@ export interface components {
             /** Hotel Offers */
             hotel_offers?: components["schemas"]["HotelOffer"][];
             route_insights?: components["schemas"]["RouteInsights"] | null;
+            /** Flight Basis Key */
+            flight_basis_key?: string | null;
         };
         /**
          * Purchase
@@ -1794,6 +1856,8 @@ export interface components {
             last_refreshed?: string | null;
             /** Purchases */
             purchases?: components["schemas"]["Purchase"][];
+            /** Legs */
+            legs?: components["schemas"]["TripLegDetail"][];
             /** Is Round Trip */
             is_round_trip: boolean;
             /** Adults */
@@ -1814,6 +1878,14 @@ export interface components {
             /** Excluded Offers */
             excluded_offers?: components["schemas"]["ExcludedOffer"][];
             alert_adjustment?: components["schemas"]["AlertAdjustment"] | null;
+            /** Tickets */
+            tickets?: components["schemas"]["TripTicketOut"][];
+            /** Flight Basis Key */
+            flight_basis_key?: string | null;
+            /** Flight Series Since */
+            flight_series_since?: string | null;
+            /** Separated From Price */
+            separated_from_price?: string | null;
         };
         /**
          * TripDetailResponse
@@ -1859,6 +1931,69 @@ export interface components {
             hotels: components["schemas"]["SideInsight"] | null;
         };
         /**
+         * TripLegDetail
+         * @description A trip leg with its newest option board.
+         */
+        TripLegDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Origin */
+            origin: string;
+            /** Destination */
+            destination: string;
+            /**
+             * Depart Date
+             * Format: date
+             */
+            depart_date: string;
+            /**
+             * Ticket Id
+             * Format: uuid
+             */
+            ticket_id: string;
+            /** Picked Key */
+            picked_key?: string | null;
+            /** Picked Label */
+            picked_label?: string | null;
+            board?: components["schemas"]["LegBoard"] | null;
+        };
+        /**
+         * TripLegOut
+         * @description One flight of a trip as the user entered it, with the flight picked for it.
+         */
+        TripLegOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Origin */
+            origin: string;
+            /** Destination */
+            destination: string;
+            /**
+             * Depart Date
+             * Format: date
+             */
+            depart_date: string;
+            /**
+             * Ticket Id
+             * Format: uuid
+             */
+            ticket_id: string;
+            /** Picked Key */
+            picked_key?: string | null;
+            /** Picked Label */
+            picked_label?: string | null;
+        };
+        /**
          * TripResponse
          * @description Schema for trip list response.
          */
@@ -1902,6 +2037,8 @@ export interface components {
             last_refreshed?: string | null;
             /** Purchases */
             purchases?: components["schemas"]["Purchase"][];
+            /** Legs */
+            legs?: components["schemas"]["TripLegOut"][];
         };
         /**
          * TripStatus
@@ -1920,6 +2057,42 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "paused";
+        };
+        /**
+         * TripTicketOut
+         * @description One ticket of a trip and its price today.
+         *
+         *     ``pricing``: a change is being priced now. ``pending``: no check has priced
+         *     tickets for this trip yet. Otherwise the status of the newest check that
+         *     priced the current flights, or ``failed`` when none did.
+         */
+        TripTicketOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Kind */
+            kind: string;
+            /** Leg Ids */
+            leg_ids?: string[];
+            /** Price */
+            price?: string | null;
+            /** Cheapest Price */
+            cheapest_price?: string | null;
+            /** Basis */
+            basis?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Priced At */
+            priced_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "pick_not_found" | "failed" | "paused" | "pricing" | "pending";
         };
         /**
          * TripUpdate

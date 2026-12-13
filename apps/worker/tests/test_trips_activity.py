@@ -165,9 +165,7 @@ from sqlmodel import SQLModel  # noqa: E402
 async def db_factory(monkeypatch):
     import app.models  # noqa: F401 - register all tables
 
-    engine = create_async_engine(
-        "sqlite+aiosqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
+    engine = create_async_engine("sqlite+aiosqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
     factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
@@ -198,8 +196,11 @@ async def _seed(factory, trips: list[tuple[bool, bool, tuple[str, ...]]]):
             for kind in bought:
                 session.add(
                     TripPurchase(
-                        trip_id=trip.id, kind=kind, price=Decimal("500"),
-                        purchased_on=date(2026, 6, 1), label=kind,
+                        trip_id=trip.id,
+                        kind=kind,
+                        price=Decimal("500"),
+                        purchased_on=date(2026, 6, 1),
+                        label=kind,
                     )
                 )
             ids.append(str(trip.id))

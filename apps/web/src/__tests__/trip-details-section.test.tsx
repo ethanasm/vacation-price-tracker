@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type React from "react";
+import { useState, type ReactNode } from "react";
 import { TripDetailsSection } from "../components/trip-form/trip-details-section";
 import type { TripFormErrors } from "../components/trip-form/types";
 import {
@@ -40,7 +41,10 @@ jest.mock("../components/ui/select", () => ({
 
 const mockSearchLocations = jest.fn().mockReturnValue([]);
 
-const renderTripDetails = (errors: TripFormErrors) => {
+const renderTripDetails = (
+  errors: TripFormErrors,
+  extra: Partial<React.ComponentProps<typeof TripDetailsSection>> = {},
+) => {
   const handlers = {
     onNameChange: jest.fn(),
     onOriginAirportChange: jest.fn(),
@@ -69,6 +73,7 @@ const renderTripDetails = (errors: TripFormErrors) => {
       onReturnDateChange={handlers.onReturnDateChange}
       onAdultsChange={handlers.onAdultsChange}
       searchLocations={mockSearchLocations}
+      {...extra}
     />
   );
 
@@ -199,5 +204,57 @@ describe("TripDetailsSection", () => {
     });
 
     expect(handlers.onNameChange).toHaveBeenCalledWith("Updated Trip");
+  });
+
+  it("switches trip type with a Round trip / One-way control", () => {
+    function Stateful() {
+      const [roundTrip, setRoundTrip] = useState(true);
+      return (
+        <TripDetailsSection
+          name="Trip"
+          originAirport="SFO"
+          destinationCode="NRT"
+          isRoundTrip={roundTrip}
+          departDate={baseTripFormData.departDate}
+          returnDate={baseTripFormData.returnDate}
+          adults="1"
+          errors={emptyTripFormErrors}
+          onNameChange={jest.fn()}
+          onOriginAirportChange={jest.fn()}
+          onDestinationCodeChange={jest.fn()}
+          onIsRoundTripChange={(next) => {
+            spy(next);
+            setRoundTrip(next);
+          }}
+          onDepartDateChange={jest.fn()}
+          onReturnDateChange={jest.fn()}
+          onAdultsChange={jest.fn()}
+          searchLocations={mockSearchLocations}
+        />
+      );
+    }
+    const spy = jest.fn();
+    render(<Stateful />);
+    const group = screen.getByRole("radiogroup", { name: "Trip type" });
+    expect(screen.getByRole("radio", { name: "Round trip" })).toHaveAttribute("aria-checked", "true");
+    expect(group).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "One-way" }));
+    expect(spy).toHaveBeenCalledWith(false);
+    expect(screen.queryByText("Return Date")).not.toBeInTheDocument();
+  });
+
+  it("warns that changing a picked flight clears the pick", () => {
+    renderTripDetails(emptyTripFormErrors, { pickedLegs: { departure: true, return: false } });
+    const warning = "Changing this flight clears your pick";
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("From (Airport)"), { target: { value: "OAK" } });
+    expect(screen.getAllByText(warning)).toHaveLength(1);
+  });
+
+  it("does not warn when the changed flight has no pick", () => {
+    renderTripDetails(emptyTripFormErrors, { pickedLegs: { departure: false, return: false } });
+    fireEvent.change(screen.getByLabelText("From (Airport)"), { target: { value: "OAK" } });
+    expect(screen.queryByText("Changing this flight clears your pick")).not.toBeInTheDocument();
   });
 });

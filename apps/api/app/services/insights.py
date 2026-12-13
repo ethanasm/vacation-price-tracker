@@ -40,7 +40,7 @@ MEMO_TTL = timedelta(days=35)
 CARD_TTL = timedelta(hours=26)
 SUMMARY_TTL = timedelta(hours=48)
 FALLBACK_TTL = timedelta(minutes=15)
-INSIGHTS_VERSION = 1
+INSIGHTS_VERSION = 2
 
 # Summary.
 SUMMARY_TIMEOUT = timedelta(seconds=10)
@@ -88,6 +88,8 @@ class Signature:
     destination: str | None
     depart: date | None
     return_: date | None
+    # The flights priced (``price_snapshots.flight_basis_key``); None before tickets.
+    basis_key: str | None = None
 
 
 class _TripShape(Protocol):
@@ -128,7 +130,9 @@ def _first_known(*values: Any) -> Any:
     return next((v for v in values if v is not None), None)
 
 
-def snapshot_signature(raw_data: dict | None, parsed_flights: Iterable[FlightOffer]) -> Signature:
+def snapshot_signature(
+    raw_data: dict | None, parsed_flights: Iterable[FlightOffer], basis_key: str | None = None
+) -> Signature:
     """The search a snapshot answered, from its parsed itineraries, then its search URLs.
 
     Each field is taken from the first source that knows it. A shape that
@@ -167,16 +171,18 @@ def snapshot_signature(raw_data: dict | None, parsed_flights: Iterable[FlightOff
             depart, flights_url and _iso_date(flights_url.group(3)), hotels_url and _iso_date(hotels_url.group(1))
         ),
         return_=_first_known(return_, NO_RETURN if one_way else None, hotels_url and _iso_date(hotels_url.group(2))),
+        basis_key=basis_key,
     )
 
 
-def trip_signature(trip: _TripShape) -> Signature:
+def trip_signature(trip: _TripShape, basis_key: str | None = None) -> Signature:
     """The search a trip asks for now (``NO_RETURN`` on a one-way trip)."""
     return Signature(
         origin=trip.origin_airport.upper(),
         destination=trip.destination_code.upper(),
         depart=trip.depart_date,
         return_=trip.return_date if trip.is_round_trip and trip.return_date else NO_RETURN,
+        basis_key=basis_key,
     )
 
 
@@ -193,6 +199,10 @@ def matches(snapshot_sig: Signature, trip_sig: Signature, kind: OfferKind) -> bo
     snapshot doesn't know matches anything.
     """
     if kind == "flight" and not _same(snapshot_sig.origin, trip_sig.origin):
+        return False
+    # Flights priced for other picks are another series, whichever side is keyed.
+    has_basis = snapshot_sig.basis_key is not None or trip_sig.basis_key is not None
+    if kind == "flight" and has_basis and snapshot_sig.basis_key != trip_sig.basis_key:
         return False
     check_return = kind == "flight" or trip_sig.return_ != NO_RETURN
     return (

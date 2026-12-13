@@ -112,6 +112,14 @@ off, removed or blocked stops costing calls. Steps:
 3. `filter_results_activity` applies post-fetch filters (see below).
 4. Save `PriceSnapshot` (with `raw_data` JSONB for debugging, a `provider`
    marker naming the flight provider the data came from, and `route_insights`).
+   On the ticket path (`multi_city_trips` on and the trip's `pricing_path` is
+   `legs`), step 1 is instead one `price_ticket_activity` per ticket (behind
+   `workflow.patched("ticket-pricing-v1")`); the snapshot's `flight_price` is
+   the sum of the tickets' prices (none if any ticket has none), and the save
+   adds a `snapshot_ticket_prices` row per ticket, a `snapshot_leg_offers`
+   board per leg and the run's `flight_basis_key`. Boards older than 30 days
+   are pruned, except each live leg's newest. Step 5 compares a flight price
+   only with snapshots of the same `flight_basis_key`.
 5. Check `NotificationRule` thresholds, queue notification events.
 6. Push the update to the UI over SSE.
 

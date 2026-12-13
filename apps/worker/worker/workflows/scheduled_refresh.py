@@ -101,9 +101,7 @@ class ScheduledRefreshAllUsersWorkflow:
             )
             return None
 
-    async def _run_health_check(
-        self, summary: ScheduledRefreshResult, digest_result: dict | None
-    ) -> None:
+    async def _run_health_check(self, summary: ScheduledRefreshResult, digest_result: dict | None) -> None:
         refresh_summary: dict = dict(summary)
         if digest_result is not None:
             refresh_summary["digests"] = digest_result

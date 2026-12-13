@@ -9,6 +9,10 @@ jest.mock("../context/AuthContext", () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+jest.mock("../context/FeaturesContext", () => ({
+  FeaturesProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
 // Mock the SSEProvider (uses useRouter which isn't available in tests)
 jest.mock("../lib/sse-provider", () => ({
   SSEProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,

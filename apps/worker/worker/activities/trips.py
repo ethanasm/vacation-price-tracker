@@ -124,11 +124,7 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
         # Only users who could still sign in are refreshed. Someone unapproved,
         # removed from the allowlist or put on the block list keeps their rows,
         # and without this the cron kept spending provider calls on them every day.
-        user_ids = [
-            str(user_id)
-            for user_id, email, approved in rows
-            if may_use_app(email=email, approved=approved)
-        ]
+        user_ids = [str(user_id) for user_id, email, approved in rows if may_use_app(email=email, approved=approved)]
         skipped = len(rows) - len(user_ids)
         if skipped:
             logger.info(

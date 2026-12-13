@@ -343,3 +343,45 @@ describe("verdictCopy", () => {
     expect(verdictCopy({ trackFlights: false, trackHotels: false }).goodTime).toBe("A good time to book this pair.");
   });
 });
+
+describe("flight basis key", () => {
+  const keyed = (n: number, key: string | null, flight: number, hotel = 500) =>
+    snap(dayIso(n), null, hotel, { flight_price: String(flight), flight_basis_key: key } as Partial<PriceSnapshot>);
+
+  it("verdict uses flight_price from the current series only", () => {
+    const history = [1, 2, 3, 4, 5].map((d) => keyed(d, "k1", 600)).concat([6, 7].map((d) => keyed(d, "k2", 900)));
+    const verdict = computePairVerdict(history, {
+      selectedFlightKey: FLIGHT_KEY,
+      selectedHotelKey: HOTEL_KEY,
+      trackFlights: true,
+      trackHotels: true,
+      now: new Date(dayIso(7, 13)),
+      flightBasisKey: "k2",
+    });
+    expect(verdict.countedDays).toBe(2);
+    expect(verdict.current).toBe(1400);
+    expect(verdict.low).toBe(1400);
+    expect(verdict.state).toBe("learning");
+  });
+
+  it("trend compares the two newest checks of the series", () => {
+    const history = [keyed(5, "k2", 1000), keyed(6, "k2", 900)];
+    const trend = pairTrend(history, {
+      selectedFlightKey: null,
+      selectedHotelKey: HOTEL_KEY,
+      trackFlights: true,
+      trackHotels: true,
+      flightBasisKey: "k2",
+    });
+    expect(trend).toEqual({ percent: "-6.7%", down: true });
+    expect(
+      pairTrend([keyed(5, "k1", 1000), keyed(6, "k2", 900)], {
+        selectedFlightKey: null,
+        selectedHotelKey: HOTEL_KEY,
+        trackFlights: true,
+        trackHotels: true,
+        flightBasisKey: "k2",
+      }),
+    ).toBeNull();
+  });
+});

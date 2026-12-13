@@ -29,11 +29,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from base64 import b64encode
+from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fast_flights import FlightQuery, FlightsNotFound, Passengers, Query, create_query
 from fast_flights.fetcher import URL as GOOGLE_FLIGHTS_URL
+from fast_flights.pb.flights_pb2 import Info
 from primp import Client
 
 from app.clients.fast_flights_parser import (
@@ -101,7 +105,71 @@ class FastFlightsTransientError(FastFlightsRequestError):
     """Raised for failures worth retrying (blocked/parse-failed page)."""
 
 
-def _fetch_page_html(query: Query, *, proxy: str | None) -> str:
+@dataclass(frozen=True)
+class SelectedFlight:
+    """One flight of an outbound the user picked, as Google's query names it."""
+
+    origin: str
+    destination: str
+    date: str  # the flight's own local departure date, YYYY-MM-DD
+    carrier: str
+    flight_number: str
+
+
+def selected_from_segments(segments: Sequence[ParsedSegment]) -> list[SelectedFlight]:
+    """The outbound's flights as ``SelectedFlight``s; empty if any lacks its identity."""
+    selected: list[SelectedFlight] = []
+    for seg in segments:
+        if not (seg.from_code and seg.to_code and seg.departure and seg.carrier and seg.flight_number):
+            return []
+        selected.append(
+            SelectedFlight(seg.from_code, seg.to_code, seg.departure.date().isoformat(), seg.carrier, seg.flight_number)
+        )
+    return selected
+
+
+def _varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def _ld(field: int, payload: bytes) -> bytes:
+    """A length-delimited protobuf field."""
+    return _varint(field << 3 | 2) + _varint(len(payload)) + payload
+
+
+def _selected_entry(flight: SelectedFlight) -> bytes:
+    """Field 4 on a leg: 1 origin, 2 date, 3 destination, 5 carrier, 6 number."""
+
+    def s(field: int, text: str) -> bytes:
+        return _ld(field, text.encode())
+
+    return _ld(
+        4,
+        s(1, flight.origin) + s(2, flight.date) + s(3, flight.destination) + s(5, flight.carrier)
+        + s(6, flight.flight_number),
+    )
+
+
+def selected_outbound_tfs(query: Query, selected: Sequence[SelectedFlight]) -> str:
+    """The round-trip ``tfs`` token with the outbound's flights selected.
+
+    Google then lists return flights priced as round-trip totals with that
+    outbound. fast-flights 3.1.0 has no field 4 on ``FlightData``, so the leg
+    bytes are extended by hand; the second leg is left untouched.
+    """
+    legs = [leg.SerializeToString() for leg in query.flight_data]
+    legs[0] += b"".join(_selected_entry(flight) for flight in selected)
+    rest = Info(seat=query.seat, trip=query.trip, passengers=query.passengers).SerializeToString()
+    return b64encode(b"".join(_ld(3, leg) for leg in legs) + rest).decode()
+
+
+def _fetch_page_html(query: Query, *, proxy: str | None, tfs: str | None = None) -> str:
     """GET one Google Flights page, bounded by ``FETCH_TIMEOUT_SECONDS``.
 
     The same request ``fast_flights.fetcher.fetch_flights_html`` makes (same
@@ -117,7 +185,10 @@ def _fetch_page_html(query: Query, *, proxy: str | None) -> str:
         cookie_store=True,
         timeout=FETCH_TIMEOUT_SECONDS,
     )
-    return client.get(GOOGLE_FLIGHTS_URL, params=query.params()).text
+    params = query.params()
+    if tfs is not None:
+        params["tfs"] = tfs
+    return client.get(GOOGLE_FLIGHTS_URL, params=params).text
 
 
 class FastFlightsClient:
@@ -188,7 +259,12 @@ class FastFlightsClient:
 
     @observe(name="fast_flights.query")
     async def _fetch_page(
-        self, query: Any, route_label: str, *, max_retries: int = MAX_TRANSIENT_RETRIES
+        self,
+        query: Any,
+        route_label: str,
+        *,
+        max_retries: int = MAX_TRANSIENT_RETRIES,
+        tfs: str | None = None,
     ) -> ParsedPage:
         """Run one Google Flights query, returning the parsed page.
 
@@ -224,7 +300,10 @@ class FastFlightsClient:
             # request to Google from this server's IP.
             await self._enforce_global_budget()
             try:
-                html = await asyncio.to_thread(_fetch_page_html, query, proxy=self._proxy)
+                if tfs is None:
+                    html = await asyncio.to_thread(_fetch_page_html, query, proxy=self._proxy)
+                else:
+                    html = await asyncio.to_thread(_fetch_page_html, query, proxy=self._proxy, tfs=tfs)
                 page = parse_flights_page(html)
             except FlightsNotFound:
                 # Google's explicit "no flights" answer — a legitimate empty
@@ -258,6 +337,45 @@ class FastFlightsClient:
     # -------------------------------------------------------------------------
     # Public search methods (interface-compatible with the other clients)
     # -------------------------------------------------------------------------
+
+    async def fetch_outbound_page(
+        self,
+        origin: str,
+        destination: str,
+        departure_date: str,
+        return_date: str,
+        *,
+        adults: int = 1,
+        max_stops: str | None = None,
+        cabin: str | None = None,
+    ) -> ParsedPage:
+        """Google's round-trip page: outbound options priced at their round-trip total."""
+        query = self._build_query(origin, destination, departure_date, return_date, adults, max_stops, cabin)
+        return await self._fetch_page(query, f"{origin.upper()}-{destination.upper()} {departure_date} rt")
+
+    async def fetch_return_page(
+        self,
+        origin: str,
+        destination: str,
+        departure_date: str,
+        return_date: str,
+        selected: Sequence[SelectedFlight],
+        *,
+        adults: int = 1,
+        max_stops: str | None = None,
+        cabin: str | None = None,
+    ) -> ParsedPage:
+        """Google's return list for one selected outbound, each priced as the round-trip total.
+
+        One retry only: the caller falls back to other providers on failure.
+        """
+        query = self._build_query(origin, destination, departure_date, return_date, adults, max_stops, cabin)
+        return await self._fetch_page(
+            query,
+            f"{destination.upper()}-{origin.upper()} {return_date} selected",
+            max_retries=1,
+            tfs=selected_outbound_tfs(query, selected),
+        )
 
     async def search_flights(
         self,

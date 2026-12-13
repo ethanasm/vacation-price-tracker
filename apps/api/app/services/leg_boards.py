@@ -1,0 +1,306 @@
+"""Trip detail's ticket side: each leg's board, each ticket's price and status.
+
+Read from a handful of narrow rows: the trip's snapshot times and basis keys,
+the newest board per live leg, and the ticket rows of the newest check that
+priced the current flights.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.price_snapshot import PriceSnapshot
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
+from app.models.trip import Trip
+from app.models.trip_leg import TripLeg, TripTicket
+from app.schemas.trip import (
+    FlightItinerary,
+    FlightOffer,
+    LegBoard,
+    LegOptionOut,
+    TripLegDetail,
+    TripTicketOut,
+)
+from app.services.offers import flight_offer_key
+from app.services.trip_legs import TripShape, flight_basis_key
+
+# A change this recent is still being priced: its ticket reads "Pricing".
+PRICING_GRACE_SECONDS = 180
+
+_KNOWN_STATUSES = frozenset({"ok", "pick_not_found", "failed", "paused"})
+
+
+def label_from_key(key: str) -> str:
+    """``2027-05-04:UA1,UA2`` -> ``UA1 + UA2``: a label when no board names the flight."""
+    return " + ".join(part for part in key.partition(":")[2].split(",") if part) or key
+
+
+def _aware(dt: datetime) -> datetime:
+    """SQLite returns naive datetimes; they were written in UTC."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def parse_board(raw: Any) -> list[LegOptionOut]:
+    """A stored board's options; malformed options are dropped, never raised."""
+    if not isinstance(raw, list):
+        return []
+    options: list[LegOptionOut] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            options.append(LegOptionOut.model_validate(item))
+        except ValidationError:
+            continue
+    return options
+
+
+def _assumed_key(raw: Any, position: int) -> str | None:
+    """The leg ``position`` key a stored board's options were priced with, if they agree."""
+    if not isinstance(raw, list):
+        return None
+    keys = {
+        item["assumes"].get(str(position))
+        for item in raw
+        if isinstance(item, dict) and isinstance(item.get("assumes"), dict)
+    }
+    keys.discard(None)
+    return next(iter(keys)) if len(keys) == 1 and all(isinstance(k, str) for k in keys) else None
+
+
+def _itinerary(direction: str, option: LegOptionOut) -> FlightItinerary:
+    return FlightItinerary(
+        direction=direction,
+        segments=option.segments,
+        total_duration_minutes=option.duration_minutes,
+        stops=option.stops,
+    )
+
+
+def _return_payload(option: LegOptionOut) -> dict:
+    return {
+        "flight_number": option.segments[0].flight_number if option.segments else None,
+        "departure_time": option.departure_time,
+        "arrival_time": option.arrival_time,
+        "duration_minutes": option.duration_minutes,
+        "stops": option.stops,
+    }
+
+
+def legacy_flight_offers(
+    shape: TripShape,
+    boards: dict[uuid.UUID, list[LegOptionOut]],
+    assumed: dict[uuid.UUID, str | None] | None = None,
+) -> list[FlightOffer]:
+    """The first leg's options as old-style flight offers, for app builds without boards.
+
+    One offer per option at the option's price. On a round-trip ticket each is
+    a round-trip total; the return itinerary goes only on the outbound the
+    return board was priced with (its picked return, else its cheapest).
+    """
+    if not shape.legs:
+        return []
+    first = shape.legs[0]
+    ticket = next((t for t in shape.tickets if t.id == first.ticket_id), None)
+    round_trip = ticket is not None and ticket.kind == "round_trip"
+    second = shape.legs[1] if round_trip and len(shape.legs) > 1 else None
+    returns = boards.get(second.id, []) if second is not None else []
+    ret = None
+    if returns:
+        picked = second.picked_key if second is not None else None
+        ret = next((o for o in returns if o.key == picked), returns[0])
+    ret_outbound = (assumed or {}).get(second.id) if second is not None else None
+    offers: list[FlightOffer] = []
+    for index, option in enumerate(boards.get(first.id, [])):
+        itineraries = [_itinerary("outbound", option)]
+        return_flight = None
+        if ret is not None and option.key == ret_outbound:
+            itineraries.append(_itinerary("return", ret))
+            return_flight = _return_payload(ret)
+        lead = option.segments[0] if option.segments else None
+        offer = FlightOffer(
+            id=f"board-{index}",
+            airline_code=lead.carrier_code if lead else None,
+            flight_number=lead.flight_number if lead else None,
+            price=option.price,
+            departure_time=option.departure_time,
+            arrival_time=option.arrival_time,
+            duration_minutes=option.duration_minutes,
+            stops=max(option.stops, ret.stops if return_flight and ret else 0),
+            return_flight=return_flight,
+            itineraries=itineraries,
+            round_trip_total=round_trip,
+        )
+        offer.stable_key = flight_offer_key(offer)
+        offers.append(offer)
+    return offers
+
+
+@dataclass(frozen=True)
+class TicketView:
+    legs: list[TripLegDetail]
+    tickets: list[TripTicketOut]
+    flight_basis_key: str | None
+    flight_series_since: date | None
+    separated_from_price: Decimal | None
+    legacy_offers: list[FlightOffer]
+
+
+async def _newest_boards(session: AsyncSession, leg_ids: list[uuid.UUID]) -> dict[uuid.UUID, SnapshotLegOffers]:
+    if not leg_ids:
+        return {}
+    newest = (
+        select(SnapshotLegOffers.leg_id, func.max(SnapshotLegOffers.created_at).label("at"))
+        .where(SnapshotLegOffers.leg_id.in_(leg_ids))  # type: ignore[attr-defined]
+        .group_by(SnapshotLegOffers.leg_id)
+        .subquery()
+    )
+    rows = await session.execute(
+        select(SnapshotLegOffers).join(
+            newest, (newest.c.leg_id == SnapshotLegOffers.leg_id) & (newest.c.at == SnapshotLegOffers.created_at)
+        )
+    )
+    return {row.leg_id: row for row in rows.scalars().all()}
+
+
+def _series(history: list[Any], key: str) -> tuple[uuid.UUID | None, date | None]:
+    """The newest snapshot that priced ``key``, and the day its unbroken newest run began."""
+    current = next((row.id for row in history if row.flight_basis_key == key), None)
+    since = None
+    for row in history:
+        if row.flight_basis_key != key:
+            break
+        since = _aware(row.created_at).date()
+    return current, since
+
+
+def _status(
+    ticket: TripTicket,
+    row: SnapshotTicketPrice | None,
+    shape: TripShape,
+    *,
+    any_keyed: bool,
+    now: datetime,
+) -> TripTicketOut:
+    leg_ids = [leg.id for leg in shape.legs_of(ticket.id)]
+    base = {"id": ticket.id, "position": ticket.position, "kind": ticket.kind, "leg_ids": leg_ids}
+    if row is not None:
+        return TripTicketOut(
+            **base,
+            price=row.price,
+            cheapest_price=row.cheapest_price,
+            basis=row.basis,
+            provider=row.provider,
+            priced_at=row.created_at,
+            status=row.status if row.status in _KNOWN_STATUSES else "failed",  # type: ignore[arg-type]
+        )
+    changes = [_aware(ticket.created_at)] + [
+        _aware(leg.picked_at) for leg in shape.legs_of(ticket.id) if leg.picked_at is not None
+    ]
+    if now - max(changes) <= timedelta(seconds=PRICING_GRACE_SECONDS):
+        status = "pricing"
+    elif not any_keyed:
+        status = "pending"
+    else:
+        status = "failed"
+    return TripTicketOut(**base, status=status)
+
+
+def _board(
+    row: SnapshotLegOffers | None,
+    leg: TripLeg,
+    shape: TripShape,
+    boards: dict[uuid.UUID, SnapshotLegOffers],
+    newest_snapshot_at: datetime | None,
+) -> LegBoard | None:
+    if row is None or (newest_snapshot_at is not None and _aware(row.created_at) < newest_snapshot_at):
+        return None
+    stale, assumes_label = False, None
+    ticket = next((t for t in shape.tickets if t.id == leg.ticket_id), None)
+    ticket_legs = shape.legs_of(leg.ticket_id)
+    if ticket is not None and ticket.kind == "round_trip" and len(ticket_legs) == 2 and ticket_legs[1].id == leg.id:
+        outbound = ticket_legs[0]
+        assumed = _assumed_key(row.offers, outbound.position)
+        if assumed is not None:
+            named = next(
+                (o.label for o in parse_board(getattr(boards.get(outbound.id), "offers", None)) if o.key == assumed),
+                None,
+            )
+            assumes_label = named or label_from_key(assumed)
+            stale = outbound.picked_key is not None and outbound.picked_key != assumed
+    return LegBoard(created_at=row.created_at, stale=stale, assumes_label=assumes_label, options=parse_board(row.offers))
+
+
+async def _separated_from_price(
+    session: AsyncSession, trip: Trip, shape: TripShape, tickets: list[TripTicketOut]
+) -> Decimal | None:
+    if len(shape.tickets) < 2 or not tickets or any(t.status != "ok" for t in tickets):
+        return None
+    retired = (
+        await session.execute(
+            select(TripTicket.id)
+            .where(TripTicket.trip_id == trip.id, TripTicket.retired_at.is_not(None))  # type: ignore[union-attr]
+            .order_by(TripTicket.retired_at.desc())  # type: ignore[union-attr]
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if retired is None:
+        return None
+    return (
+        await session.execute(
+            select(SnapshotTicketPrice.price)
+            .where(SnapshotTicketPrice.ticket_id == retired, SnapshotTicketPrice.status == "ok")
+            .order_by(SnapshotTicketPrice.created_at.desc())  # type: ignore[attr-defined]
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def load_ticket_view(
+    session: AsyncSession, trip: Trip, shape: TripShape, *, flag_on: bool, now: datetime
+) -> TicketView:
+    """The legs, tickets and series facts trip detail shows for ``trip``."""
+    legs = [TripLegDetail.model_validate(leg) for leg in shape.legs]
+    if not flag_on:
+        return TicketView(legs, [], None, None, None, [])
+
+    key = flight_basis_key(shape)
+    history = (
+        await session.execute(
+            select(PriceSnapshot.id, PriceSnapshot.created_at, PriceSnapshot.flight_basis_key)
+            .where(PriceSnapshot.trip_id == trip.id)
+            .order_by(PriceSnapshot.created_at.desc())  # type: ignore[attr-defined]
+        )
+    ).all()
+    current_id, since = _series(history, key)
+    rows: dict[uuid.UUID, SnapshotTicketPrice] = {}
+    if current_id is not None:
+        found = await session.execute(select(SnapshotTicketPrice).where(SnapshotTicketPrice.snapshot_id == current_id))
+        rows = {row.ticket_id: row for row in found.scalars().all()}
+    any_keyed = any(row.flight_basis_key is not None for row in history)
+    tickets = [_status(t, rows.get(t.id), shape, any_keyed=any_keyed, now=now) for t in shape.tickets]
+
+    stored = await _newest_boards(session, [leg.id for leg in shape.legs])
+    newest_at = _aware(history[0].created_at) if history else None
+    boards: dict[uuid.UUID, list[LegOptionOut]] = {}
+    assumed: dict[uuid.UUID, str | None] = {}
+    for leg, out in zip(shape.legs, legs, strict=True):
+        out.board = _board(stored.get(leg.id), leg, shape, stored, newest_at)
+        if out.board is not None:
+            boards[leg.id] = out.board.options
+            assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
+
+    return TicketView(
+        legs=legs,
+        tickets=tickets,
+        flight_basis_key=key,
+        flight_series_since=since,
+        separated_from_price=await _separated_from_price(session, trip, shape, tickets),
+        legacy_offers=legacy_flight_offers(shape, boards, assumed),
+    )

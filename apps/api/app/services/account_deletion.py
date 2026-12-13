@@ -125,6 +125,8 @@ def _redis_key_patterns(user_id: uuid.UUID, trip_ids: list[uuid.UUID]) -> list[s
     for trip_id in trip_ids:
         tid = str(trip_id)
         patterns.append(f"{CacheKeys.insights_memo(tid, '')}*")
+        # Memos written before the v2 key (they carry no basis key) until they expire.
+        patterns.append(f"insights:memo:{tid}:*")
         patterns.append(f"{CacheKeys.insights_card(tid, '')}*")
     return patterns
 
