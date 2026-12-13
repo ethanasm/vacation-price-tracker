@@ -7,6 +7,7 @@ import { Pictogram } from './pictogram';
 import { TripInsightRows } from './trip-insight-card';
 import { useTheme } from '@/lib/theme';
 import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
+import { routeLine } from '@/lib/leg-board';
 import type { TripInsight, TripSummary } from '@/lib/api/client';
 import type { TripRowLayout } from '@/lib/layout/trips-layout';
 import { bookedCardTotal, nothingLeftToTrack, orderedPurchases, purchaseChipLabel } from '@/lib/purchases';
@@ -61,6 +62,7 @@ export function TripCard({
   onActions,
   layout = 'stacked',
   insight,
+  multiCity = false,
 }: {
   trip: TripSummary;
   onPress: () => void;
@@ -70,6 +72,8 @@ export function TripCard({
   layout?: TripRowLayout;
   /** The trip's insight, shown under the stacked row. */
   insight?: TripInsight | null;
+  /** Multi-city trips are on: the codes become the legs' airports in order. */
+  multiCity?: boolean;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -88,7 +92,7 @@ export function TripCard({
       numberOfLines={1}
       style={[styles.codes, line ? styles.codesLine : null, { color: c.ink, fontFamily: tokens.font[900] }]}
     >
-      {`${trip.origin_airport} ${trip.return_date ? '↔' : '→'} ${trip.destination_code}`}
+      {routeLine(trip, multiCity)}
     </Text>
   );
   const nameAndChips = (

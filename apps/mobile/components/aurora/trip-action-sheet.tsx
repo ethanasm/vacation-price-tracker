@@ -8,6 +8,7 @@ import { useTheme } from '@/lib/theme';
 import { CENTERED_SHEET_MAX_WIDTH, tripsLayout } from '@/lib/layout/trips-layout';
 import type { TripSummary } from '@/lib/api/client';
 import { nothingLeftToTrack } from '@/lib/purchases';
+import { routeLine } from '@/lib/leg-board';
 import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
 function ActionRow({
@@ -65,6 +66,7 @@ export function TripActionSheet({
   onToggleStatus,
   onEdit,
   onDelete,
+  multiCity = false,
 }: {
   trip: TripSummary | null;
   onClose: () => void;
@@ -72,6 +74,8 @@ export function TripActionSheet({
   onToggleStatus: (trip: TripSummary) => void;
   onEdit: (trip: TripSummary) => void;
   onDelete: (trip: TripSummary) => void;
+  /** Multi-city trips are on: the route reads as the legs' airports in order. */
+  multiCity?: boolean;
 }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
@@ -129,7 +133,7 @@ export function TripActionSheet({
               {shown.name}
             </Text>
             <Text numberOfLines={1} style={[styles.subtitle, { color: c.muted, fontFamily: tokens.font[700] }]}>
-              {`${shown.origin_airport} ↔ ${shown.destination_code}`}
+              {routeLine(shown, multiCity)}
             </Text>
 
             {!isExpired ? (

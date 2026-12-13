@@ -1,0 +1,163 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  flightSeries,
+  heroLabel,
+  isPricing,
+  legRowState,
+  priceColumnLabel,
+  providerTag,
+  routeChain,
+  routeLine,
+  rowSummary,
+  type LegBoard,
+  type TripLegDetail,
+  type TripTicketOut,
+} from '../leg-board';
+
+const option = (key: string, label = key) => ({ key, label, price: "1446.00", price_kind: "from", stops: 0 });
+const board = (keys: string[], extra: Partial<LegBoard> = {}): LegBoard => ({
+  created_at: "2027-05-01T06:00:00Z",
+  stale: false,
+  assumes_label: null,
+  options: keys.map((k) => option(k)),
+  ...extra,
+});
+const boardWithout = (key: string) => board([`not-${key}`]);
+
+function leg(overrides: Partial<TripLegDetail> = {}): TripLegDetail {
+  return {
+    id: "leg-0",
+    position: 0,
+    origin: "SFO",
+    destination: "NRT",
+    depart_date: "2027-05-04",
+    ticket_id: "t-0",
+    picked_key: null,
+    picked_label: null,
+    board: board(["k", "j"]),
+    ...overrides,
+  };
+}
+
+function ticket(overrides: Partial<TripTicketOut> = {}): TripTicketOut {
+  return { id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "ok", ...overrides };
+}
+
+const ROW_STATE_CASES = [
+  [{ picked_key: "k", picked_label: "UA837" }, { status: "ok" }, false, "picked"],
+  [{ picked_key: null }, { status: "ok" }, false, "cheapest"],
+  [{ picked_key: "k", board: boardWithout("k") }, { status: "pick_not_found" }, false, "pick_not_listed"],
+  [{ picked_key: "k" }, { status: "pick_not_found" }, false, "picked"],
+  [{ picked_key: "k" }, { status: "pricing" }, false, "pricing"],
+  [{ picked_key: null, board: null }, { status: "pending" }, false, "pending"],
+  [{ picked_key: null, board: null }, { status: "failed" }, false, "no_price"],
+  [{ picked_key: null }, { status: "failed" }, false, "failed"],
+  [{ picked_key: null, board: null }, { status: "paused" }, false, "no_price"],
+  [{ picked_key: "k", board: board(["k"], { stale: true }) }, { status: "ok" }, false, "stale_return"],
+  [{ picked_key: "k" }, { status: "ok" }, true, "bought"],
+] as const;
+
+ROW_STATE_CASES.forEach(([legPart, ticketPart, bought, expected], index) => {
+  test(`legRowState ${index}`, () => {
+    assert.equal(
+      legRowState(leg(legPart as Partial<TripLegDetail>), ticket(ticketPart as Partial<TripTicketOut>), bought),
+      expected,
+    );
+  });
+});
+
+test("a leg with no ticket yet is pending", () => {
+  assert.equal(legRowState(leg(), undefined, false), "pending");
+});
+
+test("row summaries use the design's copy", () => {
+  assert.equal(rowSummary(leg({ picked_label: "UA837" }), "picked"), "UA837");
+  assert.equal(rowSummary(leg({ board: board(["2027-05-04:NH7"]) }), "cheapest"), "Cheapest today: 2027-05-04:NH7");
+  assert.equal(rowSummary(leg({ board: null }), "cheapest"), "Cheapest today:");
+  assert.equal(rowSummary(leg({ picked_label: "UA34" }), "pick_not_listed"), "UA34 was not listed today");
+  assert.equal(rowSummary(leg({ picked_label: "UA34" }), "pricing"), "UA34");
+  assert.equal(rowSummary(leg(), "pricing"), "Pricing");
+  assert.equal(rowSummary(leg(), "failed"), "Couldn't price this. Try again");
+  assert.equal(rowSummary(leg(), "no_price"), "No price today");
+  assert.equal(rowSummary(leg(), "pending"), "Checking prices");
+  assert.equal(rowSummary(leg({ board: board([], { stale: true, assumes_label: "UA837" }) }), "stale_return", "NH7"), 
+    "Updating for NH7",
+  );
+  assert.equal(rowSummary(leg({ board: board([], { stale: true, assumes_label: "UA837" }) }), "stale_return"), 
+    "Updating for UA837",
+  );
+  assert.equal(rowSummary(leg({ picked_label: "UA837" }), "bought"), "UA837");
+  assert.equal(rowSummary(leg(), "bought"), "Bought");
+});
+
+test("price column labels", () => {
+  const outbound = leg();
+  const inbound = leg({ id: "leg-1", position: 1 });
+  assert.equal(priceColumnLabel(ticket({ kind: "one_way", leg_ids: ["leg-0"] }), outbound, outbound.board ?? null), "Price");
+  assert.equal(priceColumnLabel(ticket(), outbound, outbound.board ?? null), "Round trip from");
+  assert.equal(priceColumnLabel(ticket(), inbound, board([], { assumes_label: "UA837" })), "Round trip total with UA837");
+  assert.equal(priceColumnLabel(ticket(), inbound, null), "Round trip total");
+  assert.equal(priceColumnLabel(ticket({ kind: "multi_city" }), inbound, null), "Total with your other flights");
+});
+
+test("provider tag names a fallback source on a round trip", () => {
+  assert.equal(providerTag(ticket({ provider: "skiplagged" })), "via Skiplagged today");
+  assert.equal(providerTag(ticket({ provider: "kiwi" })), "via Kiwi today");
+  assert.equal(providerTag(ticket({ provider: "fast_flights" })), null);
+  assert.equal(providerTag(ticket({ provider: null })), null);
+  assert.equal(providerTag(ticket({ kind: "one_way", provider: "skiplagged" })), null);
+});
+
+test("routeChain", () => {
+  const roundTripLegs = [
+    { origin: "SFO", destination: "NRT" },
+    { origin: "NRT", destination: "SFO" },
+  ];
+  assert.deepEqual(routeChain(roundTripLegs), ["SFO", "NRT", "SFO"]);
+  assert.deepEqual(routeChain([{ origin: "SFO", destination: "NRT" }, { origin: "KIX", destination: "SFO" }]), [
+    "SFO",
+    "NRT",
+    "KIX",
+    "SFO",
+  ]);
+  assert.deepEqual(routeChain([]), []);
+});
+
+test("heroLabel", () => {
+  const picked = leg({ picked_key: "k" });
+  assert.equal(heroLabel([picked, picked], true), "Your pick, flights and hotel");
+  assert.equal(heroLabel([picked, leg()], true), "Cheapest right now, flights and hotel");
+  assert.equal(heroLabel([picked], false), "Your pick, flights");
+  assert.equal(heroLabel([], false), "Cheapest right now, flights");
+});
+
+test("flightSeries keeps the newest unbroken run with the trip's key", () => {
+  const history = [
+    { id: "4", created_at: "2027-05-04", flight_basis_key: "k2" },
+    { id: "3", created_at: "2027-05-03", flight_basis_key: "k2" },
+    { id: "2", created_at: "2027-05-02", flight_basis_key: "k1" },
+    { id: "1", created_at: "2027-05-01", flight_basis_key: "k2" },
+  ];
+  assert.deepEqual(flightSeries(history, "k2").map((s) => s.id), ["4", "3"]);
+  assert.deepEqual(flightSeries(history, "k9"), []);
+  assert.deepEqual(flightSeries(history, null), []);
+});
+
+test("isPricing", () => {
+  assert.equal(isPricing([ticket(), ticket({ status: "pricing" })]), true);
+  assert.equal(isPricing([ticket({ status: "pending" })]), true);
+  assert.equal(isPricing([ticket()]), false);
+});
+
+test("routeLine: the legs' chain when on, else origin and destination with the trip's arrow", () => {
+  const legs = [
+    { origin: 'SFO', destination: 'NRT' },
+    { origin: 'KIX', destination: 'SFO' },
+  ];
+  const round = { origin_airport: 'SFO', destination_code: 'NRT', return_date: '2027-05-18', legs };
+  assert.equal(routeLine(round, true), 'SFO → NRT → KIX → SFO');
+  assert.equal(routeLine(round, false), 'SFO ↔ NRT');
+  assert.equal(routeLine({ ...round, return_date: null }, false), 'SFO → NRT');
+  assert.equal(routeLine({ ...round, legs: [] }, true), 'SFO ↔ NRT');
+});

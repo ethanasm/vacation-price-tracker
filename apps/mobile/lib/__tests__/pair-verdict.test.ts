@@ -365,3 +365,27 @@ test('verdictCopy names the flights when only flights are left', () => {
 test('verdictCopy falls back to the pair copy when nothing is tracked', () => {
   assert.equal(verdictCopy({ trackFlights: false, trackHotels: false }).goodTime, 'A good time to book this pair.');
 });
+
+const keyed = (n: number, key: string | null, flight: number, hotel = 500) =>
+  snap(dayIso(n), null, hotel, { flight_price: String(flight), flight_basis_key: key } as Partial<PriceSnapshot>);
+
+test('with a flight basis key the verdict reads flight_price of the current series only', () => {
+  const history = [1, 2, 3, 4, 5].map((d) => keyed(d, 'k1', 600)).concat([6, 7].map((d) => keyed(d, 'k2', 900)));
+  const verdict = computePairVerdict(history, {
+    selectedFlightKey: FLIGHT_KEY,
+    selectedHotelKey: HOTEL_KEY,
+    trackFlights: true,
+    trackHotels: true,
+    now: new Date(dayIso(7, 13)),
+    flightBasisKey: 'k2',
+  });
+  assert.equal(verdict.countedDays, 2);
+  assert.equal(verdict.current, 1400);
+  assert.equal(verdict.state, 'learning');
+});
+
+test('with a flight basis key the trend compares checks of the series only', () => {
+  const input = { selectedFlightKey: null, selectedHotelKey: HOTEL_KEY, trackFlights: true, trackHotels: true, flightBasisKey: 'k2' };
+  assert.deepEqual(pairTrend([keyed(5, 'k2', 1000), keyed(6, 'k2', 900)], input), { percent: '-6.7%', down: true });
+  assert.equal(pairTrend([keyed(5, 'k1', 1000), keyed(6, 'k2', 900)], input), null);
+});

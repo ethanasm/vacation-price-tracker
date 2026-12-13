@@ -1,0 +1,77 @@
+# Pick-flight flow — Maestro
+#
+# Opens the seeded round trip with multi-city trips on, opens its return
+# flight's row, picks the second flight listed, checks the "Your pick" tag
+# appears, then goes back to tracking the cheapest. Depends on a `trip-card`
+# row from create-trip.yaml that the stack has priced by ticket.
+appId: me.ethanasm.vacation_price_tracker
+name: pick-flight
+tags:
+  - critical
+  - write
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+
+- scrollUntilVisible:
+    element:
+      id: "sign-in-google-button"
+    direction: DOWN
+    visibilityPercentage: 60
+    waitToSettleTimeoutMs: 500
+    timeout: 30000
+- tapOn:
+    id: "sign-in-google-button"
+
+- assertVisible:
+    text: "Trips"
+
+- scrollUntilVisible:
+    element:
+      id: "trip-card"
+    direction: DOWN
+    visibilityPercentage: 60
+    waitToSettleTimeoutMs: 500
+    timeout: 30000
+- tapOn:
+    id: "trip-card"
+
+- scrollUntilVisible:
+    element:
+      id: "leg-row-1"
+    direction: DOWN
+    visibilityPercentage: 60
+    waitToSettleTimeoutMs: 500
+    timeout: 30000
+- tapOn:
+    id: "leg-row-1"
+
+- scrollUntilVisible:
+    element:
+      id: "leg-option-1-1"
+    direction: DOWN
+    visibilityPercentage: 60
+    timeout: 15000
+- tapOn:
+    id: "leg-option-1-1"
+
+# The pick saves and the ticket reprices; the tag shows on the picked option.
+- extendedWaitUntil:
+    visible:
+      text: "Your pick"
+    timeout: 30000
+
+- scrollUntilVisible:
+    element:
+      id: "leg-track-cheapest-1"
+    direction: DOWN
+    visibilityPercentage: 60
+    timeout: 15000
+- tapOn:
+    id: "leg-track-cheapest-1"
+
+- extendedWaitUntil:
+    notVisible:
+      text: "Your pick"
+    timeout: 30000
