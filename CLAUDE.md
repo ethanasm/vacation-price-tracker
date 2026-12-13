@@ -129,6 +129,34 @@ cannot honor is therefore logged as `flight_provider.constraint_dropped`
 (WARNING). Add a new provider's parameter set to `CAPABILITIES`, not to a call
 site.
 
+**Per-ticket pricing (`multi_city_trips`).** A trip is ordered legs grouped
+into tickets (`trip_legs`, `trip_tickets`; a ticket is `one_way`, `round_trip`
+or `multi_city`). With the `multi_city_trips` flag on (the default), a trip
+priced by ticket (`pricing_path = "legs"`) runs `price_ticket_activity` once
+per ticket instead of the trip-level fetch, saves one `snapshot_ticket_prices`
+row per ticket and one `snapshot_leg_offers` board per leg, and the clients
+show one row per flight with a saved pick. With the flag off, the worker
+prices the trip as before and the clients show the list of combinations; the
+legs, tickets and picks stay stored, unused, until it is turned back on.
+
+- A **one-way ticket** asks the `flight_provider` setting with failover, as the
+  trip-level fetch does.
+- A **round-trip ticket** asks Google (fast-flights) first, whatever
+  `flight_provider` says: the round-trip page prices outbounds `from`, and the
+  return list for the chosen outbound (picked, else the cheapest) prices each
+  return as the round-trip total. When Google fails it falls back to
+  Skiplagged, then Kiwi. Every price is a fare listed for exactly those
+  flights; a pick that is not listed is `pick_not_found`, never estimated.
+- **Only like is compared with like.** A snapshot carries `flight_basis_key`
+  (sha256 over each ticket's picks). Notifications, insights, the verdict and
+  the chart compare a day only with days of the same key, so changing a pick
+  starts the series again (`flight_series_since` on trip detail). Hotel-only
+  thresholds ignore the key.
+- `apps/api/scripts/check_selected_outbound.py ORIGIN DEST DEPART RETURN` is a
+  manual live check (two Google calls, not run in CI) that the return list for
+  a selected outbound prices the pair at the outbound's round-trip price. Run it
+  after a fast-flights bump or when round-trip prices look wrong.
+
 **`CAPABILITIES` describes the provider, not our client.** Verify against the
 provider's own tool schema before recording a `False`. Skiplagged was listed
 `cabin=False` for a day on the strength of *our client* not sending the
@@ -184,9 +212,11 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 `LANGFUSE_*` (LLM/MCP tracing).
 
 **Feature flags:** boolean feature gates (`email_notifications`,
-`push_notifications`, `beta_optimizer`) live in the DB `feature_flags` table
-(`app/core/feature_flags.py`), seeded disabled on startup and toggled at runtime
-(no redeploy) — not env vars. String-valued operator settings (currently
+`push_notifications`, `beta_optimizer`, `multi_city_trips`) live in the DB
+`feature_flags` table (`app/core/feature_flags.py`), seeded on startup (all
+disabled except `multi_city_trips`, which seeds on) and toggled at runtime (no
+redeploy) — not env vars. Clients read the ones that change screens from
+`GET /v1/features`. String-valued operator settings (currently
 `flight_provider`) live in the sibling `app_settings` table
 (`app/core/app_settings.py`), same seeding/runtime-change model.
 `MAX_TRIPS_PER_USER` (default 10) stays an env limit.
