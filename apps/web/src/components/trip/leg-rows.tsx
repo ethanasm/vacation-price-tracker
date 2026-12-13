@@ -75,7 +75,7 @@ function LinkButton({
       data-testid={testId}
       disabled={disabled}
       onClick={onClick}
-      className="text-sm font-bold text-[var(--wf-ink)] underline underline-offset-[3px] disabled:opacity-45 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
+      className="whitespace-nowrap text-left text-sm font-bold text-[var(--wf-ink)] underline underline-offset-[3px] disabled:opacity-45 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
     >
       {children}
     </button>
@@ -201,15 +201,16 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                         >
                           {picked && <span className="h-2.5 w-2.5 rounded-full bg-[var(--wf-ink)]" />}
                         </span>
-                        <span>
-                          <span className="font-extrabold">{times ?? option.label}</span>
-                          {picked && (
-                            <span className="ml-2 inline-block rounded-[var(--wf-radius-tag)] bg-[var(--wf-sign)] px-1.5 pt-0.5 pb-px align-[2px] text-xs font-extrabold text-[var(--wf-sign-ink)]">
-                              Your pick
-                            </span>
-                          )}
-                          <br />
-                          <span className="text-sm text-[var(--wf-muted)]">{meta}</span>
+                        <span className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="font-extrabold">{times ?? option.label}</span>
+                            {picked && (
+                              <span className="rounded-[var(--wf-radius-tag)] bg-[var(--wf-sign)] px-1.5 pt-0.5 pb-px text-xs font-extrabold text-[var(--wf-sign-ink)]">
+                                Your pick
+                              </span>
+                            )}
+                          </span>
+                          <span className="block text-sm text-[var(--wf-muted)]">{meta}</span>
                         </span>
                         <span className="text-lg font-extrabold">{formatPrice(option.price)}</span>
                       </button>
@@ -217,7 +218,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                   })}
                 </div>
                 {(leg.picked_key || multiLeg) && (
-                  <div className="flex justify-between gap-4 border-t-2 border-[var(--wf-line)] pt-2.5">
+                  <div className="flex flex-wrap justify-between gap-x-4 gap-y-2 border-t-2 border-[var(--wf-line)] pt-2.5">
                     {leg.picked_key ? (
                       <LinkButton
                         testId={`leg-track-cheapest-${leg.position}`}
