@@ -143,7 +143,8 @@ async def test_removed_flights_leave_the_boards(fake):
     trip = _trip(excluded_flight_keys=["f1:2027-05-18:UA34"])
     r = await mp.price_multi_city_ticket_activity({"trip": trip, "ticket": _ticket()})
     keys = [o["key"] for o in r["boards"][1]["offers"]]
-    assert "2027-05-18:UA34" not in keys and len(keys) == 5
+    # Removing UA34 removes the plane, NH7070 (ANA's number on it) with it.
+    assert "2027-05-18:UA34" not in keys and "2027-05-18:NH7070" not in keys and len(keys) == 3
 
 
 async def test_the_airline_preference_limits_the_fares(fake):
@@ -285,8 +286,41 @@ async def test_load_leg_board_pins_the_other_legs_picks(board_db, fake):
         await session.commit()
     await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": ret_id})
     (row,) = await _board_row(board_db, ret_id)
-    assert row.partial is False and len(row.offers) == 6
+    # Six solutions, four planes once codeshares merge.
+    assert row.partial is False and len(row.offers) == 4
     assert row.offers[0]["assumes"] == {"0": OUT_PICK}
+    assert [s.route for s in fake.calls[0]["slices"]] == ["UA837", None]
+
+
+async def test_an_opened_leg_keeps_its_saved_pick_over_a_cheaper_twin(board_db, fake):
+    # NH7070 is ANA's number on UA34, which Matrix prices lower. The opened
+    # leg is searched open, but the plane stays on the board as the pick.
+    trip_id, _, ret_id = await _multi_city_trip(board_db)
+    from app.models.price_snapshot import PriceSnapshot
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from app.models.trip_leg import TripLeg
+    from sqlalchemy import select
+
+    async with board_db() as session:
+        snap = (await session.execute(select(PriceSnapshot))).scalars().one()
+        leg = await session.get(TripLeg, uuid.UUID(ret_id))
+        leg.picked_key = "2027-05-18:NH7070"
+        session.add(leg)
+        session.add(
+            SnapshotLegOffers(
+                snapshot_id=snap.id,
+                leg_id=uuid.UUID(ret_id),
+                trip_id=snap.trip_id,
+                created_at=snap.created_at,
+                offers=[],
+                partial=True,
+            )
+        )
+        await session.commit()
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": ret_id})
+    (row,) = await _board_row(board_db, ret_id)
+    keys = [o["key"] for o in row.offers]
+    assert "2027-05-18:NH7070" in keys and "2027-05-18:UA34" not in keys
     assert [s.route for s in fake.calls[0]["slices"]] == ["UA837", None]
 
 

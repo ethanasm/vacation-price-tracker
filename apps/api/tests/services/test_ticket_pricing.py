@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage, ParsedSegment
-from app.clients.ita_matrix import MatrixSlice, parse_solutions
+from app.clients.ita_matrix import MatrixLeg, MatrixSlice, MatrixSolution, parse_solutions
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment
 from app.services.ticket_pricing import (
     BOARD_MAX_OPTIONS,
@@ -386,7 +386,10 @@ def test_boards():
     assert out[0]["key"] == "2027-05-04:UA837" and out[0]["price"] == "1476.59"
     assert [(o["label"], o["price"]) for o in ret[:2]] == [("UA34", "1476.59"), ("UA802 + UA1945", "1486.69")]
     assert ret[0]["assumes"] == {"0": "2027-05-04:UA837"} and ret[1]["stop_airports"] == ["LAX"]
-    assert {o["price_kind"] for o in ret} == {"total"} and len(ret) == 6
+    # Six solutions, four planes: NH7070 is ANA's number on UA34, and AA6214 is
+    # American's on JL7556. Each plane shows once, at its cheapest fare.
+    assert {o["price_kind"] for o in ret} == {"total"} and len(ret) == 4
+    assert "NH7070" not in [o["label"] for o in ret] and "JL60 + AA6214" not in [o["label"] for o in ret]
     first = ret[1]
     assert (first["stops"], first["carriers"]) == (1, ["UA"])
     assert [s["flight_number"] for s in first["segments"]] == ["UA802", "UA1945"]
@@ -406,3 +409,83 @@ def test_boards_drop_removed_flights_but_keep_the_pick():
 def test_boards_only_list_solutions_that_honor_the_picks():
     boards = boards_from_solutions(SOLS, ["2027-05-04:UA837", "2027-05-18:ZZ1"], excluded=NO_EXCLUSIONS)
     assert boards == [([], True), ([], True)]
+
+
+# Codeshares: one plane sold under two airlines' flight numbers.
+
+
+def _muc_sfo(flights: tuple[str, ...], dep="10:20", arr="14:40", stops=("CPH",)) -> MatrixLeg:
+    return MatrixLeg(
+        origin="MUC",
+        destination="SFO",
+        departure=datetime.fromisoformat(f"2027-09-03T{dep}:00"),
+        arrival=datetime.fromisoformat(f"2027-09-03T{arr}:00"),
+        flights=flights,
+        stop_airports=stops,
+        carriers=tuple(sorted({f[:2] for f in flights})),
+        duration_minutes=800,
+    )
+
+
+SFO_BER = MatrixLeg(
+    origin="SFO",
+    destination="BER",
+    departure=datetime.fromisoformat("2027-08-20T16:35:00"),
+    arrival=datetime.fromisoformat("2027-08-21T14:00:00"),
+    flights=("SK936", "SK1677"),
+    stop_airports=("CPH",),
+    carriers=("SK",),
+    duration_minutes=745,
+)
+SAS = _muc_sfo(("SK662", "SK935"))
+LH_CODESHARE = _muc_sfo(("LH2440", "SK935"))
+LATER = _muc_sfo(("LH459", "LH1952"), dep="20:40", arr="19:05", stops=("MUC",))
+CODESHARE_SOLS = [
+    MatrixSolution(Decimal("1008.00"), (SFO_BER, LH_CODESHARE)),
+    MatrixSolution(Decimal("860.00"), (SFO_BER, SAS)),
+    MatrixSolution(Decimal("1297.00"), (SFO_BER, LATER)),
+]
+PICK_OUT = SFO_BER.key
+
+
+def test_a_codeshare_is_listed_once_at_its_cheapest_fare():
+    _, (ret, _) = boards_from_solutions(CODESHARE_SOLS, [PICK_OUT, None], excluded=NO_EXCLUSIONS)
+    assert [(o["label"], o["price"]) for o in ret] == [("SK662 + SK935", "860.00"), ("LH459 + LH1952", "1297.00")]
+
+
+def test_removing_a_codeshare_removes_the_plane():
+    removed = [frozenset(), frozenset({SAS.key})]
+    _, (ret, _) = boards_from_solutions(CODESHARE_SOLS, [PICK_OUT, None], excluded=removed)
+    assert [o["label"] for o in ret] == ["LH459 + LH1952"]
+
+
+def test_an_opened_leg_keeps_its_pick_over_a_cheaper_twin():
+    # Opening a leg searches it open, so its pick is not a pin but must stay on the board.
+    _, (ret, partial) = boards_from_solutions(
+        CODESHARE_SOLS, [PICK_OUT, None], excluded=NO_EXCLUSIONS, keep=[PICK_OUT, LH_CODESHARE.key]
+    )
+    assert [o["label"] for o in ret] == ["LH2440 + SK935", "LH459 + LH1952"] and not partial
+
+
+def test_a_kept_codeshare_survives_the_removal_of_its_twin():
+    removed = [frozenset(), frozenset({SAS.key})]
+    _, (ret, _) = boards_from_solutions(
+        CODESHARE_SOLS, [PICK_OUT, None], excluded=removed, keep=[PICK_OUT, LH_CODESHARE.key]
+    )
+    assert [o["label"] for o in ret] == ["LH2440 + SK935", "LH459 + LH1952"]
+
+
+def test_different_middle_flights_are_different_planes():
+    a = MatrixLeg("SFO", "BOS", SAS.departure, SAS.arrival, ("UA1", "UA2", "UA3"), ("DEN", "ORD"), ("UA",), 800)
+    b = MatrixLeg("SFO", "BOS", SAS.departure, SAS.arrival, ("UA1", "UA9", "UA3"), ("DEN", "ORD"), ("UA",), 800)
+    sols = [MatrixSolution(Decimal("500"), (SFO_BER, a)), MatrixSolution(Decimal("520"), (SFO_BER, b))]
+    _, (ret, _) = boards_from_solutions(sols, [PICK_OUT, None], excluded=NO_EXCLUSIONS)
+    assert len(ret) == 2
+
+
+def test_different_airports_are_different_planes():
+    jfk = MatrixLeg("JFK", "LAX", SAS.departure, SAS.arrival, ("AA1",), (), ("AA",), 360)
+    ewr = MatrixLeg("EWR", "LAX", SAS.departure, SAS.arrival, ("UA1",), (), ("UA",), 360)
+    sols = [MatrixSolution(Decimal("300"), (SFO_BER, jfk)), MatrixSolution(Decimal("310"), (SFO_BER, ewr))]
+    _, (ret, _) = boards_from_solutions(sols, [PICK_OUT, None], excluded=NO_EXCLUSIONS)
+    assert len(ret) == 2
