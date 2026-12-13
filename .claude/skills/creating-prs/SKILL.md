@@ -108,29 +108,30 @@ Use `mcp__github__create_pull_request` with
   70 chars. Types: `feat` `fix` `docs` `refactor` `test` `chore`. Scopes:
   `web` `api` `worker` `mcp-server`, or no scope for repo-wide changes (see
   CLAUDE.md → Commit Message Conventions).
-- **Body** fills in every section of `.github/pull_request_template.md` (Summary, Why,
-  Before and after, Decisions split into what the user decided and what the
-  agent decided, Scope, Checks run, Not verified). Write "None" rather than
-  dropping a section. The template is shared with tiny-transit, showbook and
-  vacation-price-tracker; change it in all three together.
-  No session-link footer and no Claude trailer (CLAUDE.md → Commit and PR
+- **Body** fills in every section of `.github/pull_request_template.md`
+  (Summary, Why, Before and after, Decisions split into what the user decided
+  and what the agent decided, Scope, Checks run, Not verified). Write "None"
+  rather than dropping a section. The template is shared with tiny-transit,
+  showbook and vacation-price-tracker; change it in all three together. No
+  session-link footer and no Claude trailer (CLAUDE.md → Commit and PR
   Hygiene).
 
 Tell the user the PR URL as soon as it's created.
 
-**Keep the body in sync with the diff.** The PR description is written once here,
-but the diff keeps changing — peer-review fixes (step 5), CI fixes and
+**Keep the body in sync with the diff.** The PR description is written once
+here, but the diff keeps changing — peer-review fixes (step 5), CI fixes and
 review-comment changes (step 7), and any later commits you push to the branch.
-**Every time you push a commit that changes what the PR does, update the PR body
-to match** via `mcp__github__update_pull_request` (`owner: "ethanasm",
-repo: "vacation-price-tracker", pullNumber: <n>, body: <updated>`) before moving
-on. Refresh every template section (Summary, Decisions, Checks run and the rest) so they
-describe the *current* head of the branch, not just the first commit. A
-follow-up commit that adds, removes, or materially changes behavior, files, or
-test coverage without a matching body edit leaves the description stale — treat
-that as a bug in your own workflow, not an optional nicety. Pure-mechanical
-pushes that don't change the description's claims (a lint-only fix, a
-comment/typo fix) don't need an edit, but when in doubt, update it.
+**Every time you push a commit that changes what the PR does, update the PR
+body to match** via `mcp__github__update_pull_request` (`owner: "ethanasm",
+repo: "vacation-price-tracker", pullNumber: <n>, body: <updated>`) before
+moving on. Refresh every template section (Summary, Decisions, Checks run and
+the rest) so they describe the *current* head of the branch, not just the
+first commit. A follow-up commit that adds, removes, or materially changes
+behavior, files, or test coverage without a matching body edit leaves the
+description stale — treat that as a bug in your own workflow, not an optional
+nicety. Pure-mechanical pushes that don't change the description's claims (a
+lint-only fix, a comment/typo fix) don't need an edit, but when in doubt,
+update it.
 
 ### 4. Attach visual review material if the diff touches UI
 
@@ -212,8 +213,9 @@ Give the subagent:
   schemas), edge/empty/error states, and test coverage of the key invariants
   (95% Python gate) — correctness and robustness, not style nits;
 - the deliverable: a structured verdict (approve / approve-with-nits /
-  request-changes) plus findings grouped under P0 / P1 / P2 / Nits ("None" under an empty one), each with a
-  `file:line` reference and a concrete recommendation;
+  request-changes) plus findings grouped under P0 / P1 / P2 / Nits ("None"
+  under an empty one), each with a `file:line` reference and a concrete
+  recommendation;
 - instructions to **post the review as ONE consolidated comment** via
   `mcp__github__add_issue_comment` (headed `## Peer review`), to
   **not** post multiple comments, and to **not** modify any code. (Posting a
@@ -221,16 +223,17 @@ Give the subagent:
   note that to the user when you relay results.)
 
 When it returns, **you (the main agent) own the findings**. Fix every P0 and
-P1, fix P2s and nits at your discretion, re-run the relevant gate and push.
-Then post ONE comment headed `## Review response` that lists every finding as
-**Addressed** (with the commit) or **Rejected** (with the reason). A rejected P0
-or P1 blocks the merge until the user agrees. **The PR may not merge until that response
-is posted and covers every finding** (workspace `CLAUDE.md` → Merging PRs →
-Review gate). If those fixes change what the PR does, **update the PR body**
-(see "Keep the body in sync with the diff" in step 3) before posting the
-response.
-If you push more than review fixes or a clean merge of `main` afterwards,
-review again.
+P1, fix P2s and nits at your discretion, re-run the relevant gate and push. If
+those fixes change what the PR does, **update the PR body** (see "Keep the
+body in sync with the diff" in step 3) before posting the response. Then post
+ONE comment headed `## Review response` that names the head commit it covers
+and lists every finding as **Addressed** (with the commit) or **Rejected**
+(with the reason). A rejected P0 or P1 blocks the merge until Ethan agrees.
+**The PR may not merge until that response is posted, covers every finding,
+and the PR's head is that commit (or that commit plus a clean merge of
+`main`).** Anything else pushed after the response, CI fixes from step 7
+included, needs another review round. Full rule: repo-root `CLAUDE.md` →
+Review gate before merging.
 
 ### 6. Subscribe to CI activity
 
@@ -273,8 +276,8 @@ apply one and it changes the diff's behavior, **update the PR body** too.
   body whenever the diff's behavior changes.
 - Pushing a follow-up commit without first checking whether the branch has fallen
   behind `main` — every push gets the step-2 staleness check, not just the first.
-- Skipping the screenshots section on UI changes — reviewers shouldn't have to
-  pull the branch to see what changed visually.
+- Skipping the PR body's Before and after section on UI changes — reviewers
+  shouldn't have to pull the branch to see what changed visually.
 - Committing screenshots to `main` or the PR branch instead of the orphan
   `pr-screenshots` branch.
 - Using `--no-verify` to bypass a failing hook — fix the underlying issue.
