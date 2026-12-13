@@ -8,7 +8,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
-from worker.types import FetchResult, PriceCheckResult
+from worker.types import FetchResult, PriceCheckResult, PriceTicketResult, TicketData, TripDetails
 from worker.wf_logging import wf_logger
 
 logger = logging.getLogger(__name__)
@@ -31,12 +31,22 @@ with workflow.unsafe.imports_passed_through():
         load_trip_details,
         save_snapshot_activity,
     )
+    from worker.activities.ticket_pricing import price_ticket_activity
 
 # Route insights go through FastFlightsClient._fetch_page: up to 3 Google
 # fetches, each capped by FETCH_TIMEOUT_SECONDS (10s), with 1s + 2s backoff
 # between them, so ~33s worst case. Same ceiling as the flight fetch, which
 # makes the same Google calls.
 ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
+
+# One ticket: Google's two pages (45s bounded) then up to two fallback sweeps.
+PRICE_TICKET_TIMEOUT = timedelta(seconds=90)
+# Picks changed while a run was pricing: price the new picks this many more times.
+MAX_REPRICE_PASSES = 2
+
+
+def _on_ticket_path(trip: TripDetails) -> bool:
+    return bool(trip["track_flights"] and trip.get("pricing_path") == "legs" and trip.get("tickets"))
 
 
 @workflow.defn
@@ -49,31 +59,13 @@ class PriceCheckWorkflow:
             start_to_close_timeout=timedelta(seconds=10),
         )
 
-        tasks: list[tuple[str, Awaitable[FetchResult]]] = []
-        if trip["track_flights"]:
-            tasks.append(
-                (
-                    "flights",
-                    workflow.execute_activity(
-                        fetch_flights_activity,
-                        trip,
-                        start_to_close_timeout=timedelta(seconds=60),
-                        retry_policy=RetryPolicy(maximum_attempts=2),
-                    ),
-                )
-            )
-        if trip["track_hotels"]:
-            tasks.append(
-                (
-                    "hotels",
-                    workflow.execute_activity(
-                        fetch_hotels_activity,
-                        trip,
-                        start_to_close_timeout=timedelta(seconds=120),
-                        retry_policy=RetryPolicy(maximum_attempts=2),
-                    ),
-                )
-            )
+        # Patched: runs started before per-ticket pricing replay the trip-level
+        # fetch. Asked only for trips on the ticket path, so legacy runs record
+        # no marker.
+        use_tickets = _on_ticket_path(trip) and workflow.patched("ticket-pricing-v1")
+        self._ticket_results: list[PriceTicketResult] = []
+
+        tasks = self._fetch_tasks(trip, use_tickets)
 
         # Route insights ride alongside the fetches but are not one of them: a
         # best-effort single attempt whose failure only leaves the snapshot's
@@ -118,12 +110,8 @@ class PriceCheckWorkflow:
             zip((label for label, _ in tasks), results, strict=True)
         )
 
-        failed_labels = [
-            label for label, result in by_label.items() if isinstance(result, BaseException)
-        ]
-        succeeded_labels = [
-            label for label, result in by_label.items() if not isinstance(result, BaseException)
-        ]
+        failed_labels = [label for label, result in by_label.items() if isinstance(result, BaseException)]
+        succeeded_labels = [label for label, result in by_label.items() if not isinstance(result, BaseException)]
 
         if failed_labels and not succeeded_labels:
             failures = [f"{label}: {by_label[label]}" for label in failed_labels]
@@ -150,29 +138,13 @@ class PriceCheckWorkflow:
             else _skipped_fetch_result("hotels")
         )
 
-        filtered = await workflow.execute_activity(
-            filter_results_activity,
-            {
-                "flight_result": normalized_flight,
-                "hotel_result": normalized_hotel,
-                "flight_prefs": trip["flight_prefs"],
-                "hotel_prefs": trip["hotel_prefs"],
-            },
-            start_to_close_timeout=timedelta(seconds=10),
+        snapshot_id = await self._filter_and_save(
+            trip, normalized_flight, normalized_hotel, route_insights, use_tickets
         )
-
-        snapshot_id = await workflow.execute_activity(
-            save_snapshot_activity,
-            {
-                "trip_id": trip["trip_id"],
-                "flights": filtered["flights"],
-                "hotels": filtered["hotels"],
-                "raw_data": filtered["raw_data"],
-                "route_insights": route_insights,
-            },
-            start_to_close_timeout=timedelta(seconds=10),
-            retry_policy=RetryPolicy(maximum_attempts=1),  # Prevent duplicate snapshots
-        )
+        if use_tickets and snapshot_id is not None:
+            snapshot_id, normalized_flight = await self._reprice_changed_picks(
+                trip, snapshot_id, normalized_flight, normalized_hotel, route_insights
+            )
 
         result: PriceCheckResult = {
             "success": True,
@@ -223,6 +195,157 @@ class PriceCheckWorkflow:
             },
         )
         return result
+
+    def _fetch_tasks(self, trip: TripDetails, use_tickets: bool) -> list[tuple[str, Awaitable[FetchResult]]]:
+        """The labelled flight and hotel fetches this run gathers."""
+        tasks: list[tuple[str, Awaitable[FetchResult]]] = []
+        if use_tickets:
+            tasks.append(("flights", self._price_tickets(trip)))
+        elif trip["track_flights"]:
+            tasks.append(
+                (
+                    "flights",
+                    workflow.execute_activity(
+                        fetch_flights_activity,
+                        trip,
+                        start_to_close_timeout=timedelta(seconds=60),
+                        retry_policy=RetryPolicy(maximum_attempts=2),
+                    ),
+                )
+            )
+        if trip["track_hotels"]:
+            tasks.append(
+                (
+                    "hotels",
+                    workflow.execute_activity(
+                        fetch_hotels_activity,
+                        trip,
+                        start_to_close_timeout=timedelta(seconds=120),
+                        retry_policy=RetryPolicy(maximum_attempts=2),
+                    ),
+                )
+            )
+        return tasks
+
+    async def _filter_and_save(
+        self,
+        trip: TripDetails,
+        flight_result: FetchResult,
+        hotel_result: FetchResult,
+        route_insights: dict[str, Any] | None,
+        use_tickets: bool,
+    ) -> str | None:
+        filtered = await workflow.execute_activity(
+            filter_results_activity,
+            {
+                "flight_result": flight_result,
+                "hotel_result": hotel_result,
+                "flight_prefs": trip["flight_prefs"],
+                "hotel_prefs": trip["hotel_prefs"],
+            },
+            start_to_close_timeout=timedelta(seconds=10),
+        )
+        payload: dict[str, Any] = {
+            "trip_id": trip["trip_id"],
+            "flights": filtered["flights"],
+            "hotels": filtered["hotels"],
+            "raw_data": filtered["raw_data"],
+            "route_insights": route_insights,
+        }
+        if use_tickets:
+            payload["ticket_results"] = self._ticket_results
+            payload["flight_basis_key"] = trip.get("flight_basis_key")
+        return await workflow.execute_activity(
+            save_snapshot_activity,
+            payload,
+            start_to_close_timeout=timedelta(seconds=10),
+            retry_policy=RetryPolicy(maximum_attempts=1),  # Prevent duplicate snapshots
+        )
+
+    async def _price_tickets(self, trip: TripDetails) -> FetchResult:
+        """One ``price_ticket_activity`` per ticket, as the run's flight result.
+
+        Raises (so the flight side reads as failed) only when every ticket
+        failed; the per-ticket results land on ``self._ticket_results``.
+        """
+        tickets = trip.get("tickets") or []
+        outcomes = await asyncio.gather(
+            *(
+                workflow.execute_activity(
+                    price_ticket_activity,
+                    {"trip": trip, "ticket": ticket},
+                    start_to_close_timeout=PRICE_TICKET_TIMEOUT,
+                    retry_policy=RetryPolicy(maximum_attempts=1),
+                )
+                for ticket in tickets
+            ),
+            return_exceptions=True,
+        )
+        results: list[PriceTicketResult] = [
+            _failed_ticket(ticket) if isinstance(outcome, BaseException) else outcome
+            for ticket, outcome in zip(tickets, outcomes, strict=True)
+        ]
+        self._ticket_results = results
+        if all(result["status"] == "failed" for result in results):
+            raise ApplicationError("Every ticket failed to price", type="TicketsFailed", non_retryable=True)
+        providers = {result["provider"] for result in results if result["provider"]}
+        return {
+            "offers": [],
+            "raw": {
+                "provider": providers.pop() if len(providers) == 1 else "mixed",
+                "total_results": sum(len(board["offers"]) for result in results for board in result["boards"]),
+            },
+            "error": None,
+        }
+
+    async def _reprice_changed_picks(
+        self,
+        trip: TripDetails,
+        snapshot_id: str,
+        flight_result: FetchResult,
+        hotel_result: FetchResult,
+        route_insights: dict[str, Any] | None,
+    ) -> tuple[str, FetchResult]:
+        """Price again when the picks changed while this run was pricing.
+
+        A pick saved mid-run starts no second run (the workflow id is fixed), so
+        the run checks the basis key after saving and prices the new picks,
+        reusing the hotel result. The newest snapshot is then for the latest picks.
+        """
+        for _ in range(MAX_REPRICE_PASSES):
+            fresh = await workflow.execute_activity(
+                load_trip_details,
+                trip["trip_id"],
+                start_to_close_timeout=timedelta(seconds=10),
+            )
+            if not _on_ticket_path(fresh) or fresh.get("flight_basis_key") == trip.get("flight_basis_key"):
+                break
+            trip = fresh
+            try:
+                flight_result = await self._price_tickets(trip)
+            except ApplicationError as exc:
+                flight_result = _failed_fetch_result("flights", str(exc))
+            saved = await self._filter_and_save(trip, flight_result, hotel_result, route_insights, True)
+            if saved is None:  # pragma: no cover - flights are tracked on this path
+                break
+            snapshot_id = saved
+        return snapshot_id, flight_result
+
+
+def _failed_ticket(ticket: TicketData) -> PriceTicketResult:
+    """A ticket whose activity raised (a tripped budget, a timeout): no price."""
+    legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
+    picks = [leg["picked_key"] for leg in legs]
+    return {
+        "ticket_id": ticket["ticket_id"],
+        "price": None,
+        "basis": "cheapest",
+        "picks_key": "|".join(pick or "-" for pick in picks) if any(picks) else "",
+        "cheapest_price": None,
+        "provider": None,
+        "status": "failed",
+        "boards": [],
+    }
 
 
 def _skipped_fetch_result(label: str) -> FetchResult:

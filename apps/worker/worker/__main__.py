@@ -29,6 +29,7 @@ from worker.activities.price_check import (
     load_trip_details,
     save_snapshot_activity,
 )
+from worker.activities.ticket_pricing import price_ticket_activity
 from worker.activities.trips import (
     clear_refresh_lock,
     expire_past_trips,
@@ -83,6 +84,7 @@ async def main() -> None:
             fetch_route_insights_activity,
             filter_results_activity,
             save_snapshot_activity,
+            price_ticket_activity,
             evaluate_notifications_activity,
             send_push_notification_activity,
             get_pending_digest_user_ids,

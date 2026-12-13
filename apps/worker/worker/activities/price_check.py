@@ -13,10 +13,12 @@ from app.clients.skiplagged_mock import mock_flight_search, mock_hotel_search
 from app.clients.skiplagged_parser import parse_flight_segments
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
+from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.telemetry import langfuse_context, observe
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.services.flight_provider import (
@@ -26,6 +28,7 @@ from app.services.flight_provider import (
     get_flight_provider_name,
 )
 from app.services.flight_provider import search_flights as run_flight_search
+from app.services.trip_legs import ensure_trip_legs, flight_basis_key
 from sqlmodel import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -89,6 +92,9 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             (await session.execute(select(TripPurchase.kind).where(TripPurchase.trip_id == trip.id))).scalars().all()
         )
 
+        track_flights = trip.track_flights and "flight" not in bought_kinds
+        ticket_fields = await _ticket_fields(session, trip, track_flights)
+
         logger.info(
             "Loaded trip details for trip_id=%s",
             trip_id,
@@ -102,7 +108,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             "depart_date": trip.depart_date.isoformat(),
             "return_date": trip.return_date.isoformat() if trip.return_date else None,
             "adults": trip.adults,
-            "track_flights": trip.track_flights and "flight" not in bought_kinds,
+            "track_flights": track_flights,
             "track_hotels": trip.track_hotels and "hotel" not in bought_kinds,
             "flight_prefs": {
                 "airlines": flight_prefs.airlines if flight_prefs else [],
@@ -119,7 +125,52 @@ async def load_trip_details(trip_id: str) -> TripDetails:
                 "preferred_views": hotel_prefs.preferred_views,
                 "min_star_rating": hotel_prefs.min_star_rating,
             } if hotel_prefs else None,
+            **ticket_fields,
         }
+
+
+async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[str, Any]:
+    """Which way the trip's flights are priced, and the tickets to price.
+
+    ``legs`` (one activity per ticket) when the ``multi_city_trips`` flag is on
+    and flights are still tracked; ``legacy`` (the trip-level fetch) otherwise.
+    Creates the trip's legs on first touch, like the API's readers.
+    """
+    if not track_flights or not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
+        return {"pricing_path": "legacy"}
+    shape = await ensure_trip_legs(session, trip)
+    await session.commit()
+    excluded = (
+        await session.execute(
+            select(TripExcludedOffer.offer_key).where(
+                TripExcludedOffer.trip_id == trip.id, TripExcludedOffer.kind == "flight"
+            )
+        )
+    ).scalars().all()
+    tickets = [
+        {
+            "ticket_id": str(ticket.id),
+            "kind": ticket.kind,
+            "legs": [
+                {
+                    "leg_id": str(leg.id),
+                    "position": leg.position,
+                    "origin": leg.origin,
+                    "destination": leg.destination,
+                    "depart_date": leg.depart_date.isoformat(),
+                    "picked_key": leg.picked_key,
+                }
+                for leg in shape.legs_of(ticket.id)
+            ],
+        }
+        for ticket in shape.tickets
+    ]
+    return {
+        "pricing_path": "legs",
+        "tickets": tickets,
+        "flight_basis_key": flight_basis_key(shape),
+        "excluded_flight_keys": sorted(excluded),
+    }
 
 
 def _set_trip_trace_context(trip: TripDetails, activity_name: str) -> None:
@@ -200,16 +251,6 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
         cabin=trip["flight_prefs"].get("cabin"),
     )
 
-    def _client_for(name: str) -> "SkiplaggedClient | KiwiClient | FastFlightsClient":
-        # A fresh client per provider — an activity must not share the
-        # module-level instances across the Temporal sandbox. Called lazily by
-        # the router, so a fallback that is never tried is never constructed.
-        if name == PROVIDER_KIWI:
-            return KiwiClient()
-        if name == PROVIDER_FAST_FLIGHTS:
-            return FastFlightsClient()
-        return SkiplaggedClient()
-
     try:
         # failover=True: this sweep runs unattended overnight. A Skiplagged 429
         # here is a missing point in a price history nobody is watching, so ask
@@ -255,6 +296,20 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
         "raw": {"provider": provider, "total_results": result.total_results},
         "error": None,
     }
+
+
+def _client_for(name: str) -> "SkiplaggedClient | KiwiClient | FastFlightsClient":
+    """A fresh client per provider.
+
+    An activity must not share the module-level instances across the Temporal
+    sandbox. Called lazily by the router, so a fallback that is never tried is
+    never constructed.
+    """
+    if name == PROVIDER_KIWI:
+        return KiwiClient()
+    if name == PROVIDER_FAST_FLIGHTS:
+        return FastFlightsClient()
+    return SkiplaggedClient()
 
 
 def _trip_max_stops(trip: TripDetails) -> str | None:

@@ -76,6 +76,18 @@ class _FlagSession:
         return SimpleNamespace(value=self._provider)
 
 
+@pytest.fixture(autouse=True)
+def _legacy_ticket_fields(monkeypatch):
+    """These tests' session doubles carry no legs; keep load_trip_details on the
+    trip-level path. tests/test_ticket_pricing_activity.py covers the ticket fields
+    against a real SQLite database."""
+
+    async def legacy(_session, _trip, _track_flights):
+        return {"pricing_path": "legacy"}
+
+    monkeypatch.setattr(pc, "_ticket_fields", legacy)
+
+
 def _patch_flag_session(monkeypatch, provider: str | None = None) -> None:
     """Point the activity's AsyncSessionLocal at a setting-only session double."""
     session = _FlagSession(provider)

@@ -1,4 +1,4 @@
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 
 class FlightPrefsData(TypedDict):
@@ -18,6 +18,21 @@ class HotelPrefsData(TypedDict):
     min_star_rating: int | None
 
 
+class LegData(TypedDict):
+    leg_id: str
+    position: int
+    origin: str
+    destination: str
+    depart_date: str
+    picked_key: str | None
+
+
+class TicketData(TypedDict):
+    ticket_id: str
+    kind: str
+    legs: list[LegData]
+
+
 class TripDetails(TypedDict):
     trip_id: str
     origin_airport: str
@@ -30,6 +45,32 @@ class TripDetails(TypedDict):
     track_hotels: bool
     flight_prefs: FlightPrefsData
     hotel_prefs: HotelPrefsData | None
+    # Per-ticket pricing (absent on payloads scheduled before it existed).
+    pricing_path: NotRequired[Literal["legs", "legacy"]]
+    tickets: NotRequired[list[TicketData]]
+    flight_basis_key: NotRequired[str | None]
+    excluded_flight_keys: NotRequired[list[str]]
+
+
+class PriceTicketInput(TypedDict):
+    trip: TripDetails
+    ticket: TicketData
+
+
+class LegBoardData(TypedDict):
+    leg_id: str
+    offers: list[dict[str, Any]]
+
+
+class PriceTicketResult(TypedDict):
+    ticket_id: str
+    price: str | None
+    basis: str
+    picks_key: str
+    cheapest_price: str | None
+    provider: str | None
+    status: str
+    boards: list[LegBoardData]
 
 
 class FetchResult(TypedDict):
@@ -58,6 +99,9 @@ class SaveSnapshotInput(TypedDict):
     raw_data: dict[str, Any]
     # Absent on payloads scheduled before route insights existed.
     route_insights: NotRequired[dict[str, Any] | None]
+    # Per-ticket prices and the picks they priced (the ticket pricing path).
+    ticket_results: NotRequired[list[PriceTicketResult]]
+    flight_basis_key: NotRequired[str | None]
 
 
 class PriceCheckResult(TypedDict):

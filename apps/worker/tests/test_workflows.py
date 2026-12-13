@@ -558,3 +558,301 @@ async def test_price_check_route_insights_replays_recorded_history(monkeypatch, 
     await Replayer(workflows=[PriceCheckWorkflow], workflow_runner=runner).replay_workflow(
         history
     )
+
+
+# ---------------------------------------------------------------------------
+# Per-ticket pricing (ticket-pricing-v1)
+# ---------------------------------------------------------------------------
+
+
+def _ticket(ticket_id: str, kind: str = "one_way") -> dict:
+    leg = {"leg_id": f"{ticket_id}-leg", "position": 0, "origin": "SFO", "destination": "NRT",
+           "depart_date": "2027-05-04", "picked_key": "2027-05-04:UA837" if ticket_id == "t-2" else None}
+    return {"ticket_id": ticket_id, "kind": kind, "legs": [leg]}
+
+
+def _ticket_trip(basis_key: str = "a", **overrides) -> dict:
+    trip = _route_insights_trip(
+        trip_id="trip-tickets",
+        pricing_path="legs",
+        tickets=[_ticket("t-1"), _ticket("t-2")],
+        flight_basis_key=basis_key,
+        excluded_flight_keys=[],
+    )
+    trip.update(overrides)
+    return trip
+
+
+def _ticket_result(ticket_id: str, status: str = "ok", provider: str | None = "kiwi") -> dict:
+    priced = status == "ok"
+    return {
+        "ticket_id": ticket_id,
+        "price": "700.00" if priced else None,
+        "basis": "cheapest",
+        "picks_key": "",
+        "cheapest_price": "700.00" if priced else None,
+        "provider": provider if priced else None,
+        "status": status,
+        "boards": [{"leg_id": "l", "offers": [{"key": "k"}, {"key": "j"}]}] if priced else [],
+    }
+
+
+class _TicketActivities:
+    """``execute_activity`` fake for the ticket path; records into ``captured``."""
+
+    def __init__(self, trips, captured, ticket_status, hotel_error):
+        from worker.activities.ticket_pricing import price_ticket_activity
+
+        self.loads = iter(trips)
+        self.captured = captured
+        self.ticket_status = ticket_status
+        self.hotel_error = hotel_error
+        for key in ("tickets", "saves", "evaluations", "filters"):
+            captured.setdefault(key, [])
+        captured.setdefault("hotels", 0)
+        self.handlers = {
+            load_trip_details: lambda *_a, **_k: next(self.loads),
+            fetch_flights_activity: self.flights,
+            price_ticket_activity: self.ticket,
+            fetch_hotels_activity: self.hotels,
+            fetch_route_insights_activity: lambda *_a, **_k: None,
+            filter_results_activity: self.filter_results,
+            save_snapshot_activity: self.save,
+            evaluate_notifications_activity: self.evaluate,
+            send_push_notification_activity: lambda *_a, **_k: 0,
+        }
+
+    async def __call__(self, activity, *args, **kwargs):
+        return self.handlers[activity](*args, **kwargs)
+
+    def flights(self, *_args, **_kwargs):
+        raise AssertionError("the trip-level flight fetch must not run on the ticket path")
+
+    def ticket(self, payload, **kwargs):
+        ticket_id = payload["ticket"]["ticket_id"]
+        self.captured["tickets"].append((payload["trip"]["flight_basis_key"], ticket_id))
+        self.captured["ticket_kwargs"] = kwargs
+        status = self.ticket_status(ticket_id)
+        if status == "raise":
+            raise ApplicationError("budget", non_retryable=True)
+        return _ticket_result(ticket_id, status)
+
+    def hotels(self, *_args, **_kwargs):
+        self.captured["hotels"] += 1
+        if self.hotel_error:
+            raise ValueError(self.hotel_error)
+        return {"offers": [{"price": "200"}], "raw": {"ok": True}, "error": None}
+
+    def filter_results(self, payload, **_kwargs):
+        self.captured["filters"].append(payload)
+        return {"flights": [], "hotels": [{"price": "200"}], "raw_data": {}}
+
+    def save(self, payload, **_kwargs):
+        self.captured["saves"].append(payload)
+        return f"snap-{len(self.captured['saves'])}"
+
+    def evaluate(self, snapshot_id, **_kwargs):
+        self.captured["evaluations"].append(snapshot_id)
+        return False
+
+
+def _ticket_activities(trips: list[dict], captured: dict, ticket_status=lambda _t: "ok", hotel_error=None):
+    return _TicketActivities(trips, captured, ticket_status, hotel_error)
+
+
+@pytest.mark.asyncio
+async def test_workflow_prices_each_ticket_and_skips_the_old_fetch(monkeypatch, patch_ids):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trip = _ticket_trip()
+    monkeypatch.setattr(
+        price_check_module.workflow, "execute_activity", _ticket_activities([trip, trip], captured)
+    )
+
+    result = await PriceCheckWorkflow().run("trip-tickets")
+
+    assert result["success"] is True and result["snapshot_id"] == "snap-1"
+    assert captured["tickets"] == [("a", "t-1"), ("a", "t-2")]
+    assert captured["hotels"] == 1
+    assert "ticket-pricing-v1" in patch_ids
+    timeout = captured["ticket_kwargs"]["start_to_close_timeout"]
+    assert timeout.total_seconds() == 90
+    assert captured["ticket_kwargs"]["retry_policy"].maximum_attempts == 1
+    flight_result = captured["filters"][0]["flight_result"]
+    assert flight_result["offers"] == [] and flight_result["error"] is None
+    assert flight_result["raw"] == {"provider": "kiwi", "total_results": 4}
+    save = captured["saves"][0]
+    assert [r["ticket_id"] for r in save["ticket_results"]] == ["t-1", "t-2"]
+    assert save["flight_basis_key"] == "a"
+    assert captured["evaluations"] == ["snap-1"]
+
+
+@pytest.mark.asyncio
+async def test_workflow_names_mixed_providers(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+    from worker.activities.ticket_pricing import price_ticket_activity
+
+    captured: dict = {}
+    trip = _ticket_trip()
+    base = _ticket_activities([trip, trip], captured)
+
+    async def fake(activity, *args, **kwargs):
+        if activity is price_ticket_activity:
+            ticket_id = args[0]["ticket"]["ticket_id"]
+            return _ticket_result(ticket_id, provider="kiwi" if ticket_id == "t-1" else "fast_flights")
+        return await base(activity, *args, **kwargs)
+
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", fake)
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert captured["filters"][0]["flight_result"]["raw"]["provider"] == "mixed"
+
+
+@pytest.mark.asyncio
+async def test_workflow_saves_the_hotel_side_when_every_ticket_failed(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trip = _ticket_trip()
+    statuses = {"t-1": "failed", "t-2": "raise"}
+    monkeypatch.setattr(
+        price_check_module.workflow,
+        "execute_activity",
+        _ticket_activities([trip, trip], captured, ticket_status=statuses.get),
+    )
+
+    result = await PriceCheckWorkflow().run("trip-tickets")
+
+    assert result["snapshot_id"] == "snap-1"
+    assert result["flight_error"] and result["hotel_error"] is None
+    flight_result = captured["filters"][0]["flight_result"]
+    assert flight_result["error"] and flight_result["offers"] == []
+    results = captured["saves"][0]["ticket_results"]
+    assert [r["status"] for r in results] == ["failed", "failed"]
+    assert results[1]["picks_key"] == "2027-05-04:UA837"  # the raised one keeps its pick
+
+
+@pytest.mark.asyncio
+async def test_workflow_fails_when_tickets_and_hotel_all_fail(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trip = _ticket_trip()
+    monkeypatch.setattr(
+        price_check_module.workflow,
+        "execute_activity",
+        _ticket_activities([trip], captured, ticket_status=lambda _t: "failed", hotel_error="hotels-boom"),
+    )
+    with pytest.raises(ApplicationError, match="All upstream fetches failed"):
+        await PriceCheckWorkflow().run("trip-tickets")
+    assert captured["saves"] == []
+
+
+@pytest.mark.asyncio
+async def test_workflow_one_ticket_failing_keeps_the_flight_side(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trip = _ticket_trip()
+    monkeypatch.setattr(
+        price_check_module.workflow,
+        "execute_activity",
+        _ticket_activities([trip, trip], captured, ticket_status=lambda t: "failed" if t == "t-2" else "ok"),
+    )
+    result = await PriceCheckWorkflow().run("trip-tickets")
+    assert result["flight_error"] is None
+
+
+@pytest.mark.asyncio
+async def test_workflow_reprices_when_basis_key_changed_during_run(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trips = [_ticket_trip("a"), _ticket_trip("b"), _ticket_trip("b")]
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _ticket_activities(trips, captured))
+
+    result = await PriceCheckWorkflow().run("trip-tickets")
+
+    assert [key for key, _ in captured["tickets"]] == ["a", "a", "b", "b"]
+    assert [s["flight_basis_key"] for s in captured["saves"]] == ["a", "b"]
+    assert captured["hotels"] == 1
+    assert captured["saves"][1]["hotels"] == [{"price": "200"}]
+    assert captured["evaluations"] == ["snap-2"] and result["snapshot_id"] == "snap-2"
+
+
+@pytest.mark.asyncio
+async def test_workflow_stops_repricing_after_the_pass_limit(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trips = [_ticket_trip(k) for k in ("a", "b", "c", "d", "e")]
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _ticket_activities(trips, captured))
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert [s["flight_basis_key"] for s in captured["saves"]] == ["a", "b", "c"]
+    assert captured["evaluations"] == ["snap-3"]
+
+
+@pytest.mark.asyncio
+async def test_workflow_stops_repricing_when_flights_are_no_longer_on_the_ticket_path(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trips = [_ticket_trip("a"), _ticket_trip("b", pricing_path="legacy")]
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _ticket_activities(trips, captured))
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert len(captured["saves"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_workflow_uses_the_old_fetch_before_the_patch(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    monkeypatch.setattr(price_check_module.workflow, "patched", lambda patch_id: patch_id != "ticket-pricing-v1")
+    captured: dict = {}
+    monkeypatch.setattr(
+        price_check_module.workflow,
+        "execute_activity",
+        _fake_activities(_ticket_trip(), captured, lambda: _none()),
+    )
+    result = await PriceCheckWorkflow().run("trip-tickets")
+    assert result["snapshot_id"] == "snapshot-insights"
+    assert "ticket_results" not in captured["save"]
+
+
+@pytest.mark.asyncio
+async def test_workflow_legacy_trips_never_ask_about_the_patch(monkeypatch, patch_ids):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trip = _route_insights_trip(pricing_path="legacy")
+    monkeypatch.setattr(
+        price_check_module.workflow, "execute_activity", _fake_activities(trip, captured, lambda: _none())
+    )
+    await PriceCheckWorkflow().run("trip-insights")
+    assert "ticket-pricing-v1" not in patch_ids
+
+
+async def _none():
+    return None
+
+
+@pytest.mark.asyncio
+async def test_workflow_reprice_with_every_ticket_failing_still_saves(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trips = [_ticket_trip("a"), _ticket_trip("b"), _ticket_trip("b")]
+    calls = {"n": 0}
+
+    def status(_ticket_id):
+        calls["n"] += 1
+        return "ok" if calls["n"] <= 2 else "failed"
+
+    monkeypatch.setattr(
+        price_check_module.workflow, "execute_activity", _ticket_activities(trips, captured, ticket_status=status)
+    )
+    result = await PriceCheckWorkflow().run("trip-tickets")
+    assert len(captured["saves"]) == 2
+    assert captured["filters"][1]["flight_result"]["error"]
+    assert [r["status"] for r in captured["saves"][1]["ticket_results"]] == ["failed", "failed"]
+    assert result["flight_error"] and result["snapshot_id"] == "snap-2"
