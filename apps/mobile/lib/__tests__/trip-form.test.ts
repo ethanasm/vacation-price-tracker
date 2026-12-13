@@ -14,9 +14,12 @@ import {
   monthGrid,
   monthInRange,
   monthLabel,
+  monthsByYear,
+  MONTH_GRID_CELLS,
   parseIsoDate,
   sanitizeDecimal,
   shiftMonth,
+  shortMonthName,
   suggestTripName,
   todayIso,
   validateTripForm,
@@ -95,6 +98,42 @@ describe('monthGrid', () => {
   it('handles February in a non-leap year', () => {
     const grid = monthGrid(2026, 1);
     assert.equal(grid.filter((d) => d !== null).length, 28);
+  });
+
+  it('is six weeks for every month, so the calendar sheet never changes height', () => {
+    // February 2026 fits in four weeks, August 2026 needs six.
+    for (let month = 0; month < 24; month += 1) {
+      const grid = monthGrid(2026 + Math.floor(month / 12), month % 12);
+      assert.equal(grid.length, MONTH_GRID_CELLS);
+      assert.equal(MONTH_GRID_CELLS, 42);
+    }
+    assert.deepEqual(monthGrid(2026, 1).slice(28), new Array(14).fill(null));
+  });
+});
+
+describe('monthsByYear', () => {
+  it('lists every month with a day in range, grouped by year (the trip form range)', () => {
+    assert.deepEqual(monthsByYear('2026-12-12', '2027-12-06'), [
+      { year: 2026, months: [11] },
+      { year: 2027, months: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
+    ]);
+  });
+
+  it('covers several years for the purchase date range', () => {
+    const groups = monthsByYear('2020-01-01', '2026-12-12');
+    assert.deepEqual(groups.map((g) => g.year), [2020, 2021, 2022, 2023, 2024, 2025, 2026]);
+    assert.ok(groups.every((g) => g.months.length === 12));
+  });
+
+  it('is one month when the range sits inside it, and empty for a bad or reversed range', () => {
+    assert.deepEqual(monthsByYear('2027-03-04', '2027-03-20'), [{ year: 2027, months: [2] }]);
+    assert.deepEqual(monthsByYear('2027-04-01', '2027-03-01'), []);
+    assert.deepEqual(monthsByYear('', '2027-03-01'), []);
+  });
+
+  it('shortMonthName gives the three-letter name', () => {
+    assert.equal(shortMonthName(0), 'Jan');
+    assert.equal(shortMonthName(7), 'Aug');
   });
 });
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { format } from "date-fns"
+import { addMonths, format } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -57,7 +57,10 @@ export function DatePicker({
         <Calendar
           mode="single"
           selected={date}
-          defaultMonth={defaultMonth}
+          // Open on the chosen date; without one, on the caller's month (the
+          // departure month for the return date, the flight above for a leg).
+          defaultMonth={date ?? defaultMonth}
+          {...monthBounds(fromDate, toDate, date ?? defaultMonth)}
           onSelect={(nextDate) => {
             onSelect(nextDate)
             if (nextDate) {
@@ -74,4 +77,21 @@ export function DatePicker({
       </PopoverContent>
     </Popover>
   )
+}
+
+/**
+ * The months the calendar can show: the allowed range. An end the caller
+ * leaves open (the hotel stay dates) falls back to a window around the shown
+ * month, so the arrows stop somewhere and the month select stays short.
+ */
+export function monthBounds(
+  fromDate: Date | undefined,
+  toDate: Date | undefined,
+  shown: Date | undefined,
+): { startMonth: Date; endMonth: Date } {
+  const anchor = shown ?? new Date()
+  return {
+    startMonth: fromDate ?? addMonths(anchor, -12),
+    endMonth: toDate ?? addMonths(anchor, 24),
+  }
 }
