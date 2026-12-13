@@ -9,10 +9,12 @@ correctly even before the rows are seeded.
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.models.feature_flag import FeatureFlag
+from app.models.notification_rule import NotificationRule
 
 
 class FeatureFlags:
@@ -21,6 +23,7 @@ class FeatureFlags:
     EMAIL_NOTIFICATIONS = "email_notifications"
     PUSH_NOTIFICATIONS = "push_notifications"
     BETA_OPTIMIZER = "beta_optimizer"
+    MULTI_CITY_TRIPS = "multi_city_trips"
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,21 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
         "Enable the flexible-date optimizer (beta).",
         False,
     ),
+    FeatureFlagSpec(
+        FeatureFlags.MULTI_CITY_TRIPS,
+        "Multi-city trips and a flight picked per leg. Multi-city prices come from ITA Matrix.",
+        True,
+    ),
 )
+
+# Flags every signed-in client may read (``GET /v1/features``). The rest stay
+# admin-only. The server enforces each flag regardless of what a client reads.
+CLIENT_VISIBLE_FLAGS: tuple[str, ...] = (FeatureFlags.MULTI_CITY_TRIPS,)
+
+# Flags that change which flight prices a trip is compared against. Flipping one
+# starts a new price series, so every alert's last-notified marker is cleared
+# rather than let the next check read the switch as a price move.
+_SERIES_RESET_FLAGS: frozenset[str] = frozenset({FeatureFlags.MULTI_CITY_TRIPS})
 
 # The old boolean ``kiwi_flights`` flag was replaced by the string-valued
 # ``flight_provider`` app setting (see ``app.core.app_settings``) when
@@ -91,8 +108,19 @@ async def list_feature_flags(session: AsyncSession) -> list[dict]:
     ]
 
 
+async def client_features(session: AsyncSession) -> dict[str, bool]:
+    """The client-visible flags and their live state."""
+    return {name: await is_feature_enabled(session, name) for name in CLIENT_VISIBLE_FLAGS}
+
+
 async def set_feature_flag(session: AsyncSession, name: str, enabled: bool) -> None:
-    """Upsert a flag's enabled state."""
+    """Upsert a flag's enabled state.
+
+    Flipping a series-reset flag (see ``_SERIES_RESET_FLAGS``) also clears every
+    notification rule's last-notified marker, in the same transaction.
+    """
+    if name in _SERIES_RESET_FLAGS and await is_feature_enabled(session, name) != enabled:
+        await session.execute(update(NotificationRule).values(last_notified_price=None, last_notified_at=None))
     row = await session.get(FeatureFlag, name)
     if row is None:
         spec = _SPECS.get(name)

@@ -42,6 +42,7 @@ from app.routers import (
     chat,
     device_tokens,
     feature_flags,
+    features,
     insights,
     notifications,
     sse,
@@ -169,6 +170,7 @@ app.include_router(users.router)
 app.include_router(telemetry.router)
 app.include_router(admin.router)
 app.include_router(feature_flags.router)
+app.include_router(features.router)
 app.include_router(app_settings.router)
 
 
