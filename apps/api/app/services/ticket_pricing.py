@@ -376,6 +376,29 @@ def _carrier(flight: str) -> str | None:
     return code or None
 
 
+def _same_plane(option: LegOption) -> tuple[str, str, tuple[str, ...]]:
+    """What a codeshare shares with its twin: the times and the stops, not the flight numbers."""
+    return (option["departure_time"] or "", option["arrival_time"] or "", tuple(option["stop_airports"]))
+
+
+def merge_codeshares(options: Iterable[LegOption], *, keep: str | None, excluded: frozenset[str]) -> list[LegOption]:
+    """One option per plane: the cheapest of the flight numbers it is sold under.
+
+    Matrix lists a codeshare (LH2440 on SAS's SK662) as its own solution, so
+    the same flights at the same times showed twice at two fares. Removed
+    flights go first, so removing one leaves its twin; the pick always stays.
+    """
+    best: dict[tuple[str, str, tuple[str, ...]], LegOption] = {}
+    for option in options:
+        if option["key"] in excluded and option["key"] != keep:
+            continue
+        plane = _same_plane(option)
+        current = best.get(plane)
+        if current is None or current["key"] != keep and (option["key"] == keep or _price(option) < _price(current)):
+            best[plane] = option
+    return list(best.values())
+
+
 def boards_from_solutions(
     solutions: Sequence[MatrixSolution], picks: Sequence[str | None], *, excluded: Sequence[frozenset[str]]
 ) -> list[tuple[list[LegOption], bool]]:
@@ -390,6 +413,7 @@ def boards_from_solutions(
     for index, pick in enumerate(picks):
         assumes = {str(other): key for other, key in enumerate(picks) if other != index and key}
         options = [_matrix_option(s.legs[index], s.total, assumes) for s in counted]
+        options = merge_codeshares(options, keep=pick, excluded=excluded[index])
         board = build_board(options, keep=pick, excluded=excluded[index])
         boards.append((board, pick is not None))
     return boards

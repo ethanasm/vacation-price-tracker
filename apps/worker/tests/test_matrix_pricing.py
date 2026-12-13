@@ -143,7 +143,8 @@ async def test_removed_flights_leave_the_boards(fake):
     trip = _trip(excluded_flight_keys=["f1:2027-05-18:UA34"])
     r = await mp.price_multi_city_ticket_activity({"trip": trip, "ticket": _ticket()})
     keys = [o["key"] for o in r["boards"][1]["offers"]]
-    assert "2027-05-18:UA34" not in keys and len(keys) == 5
+    # Removing UA34 leaves NH7070, ANA's number on the same plane, in its place.
+    assert "2027-05-18:UA34" not in keys and "2027-05-18:NH7070" in keys and len(keys) == 4
 
 
 async def test_the_airline_preference_limits_the_fares(fake):
@@ -285,7 +286,8 @@ async def test_load_leg_board_pins_the_other_legs_picks(board_db, fake):
         await session.commit()
     await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": ret_id})
     (row,) = await _board_row(board_db, ret_id)
-    assert row.partial is False and len(row.offers) == 6
+    # Six solutions, four planes once codeshares merge.
+    assert row.partial is False and len(row.offers) == 4
     assert row.offers[0]["assumes"] == {"0": OUT_PICK}
     assert [s.route for s in fake.calls[0]["slices"]] == ["UA837", None]
 
