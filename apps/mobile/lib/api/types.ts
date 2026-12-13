@@ -776,6 +776,49 @@ export interface paths {
         patch: operations["update_app_setting_v1_app_settings__name__patch"];
         trace?: never;
     };
+    "/v1/user-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List User Access
+         * @description Every account with today's spend against the cap (admin users only).
+         */
+        get: operations["list_user_access_v1_user_access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/user-access/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update User Access
+         * @description Approve an account or turn it off (admin users only).
+         *
+         *     PATCH (not PUT) so the browser call passes the API's pinned CORS method
+         *     allowlist, like the other Settings-page admin routes.
+         */
+        patch: operations["update_user_access_v1_user_access__user_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1905,6 +1948,53 @@ export interface components {
             hotel_prefs?: components["schemas"]["HotelPrefs"] | null;
             notification_prefs?: components["schemas"]["NotificationPrefs-Input"] | null;
         };
+        /** UserAccessItem */
+        UserAccessItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Approved */
+            approved: boolean;
+            /** Admitted */
+            admitted: boolean;
+            /** Exempt */
+            exempt: boolean;
+            /** Is Admin */
+            is_admin: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Spent Today Usd */
+            spent_today_usd: number | null;
+            /** Hit Cap Today */
+            hit_cap_today: boolean;
+        };
+        /** UserAccessResponse */
+        UserAccessResponse: {
+            /** Users */
+            users: components["schemas"]["UserAccessItem"][];
+            /** Cap Usd */
+            cap_usd: number;
+            /** Max Users */
+            max_users: number;
+            /** Seats Used */
+            seats_used: number;
+            /** Signup Requires Approval */
+            signup_requires_approval: boolean;
+            /** Spent Today Usd */
+            spent_today_usd: number | null;
+        };
+        /** UserAccessUpdate */
+        UserAccessUpdate: {
+            /** Approved */
+            approved: boolean;
+        };
         /**
          * UserResponse
          * @description Response model for authenticated user info.
@@ -2975,6 +3065,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppSettingItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_user_access_v1_user_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAccessResponse"];
+                };
+            };
+        };
+    };
+    update_user_access_v1_user_access__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserAccessUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAccessItem"];
                 };
             };
             /** @description Validation Error */

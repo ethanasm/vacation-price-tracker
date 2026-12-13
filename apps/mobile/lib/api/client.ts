@@ -25,6 +25,9 @@ export type FeatureFlagItem = components['schemas']['FeatureFlagItem'];
 export type FeatureFlagsResponse = components['schemas']['FeatureFlagsResponse'];
 export type AppSettingItem = components['schemas']['AppSettingItem'];
 export type AppSettingsResponse = components['schemas']['AppSettingsResponse'];
+/** One user's access state and spend today (admin Users card). */
+export type UserAccessItem = components['schemas']['UserAccessItem'];
+export type UserAccessResponse = components['schemas']['UserAccessResponse'];
 /** A flight combination or hotel removed from a trip's tracking. */
 export type ExcludedOffer = components['schemas']['ExcludedOffer'];
 export type ExcludedOfferKind = ExcludedOffer['kind'];
@@ -91,6 +94,8 @@ export interface ApiClient {
   setFeatureFlag(name: string, enabled: boolean): Promise<FeatureFlagItem>;
   listAppSettings(): Promise<AppSettingItem[]>;
   setAppSetting(name: string, value: string): Promise<AppSettingItem>;
+  listUserAccess(): Promise<UserAccessResponse>;
+  setUserApproved(userId: string, approved: boolean): Promise<UserAccessItem>;
 }
 
 interface Envelope<T> {
@@ -181,7 +186,17 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
   /** Throws ApiError (reporting telemetry) when the response is not ok. */
   async function ensureOk(res: Response, path: string): Promise<void> {
     if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { title?: string; detail?: string; type?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        title?: string;
+        detail?: string;
+        type?: string;
+        limit?: unknown;
+        retry_after?: unknown;
+      };
+      // The cost-cap problems (daily-limit-reached, refresh-cooldown) say how
+      // long to wait: `retry_after` in the body, else the Retry-After header.
+      const headerSeconds = Number(res.headers.get('retry-after') ?? Number.NaN);
+      const seconds = typeof body.retry_after === 'number' ? body.retry_after : headerSeconds;
       // Every failed API op reports (the mobile analogue of showbook's
       // errorReporterLink → mobile.trpc.error): server faults at error,
       // client-side 4xx at warn.
@@ -190,7 +205,10 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         level: res.status >= 500 ? 'error' : 'warn',
         context: { path, status: res.status },
       });
-      throw new ApiError(res.status, body.title ?? `Request failed (${res.status})`, body.detail, body.type);
+      throw new ApiError(res.status, body.title ?? `Request failed (${res.status})`, body.detail, body.type, {
+        limit: typeof body.limit === 'string' ? body.limit : undefined,
+        retryAfter: Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined,
+      });
     }
   }
 
@@ -347,11 +365,17 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     async sendChatMessage(body) {
       // Returns the raw SSE Response — the chat screen (P3) consumes the
       // text/event-stream chunks. /v1/chat/messages streams, it is not enveloped.
-      return request('/v1/chat/messages', {
+      // A refusal arrives as problem JSON before any stream starts (429
+      // daily-limit-reached, 503 feature-disabled / meter-unavailable), so a
+      // non-ok response throws ApiError like every other call.
+      const path = '/v1/chat/messages';
+      const res = await request(path, {
         method: 'POST',
         headers: buildHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify(body),
       });
+      await ensureOk(res, path);
+      return res;
     },
 
     // The auth/user/flag endpoints below return their models directly (no
@@ -400,6 +424,24 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         method: 'PATCH',
         headers: buildHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ value }),
+      });
+    },
+
+    // Admin only (403 otherwise), same as the flag and setting calls above.
+    async listUserAccess() {
+      return requestJson<UserAccessResponse>('/v1/user-access', {
+        method: 'GET',
+        headers: buildHeaders(),
+      });
+    },
+
+    async setUserApproved(userId, approved) {
+      // The server's detail says why not: 400 for your own account, 409 when
+      // all seats are taken.
+      return requestJson<UserAccessItem>(`/v1/user-access/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: buildHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ approved }),
       });
     },
   };

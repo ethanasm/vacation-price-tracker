@@ -46,6 +46,7 @@ export { default as RotateCw } from 'lucide-react-native/icons/rotate-cw';
 export { default as Send } from 'lucide-react-native/icons/send';
 export { default as Settings } from 'lucide-react-native/icons/settings';
 export { default as ShieldCheck } from 'lucide-react-native/icons/shield-check';
+export { default as Users } from 'lucide-react-native/icons/users';
 export { default as Star } from 'lucide-react-native/icons/star';
 export { default as Trash2 } from 'lucide-react-native/icons/trash';
 export { default as TrendingDown } from 'lucide-react-native/icons/trending-down';
