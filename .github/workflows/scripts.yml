@@ -1,0 +1,29 @@
+name: Scripts
+
+# Unit tests for the ops scripts that no app workflow covers. Kept out of the
+# web/server/sonarqube workflows so their shared paths filter stays untouched.
+on:
+  push:
+    branches: [main]
+    paths: &scripts_paths
+      - "scripts/backup-postgres.mjs"
+      - "scripts/__tests__/backup-postgres.test.mjs"
+      - ".github/workflows/scripts.yml"
+  pull_request:
+    paths: *scripts_paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Backup script tests
+        run: node --test scripts/__tests__/backup-postgres.test.mjs

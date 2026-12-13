@@ -90,6 +90,8 @@ export interface ApiClient {
   getFeatures(): Promise<{ multi_city_trips: boolean }>;
   pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse>;
   setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse>;
+  /** Permanently delete the signed-in account and everything tied to it. */
+  deleteAccount(): Promise<void>;
   listFeatureFlags(): Promise<FeatureFlagItem[]>;
   setFeatureFlag(name: string, enabled: boolean): Promise<FeatureFlagItem>;
   listAppSettings(): Promise<AppSettingItem[]>;
@@ -400,6 +402,14 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
 
     async setLegGrouping(tripId, legId, separate) {
       return legPatch(tripId, legId, 'grouping', { separate });
+    },
+
+    async deleteAccount() {
+      // 204 No Content on success. The caller signs out afterwards: the
+      // server has already revoked every refresh token for this account.
+      const path = '/v1/users/me';
+      const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
+      await ensureOk(res, path);
     },
 
     async listFeatureFlags() {

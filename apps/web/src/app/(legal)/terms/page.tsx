@@ -1,0 +1,117 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { LEGAL_LAST_UPDATED, legalContactEmail, legalGoverningLaw } from "../../../lib/legal";
+import styles from "../legal.module.css";
+
+export const metadata: Metadata = {
+  title: "Terms · Vacation Price Tracker",
+  description: "The agreement between you and Vacation Price Tracker.",
+};
+
+// Read LEGAL_CONTACT_EMAIL / LEGAL_GOVERNING_LAW per request, not at build time.
+export const dynamic = "force-dynamic";
+
+export default function TermsPage() {
+  const contact = legalContactEmail();
+  const governingLaw = legalGoverningLaw();
+
+  return (
+    <article className={styles.doc}>
+      <h1>Terms of service</h1>
+      <p>By using Vacation Price Tracker you agree to these terms. They are short.</p>
+
+      <h2>The service</h2>
+      <p>
+        Vacation Price Tracker watches flight and hotel prices for trips you set up, shows how
+        they change over time, and can alert you when a price drops below a target you choose. It
+        is a tracker, not a travel agent: you cannot book anything here, and we are not a party to
+        any booking you make elsewhere. The service is free and is provided as it is.
+      </p>
+
+      <h2>Prices are not guaranteed</h2>
+      <ul>
+        <li>
+          Prices come from outside sources (Skiplagged, Kiwi.com and Google Flights). They can be
+          wrong, out of date, or gone by the time you look. Always check the price and the fare
+          rules with the airline, hotel or seller before you book.
+        </li>
+        <li>
+          Some fares carry conditions set by the airline or seller. Whether a fare suits you, and
+          whether you may use it, is between you and them.
+        </li>
+        <li>
+          Alerts are sent on a best-effort basis. A price check can fail or run late, and an email
+          or notification can go missing. Do not rely on an alert as your only way to catch a
+          price.
+        </li>
+      </ul>
+
+      <h2>The assistant</h2>
+      <p>
+        The chat assistant uses AI to search and to create or change trips for you. It can
+        misunderstand a request or state something that is wrong. Check what it did, and check any
+        price or itinerary it mentions, before you act on it.
+      </p>
+
+      <h2>Your account</h2>
+      <ul>
+        <li>
+          You sign in with Google. Keep that account secure: anyone who can use it can use your
+          Vacation Price Tracker account.
+        </li>
+        <li>Sign-in may be limited to invited accounts.</li>
+        <li>
+          There are limits on use, such as the number of trips you can track and the number of
+          requests you can make in a day. They may change.
+        </li>
+        <li>
+          You can delete your account at any time from Settings. See{" "}
+          <Link href="/account-deletion">how account deletion works</Link> and the{" "}
+          <Link href="/privacy">privacy policy</Link>.
+        </li>
+      </ul>
+
+      <h2>Acceptable use</h2>
+      <p>
+        Do not use the service to collect or resell price data, do not use automated clients to
+        get around its limits, and do not try to reach anyone else&apos;s data or interfere with
+        the service.
+      </p>
+
+      <h2>Ending or changing the service</h2>
+      <p>
+        We may suspend or close accounts that abuse the service or break these terms. We may also
+        change or shut down the service; if we shut it down we will give notice here or by email
+        where we reasonably can.
+      </p>
+
+      <h2>Disclaimers and limitation of liability</h2>
+      <p>
+        The service is provided &quot;as is&quot; without warranty of any kind. To the extent the
+        law allows, we are not liable for indirect, incidental or consequential losses arising
+        from your use of it, including a fare you missed or a booking you made because of
+        something shown here. Our total liability for any claim related to the service is limited
+        to the amount you paid for it in the 12 months before the claim, which for a free service
+        is zero.
+      </p>
+
+      <h2>Changes to these terms</h2>
+      <p>
+        When these terms change we update this page and the date below. If you keep using the
+        service after a change, the new terms apply.
+      </p>
+
+      <h2>Governing law</h2>
+      <p>
+        These terms are governed by the laws of {governingLaw}, without regard to
+        conflict-of-law rules.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions: <a href={`mailto:${contact}`}>{contact}</a>.
+      </p>
+      <p className={styles.updated}>Last updated: {LEGAL_LAST_UPDATED}</p>
+    </article>
+  );
+}
