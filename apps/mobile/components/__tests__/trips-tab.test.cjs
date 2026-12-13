@@ -118,6 +118,17 @@ describe('TripCard', () => {
     const node = r.root.findAll((n) => n.type === 'rn-text' && n.props.numberOfLines === 2 && [].concat(n.props.children).join('') === chain);
     assert.equal(node.length, 1);
   });
+
+  it('shrinks a long chain in the line layout but keeps room for the name', () => {
+    const r = render(TripCard, { trip, onPress: () => {}, layout: 'line' });
+    const codes = r.root.findAll((n) => n.type === 'rn-text' && [].concat(n.props.children).join('') === 'SFO ↔ KOA');
+    assert.equal(styleOf(codes[0]).flexShrink, 1);
+    const name = r.root.findAll((n) => n.type === 'rn-text' && n.props.children === 'Hawaii Longer')[0];
+    let column = name.parent;
+    while (column && styleOf(column).flex !== 1) column = column.parent;
+    assert.ok(column, 'name sits in a flex: 1 column');
+    assert.ok(styleOf(column).minWidth >= 120, 'the name column has a floor');
+  });
 });
 
 describe('TripCard with its insight (compact)', () => {
