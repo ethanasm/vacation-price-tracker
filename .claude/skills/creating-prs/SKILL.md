@@ -228,12 +228,12 @@ those fixes change what the PR does, **update the PR body** (see "Keep the
 body in sync with the diff" in step 3) before posting the response. Then post
 ONE comment headed `## Review response` that names the head commit it covers
 and lists every finding as **Addressed** (with the commit) or **Rejected**
-(with the reason). A rejected P0 or P1 blocks the merge until the user agrees.
+(with the reason). A rejected P0 or P1 blocks the merge until Ethan agrees.
 **The PR may not merge until that response is posted, covers every finding,
 and the PR's head is that commit (or that commit plus a clean merge of
 `main`).** Anything else pushed after the response, CI fixes from step 7
-included, needs another review round. Rules: workspace `CLAUDE.md` → Merging
-PRs → Review gate.
+included, needs another review round. Full rule: repo-root `CLAUDE.md` →
+Review gate before merging.
 
 ### 6. Subscribe to CI activity
 
@@ -276,8 +276,8 @@ apply one and it changes the diff's behavior, **update the PR body** too.
   body whenever the diff's behavior changes.
 - Pushing a follow-up commit without first checking whether the branch has fallen
   behind `main` — every push gets the step-2 staleness check, not just the first.
-- Skipping the PR body's Before and after section on UI changes — reviewers shouldn't have to
-  pull the branch to see what changed visually.
+- Skipping the PR body's Before and after section on UI changes — reviewers
+  shouldn't have to pull the branch to see what changed visually.
 - Committing screenshots to `main` or the PR branch instead of the orphan
   `pr-screenshots` branch.
 - Using `--no-verify` to bypass a failing hook — fix the underlying issue.
