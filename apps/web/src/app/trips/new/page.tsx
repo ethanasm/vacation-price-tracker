@@ -119,6 +119,7 @@ export default function CreateTripPage() {
             onTripTypeChange={setters.setTripType}
             legs={formData.legs}
             onLegChange={setters.setLeg}
+            onLegBlur={setters.blurLeg}
             onAddLeg={setters.addLeg}
             onRemoveLeg={setters.removeLeg}
           />

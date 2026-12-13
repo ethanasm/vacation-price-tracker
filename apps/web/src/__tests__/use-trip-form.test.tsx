@@ -708,9 +708,31 @@ describe("useTripForm multi-city", () => {
     expect(payload?.is_round_trip).toBe(false);
   });
 
-  it("shows a row's error once that row is edited", async () => {
+  it("the next row leaves from where this one lands, until its From is edited", () => {
+    const hookRef = renderMultiCity({ destinationCode: "" });
+    act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "MUC", date: day(10) }));
+    expect(hookRef.current?.formData.legs[1].origin).toBe("MUC");
+    act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "BER", date: day(10) }));
+    expect(hookRef.current?.formData.legs[1].origin).toBe("BER");
+
+    act(() => hookRef.current?.setters.setLeg(1, { origin: "MUC", destination: "SFO", date: day(14) }));
+    act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "FRA", date: day(10) }));
+    expect(hookRef.current?.formData.legs[1].origin).toBe("MUC");
+  });
+
+  it("a row's error waits until focus leaves the row", async () => {
+    const hookRef = renderMultiCity({ destinationCode: "" });
+    act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "", date: day(10) }));
+    expect(hookRef.current?.errors.legs).toBeUndefined();
+    act(() => hookRef.current?.setters.blurLeg(0));
+    await waitFor(() => expect(hookRef.current?.errors.legs?.[0]).toBe("Enter a valid 3-letter airport code"));
+    expect(hookRef.current?.errors.legs?.[1]).toBeUndefined();
+  });
+
+  it("shows a row's error once focus has left that row", async () => {
     const hookRef = renderMultiCity();
     act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "SFO", date: day(10) }));
+    act(() => hookRef.current?.setters.blurLeg(0));
     await waitFor(() => expect(hookRef.current?.errors.legs?.[0]).toBe("Pick two different airports"));
     // The untouched second row (no To yet) stays quiet until submit.
     expect(hookRef.current?.errors.legs?.[1]).toBeUndefined();

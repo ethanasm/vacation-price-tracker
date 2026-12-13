@@ -93,6 +93,7 @@ const createTripFormSetters = (): TripFormSetters => ({
   setName: jest.fn(),
   setTripType: jest.fn(),
   setLeg: jest.fn(),
+  blurLeg: jest.fn(),
   addLeg: jest.fn(),
   removeLeg: jest.fn(),
   setLegs: jest.fn(),

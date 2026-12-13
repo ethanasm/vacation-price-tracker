@@ -280,17 +280,24 @@ export function useTripForm(
     (value: boolean) => setTripType(value ? "round_trip" : "one_way"),
     [setTripType]
   );
-  // A row's error shows once it is edited; a date change also checks the row below.
+  // A row's error shows once focus has left the row (or on submit), never while
+  // it is being filled in.
   const [touchedLegs, setTouchedLegs] = useState<ReadonlySet<number>>(new Set());
+  const blurLeg = useCallback((index: number) => {
+    setTouchedLegs((current) => (current.has(index) ? current : new Set(current).add(index)));
+  }, []);
+  // The row below leaves from where this one lands: its From follows this To
+  // while it is empty or still the old To.
   const setLeg = useCallback((index: number, leg: TripFormLeg) => {
-    const legs = formDataRef.current.legs;
-    const dateChanged = legs[index]?.date?.getTime() !== leg.date?.getTime();
-    setTouchedLegs((current) => {
-      const next = new Set(current).add(index);
-      if (dateChanged && index + 1 < legs.length) next.add(index + 1);
-      return next;
+    setFormData((prev) => {
+      const old = prev.legs[index];
+      const legs = prev.legs.map((current, i) => (i === index ? leg : current));
+      const below = legs[index + 1];
+      if (old && below && leg.destination !== old.destination && (below.origin === "" || below.origin === old.destination)) {
+        legs[index + 1] = { ...below, origin: leg.destination };
+      }
+      return { ...prev, legs };
     });
-    setFormData((prev) => ({ ...prev, legs: prev.legs.map((current, i) => (i === index ? leg : current)) }));
   }, []);
   const addLeg = useCallback(
     () =>
@@ -491,6 +498,7 @@ export function useTripForm(
       setIsRoundTrip,
       setTripType,
       setLeg,
+      blurLeg,
       addLeg,
       removeLeg,
       setLegs,
@@ -527,6 +535,7 @@ export function useTripForm(
       setIsRoundTrip,
       setTripType,
       setLeg,
+      blurLeg,
       addLeg,
       removeLeg,
       setLegs,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type FocusEvent, useState } from "react";
 import { addDays } from "date-fns";
 import { ArrowRight, Plus, X } from "lucide-react";
 import { Label } from "../ui/label";
@@ -17,12 +17,24 @@ export interface FlightLegsSectionProps {
   /** Positions of saved flights that have a pick (edit page): changing one clears it. */
   pickedPositions: number[];
   onChange: (index: number, leg: TripFormLeg) => void;
+  /** Focus left a row (not for its own calendar or airport list). */
+  onBlur?: (index: number) => void;
   onAdd: () => void;
   onRemove: (index: number) => void;
   searchLocations: (query: string) => Location[];
 }
 
 const CLEARS_PICK = "Changing this flight clears your pick";
+/** Short enough for one line beside the airports: "Tue, May 4". */
+const ROW_DATE_FORMAT = "EEE, MMM d";
+
+/** Whether focus went somewhere outside the row: not into it, and not into a popover it opened. */
+function leftRow(event: FocusEvent<HTMLElement>): boolean {
+  const next = event.relatedTarget;
+  if (!(next instanceof Element)) return true;
+  if (event.currentTarget.contains(next)) return false;
+  return next.closest("[data-radix-popper-content-wrapper]") === null;
+}
 
 // Phone: From, arrow, To and the remove button on one line, the date below.
 // From 700: one line per flight with the date before the remove button.
@@ -35,6 +47,7 @@ export function FlightLegsSection({
   errors,
   pickedPositions,
   onChange,
+  onBlur,
   onAdd,
   onRemove,
   searchLocations,
@@ -67,7 +80,14 @@ export function FlightLegsSection({
         const error = errors?.[index];
         const showPickNote = edited.has(index) && pickedPositions.includes(index);
         return (
-          <div key={index} className="grid gap-1.5" data-testid={`flight-leg-${index}`}>
+          <div
+            key={index}
+            className="grid gap-1.5"
+            data-testid={`flight-leg-${index}`}
+            onBlur={(event) => {
+              if (onBlur && leftRow(event)) onBlur(index);
+            }}
+          >
             <div className={ROW_GRID}>
               <div className="min-w-0">
                 <Label htmlFor={`leg-${index}-origin`} className="sr-only">
@@ -108,6 +128,7 @@ export function FlightLegsSection({
                   fromDate={today}
                   toDate={maxDate}
                   defaultMonth={leg.date ?? legs[index - 1]?.date}
+                  displayFormat={ROW_DATE_FORMAT}
                 />
               </div>
               {index > 0 && canRemove ? (

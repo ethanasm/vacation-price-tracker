@@ -92,7 +92,7 @@ describe("TripDetailsSection", () => {
     expect(screen.getByText("Departure Date")).toBeInTheDocument();
     expect(screen.getByText("Return Date")).toBeInTheDocument();
     expect(screen.getByText("Number of Travelers")).toBeInTheDocument();
-    expect(screen.getByText("Trip Type")).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Trip type" })).toBeInTheDocument();
   });
 
   it("shows validation errors when provided", () => {

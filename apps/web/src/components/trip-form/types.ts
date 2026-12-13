@@ -106,6 +106,8 @@ export interface TripFormSetters {
   setIsRoundTrip: (value: boolean) => void;
   setTripType: (value: TripType) => void;
   setLeg: (index: number, leg: TripFormLeg) => void;
+  /** Focus left a Multi-city row: its error may show. */
+  blurLeg: (index: number) => void;
   addLeg: () => void;
   removeLeg: (index: number) => void;
   /** Replace every row (loading a trip into the edit form). */

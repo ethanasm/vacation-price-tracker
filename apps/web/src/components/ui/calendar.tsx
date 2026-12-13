@@ -36,9 +36,9 @@ function Calendar({
         month_grid: "w-full border-collapse",
         weekdays: "flex",
         weekday:
-          "text-[var(--wf-muted)] flex-1 font-normal text-[0.8rem] text-center",
+          "text-[var(--wf-muted)] flex-1 min-w-11 font-normal text-[0.8rem] text-center",
         week: "flex w-full mt-2",
-        day: "relative flex-1 p-0 text-center text-sm",
+        day: "relative flex-1 min-w-11 p-0 text-center text-sm",
         day_button: cn(
           buttonVariants({ variant: "ghost" }),
           "size-11 p-0 font-normal w-full text-[var(--wf-ink)] hover:bg-[var(--wf-soft)] aria-selected:opacity-100"

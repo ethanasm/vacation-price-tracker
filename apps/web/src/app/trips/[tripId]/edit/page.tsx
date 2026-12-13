@@ -300,6 +300,7 @@ export default function EditTripPage({
             onTripTypeChange={setters.setTripType}
             legs={formData.legs}
             onLegChange={setters.setLeg}
+            onLegBlur={setters.blurLeg}
             onAddLeg={setters.addLeg}
             onRemoveLeg={setters.removeLeg}
             pickedPositions={(trip.legs ?? []).filter((leg) => leg.picked_key).map((leg) => leg.position)}
