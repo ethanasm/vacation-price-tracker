@@ -34,6 +34,7 @@ import {
   legsPayload,
   nextLegRow,
   removeLegRow,
+  setLegRow,
   startLegs,
   tripTypeOfLegs,
   tripTypeOptions,
@@ -563,5 +564,37 @@ describe('validateTripFormFields for Multi-city', () => {
     );
     assert.equal(validateTripFormFields({ ...base, hotelCheckIn: '' }, today).hotelCheckIn, 'Check-in date is required.');
     assert.deepEqual(validateTripFormFields({ ...base, hotelEnabled: false, hotelCity: '', hotelCheckIn: '' }, today), {});
+  });
+});
+
+describe('setLegRow', () => {
+  const rows = [
+    { origin: 'SFO', destination: 'BER', date: '2027-08-20' },
+    { origin: 'BER', destination: 'MUC', date: '2027-08-25' },
+  ];
+
+  it('the next row leaves from where this one lands', () => {
+    const next = setLegRow(rows, 0, { ...rows[0], destination: 'CDG' });
+    assert.deepEqual(next[1], { origin: 'CDG', destination: 'MUC', date: '2027-08-25' });
+  });
+
+  it('fills an empty From below', () => {
+    const empty = [rows[0], { origin: '', destination: '', date: '2027-08-25' }];
+    assert.equal(setLegRow(empty, 0, { ...rows[0], destination: 'LHR' })[1].origin, 'LHR');
+  });
+
+  it('leaves a From the traveler changed alone', () => {
+    const own = [rows[0], { ...rows[1], origin: 'PRG' }];
+    assert.equal(setLegRow(own, 0, { ...rows[0], destination: 'CDG' })[1].origin, 'PRG');
+  });
+
+  it('changes nothing below when only the date or From changes', () => {
+    const next = setLegRow(rows, 0, { ...rows[0], origin: 'OAK', date: '2027-08-21' });
+    assert.equal(next[1], rows[1]);
+  });
+
+  it('the last row has nothing below to follow it', () => {
+    const next = setLegRow(rows, 1, { ...rows[1], destination: 'VIE' });
+    assert.deepEqual(next, [rows[0], { ...rows[1], destination: 'VIE' }]);
   });
 });

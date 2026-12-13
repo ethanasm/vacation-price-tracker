@@ -25,8 +25,10 @@
 .codes {
   grid-area: codes;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
+  min-width: 0;
   font-size: 24px;
   line-height: 1.1;
   font-weight: 900;
@@ -100,8 +102,21 @@
 }
 
 @media (min-width: 700px) {
+  /* The list owns the columns and every row is a subgrid of it, so names,
+     dates, totals and actions line up down the list. The codes column fits
+     the widest chain (a multi-city route is wider than 150px), up to 45%;
+     a longer chain wraps. */
+  .list {
+    display: grid;
+    /* A subgrid row's 14px side padding comes out of the edge tracks, so the
+       44px pictogram's track is 58px. */
+    grid-template-columns: 58px fit-content(45%) minmax(0, 1fr) auto auto;
+    column-gap: 14px;
+  }
+
   .row {
-    grid-template-columns: 44px 150px minmax(0, 1fr) auto auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     grid-template-areas:
       "pict codes main total act"
       "pict codes dates total act";
@@ -114,5 +129,6 @@
 
   .codes {
     grid-row: 1 / 3;
+    min-width: 150px;
   }
 }

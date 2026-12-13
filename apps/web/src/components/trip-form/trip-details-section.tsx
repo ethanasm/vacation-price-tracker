@@ -51,6 +51,7 @@ export interface TripDetailsSectionProps {
   /** Positions of saved Multi-city flights that have a pick (edit page). */
   pickedPositions?: number[];
   onLegChange?: (index: number, leg: TripFormLeg) => void;
+  onLegBlur?: (index: number) => void;
   onAddLeg?: () => void;
   onRemoveLeg?: (index: number) => void;
 }
@@ -87,6 +88,7 @@ export function TripDetailsSection({
   legs = [],
   pickedPositions = [],
   onLegChange = noop,
+  onLegBlur,
   onAddLeg = noop,
   onRemoveLeg = noop,
 }: TripDetailsSectionProps) {
@@ -141,12 +143,18 @@ export function TripDetailsSection({
           )}
         </div>
 
+        {/* A block of its own so the switch is as wide as its buttons. */}
+        <div>
+          <Segmented label="Trip type" value={type} options={typeOptions} onChange={changeType} />
+        </div>
+
         {multiCity ? (
           <FlightLegsSection
             legs={legs}
             errors={errors.legs}
             pickedPositions={pickedPositions}
             onChange={onLegChange}
+            onBlur={onLegBlur}
             onAdd={onAddLeg}
             onRemove={onRemoveLeg}
             searchLocations={searchLocations}
@@ -248,7 +256,7 @@ export function TripDetailsSection({
           </>
         )}
 
-        {/* Travelers and Round Trip */}
+        {/* Travelers */}
         <div className={styles.gridTwo}>
           <div className={styles.field}>
             <Label className={styles.fieldLabel}>Number of Travelers</Label>
@@ -264,10 +272,6 @@ export function TripDetailsSection({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Trip Type</Label>
-            <Segmented label="Trip type" value={type} options={typeOptions} onChange={changeType} />
           </div>
         </div>
       </div>

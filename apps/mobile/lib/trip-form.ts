@@ -202,6 +202,21 @@ export function canRemoveLeg(legs: FlightLegRow[], index: number): boolean {
   return index > 0 && index < legs.length && legs.length > MIN_FLIGHT_LEGS;
 }
 
+/**
+ * Replace one row. The row below leaves from where this one lands: its From
+ * follows this row's To while it is empty or still the old To, so a From the
+ * traveler typed themselves stays.
+ */
+export function setLegRow(legs: FlightLegRow[], index: number, leg: FlightLegRow): FlightLegRow[] {
+  const old = legs[index];
+  const next = legs.map((row, i) => (i === index ? leg : row));
+  const below = next[index + 1];
+  if (old && below && leg.destination !== old.destination && (below.origin === '' || below.origin === old.destination)) {
+    next[index + 1] = { ...below, origin: leg.destination };
+  }
+  return next;
+}
+
 export function removeLegRow(legs: FlightLegRow[], index: number): FlightLegRow[] {
   return canRemoveLeg(legs, index) ? legs.filter((_, i) => i !== index) : legs;
 }

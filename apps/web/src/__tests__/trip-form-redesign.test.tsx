@@ -101,7 +101,6 @@ describe("trip form inventory", () => {
       "Departure Date",
       "Return Date",
       "Number of Travelers",
-      "Trip Type",
       "Cabin Class",
       "Stops",
       "Preferred Airlines",
@@ -117,6 +116,8 @@ describe("trip form inventory", () => {
     ]) {
       expect(screen.getAllByText(label, { selector: "label" }).length).toBeGreaterThan(0);
     }
+    // The trip type switch sits under the name with no visible label, named for screen readers.
+    expect(screen.getByRole("radiogroup", { name: "Trip type" })).toBeInTheDocument();
     expect(screen.getByPlaceholderText("e.g., Summer Hawaii Vacation")).toHaveAttribute("maxLength", "100");
     expect(screen.getAllByPlaceholderText("Search airports...")).toHaveLength(2);
     expect(screen.getByPlaceholderText("e.g., Downtown Orlando, Waikiki")).toBeInTheDocument();

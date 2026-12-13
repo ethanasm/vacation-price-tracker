@@ -85,6 +85,15 @@ type TripRowProps = Readonly<{ trip: TripSummary; actions: ReactNode }> & HTMLAt
  * over the row; `actions` (the labelled Actions menu) sits above it.
  * Extra props land on the row so a context-menu trigger can wrap it.
  */
+/** The home list's rows. From medium they share one set of columns (subgrid). */
+export function TripRowList({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <div role="rowgroup" className={styles.list}>
+      {children}
+    </div>
+  );
+}
+
 export const TripRow = forwardRef<HTMLDivElement, TripRowProps>(function TripRow(
   { trip, actions, className, ...rest },
   ref,

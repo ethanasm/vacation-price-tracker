@@ -67,7 +67,8 @@ function Segmented<T extends string>({
       aria-label={label}
       aria-disabled={disabled || undefined}
       className={cn(
-        "inline-flex overflow-hidden rounded-[var(--wf-radius-control)] border-2 border-[var(--wf-ink)]",
+        // Equal columns, each as wide as the widest label, so the segments are even.
+        "inline-grid grid-flow-col auto-cols-fr overflow-hidden rounded-[var(--wf-radius-control)] border-2 border-[var(--wf-ink)]",
         className,
       )}
     >
@@ -89,7 +90,7 @@ function Segmented<T extends string>({
             }}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(
-              "min-h-11 px-4 text-[14.5px] font-bold aria-disabled:cursor-default aria-disabled:opacity-45 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-[color:var(--wf-blue)]",
+              "min-h-11 whitespace-nowrap px-2.5 text-center text-[14.5px] font-bold min-[400px]:px-4 aria-disabled:cursor-default aria-disabled:opacity-45 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-[color:var(--wf-blue)]",
               i > 0 && "border-l-2 border-[var(--wf-ink)]",
               selected
                 ? "bg-[var(--wf-primary)] text-[var(--wf-on-primary)]"

@@ -16,8 +16,14 @@ import {
   ticketTripTotal,
   separatedLeg,
   legRowState,
+  carrierNames,
+  optionCarriers,
+  shownOption,
   priceColumnLabel,
+  priceOnRow,
   providerTag,
+  ticketHeading,
+  ticketPriceShown,
   routeChain,
   routeLine,
   rowSummary,
@@ -86,10 +92,11 @@ test("a leg with no ticket yet is pending", () => {
 test("row summaries use the design's copy", () => {
   assert.equal(rowSummary(leg({ picked_label: "UA837" }), "picked"), "UA837");
   assert.equal(rowSummary(leg({ board: board(["2027-05-04:NH7"]) }), "cheapest"), "Cheapest today: 2027-05-04:NH7");
-  assert.equal(rowSummary(leg({ board: null }), "cheapest"), "Cheapest today:");
+  assert.equal(rowSummary(leg({ board: null }), "cheapest"), "Checking prices");
   assert.equal(rowSummary(leg({ picked_label: "UA34" }), "pick_not_listed"), "UA34 was not listed today");
   assert.equal(rowSummary(leg({ picked_label: "UA34" }), "pricing"), "UA34");
-  assert.equal(rowSummary(leg(), "pricing"), "Pricing");
+  assert.equal(rowSummary(leg({ board: board(["NH7"]) }), "pricing"), "Cheapest today: NH7");
+  assert.equal(rowSummary(leg({ board: null }), "pricing"), "Checking prices");
   assert.equal(rowSummary(leg(), "failed"), "Couldn't price this. Try again");
   assert.equal(rowSummary(leg(), "no_price"), "No price today");
   assert.equal(rowSummary(leg(), "pending"), "Not priced yet");
@@ -269,4 +276,64 @@ test("pausedFlightsLine gives the last price and its date", () => {
     title: "Flight prices for this trip are paused",
     detail: "Last price $900",
   });
+});
+
+test("only a flight on its own ticket carries the price on its row", () => {
+  assert.equal(priceOnRow(ticket({ kind: "one_way", leg_ids: ["leg-0"] })), true);
+  assert.equal(priceOnRow(ticket()), false);
+  assert.equal(priceOnRow(ticket({ kind: "multi_city", leg_ids: ["a", "b", "c"] })), false);
+});
+
+test("a ticket's price shows when every flight on it is priced", () => {
+  const priced = ticket({ price: "860.00" });
+  assert.equal(ticketPriceShown(priced, ["cheapest", "picked", "stale_return"]), "price");
+  assert.equal(ticketPriceShown(priced, ["picked", "pricing"]), "pricing");
+  assert.equal(ticketPriceShown(ticket({ status: "pricing", price: "860.00" }), ["cheapest"]), "pricing");
+  assert.equal(ticketPriceShown(priced, ["picked", "pick_not_listed"]), null);
+  assert.equal(ticketPriceShown(priced, ["failed", "failed"]), null);
+  assert.equal(ticketPriceShown(ticket({ price: null }), ["cheapest"]), null);
+  assert.equal(ticketPriceShown(undefined, ["cheapest"]), null);
+  assert.equal(ticketPriceShown(priced, []), null);
+});
+
+test("a shared ticket's heading names the flights it covers", () => {
+  const legs = [
+    { id: "a", origin: "SFO", destination: "NRT" },
+    { id: "b", origin: "NRT", destination: "KIX" },
+    { id: "c", origin: "KIX", destination: "SFO" },
+  ];
+  assert.equal(ticketHeading(ticket({ leg_ids: ["a", "b"] }), legs.slice(0, 2)), "One ticket for both flights");
+  assert.equal(ticketHeading(ticket({ leg_ids: ["a", "b", "c"] }), legs), "One ticket for all 3 flights");
+  assert.equal(ticketHeading(ticket({ leg_ids: ["a", "c"] }), legs), "One ticket for SFO to NRT and KIX to SFO");
+  assert.equal(
+    ticketHeading(ticket({ leg_ids: ["a", "b", "c"] }), [...legs, { id: "d", origin: "SFO", destination: "LAX" }]),
+    "One ticket for SFO to NRT, NRT to KIX and KIX to SFO",
+  );
+});
+
+test("rowSummary puts the airline before the flight numbers", () => {
+  assert.equal(rowSummary(leg({ picked_label: "UA837" }), "picked", null, "United"), "United UA837");
+  assert.equal(rowSummary(leg({ board: board(["NH7"]) }), "cheapest", null, "ANA"), "Cheapest today: ANA NH7");
+  assert.equal(rowSummary(leg({ board: board(["NH7"]) }), "pricing", null, "ANA"), "Cheapest today: ANA NH7");
+  assert.equal(rowSummary(leg({ picked_label: "UA837" }), "bought", null, "United"), "United UA837");
+  assert.equal(rowSummary(leg(), "failed", null, "United"), "Couldn't price this. Try again");
+});
+
+test("the shown option is the pick, or the cheapest without one", () => {
+  assert.equal(shownOption(leg({ picked_key: "j" }))?.key, "j");
+  assert.equal(shownOption(leg({ board: board(["k", "j"]) }))?.key, "k");
+  assert.equal(shownOption(leg({ picked_key: "gone" })), undefined);
+});
+
+test("an option's carriers come from its list, else its segments, each once", () => {
+  assert.deepEqual(optionCarriers({ carriers: ["sk", "LH", "SK"] }), ["SK", "LH"]);
+  assert.deepEqual(optionCarriers({ carriers: [], segments: [{ carrier_code: "UA" }, { carrier_code: "UA" }] }), ["UA"]);
+  assert.deepEqual(optionCarriers(undefined), []);
+});
+
+test("carrier names join with an ampersand", () => {
+  const nameOf = (code: string) => ({ SK: "SAS", LH: "Lufthansa", UA: "United" })[code] ?? code;
+  assert.equal(carrierNames([], nameOf), null);
+  assert.equal(carrierNames(["SK", "LH"], nameOf), "SAS & Lufthansa");
+  assert.equal(carrierNames(["SK", "LH", "UA"], nameOf), "SAS, Lufthansa & United");
 });
