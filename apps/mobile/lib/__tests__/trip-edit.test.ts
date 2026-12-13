@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTripUpdate, seedThreshold, type TripEditForm } from '../trip-edit';
+import { buildTripUpdate, pickNoteFields, seedThreshold, type TripEditForm } from '../trip-edit';
 import type { components } from '../api/types';
 
 type TripDetail = components['schemas']['TripDetail'];
@@ -173,4 +173,30 @@ test('seedThreshold: blank for notify-on-every-refresh or missing prefs, numeric
     },
   });
   assert.equal(seedThreshold(notifyAlways), '');
+});
+
+describe('pickNoteFields', () => {
+  const saved = { origin: 'SFO', destination: 'NRT', departDate: '2027-05-04', returnDate: '2027-05-18' };
+  const legs = (out: string | null, back: string | null) =>
+    ({ legs: [{ picked_key: out }, { picked_key: back }] }) as unknown as TripDetail;
+
+  it('warns under nothing when no leg is picked', () => {
+    const edited = { origin: 'OAK', destination: 'HND', departDate: '2027-05-05', returnDate: '2027-05-19' };
+    assert.deepEqual(pickNoteFields(legs(null, null), saved, edited), []);
+  });
+
+  it('warns under a changed airport when either leg is picked', () => {
+    assert.deepEqual(pickNoteFields(legs(null, 'k'), saved, { ...saved, origin: 'OAK' }), ['origin']);
+    assert.deepEqual(pickNoteFields(legs('k', null), saved, { ...saved, destination: 'HND' }), ['destination']);
+  });
+
+  it('warns under a changed date only when that flight is picked', () => {
+    const edited = { ...saved, departDate: '2027-05-05', returnDate: '2027-05-19' };
+    assert.deepEqual(pickNoteFields(legs('k', null), saved, edited), ['departDate']);
+    assert.deepEqual(pickNoteFields(legs(null, 'k'), saved, edited), ['returnDate']);
+  });
+
+  it('a trip without legs never warns', () => {
+    assert.deepEqual(pickNoteFields({} as TripDetail, saved, { ...saved, origin: 'OAK' }), []);
+  });
 });

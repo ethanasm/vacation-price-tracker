@@ -87,6 +87,9 @@ export interface ApiClient {
   sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
+  getFeatures(): Promise<{ multi_city_trips: boolean }>;
+  pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse>;
+  setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse>;
   listFeatureFlags(): Promise<FeatureFlagItem[]>;
   setFeatureFlag(name: string, enabled: boolean): Promise<FeatureFlagItem>;
   listAppSettings(): Promise<AppSettingItem[]>;
@@ -198,6 +201,19 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     const res = await request(path, init);
     await ensureOk(res, path);
     return (await res.json()) as T;
+  }
+
+  /** A pick or grouping change answers with the whole trip detail, re-priced. */
+  async function legPatch(tripId: string, legId: string, action: 'pick' | 'grouping', body: unknown) {
+    const env = await requestJson<Envelope<TripDetailResponse>>(
+      `/v1/trips/${encodeURIComponent(tripId)}/legs/${encodeURIComponent(legId)}/${action}`,
+      {
+        method: 'PATCH',
+        headers: buildHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify(body),
+      },
+    );
+    return env.data;
   }
 
   return {
@@ -369,6 +385,21 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         headers: buildHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify(prefs),
       });
+    },
+
+    async getFeatures() {
+      return requestJson<{ multi_city_trips: boolean }>('/v1/features', {
+        method: 'GET',
+        headers: buildHeaders(),
+      });
+    },
+
+    async pickFlight(tripId, legId, key) {
+      return legPatch(tripId, legId, 'pick', { key });
+    },
+
+    async setLegGrouping(tripId, legId, separate) {
+      return legPatch(tripId, legId, 'grouping', { separate });
     },
 
     async listFeatureFlags() {

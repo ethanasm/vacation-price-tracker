@@ -33,7 +33,7 @@ import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import type { ExcludedOffer, Purchase, PurchaseKind, TripDetail } from '@/lib/api/client';
 import { ApiError, isProblem } from '@/lib/api/errors';
-import { buildTripUpdate, seedThreshold } from '@/lib/trip-edit';
+import { buildTripUpdate, pickNoteFields, seedThreshold } from '@/lib/trip-edit';
 import { REMOVED_NOTICE_MS, isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
 import {
   UNDO_FAILED_TITLE,
@@ -187,6 +187,26 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   const [threshold, setThreshold] = React.useState(() => seedThreshold(trip));
 
   const [errors, setErrors] = React.useState<TripFormErrors>({});
+
+  // A changed airport or date whose flight has a saved pick says so under the field.
+  const pickNotes = new Set(
+    pickNoteFields(
+      trip,
+      {
+        origin: trip.origin_airport,
+        destination: trip.destination_code,
+        departDate: trip.depart_date,
+        returnDate: trip.return_date ?? '',
+      },
+      { origin, destination, departDate, returnDate },
+    ),
+  );
+  const pickNote = (field: 'origin' | 'destination' | 'departDate' | 'returnDate') =>
+    pickNotes.has(field) ? (
+      <Text style={[styles.pickNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
+        Changing this flight clears your pick
+      </Text>
+    ) : null;
 
   const scrollRef = React.useRef<ScrollView>(null);
   const cardYs = React.useRef<Partial<Record<ErrorCard, number>>>({});
@@ -395,6 +415,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   accessibilityLabel="From (origin)"
                   error={errors.origin}
                 />
+                {pickNote('origin')}
               </View>
               <View style={styles.swapRow}>
                 <Button
@@ -416,6 +437,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   accessibilityLabel="To (destination)"
                   error={errors.destination}
                 />
+                {pickNote('destination')}
               </View>
               <View
                 style={styles.dateRow}
@@ -436,6 +458,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                     accessibilityLabel="Departure date"
                     error={errors.departDate}
                   />
+                  {pickNote('departDate')}
                 </View>
                 {isRoundTrip ? (
                   <View style={styles.dateCol}>
@@ -451,6 +474,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                       accessibilityLabel="Return date"
                       error={errors.returnDate}
                     />
+                    {pickNote('returnDate')}
                   </View>
                 ) : null}
               </View>
@@ -614,6 +638,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
+  pickNote: { fontSize: 13, lineHeight: 18, marginTop: 6 },
   fill: { flex: 1 },
   detailsCardWrap: { zIndex: 20, elevation: 20 },
   // Static stacking order so each airport dropdown paints over the
