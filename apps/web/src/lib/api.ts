@@ -200,6 +200,21 @@ export interface TripDetailResponse {
   price_history: PriceSnapshotResponse[];
 }
 
+/** PATCH a leg endpoint; both return the trip detail body inside the API envelope. */
+async function legRequest(path: string, body: unknown, failure: string): Promise<TripDetailResponse> {
+  const response = await fetchWithAuth(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, error.title || failure, error.detail, error.type);
+  }
+  const envelope: ApiResponse<TripDetailResponse> = await response.json();
+  return envelope.data;
+}
+
 // Generic API response wrapper
 export interface ApiResponse<T> {
   data: T;
@@ -447,6 +462,22 @@ export const api = {
           error.title || "Failed to update preferences",
           error.detail
         );
+      }
+
+      return response.json();
+    },
+  },
+
+  features: {
+    /**
+     * The flags a client reads to decide which screens to show.
+     */
+    async get(): Promise<{ multi_city_trips: boolean }> {
+      const response = await fetchWithAuth("/v1/features");
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to load features", error.detail);
       }
 
       return response.json();
@@ -866,6 +897,21 @@ export const api = {
           error.detail
         );
       }
+    },
+
+    /**
+     * Pick a flight for one leg (``key`` from the leg's board), or clear the
+     * pick with null. Returns the trip detail as it now stands.
+     */
+    async pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse> {
+      return legRequest(`/v1/trips/${tripId}/legs/${legId}/pick`, { key }, "Failed to pick the flight");
+    },
+
+    /**
+     * Book a leg on its own ticket (true) or with the trip's other flights (false).
+     */
+    async setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse> {
+      return legRequest(`/v1/trips/${tripId}/legs/${legId}/grouping`, { separate }, "Failed to change the booking");
     },
 
     /**

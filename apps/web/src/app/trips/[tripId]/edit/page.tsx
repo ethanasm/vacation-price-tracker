@@ -272,6 +272,10 @@ export default function EditTripPage({
             onReturnDateChange={setters.setReturnDate}
             onAdultsChange={setters.setAdults}
             searchLocations={searchLocations}
+            pickedLegs={{
+              departure: Boolean(trip.legs?.[0]?.picked_key),
+              return: Boolean(trip.legs?.[1]?.picked_key),
+            }}
           />
 
           <FlightPrefsSection

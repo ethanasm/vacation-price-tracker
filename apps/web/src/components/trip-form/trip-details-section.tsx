@@ -1,10 +1,10 @@
 "use client";
 
-import { useId } from "react";
+import { useState } from "react";
 import { addDays } from "date-fns";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Switch } from "../ui/switch";
+import { Segmented } from "../ui/segmented";
 import { DatePicker } from "../ui/date-picker";
 import {
   Select,
@@ -37,7 +37,13 @@ export interface TripDetailsSectionProps {
   onReturnDateChange: (value: Date | undefined) => void;
   onAdultsChange: (value: string) => void;
   searchLocations: (query: string) => Location[];
+  /** Which of the trip's flights have a pick (edit page): changing one clears it. */
+  pickedLegs?: { departure: boolean; return: boolean };
 }
+
+type EditedField = "origin" | "destination" | "depart" | "return";
+
+const CLEARS_PICK = "Changing this flight clears your pick";
 
 export function TripDetailsSection({
   name,
@@ -58,10 +64,23 @@ export function TripDetailsSection({
   onReturnDateChange,
   onAdultsChange,
   searchLocations,
+  pickedLegs,
 }: TripDetailsSectionProps) {
   const today = new Date();
   const maxDate = addDays(today, 359);
-  const roundTripLabelId = useId();
+  const [edited, setEdited] = useState<ReadonlySet<EditedField>>(new Set());
+  const markEdited = (field: EditedField) =>
+    setEdited((current) => (current.has(field) ? current : new Set(current).add(field)));
+  // An airport is on both flights of a round trip; a date on one.
+  const anyPicked = Boolean(pickedLegs?.departure || pickedLegs?.return);
+  const clearsPick = (field: EditedField): boolean => {
+    if (!edited.has(field)) return false;
+    if (field === "depart") return Boolean(pickedLegs?.departure);
+    if (field === "return") return Boolean(pickedLegs?.return);
+    return anyPicked;
+  };
+  const pickNote = (field: EditedField) =>
+    clearsPick(field) ? <span className="text-[13px] text-[var(--wf-muted)]">{CLEARS_PICK}</span> : null;
 
   return (
     <section className={styles.section}>
@@ -95,7 +114,10 @@ export function TripDetailsSection({
             <AirportAutocomplete
               id="origin"
               value={originAirport}
-              onChange={onOriginAirportChange}
+              onChange={(value) => {
+                markEdited("origin");
+                onOriginAirportChange(value);
+              }}
               onBlur={onOriginAirportBlur}
               placeholder="Search airports..."
               icon="departure"
@@ -107,6 +129,7 @@ export function TripDetailsSection({
             >
               {errors.originAirport ?? "\u00a0"}
             </span>
+            {pickNote("origin")}
           </div>
           <div className={styles.field}>
             <Label className={styles.fieldLabel} htmlFor="destination">
@@ -115,7 +138,10 @@ export function TripDetailsSection({
             <AirportAutocomplete
               id="destination"
               value={destinationCode}
-              onChange={onDestinationCodeChange}
+              onChange={(value) => {
+                markEdited("destination");
+                onDestinationCodeChange(value);
+              }}
               onBlur={onDestinationCodeBlur}
               placeholder="Search airports..."
               icon="arrival"
@@ -127,6 +153,7 @@ export function TripDetailsSection({
             >
               {errors.destinationCode ?? "\u00a0"}
             </span>
+            {pickNote("destination")}
           </div>
         </div>
 
@@ -136,7 +163,10 @@ export function TripDetailsSection({
             <Label className={styles.fieldLabel}>Departure Date</Label>
             <DatePicker
               date={departDate}
-              onSelect={onDepartDateChange}
+              onSelect={(value) => {
+                markEdited("depart");
+                onDepartDateChange(value);
+              }}
               placeholder="Select departure"
               fromDate={today}
               toDate={maxDate}
@@ -144,13 +174,17 @@ export function TripDetailsSection({
             {errors.departDate && (
               <span className={styles.fieldError}>{errors.departDate}</span>
             )}
+            {pickNote("depart")}
           </div>
           {isRoundTrip && (
             <div className={styles.field}>
               <Label className={styles.fieldLabel}>Return Date</Label>
               <DatePicker
                 date={returnDate}
-                onSelect={onReturnDateChange}
+                onSelect={(value) => {
+                  markEdited("return");
+                  onReturnDateChange(value);
+                }}
                 placeholder="Select return"
                 fromDate={departDate || today}
                 toDate={maxDate}
@@ -159,6 +193,7 @@ export function TripDetailsSection({
               {errors.returnDate && (
                 <span className={styles.fieldError}>{errors.returnDate}</span>
               )}
+              {pickNote("return")}
             </div>
           )}
         </div>
@@ -182,21 +217,15 @@ export function TripDetailsSection({
           </div>
           <div className={styles.field}>
             <Label className={styles.fieldLabel}>Trip Type</Label>
-            <div className={styles.toggleRow}>
-              <Switch
-                checked={isRoundTrip}
-                onCheckedChange={onIsRoundTripChange}
-                id={`${roundTripLabelId}-switch`}
-                aria-labelledby={roundTripLabelId}
-              />
-              <Label
-                id={roundTripLabelId}
-                htmlFor={`${roundTripLabelId}-switch`}
-                className={styles.toggleText}
-              >
-                Round Trip
-              </Label>
-            </div>
+            <Segmented
+              label="Trip type"
+              value={isRoundTrip ? "round_trip" : "one_way"}
+              options={[
+                { value: "round_trip", label: "Round trip" },
+                { value: "one_way", label: "One-way" },
+              ]}
+              onChange={(value) => onIsRoundTripChange(value === "round_trip")}
+            />
           </div>
         </div>
       </div>

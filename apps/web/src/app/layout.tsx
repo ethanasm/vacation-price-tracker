@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { AuthProvider } from "../context/AuthContext";
+import { FeaturesProvider } from "../context/FeaturesContext";
 import { ThemeProvider } from "../context/ThemeContext";
 import { SSEProvider } from "../lib/sse-provider";
 import { Toaster } from "../components/ui/sonner";
@@ -72,11 +73,13 @@ export default function RootLayout({
       <body>
         <ThemeProvider>
           <AuthProvider>
-            <SSEProvider showToasts>
-              {children}
-              <SiteFooter />
-              <Toaster position="top-right" richColors closeButton />
-            </SSEProvider>
+            <FeaturesProvider>
+              <SSEProvider showToasts>
+                {children}
+                <SiteFooter />
+                <Toaster position="top-right" richColors closeButton />
+              </SSEProvider>
+            </FeaturesProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

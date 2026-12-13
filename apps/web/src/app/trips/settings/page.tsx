@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Mail, ShieldCheck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -11,11 +11,16 @@ import { Switch } from "../../../components/ui/switch";
 import { Label } from "../../../components/ui/label";
 import { Button } from "../../../components/ui/button";
 import { useAuth } from "../../../context/AuthContext";
+import { useFeatures } from "../../../context/FeaturesContext";
 import { SignBand } from "../../../components/shell/sign-band";
 import { api, type AppSettingItem, type FeatureFlagItem } from "../../../lib/api";
 
+// Names whose plain humanized form reads wrong.
+const FLAG_LABELS: Record<string, string> = { multi_city_trips: "Multi-city trips" };
+
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 function flagLabel(name: string): string {
+  if (FLAG_LABELS[name]) return FLAG_LABELS[name];
   const spaced = name.replace(/_/g, " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
@@ -33,6 +38,7 @@ function AdminFlagsCard() {
   const [settings, setSettings] = useState<AppSettingItem[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [savingFlag, setSavingFlag] = useState<string | null>(null);
+  const { refresh: refreshFeatures } = useFeatures();
 
   useEffect(() => {
     let cancelled = false;
@@ -58,6 +64,8 @@ function AdminFlagsCard() {
         (current ?? []).map((flag) => (flag.name === name ? updated : flag)),
       );
       toast.success(`${flagLabel(name)} ${next ? "enabled" : "disabled"}`);
+      // Screens gated by a flag follow it without a reload.
+      await refreshFeatures();
     } catch {
       toast.error("Failed to update flag", {
         description: "Please try again.",
@@ -98,7 +106,8 @@ function AdminFlagsCard() {
       ) : flags === null || settings === null ? (
         <p className="text-[var(--wf-muted)]">Loading flags…</p>
       ) : (
-        <div className="grid gap-5">
+        <div className="grid gap-6">
+          <AdminSection title="Providers">
           {settings.map((setting) => (
             <div key={setting.name} className="grid justify-items-start gap-1.5">
               <span className="text-sm font-bold">{flagLabel(setting.name)}</span>
@@ -123,6 +132,8 @@ function AdminFlagsCard() {
               </span>
             </div>
           ))}
+          </AdminSection>
+          <AdminSection title="Feature flags">
           {flags.map((flag) => (
             <ToggleRow
               key={flag.name}
@@ -135,9 +146,22 @@ function AdminFlagsCard() {
               ariaLabel={`${flagLabel(flag.name)} flag`}
             />
           ))}
+          </AdminSection>
         </div>
       )}
     </Panel>
+  );
+}
+
+function AdminSection({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="grid gap-4">
+      <h3 id={id} className="text-[15px] font-extrabold">
+        {title}
+      </h3>
+      {children}
+    </section>
   );
 }
 
