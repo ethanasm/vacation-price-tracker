@@ -13,6 +13,7 @@ import { Button } from "../../../components/ui/button";
 import { useAuth } from "../../../context/AuthContext";
 import { SignBand } from "../../../components/shell/sign-band";
 import { api, type AppSettingItem, type FeatureFlagItem } from "../../../lib/api";
+import { AdminUsersCard } from "../../../components/admin-users-card";
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 function flagLabel(name: string): string {
@@ -267,6 +268,7 @@ export default function SettingsPage() {
           </Panel>
 
           {user.is_admin && <AdminFlagsCard />}
+          {user.is_admin && <AdminUsersCard currentUserId={user.id} />}
         </div>
       </div>
     </>

@@ -21,6 +21,9 @@ jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
+// The Users card has its own test (admin-users-card.test.tsx).
+jest.mock("../../../components/admin-users-card", () => ({ AdminUsersCard: () => null }));
+
 jest.mock("../../../lib/api", () => ({
   api: {
     users: { updatePreferences: jest.fn() },

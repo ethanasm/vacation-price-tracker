@@ -3,6 +3,8 @@
  * These types align with the backend API and assistant-ui expectations.
  */
 
+import type { DailyLimit } from "./limits";
+
 export type MessageRole = "user" | "assistant" | "tool";
 
 export interface ToolCall {
@@ -71,6 +73,10 @@ export interface ToolResultChunk {
 export interface ErrorChunk {
   type: "error";
   error: string;
+  /** `daily_limit_reached` when the daily assistant limit ran out mid-conversation. */
+  code?: string | null;
+  /** Seconds until the limit resets; set with `code`. */
+  retry_after?: number | null;
 }
 
 export interface RateLimitData {
@@ -134,6 +140,10 @@ export interface UseChatReturn {
   messages: ChatMessage[];
   isLoading: boolean;
   error: Error | null;
+  /** Set while the daily assistant limit blocks sending; clears at its reset time. */
+  dailyLimit: DailyLimit | null;
+  /** Record the daily limit when `err` is one (e.g. from an elicitation submit); returns it, else null. */
+  noteDailyLimit: (err: unknown) => DailyLimit | null;
   threadId: string | null;
   sendMessage: (content: string) => Promise<void>;
   clearMessages: () => void;

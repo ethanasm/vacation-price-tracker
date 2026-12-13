@@ -2031,6 +2031,35 @@ describe("TripDetailPage", () => {
       });
     });
 
+    it("shows the price check limit message when the daily limit is reached", async () => {
+      const user = userEvent.setup();
+      mockRefresh.mockRejectedValue(
+        Object.assign(new ApiError(429, "Daily limit reached", "server words"), {
+          type: "https://vacation-price-tracker.dev/problems/daily-limit-reached",
+          limit: "price_checks",
+          retryAfter: 3600,
+        })
+      );
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("Test Vacation")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByTitle("Refresh prices"));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          expect.stringMatching(
+            /^You've reached today's price check limit\. Prices still update on the daily schedule\. Resets at \d{1,2}[:.]\d{2}/
+          )
+        );
+      });
+    });
+
     it("shows generic error toast on non-API error", async () => {
       const user = userEvent.setup();
       mockRefresh.mockRejectedValue(new Error("Network error"));
