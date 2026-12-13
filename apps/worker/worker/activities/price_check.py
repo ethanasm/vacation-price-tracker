@@ -17,8 +17,10 @@ from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.telemetry import langfuse_context, observe
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_leg import TripLeg
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.services.flight_provider import (
@@ -29,11 +31,12 @@ from app.services.flight_provider import (
 )
 from app.services.flight_provider import search_flights as run_flight_search
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+from sqlalchemy import delete, func, tuple_
 from sqlmodel import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from worker.types import FetchResult, FilterInput, FilterOutput, SaveSnapshotInput, TripDetails
+from worker.types import FetchResult, FilterInput, FilterOutput, PriceTicketResult, SaveSnapshotInput, TripDetails
 
 logger = logging.getLogger(__name__)
 
@@ -637,6 +640,8 @@ async def filter_results_activity(payload: FilterInput) -> FilterOutput:
 
 # Deduplication window to prevent duplicate snapshots when workflows run in quick succession
 SNAPSHOT_DEDUP_WINDOW_SECONDS = 60
+# Leg boards are kept this long; each live leg's newest board is kept regardless.
+BOARD_RETENTION_DAYS = 30
 
 
 def _both_sides_skipped(raw_data: dict[str, Any] | None) -> bool:
@@ -646,6 +651,67 @@ def _both_sides_skipped(raw_data: dict[str, Any] | None) -> bool:
         isinstance(raw.get(side), dict) and raw[side].get("status") == "skipped"
         for side in ("flights", "hotels")
     )
+
+
+async def _is_healthy_duplicate(session: Any, recent_snapshot: PriceSnapshot, payload: SaveSnapshotInput) -> bool:
+    """Whether a snapshot from the dedupe window stands in for this one.
+
+    A degraded one (an error, or no offers at all) does not: a retry supersedes it.
+    """
+    seconds_ago = (datetime.now(UTC) - _aware(recent_snapshot.created_at)).total_seconds()
+
+    # Allow a retry to supersede a recent snapshot that is degraded:
+    # an upstream fetch recorded an error, or no offers came back at
+    # all (a provider blip can return an empty-but-"successful" search;
+    # observed with Kiwi in prod 2026-07-06). Note `errors` is always
+    # a dict with (possibly null) flights/hotels keys — check the
+    # values, not the dict's truthiness.
+    raw_data = recent_snapshot.raw_data or {}
+    errors = raw_data.get("errors")
+    has_errors = any(errors.values()) if isinstance(errors, dict) else bool(errors)
+    raw_flights = raw_data.get("flights")
+    raw_hotels = raw_data.get("hotels")
+    flight_data = raw_flights.get("data") if isinstance(raw_flights, dict) else None
+    hotel_data = raw_hotels.get("data") if isinstance(raw_hotels, dict) else None
+    has_no_offers = not flight_data and not hotel_data
+    if recent_snapshot.flight_basis_key is not None:
+        statuses = (
+            await session.execute(
+                select(SnapshotTicketPrice.status).where(SnapshotTicketPrice.snapshot_id == recent_snapshot.id)
+            )
+        ).scalars().all()
+        has_errors = has_errors or "failed" in statuses
+        has_no_offers = "ok" not in statuses and not hotel_data
+
+    if has_errors or has_no_offers:
+        logger.info(
+            "Recent snapshot %s was degraded (%s); allowing new snapshot for trip_id=%s",
+            recent_snapshot.id,
+            "errors" if has_errors else "no offers",
+            payload["trip_id"],
+            extra={
+                "event": "activity.save_snapshot.retry_after_errors",
+                "trip_id": payload["trip_id"],
+                "snapshot_id": str(recent_snapshot.id),
+                "reason": "errors" if has_errors else "no_offers",
+            },
+        )
+    else:
+        # Recent snapshot was successful - skip duplicate
+        logger.warning(
+            "Skipping duplicate snapshot for trip_id=%s; existing snapshot_id=%s created %.1f seconds ago",
+            payload["trip_id"],
+            recent_snapshot.id,
+            seconds_ago,
+            extra={
+                "event": "activity.save_snapshot.duplicate_skipped",
+                "trip_id": payload["trip_id"],
+                "snapshot_id": str(recent_snapshot.id),
+                "seconds_ago": seconds_ago,
+            },
+        )
+        return True
+    return False
 
 
 @activity.defn
@@ -680,58 +746,21 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
             .limit(1)
         )
         recent_snapshot = existing_result.scalars().first()
+        basis_key = payload.get("flight_basis_key")
+        if recent_snapshot is not None and recent_snapshot.flight_basis_key != basis_key:
+            # Priced other flights (a pick changed mid-run): not a duplicate.
+            recent_snapshot = None
 
-        if recent_snapshot:
-            seconds_ago = (datetime.now(UTC) - recent_snapshot.created_at).total_seconds()
-
-            # Allow a retry to supersede a recent snapshot that is degraded:
-            # an upstream fetch recorded an error, or no offers came back at
-            # all (a provider blip can return an empty-but-"successful" search;
-            # observed with Kiwi in prod 2026-07-06). Note `errors` is always
-            # a dict with (possibly null) flights/hotels keys — check the
-            # values, not the dict's truthiness.
-            raw_data = recent_snapshot.raw_data or {}
-            errors = raw_data.get("errors")
-            has_errors = any(errors.values()) if isinstance(errors, dict) else bool(errors)
-            raw_flights = raw_data.get("flights")
-            raw_hotels = raw_data.get("hotels")
-            flight_data = raw_flights.get("data") if isinstance(raw_flights, dict) else None
-            hotel_data = raw_hotels.get("data") if isinstance(raw_hotels, dict) else None
-            has_no_offers = not flight_data and not hotel_data
-
-            if has_errors or has_no_offers:
-                logger.info(
-                    "Recent snapshot %s was degraded (%s); allowing new snapshot for trip_id=%s",
-                    recent_snapshot.id,
-                    "errors" if has_errors else "no offers",
-                    payload["trip_id"],
-                    extra={
-                        "event": "activity.save_snapshot.retry_after_errors",
-                        "trip_id": payload["trip_id"],
-                        "snapshot_id": str(recent_snapshot.id),
-                        "reason": "errors" if has_errors else "no_offers",
-                    },
-                )
-            else:
-                # Recent snapshot was successful - skip duplicate
-                logger.warning(
-                    "Skipping duplicate snapshot for trip_id=%s; existing snapshot_id=%s created %.1f seconds ago",
-                    payload["trip_id"],
-                    recent_snapshot.id,
-                    seconds_ago,
-                    extra={
-                        "event": "activity.save_snapshot.duplicate_skipped",
-                        "trip_id": payload["trip_id"],
-                        "snapshot_id": str(recent_snapshot.id),
-                        "seconds_ago": seconds_ago,
-                    },
-                )
-                return str(recent_snapshot.id)
+        if recent_snapshot is not None and await _is_healthy_duplicate(session, recent_snapshot, payload):
+            return str(recent_snapshot.id)
 
         # Proceed with normal snapshot creation
+        ticket_results = payload.get("ticket_results")
         flight_items = payload["flights"]
         hotel_items = payload["hotels"]
-        flight_price = _extract_min_price(flight_items)
+        flight_price = (
+            _ticket_flight_price(ticket_results) if ticket_results is not None else _extract_min_price(flight_items)
+        )
         hotel_price = _extract_min_price(hotel_items)
         flight_priced = len(_priced_values(flight_items))
         hotel_priced = len(_priced_values(hotel_items))
@@ -785,9 +814,13 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
 
         raw_data = dict(payload["raw_data"] or {})
         raw_flights = dict(raw_data.get("flights") or {})
-        raw_flights["data"] = flight_items
-        raw_flights["priced_count"] = flight_priced
-        raw_flights["unpriced_count"] = len(flight_items) - flight_priced
+        if ticket_results is None:
+            raw_flights["data"] = flight_items
+            raw_flights["priced_count"] = flight_priced
+            raw_flights["unpriced_count"] = len(flight_items) - flight_priced
+        else:
+            # Flight options live in the leg boards on this path.
+            raw_flights = {key: raw_flights.get(key) for key in ("provider", "total_results")}
         raw_data["flights"] = raw_flights
         raw_hotels = dict(raw_data.get("hotels") or {})
         raw_hotels["data"] = hotel_items
@@ -801,14 +834,20 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
 
         snapshot = PriceSnapshot(
             trip_id=trip_uuid,
+            created_at=datetime.now(UTC),
             flight_price=flight_price,
             hotel_price=hotel_price,
             total_price=total_price,
             raw_data=raw_data,
             route_insights=payload.get("route_insights"),
             provider=provider if isinstance(provider, str) else None,
+            flight_basis_key=basis_key,
         )
         session.add(snapshot)
+        if ticket_results is not None:
+            await session.flush()
+            _add_ticket_rows(session, snapshot, ticket_results)
+            await _prune_boards(session, trip_uuid, snapshot.created_at)
         await session.commit()
         await session.refresh(snapshot)
         logger.info(
@@ -822,6 +861,78 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
             },
         )
         return str(snapshot.id)
+
+
+def _aware(dt: datetime) -> datetime:
+    """SQLite hands back naive datetimes; they were written in UTC."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def _ticket_flight_price(results: list[PriceTicketResult]) -> Decimal | None:
+    """The trip's flight price: every ticket's price summed, or None if any has none."""
+    prices = [_to_decimal(result.get("price")) for result in results]
+    if not prices or any(price is None for price in prices):
+        return None
+    return sum(prices, Decimal(0))  # type: ignore[arg-type]
+
+
+def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[PriceTicketResult]) -> None:
+    """One price row per ticket and one board row per leg, stamped with the snapshot's time."""
+    for result in results:
+        session.add(
+            SnapshotTicketPrice(
+                snapshot_id=snapshot.id,
+                ticket_id=uuid.UUID(result["ticket_id"]),
+                trip_id=snapshot.trip_id,
+                created_at=snapshot.created_at,
+                price=_to_decimal(result.get("price")),
+                basis=result["basis"],
+                picks_key=result["picks_key"],
+                cheapest_price=_to_decimal(result.get("cheapest_price")),
+                provider=result.get("provider"),
+                status=result["status"],
+            )
+        )
+        for board in result["boards"]:
+            session.add(
+                SnapshotLegOffers(
+                    snapshot_id=snapshot.id,
+                    leg_id=uuid.UUID(board["leg_id"]),
+                    trip_id=snapshot.trip_id,
+                    created_at=snapshot.created_at,
+                    offers=board["offers"],
+                )
+            )
+
+
+async def _prune_boards(session: Any, trip_id: uuid.UUID, now: datetime) -> None:
+    """Delete this trip's boards older than ``BOARD_RETENTION_DAYS``, except each live leg's newest."""
+    await session.flush()
+    cutoff = now - timedelta(days=BOARD_RETENTION_DAYS)
+    newest = dict(
+        (
+            await session.execute(
+                select(SnapshotLegOffers.leg_id, func.max(SnapshotLegOffers.created_at))
+                .join(TripLeg, TripLeg.id == SnapshotLegOffers.leg_id)
+                .where(SnapshotLegOffers.trip_id == trip_id, TripLeg.retired_at.is_(None))  # type: ignore[union-attr]
+                .group_by(SnapshotLegOffers.leg_id)
+            )
+        ).all()
+    )
+    old = (
+        await session.execute(
+            select(SnapshotLegOffers.snapshot_id, SnapshotLegOffers.leg_id, SnapshotLegOffers.created_at).where(
+                SnapshotLegOffers.trip_id == trip_id, SnapshotLegOffers.created_at < cutoff
+            )
+        )
+    ).all()
+    doomed = [(row.snapshot_id, row.leg_id) for row in old if newest.get(row.leg_id) != row.created_at]
+    if doomed:
+        await session.execute(
+            delete(SnapshotLegOffers).where(
+                tuple_(SnapshotLegOffers.snapshot_id, SnapshotLegOffers.leg_id).in_(doomed)  # type: ignore[arg-type]
+            )
+        )
 
 
 def _extract_carrier_codes(flight: dict[str, Any]) -> list[str]:

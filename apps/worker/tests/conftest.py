@@ -32,3 +32,22 @@ def _real_skiplagged_by_default(monkeypatch):
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "mock_skiplagged_api", False)
+
+
+@pytest.fixture
+async def worker_db(monkeypatch, tmp_path):
+    """A real SQLite database behind the price-check activities' AsyncSessionLocal."""
+    import app.models  # noqa: F401 - registers every table
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+    from sqlmodel import SQLModel
+    from sqlmodel.ext.asyncio.session import AsyncSession
+    from worker.activities import price_check as pc
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'worker.db'}", poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.create_all)
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    monkeypatch.setattr(pc, "AsyncSessionLocal", factory)
+    yield factory
+    await engine.dispose()

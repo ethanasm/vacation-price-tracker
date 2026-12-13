@@ -984,3 +984,43 @@ async def test_digest_any_drop_conversion_shows_the_reason_not_the_budget(sessio
     html = fake.calls[0]["html"]
     assert "Watching hotel prices for any drop, since flights are bought." in html
     assert "$3,000" not in html
+
+
+# ---------------------------------------------------------------------------
+# Flight basis key: compare only snapshots that priced the same flights
+# ---------------------------------------------------------------------------
+
+
+def _keyed_snapshot(key: str | None, flight: str, hotel: str = "800") -> PriceSnapshot:
+    return PriceSnapshot(
+        trip_id=uuid.uuid4(),
+        flight_price=Decimal(flight),
+        hotel_price=Decimal(hotel),
+        total_price=Decimal(flight) + Decimal(hotel),
+        flight_basis_key=key,
+        provider="fast_flights",
+    )
+
+
+def test_no_drop_comparison_across_a_basis_key_change():
+    from app.services.excluded_offers import EMPTY_EXCLUSIONS
+
+    snap_k1, snap_k2 = _keyed_snapshot("k1", "1446"), _keyed_snapshot("k2", "1200")
+    for threshold in (ThresholdType.TRIP_TOTAL, ThresholdType.FLIGHT_TOTAL):
+        assert wn._comparable_previous_price(snap_k2, snap_k1, threshold, EMPTY_EXCLUSIONS) is None
+    # Same key, or neither keyed: compared as before.
+    assert wn._comparable_previous_price(
+        _keyed_snapshot("k1", "1200"), snap_k1, ThresholdType.FLIGHT_TOTAL, EMPTY_EXCLUSIONS
+    ) == Decimal("1446")
+    assert wn._comparable_previous_price(
+        _keyed_snapshot(None, "1200"), _keyed_snapshot(None, "1446"), ThresholdType.FLIGHT_TOTAL, EMPTY_EXCLUSIONS
+    ) == Decimal("1446")
+
+
+def test_hotel_threshold_still_compares_across_a_basis_key_change():
+    from app.services.excluded_offers import EMPTY_EXCLUSIONS
+
+    previous = _keyed_snapshot("k1", "1446", hotel="900")
+    assert wn._comparable_previous_price(
+        _keyed_snapshot("k2", "1200"), previous, ThresholdType.HOTEL_TOTAL, EMPTY_EXCLUSIONS
+    ) == Decimal("900")

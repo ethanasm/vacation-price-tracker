@@ -89,7 +89,8 @@ class CacheKeys:
     @staticmethod
     def insights_memo(trip_id: str, removed_digest: str) -> str:
         """Hash of a trip's per-snapshot side prices and search signatures, by removed offers."""
-        return f"insights:memo:{trip_id}:{removed_digest}"
+        # v2: values carry the flight basis key.
+        return f"insights:memo:v2:{trip_id}:{removed_digest}"
 
     @staticmethod
     def insights_card(trip_id: str, fingerprint: str) -> str:

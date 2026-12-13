@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from app.core.constants import CabinClass, RoomSelectionMode, StopsMode
 from app.core.errors import GlobalBudgetExceeded
+from app.models.price_snapshot import PriceSnapshot
 from worker.activities import price_check as pc
 from worker.types import TripDetails
 
@@ -604,6 +605,7 @@ async def test_save_snapshot_activity_dedup_skips_recent(monkeypatch):
     recent_snapshot = SimpleNamespace(
         id=existing_snapshot_id,
         created_at=datetime.now(UTC) - timedelta(seconds=30),  # 30 seconds ago
+        flight_basis_key=None,
         # Healthy snapshot: offers present, error values null → dedup skips.
         raw_data={
             "flights": {"data": [{"price": "100.00"}]},
@@ -660,6 +662,7 @@ async def test_save_snapshot_activity_allows_retry_after_error(monkeypatch):
     recent_snapshot = SimpleNamespace(
         id=existing_snapshot_id,
         created_at=datetime.now(UTC) - timedelta(seconds=30),  # 30 seconds ago
+        flight_basis_key=None,
         raw_data={"errors": {"flights": "Failed to fetch flights: No flights found"}},
     )
     session = DummySessionWithDedup(None, [], recent_snapshot=recent_snapshot)
@@ -689,6 +692,7 @@ async def test_save_snapshot_activity_handles_legacy_raw_data_shapes(monkeypatch
     recent_snapshot = SimpleNamespace(
         id=existing_snapshot_id,
         created_at=datetime.now(UTC) - timedelta(seconds=10),
+        flight_basis_key=None,
         raw_data={"errors": "upstream exploded", "flights": ["legacy-list-shape"]},
     )
     session = DummySessionWithDedup(None, [], recent_snapshot=recent_snapshot)
@@ -716,6 +720,7 @@ async def test_save_snapshot_activity_allows_retry_after_empty_snapshot(monkeypa
     recent_snapshot = SimpleNamespace(
         id=existing_snapshot_id,
         created_at=datetime.now(UTC) - timedelta(seconds=15),
+        flight_basis_key=None,
         raw_data={
             "flights": {"data": [], "provider": "kiwi", "priced_count": 0},
             "hotels": {"data": []},
@@ -1916,3 +1921,174 @@ def test_offer_dict_stores_the_clients_worst_leg_stops():
     assert offer["stops"] == 1
     assert offer["outbound_stops"] == 0
     assert offer["return_stops"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Saving the ticket path: per-ticket rows, boards, the basis key
+# ---------------------------------------------------------------------------
+
+
+async def _trip_with_legs(factory):
+    from app.models.trip import Trip
+    from app.models.user import User
+    from app.services.trip_legs import ensure_trip_legs
+
+    async with factory() as session:
+        user = User(google_sub=str(uuid.uuid4()), email="save@example.com")
+        session.add(user)
+        await session.flush()
+        trip = Trip(
+            user_id=user.id,
+            name="Tokyo",
+            origin_airport="SFO",
+            destination_code="NRT",
+            depart_date=date(2027, 5, 4),
+            return_date=date(2027, 5, 18),
+        )
+        session.add(trip)
+        await session.flush()
+        shape = await ensure_trip_legs(session, trip)
+        await session.commit()
+        return str(trip.id), str(shape.tickets[0].id), [str(leg.id) for leg in shape.legs]
+
+
+def _ticket_payload(trip_id, ticket_id, leg_ids, *, price="1446.00", status="ok", key="k1", hotels=None):
+    boards = [{"leg_id": leg_id, "offers": [{"key": f"2027-05-04:UA{i}", "price": "1446"}]} for i, leg_id in enumerate(leg_ids)]
+    return {
+        "trip_id": trip_id,
+        "flights": [],
+        "hotels": hotels if hotels is not None else [{"name": "Park", "price": "800"}],
+        "raw_data": {
+            "flights": {"provider": "fast_flights", "total_results": 2},
+            "hotels": {"provider": "skiplagged"},
+            "errors": {"flights": None, "hotels": None},
+        },
+        "route_insights": None,
+        "flight_basis_key": key,
+        "ticket_results": [
+            {
+                "ticket_id": ticket_id,
+                "price": price,
+                "basis": "cheapest",
+                "picks_key": "",
+                "cheapest_price": price,
+                "provider": "fast_flights" if status == "ok" else None,
+                "status": status,
+                "boards": boards if status != "failed" else [],
+            }
+        ],
+    }
+
+
+async def _rows(factory, model, **where):
+    from sqlmodel import select as sql_select
+
+    async with factory() as session:
+        stmt = sql_select(model)
+        for name, value in where.items():
+            stmt = stmt.where(getattr(model, name) == value)
+        return list((await session.execute(stmt)).scalars().all())
+
+
+@pytest.mark.asyncio
+async def test_save_writes_ticket_rows_boards_and_the_basis_key(worker_db):
+    from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
+
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    snapshot_id = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids))
+
+    [snapshot] = await _rows(worker_db, PriceSnapshot, id=uuid.UUID(snapshot_id))
+    assert snapshot.flight_price == Decimal("1446.00") and snapshot.flight_basis_key == "k1"
+    assert snapshot.hotel_price == Decimal("800") and snapshot.total_price == Decimal("2246.00")
+    assert snapshot.provider == "fast_flights"
+    assert "data" not in snapshot.raw_data["flights"]
+    assert snapshot.raw_data["flights"] == {"provider": "fast_flights", "total_results": 2}
+    ticket_rows = await _rows(worker_db, SnapshotTicketPrice, snapshot_id=snapshot.id)
+    board_rows = await _rows(worker_db, SnapshotLegOffers, snapshot_id=snapshot.id)
+    assert len(ticket_rows) == 1 and len(board_rows) == 2
+    assert (ticket_rows[0].price, ticket_rows[0].status, ticket_rows[0].provider) == (Decimal("1446.00"), "ok", "fast_flights")
+    assert {row.leg_id for row in board_rows} == {uuid.UUID(leg_id) for leg_id in leg_ids}
+
+
+@pytest.mark.asyncio
+async def test_a_ticket_without_a_price_leaves_the_trip_without_a_flight_price(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    snapshot_id = await pc.save_snapshot_activity(
+        _ticket_payload(trip_id, ticket_id, leg_ids, price=None, status="pick_not_found")
+    )
+    [snapshot] = await _rows(worker_db, PriceSnapshot, id=uuid.UUID(snapshot_id))
+    assert snapshot.flight_price is None and snapshot.total_price == Decimal("800")
+
+
+@pytest.mark.asyncio
+async def test_a_different_basis_key_within_60s_is_not_a_duplicate(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    first = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids, key="k1"))
+    same = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids, key="k1"))
+    other = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids, key="k2"))
+    assert same == first and other != first
+
+
+@pytest.mark.asyncio
+async def test_a_failed_ticket_makes_the_recent_snapshot_degraded(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    first = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids, price=None, status="failed"))
+    retry = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids))
+    assert retry != first
+
+
+@pytest.mark.asyncio
+async def test_no_ok_ticket_and_no_hotels_is_degraded(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    first = await pc.save_snapshot_activity(
+        _ticket_payload(trip_id, ticket_id, leg_ids, price=None, status="pick_not_found", hotels=[])
+    )
+    retry = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids))
+    assert retry != first
+
+
+@pytest.mark.asyncio
+async def test_prune_drops_boards_past_30_days_but_keeps_each_legs_newest(worker_db):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from app.models.trip_leg import TripLeg
+
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    trip_uuid = uuid.UUID(trip_id)
+    old = datetime.now(UTC) - timedelta(days=40)
+    async with worker_db() as session:
+        # Leg 0: two old boards (only the newer survives); a retired leg's old board goes.
+        retired = TripLeg(trip_id=trip_uuid, ticket_id=uuid.UUID(ticket_id), position=5, origin="X", destination="Y",
+                          depart_date=date(2027, 5, 4), retired_at=old)
+        session.add(retired)
+        for days, leg in ((45, leg_ids[0]), (40, leg_ids[0]), (40, str(retired.id))):
+            snap = PriceSnapshot(trip_id=trip_uuid, created_at=datetime.now(UTC) - timedelta(days=days))
+            session.add(snap)
+            await session.flush()
+            session.add(SnapshotLegOffers(snapshot_id=snap.id, leg_id=uuid.UUID(leg), trip_id=trip_uuid,
+                                          offers=[], created_at=snap.created_at))
+        await session.commit()
+
+    # Today's save covers leg 1 only, so leg 0's newest board is still the 40-day one.
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids[1:])
+    await pc.save_snapshot_activity(payload)
+
+    rows = await _rows(worker_db, SnapshotLegOffers, trip_id=trip_uuid)
+    ages = sorted((str(r.leg_id), (datetime.now(UTC) - r.created_at.replace(tzinfo=UTC)).days) for r in rows)
+    assert ages == sorted([(leg_ids[0], 40), (leg_ids[1], 0)])
+
+
+@pytest.mark.asyncio
+async def test_legacy_payloads_save_as_before(worker_db):
+    trip_id, _, _ = await _trip_with_legs(worker_db)
+    payload = {
+        "trip_id": trip_id,
+        "flights": [{"price": "900"}],
+        "hotels": [],
+        "raw_data": {"flights": {"provider": "kiwi"}, "hotels": {}},
+    }
+    snapshot_id = await pc.save_snapshot_activity(payload)
+    [snapshot] = await _rows(worker_db, PriceSnapshot, id=uuid.UUID(snapshot_id))
+    assert snapshot.flight_price == Decimal("900") and snapshot.flight_basis_key is None
+    assert snapshot.raw_data["flights"]["data"] == [{"price": "900"}]

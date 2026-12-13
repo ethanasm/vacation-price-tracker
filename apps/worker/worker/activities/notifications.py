@@ -114,6 +114,15 @@ def _comparable_previous_price(
     if previous is None:
         return None
 
+    # The same rule for the flights asked about: a changed pick, a regroup or an
+    # edited leg prices other flights. None equals None (both pre-tickets).
+    if threshold_type != ThresholdType.HOTEL_TOTAL and previous.flight_basis_key != snapshot.flight_basis_key:
+        logger.info(
+            "Skipping drop comparison across a flight basis change",
+            extra={"event": "notifications.evaluate.basis_changed", "trip_id": str(snapshot.trip_id)},
+        )
+        return None
+
     changed = (
         previous.provider is not None
         and snapshot.provider is not None

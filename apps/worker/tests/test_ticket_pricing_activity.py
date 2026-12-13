@@ -393,24 +393,6 @@ async def test_provider_setting_reads_the_app_setting(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-async def db(monkeypatch, tmp_path):
-    import app.models  # noqa: F401 - registers every table
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from sqlalchemy.pool import NullPool
-    from sqlmodel import SQLModel
-    from sqlmodel.ext.asyncio.session import AsyncSession
-    from worker.activities import price_check as pc
-
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'w.db'}", poolclass=NullPool)
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    monkeypatch.setattr(pc, "AsyncSessionLocal", factory)
-    yield factory
-    await engine.dispose()
-
-
 async def _seed(factory, *, flag: bool | None = None, bought_flight: bool = False):
     import uuid
     from datetime import date
@@ -451,10 +433,10 @@ async def _seed(factory, *, flag: bool | None = None, bought_flight: bool = Fals
 
 
 @pytest.mark.asyncio
-async def test_load_trip_details_picks_the_path(db):
+async def test_load_trip_details_picks_the_path(worker_db):
     from worker.activities import price_check as pc
 
-    trip_id = await _seed(db)
+    trip_id = await _seed(worker_db)
     details = await pc.load_trip_details(trip_id)
     assert details["pricing_path"] == "legs"
     [ticket] = details["tickets"]
@@ -471,16 +453,16 @@ async def test_load_trip_details_picks_the_path(db):
 
 
 @pytest.mark.asyncio
-async def test_load_trip_details_is_legacy_with_the_flag_off(db):
+async def test_load_trip_details_is_legacy_with_the_flag_off(worker_db):
     from worker.activities import price_check as pc
 
-    details = await pc.load_trip_details(await _seed(db, flag=False))
+    details = await pc.load_trip_details(await _seed(worker_db, flag=False))
     assert details["pricing_path"] == "legacy" and "tickets" not in details
 
 
 @pytest.mark.asyncio
-async def test_load_trip_details_is_legacy_once_flights_are_bought(db):
+async def test_load_trip_details_is_legacy_once_flights_are_bought(worker_db):
     from worker.activities import price_check as pc
 
-    details = await pc.load_trip_details(await _seed(db, bought_flight=True))
+    details = await pc.load_trip_details(await _seed(worker_db, bought_flight=True))
     assert details["pricing_path"] == "legacy" and details["track_flights"] is False

@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
+from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.redis import redis_client
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
@@ -56,6 +57,7 @@ from app.services.insights import (
 from app.services.offers import parse_snapshot_offers
 from app.services.purchases import format_money, has_side_to_track
 from app.services.snapshot_prices import snapshot_prices
+from app.services.trip_legs import flight_basis_key, load_live
 
 logger = logging.getLogger(__name__)
 
@@ -103,9 +105,9 @@ def _part(value: Decimal | date | str | None) -> str:
 
 
 def _encode(flight: Decimal | None, hotel: Decimal | None, sig: Signature) -> str:
-    """``{flight}|{hotel}|{origin},{destination},{depart},{return}``; empty is None or unknown."""
+    """``{flight}|{hotel}|{origin},{destination},{depart},{return}|{basis}``; empty is None or unknown."""
     fields = ",".join(_part(v) for v in (sig.origin, sig.destination, sig.depart, sig.return_))
-    return f"{_part(flight)}|{_part(hotel)}|{fields}"
+    return f"{_part(flight)}|{_part(hotel)}|{fields}|{_part(sig.basis_key)}"
 
 
 def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] | None:
@@ -113,7 +115,7 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
     if not isinstance(value, str):
         return None
     try:
-        flight, hotel, fields = value.split("|")
+        flight, hotel, fields, basis = value.split("|")
         origin, destination, depart, return_ = fields.split(",")
         return (
             Decimal(flight) if flight else None,
@@ -123,6 +125,7 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
                 destination or None,
                 date.fromisoformat(depart) if depart else None,
                 date.fromisoformat(return_) if return_ else None,
+                basis or None,
             ),
         )
     except (ValueError, InvalidOperation):
@@ -192,7 +195,7 @@ async def side_points(
         for snapshot in loaded.scalars().all():
             parsed = parse_snapshot_offers(snapshot.raw_data)
             flight, hotel, _ = snapshot_prices(snapshot, removed[snapshot.trip_id], parsed=parsed)
-            sig = snapshot_signature(snapshot.raw_data, parsed[0])
+            sig = snapshot_signature(snapshot.raw_data, parsed[0], basis_key=snapshot.flight_basis_key)
             memo[snapshot.id] = (flight, hotel, sig)
             fresh.setdefault(snapshot.trip_id, {})[str(snapshot.id)] = _encode(flight, hotel, sig)
         for trip_id, mapping in fresh.items():
@@ -214,6 +217,7 @@ def card_fingerprint(
     exclusions: Exclusions,
     *,
     now: datetime,
+    basis_key: str | None = None,
 ) -> str:
     """A hash of everything a trip's card depends on, today."""
     latest_id, latest_at = latest if latest is not None else (None, None)
@@ -241,6 +245,7 @@ def card_fingerprint(
                 "stale": stale,
             },
             "removed": removed_digest(exclusions),
+            "basis_key": basis_key,
             "purchases": sorted([str(side.id), str(side.price)] for side in exclusions.bought),
         }
     )
@@ -289,6 +294,7 @@ def _side(
     bought: BoughtSide | None,
     *,
     now: datetime,
+    basis_key: str | None = None,
 ) -> SideInsight:
     """One side's read from the trip's rows (newest first), cut at a search change."""
     newest_at = rows[0][0] if rows else None
@@ -296,7 +302,7 @@ def _side(
     route = None
     if bought is None:
         price_at = 1 if kind == "flight" else 2
-        run = current_run([(row[0], row[price_at], row[3]) for row in rows], trip_signature(trip), kind)
+        run = current_run([(row[0], row[price_at], row[3]) for row in rows], trip_signature(trip, basis_key), kind)
         if kind == "flight" and run and newest_at is not None:
             # The run is the newest len(run) rows: Google's band is read from those only.
             route = latest_route_band([(row[0], row[4]) for row in rows[: len(run)]], newest_at)
@@ -306,7 +312,14 @@ def _side(
     return SideInsight.model_validate(fields)
 
 
-def _build_card(trip: Trip, rows: Sequence[HistoryRow], exclusions: Exclusions, *, now: datetime) -> TripInsight:
+def _build_card(
+    trip: Trip,
+    rows: Sequence[HistoryRow],
+    exclusions: Exclusions,
+    *,
+    now: datetime,
+    basis_key: str | None = None,
+) -> TripInsight:
     rows = sorted(rows, key=lambda row: as_utc(row[0]), reverse=True)
     bought = exclusions.bought
     flight_bought = exclusions.bought_kind("flight")
@@ -322,7 +335,7 @@ def _build_card(trip: Trip, rows: Sequence[HistoryRow], exclusions: Exclusions, 
     flights = hotels = None
     if not all_booked:
         if trip.track_flights or flight_bought:
-            flights = _side("flight", rows, trip, flight_bought, now=now)
+            flights = _side("flight", rows, trip, flight_bought, now=now, basis_key=basis_key)
         if trip.track_hotels or hotel_bought:
             hotels = _side("hotel", rows, trip, hotel_bought, now=now)
 
@@ -349,6 +362,18 @@ def _build_card(trip: Trip, rows: Sequence[HistoryRow], exclusions: Exclusions, 
     )
 
 
+async def _current_basis_keys(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, str]:
+    """Each trip's current flight basis key, for trips the check prices by ticket.
+
+    The same rule as the worker's: the flag on and flights tracked. Other trips
+    have no key, so their snapshots (also unkeyed) keep matching.
+    """
+    if not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
+        return {}
+    shapes = await load_live(session, [trip.id for trip in trips if trip.track_flights])
+    return {trip_id: flight_basis_key(shape) for trip_id, shape in shapes.items()}
+
+
 async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: datetime | None = None) -> InsightsResponse:
     """The user's insight cards: active trips departing today (UTC) or later, soonest first."""
     now = as_utc(now) if now is not None else datetime.now(UTC)
@@ -370,10 +395,13 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
     trip_ids = [trip.id for trip in trips]
     latest = await _latest_snapshots(session, trip_ids)
     exclusions = await load_exclusions(session, trip_ids)
+    basis = await _current_basis_keys(session, trips)
     keys = {
         trip.id: CacheKeys.insights_card(
             str(trip.id),
-            card_fingerprint(trip, latest.get(trip.id), exclusions.get(trip.id, EMPTY_EXCLUSIONS), now=now),
+            card_fingerprint(
+                trip, latest.get(trip.id), exclusions.get(trip.id, EMPTY_EXCLUSIONS), now=now, basis_key=basis.get(trip.id)
+            ),
         )
         for trip in trips
     }
@@ -388,7 +416,13 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
     if misses:
         points = await side_points(session, misses, exclusions, cache=cache)
         for trip in misses:
-            card = _build_card(trip, points.get(trip.id, []), exclusions.get(trip.id, EMPTY_EXCLUSIONS), now=now)
+            card = _build_card(
+                trip,
+                points.get(trip.id, []),
+                exclusions.get(trip.id, EMPTY_EXCLUSIONS),
+                now=now,
+                basis_key=basis.get(trip.id),
+            )
             cards[trip.id] = card
             await cache.call("set", keys[trip.id], card.model_dump_json(), ex=int(CARD_TTL.total_seconds()))
 

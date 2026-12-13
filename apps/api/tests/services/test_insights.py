@@ -595,3 +595,29 @@ def test_latest_route_band_skips_malformed_blob_and_handles_naive_and_empty():
     assert latest_route_band(naive, at(0)) is not None
     assert latest_route_band([], NOW) is None
     assert latest_route_band([(at(0), {"price_level": 5})], NOW) is None
+
+
+def test_current_run_stops_at_a_different_basis_key():
+    trip = trip_signature(_Trip(), basis_key="k2")
+    sig = trip_signature(_Trip())
+    k1 = Signature(sig.origin, sig.destination, sig.depart, sig.return_, basis_key="k1")
+    k2 = Signature(sig.origin, sig.destination, sig.depart, sig.return_, basis_key="k2")
+    legacy = Signature(sig.origin, sig.destination, sig.depart, sig.return_)
+    points = [(at(3), D(1), legacy), (at(2), D(2), k1), (at(1), D(3), k2), (at(0), D(4), k2)]
+    assert [p[1] for p in current_run(points, trip, "flight")] == [D(3), D(4)]
+    # Hotels ignore the flight basis.
+    assert [p[1] for p in current_run(points, trip, "hotel")] == [D(1), D(2), D(3), D(4)]
+
+
+def test_basis_key_must_match_when_either_side_has_one():
+    sig = trip_signature(_Trip())
+    keyed = Signature(sig.origin, sig.destination, sig.depart, sig.return_, basis_key="k1")
+    assert not matches(sig, trip_signature(_Trip(), basis_key="k1"), "flight")
+    assert not matches(keyed, sig, "flight")
+    assert matches(keyed, trip_signature(_Trip(), basis_key="k1"), "flight")
+    assert matches(sig, sig, "flight")
+
+
+def test_snapshot_signature_carries_the_basis_key():
+    assert snapshot_signature({}, [], basis_key="k9").basis_key == "k9"
+    assert snapshot_signature({}, []).basis_key is None

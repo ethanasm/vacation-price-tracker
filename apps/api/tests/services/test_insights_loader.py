@@ -293,7 +293,7 @@ async def test_cold_load_reads_every_raw_data_once_in_one_query(test_session, re
     key = CacheKeys.insights_memo(str(maui.id), removed_digest(await _excl(test_session, maui)))
     assert len(redis.hashes[key]) == 3
     assert redis.ttls[key] == int(MEMO_TTL.total_seconds())
-    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()}") for v in redis.hashes[key].values())
+    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()}|") for v in redis.hashes[key].values())
 
 
 async def _excl(session, trip):
@@ -379,7 +379,7 @@ async def test_removed_offer_changes_the_memo_key_but_mark_bought_and_undo_do_no
     [loads] = raw_loads(statements)
     assert len(loads) == 2
     assert [p[2] for p in points[trip.id]] == [D(250), D(250)]
-    assert len([k for k in redis.hashes if k.startswith(f"insights:memo:{trip.id}:")]) == 2
+    assert len([k for k in redis.hashes if k.startswith(f"insights:memo:v2:{trip.id}:")]) == 2
 
 
 async def test_malformed_memo_value_is_recomputed(test_session, redis, statements):
@@ -857,3 +857,73 @@ async def test_cards_built_log_counts_hits_and_memo_misses(test_session, redis, 
     [built] = [r for r in caplog.records if getattr(r, "event", None) == "insights.cards.built"]
     assert (built.cards, built.cache_hits, built.memo_misses) == (2, 1, 1)
     assert "Maui" not in built.getMessage()
+
+
+# --- Flight basis key ------------------------------------------------------------
+
+
+async def test_memo_round_trips_the_basis_key(test_session, redis):
+    user = await make_user(test_session)
+    trip = await make_trip(test_session, user)
+    snapshot = await snap(test_session, trip, NOW)
+    snapshot.flight_basis_key = "k1"
+    await test_session.commit()
+
+    cold = await side_points(test_session, [trip], {})
+    warm = await side_points(test_session, [trip], {})
+    assert cold[trip.id][0][3].basis_key == "k1"
+    assert warm == cold
+
+
+async def test_memo_key_names_its_version(test_session):
+    assert CacheKeys.insights_memo("t", "d").startswith("insights:memo:v2:")
+
+
+async def test_a_pick_change_starts_the_flight_series_again(test_session, redis):
+    from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    shape = await ensure_trip_legs(test_session, trip)
+    await test_session.commit()
+    current = flight_basis_key(shape)
+    for days_ago, price, key in ((4, 100, None), (3, 110, "older-picks"), (2, 420, current), (1, 410, current)):
+        snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago, hours=1), flight=price, hotel=300)
+        snapshot.flight_basis_key = key
+    await test_session.commit()
+
+    c = card(await build(test_session, me), trip)
+
+    assert [p.price for p in c.flights.points] == [420.0, 410.0]
+    assert c.hotels.counted_days == 4  # hotels ignore the flight basis
+
+
+async def test_with_the_flag_off_the_basis_key_is_not_the_trips(test_session, redis):
+    from app.core.feature_flags import FeatureFlags, set_feature_flag
+    from app.services.trip_legs import ensure_trip_legs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await ensure_trip_legs(test_session, trip)
+    await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
+    for days_ago, price in ((2, 420), (1, 410)):
+        await snap(test_session, trip, NOW - timedelta(days=days_ago, hours=1), flight=price, hotel=300)
+
+    c = card(await build(test_session, me), trip)
+    assert [p.price for p in c.flights.points] == [420.0, 410.0]
+
+
+async def test_a_pick_change_rebuilds_the_cached_card(test_session, redis):
+    from app.services.trip_legs import ensure_trip_legs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    shape = await ensure_trip_legs(test_session, trip)
+    await test_session.commit()
+    await build(test_session, me)
+    sets = len(redis.card_sets())
+
+    shape.legs[0].picked_key = "2027-03-01:UA670"
+    await test_session.commit()
+    await build(test_session, me)
+    assert len(redis.card_sets()) == sets + 1
