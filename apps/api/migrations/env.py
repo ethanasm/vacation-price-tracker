@@ -19,9 +19,13 @@ from app.models import (  # noqa: F401
     Message,
     NotificationRule,
     PriceSnapshot,
+    SnapshotLegOffers,
+    SnapshotTicketPrice,
     Trip,
     TripFlightPrefs,
     TripHotelPrefs,
+    TripLeg,
+    TripTicket,
     User,
 )
 from sqlalchemy import pool

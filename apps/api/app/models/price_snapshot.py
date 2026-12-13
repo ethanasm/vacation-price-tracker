@@ -53,6 +53,14 @@ class PriceSnapshot(SQLModel, table=True):
         default=None,
         sa_column=Column(String(32), nullable=True),
     )
+    # Hash of the trip's live tickets and their leg picks when this check ran
+    # (services/trip_legs.flight_basis_key). Two snapshots with the same key
+    # priced the same flights question; chart, verdict, insights and alerts only
+    # compare like with like. Null for checks on the old flight path.
+    flight_basis_key: str | None = Field(
+        default=None,
+        sa_column=Column(String(64), nullable=True),
+    )
 
     created_at: datetime = Field(
         sa_column=Column(
