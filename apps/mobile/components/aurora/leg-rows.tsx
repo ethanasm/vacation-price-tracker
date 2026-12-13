@@ -234,8 +234,9 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                         disabled={busy}
                         onPress={() => onPick(leg.id, null)}
                       />
-                    ) : null}
-                    <View style={styles.flex} />
+                    ) : (
+                      <View />
+                    )}
                     {multiLeg ? (
                       <LinkButton
                         testID={`leg-book-separately-${leg.position}`}
@@ -276,7 +277,14 @@ const styles = StyleSheet.create({
   option: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, minHeight: 48 },
   optionTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   footer: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 2, paddingHorizontal: 14, paddingVertical: 10 },
-  boardFooter: { paddingHorizontal: 0, paddingBottom: 0 },
+  boardFooter: {
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    columnGap: 16,
+    rowGap: 8,
+  },
   link: { fontSize: 14.5, textDecorationLine: 'underline' },
   dim: { opacity: 0.5 },
 });
