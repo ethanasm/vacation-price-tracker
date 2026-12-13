@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, RefreshCw, Pencil, Trash2, Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
+import { refreshErrorCopy } from "@/lib/limits";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -97,7 +98,10 @@ function useTripActions({ tripId, tripName, tripStatus, onRefresh, onDeleted, on
         }
       }, REFRESH_POLL_INTERVAL);
     } catch (err) {
-      if (err instanceof ApiError) {
+      const specific = refreshErrorCopy(err);
+      if (specific) {
+        toast.error(specific.message);
+      } else if (err instanceof ApiError) {
         toast.error(err.detail || "Failed to refresh trip");
       } else {
         toast.error("Failed to refresh trip");

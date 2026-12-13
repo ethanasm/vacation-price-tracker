@@ -7,17 +7,29 @@ export class AuthError extends Error {
   }
 }
 
+/** Extra problem-details members the cost-cap errors carry. */
+export interface ProblemExtras {
+  /** Which daily allowance ran out: `assistant` or `price_checks`. */
+  limit?: string;
+  /** Seconds until the caller may try again. */
+  retryAfter?: number;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
   /** The problem-details `type` URI, when the server sent one. */
   type?: string;
-  constructor(status: number, message: string, detail?: string, type?: string) {
+  limit?: string;
+  retryAfter?: number;
+  constructor(status: number, message: string, detail?: string, type?: string, extras?: ProblemExtras) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.detail = detail ?? message;
     this.type = type;
+    this.limit = extras?.limit;
+    this.retryAfter = extras?.retryAfter;
   }
 }
 

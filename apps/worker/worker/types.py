@@ -50,6 +50,10 @@ class TripDetails(TypedDict):
     tickets: NotRequired[list[TicketData]]
     flight_basis_key: NotRequired[str | None]
     excluded_flight_keys: NotRequired[list[str]]
+    # The trip's owner, who is billed for the check's provider calls. Absent on
+    # payloads loaded before these existed; the activities look the owner up then.
+    user_id: NotRequired[str]
+    owner_exempt: NotRequired[bool]
 
 
 class PriceTicketInput(TypedDict):
@@ -104,8 +108,17 @@ class SaveSnapshotInput(TypedDict):
     flight_basis_key: NotRequired[str | None]
 
 
+class PriceCheckAdmission(TypedDict):
+    admitted: bool
+    # Why the check was skipped: "provider_budget" when the owner has too few
+    # provider calls left today.
+    reason: str | None
+
+
 class PriceCheckResult(TypedDict):
     success: bool
     snapshot_id: str | None
     flight_error: str | None
     hotel_error: str | None
+    # Set when the check never ran (see PriceCheckAdmission.reason).
+    skipped: NotRequired[str | None]

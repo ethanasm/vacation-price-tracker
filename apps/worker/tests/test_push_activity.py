@@ -42,7 +42,9 @@ async def test_sends_one_push_per_device_when_outbox_row_exists(monkeypatch):
 
     # Build the rows the activity reads.
     outbox = notif.NotificationOutbox(
-        user_id=user_id, trip_id=trip_id, snapshot_id=snapshot_id,
+        user_id=user_id,
+        trip_id=trip_id,
+        snapshot_id=snapshot_id,
         new_price=Decimal("680.00"),
     )
     trip = notif.Trip(id=trip_id, user_id=user_id, name="Maui")  # name used in the push body
@@ -58,9 +60,11 @@ async def test_sends_one_push_per_device_when_outbox_row_exists(monkeypatch):
         return [{"status": "ok"} for _ in messages]
 
     # Patch the activity's data access to return our scripted rows.
-    with patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)), \
-         patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))), \
-         patch.object(notif.ExpoPushClient, "send", fake_send):
+    with (
+        patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)),
+        patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))),
+        patch.object(notif.ExpoPushClient, "send", fake_send),
+    ):
         sent = await notif.send_push_notification_activity(str(snapshot_id))
 
     assert sent == 2
@@ -71,8 +75,10 @@ async def test_sends_one_push_per_device_when_outbox_row_exists(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_no_push_when_no_outbox_row():
-    with patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)), \
-         patch.object(notif, "_load_push_context", AsyncMock(return_value=(None, None, []))):
+    with (
+        patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)),
+        patch.object(notif, "_load_push_context", AsyncMock(return_value=(None, None, []))),
+    ):
         sent = await notif.send_push_notification_activity(str(uuid.uuid4()))
     assert sent == 0
 
@@ -80,12 +86,16 @@ async def test_no_push_when_no_outbox_row():
 @pytest.mark.asyncio
 async def test_no_push_when_user_has_no_devices():
     outbox = notif.NotificationOutbox(
-        user_id=uuid.uuid4(), trip_id=uuid.uuid4(), snapshot_id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        trip_id=uuid.uuid4(),
+        snapshot_id=uuid.uuid4(),
         new_price=Decimal("680.00"),
     )
     trip = notif.Trip(id=outbox.trip_id, user_id=outbox.user_id, name="Maui")
-    with patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)), \
-         patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, []))):
+    with (
+        patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)),
+        patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, []))),
+    ):
         sent = await notif.send_push_notification_activity(str(outbox.snapshot_id))
     assert sent == 0
 
@@ -93,7 +103,9 @@ async def test_no_push_when_user_has_no_devices():
 @pytest.mark.asyncio
 async def test_expo_error_is_swallowed_returns_zero():
     outbox = notif.NotificationOutbox(
-        user_id=uuid.uuid4(), trip_id=uuid.uuid4(), snapshot_id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        trip_id=uuid.uuid4(),
+        snapshot_id=uuid.uuid4(),
         new_price=Decimal("680.00"),
     )
     trip = notif.Trip(id=outbox.trip_id, user_id=outbox.user_id, name="Maui")
@@ -102,9 +114,11 @@ async def test_expo_error_is_swallowed_returns_zero():
     async def boom(self, messages):
         raise notif.ExpoPushError("network down")
 
-    with patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)), \
-         patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))), \
-         patch.object(notif.ExpoPushClient, "send", boom):
+    with (
+        patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)),
+        patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))),
+        patch.object(notif.ExpoPushClient, "send", boom),
+    ):
         sent = await notif.send_push_notification_activity(str(outbox.snapshot_id))
     assert sent == 0  # delivery failure never fails the workflow
 
@@ -130,8 +144,11 @@ def test_push_for_one_side_names_the_side(threshold_type, expected):
 @pytest.mark.asyncio
 async def test_push_body_names_the_side_of_the_outbox_row():
     outbox = notif.NotificationOutbox(
-        user_id=uuid.uuid4(), trip_id=uuid.uuid4(), snapshot_id=uuid.uuid4(),
-        new_price=Decimal("1420.00"), threshold_type=notif.ThresholdType.HOTEL_TOTAL,
+        user_id=uuid.uuid4(),
+        trip_id=uuid.uuid4(),
+        snapshot_id=uuid.uuid4(),
+        new_price=Decimal("1420.00"),
+        threshold_type=notif.ThresholdType.HOTEL_TOTAL,
     )
     trip = notif.Trip(id=outbox.trip_id, user_id=outbox.user_id, name="Maui")
     devices = [notif.DeviceToken(user_id=outbox.user_id, expo_push_token="ExponentPushToken[a]", platform="ios")]
@@ -141,12 +158,15 @@ async def test_push_body_names_the_side_of_the_outbox_row():
         sent_messages["messages"] = messages
         return [{"status": "ok"}]
 
-    with patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)), \
-         patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))), \
-         patch.object(notif.ExpoPushClient, "send", fake_send):
+    with (
+        patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)),
+        patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))),
+        patch.object(notif.ExpoPushClient, "send", fake_send),
+    ):
         assert await notif.send_push_notification_activity(str(outbox.snapshot_id)) == 1
 
     assert sent_messages["messages"][0]["body"].startswith("Hotels for Maui are now $1,420.")
+
 
 # --- Real-DB tests for the per-user opt-out gate and dead-token pruning ---------
 
@@ -214,18 +234,14 @@ async def _seed_push_context(factory, *, push_enabled: bool, tokens: list[str]):
             )
         )
         for token in tokens:
-            session.add(
-                notif.DeviceToken(user_id=user.id, expo_push_token=token, platform="ios")
-            )
+            session.add(notif.DeviceToken(user_id=user.id, expo_push_token=token, platform="ios"))
         await session.commit()
     return snapshot_id
 
 
 @pytest.mark.asyncio
 async def test_no_push_when_user_opted_out(session_factory):
-    snapshot_id = await _seed_push_context(
-        session_factory, push_enabled=False, tokens=["ExponentPushToken[a]"]
-    )
+    snapshot_id = await _seed_push_context(session_factory, push_enabled=False, tokens=["ExponentPushToken[a]"])
     send_mock = AsyncMock(return_value=[])
     with patch.object(notif.ExpoPushClient, "send", send_mock):
         sent = await notif.send_push_notification_activity(str(snapshot_id))
@@ -254,7 +270,5 @@ async def test_dead_tokens_are_pruned(session_factory):
     assert sent == 2  # both were sent
     # ...but the dead token was pruned.
     async with session_factory() as session:
-        remaining = (
-            await session.execute(select(notif.DeviceToken.expo_push_token))
-        ).scalars().all()
+        remaining = (await session.execute(select(notif.DeviceToken.expo_push_token))).scalars().all()
     assert remaining == ["ExponentPushToken[live]"]

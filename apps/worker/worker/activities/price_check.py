@@ -1,6 +1,10 @@
 import asyncio
+import functools
+import hashlib
+import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -11,10 +15,13 @@ from app.clients.kiwi import KiwiClient, KiwiMCPError
 from app.clients.skiplagged import SkiplaggedClient, SkiplaggedMCPError
 from app.clients.skiplagged_mock import mock_flight_search, mock_hotel_search
 from app.clients.skiplagged_parser import parse_flight_segments
+from app.core import spend
+from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
-from app.core.errors import GlobalBudgetExceeded
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
+from app.core.spend import BUDGET_STOP_ERRORS
 from app.core.telemetry import langfuse_context, observe
+from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
@@ -23,6 +30,7 @@ from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_leg import TripLeg
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
+from app.models.user import User
 from app.services.flight_provider import (
     PROVIDER_FAST_FLIGHTS,
     PROVIDER_KIWI,
@@ -36,7 +44,15 @@ from sqlmodel import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from worker.types import FetchResult, FilterInput, FilterOutput, PriceTicketResult, SaveSnapshotInput, TripDetails
+from worker.types import (
+    FetchResult,
+    FilterInput,
+    FilterOutput,
+    PriceCheckAdmission,
+    PriceTicketResult,
+    SaveSnapshotInput,
+    TripDetails,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,15 +69,92 @@ NESTED_PRICE_FIELDS = ("total", "total_price", "amount", "grandTotal", "base")
 MAX_HOTEL_DETAIL_CALLS = 20
 
 
-def _budget_application_error(exc: GlobalBudgetExceeded) -> ApplicationError:
-    """Wrap a tripped global budget breaker as a non-retriable Temporal error.
+def _budget_application_error(exc: Exception) -> ApplicationError:
+    """Wrap a spend stop as a Temporal error.
 
-    Retrying won't help while the breaker is tripped (it resets at UTC midnight),
-    so we mark it non-retryable. With the workflow's `return_exceptions=True`, a
-    one-sided trip still snapshots the other side's data with this error recorded.
+    Covers the three reasons a provider call is refused before it is made: a
+    tripped global breaker, the trip owner's daily call budget, and a meter
+    that cannot be read. The first two reset at UTC midnight, so they are
+    non-retryable. An unreadable meter is usually a Redis blip, so it stays
+    retryable: nothing is sent until the meter answers. With the workflow's
+    `return_exceptions=True`, a one-sided stop still snapshots the other
+    side's data with this error recorded.
     """
-    logger.warning("Global budget breaker tripped during fetch: %s", exc)
-    return ApplicationError(str(exc), type="GlobalBudgetExceeded", non_retryable=True)
+    logger.warning(
+        "Provider calls stopped during fetch: %s",
+        type(exc).__name__,
+        extra={"event": "activity.fetch.budget_stop", "error_type": type(exc).__name__},
+    )
+    retryable = isinstance(exc, spend.MeterUnavailable)
+    return ApplicationError(str(exc), type=type(exc).__name__, non_retryable=not retryable)
+
+
+async def _load_owner_subject(trip_id: str) -> spend.Subject:
+    """Look the trip's owner up in the database (payloads without ``user_id``)."""
+    async with AsyncSessionLocal() as session:
+        row = (
+            await session.execute(
+                select(User.id, User.email).join(Trip, Trip.user_id == User.id).where(Trip.id == uuid.UUID(trip_id))
+            )
+        ).first()
+    if row is None:
+        raise ValueError(f"Trip owner not found for id={trip_id}")
+    return spend.subject_for(row[0], row[1])
+
+
+async def _owner_subject(trip: TripDetails) -> spend.Subject:
+    """Who pays for this trip's provider calls: the trip's owner."""
+    user_id = trip.get("user_id")
+    if user_id:
+        return spend.Subject(user_id=user_id, exempt=bool(trip.get("owner_exempt", False)))
+    return await _load_owner_subject(trip["trip_id"])
+
+
+def _billed_to_owner[R](
+    fn: Callable[[TripDetails], Awaitable[R]],
+) -> Callable[[TripDetails], Awaitable[R]]:
+    """Bill every provider call the activity makes to the trip's owner.
+
+    The daily cron and a manual refresh both end up here, so both charge the
+    same per-user budget. Without a bound subject the provider clients refuse
+    the call.
+    """
+
+    @functools.wraps(fn)
+    async def wrapper(trip: TripDetails) -> R:
+        with spend.bill_to(await _owner_subject(trip)):
+            return await fn(trip)
+
+    return wrapper
+
+
+@activity.defn
+async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
+    """Decide whether the trip's owner can afford a price check today.
+
+    One check makes about ``PRICE_CHECK_CALLS`` provider calls. An owner with
+    fewer than that left skips the check, so the cron stops spending on a user
+    who is out of budget instead of starting 30 calls that are each refused.
+    The counter at the provider clients is still the hard limit; this is the
+    early exit. An unreadable meter raises, and Temporal retries the activity.
+    """
+    if settings.mock_skiplagged_api:
+        return {"admitted": True, "reason": None}
+    subject = await _owner_subject(trip)
+    remaining = await spend.provider_calls_remaining(subject)
+    if remaining is not None and remaining < spend.PRICE_CHECK_CALLS:
+        logger.info(
+            "Skipping price check: owner is out of provider calls for today",
+            extra={
+                "event": "price_check.skipped_budget",
+                "trip_id": trip["trip_id"],
+                "user_id": subject.user_id,
+                "remaining": remaining,
+                "needed": spend.PRICE_CHECK_CALLS,
+            },
+        )
+        return {"admitted": False, "reason": "provider_budget"}
+    return {"admitted": True, "reason": None}
 
 
 @activity.defn
@@ -97,6 +190,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
 
         track_flights = trip.track_flights and "flight" not in bought_kinds
         ticket_fields = await _ticket_fields(session, trip, track_flights)
+        owner_email = (await session.execute(select(User.email).where(User.id == trip.user_id))).scalars().first()
 
         logger.info(
             "Loaded trip details for trip_id=%s",
@@ -105,6 +199,8 @@ async def load_trip_details(trip_id: str) -> TripDetails:
         )
         return {
             "trip_id": str(trip.id),
+            "user_id": str(trip.user_id),
+            "owner_exempt": spend.is_exempt_email(owner_email),
             "origin_airport": trip.origin_airport,
             "destination_code": trip.destination_code,
             "is_round_trip": trip.is_round_trip,
@@ -127,7 +223,9 @@ async def load_trip_details(trip_id: str) -> TripDetails:
                 "preferred_room_types": hotel_prefs.preferred_room_types,
                 "preferred_views": hotel_prefs.preferred_views,
                 "min_star_rating": hotel_prefs.min_star_rating,
-            } if hotel_prefs else None,
+            }
+            if hotel_prefs
+            else None,
             **ticket_fields,
         }
 
@@ -144,12 +242,16 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
     shape = await ensure_trip_legs(session, trip)
     await session.commit()
     excluded = (
-        await session.execute(
-            select(TripExcludedOffer.offer_key).where(
-                TripExcludedOffer.trip_id == trip.id, TripExcludedOffer.kind == "flight"
+        (
+            await session.execute(
+                select(TripExcludedOffer.offer_key).where(
+                    TripExcludedOffer.trip_id == trip.id, TripExcludedOffer.kind == "flight"
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     tickets = [
         {
             "ticket_id": str(ticket.id),
@@ -197,6 +299,7 @@ def _set_trip_trace_context(trip: TripDetails, activity_name: str) -> None:
 
 @activity.defn
 @observe(name="worker.fetch_flights")
+@_billed_to_owner
 async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
     """Fetch flight offers from Skiplagged MCP or mock data."""
     _set_trip_trace_context(trip, "fetch_flights")
@@ -261,10 +364,8 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
         # and flip the setting by hand — which is what July 2026 actually cost.
         # The answering provider lands on the snapshot's `provider` column, so
         # the switch stays visible rather than looking like the market moved.
-        result = await run_flight_search(
-            provider, request, client_factory=_client_for, all_pages=True, failover=True
-        )
-    except GlobalBudgetExceeded as exc:
+        result = await run_flight_search(provider, request, client_factory=_client_for, all_pages=True, failover=True)
+    except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
     except (SkiplaggedMCPError, KiwiMCPError, FastFlightsError) as exc:
         logger.warning(
@@ -320,18 +421,81 @@ def _trip_max_stops(trip: TripDetails) -> str | None:
     return "none" if trip["flight_prefs"]["stops_mode"] == "nonstop" else None
 
 
+def _route_insights_cache_key(trip: TripDetails) -> str:
+    """Cache key for the trip's Google insights query.
+
+    Everything that changes Google's answer is in the digest: route, dates,
+    party size, stops, cabin and airlines. Two trips asking the same question
+    share one entry, whoever owns them.
+    """
+    prefs = trip["flight_prefs"]
+    query = {
+        "origin": trip["origin_airport"],
+        "destination": trip["destination_code"],
+        "depart": trip["depart_date"],
+        "return": trip["return_date"] if trip["is_round_trip"] else None,
+        "adults": trip["adults"],
+        "max_stops": _trip_max_stops(trip),
+        "cabin": prefs.get("cabin"),
+        "airlines": sorted(prefs.get("airlines") or []),
+    }
+    digest = hashlib.sha256(json.dumps(query, sort_keys=True).encode()).hexdigest()[:32]
+    return CacheKeys.route_insights(digest)
+
+
+async def _cached_route_insights(key: str) -> dict[str, Any] | None:
+    """The cached insights for ``key``, or ``None`` on a miss or a Redis error."""
+    try:
+        cached = await redis_client.get(key)
+        return json.loads(cached) if cached else None
+    except Exception as exc:  # noqa: BLE001 - the cache is an optimization
+        logger.warning(
+            "Route insights cache read failed",
+            exc_info=exc,
+            extra={"event": "activity.route_insights.cache_failed", "op": "read"},
+        )
+        return None
+
+
+async def _store_route_insights(key: str, payload: dict[str, Any]) -> None:
+    try:
+        await redis_client.set(key, json.dumps(payload), ex=CacheTTL.ROUTE_INSIGHTS)
+    except Exception as exc:  # noqa: BLE001 - the cache is an optimization
+        logger.warning(
+            "Route insights cache write failed",
+            exc_info=exc,
+            extra={"event": "activity.route_insights.cache_failed", "op": "write"},
+        )
+
+
 @activity.defn
+@_billed_to_owner
 async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | None:
     """Google's route price insights for the trip's flight query, as JSON.
 
-    Always a Google Flights request, whichever provider serves the fares.
+    Always a Google Flights request, whichever provider serves the fares, so
+    it is the one call every check would send to Google from the home IP.
+    The answer is cached for 24 hours per query (route, dates, party,
+    filters): Google's history is daily, and a repeat check inside a day
+    would fetch the same block. A fetch that does go out draws on the trip
+    owner's Google share.
+
     Best-effort and never raises: insights are context on a snapshot, so any
-    failure (including a tripped global budget) yields ``None`` and the price
-    check carries on.
+    failure (including a used-up budget) yields ``None`` and the price check
+    carries on.
     """
     if not trip["track_flights"] or settings.mock_skiplagged_api:
         return None
     prefs = trip["flight_prefs"]
+    cache_key = _route_insights_cache_key(trip)
+    cached = await _cached_route_insights(cache_key)
+    if cached is not None:
+        logger.info(
+            "Route insights served from cache for trip_id=%s",
+            trip["trip_id"],
+            extra={"event": "activity.route_insights.cached", "trip_id": trip["trip_id"]},
+        )
+        return cached
     try:
         insights = await FastFlightsClient().fetch_route_insights(
             origin=trip["origin_airport"],
@@ -363,7 +527,9 @@ async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | N
             "history_points": len(insights.history),
         },
     )
-    return price_insights_to_json(insights)
+    payload = price_insights_to_json(insights)
+    await _store_route_insights(cache_key, payload)
+    return payload
 
 
 def _flight_to_offer_dict(flight: Any) -> dict[str, Any]:
@@ -400,6 +566,7 @@ def _extract_skiplagged_flight_offers(response: dict[str, Any]) -> list[dict[str
 
 @activity.defn
 @observe(name="worker.fetch_hotels")
+@_billed_to_owner
 async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
     """Fetch hotel offers from Skiplagged MCP or mock data."""
     _set_trip_trace_context(trip, "fetch_hotels")
@@ -463,7 +630,7 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
             rooms=hotel_prefs["rooms"],
             max_pages=4,
         )
-    except GlobalBudgetExceeded as exc:
+    except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
     except SkiplaggedMCPError as exc:
         logger.warning(
@@ -492,9 +659,9 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
     )
 
     # Fetch details concurrently (with fallback to search-level data on failure).
-    # A tripped global budget must NOT be swallowed by the fallback — let it
-    # propagate so the remaining detail calls are abandoned (no further
-    # increments) and the activity fails non-retriably.
+    # A spend stop (global breaker, the owner's call budget, meter down) must
+    # NOT be swallowed by the fallback — let it propagate so the remaining
+    # detail calls are abandoned and the activity fails non-retriably.
     async def _fetch_one(hotel):
         try:
             detail = await client.get_hotel_details(
@@ -505,7 +672,7 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
                 rooms=hotel_prefs["rooms"],
             )
             return _normalize_hotel_detail(detail, hotel)
-        except GlobalBudgetExceeded:
+        except BUDGET_STOP_ERRORS:
             raise
         except Exception as exc:
             logger.warning(
@@ -519,7 +686,7 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
 
     try:
         offers = await asyncio.gather(*[_fetch_one(h) for h in top_hotels])
-    except GlobalBudgetExceeded as exc:
+    except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
 
     logger.info(
@@ -648,8 +815,7 @@ def _both_sides_skipped(raw_data: dict[str, Any] | None) -> bool:
     """True when both sides report the 'skipped' marker (neither side was fetched, for any reason)."""
     raw = raw_data or {}
     return all(
-        isinstance(raw.get(side), dict) and raw[side].get("status") == "skipped"
-        for side in ("flights", "hotels")
+        isinstance(raw.get(side), dict) and raw[side].get("status") == "skipped" for side in ("flights", "hotels")
     )
 
 
@@ -676,10 +842,14 @@ async def _is_healthy_duplicate(session: Any, recent_snapshot: PriceSnapshot, pa
     has_no_offers = not flight_data and not hotel_data
     if recent_snapshot.flight_basis_key is not None:
         statuses = (
-            await session.execute(
-                select(SnapshotTicketPrice.status).where(SnapshotTicketPrice.snapshot_id == recent_snapshot.id)
+            (
+                await session.execute(
+                    select(SnapshotTicketPrice.status).where(SnapshotTicketPrice.snapshot_id == recent_snapshot.id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         has_errors = has_errors or "failed" in statuses
         has_no_offers = "ok" not in statuses and not hotel_data
 
@@ -1032,24 +1202,15 @@ def _filter_hotels(hotels: list[dict[str, Any]], prefs: dict[str, Any]) -> list[
 
     preferred_room_types = [t.lower() for t in prefs.get("preferred_room_types", []) if isinstance(t, str)]
     if preferred_room_types:
-        filtered = [
-            hotel for hotel in filtered
-            if _hotel_matches_room_types(hotel, preferred_room_types)
-        ]
+        filtered = [hotel for hotel in filtered if _hotel_matches_room_types(hotel, preferred_room_types)]
 
     preferred_views = [v.lower() for v in prefs.get("preferred_views", []) if isinstance(v, str)]
     if preferred_views:
-        filtered = [
-            hotel for hotel in filtered
-            if _hotel_matches_views(hotel, preferred_views)
-        ]
+        filtered = [hotel for hotel in filtered if _hotel_matches_views(hotel, preferred_views)]
 
     min_star_rating = prefs.get("min_star_rating")
     if isinstance(min_star_rating, int) and min_star_rating > 0:
-        filtered = [
-            hotel for hotel in filtered
-            if _hotel_meets_min_stars(hotel, min_star_rating)
-        ]
+        filtered = [hotel for hotel in filtered if _hotel_meets_min_stars(hotel, min_star_rating)]
 
     return filtered
 
@@ -1128,11 +1289,7 @@ def _priced_values(items: list[dict[str, Any]]) -> list[Decimal]:
     must not be counted as a real $0 fare, so they are excluded from both the
     minimum-price calculation and the priced-offer count.
     """
-    return [
-        value
-        for item in items
-        if (value := _extract_price_value(item)) is not None and value > 0
-    ]
+    return [value for item in items if (value := _extract_price_value(item)) is not None and value > 0]
 
 
 def _extract_from_fields(obj: dict[str, Any]) -> Decimal | None:

@@ -578,6 +578,42 @@ describe("ChatPanel", () => {
     });
   });
 
+  describe("daily assistant limit", () => {
+    it("shows the limit notice with the reset time and turns sending off", async () => {
+      const user = userEvent.setup();
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({
+          type: "https://vacation-price-tracker.dev/problems/daily-limit-reached",
+          detail: "You've reached today's assistant limit. It resets at midnight UTC.",
+          limit: "assistant",
+          retry_after: 3600,
+        }),
+      });
+
+      renderWithProvider(<ChatPanel />);
+      await user.type(
+        screen.getByRole("textbox", { name: /message input/i }),
+        "Track a trip to Maui{Enter}"
+      );
+
+      const notice = await screen.findByTestId("chat-daily-limit");
+      expect(notice).toHaveTextContent("Daily limit reached");
+      expect(notice).toHaveTextContent(
+        /You've reached today's assistant limit\. It resets at midnight UTC\. Resets at \d{1,2}[:.]\d{2}/
+      );
+      // Not the generic failure block, and no retry.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+
+      const input = screen.getByRole("textbox", { name: /message input/i });
+      expect(input).toBeDisabled();
+      expect(input).toHaveAttribute("placeholder", "Daily limit reached");
+      expect(screen.getByRole("button", { name: /send message/i })).toBeDisabled();
+    });
+  });
+
   describe("drawer presentation", () => {
     type Listener = (e: MediaQueryListEvent) => void;
     let listeners: Listener[];

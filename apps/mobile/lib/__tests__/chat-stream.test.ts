@@ -74,3 +74,37 @@ test('ignores unknown event types and malformed JSON without throwing', () => {
   assert.deepEqual(state.toolCalls, []);
   assert.equal(state.done, false);
 });
+
+test('captures a daily_limit_reached error chunk and ends the stream', () => {
+  // Mid-conversation the API can run out of the user's daily assistant
+  // allowance; the error chunk then carries a code and the seconds to reset.
+  let state: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  state = parseSseChunk(state, 'data: {"type":"content","content":"Looking"}\n\n');
+  state = parseSseChunk(
+    state,
+    'data: {"type":"error","error":"You\'ve reached today\'s assistant limit.","code":"daily_limit_reached","retry_after":3600}\n\n',
+  );
+  assert.equal(state.done, true);
+  assert.equal(state.text, 'Looking'); // the error sentence is not reply text
+  assert.deepEqual(state.error, {
+    error: "You've reached today's assistant limit.",
+    code: 'daily_limit_reached',
+    retry_after: 3600,
+  });
+});
+
+test('an ordinary error chunk has a null code and retry_after', () => {
+  let state: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  state = parseSseChunk(state, 'data: {"type":"error","error":"Server error","code":null,"retry_after":null}\n\n');
+  assert.equal(state.done, true);
+  assert.deepEqual(state.error, { error: 'Server error', code: null, retry_after: null });
+  // Later chunks keep the captured error.
+  state = parseSseChunk(state, 'data: [DONE]\n\n');
+  assert.equal(state.error?.error, 'Server error');
+});
+
+test('a stream without an error chunk leaves error unset', () => {
+  let state: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  state = parseSseChunk(state, 'data: {"type":"content","content":"Hi"}\n\ndata: {"type":"done"}\n\n');
+  assert.equal(state.error, undefined);
+});

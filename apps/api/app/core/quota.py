@@ -205,3 +205,13 @@ async def is_global_budget_tripped(
     """
     budget = _budget_limit(metric, limit)
     return await _governor(budget, now).is_tripped(metric)
+
+
+async def global_budget_used(metric: str, *, now: datetime | None = None) -> int:
+    """Today's total for a global metric, read-only. Raises on a Redis error.
+
+    For reporting (the health digest). Reads the same key the breaker counts
+    under, whatever its cap.
+    """
+    key = governor_keys.counter_key(_budget_limit(metric, 0), {}, _now(now))
+    return await _backend.peek(key)

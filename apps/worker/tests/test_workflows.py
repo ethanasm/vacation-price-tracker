@@ -15,6 +15,7 @@ from worker.activities.notifications import (
     send_push_notification_activity,
 )
 from worker.activities.price_check import (
+    admit_price_check_activity,
     fetch_flights_activity,
     fetch_hotels_activity,
     fetch_route_insights_activity,
@@ -49,6 +50,21 @@ def patch_ids(monkeypatch) -> list[str]:
 
     monkeypatch.setattr(price_check_module.workflow, "patched", fake_patched)
     return asked
+
+
+@pytest.fixture(autouse=True)
+def admitted_by_default(monkeypatch):
+    """Admit every price check unless a test installs its own gate.
+
+    The fakes below fail on an activity they do not expect, and the budget gate
+    is not what most of them are about. The gate has its own tests at the end.
+    """
+    import worker.workflows.price_check as price_check_module
+
+    async def admitted(_trip, _trip_id):
+        return None
+
+    monkeypatch.setattr(price_check_module, "_skip_for_budget", admitted)
 
 
 @pytest.mark.asyncio
@@ -147,8 +163,14 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 
     trip_ids = ["trip-1", "trip-2", "trip-3"]
     called_ids: list[str] = []
+    released: list[list[str]] = []
 
-    async def fake_execute_activity(_activity, *_args, **_kwargs):
+    async def fake_execute_activity(activity, *_args, **kwargs):
+        if activity is refresh_module.release_refresh_lock:
+            released.append(kwargs["args"])
+            return True
+        if activity is refresh_module.clear_refresh_lock:
+            raise AssertionError("new runs release the lock by owner")
         return trip_ids
 
     async def fake_execute_child_workflow(_name, trip_id, *, id=None):
@@ -159,11 +181,15 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
     monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
-    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="run-1"))
+    monkeypatch.setattr(
+        refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="run-1", workflow_id="refresh-abc")
+    )
 
     workflow = RefreshAllTripsWorkflow()
     result = await workflow.run("user-1")
 
+    # The lock is released only for this run's own id.
+    assert released == [["user-1", "refresh-abc"]]
     assert result["total"] == 3
     assert result["successful"] == 2
     assert result["failed"] == 1
@@ -179,15 +205,22 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 async def test_refresh_all_trips_returns_empty(monkeypatch):
     import worker.workflows.refresh_all_trips as refresh_module
 
-    async def fake_execute_activity(_activity, *_args, **_kwargs):
+    cleared: list[str] = []
+
+    async def fake_execute_activity(activity, *args, **_kwargs):
+        if activity is refresh_module.clear_refresh_lock:
+            cleared.append(args[0])
         return []
 
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
+    # A run recorded before the patch replays the unconditional clear.
+    monkeypatch.setattr(refresh_module.workflow, "patched", lambda _patch_id: False)
 
     workflow = RefreshAllTripsWorkflow()
     result = await workflow.run("user-2")
 
     assert result == {"total": 0, "successful": 0, "failed": 0}
+    assert cleared == ["user-2"]
 
 
 @pytest.mark.asyncio
@@ -546,18 +579,12 @@ async def test_price_check_route_insights_replays_recorded_history(monkeypatch, 
     import worker.workflows.price_check as price_check_module
 
     monkeypatch.setattr(price_check_module.workflow, "patched", _REAL_PATCHED)
-    history = WorkflowHistory.from_json(
-        "price-check-replay", (FIXTURES / history_file).read_text()
-    )
+    history = WorkflowHistory.from_json("price-check-replay", (FIXTURES / history_file).read_text())
     runner = SandboxedWorkflowRunner(
-        restrictions=SandboxRestrictions.default.with_passthrough_modules(
-            "app", "sqlmodel", "sqlalchemy"
-        )
+        restrictions=SandboxRestrictions.default.with_passthrough_modules("app", "sqlmodel", "sqlalchemy")
     )
 
-    await Replayer(workflows=[PriceCheckWorkflow], workflow_runner=runner).replay_workflow(
-        history
-    )
+    await Replayer(workflows=[PriceCheckWorkflow], workflow_runner=runner).replay_workflow(history)
 
 
 # ---------------------------------------------------------------------------
@@ -566,8 +593,14 @@ async def test_price_check_route_insights_replays_recorded_history(monkeypatch, 
 
 
 def _ticket(ticket_id: str, kind: str = "one_way") -> dict:
-    leg = {"leg_id": f"{ticket_id}-leg", "position": 0, "origin": "SFO", "destination": "NRT",
-           "depart_date": "2027-05-04", "picked_key": "2027-05-04:UA837" if ticket_id == "t-2" else None}
+    leg = {
+        "leg_id": f"{ticket_id}-leg",
+        "position": 0,
+        "origin": "SFO",
+        "destination": "NRT",
+        "depart_date": "2027-05-04",
+        "picked_key": "2027-05-04:UA837" if ticket_id == "t-2" else None,
+    }
     return {"ticket_id": ticket_id, "kind": kind, "legs": [leg]}
 
 
@@ -666,9 +699,7 @@ async def test_workflow_prices_each_ticket_and_skips_the_old_fetch(monkeypatch, 
 
     captured: dict = {}
     trip = _ticket_trip()
-    monkeypatch.setattr(
-        price_check_module.workflow, "execute_activity", _ticket_activities([trip, trip], captured)
-    )
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _ticket_activities([trip, trip], captured))
 
     result = await PriceCheckWorkflow().run("trip-tickets")
 
@@ -856,3 +887,78 @@ async def test_workflow_reprice_with_every_ticket_failing_still_saves(monkeypatc
     assert captured["filters"][1]["flight_result"]["error"]
     assert [r["status"] for r in captured["saves"][1]["ticket_results"]] == ["failed", "failed"]
     assert result["flight_error"] and result["snapshot_id"] == "snap-2"
+
+
+# --- The owner's budget gate -------------------------------------------------
+
+
+def _gated_run(monkeypatch, admission, *, patched=True):
+    """Run the workflow with the real gate; returns the activities it executed."""
+    import worker.workflows.price_check as price_check_module
+
+    monkeypatch.undo()
+    called: list = []
+    trip = {
+        "trip_id": "trip-gated",
+        "user_id": "owner-1",
+        "track_flights": False,
+        "track_hotels": False,
+        "flight_prefs": {"airlines": []},
+        "hotel_prefs": None,
+    }
+
+    async def fake_execute_activity(activity, *args, **_kwargs):
+        called.append(activity)
+        if activity is load_trip_details:
+            return trip
+        if activity is admit_price_check_activity:
+            assert args[0] == trip
+            return admission
+        if activity is filter_results_activity:
+            return {"flights": [], "hotels": [], "raw_data": {}}
+        if activity is save_snapshot_activity:
+            return None
+        raise AssertionError(f"Unexpected activity: {activity}")
+
+    monkeypatch.setattr(price_check_module.workflow, "patched", lambda _patch_id: patched)
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", fake_execute_activity)
+    return called
+
+
+@pytest.mark.asyncio
+async def test_price_check_skips_when_the_owner_is_out_of_budget(monkeypatch):
+    """No fetch, no snapshot, no notification: the check is skipped for the day."""
+    called = _gated_run(monkeypatch, {"admitted": False, "reason": "provider_budget"})
+
+    result = await PriceCheckWorkflow().run("trip-gated")
+
+    assert result == {
+        "success": False,
+        "snapshot_id": None,
+        "flight_error": None,
+        "hotel_error": None,
+        "skipped": "provider_budget",
+    }
+    assert called == [load_trip_details, admit_price_check_activity]
+
+
+@pytest.mark.asyncio
+async def test_price_check_runs_when_the_owner_is_admitted(monkeypatch):
+    called = _gated_run(monkeypatch, {"admitted": True, "reason": None})
+
+    result = await PriceCheckWorkflow().run("trip-gated")
+
+    assert result["success"] is True and "skipped" not in result
+    assert called[:2] == [load_trip_details, admit_price_check_activity]
+    assert save_snapshot_activity in called
+
+
+@pytest.mark.asyncio
+async def test_price_check_gate_is_not_scheduled_when_replaying_a_pre_gate_history(monkeypatch):
+    """A run recorded before the gate existed replays without the admit activity."""
+    called = _gated_run(monkeypatch, {"admitted": False, "reason": "provider_budget"}, patched=False)
+
+    result = await PriceCheckWorkflow().run("trip-gated")
+
+    assert result["success"] is True
+    assert admit_price_check_activity not in called

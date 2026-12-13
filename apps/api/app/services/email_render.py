@@ -85,6 +85,9 @@ class CheckResult(TypedDict):
     status: str  # "ok" | "warn" | "fail" | "unknown"
     summary: str
     detail: dict | None
+    #: What to log instead of ``summary`` when the summary names users. The
+    #: email goes to admins only; logs should carry ids, not addresses.
+    log_summary: NotRequired[str]
 
 
 class FlagState(TypedDict):

@@ -815,3 +815,194 @@ test('pickFlight and setLegGrouping PATCH the leg and unwrap trip detail', async
     { url: 'https://api.test/v1/trips/t%201/legs/leg-1/grouping', method: 'PATCH', body: { separate: true } },
   ]);
 });
+
+const PROBLEMS = 'https://vacation-price-tracker.dev/problems';
+
+const ACCESS_USER = {
+  id: 'u2',
+  email: 'new@example.com',
+  approved: true,
+  admitted: true,
+  exempt: false,
+  is_admin: false,
+  created_at: '2026-12-01T00:00:00Z',
+  spent_today_usd: 0.12,
+  hit_cap_today: false,
+};
+
+test('listUserAccess GETs /v1/user-access and returns the response as is', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  const payload = {
+    users: [ACCESS_USER],
+    cap_usd: 0.5,
+    max_users: 10,
+    seats_used: 1,
+    signup_requires_approval: true,
+    spent_today_usd: null,
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? '';
+      return jsonResponse(payload);
+    },
+  });
+  assert.deepEqual(await client.listUserAccess(), payload);
+  assert.equal(seenUrl, 'https://api.test/v1/user-access');
+  assert.equal(seenMethod, 'GET');
+});
+
+test('setUserApproved PATCHes the encoded user id with the approved body', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  let seenBody = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? '';
+      seenBody = String(init?.body);
+      return jsonResponse({ ...ACCESS_USER, approved: false });
+    },
+  });
+  const updated = await client.setUserApproved('u 2', false);
+  assert.equal(seenUrl, 'https://api.test/v1/user-access/u%202');
+  assert.equal(seenMethod, 'PATCH');
+  assert.deepEqual(JSON.parse(seenBody), { approved: false });
+  assert.equal(updated.approved, false);
+});
+
+test('setUserApproved surfaces a refusal as ApiError carrying the server detail', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () =>
+      jsonResponse(
+        { title: 'Conflict', detail: 'All seats are taken. Raise MAX_USERS or turn off another account first.' },
+        409,
+      ),
+  });
+  await assert.rejects(
+    () => client.setUserApproved('u2', true),
+    (err: unknown) =>
+      err instanceof ApiError &&
+      err.status === 409 &&
+      err.detail === 'All seats are taken. Raise MAX_USERS or turn off another account first.',
+  );
+});
+
+test('sendChatMessage POSTs the message and returns the raw streaming response', async () => {
+  let seenUrl = '';
+  let seenBody = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenBody = String(init?.body);
+      return new Response('data: {"type":"done"}\n\n', {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  });
+  const res = await client.sendChatMessage({ message: 'Hi', thread_id: 't1' });
+  assert.equal(seenUrl, 'https://api.test/v1/chat/messages');
+  assert.deepEqual(JSON.parse(seenBody), { message: 'Hi', thread_id: 't1' });
+  assert.equal(await res.text(), 'data: {"type":"done"}\n\n');
+});
+
+test('sendChatMessage throws the daily assistant limit as an ApiError with limit and retryAfter', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () =>
+      jsonResponse(
+        {
+          type: `${PROBLEMS}/daily-limit-reached`,
+          title: 'Daily limit reached',
+          status: 429,
+          detail: "You've reached today's assistant limit. It resets at midnight UTC.",
+          limit: 'assistant',
+          retry_after: 3600,
+        },
+        429,
+      ),
+  });
+  await assert.rejects(
+    () => client.sendChatMessage({ message: 'Hi' }),
+    (err: unknown) =>
+      err instanceof ApiError &&
+      err.status === 429 &&
+      isProblem(err, 'daily-limit-reached') &&
+      err.limit === 'assistant' &&
+      err.retryAfter === 3600 &&
+      err.detail === "You've reached today's assistant limit. It resets at midnight UTC.",
+  );
+  assert.ok(reportedEvents.some((e) => e.event === 'api.request.failed' && e.context?.path === '/v1/chat/messages'));
+});
+
+test('sendChatMessage throws a 503 feature-disabled with the server detail', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () =>
+      jsonResponse(
+        { type: `${PROBLEMS}/feature-disabled`, title: 'Feature disabled', detail: 'The assistant is turned off right now.' },
+        503,
+      ),
+  });
+  await assert.rejects(
+    () => client.sendChatMessage({ message: 'Hi' }),
+    (err: unknown) =>
+      err instanceof ApiError &&
+      isProblem(err, 'feature-disabled') &&
+      err.detail === 'The assistant is turned off right now.' &&
+      err.limit === undefined &&
+      err.retryAfter === undefined,
+  );
+});
+
+test('refreshTrip reads the cooldown wait from the Retry-After header when the body has none', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ type: `${PROBLEMS}/refresh-cooldown`, title: 'Refresh cooldown' }), {
+        status: 429,
+        headers: { 'content-type': 'application/problem+json', 'retry-after': '1500' },
+      }),
+  });
+  await assert.rejects(
+    () => client.refreshTrip('t1'),
+    (err: unknown) => err instanceof ApiError && isProblem(err, 'refresh-cooldown') && err.retryAfter === 1500,
+  );
+});
+
+test('refreshTrip carries the price check limit and its retry_after', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () =>
+      jsonResponse(
+        { type: `${PROBLEMS}/daily-limit-reached`, title: 'Daily limit reached', limit: 'price_checks', retry_after: 7200 },
+        429,
+      ),
+  });
+  await assert.rejects(
+    () => client.refreshTrip('t1'),
+    (err: unknown) => err instanceof ApiError && err.limit === 'price_checks' && err.retryAfter === 7200,
+  );
+});

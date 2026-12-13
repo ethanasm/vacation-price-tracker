@@ -16,6 +16,7 @@ import { SignBand } from "../../../components/shell/sign-band";
 import { DeleteAccountPanel } from "../../../components/settings/delete-account-panel";
 import { LegalLinks } from "../../../components/legal-links";
 import { api, type AppSettingItem, type FeatureFlagItem } from "../../../lib/api";
+import { AdminUsersCard } from "../../../components/admin-users-card";
 
 // Names whose plain humanized form reads wrong.
 const FLAG_LABELS: Record<string, string> = { multi_city_trips: "Multi-city trips" };
@@ -293,6 +294,7 @@ export default function SettingsPage() {
           </Panel>
 
           {user.is_admin && <AdminFlagsCard />}
+          {user.is_admin && <AdminUsersCard currentUserId={user.id} />}
 
           <DeleteAccountPanel />
 

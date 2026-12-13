@@ -11,6 +11,7 @@ import { GlassSurface, useGlassEnabled } from '@/components/aurora/glass-surface
 import { InsightsFootnote, InsightsSection } from '@/components/aurora/insights-section';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
+import { refreshErrorCopy } from '@/lib/limits';
 import { useTheme } from '@/lib/theme';
 import { INSIGHTS_COLUMN_GAP, tripsLayout } from '@/lib/layout/trips-layout';
 import { hasInsightCards, insightsByTrip } from '@/lib/insights';
@@ -128,7 +129,12 @@ export default function TripsScreen(): React.JSX.Element {
         Alert.alert('Price refresh failed', outcome.error ?? 'Please try again in a moment.');
       }
     },
-    onError: () => Alert.alert('Refresh failed', 'Could not refresh prices. Please try again.'),
+    onError: (err) => {
+      // Daily price check limit, per-trip cooldown, or refresh switched off:
+      // say which. Anything else keeps the generic message.
+      const specific = refreshErrorCopy(err);
+      Alert.alert(specific?.title ?? 'Refresh failed', specific?.message ?? 'Could not refresh prices. Please try again.');
+    },
     onSettled: (_data, _err, trip) => void invalidateTrip(queryClient, trip.id),
   });
 

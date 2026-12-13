@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 from app.clients.groq import ChatChunk, GroqAuthError, GroqRequestError, RateLimitStatus
 from app.core.cache_keys import CacheKeys
-from app.core.errors import GlobalBudgetExceeded
+from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.schemas.insights import InsightsResponse, SideInsight, TripInsight
 from app.services import insights_loader, insights_summary
 from app.services.insights import FALLBACK_TTL, SUMMARY_TTL
@@ -161,16 +161,11 @@ class SummaryRedis(FakeRedis):
 
 
 class Quota:
-    """The three quota helpers, recorded."""
+    """The two quota helpers, recorded."""
 
-    def __init__(self, *, tripped=False, allowed=True) -> None:
-        self.tripped = tripped
+    def __init__(self, *, allowed=True) -> None:
         self.allowed = allowed
         self.events: list[tuple] = []
-
-    async def is_global_budget_tripped(self, metric, limit):
-        self.events.append(("breaker", metric))
-        return self.tripped
 
     async def check_and_incr_daily_quota(self, identifier, resource, limit):
         self.events.append(("charge", identifier, resource))
@@ -197,7 +192,7 @@ def redis(monkeypatch) -> SummaryRedis:
 @pytest.fixture
 def quota(monkeypatch) -> Quota:
     q = Quota()
-    for name in ("is_global_budget_tripped", "check_and_incr_daily_quota", "release_daily_quota"):
+    for name in ("check_and_incr_daily_quota", "release_daily_quota"):
         monkeypatch.setattr(insights_summary, name, getattr(q, name))
     return q
 
@@ -514,7 +509,7 @@ async def test_ai_summary_fills_names_and_caches_with_refs_for_48h(redis, quota,
     assert result.text == "Maui flights are $1,488, the lowest in 21 days."
     assert result.generated_at == NOW
     assert len(fake.calls) == 1
-    assert quota.events == [("breaker", "groq_tokens"), ("charge", f"user:{USER}", "chat")]
+    assert quota.events == [("charge", f"user:{USER}", "chat")]
     cached = _cached(redis)
     assert cached["text"] == CLEAN
     assert cached["source"] == "ai"
@@ -573,21 +568,32 @@ async def test_no_trips_falls_back_without_calling_groq(redis, quota, groq):
     assert fake.calls == [] and quota.events == [] and redis.calls == []
 
 
-async def test_breaker_tripped_falls_back_for_15_minutes(redis, quota, groq, caplog):
-    quota.tripped = True
-    fake = groq(reply(CLEAN))
+async def test_user_at_the_dollar_cap_falls_back_for_15_minutes_with_a_refund(redis, quota, groq, caplog):
+    """The call is refused by the user's daily dollar cap: plain text, quota unit returned."""
+    groq(FakeGroq(raises=DailyLimitReached("assistant", 3600)))
     caplog.set_level(logging.INFO, logger="app.services.insights_summary")
 
     result = await get_summary(USER, GOOD, now=NOW)
 
     assert result.source == "fallback"
     assert result.text == "Good prices now: Maui flights."
-    assert fake.calls == [] and quota.charges() == 0
+    assert quota.charges() == 1 and quota.refunds() == 1
     cached = _cached(redis)
-    assert (cached["reason"], cached["ttl"]) == ("budget", int(FALLBACK_TTL.total_seconds()))
+    assert (cached["reason"], cached["ttl"]) == ("user_budget", int(FALLBACK_TTL.total_seconds()))
     assert cached["ttl"] == 15 * 60
     [record] = [r for r in caplog.records if getattr(r, "event", None) == "insights.summary.fallback"]
-    assert record.reason == "budget"
+    assert record.reason == "user_budget"
+
+
+async def test_assistant_switched_off_gives_the_plain_text_with_no_call_or_cache(redis, quota, groq):
+    """`ai_enabled=False` is the `chat` kill switch: nothing is charged, called or cached."""
+    fake = groq(reply(CLEAN))
+
+    result = await get_summary(USER, GOOD, now=NOW, ai_enabled=False)
+
+    assert result.source == "fallback"
+    assert result.text == "Good prices now: Maui flights."
+    assert fake.calls == [] and quota.events == [] and redis.calls == []
 
 
 async def test_quota_refused_falls_back_without_a_refund(redis, quota, groq):
@@ -604,7 +610,13 @@ async def test_quota_refused_falls_back_without_a_refund(redis, quota, groq):
 
 @pytest.mark.parametrize(
     "error",
-    [GroqAuthError("no key"), GroqRequestError("boom"), GlobalBudgetExceeded("ceiling"), RuntimeError("odd")],
+    [
+        GroqAuthError("no key"),
+        GroqRequestError("boom"),
+        GlobalBudgetExceeded("ceiling"),
+        MeterUnavailable(),
+        RuntimeError("odd"),
+    ],
 )
 async def test_call_errors_refund_and_fall_back_for_15_minutes(redis, quota, groq, error, caplog):
     groq(FakeGroq(raises=error))

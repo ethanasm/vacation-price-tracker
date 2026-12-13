@@ -1687,6 +1687,52 @@ describe("API Client", () => {
 
       await expect(api.trips.refresh("1")).rejects.toThrow("Failed to start refresh");
     });
+
+    it("carries the problem type, limit and retry_after of a 429", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({
+          type: "https://vacation-price-tracker.dev/problems/daily-limit-reached",
+          title: "Daily limit reached",
+          detail: "You've reached today's price check limit.",
+          limit: "price_checks",
+          retry_after: 7200,
+        }),
+      });
+
+      const error = await api.trips.refresh("1").catch((e) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(429);
+      expect(error.type).toBe("https://vacation-price-tracker.dev/problems/daily-limit-reached");
+      expect(error.limit).toBe("price_checks");
+      expect(error.retryAfter).toBe(7200);
+    });
+
+    it("falls back to the Retry-After header when the body has no retry_after", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers({ "Retry-After": "1500" }),
+        json: async () => ({ type: "https://vacation-price-tracker.dev/problems/refresh-cooldown" }),
+      });
+
+      const error = await api.trips.refresh("1").catch((e) => e);
+      expect(error.retryAfter).toBe(1500);
+      expect(error.limit).toBeUndefined();
+    });
+
+    it("leaves retryAfter unset when neither the body nor the header gives one", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers(),
+        json: async () => ({ type: "https://vacation-price-tracker.dev/problems/refresh-cooldown" }),
+      });
+
+      const error = await api.trips.refresh("1").catch((e) => e);
+      expect(error.retryAfter).toBeUndefined();
+    });
   });
 
   describe("CSRF token handling", () => {
@@ -2262,6 +2308,91 @@ describe("API Client", () => {
       await expect(api.appSettings.set("flight_provider", "expedia")).rejects.toThrow(
         "Bad Request"
       );
+    });
+  });
+
+  describe("api.userAccess", () => {
+    const item = {
+      id: "u2",
+      email: "new@example.com",
+      approved: true,
+      admitted: true,
+      exempt: false,
+      is_admin: false,
+      created_at: "2026-12-01T00:00:00Z",
+      spent_today_usd: 0.12,
+      hit_cap_today: false,
+    };
+
+    it("lists users with the seat and cap summary", async () => {
+      const payload = {
+        users: [item],
+        cap_usd: 0.5,
+        max_users: 10,
+        seats_used: 1,
+        signup_requires_approval: false,
+        spent_today_usd: 0.12,
+      };
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => payload });
+
+      const result = await api.userAccess.list();
+
+      expect(result).toEqual(payload);
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://localhost:8000/v1/user-access",
+        expect.objectContaining({ credentials: "include" })
+      );
+    });
+
+    it("throws ApiError when the list fails", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => { throw new Error("no body"); },
+      });
+      const error = await api.userAccess.list().catch((e) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(403);
+      expect(error.message).toBe("Failed to load users");
+    });
+
+    it("PATCHes approved and returns the updated user", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => item });
+
+      const result = await api.userAccess.setApproved("u 2", true);
+
+      expect(result).toEqual(item);
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://localhost:8000/v1/user-access/u%202",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ approved: true }),
+        })
+      );
+    });
+
+    it("throws ApiError with the server detail when the update is refused", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          title: "Conflict",
+          detail: "All seats are taken. Raise MAX_USERS or turn off another account first.",
+        }),
+      });
+      const error = await api.userAccess.setApproved("u2", true).catch((e) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(409);
+      expect(error.detail).toBe("All seats are taken. Raise MAX_USERS or turn off another account first.");
+    });
+
+    it("uses a default message when a refused update has no body", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => { throw new Error("no body"); },
+      });
+      await expect(api.userAccess.setApproved("gone", false)).rejects.toThrow("Failed to update user");
     });
   });
 

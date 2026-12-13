@@ -51,6 +51,7 @@ from app.core.airlines import airline_display_name
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
+from app.core.spend import BUDGET_STOP_ERRORS, charge_provider_call
 from app.core.telemetry import langfuse_context, observe
 from app.schemas.flight_search import (
     FlightLayover,
@@ -198,15 +199,16 @@ class FastFlightsClient:
 
     @staticmethod
     async def _enforce_global_budget() -> None:
-        """Meter this query against the global daily provider-call budget.
+        """Charge this query to the current user, then to the Google backstop.
 
-        fast-flights calls count under their own ``fast_flights_calls`` metric
-        but share the ceiling with Skiplagged/Kiwi
-        (`GLOBAL_DAILY_SKIPLAGGED_CALL_BUDGET`) — the knob bounds external
-        provider spend, whichever provider is active.
+        Two per-user limits apply (``app.core.spend``): the daily provider-call
+        budget and the smaller Google share, since these requests leave from
+        the server's own IP. The global ``fast_flights_calls`` counter is a
+        backstop sized at ``MAX_USERS`` x the provider-call budget.
         """
+        await charge_provider_call("fast_flights")
         within, _ = await incr_and_check_global_budget(
-            "fast_flights_calls", 1, settings.global_daily_skiplagged_call_budget
+            "fast_flights_calls", 1, settings.global_daily_provider_call_budget
         )
         if not within:
             raise GlobalBudgetExceeded(
@@ -275,8 +277,6 @@ class FastFlightsClient:
             input={"route": route_label},
             metadata={"provider": PROVIDER_NAME},
         )
-        await self._enforce_global_budget()
-
         last_error: Exception | None = None
         for attempt in range(max_retries + 1):
             if attempt:
@@ -296,6 +296,9 @@ class FastFlightsClient:
                     },
                 )
                 await asyncio.sleep(delay)
+            # Charged per attempt, retries included: every one of them is a
+            # request to Google from this server's IP.
+            await self._enforce_global_budget()
             try:
                 if tfs is None:
                     html = await asyncio.to_thread(_fetch_page_html, query, proxy=self._proxy)
@@ -431,7 +434,7 @@ class FastFlightsClient:
                 await self._attach_return_options(
                     flights, origin, destination, return_date, adults, max_stops, cabin
                 )
-        except (FastFlightsError, GlobalBudgetExceeded):
+        except (FastFlightsError, *BUDGET_STOP_ERRORS):
             raise
         except Exception as e:
             logger.exception(
@@ -500,7 +503,7 @@ class FastFlightsClient:
                 airlines,
             )
             page = await self._fetch_page(query, route_label)
-        except GlobalBudgetExceeded:
+        except BUDGET_STOP_ERRORS:
             raise
         except Exception as exc:
             # Any failure, a bad query included, means no insights; the fares
@@ -577,7 +580,7 @@ class FastFlightsClient:
                 destination, origin, return_date, None, adults, max_stops, cabin
             )
             page = await self._fetch_page(query, route_label, max_retries=0)
-        except GlobalBudgetExceeded:
+        except BUDGET_STOP_ERRORS:
             raise
         except FastFlightsError as exc:
             logger.warning(

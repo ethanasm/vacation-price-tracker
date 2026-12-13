@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import spend
 from app.core.errors import NotFoundError
 from app.core.prompts import TripPurchases
 from app.db.deps import get_db
@@ -35,6 +36,7 @@ from app.schemas.chat import (
 )
 from app.services.chat import ChatService, chat_service
 from app.services.conversation import ConversationService, conversation_service
+from app.services.guards import require_chat
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -143,6 +145,10 @@ async def send_message(
 
     user_id = uuid.UUID(current_user.id)
 
+    # Kill switch and the caller's daily allowance, before any work.
+    subject = spend.subject_for(current_user.id, current_user.email)
+    await require_chat(db, subject)
+
     # Get user from database for system prompt context
     user_result = await db.execute(select(User).where(User.id == user_id))
     user = user_result.scalars().first()
@@ -161,16 +167,18 @@ async def send_message(
 
     async def generate() -> AsyncGenerator[str, None]:
         """Generate SSE chunks from the chat service."""
-        async for chunk in svc.send_message(
-            user=user,
-            message=request.message,
-            db=db,
-            thread_id=request.thread_id,
-            trips=trips,
-            trip_prices=trip_prices,
-            trip_purchases=trip_purchases,
-        ):
-            yield f"data: {chunk.model_dump_json()}\n\n"
+        # Every model and provider call in this turn is billed to the caller.
+        with spend.bill_to(subject):
+            async for chunk in svc.send_message(
+                user=user,
+                message=request.message,
+                db=db,
+                thread_id=request.thread_id,
+                trips=trips,
+                trip_prices=trip_prices,
+                trip_purchases=trip_purchases,
+            ):
+                yield f"data: {chunk.model_dump_json()}\n\n"
 
     return StreamingResponse(
         generate(),
@@ -375,6 +383,10 @@ async def submit_elicitation(
 
     user_id = uuid.UUID(current_user.id)
 
+    # Kill switch and the caller's daily allowance, before any work.
+    subject = spend.subject_for(current_user.id, current_user.email)
+    await require_chat(db, subject)
+
     # Verify conversation exists and belongs to user
     conversation = await conv_svc.get_conversation(
         request.thread_id, user_id, db
@@ -412,38 +424,40 @@ async def submit_elicitation(
         """Execute the tool and stream results, then continue LLM conversation."""
         import json
 
-        # Execute the tool with submitted data
-        result = await router_instance.execute(
-            tool_name=request.tool_name,
-            arguments=request.data,
-            user_id=str(user_id),
-            db=db,
-        )
+        # Every model and provider call in this turn is billed to the caller.
+        with spend.bill_to(subject):
+            # Execute the tool with submitted data
+            result = await router_instance.execute(
+                tool_name=request.tool_name,
+                arguments=request.data,
+                user_id=str(user_id),
+                db=db,
+            )
 
-        # Yield tool result chunk
-        yield f"data: {ChatChunk.tool_executed(tool_call_id=tool_call_id, name=request.tool_name, result=result.data if result.success else {'error': result.error}, success=result.success).model_dump_json()}\n\n"
+            # Yield tool result chunk
+            yield f"data: {ChatChunk.tool_executed(tool_call_id=tool_call_id, name=request.tool_name, result=result.data if result.success else {'error': result.error}, success=result.success).model_dump_json()}\n\n"
 
-        # Save tool result to conversation history
-        await conv_svc.add_message(
-            conversation_id=conversation.id,
-            role="tool",
-            content=json.dumps(result.data) if result.success else json.dumps({"error": result.error}),
-            db=db,
-            tool_call_id=tool_call_id,
-            name=request.tool_name,
-        )
+            # Save tool result to conversation history
+            await conv_svc.add_message(
+                conversation_id=conversation.id,
+                role="tool",
+                content=json.dumps(result.data) if result.success else json.dumps({"error": result.error}),
+                db=db,
+                tool_call_id=tool_call_id,
+                name=request.tool_name,
+            )
 
-        # Continue the LLM conversation to generate follow-up response
-        # This allows the LLM to provide a summary and call additional tools
-        async for chunk in svc.continue_after_elicitation(
-            user=user,
-            conversation_id=conversation.id,
-            db=db,
-            trips=trips,
-            trip_prices=trip_prices,
-            trip_purchases=trip_purchases,
-        ):
-            yield f"data: {chunk.model_dump_json()}\n\n"
+            # Continue the LLM conversation to generate follow-up response
+            # This allows the LLM to provide a summary and call additional tools
+            async for chunk in svc.continue_after_elicitation(
+                user=user,
+                conversation_id=conversation.id,
+                db=db,
+                trips=trips,
+                trip_prices=trip_prices,
+                trip_purchases=trip_purchases,
+            ):
+                yield f"data: {chunk.model_dump_json()}\n\n"
 
     return StreamingResponse(
         generate(),

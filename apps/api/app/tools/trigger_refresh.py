@@ -7,15 +7,33 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import spend
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.constants import TripStatus
+from app.core.errors import DailyLimitReached, FeatureDisabled, MeterUnavailable
 from app.db.redis import redis_client
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services import guards
 from app.services.excluded_offers import load_trip_exclusions
 from app.services.purchases import has_side_to_track
 from app.services.temporal import start_refresh_all_workflow, trigger_price_check_workflow
 from app.tools.base import BaseTool
+
+
+async def _refresh_refusal(db: AsyncSession, user_id: str) -> str | None:
+    """Why a manual refresh may not start for this user, or None when it may.
+
+    The same gate as the REST refresh routes: the kill switch, then the
+    caller's daily provider budget. The chat route binds the billing subject;
+    without one the user is treated as not exempt.
+    """
+    subject = spend.current_subject() or spend.Subject(user_id=user_id)
+    try:
+        await guards.require_manual_refresh(db, subject)
+    except (FeatureDisabled, DailyLimitReached, MeterUnavailable) as exc:
+        return str(exc.detail)
+    return None
 
 
 class RefreshAllTripPricesTool(BaseTool):
@@ -48,12 +66,18 @@ class RefreshAllTripPricesTool(BaseTool):
             ToolResult with workflow ID or error if refresh is in progress.
         """
         user_uuid = uuid.UUID(user_id)
+        refusal = await _refresh_refusal(db, user_id)
+        if refusal:
+            return self.error(refusal)
+
         lock_key = CacheKeys.refresh_lock(user_id)
+        # The lock holds the workflow id, so only this run's status can clear it.
+        workflow_id = f"refresh-{user_id}-{datetime.now().isoformat()}"
 
         # Check for existing refresh in progress
         lock_set = await redis_client.set(
             lock_key,
-            f"refresh-{user_id}-{datetime.now().isoformat()}",
+            workflow_id,
             ex=CacheTTL.REFRESH_LOCK,
             nx=True,
         )
@@ -63,9 +87,6 @@ class RefreshAllTripPricesTool(BaseTool):
             if isinstance(existing, (bytes, bytearray)):
                 existing = existing.decode("utf-8")
             return self.error(f"A refresh is already in progress. Please wait. (ID: {existing})")
-
-        # Generate workflow ID
-        workflow_id = f"refresh-{user_id}-{datetime.now().isoformat()}"
 
         try:
             await start_refresh_all_workflow(user_uuid, workflow_id)
@@ -143,29 +164,27 @@ class RefreshTripPricesTool(BaseTool):
                 f"Everything on '{trip.name}' is booked, so there are no prices left to refresh."
             )
 
-        # Check for existing refresh in progress using per-trip lock
-        lock_key = CacheKeys.trip_refresh_lock(str(trip_id))
-        lock_set = await redis_client.set(
-            lock_key,
-            f"refresh-{trip_id}-{datetime.now().isoformat()}",
-            ex=CacheTTL.REFRESH_LOCK,
-            nx=True,
-        )
+        refusal = await _refresh_refusal(db, user_id)
+        if refusal:
+            return self.error(refusal)
 
-        if not lock_set:
-            existing = await redis_client.get(lock_key)
-            if isinstance(existing, (bytes, bytearray)):
-                existing = existing.decode("utf-8")
+        # The per-trip cooldown shared with POST /v1/trips/{id}/refresh.
+        try:
+            cooldown = await guards.claim_trip_cooldown(redis_client, trip_id)
+        except MeterUnavailable as exc:
+            return self.error(str(exc.detail))
+        if cooldown is not None:
+            minutes = max(1, round(cooldown / 60))
             return self.error(
-                f"A refresh for trip '{trip.name}' is already in progress. Please wait. (ID: {existing})"
+                f"Trip '{trip.name}' was refreshed recently. It can be refreshed again in about {minutes} min."
             )
 
         # Trigger price check workflow
         try:
             await trigger_price_check_workflow(trip_id)
         except Exception as exc:
-            # Release lock on failure
-            await redis_client.delete(lock_key)
+            # Give the cooldown back: no check started
+            await guards.release_trip_cooldown(redis_client, trip_id)
             return self.error(f"Failed to start refresh workflow: {str(exc)}")
 
         return self.success(

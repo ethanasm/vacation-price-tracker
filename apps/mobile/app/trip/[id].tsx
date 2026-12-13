@@ -71,6 +71,7 @@ import { offerSelectionReducer, offerSetKey } from '@/lib/offer-selection';
 import type { ExcludedOfferKind, Purchase, PurchaseKind, TripDetail, TripDetailResponse } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
+import { refreshErrorCopy } from '@/lib/limits';
 import { OFFER_REMOVED_MESSAGE, REMOVED_NOTICE_MS, removedNoticePlacement } from '@/lib/removed-offers';
 import {
   MARK_FAILED_TITLE,
@@ -172,9 +173,12 @@ export default function TripDetailScreen(): React.JSX.Element {
       }
     } catch (err) {
       if (!abortedRef.current) {
+        // Daily price check limit, per-trip cooldown, or refresh switched off:
+        // say which. Anything else keeps the server's detail.
+        const specific = refreshErrorCopy(err);
         Alert.alert(
-          'Refresh failed',
-          err instanceof ApiError ? err.detail : 'Please try again in a moment.',
+          specific?.title ?? 'Refresh failed',
+          specific?.message ?? (err instanceof ApiError ? err.detail : 'Please try again in a moment.'),
         );
       }
     } finally {

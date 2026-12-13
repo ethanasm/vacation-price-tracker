@@ -95,9 +95,7 @@ async def test_ensure_daily_refresh_schedule_updates_when_exists(monkeypatch):
 @pytest.mark.asyncio
 async def test_ensure_daily_health_schedule_creates_when_missing(monkeypatch):
     observations: list[dict] = []
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context, "update_current_trace", lambda **kwargs: None
-    )
+    monkeypatch.setattr(schedule_bootstrap.langfuse_context, "update_current_trace", lambda **kwargs: None)
     monkeypatch.setattr(
         schedule_bootstrap.langfuse_context,
         "update_current_observation",
@@ -119,9 +117,7 @@ async def test_ensure_daily_health_schedule_creates_when_missing(monkeypatch):
 @pytest.mark.asyncio
 async def test_ensure_daily_health_schedule_updates_when_exists(monkeypatch):
     observations: list[dict] = []
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context, "update_current_trace", lambda **kwargs: None
-    )
+    monkeypatch.setattr(schedule_bootstrap.langfuse_context, "update_current_trace", lambda **kwargs: None)
     monkeypatch.setattr(
         schedule_bootstrap.langfuse_context,
         "update_current_observation",

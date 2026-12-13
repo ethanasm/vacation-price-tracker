@@ -13,6 +13,13 @@ import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import { parseSseChunk, initSseState, type SseState } from '@/lib/chat-stream';
+import {
+  dailyLimitFromError,
+  errorFromChunk,
+  formatDailyLimit,
+  unavailableDetail,
+  type DailyLimit,
+} from '@/lib/limits';
 import { ChatBubble } from '@/components/aurora/chat-bubble';
 import { QuickReplyChips } from '@/components/aurora/quick-reply-chips';
 import { SettingsCog } from '@/components/aurora/settings-cog';
@@ -73,6 +80,9 @@ export default function ChatScreen(): React.JSX.Element {
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [input, setInput] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  // The daily assistant limit: a notice above the composer, and sending off
+  // until it resets. In memory only, so it also clears when the app restarts.
+  const [dailyLimit, setDailyLimit] = React.useState<DailyLimit | null>(null);
   const scrollRef = React.useRef<ScrollView>(null);
   const threadIdRef = React.useRef<string | undefined>(undefined);
 
@@ -80,10 +90,16 @@ export default function ChatScreen(): React.JSX.Element {
     scrollRef.current?.scrollToEnd({ animated: true });
   }, [messages]);
 
+  React.useEffect(() => {
+    if (!dailyLimit) return;
+    const timer = setTimeout(() => setDailyLimit(null), Math.max(0, dailyLimit.resetAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [dailyLimit]);
+
   const send = React.useCallback(
     async (raw: string) => {
       const message = raw.trim();
-      if (!message || busy) return;
+      if (!message || busy || dailyLimit) return;
       setInput('');
       setBusy(true);
 
@@ -94,6 +110,15 @@ export default function ChatScreen(): React.JSX.Element {
         { id: userId, role: 'user', text: message },
         { id: assistantId, role: 'assistant', text: '' },
       ]);
+
+      const fail = (text: string): void =>
+        setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text, failed: true } : m)));
+      // The limit shows as its own notice, so an empty reply bubble goes away;
+      // anything already streamed into it stays.
+      const limitReached = (limit: DailyLimit): void => {
+        setDailyLimit(limit);
+        setMessages((prev) => prev.filter((m) => m.id !== assistantId || Boolean(m.text)));
+      };
 
       const toolCount = { current: 0 };
       let state = initSseState();
@@ -121,36 +146,34 @@ export default function ChatScreen(): React.JSX.Element {
         // Persist the backend conversation id so the next turn threads into the
         // same server-side conversation (multi-turn context).
         if (state.threadId) threadIdRef.current = state.threadId;
-        if (!state.text && state.toolCalls.length === 0) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? { ...m, text: 'Sorry, I could not generate a reply just now.', failed: true }
-                : m,
-            ),
-          );
+        // An error chunk: the daily limit ran out mid-conversation (its own
+        // notice), or an ordinary failure (the server's sentence, when nothing
+        // else was said).
+        const streamLimit = state.error ? dailyLimitFromError(errorFromChunk(state.error)) : null;
+        if (streamLimit) {
+          limitReached(streamLimit);
+        } else if (!state.text && state.toolCalls.length === 0) {
+          fail(state.error?.error || 'Sorry, I could not generate a reply just now.');
         }
-      } catch {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  text: 'Something went wrong reaching the assistant. Please try again.',
-                  failed: true,
-                }
-              : m,
-          ),
-        );
+      } catch (err) {
+        // 429 daily-limit-reached before the stream starts gets the notice; a
+        // switched-off assistant or unavailable metering (503) shows the
+        // server's sentence; anything else the generic failure.
+        const limit = dailyLimitFromError(err);
+        if (limit) {
+          limitReached(limit);
+        } else {
+          fail(unavailableDetail(err) ?? 'Something went wrong reaching the assistant. Please try again.');
+        }
       } finally {
         setBusy(false);
       }
     },
-    [api, busy],
+    [api, busy, dailyLimit],
   );
 
   const empty = messages.length === 0;
-  const sendDisabled = busy || input.trim().length === 0;
+  const sendDisabled = busy || dailyLimit !== null || input.trim().length === 0;
 
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
@@ -206,11 +229,30 @@ export default function ChatScreen(): React.JSX.Element {
         <View style={[styles.inputBar, { backgroundColor: c.bg, paddingHorizontal: gutter }]}>
           {/* iOS 26 Liquid Glass behind the composer, over bg like the tab bar; solid bg elsewhere. */}
           {glass ? <GlassSurface style={StyleSheet.absoluteFill} pointerEvents="none" /> : null}
+          {dailyLimit ? (
+            <View
+              testID="chat-daily-limit"
+              accessibilityRole="alert"
+              style={[
+                styles.column,
+                styles.limitNotice,
+                { backgroundColor: c.surface, borderColor: c.hold, borderRadius: tokens.radius.panel },
+              ]}
+            >
+              <Text style={{ color: c.ink, fontFamily: tokens.font[800], fontSize: 14.5, lineHeight: 21 }}>
+                Daily limit reached
+              </Text>
+              <Text style={{ color: c.ink, fontFamily: tokens.font[500], fontSize: 14.5, lineHeight: 21 }}>
+                {formatDailyLimit(dailyLimit)}
+              </Text>
+            </View>
+          ) : null}
           <View style={[styles.column, styles.inputRow]}>
             <TextInput
               testID="chat-input"
               accessibilityLabel="Ask anything"
-              placeholder="Ask anything…"
+              placeholder={dailyLimit ? 'Daily limit reached' : 'Ask anything…'}
+              editable={!dailyLimit}
               placeholderTextColor={c.muted}
               value={input}
               onChangeText={setInput}
@@ -250,6 +292,7 @@ const styles = StyleSheet.create({
   messages: { gap: 10 },
   emptyState: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 8 },
   inputBar: { paddingTop: 10, paddingBottom: 10 },
+  limitNotice: { borderWidth: 2, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 10 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   input: {
     flex: 1,
