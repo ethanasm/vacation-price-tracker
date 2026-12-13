@@ -1786,7 +1786,7 @@ export default function TripDetailPage({
                   busyLegId={busyLegId}
                   onPick={handlePick}
                   onGrouping={handleGrouping}
-                  onRetry={() => void fetchTripDetails(false)}
+                  onRetry={() => void handleRefresh()}
                 />
               ) : trackFlights && (!trackHotels || offersTab === "flights") ? (
                 <FlightsList
