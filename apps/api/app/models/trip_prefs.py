@@ -1,6 +1,7 @@
 import uuid
+from datetime import date
 
-from sqlalchemy import JSON, Column, ForeignKey
+from sqlalchemy import JSON, Column, Date, ForeignKey
 from sqlmodel import Field, SQLModel
 
 from app.core.constants import CabinClass, RoomSelectionMode, StopsMode
@@ -69,3 +70,7 @@ class TripHotelPrefs(SQLModel, table=True):
         default_factory=list,
         sa_column=Column(JSON, nullable=False, server_default="[]"),
     )
+    # The stay's own dates (multi-city trips). Null means the trip's first and
+    # last dates, which is the behavior for round trips.
+    check_in: date | None = Field(default=None, sa_column=Column(Date, nullable=True))
+    check_out: date | None = Field(default=None, sa_column=Column(Date, nullable=True))

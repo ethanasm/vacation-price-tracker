@@ -8,8 +8,10 @@ from app.models.message import Message
 from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
@@ -23,10 +25,14 @@ __all__ = [
     "NotificationOutbox",
     "NotificationRule",
     "PriceSnapshot",
+    "SnapshotLegOffers",
+    "SnapshotTicketPrice",
     "Trip",
     "TripExcludedOffer",
     "TripFlightPrefs",
     "TripHotelPrefs",
+    "TripLeg",
     "TripPurchase",
+    "TripTicket",
     "User",
 ]

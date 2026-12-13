@@ -264,3 +264,46 @@ def test_trip_purchases_migration_creates_and_drops_table_and_column() -> None:
             module.downgrade()
             assert "trip_purchases" not in sa.inspect(conn).get_table_names()
             assert "threshold_note" not in {c["name"] for c in sa.inspect(conn).get_columns("notification_outbox")}
+
+
+def test_trip_legs_migration_creates_and_drops_tables_and_column() -> None:
+    """Run 018's upgrade/downgrade against a throwaway SQLite database."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261212_000000_trip_legs_tickets.py"
+    spec = importlib.util.spec_from_file_location("trip_legs_tickets", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "018_trip_legs_tickets"
+    assert len(module.revision) <= ALEMBIC_VERSION_NUM_MAX_LEN
+    assert module.down_revision == "017_trip_purchases"
+
+    new_tables = {"trip_tickets", "trip_legs", "snapshot_ticket_prices", "snapshot_leg_offers"}
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE trips (id CHAR(32) PRIMARY KEY)"))
+        conn.execute(sa.text("CREATE TABLE price_snapshots (id CHAR(32) PRIMARY KEY)"))
+        conn.execute(sa.text("CREATE TABLE trip_hotel_prefs (id CHAR(32) PRIMARY KEY)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            inspector = sa.inspect(conn)
+            assert new_tables <= set(inspector.get_table_names())
+            assert "flight_basis_key" in {c["name"] for c in inspector.get_columns("price_snapshots")}
+            hotel_columns = {c["name"] for c in inspector.get_columns("trip_hotel_prefs")}
+            assert {"check_in", "check_out"} <= hotel_columns
+            leg_columns = {c["name"] for c in inspector.get_columns("trip_legs")}
+            assert {"ticket_id", "position", "picked_key", "picked_label", "picked_at", "retired_at"} <= leg_columns
+            assert "partial" in {c["name"] for c in inspector.get_columns("snapshot_leg_offers")}
+            assert "uq_trip_legs_live_position" in {i["name"] for i in inspector.get_indexes("trip_legs")}
+            price_pk = inspector.get_pk_constraint("snapshot_ticket_prices")["constrained_columns"]
+            assert price_pk == ["snapshot_id", "ticket_id"]
+            module.downgrade()
+            inspector = sa.inspect(conn)
+            assert not new_tables & set(inspector.get_table_names())
+            assert "flight_basis_key" not in {c["name"] for c in inspector.get_columns("price_snapshots")}
+            assert "check_in" not in {c["name"] for c in inspector.get_columns("trip_hotel_prefs")}
