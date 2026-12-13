@@ -1062,8 +1062,9 @@ function TripBand({
                 style={styles.codes}
                 testID={chain ? 'route-chain' : undefined}
               >
+                {/* Each arrow stays with the code after it, so a long chain wraps between stops. */}
                 {(chain ?? [trip.origin_airport, trip.destination_code]).map((code, index) => (
-                  <React.Fragment key={`${code}-${index}`}>
+                  <View key={`${code}-${index}`} style={styles.stop}>
                     {index > 0 ? (
                       <RouteIcon size={Math.round(codeSize * 0.6)} color={c.signInk} strokeWidth={3} />
                     ) : null}
@@ -1079,7 +1080,7 @@ function TripBand({
                     >
                       {code}
                     </Text>
-                  </React.Fragment>
+                  </View>
                 ))}
               </View>
               <View style={styles.facts}>
@@ -1215,9 +1216,11 @@ const styles = StyleSheet.create({
     columnGap: 24,
     rowGap: 14,
   },
-  bandTitle: { flexShrink: 1, minWidth: 0 },
+  // The wrap on `codes` keeps a long chain inside the band on native; maxWidth is the web guard.
+  bandTitle: { flexShrink: 1, minWidth: 0, maxWidth: '100%' },
   tripName: { fontSize: 19, lineHeight: 24, marginBottom: 2 },
-  codes: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  codes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
+  stop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, marginTop: 10 },
   fact: { fontSize: 14.5, paddingRight: 12 },
   bandActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },

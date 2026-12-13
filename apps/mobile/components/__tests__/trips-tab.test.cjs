@@ -101,8 +101,33 @@ describe('TripCard', () => {
       onPress: () => {},
     });
     const t = texts(r);
-    assert.ok(t.includes('SFO → KOA'));
+    // A no-break space ties the arrow to the code after it.
+    assert.ok(t.includes('SFO →\u00a0KOA'));
     assert.ok(t.includes('Paused'));
+  });
+
+  it('gives a multi-city chain two lines that break between stops', () => {
+    const legs = [
+      { origin: 'SFO', destination: 'BER' },
+      { origin: 'BER', destination: 'MUC' },
+      { origin: 'MUC', destination: 'SFO' },
+    ];
+    const r = render(TripCard, { trip: { ...trip, legs }, onPress: () => {}, multiCity: true });
+    const chain = 'SFO →\u00a0BER →\u00a0MUC →\u00a0SFO';
+    assert.ok(texts(r).includes(chain));
+    const node = r.root.findAll((n) => n.type === 'rn-text' && n.props.numberOfLines === 2 && [].concat(n.props.children).join('') === chain);
+    assert.equal(node.length, 1);
+  });
+
+  it('shrinks a long chain in the line layout but keeps room for the name', () => {
+    const r = render(TripCard, { trip, onPress: () => {}, layout: 'line' });
+    const codes = r.root.findAll((n) => n.type === 'rn-text' && [].concat(n.props.children).join('') === 'SFO ↔ KOA');
+    assert.equal(styleOf(codes[0]).flexShrink, 1);
+    const name = r.root.findAll((n) => n.type === 'rn-text' && n.props.children === 'Hawaii Longer')[0];
+    let column = name.parent;
+    while (column && styleOf(column).flex !== 1) column = column.parent;
+    assert.ok(column, 'name sits in a flex: 1 column');
+    assert.ok(styleOf(column).minWidth >= 120, 'the name column has a floor');
   });
 });
 
