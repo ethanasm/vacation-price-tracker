@@ -1,16 +1,18 @@
 import React from 'react';
-import { View, Text, Pressable, Modal, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, View, Text, Pressable, Modal, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, ChevronRight } from '@/lib/icons';
+import { ChevronDown, ChevronLeft, ChevronRight } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import {
+  calendarStartMonth,
   formatDisplayDate,
   isoDate,
   monthGrid,
   monthInRange,
   monthLabel,
-  parseIsoDate,
+  monthsByYear,
   shiftMonth,
+  shortMonthName,
 } from '@/lib/trip-form';
 import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
@@ -24,9 +26,14 @@ const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
  * outside [minDate, maxDate] are disabled, so the picked value can only be a
  * valid in-range YYYY-MM-DD.
  *
+ * The grid is always six weeks, so the sheet keeps its height and the month
+ * steppers stay under your thumb. Tapping the month name swaps the grid for a
+ * list of every month in range (same height), so any month is one tap away.
+ *
  * testID contract (Maestro): the field is `testID`, the month steppers are
- * `${testID}-prev-month` / `${testID}-next-month`, and each day cell is
- * `${testID}-day-<n>` within the visible month.
+ * `${testID}-prev-month` / `${testID}-next-month`, the month name is
+ * `${testID}-month`, each month in its list is `${testID}-month-<yyyy>-<m>`
+ * (m 1-12), and each day cell is `${testID}-day-<n>` within the visible month.
  */
 export function DateField({
   label,
@@ -59,13 +66,38 @@ export function DateField({
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = React.useState(false);
-  const [visible, setVisible] = React.useState(() => baseMonth(value, initialMonthDate, minDate));
+  const [visible, setVisible] = React.useState(() => calendarStartMonth(value, initialMonthDate ?? '', minDate, maxDate));
+  const [pickingMonth, setPickingMonth] = React.useState(false);
+  // The day grid's height, so the month list fills exactly the same space.
+  const [gridHeight, setGridHeight] = React.useState<number | null>(null);
+  const monthListRef = React.useRef<ScrollView>(null);
+  // The month list scrolls to the shown year once per opening, not on every relayout.
+  const scrolledToYear = React.useRef(false);
+  const years = monthsByYear(minDate, maxDate);
+  const canPickMonth = years.reduce((count, group) => count + group.months.length, 0) > 1;
 
   const c = tokens.color;
 
   function openSheet(): void {
-    setVisible(baseMonth(value, initialMonthDate, minDate));
+    setVisible(calendarStartMonth(value, initialMonthDate ?? '', minDate, maxDate));
+    setPickingMonth(false);
     setOpen(true);
+  }
+
+  /** Show a month and say which, since the control that changed it may be gone. */
+  function showMonth(year: number, month: number): void {
+    setVisible({ year, month });
+    AccessibilityInfo.announceForAccessibility(monthLabel(year, month));
+  }
+
+  function jumpTo(year: number, month: number): void {
+    showMonth(year, month);
+    setPickingMonth(false);
+  }
+
+  function toggleMonthList(): void {
+    scrolledToYear.current = false;
+    setPickingMonth((v) => !v);
   }
 
   function pick(day: number): void {
@@ -142,7 +174,7 @@ export function DateField({
                 accessibilityRole="button"
                 accessibilityLabel="Previous month"
                 testID={testID ? `${testID}-prev-month` : undefined}
-                onPress={() => prevEnabled && setVisible(prev)}
+                onPress={() => prevEnabled && showMonth(prev.year, prev.month)}
                 disabled={!prevEnabled}
                 hitSlop={8}
                 style={[
@@ -152,20 +184,39 @@ export function DateField({
               >
                 <ChevronLeft color={c.ink} size={18} strokeWidth={2.5} />
               </Pressable>
-              <Text
-                style={{
-                  color: c.ink,
-                  fontFamily: tokens.font[tokens.type.sectionTitle.weight],
-                  fontSize: tokens.type.sectionTitle.fontSize,
-                }}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  canPickMonth
+                    ? `${monthLabel(visible.year, visible.month)}, choose month`
+                    : monthLabel(visible.year, visible.month)
+                }
+                accessibilityState={canPickMonth ? { expanded: pickingMonth } : undefined}
+                testID={testID ? `${testID}-month` : undefined}
+                onPress={toggleMonthList}
+                disabled={!canPickMonth}
+                style={[styles.monthName, { borderRadius: tokens.radius.control }]}
               >
-                {monthLabel(visible.year, visible.month)}
-              </Text>
+                <Text
+                  style={{
+                    color: c.ink,
+                    fontFamily: tokens.font[tokens.type.sectionTitle.weight],
+                    fontSize: tokens.type.sectionTitle.fontSize,
+                  }}
+                >
+                  {monthLabel(visible.year, visible.month)}
+                </Text>
+                {canPickMonth ? (
+                  <View style={pickingMonth ? styles.flipped : null}>
+                    <ChevronDown color={c.muted} size={18} strokeWidth={2.5} />
+                  </View>
+                ) : null}
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Next month"
                 testID={testID ? `${testID}-next-month` : undefined}
-                onPress={() => nextEnabled && setVisible(next)}
+                onPress={() => nextEnabled && showMonth(next.year, next.month)}
                 disabled={!nextEnabled}
                 hitSlop={8}
                 style={[
@@ -177,65 +228,113 @@ export function DateField({
               </Pressable>
             </View>
 
-            <View style={styles.grid}>
-              {WEEKDAYS.map((d, i) => (
-                <View key={`wd-${i}`} style={styles.cell}>
-                  <Text style={{ color: c.muted, fontFamily: tokens.font[700], fontSize: 12.5 }}>
-                    {d}
-                  </Text>
-                </View>
-              ))}
-              {grid.map((day, i) => {
-                if (day === null) {
-                  return <View key={`pad-${i}`} style={styles.cell} />;
-                }
-                const iso = isoDate(new Date(visible.year, visible.month, day));
-                const enabled = iso >= minDate && iso <= maxDate;
-                const selected = iso === value;
-                return (
-                  <View key={iso} style={styles.cell}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={formatDisplayDate(iso)}
-                      accessibilityState={{ disabled: !enabled, selected }}
-                      testID={testID ? `${testID}-day-${day}` : undefined}
-                      onPress={() => enabled && pick(day)}
-                      disabled={!enabled}
-                      style={[
-                        styles.day,
-                        { borderRadius: tokens.radius.chip, opacity: enabled ? 1 : 0.5 },
-                        selected ? { backgroundColor: c.primary } : null,
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: selected ? c.onPrimary : enabled ? c.ink : c.muted,
-                          fontFamily: tokens.font[700],
-                          fontSize: 15,
-                        }}
-                      >
-                        {day}
-                      </Text>
-                    </Pressable>
+            {pickingMonth && canPickMonth ? (
+              <ScrollView
+                ref={monthListRef}
+                nestedScrollEnabled
+                style={{ height: gridHeight ?? 330 }}
+                testID={testID ? `${testID}-month-list` : undefined}
+              >
+                {years.map((group) => (
+                  <View
+                    key={group.year}
+                    onLayout={(event) => {
+                      // Open the list on the year being shown.
+                      if (group.year === visible.year && !scrolledToYear.current) {
+                        scrolledToYear.current = true;
+                        monthListRef.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: false });
+                      }
+                    }}
+                  >
+                    <Text style={[styles.yearLabel, { color: c.muted, fontFamily: tokens.font[700] }]}>
+                      {group.year}
+                    </Text>
+                    <View style={styles.monthChips}>
+                      {group.months.map((month) => {
+                        const current = group.year === visible.year && month === visible.month;
+                        return (
+                          <View key={month} style={styles.monthCell}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={monthLabel(group.year, month)}
+                              accessibilityState={{ selected: current }}
+                              testID={testID ? `${testID}-month-${group.year}-${month + 1}` : undefined}
+                              onPress={() => jumpTo(group.year, month)}
+                              style={[
+                                styles.monthChip,
+                                { borderRadius: tokens.radius.chip },
+                                current ? { backgroundColor: c.primary } : { backgroundColor: c.soft },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: current ? c.onPrimary : c.ink,
+                                  fontFamily: tokens.font[700],
+                                  fontSize: 15,
+                                }}
+                              >
+                                {shortMonthName(month)}
+                              </Text>
+                            </Pressable>
+                          </View>
+                        );
+                      })}
+                    </View>
                   </View>
-                );
-              })}
-            </View>
+                ))}
+              </ScrollView>
+            ) : (
+              <View style={styles.grid} onLayout={(event) => setGridHeight(event.nativeEvent.layout.height)}>
+                {WEEKDAYS.map((d, i) => (
+                  <View key={`wd-${i}`} style={styles.cell}>
+                    <Text style={{ color: c.muted, fontFamily: tokens.font[700], fontSize: 12.5 }}>
+                      {d}
+                    </Text>
+                  </View>
+                ))}
+                {grid.map((day, i) => {
+                  if (day === null) {
+                    return <View key={`pad-${i}`} style={[styles.cell, styles.padCell]} />;
+                  }
+                  const iso = isoDate(new Date(visible.year, visible.month, day));
+                  const enabled = iso >= minDate && iso <= maxDate;
+                  const selected = iso === value;
+                  return (
+                    <View key={iso} style={styles.cell}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={formatDisplayDate(iso)}
+                        accessibilityState={{ disabled: !enabled, selected }}
+                        testID={testID ? `${testID}-day-${day}` : undefined}
+                        onPress={() => enabled && pick(day)}
+                        disabled={!enabled}
+                        style={[
+                          styles.day,
+                          { borderRadius: tokens.radius.chip, opacity: enabled ? 1 : 0.5 },
+                          selected ? { backgroundColor: c.primary } : null,
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: selected ? c.onPrimary : enabled ? c.ink : c.muted,
+                            fontFamily: tokens.font[700],
+                            fontSize: 15,
+                          }}
+                        >
+                          {day}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
             </ScrollView>
           </View>
         </View>
       </Modal>
     </View>
   );
-}
-
-function baseMonth(
-  value: string,
-  initialMonthDate: string | undefined,
-  minDate: string,
-): { year: number; month: number } {
-  const seed = parseIsoDate(value) ?? parseIsoDate(initialMonthDate ?? '') ?? parseIsoDate(minDate) ?? new Date();
-  return { year: seed.getFullYear(), month: seed.getMonth() };
 }
 
 const styles = StyleSheet.create({
@@ -250,7 +349,15 @@ const styles = StyleSheet.create({
   handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 12 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   monthNav: { width: 44, height: 44, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  monthName: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 },
+  flipped: { transform: [{ rotate: '180deg' }] },
+  yearLabel: { fontSize: 13, letterSpacing: 0.4, marginTop: 6, marginBottom: 4, paddingHorizontal: 2 },
+  monthChips: { flexDirection: 'row', flexWrap: 'wrap' },
+  monthCell: { width: '25%', padding: 3 },
+  monthChip: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: `${100 / 7}%`, alignItems: 'center', justifyContent: 'center', padding: 2 },
   day: { alignSelf: 'stretch', minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  // An empty cell is as tall as a day (44 + padding), so a blank sixth week keeps its height.
+  padCell: { minHeight: 48 },
 });

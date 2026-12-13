@@ -79,6 +79,68 @@ describe('DateField', () => {
     TestRenderer.act(() => byTestId(r, 'df-prev-month').props.onPress());
     assert.ok(texts(r).includes('August 2026'));
   });
+
+  it('lays out six weeks in every month, so the sheet keeps its height', () => {
+    // February 2026 fits in four weeks; August 2026 needs six.
+    for (const value of ['2026-02-10', '2026-08-22']) {
+      const r = render(
+        React.createElement(DateField, { ...props, value, minDate: '2026-01-01', maxDate: '2026-12-31', onChange: () => {} }),
+      );
+      const days = r.root.findAll(
+        (n) => typeof n.type === 'string' && /^df-day-\d+$/.test(n.props.testID ?? ''),
+      ).length;
+      const pads = r.root.findAll(
+        (n) =>
+          n.type === 'rn-view' &&
+          Array.isArray(n.props.style) &&
+          n.props.style.some((st) => st && st.minHeight === 48),
+      ).length;
+      assert.equal(days + pads, 42, value);
+    }
+  });
+
+  it('jumps to a month from the month list in one tap, and says which', () => {
+    const { AccessibilityInfo } = require('react-native');
+    AccessibilityInfo.announcements.length = 0;
+    const r = render(React.createElement(DateField, { ...props, onChange: () => {} }));
+    TestRenderer.act(() => byTestId(r, 'df-month').props.onPress());
+    // Only months with a day in range are offered.
+    byTestId(r, 'df-month-2026-8');
+    byTestId(r, 'df-month-2026-9');
+    assert.equal(r.root.findAll((n) => n.props && n.props.testID === 'df-month-2026-7').length, 0);
+    TestRenderer.act(() => byTestId(r, 'df-month-2026-9').props.onPress());
+    assert.ok(texts(r).includes('September 2026'));
+    assert.equal(r.root.findAll((n) => n.props && n.props.testID === 'df-month-list').length, 0);
+    byTestId(r, 'df-day-5');
+    assert.deepEqual(AccessibilityInfo.announcements, ['September 2026']);
+  });
+
+  it('announces the month when the steppers change it', () => {
+    const { AccessibilityInfo } = require('react-native');
+    AccessibilityInfo.announcements.length = 0;
+    const r = render(React.createElement(DateField, { ...props, onChange: () => {} }));
+    TestRenderer.act(() => byTestId(r, 'df-next-month').props.onPress());
+    assert.deepEqual(AccessibilityInfo.announcements, ['September 2026']);
+  });
+
+  it('keeps the month name a plain label when the range is one month or empty', () => {
+    for (const [minDate, maxDate] of [
+      ['2026-08-10', '2026-08-20'],
+      ['2026-09-10', '2026-08-20'],
+    ]) {
+      const r = render(React.createElement(DateField, { ...props, minDate, maxDate, onChange: () => {} }));
+      const name = byTestId(r, 'df-month');
+      assert.equal(name.props.disabled, true);
+      assert.equal(r.root.findAll((n) => n.props && n.props.testID === 'df-month-list').length, 0);
+    }
+  });
+
+  it('opens on a month in range when the saved date is outside it', () => {
+    const r = render(
+      React.createElement(DateField, { ...props, value: '2026-06-01', onChange: () => {} }),
+    );
+    assert.ok(texts(r).includes('August 2026'));
+  });
 });
 
 describe('AirportField', () => {

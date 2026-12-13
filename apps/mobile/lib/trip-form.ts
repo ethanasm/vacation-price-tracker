@@ -64,10 +64,14 @@ export function monthLabel(year: number, month: number): string {
   return `${MONTHS[month]} ${year}`;
 }
 
+/** Six weeks: enough for any month, so every month's grid is the same height. */
+export const MONTH_GRID_CELLS = 42;
+
 /**
  * Day-of-month cells for one calendar month, Sunday-aligned: leading and
- * trailing `null`s pad the grid to whole weeks (length is a multiple of 7).
- * `month` is 0-based.
+ * trailing `null`s pad the grid to six whole weeks (always 42 cells), so the
+ * calendar sheet keeps its height and its month buttons stay put while you
+ * step through months. `month` is 0-based.
  */
 export function monthGrid(year: number, month: number): (number | null)[] {
   const firstWeekday = new Date(year, month, 1).getDay();
@@ -75,8 +79,54 @@ export function monthGrid(year: number, month: number): (number | null)[] {
   const cells: (number | null)[] = [];
   for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
   for (let day = 1; day <= daysInMonth; day += 1) cells.push(day);
-  while (cells.length % 7 !== 0) cells.push(null);
+  while (cells.length < MONTH_GRID_CELLS) cells.push(null);
   return cells;
+}
+
+/**
+ * The month a calendar opens on: the picked date's, else the caller's
+ * (`initialIso`, e.g. the departure for the return date), else the earliest
+ * allowed. Clamped into [minIso, maxIso], so it is always a month the
+ * steppers and the month list can reach.
+ */
+export function calendarStartMonth(
+  valueIso: string,
+  initialIso: string,
+  minIso: string,
+  maxIso: string,
+): { year: number; month: number } {
+  const seed = parseIsoDate(valueIso) ?? parseIsoDate(initialIso) ?? parseIsoDate(minIso) ?? new Date();
+  let n = seed.getFullYear() * 12 + seed.getMonth();
+  const min = parseIsoDate(minIso);
+  const max = parseIsoDate(maxIso);
+  if (max) n = Math.min(n, max.getFullYear() * 12 + max.getMonth());
+  if (min) n = Math.max(n, min.getFullYear() * 12 + min.getMonth());
+  return { year: Math.floor(n / 12), month: n % 12 };
+}
+
+/** Three-letter month name for a 0-based month ("Aug"). */
+export function shortMonthName(month: number): string {
+  return MONTHS[month].slice(0, 3);
+}
+
+/**
+ * Every month that has a day inside [minIso, maxIso], grouped by year in
+ * order: the calendar's month list, so any month in range is one tap away.
+ */
+export function monthsByYear(minIso: string, maxIso: string): { year: number; months: number[] }[] {
+  const min = parseIsoDate(minIso);
+  const max = parseIsoDate(maxIso);
+  if (!min || !max || minIso > maxIso) return [];
+  const groups: { year: number; months: number[] }[] = [];
+  const last = max.getFullYear() * 12 + max.getMonth();
+  for (let n = min.getFullYear() * 12 + min.getMonth(); n <= last; n += 1) {
+    const year = Math.floor(n / 12);
+    const month = n % 12;
+    const group = groups[groups.length - 1];
+    if (group && group.year === year) group.months.push(month);
+    else groups.push({ year, months: [month] });
+  }
+  return groups;
 }
 
 /** Step a (year, 0-based month) pair by `delta` months. */

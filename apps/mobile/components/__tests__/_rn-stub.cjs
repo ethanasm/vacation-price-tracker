@@ -71,6 +71,14 @@ const UIManager = {
   hasViewManagerConfig: () => null,
 };
 
+// Screen-reader announcements land here so a test can assert on them.
+const AccessibilityInfo = {
+  announcements: [],
+  announceForAccessibility(message) {
+    AccessibilityInfo.announcements.push(message);
+  },
+};
+
 const Keyboard = {
   addListener: () => ({ remove() {} }),
   dismiss() {},
@@ -95,6 +103,7 @@ module.exports = {
   Dimensions,
   UIManager,
   Keyboard,
+  AccessibilityInfo,
   useWindowDimensions,
   useColorScheme,
 };
