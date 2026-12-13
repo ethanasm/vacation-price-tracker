@@ -1,6 +1,6 @@
 "use client"
 
-import { addMonths, format } from "date-fns"
+import { addMonths, format, startOfDay, startOfMonth } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -68,7 +68,9 @@ export function DatePicker({
             }
           }}
           disabled={(date) => {
-            if (fromDate && date < fromDate) return true
+            // From the start of fromDate's day: callers pass "now" for today,
+            // which would otherwise rule out today itself.
+            if (fromDate && date < startOfDay(fromDate)) return true
             if (toDate && date > toDate) return true
             return false
           }}
@@ -89,7 +91,8 @@ export function monthBounds(
   toDate: Date | undefined,
   shown: Date | undefined,
 ): { startMonth: Date; endMonth: Date } {
-  const anchor = shown ?? new Date()
+  // The month, not the instant: the bounds stay the same from render to render.
+  const anchor = startOfMonth(shown ?? new Date())
   return {
     startMonth: fromDate ?? addMonths(anchor, -12),
     endMonth: toDate ?? addMonths(anchor, 24),

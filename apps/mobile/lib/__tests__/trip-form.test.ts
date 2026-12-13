@@ -15,6 +15,7 @@ import {
   monthInRange,
   monthLabel,
   monthsByYear,
+  calendarStartMonth,
   MONTH_GRID_CELLS,
   parseIsoDate,
   sanitizeDecimal,
@@ -129,6 +130,22 @@ describe('monthsByYear', () => {
     assert.deepEqual(monthsByYear('2027-03-04', '2027-03-20'), [{ year: 2027, months: [2] }]);
     assert.deepEqual(monthsByYear('2027-04-01', '2027-03-01'), []);
     assert.deepEqual(monthsByYear('', '2027-03-01'), []);
+  });
+
+  it('calendarStartMonth opens on the value, then the caller month, then the earliest day', () => {
+    const min = '2026-12-12';
+    const max = '2027-12-06';
+    assert.deepEqual(calendarStartMonth('2027-05-20', '2027-02-01', min, max), { year: 2027, month: 4 });
+    assert.deepEqual(calendarStartMonth('', '2027-07-04', min, max), { year: 2027, month: 6 });
+    assert.deepEqual(calendarStartMonth('', '', min, max), { year: 2026, month: 11 });
+  });
+
+  it('calendarStartMonth clamps into the allowed months, so the month list always has it', () => {
+    const min = '2026-12-12';
+    const max = '2027-12-06';
+    // A saved departure before today, or a return the departure moved past.
+    assert.deepEqual(calendarStartMonth('2026-08-01', '', min, max), { year: 2026, month: 11 });
+    assert.deepEqual(calendarStartMonth('2028-03-01', '', min, max), { year: 2027, month: 11 });
   });
 
   it('shortMonthName gives the three-letter name', () => {

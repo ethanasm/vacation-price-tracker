@@ -1,16 +1,16 @@
 import React from 'react';
-import { View, Text, Pressable, Modal, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, View, Text, Pressable, Modal, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronLeft, ChevronRight } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import {
+  calendarStartMonth,
   formatDisplayDate,
   isoDate,
   monthGrid,
   monthInRange,
   monthLabel,
   monthsByYear,
-  parseIsoDate,
   shiftMonth,
   shortMonthName,
 } from '@/lib/trip-form';
@@ -66,23 +66,38 @@ export function DateField({
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = React.useState(false);
-  const [visible, setVisible] = React.useState(() => baseMonth(value, initialMonthDate, minDate));
+  const [visible, setVisible] = React.useState(() => calendarStartMonth(value, initialMonthDate ?? '', minDate, maxDate));
   const [pickingMonth, setPickingMonth] = React.useState(false);
   // The day grid's height, so the month list fills exactly the same space.
   const [gridHeight, setGridHeight] = React.useState<number | null>(null);
   const monthListRef = React.useRef<ScrollView>(null);
+  // The month list scrolls to the shown year once per opening, not on every relayout.
+  const scrolledToYear = React.useRef(false);
+  const years = monthsByYear(minDate, maxDate);
+  const canPickMonth = years.reduce((count, group) => count + group.months.length, 0) > 1;
 
   const c = tokens.color;
 
   function openSheet(): void {
-    setVisible(baseMonth(value, initialMonthDate, minDate));
+    setVisible(calendarStartMonth(value, initialMonthDate ?? '', minDate, maxDate));
     setPickingMonth(false);
     setOpen(true);
   }
 
-  function jumpTo(year: number, month: number): void {
+  /** Show a month and say which, since the control that changed it may be gone. */
+  function showMonth(year: number, month: number): void {
     setVisible({ year, month });
+    AccessibilityInfo.announceForAccessibility(monthLabel(year, month));
+  }
+
+  function jumpTo(year: number, month: number): void {
+    showMonth(year, month);
     setPickingMonth(false);
+  }
+
+  function toggleMonthList(): void {
+    scrolledToYear.current = false;
+    setPickingMonth((v) => !v);
   }
 
   function pick(day: number): void {
@@ -159,7 +174,7 @@ export function DateField({
                 accessibilityRole="button"
                 accessibilityLabel="Previous month"
                 testID={testID ? `${testID}-prev-month` : undefined}
-                onPress={() => prevEnabled && setVisible(prev)}
+                onPress={() => prevEnabled && showMonth(prev.year, prev.month)}
                 disabled={!prevEnabled}
                 hitSlop={8}
                 style={[
@@ -171,10 +186,15 @@ export function DateField({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`${monthLabel(visible.year, visible.month)}, choose month`}
-                accessibilityState={{ expanded: pickingMonth }}
+                accessibilityLabel={
+                  canPickMonth
+                    ? `${monthLabel(visible.year, visible.month)}, choose month`
+                    : monthLabel(visible.year, visible.month)
+                }
+                accessibilityState={canPickMonth ? { expanded: pickingMonth } : undefined}
                 testID={testID ? `${testID}-month` : undefined}
-                onPress={() => setPickingMonth((v) => !v)}
+                onPress={toggleMonthList}
+                disabled={!canPickMonth}
                 style={[styles.monthName, { borderRadius: tokens.radius.control }]}
               >
                 <Text
@@ -186,15 +206,17 @@ export function DateField({
                 >
                   {monthLabel(visible.year, visible.month)}
                 </Text>
-                <View style={pickingMonth ? styles.flipped : null}>
-                  <ChevronDown color={c.muted} size={18} strokeWidth={2.5} />
-                </View>
+                {canPickMonth ? (
+                  <View style={pickingMonth ? styles.flipped : null}>
+                    <ChevronDown color={c.muted} size={18} strokeWidth={2.5} />
+                  </View>
+                ) : null}
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Next month"
                 testID={testID ? `${testID}-next-month` : undefined}
-                onPress={() => nextEnabled && setVisible(next)}
+                onPress={() => nextEnabled && showMonth(next.year, next.month)}
                 disabled={!nextEnabled}
                 hitSlop={8}
                 style={[
@@ -206,19 +228,20 @@ export function DateField({
               </Pressable>
             </View>
 
-            {pickingMonth ? (
+            {pickingMonth && canPickMonth ? (
               <ScrollView
                 ref={monthListRef}
                 nestedScrollEnabled
                 style={{ height: gridHeight ?? 330 }}
                 testID={testID ? `${testID}-month-list` : undefined}
               >
-                {monthsByYear(minDate, maxDate).map((group) => (
+                {years.map((group) => (
                   <View
                     key={group.year}
                     onLayout={(event) => {
                       // Open the list on the year being shown.
-                      if (group.year === visible.year) {
+                      if (group.year === visible.year && !scrolledToYear.current) {
+                        scrolledToYear.current = true;
                         monthListRef.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: false });
                       }
                     }}
@@ -312,15 +335,6 @@ export function DateField({
       </Modal>
     </View>
   );
-}
-
-function baseMonth(
-  value: string,
-  initialMonthDate: string | undefined,
-  minDate: string,
-): { year: number; month: number } {
-  const seed = parseIsoDate(value) ?? parseIsoDate(initialMonthDate ?? '') ?? parseIsoDate(minDate) ?? new Date();
-  return { year: seed.getFullYear(), month: seed.getMonth() };
 }
 
 const styles = StyleSheet.create({

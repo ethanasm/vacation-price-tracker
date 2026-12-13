@@ -83,6 +83,27 @@ export function monthGrid(year: number, month: number): (number | null)[] {
   return cells;
 }
 
+/**
+ * The month a calendar opens on: the picked date's, else the caller's
+ * (`initialIso`, e.g. the departure for the return date), else the earliest
+ * allowed. Clamped into [minIso, maxIso], so it is always a month the
+ * steppers and the month list can reach.
+ */
+export function calendarStartMonth(
+  valueIso: string,
+  initialIso: string,
+  minIso: string,
+  maxIso: string,
+): { year: number; month: number } {
+  const seed = parseIsoDate(valueIso) ?? parseIsoDate(initialIso) ?? parseIsoDate(minIso) ?? new Date();
+  let n = seed.getFullYear() * 12 + seed.getMonth();
+  const min = parseIsoDate(minIso);
+  const max = parseIsoDate(maxIso);
+  if (max) n = Math.min(n, max.getFullYear() * 12 + max.getMonth());
+  if (min) n = Math.max(n, min.getFullYear() * 12 + min.getMonth());
+  return { year: Math.floor(n / 12), month: n % 12 };
+}
+
 /** Three-letter month name for a 0-based month ("Aug"). */
 export function shortMonthName(month: number): string {
   return MONTHS[month].slice(0, 3);

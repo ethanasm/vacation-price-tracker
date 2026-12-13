@@ -30,7 +30,8 @@ function monthKey(date: Date): string {
 
 /**
  * The month name as a select of every month in range, so any month is one
- * pick away. Without both ends of the range it stays a plain label.
+ * pick away. Without both ends of the range, or with only one month in it,
+ * it stays a plain label.
  */
 function MonthCaption({
   calendarMonth,
@@ -40,7 +41,8 @@ function MonthCaption({
 }: MonthCaptionProps) {
   const { dayPickerProps, goToMonth } = useDayPicker()
   const { startMonth, endMonth } = dayPickerProps
-  if (!startMonth || !endMonth) {
+  const months = startMonth && endMonth ? monthsBetween(startMonth, endMonth) : []
+  if (months.length < 2) {
     return <div {...props}>{children}</div>
   }
   const shown = calendarMonth.date
@@ -54,9 +56,9 @@ function MonthCaption({
             const [year, month] = event.target.value.split("-").map(Number)
             goToMonth(new Date(year, month, 1))
           }}
-          className="field-sizing-content h-11 cursor-pointer appearance-none rounded-[var(--wf-radius-control)] bg-transparent pl-3 pr-8 text-sm font-medium text-[var(--wf-ink)] hover:bg-[var(--wf-soft)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
+          className="field-sizing-content h-11 cursor-pointer appearance-none rounded-[var(--wf-radius-control)] bg-transparent pl-3 pr-8 text-base font-medium sm:text-sm text-[var(--wf-ink)] hover:bg-[var(--wf-soft)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
         >
-          {monthsBetween(startMonth, endMonth).map((month) => (
+          {months.map((month) => (
             <option key={monthKey(month)} value={monthKey(month)}>
               {MONTH_NAMES[month.getMonth()]} {month.getFullYear()}
             </option>
@@ -76,7 +78,7 @@ function MonthCaption({
 }
 
 const NAV_BUTTON =
-  "pointer-events-auto size-11 p-0 aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent"
+  "size-11 p-0 aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent"
 
 function Calendar({
   className,
@@ -91,18 +93,18 @@ function Calendar({
       // Six rows in every month, so the popover keeps its size and the
       // buttons stay under the cursor while you click through months.
       fixedWeeks={fixedWeeks}
+      // Previous, month, next in DOM order, so Tab follows what you see.
+      navLayout="around"
       className={cn("p-3", className)}
       classNames={{
         months: "flex gap-4 flex-col sm:flex-row relative",
-        month: "flex flex-col w-full gap-4",
-        month_caption: "flex items-center justify-center h-11 w-full relative px-12",
+        // Previous, caption and next share the first row; the grid spans all three.
+        month: "grid grid-cols-[auto_1fr_auto] items-center w-full gap-x-1 gap-y-4",
+        month_caption: "flex items-center justify-center h-11 min-w-0",
         caption_label: "text-sm font-medium text-[var(--wf-ink)]",
-        // The nav spans the caption. Only its buttons take clicks, so the
-        // month select between them stays reachable.
-        nav: "pointer-events-none flex items-center gap-1 w-full absolute top-0 inset-x-0 z-10 justify-between",
         button_previous: cn(buttonVariants({ variant: "outline" }), NAV_BUTTON),
         button_next: cn(buttonVariants({ variant: "outline" }), NAV_BUTTON),
-        month_grid: "w-full border-collapse",
+        month_grid: "col-span-3 w-full border-collapse",
         weekdays: "flex",
         weekday:
           "text-[var(--wf-muted)] flex-1 min-w-11 font-normal text-[0.8rem] text-center",
