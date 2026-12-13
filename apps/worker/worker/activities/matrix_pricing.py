@@ -10,20 +10,27 @@ and the Docker bridge on the WSL host drops connections that sit idle that long.
 picked legs pinned. ``load_leg_board_activity`` lists a leg's alternatives,
 which that search could not (a pinned leg has one option), when the user opens
 the leg.
+
+After either search, one more call asks Matrix for the booking details of the
+solutions behind the boards' options, so every flight on a board carries its
+own airports and times. That call is best effort: when it fails or is refused,
+the boards keep the search's first departure and last arrival, and the
+ticket's price, which came from the search, stands.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.clients.ita_matrix import ItaMatrixClient, MatrixError, MatrixLeg, MatrixSolution
+from app.clients.ita_matrix import MATRIX_DETAILS_MAX, ItaMatrixClient, MatrixError, MatrixLeg, MatrixSolution
 from app.core import spend
 from app.core.config import settings
 from app.core.spend import BUDGET_STOP_ERRORS
@@ -35,11 +42,13 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.services.ticket_pricing import (
     LegOption,
     TicketPrice,
+    attach_segments,
     boards_from_solutions,
     excluded_leg_keys,
     failed_price,
     matrix_slices,
     price_multi_city,
+    solutions_to_detail,
 )
 from sqlalchemy import select
 from temporalio import activity
@@ -118,6 +127,97 @@ async def _search(trip: TripDetails, legs: Sequence[LegData], picks: Sequence[st
             slices, adults=trip["adults"], cabin=trip["flight_prefs"].get("cabin")
         )
     return _preferred(solutions, trip)
+
+
+# The details call may hold up the price and the board for at most DETAILS_TIMEOUT_SECONDS
+# (measured live on 2026-12-13: 0.4s for 15 solutions, after a 43s search). It also gets
+# no more than what is left of the search's activity, less DETAILS_MARGIN_SECONDS for
+# writing the board, and is not made at all with less than DETAILS_MIN_SECONDS to spend.
+DETAILS_TIMEOUT_SECONDS = 5.0
+DETAILS_MARGIN_SECONDS = 8.0
+DETAILS_MIN_SECONDS = 1.0
+
+
+def _seconds_left() -> float | None:
+    """Seconds until this activity's start-to-close limit, or None outside an activity or without one."""
+    if not activity.in_activity():
+        return None
+    info = activity.info()
+    if info.start_to_close_timeout is None:
+        return None
+    deadline = info.started_time + info.start_to_close_timeout
+    return (deadline - datetime.now(UTC)).total_seconds()
+
+
+async def _with_segments(
+    trip: TripDetails,
+    legs: Sequence[LegData],
+    picks: Sequence[str | None],
+    solutions: Sequence[MatrixSolution],
+    keep: Sequence[str | None] | None = None,
+) -> list[MatrixSolution]:
+    """The solutions with each board option's flights filled from Matrix's booking details.
+
+    Best effort: any failure, a refused call included, leaves the solutions
+    as the search listed them. Nothing is asked in mock mode. The call shares
+    the search's activity, so it is cut off before that activity's limit: a
+    slow details call must not cost the price the search already found, and
+    it holds the one Matrix slot for at most a few seconds.
+    """
+    if settings.mock_skiplagged_api or not solutions:
+        return list(solutions)
+    boards = _boards(solutions, picks, trip, keep)
+    targets = solutions_to_detail(solutions, boards, limit=MATRIX_DETAILS_MAX)
+    if not targets:
+        return list(solutions)
+    options = {(index, option["key"]) for index, (board, _) in enumerate(boards) for option in board}
+    covered = {(index, leg.key) for solution in targets for index, leg in enumerate(solution.legs)}
+    if uncovered := len(options - covered):
+        logger.info(
+            "Some options go without booking details",
+            extra={
+                "event": "activity.matrix_details.partial",
+                "trip_id": trip["trip_id"],
+                "option_count": len(options),
+                "uncovered_count": uncovered,
+            },
+        )
+    slices = matrix_slices(
+        [(leg["origin"], leg["destination"], leg["depart_date"], pick) for leg, pick in zip(legs, picks, strict=True)]
+    )
+    left = _seconds_left()
+    budget = DETAILS_TIMEOUT_SECONDS if left is None else min(DETAILS_TIMEOUT_SECONDS, left - DETAILS_MARGIN_SECONDS)
+    if budget < DETAILS_MIN_SECONDS:
+        logger.info(
+            "No time left for Matrix booking details",
+            extra={
+                "event": "activity.matrix_details.skipped",
+                "trip_id": trip["trip_id"],
+                "seconds_left": None if left is None else round(left, 1),
+            },
+        )
+        return list(solutions)
+    try:
+        with spend.bill_to(await _owner_subject(trip)):
+            details = await asyncio.wait_for(
+                _matrix_client().segment_details(
+                    slices, targets, adults=trip["adults"], cabin=trip["flight_prefs"].get("cabin")
+                ),
+                timeout=budget,
+            )
+    except Exception as exc:  # noqa: BLE001 - details only add times; the price stands without them
+        logger.warning(
+            "Matrix booking details failed",
+            exc_info=exc,
+            extra={
+                "event": "activity.matrix_details.failed",
+                "trip_id": trip["trip_id"],
+                "error_type": type(exc).__name__,
+                "matrix": isinstance(exc, MatrixError),
+            },
+        )
+        return list(solutions)
+    return attach_segments(solutions, details)
 
 
 def _matrix_leg(leg: LegData, option: LegOption) -> MatrixLeg:
@@ -213,6 +313,8 @@ async def price_multi_city_ticket_activity(payload: PriceTicketInput) -> PriceTi
         )
         return _result(payload, legs, failed_price(_picks_key(picks)), [])
     price = price_multi_city(solutions, picks)
+    if price.status != "failed":
+        solutions = await _with_segments(trip, legs, picks, solutions)
     if settings.mock_skiplagged_api and price.provider is not None:
         price = replace(price, provider=MOCK_PROVIDER)
     logger.info(
@@ -292,6 +394,7 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
         return
     # The opened leg is searched open, but its saved pick stays on the board.
     saved = [item["picked_key"] for item in legs]
+    solutions = await _with_segments(trip, legs, picks, solutions, keep=saved)
     board, _ = _boards(solutions, picks, trip, keep=saved)[index]
     async with AsyncSessionLocal() as session:
         row = await session.get(SnapshotLegOffers, (snapshot_id, uuid.UUID(leg_id)))

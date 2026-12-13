@@ -10,17 +10,27 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from app.clients.ita_matrix import (
+    MATRIX_DETAILS_MAX,
     ItaMatrixClient,
     MatrixError,
+    MatrixRef,
     MatrixSlice,
+    build_details_body,
     build_search_body,
+    parse_booking_details,
     parse_solutions,
     route_code,
+    split_batch,
 )
 from app.core.config import settings
 from app.core.errors import DailyLimitReached, GlobalBudgetExceeded
 
 FIXTURE = Path(__file__).parent / "fixtures" / "matrix_open_return.json"
+# One SFO-BER search and, from the same session, one batch asking the booking
+# details of all eight of its solutions (recorded 2026-12-12).
+BER_SEARCH = Path(__file__).parent / "fixtures" / "matrix_sfo_ber_search.json"
+BER_DETAILS = Path(__file__).parent / "fixtures" / "matrix_sfo_ber_details.txt"
+BER_SLICES = [MatrixSlice("SFO", "BER", "2027-08-20")]
 KEY = "AIza" + "B" * 35
 OTHER_KEY = "AIza" + "C" * 35
 HOME = '<html><script src="//www.gstatic.com/alkali/abc123.js"></script></html>'
@@ -310,3 +320,202 @@ async def test_the_retry_after_a_403_is_charged_as_a_second_search():
     ):
         await client.search(SLICES)
     assert charged == ["matrix", "matrix"] and rec.count(SEARCH_HOST) == 2
+
+
+# ---------------------------------------------------------------------------
+# Booking details: each flight's airports and times
+# ---------------------------------------------------------------------------
+
+
+def _ber_solutions():
+    return parse_solutions(json.loads(BER_SEARCH.read_text()))
+
+
+def test_parsed_solutions_keep_where_their_details_are():
+    sols = _ber_solutions()
+    assert len(sols) == 8
+    assert sols[0].ref == MatrixRef("08Res2y3eZBRPvGBAEe2s06", "ehA0lgTZM0KLnaSIerbiPz9YC", "UHfTiixkkjSQeY6J1Nmab2001")
+    assert all(s.ref is not None for s in sols)
+    # The search itself lists only the slice's two ends.
+    assert sols[0].legs[0].flights == ("LH459", "LH1952") and sols[0].legs[0].segments == ()
+
+
+def test_solutions_without_a_session_have_no_ref():
+    payload = json.loads(BER_SEARCH.read_text())
+    del payload["session"]
+    assert all(s.ref is None for s in parse_solutions(payload))
+
+
+def test_the_recorded_details_batch_lists_every_flight_with_its_own_times():
+    parts = split_batch(BER_DETAILS.read_text())
+    assert len(parts) == 8
+    solution_id, slices = parse_booking_details(parts[0])
+    assert solution_id.endswith("001") and len(slices) == 1
+    first, second = slices[0]
+    assert (first.flight, first.origin, first.destination) == ("LH459", "SFO", "MUC")
+    assert first.departure.isoformat() == "2027-08-20T20:40:00-07:00"
+    assert first.arrival.isoformat() == "2027-08-21T16:45:00+02:00"
+    assert first.duration_minutes == 665
+    assert (second.flight, second.origin, second.destination) == ("LH1952", "MUC", "BER")
+    assert (second.departure.isoformat(), second.arrival.isoformat()) == (
+        "2027-08-21T18:00:00+02:00",
+        "2027-08-21T19:05:00+02:00",
+    )
+
+
+def test_details_ids_match_the_search_solutions():
+    ids = {parse_booking_details(p)[0] for p in split_batch(BER_DETAILS.read_text())}
+    assert ids == {s.ref.solution_id for s in _ber_solutions()}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"bookingDetails": {}}, {"bookingDetails": {"id": "x", "itinerary": {"slices": [{"segments": [{}]}]}}}],
+)
+def test_malformed_booking_details_raise(payload):
+    with pytest.raises(MatrixError):
+        parse_booking_details(payload)
+
+
+def test_split_batch_reads_a_plain_body_and_skips_an_unreadable_part(caplog):
+    assert split_batch('{"a": 1}') == [{"a": 1}]
+    assert split_batch('--b\r\n\r\n{not json}\r\n--b\r\n\r\n{"a": 2}\r\n--b--') == [{"a": 2}]
+    assert any(getattr(rec, "event", None) == "matrix.batch.part_unreadable" for rec in caplog.records)
+
+
+def test_details_body_is_the_search_plus_the_solution():
+    search = build_search_body(BER_SLICES, adults=2, cabin="business")
+    body = build_details_body(search, MatrixRef("SET", "SESSION", "ID1"))
+    assert body["summarizers"] == ["bookingDetails"] and body["summarizerSet"] == "viewDetails"
+    assert (body["solutionSet"], body["session"], body["inputs"]["solution"]) == ("SET", "SESSION", "SET/ID1")
+    assert body["inputs"]["slices"] == search["inputs"]["slices"] and body["inputs"]["pax"] == {"adults": 2}
+    assert "solution" not in search["inputs"]
+
+
+class DetailsRecorder:
+    """An httpx transport answering the batch endpoint with one fixed response."""
+
+    def __init__(self, status: int = 200, text: str | None = None) -> None:
+        self.status = status
+        self.text = BER_DETAILS.read_text() if text is None else text
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.host == "matrix.itasoftware.com":
+            return httpx.Response(200, text=HOME)
+        if request.url.host == "www.gstatic.com":
+            return httpx.Response(200, text=_bundle(KEY))
+        return httpx.Response(self.status, text=self.text)
+
+
+async def test_segment_details_asks_for_every_solution_in_one_charged_batch():
+    rec = DetailsRecorder()
+    charged: list[str] = []
+
+    async def charge(provider: str) -> None:
+        charged.append(provider)
+
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    sols = _ber_solutions()
+    with (
+        patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()),
+        patch("app.clients.ita_matrix.charge_provider_call", new=charge),
+    ):
+        details = await client.segment_details(BER_SLICES, sols, adults=1, cabin="economy")
+    assert charged == ["matrix"] and len(rec.requests) == 1
+    body = rec.requests[0].content.decode()
+    assert body.count(f"POST /v1/summarize?key={KEY}&alt=json") == 8
+    assert f'"solution": "{sols[3].ref.solution_set}/{sols[3].ref.solution_id}"' in body
+    assert f'"session": "{sols[0].ref.session}"' in body
+    assert set(details) == {s.ref.solution_id for s in sols}
+    lhr = details[sols[3].ref.solution_id][0]
+    assert [(seg.flight, seg.origin, seg.destination) for seg in lhr] == [
+        ("AA6995", "SFO", "LHR"),
+        ("AA6888", "LHR", "BER"),
+    ]
+
+
+async def test_segment_details_without_refs_sends_and_charges_nothing():
+    rec = DetailsRecorder()
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    plain = parse_solutions(json.loads(FIXTURE.read_text()) | {"session": None})
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()) as budget:
+        assert await client.segment_details(SLICES, plain) == {}
+    assert rec.requests == [] and budget.await_count == 0
+
+
+async def test_segment_details_asks_for_at_most_the_cap():
+    rec = DetailsRecorder()
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    many = _ber_solutions() * 6
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        await client.segment_details(BER_SLICES, many)
+    assert rec.requests[0].content.decode().count("POST /v1/summarize") == MATRIX_DETAILS_MAX
+
+
+async def test_a_part_matrix_refused_is_left_out():
+    good = split_batch(BER_DETAILS.read_text())[0]
+    text = (
+        "--batch_x\r\nContent-Type: application/http\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"
+        + json.dumps({"error": {"message": "x.solution is required", "type": "input"}})
+        + "\r\n--batch_x\r\nContent-Type: application/http\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"
+        + json.dumps({"bookingDetails": {"id": "broken"}})
+        + "\r\n--batch_x\r\nContent-Type: application/http\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"
+        + json.dumps(good)
+        + "\r\n--batch_x--\r\n"
+    )
+    rec = DetailsRecorder(text=text)
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        details = await client.segment_details(BER_SLICES, _ber_solutions()[:3])
+    assert list(details) == [good["bookingDetails"]["id"]]
+
+
+async def test_segment_details_fetches_a_key_when_none_is_cached():
+    rec = DetailsRecorder()
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis())
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        assert len(await client.segment_details(BER_SLICES, _ber_solutions())) == 8
+    assert [r.url.host for r in rec.requests] == ["matrix.itasoftware.com", "www.gstatic.com", SEARCH_HOST]
+
+
+async def test_a_refused_key_for_details_is_a_matrix_error_without_a_refetch():
+    rec = DetailsRecorder(status=403)
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        with pytest.raises(MatrixError):
+            await client.segment_details(BER_SLICES, _ber_solutions())
+    assert len(rec.requests) == 1
+
+
+async def test_details_over_budget_send_nothing():
+    rec = DetailsRecorder()
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget(False)):
+        with pytest.raises(GlobalBudgetExceeded):
+            await client.segment_details(BER_SLICES, _ber_solutions())
+    assert rec.requests == []
+
+
+async def test_a_details_timeout_or_server_error_is_a_matrix_error():
+    def timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    client = ItaMatrixClient(transport=httpx.MockTransport(timeout), redis=FakeRedis(KEY))
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        with pytest.raises(MatrixError):
+            await client.segment_details(BER_SLICES, _ber_solutions())
+    client = ItaMatrixClient(transport=httpx.MockTransport(DetailsRecorder(status=500)), redis=FakeRedis(KEY))
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        with pytest.raises(MatrixError):
+            await client.segment_details(BER_SLICES, _ber_solutions())
+
+
+async def test_an_empty_batch_response_is_a_matrix_error():
+    client = ItaMatrixClient(
+        transport=httpx.MockTransport(DetailsRecorder(text="--b\r\nnothing\r\n--b--")), redis=FakeRedis(KEY)
+    )
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        with pytest.raises(MatrixError):
+            await client.segment_details(BER_SLICES, _ber_solutions())

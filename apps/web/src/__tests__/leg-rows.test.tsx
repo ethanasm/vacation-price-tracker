@@ -303,3 +303,164 @@ test("a bought row with no pick shows no flight's logos", () => {
   expect(container.querySelector('[data-testid="leg-row-0"] img')).not.toBeNull();
   expect(container.querySelector('[data-testid="leg-row-1"] img')).toBeNull();
 });
+
+// Matrix's booking details for SAS SK936 + SK1677, SFO to BER on Aug 20 (recorded 2026-12-12).
+const sas = {
+  key: "2027-08-20:SK936,SK1677",
+  label: "SK936 + SK1677",
+  price: "860.00",
+  price_kind: "total",
+  departure_time: "2027-08-20T16:35:00-07:00",
+  arrival_time: "2027-08-21T14:00:00+02:00",
+  duration_minutes: 745,
+  stops: 1,
+  stop_airports: ["CPH"],
+  carriers: ["SK"],
+  segments: [
+    {
+      carrier_code: "SK",
+      flight_number: "SK936",
+      departure_airport: "SFO",
+      arrival_airport: "CPH",
+      departure_time: "2027-08-20T16:35:00-07:00",
+      arrival_time: "2027-08-21T11:50:00+02:00",
+      duration_minutes: 615,
+    },
+    {
+      carrier_code: "SK",
+      flight_number: "SK1677",
+      departure_airport: "CPH",
+      arrival_airport: "BER",
+      departure_time: "2027-08-21T13:00:00+02:00",
+      arrival_time: "2027-08-21T14:00:00+02:00",
+      duration_minutes: 60,
+    },
+  ],
+};
+
+function berTrip(picked: string | null, options: object[] = [sas]): LegRowsTrip {
+  return {
+    purchases: [],
+    legs: [
+      {
+        id: "leg-b",
+        position: 0,
+        origin: "SFO",
+        destination: "BER",
+        depart_date: "2027-08-20",
+        ticket_id: "t-b",
+        picked_key: picked,
+        picked_label: picked ? "SK936 + SK1677" : null,
+        board: { created_at: "2027-08-01T06:00:00Z", stale: false, partial: false, options },
+      },
+    ],
+    tickets: [{ id: "t-b", position: 0, kind: "multi_city", leg_ids: ["leg-b"], status: "ok", price: "860.00" }],
+  } as LegRowsTrip;
+}
+
+const lufthansa = {
+  ...sas,
+  key: "2027-08-20:LH459,LH1952",
+  label: "LH459 + LH1952",
+  price: "1297.00",
+  carriers: ["LH"],
+  stop_airports: ["MUC"],
+  segments: [
+    { ...sas.segments[0], carrier_code: "LH", flight_number: "LH459", arrival_airport: "MUC" },
+    { ...sas.segments[1], carrier_code: "LH", flight_number: "LH1952", departure_airport: "MUC" },
+  ],
+};
+
+const flightLines = (testId: string) =>
+  within(screen.getByTestId(testId))
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
+
+test("an option's flights open on request, one line each with the layover between", () => {
+  const h = handlers();
+  render(<LegRows trip={berTrip(null)} busyLegId={null} {...h} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  const toggle = screen.getByTestId("leg-option-flights-toggle-0-0");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveAccessibleName("Show flights of SK936 + SK1677");
+  expect(screen.queryByTestId("leg-option-flights-0-0")).toBeNull();
+  fireEvent.click(toggle);
+  // Showing the flights is not picking the option.
+  expect(h.onPick).not.toHaveBeenCalled();
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(toggle).toHaveAttribute("aria-controls", "leg-option-flights-0-0");
+  expect(toggle).toHaveAccessibleName("Hide flights of SK936 + SK1677");
+  expect(flightLines("leg-option-flights-0-0")).toEqual([
+    "SK936SFO 4:35 PM →  to CPH 11:50 AM Sat",
+    "1h 10m in CPH",
+    "SK1677CPH 1:00 PM Sat →  to BER 2:00 PM Sat",
+  ]);
+  fireEvent.click(toggle);
+  expect(screen.queryByTestId("leg-option-flights-0-0")).toBeNull();
+});
+
+test("the detail repeats neither the airline nor the price", () => {
+  render(<LegRows trip={berTrip(null)} busyLegId={null} {...handlers()} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  fireEvent.click(screen.getByTestId("leg-option-flights-toggle-0-0"));
+  const detail = screen.getByTestId("leg-option-flights-0-0");
+  expect(detail).not.toHaveTextContent("SAS");
+  expect(detail).not.toHaveTextContent("$");
+});
+
+test("options start collapsed, the pick included, and only one shows its flights", () => {
+  render(<LegRows trip={berTrip(sas.key, [sas, lufthansa])} busyLegId={null} {...handlers()} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  expect(screen.queryByTestId("leg-option-flights-0-0")).toBeNull();
+  fireEvent.click(screen.getByTestId("leg-option-flights-toggle-0-0"));
+  fireEvent.click(screen.getByTestId("leg-option-flights-toggle-0-1"));
+  expect(screen.queryByTestId("leg-option-flights-0-0")).toBeNull();
+  expect(screen.getByTestId("leg-option-flights-toggle-0-0")).toHaveAttribute("aria-expanded", "false");
+  expect(flightLines("leg-option-flights-0-1")[0]).toBe("LH459SFO 4:35 PM →  to MUC 11:50 AM Sat");
+});
+
+test("the price picks the option and the radio still says it", () => {
+  const h = handlers();
+  render(<LegRows trip={berTrip(null)} busyLegId={null} {...h} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  expect(screen.getByTestId("leg-option-0-0")).toHaveTextContent("$860");
+  fireEvent.click(screen.getByText("$860", { selector: "[aria-hidden='true']" }));
+  expect(h.onPick).toHaveBeenCalledWith("leg-b", sas.key);
+});
+
+test("a flight time or layover the source did not list is left out", () => {
+  const partial = {
+    ...sas,
+    segments: [
+      { ...sas.segments[0], arrival_time: null },
+      { ...sas.segments[1], departure_time: null },
+    ],
+  };
+  render(<LegRows trip={berTrip(null, [partial])} busyLegId={null} {...handlers()} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  fireEvent.click(screen.getByTestId("leg-option-flights-toggle-0-0"));
+  expect(flightLines("leg-option-flights-0-0")).toEqual(["SK936SFO 4:35 PM →  to CPH", "SK1677CPH →  to BER 2:00 PM Sat"]);
+});
+
+test("a flight with only one known end says which end it is", () => {
+  const ends = {
+    ...sas,
+    segments: [
+      { carrier_code: "UA", flight_number: "UA1", departure_airport: "SFO", departure_time: "2027-08-20T08:00:00" },
+      { carrier_code: "UA", flight_number: "UA2", arrival_airport: "BER", arrival_time: "2027-08-21T09:00:00" },
+      { carrier_code: "UA", flight_number: "UA3" },
+    ],
+  };
+  render(<LegRows trip={berTrip(null, [ends])} busyLegId={null} {...handlers()} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  fireEvent.click(screen.getByTestId("leg-option-flights-toggle-0-0"));
+  expect(flightLines("leg-option-flights-0-0")).toEqual(["UA1From SFO 8:00 AM", "UA2To BER 9:00 AM Sat", "UA3"]);
+});
+
+test("a nonstop or an option without segments has nothing to open", () => {
+  const nonstop = { ...sas, stops: 0, stop_airports: [], segments: [sas.segments[0]] };
+  render(<LegRows trip={berTrip(null, [nonstop, { ...lufthansa, segments: [] }])} busyLegId={null} {...handlers()} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  expect(screen.queryByTestId("leg-option-flights-toggle-0-0")).toBeNull();
+  expect(screen.queryByTestId("leg-option-flights-toggle-0-1")).toBeNull();
+});

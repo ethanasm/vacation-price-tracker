@@ -7,10 +7,13 @@ Runs, five seconds apart:
   (b) the same with the return open;
   (c) the return pinned to a connecting option from (b), through route_code;
   (d) one search per cabin, both legs open (a pin forces a carrier that may
-      not sell the cabin: United sells no First on UA837).
+      not sell the cabin: United sells no First on UA837);
+  (e) the booking details of the economy search's solutions (up to
+      MATRIX_DETAILS_MAX), in one batch.
 Exits non-zero unless (a) and (c) return a solution whose flights equal the
-pins, (b) returns more than one return option, and every cabin returns
-solutions.
+pins, (b) returns more than one return option, every cabin returns
+solutions, and (e) returns details for every solution asked, each matching
+its legs' flights, ends and times.
 
 The key is kept in memory and the per-user and global call counters are
 skipped, so the check needs no Redis and charges no one.
@@ -22,7 +25,8 @@ import asyncio
 import sys
 
 import app.clients.ita_matrix as matrix
-from app.clients.ita_matrix import ItaMatrixClient, MatrixError, MatrixSlice, route_code
+from app.clients.ita_matrix import MATRIX_DETAILS_MAX, ItaMatrixClient, MatrixError, MatrixSlice, route_code
+from app.services.ticket_pricing import attach_segments
 
 PAUSE_SECONDS = 5
 OUT = MatrixSlice("SFO", "NRT", "2027-05-04", "UA837")
@@ -53,6 +57,31 @@ def _honors(solutions: list[matrix.MatrixSolution], pins: list[str | None]) -> b
         if all(pin is None or " ".join(leg.flights) == pin for leg, pin in zip(sol.legs, pins, strict=True)):
             return True
     return False
+
+
+async def _check_details(
+    client: ItaMatrixClient, slices: list[MatrixSlice], solutions: list[matrix.MatrixSolution]
+) -> list[str]:
+    """(e): every solution asked comes back with details that match its legs."""
+    asked = solutions[:MATRIX_DETAILS_MAX]
+    try:
+        details = await client.segment_details(slices, asked, adults=1, cabin="economy")
+    except MatrixError as exc:
+        print(f"(e): MatrixError {exc}")
+        return ["(e) details failed"]
+    filled = attach_segments(asked, details)
+    complete = sum(1 for sol in filled if all(leg.segments for leg in sol.legs))
+    print(f"(e) details: {len(details)} of {len(asked)} returned, {complete} solutions fully filled")
+    for leg in filled[0].legs if filled else []:
+        print(
+            "    "
+            + "; ".join(
+                f"{s.flight} {s.origin} {s.departure:%H:%M} {s.destination} {s.arrival:%H:%M}" for s in leg.segments
+            )
+        )
+    if not asked or len(details) != len(asked) or complete != len(asked):
+        return ["(e) details missing or not matching"]
+    return []
 
 
 async def main() -> int:
@@ -92,11 +121,15 @@ async def main() -> int:
         if not _honors(c, ["UA837", code]):
             failures.append("(c) connecting pin not honored")
 
+    open_slices = [MatrixSlice(OUT.origin, OUT.destination, OUT.date), MatrixSlice(*BACK)]
     for cabin in ("economy", "premium_economy", "business", "first"):
-        open_out = MatrixSlice(OUT.origin, OUT.destination, OUT.date)
-        sols = await run(f"(d) {cabin}", [open_out, MatrixSlice(*BACK)], cabin=cabin)
+        sols = await run(f"(d) {cabin}", open_slices, cabin=cabin)
         if not sols:
             failures.append(f"(d) {cabin} returned nothing")
+
+    # (e) must ask the economy search's session, so it reruns that search first.
+    economy = await run("(e) economy again", open_slices)
+    failures.extend(await _check_details(client, open_slices, economy))
 
     if failures:
         print("FAIL: " + "; ".join(failures))

@@ -8,6 +8,9 @@ import { formatDuration, formatFlightTime, formatPrice, formatShortDate, getAirl
 import {
   carrierNames,
   groupingAction,
+  itinerarySteps,
+  layoverText,
+  otherDay,
   legRowState,
   optionCarriers,
   priceColumnLabel,
@@ -17,6 +20,7 @@ import {
   shownOption,
   ticketHeading,
   ticketPriceShown,
+  type FlightSegment,
   type LegOption,
   type LegRowState,
   type TripLegDetail,
@@ -135,7 +139,57 @@ function LinkButton({
   );
 }
 
-/** One row per flight; opening a row shows its options to pick from. */
+/** One end of a flight: "MUC 4:45 PM Sat", from what is known of it. */
+function segmentEnd(airport: string | null | undefined, time: string | null | undefined, legDate: string): string {
+  return [airport, time ? formatFlightTime(time) : null, otherDay(time, legDate)].filter(Boolean).join(" ");
+}
+
+/** "SFO 4:35 PM → LHR 11:00 AM Sat", leaving out whatever the source did not list. */
+function SegmentRoute({ segment, legDate }: Readonly<{ segment: FlightSegment; legDate: string }>) {
+  const from = segmentEnd(segment.departure_airport, segment.departure_time, legDate);
+  const to = segmentEnd(segment.arrival_airport, segment.arrival_time, legDate);
+  if (from && to) {
+    return (
+      <span>
+        <span className="whitespace-nowrap">{from}</span>
+        <span aria-hidden="true"> → </span>
+        <span className="sr-only"> to </span>
+        <span className="whitespace-nowrap">{to}</span>
+      </span>
+    );
+  }
+  if (!from && !to) return <span />;
+  return <span className="whitespace-nowrap">{from ? `From ${from}` : `To ${to}`}</span>;
+}
+
+/**
+ * An option's flights, one quiet line each, with the layover between them. The flight
+ * numbers line up in one column and the layover sits under the route.
+ */
+function OptionFlights({ option, legDate, id }: Readonly<{ option: LegOption; legDate: string; id: string }>) {
+  return (
+    <ol
+      id={id}
+      data-testid={id}
+      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pb-3 pl-8 text-sm @md:pl-[98px]"
+    >
+      {itinerarySteps(option).map((step, i) =>
+        step.kind === "layover" ? (
+          <li key={`layover-${i}`} className="col-start-2 text-[var(--wf-muted)]">
+            {layoverText(step)}
+          </li>
+        ) : (
+          <li key={`flight-${i}`} className="col-span-2 grid grid-cols-subgrid">
+            <span className="font-bold">{step.segment.flight_number ?? step.segment.carrier_code}</span>
+            <SegmentRoute segment={step.segment} legDate={legDate} />
+          </li>
+        ),
+      )}
+    </ol>
+  );
+}
+
+/** One row per flight; opening a row shows its options to pick from, each with its flights on request. */
 export function LegRows({
   trip,
   busyLegId,
@@ -147,6 +201,8 @@ export function LegRows({
   onRetryBoard,
 }: Readonly<LegRowsProps>) {
   const [openLegId, setOpenLegId] = useState<string | null>(null);
+  // The one option showing its flights, as "<leg id>:<option key>". Options start collapsed.
+  const [flightsOf, setFlightsOf] = useState<string | null>(null);
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === "flight");
@@ -300,21 +356,25 @@ export function LegRows({
                       stopsText(option.stops, option.stop_airports ?? []),
                       option.duration_minutes ? formatDuration(option.duration_minutes) : null,
                     ].filter((part): part is string => Boolean(part));
+                    const flightsKey = `${leg.id}:${option.key}`;
+                    // A nonstop's one flight is already the option itself, so only connections open.
+                    const hasFlights = (option.segments ?? []).length > 1;
+                    const showFlights = hasFlights && flightsOf === flightsKey;
+                    const flightsId = `leg-option-flights-${leg.position}-${index}`;
+                    const pick = () => {
+                      if (!busy && !picked) onPick(leg.id, option.key);
+                    };
                     return (
+                      <div key={option.key} className={cn(index > 0 && "border-t-2 border-[var(--wf-line)]")}>
+                      <div className="flex items-center gap-2.5 @md:gap-3">
                       <button
-                        key={option.key}
                         type="button"
                         role="radio"
                         aria-checked={picked}
                         aria-disabled={busy || undefined}
                         data-testid={`leg-option-${leg.position}-${index}`}
-                        onClick={() => {
-                          if (!busy && !picked) onPick(leg.id, option.key);
-                        }}
-                        className={cn(
-                          "grid w-full grid-cols-[22px_44px_minmax(0,1fr)_auto] items-center gap-2.5 py-3 @md:grid-cols-[22px_52px_minmax(0,1fr)_auto] @md:gap-3 text-left aria-disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]",
-                          index > 0 && "border-t-2 border-[var(--wf-line)]",
-                        )}
+                        onClick={pick}
+                        className="grid min-w-0 flex-1 grid-cols-[22px_44px_minmax(0,1fr)] items-center gap-2.5 py-3 @md:grid-cols-[22px_52px_minmax(0,1fr)] @md:gap-3 text-left aria-disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
                       >
                         <span
                           aria-hidden="true"
@@ -355,8 +415,30 @@ export function LegRows({
                             ))}
                           </span>
                         </span>
-                        <span className="text-lg font-extrabold">{formatPrice(option.price)}</span>
+                        <span className="sr-only">, {formatPrice(option.price)}</span>
                       </button>
+                      <span className={cn("flex flex-col items-end", busy || picked ? "" : "cursor-pointer")}>
+                        {/* The radio says the price to assistive tech; this copy is a wider pointer target. */}
+                        <span aria-hidden="true" className="text-lg font-extrabold" onClick={pick}>
+                          {formatPrice(option.price)}
+                        </span>
+                        {hasFlights && (
+                          <button
+                            type="button"
+                            data-testid={`leg-option-flights-toggle-${leg.position}-${index}`}
+                            aria-label={`${showFlights ? "Hide" : "Show"} flights of ${option.label}`}
+                            aria-expanded={showFlights}
+                            aria-controls={showFlights ? flightsId : undefined}
+                            onClick={() => setFlightsOf(showFlights ? null : flightsKey)}
+                            className="-mr-1 grid h-7 w-7 place-items-center rounded-full text-[var(--wf-muted)] hover:text-[var(--wf-ink)] focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-[color:var(--wf-blue)]"
+                          >
+                            <ChevronDown aria-hidden="true" className={cn("h-5 w-5", showFlights && "rotate-180")} />
+                          </button>
+                        )}
+                      </span>
+                      </div>
+                      {showFlights && <OptionFlights option={option} legDate={leg.depart_date} id={flightsId} />}
+                      </div>
                     );
                   })}
                 </div>

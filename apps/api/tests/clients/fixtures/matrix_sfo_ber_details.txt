@@ -1,0 +1,2621 @@
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest0@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD474.10"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 6148
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "L",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "LH",
+                "shortName": "Lufthansa"
+              },
+              "connection": {
+                "duration": 75
+              },
+              "destination": {
+                "city": {
+                  "name": "Munich"
+                },
+                "code": "MUC"
+              },
+              "flight": {
+                "number": 459
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A380"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Munich"
+                    },
+                    "code": "MUC",
+                    "name": "Munich Franz Joseph Strauss Int'l"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Refreshments",
+                        "Meal"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T16:45+02:00",
+                  "departure": "2027-08-20T20:40-07:00",
+                  "duration": 665
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T16:45+02:00",
+              "departure": "2027-08-20T20:40-07:00",
+              "duration": 665
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "L",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "LH",
+                "shortName": "Lufthansa"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "flight": {
+                "number": 1952
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A321"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "Munich"
+                    },
+                    "code": "MUC"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Refreshments"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T19:05+02:00",
+                  "departure": "2027-08-21T18:00+02:00",
+                  "duration": 65
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "Munich"
+                },
+                "code": "MUC"
+              },
+              "arrival": "2027-08-21T19:05+02:00",
+              "departure": "2027-08-21T18:00+02:00",
+              "duration": 65
+            }
+          ],
+          "arrival": "2027-08-21T19:05+02:00",
+          "departure": "2027-08-20T20:40-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD474.10"
+        },
+        "displayPrice": "USD474.10"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Germany Passenger Service Charge Domestic Arrival"
+                  },
+                  "code": "RD",
+                  "totalDisplayPrice": "USD24.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/3",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "LH YQ surcharge"
+                  },
+                  "code": "YQ",
+                  "totalDisplayPrice": "USD324.00"
+                },
+                {
+                  "tax": {
+                    "key": "0/6",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD22.00"
+                }
+              ],
+              "totalPrice": "USD474.10"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO LH X/MUC LH BER 70.00LKV90ABQ NUC 70.00 END ROE 1.00 XT 23.40US 5.60AY 24.60RD 324.00YQ 22.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "MUC",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "L",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "MUC"
+                    },
+                    "bookingCode": "L",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "LH",
+                "code": "LKV90ABQ",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD70.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY"
+              }
+            ],
+            "notes": [
+              "Changes to this ticket will incur a penalty fee.",
+              "This ticket is non-refundable."
+            ],
+            "pricingTaxes": [
+              {
+                "code": "YR",
+                "displayPrice": "USD22.00",
+                "name": "LH YR surcharge"
+              }
+            ],
+            "displayPrice": "USD474.10"
+          }
+        ],
+        "displayPrice": "USD474.10"
+      }
+    ],
+    "displayTotal": "USD474.10",
+    "id": "UHfTiixkkjSQeY6J1Nmab2001",
+    "passengerCount": 1
+  },
+  "id": "i6C3cDifBJZfYFoXs0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest1@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD513.50"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 5949
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "T",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "LH",
+                "shortName": "Lufthansa"
+              },
+              "connection": {
+                "duration": 80
+              },
+              "destination": {
+                "city": {
+                  "name": "Frankfurt"
+                },
+                "code": "FRA"
+              },
+              "flight": {
+                "number": 455
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Boeing 747"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Frankfurt"
+                    },
+                    "code": "FRA",
+                    "name": "Frankfurt International"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Refreshments",
+                        "Meal"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T10:25+02:00",
+                  "departure": "2027-08-20T14:40-07:00",
+                  "duration": 645
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T10:25+02:00",
+              "departure": "2027-08-20T14:40-07:00",
+              "duration": 645
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "T",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "LH",
+                "shortName": "Lufthansa"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "flight": {
+                "number": 184
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A319"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "Frankfurt"
+                    },
+                    "code": "FRA"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Refreshments"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T12:55+02:00",
+                  "departure": "2027-08-21T11:45+02:00",
+                  "duration": 70
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "Frankfurt"
+                },
+                "code": "FRA"
+              },
+              "arrival": "2027-08-21T12:55+02:00",
+              "departure": "2027-08-21T11:45+02:00",
+              "duration": 70
+            }
+          ],
+          "arrival": "2027-08-21T12:55+02:00",
+          "departure": "2027-08-20T14:40-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD513.50"
+        },
+        "displayPrice": "USD513.50"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Germany Airport Security Charge"
+                  },
+                  "code": "DE",
+                  "totalDisplayPrice": "USD11.80"
+                },
+                {
+                  "tax": {
+                    "key": "0/2",
+                    "name": "Germany Passenger Service Charge Domestic Arrival"
+                  },
+                  "code": "RD",
+                  "totalDisplayPrice": "USD32.20"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/6",
+                    "name": "LH YQ surcharge"
+                  },
+                  "code": "YQ",
+                  "totalDisplayPrice": "USD315.00"
+                },
+                {
+                  "tax": {
+                    "key": "0/7",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD22.00"
+                }
+              ],
+              "totalPrice": "USD513.50"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO LH X/FRA LH BER 99.00TKV90TBQ NUC 99.00 END ROE 1.00 XT 23.40US 5.60AY 11.80DE 32.20RD 315.00YQ 22.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "FRA",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "T",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "FRA"
+                    },
+                    "bookingCode": "T",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "LH",
+                "code": "TKV90TBQ",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD99.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY"
+              }
+            ],
+            "notes": [
+              "Changes to this ticket will incur a penalty fee.",
+              "This ticket is non-refundable."
+            ],
+            "pricingTaxes": [
+              {
+                "code": "YR",
+                "displayPrice": "USD22.00",
+                "name": "LH YR surcharge"
+              }
+            ],
+            "displayPrice": "USD513.50"
+          }
+        ],
+        "displayPrice": "USD513.50"
+      }
+    ],
+    "displayTotal": "USD513.50",
+    "id": "UHfTiixkkjSQeY6J1Nmab2002",
+    "passengerCount": 1
+  },
+  "id": "vOGTBQRSR0XvuEujK0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest2@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD700.90"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 5824
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "TIGHT_CONNECTION,OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "E",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "DL",
+                "shortName": "Delta"
+              },
+              "connection": {
+                "duration": 55
+              },
+              "destination": {
+                "city": {
+                  "name": "Amsterdam"
+                },
+                "code": "AMS"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY KLM"
+              },
+              "flight": {
+                "number": 9647
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Boeing 787-10"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Amsterdam"
+                    },
+                    "code": "AMS",
+                    "name": "Amsterdam Schiphol Airport"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Lunch"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T09:05+02:00",
+                  "departure": "2027-08-20T13:45-07:00",
+                  "duration": 620
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T09:05+02:00",
+              "codeshare": true,
+              "departure": "2027-08-20T13:45-07:00",
+              "duration": 620,
+              "operationalFlight": {
+                "number": 606,
+                "carrier": {
+                  "code": "KL",
+                  "shortName": "KLM"
+                }
+              }
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "E",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "DL",
+                "shortName": "Delta"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY KLM"
+              },
+              "flight": {
+                "number": 9190
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A321neo"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "Amsterdam"
+                    },
+                    "code": "AMS"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Snack or Brunch"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T11:15+02:00",
+                  "departure": "2027-08-21T10:00+02:00",
+                  "duration": 75
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "Amsterdam"
+                },
+                "code": "AMS"
+              },
+              "arrival": "2027-08-21T11:15+02:00",
+              "codeshare": true,
+              "departure": "2027-08-21T10:00+02:00",
+              "duration": 75,
+              "operationalFlight": {
+                "number": 1775,
+                "carrier": {
+                  "code": "KL",
+                  "shortName": "KLM"
+                }
+              }
+            }
+          ],
+          "arrival": "2027-08-21T11:15+02:00",
+          "departure": "2027-08-20T13:45-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD700.90"
+        },
+        "displayPrice": "USD700.90"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Netherlands Security Service Charge"
+                  },
+                  "code": "CJ",
+                  "totalDisplayPrice": "USD11.30"
+                },
+                {
+                  "tax": {
+                    "key": "0/2",
+                    "name": "Germany Passenger Service Charge International Arrival"
+                  },
+                  "code": "RA",
+                  "totalDisplayPrice": "USD0.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/3",
+                    "name": "Netherlands Passenger Service Charge"
+                  },
+                  "code": "RN",
+                  "totalDisplayPrice": "USD17.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/6",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD318.00"
+                }
+              ],
+              "totalPrice": "USD700.90"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO DL X/AMS DL BER 320.00KKW89SBA NUC 320.00 END ROE 1.00 XT 23.40US 5.60AY 11.30CJ 17.50RN 0.60RA 318.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "AMS",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "E",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "AMS"
+                    },
+                    "bookingCode": "E",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "DL",
+                "code": "KKW89SBA",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD320.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY-ONLY"
+              }
+            ],
+            "notes": [
+              "Changes to this ticket will incur a penalty fee.",
+              "This ticket is non-refundable."
+            ],
+            "displayPrice": "USD700.90"
+          }
+        ],
+        "displayPrice": "USD700.90"
+      }
+    ],
+    "displayTotal": "USD700.90",
+    "id": "UHfTiixkkjSQeY6J1Nmab2003",
+    "passengerCount": 1
+  },
+  "id": "CRVzsxyFML6k1hzaY0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest3@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD712.40"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 5948
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "LONG_LAYOVER,OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "V",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "AA",
+                "shortName": "American"
+              },
+              "connection": {
+                "duration": 295
+              },
+              "destination": {
+                "city": {
+                  "name": "London"
+                },
+                "code": "LHR"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY BRITISH AIRWAYS"
+              },
+              "flight": {
+                "number": 6995
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A380"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "London"
+                    },
+                    "code": "LHR",
+                    "name": "London Heathrow"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Meal"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T11:00+01:00",
+                  "departure": "2027-08-20T16:35-07:00",
+                  "duration": 625
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T11:00+01:00",
+              "codeshare": true,
+              "departure": "2027-08-20T16:35-07:00",
+              "duration": 625,
+              "operationalFlight": {
+                "number": 284,
+                "carrier": {
+                  "code": "BA",
+                  "shortName": "British Airways"
+                }
+              }
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "V",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "AA",
+                "shortName": "American"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY BRITISH AIRWAYS"
+              },
+              "flight": {
+                "number": 6888
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A320"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "London"
+                    },
+                    "code": "LHR"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Food and Beverages for Purchase"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T18:55+02:00",
+                  "departure": "2027-08-21T15:55+01:00",
+                  "duration": 120
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "London"
+                },
+                "code": "LHR"
+              },
+              "arrival": "2027-08-21T18:55+02:00",
+              "codeshare": true,
+              "departure": "2027-08-21T15:55+01:00",
+              "duration": 120,
+              "operationalFlight": {
+                "number": 994,
+                "carrier": {
+                  "code": "BA",
+                  "shortName": "British Airways"
+                }
+              }
+            }
+          ],
+          "arrival": "2027-08-21T18:55+02:00",
+          "departure": "2027-08-20T16:35-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD712.40"
+        },
+        "displayPrice": "USD712.40"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Germany Passenger Service Charge International Arrival"
+                  },
+                  "code": "RA",
+                  "totalDisplayPrice": "USD0.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/2",
+                    "name": "United Kingdom Passenger Service Charge Departures"
+                  },
+                  "code": "UB",
+                  "totalDisplayPrice": "USD21.30"
+                },
+                {
+                  "tax": {
+                    "key": "0/3",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD318.00"
+                }
+              ],
+              "totalPrice": "USD712.40"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO AA X/LON AA BER M 339.00VKW0C9BV NUC 339.00 END ROE 1.00 XT 23.40US 5.60AY 21.30UB 0.60RA 318.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "LHR",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "V",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "LHR"
+                    },
+                    "bookingCode": "V",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "AA",
+                "code": "VKW0C9BV",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD339.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY"
+              }
+            ],
+            "notes": [
+              "No changes may be made to this ticket after purchase.",
+              "This ticket is non-refundable."
+            ],
+            "displayPrice": "USD712.40"
+          }
+        ],
+        "displayPrice": "USD712.40"
+      }
+    ],
+    "displayTotal": "USD712.40",
+    "id": "UHfTiixkkjSQeY6J1Nmab2004",
+    "passengerCount": 1
+  },
+  "id": "KqOj9vTd9lUqr8DSZ0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest4@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD728.90"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 5824
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "TIGHT_CONNECTION,OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "L",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "KL",
+                "shortName": "KLM"
+              },
+              "connection": {
+                "duration": 55
+              },
+              "destination": {
+                "city": {
+                  "name": "Amsterdam"
+                },
+                "code": "AMS"
+              },
+              "flight": {
+                "number": 606
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Boeing 787-10"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Amsterdam"
+                    },
+                    "code": "AMS",
+                    "name": "Amsterdam Schiphol Airport"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Additional Services"
+                      ],
+                      "meals": [
+                        "Meal"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T09:05+02:00",
+                  "departure": "2027-08-20T13:45-07:00",
+                  "duration": 620
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T09:05+02:00",
+              "departure": "2027-08-20T13:45-07:00",
+              "duration": 620
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "L",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "KL",
+                "shortName": "KLM"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "flight": {
+                "number": 1775
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A321neo"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "Amsterdam"
+                    },
+                    "code": "AMS"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Snack or Brunch"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T11:15+02:00",
+                  "departure": "2027-08-21T10:00+02:00",
+                  "duration": 75
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "Amsterdam"
+                },
+                "code": "AMS"
+              },
+              "arrival": "2027-08-21T11:15+02:00",
+              "departure": "2027-08-21T10:00+02:00",
+              "duration": 75
+            }
+          ],
+          "arrival": "2027-08-21T11:15+02:00",
+          "departure": "2027-08-20T13:45-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD728.90"
+        },
+        "displayPrice": "USD728.90"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Netherlands Security Service Charge"
+                  },
+                  "code": "CJ",
+                  "totalDisplayPrice": "USD11.30"
+                },
+                {
+                  "tax": {
+                    "key": "0/2",
+                    "name": "Germany Passenger Service Charge International Arrival"
+                  },
+                  "code": "RA",
+                  "totalDisplayPrice": "USD0.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/3",
+                    "name": "Netherlands Passenger Service Charge"
+                  },
+                  "code": "RN",
+                  "totalDisplayPrice": "USD17.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/6",
+                    "name": "LH YQ surcharge"
+                  },
+                  "code": "YQ",
+                  "totalDisplayPrice": "USD28.00"
+                },
+                {
+                  "tax": {
+                    "key": "0/7",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD318.00"
+                }
+              ],
+              "totalPrice": "USD728.90"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO KL X/AMS KL BER 320.00LKW89SBA NUC 320.00 END ROE 1.00 XT 23.40US 5.60AY 11.30CJ 17.50RN 0.60RA 28.00YQ 318.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "AMS",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "L",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "AMS"
+                    },
+                    "bookingCode": "L",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "KL",
+                "code": "LKW89SBA",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD320.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY-ONLY"
+              }
+            ],
+            "notes": [
+              "Changes to this ticket will incur a penalty fee.",
+              "This ticket is non-refundable.",
+              "Cancellation of this ticket will incur a penalty fee."
+            ],
+            "pricingTaxes": [
+              {
+                "code": "YQ",
+                "displayPrice": "USD28.00",
+                "name": "LH YQ surcharge"
+              }
+            ],
+            "displayPrice": "USD728.90"
+          }
+        ],
+        "displayPrice": "USD728.90"
+      }
+    ],
+    "displayTotal": "USD728.90",
+    "id": "UHfTiixkkjSQeY6J1Nmab2005",
+    "passengerCount": 1
+  },
+  "id": "oI2tA3PywgNd77MtA0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest5@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD728.90"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 5824
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "TIGHT_CONNECTION,OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "E",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "DL",
+                "shortName": "Delta"
+              },
+              "connection": {
+                "duration": 55
+              },
+              "destination": {
+                "city": {
+                  "name": "Amsterdam"
+                },
+                "code": "AMS"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY KLM"
+              },
+              "flight": {
+                "number": 9647
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Boeing 787-10"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Amsterdam"
+                    },
+                    "code": "AMS",
+                    "name": "Amsterdam Schiphol Airport"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Lunch"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T09:05+02:00",
+                  "departure": "2027-08-20T13:45-07:00",
+                  "duration": 620
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T09:05+02:00",
+              "codeshare": true,
+              "departure": "2027-08-20T13:45-07:00",
+              "duration": 620,
+              "operationalFlight": {
+                "number": 606,
+                "carrier": {
+                  "code": "KL",
+                  "shortName": "KLM"
+                }
+              }
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "L",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "KL",
+                "shortName": "KLM"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "flight": {
+                "number": 1775
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A321neo"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "Amsterdam"
+                    },
+                    "code": "AMS"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Snack or Brunch"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T11:15+02:00",
+                  "departure": "2027-08-21T10:00+02:00",
+                  "duration": 75
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "Amsterdam"
+                },
+                "code": "AMS"
+              },
+              "arrival": "2027-08-21T11:15+02:00",
+              "departure": "2027-08-21T10:00+02:00",
+              "duration": 75
+            }
+          ],
+          "arrival": "2027-08-21T11:15+02:00",
+          "departure": "2027-08-20T13:45-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD728.90"
+        },
+        "displayPrice": "USD728.90"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Netherlands Security Service Charge"
+                  },
+                  "code": "CJ",
+                  "totalDisplayPrice": "USD11.30"
+                },
+                {
+                  "tax": {
+                    "key": "0/2",
+                    "name": "Germany Passenger Service Charge International Arrival"
+                  },
+                  "code": "RA",
+                  "totalDisplayPrice": "USD0.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/3",
+                    "name": "Netherlands Passenger Service Charge"
+                  },
+                  "code": "RN",
+                  "totalDisplayPrice": "USD17.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/6",
+                    "name": "LH YQ surcharge"
+                  },
+                  "code": "YQ",
+                  "totalDisplayPrice": "USD28.00"
+                },
+                {
+                  "tax": {
+                    "key": "0/7",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD318.00"
+                }
+              ],
+              "totalPrice": "USD728.90"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO DL X/AMS KL BER 320.00KKW89SBA NUC 320.00 END ROE 1.00 XT 23.40US 5.60AY 11.30CJ 17.50RN 0.60RA 28.00YQ 318.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "AMS",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "E",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "AMS"
+                    },
+                    "bookingCode": "L",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "DL",
+                "code": "KKW89SBA",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD320.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY-ONLY"
+              }
+            ],
+            "notes": [
+              "Changes to this ticket will incur a penalty fee.",
+              "This ticket is non-refundable."
+            ],
+            "pricingTaxes": [
+              {
+                "code": "YQ",
+                "displayPrice": "USD28.00",
+                "name": "LH YQ surcharge"
+              }
+            ],
+            "displayPrice": "USD728.90"
+          }
+        ],
+        "displayPrice": "USD728.90"
+      }
+    ],
+    "displayTotal": "USD728.90",
+    "id": "UHfTiixkkjSQeY6J1Nmab2006",
+    "passengerCount": 1
+  },
+  "id": "GDcjVJ1TCAisUvjkx0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest6@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD1013.40"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 5948
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "M",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "AA",
+                "shortName": "American"
+              },
+              "connection": {
+                "duration": 165
+              },
+              "destination": {
+                "city": {
+                  "name": "London"
+                },
+                "code": "LHR"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY BRITISH AIRWAYS"
+              },
+              "flight": {
+                "number": 6997
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Boeing 787"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "London"
+                    },
+                    "code": "LHR",
+                    "name": "London Heathrow"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Meal"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T13:10+01:00",
+                  "departure": "2027-08-20T18:40-07:00",
+                  "duration": 630
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T13:10+01:00",
+              "codeshare": true,
+              "departure": "2027-08-20T18:40-07:00",
+              "duration": 630,
+              "operationalFlight": {
+                "number": 286,
+                "carrier": {
+                  "code": "BA",
+                  "shortName": "British Airways"
+                }
+              }
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "M",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "AA",
+                "shortName": "American"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY BRITISH AIRWAYS"
+              },
+              "flight": {
+                "number": 6888
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A320"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "London"
+                    },
+                    "code": "LHR"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Food and Beverages for Purchase"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T18:55+02:00",
+                  "departure": "2027-08-21T15:55+01:00",
+                  "duration": 120
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "London"
+                },
+                "code": "LHR"
+              },
+              "arrival": "2027-08-21T18:55+02:00",
+              "codeshare": true,
+              "departure": "2027-08-21T15:55+01:00",
+              "duration": 120,
+              "operationalFlight": {
+                "number": 994,
+                "carrier": {
+                  "code": "BA",
+                  "shortName": "British Airways"
+                }
+              }
+            }
+          ],
+          "arrival": "2027-08-21T18:55+02:00",
+          "departure": "2027-08-20T18:40-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD1013.40"
+        },
+        "displayPrice": "USD1013.40"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Germany Passenger Service Charge International Arrival"
+                  },
+                  "code": "RA",
+                  "totalDisplayPrice": "USD0.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/2",
+                    "name": "United Kingdom Passenger Service Charge Departures"
+                  },
+                  "code": "UB",
+                  "totalDisplayPrice": "USD21.30"
+                },
+                {
+                  "tax": {
+                    "key": "0/3",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD318.00"
+                }
+              ],
+              "totalPrice": "USD1013.40"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO AA X/LON AA BER M 640.00MKW0C9BV NUC 640.00 END ROE 1.00 XT 23.40US 5.60AY 21.30UB 0.60RA 318.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "LHR",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "M",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "LHR"
+                    },
+                    "bookingCode": "M",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "AA",
+                "code": "MKW0C9BV",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD640.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY"
+              }
+            ],
+            "notes": [
+              "No changes may be made to this ticket after purchase.",
+              "This ticket is non-refundable."
+            ],
+            "displayPrice": "USD1013.40"
+          }
+        ],
+        "displayPrice": "USD1013.40"
+      }
+    ],
+    "displayTotal": "USD1013.40",
+    "id": "UHfTiixkkjSQeY6J1Nmab2007",
+    "passengerCount": 1
+  },
+  "id": "owZzOQqvc6IbGgq3h0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6
+Content-Type: application/http
+Content-ID: <response-batcha4ad11e05491419d97234782aa2f1069+gapiRequest7@googleapis.com>
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Vary: Origin
+Vary: X-Origin
+Vary: Referer
+
+{
+  "bookingDetails": {
+    "ext": {
+      "totalPrice": "USD2812.20"
+    },
+    "itinerary": {
+      "distance": {
+        "units": "MI",
+        "value": 5697
+      },
+      "slices": [
+        {
+          "destination": {
+            "city": {
+              "name": "Berlin"
+            },
+            "code": "BER",
+            "name": "Berlin Brandenburg"
+          },
+          "ext": {
+            "warnings": "OVERNIGHT"
+          },
+          "origin": {
+            "city": {
+              "name": "San Francisco"
+            },
+            "code": "SFO",
+            "name": "San Francisco International"
+          },
+          "segments": [
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "E",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "SK",
+                "shortName": "Scandinavian Airlines"
+              },
+              "connection": {
+                "duration": 70
+              },
+              "destination": {
+                "city": {
+                  "name": "Copenhagen"
+                },
+                "code": "CPH"
+              },
+              "flight": {
+                "number": 936
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Airbus A350"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Copenhagen"
+                    },
+                    "code": "CPH",
+                    "name": "Copenhagen Kastrup"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "San Francisco"
+                    },
+                    "code": "SFO"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Meal"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T11:50+02:00",
+                  "departure": "2027-08-20T16:35-07:00",
+                  "duration": 615
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "San Francisco"
+                },
+                "code": "SFO"
+              },
+              "arrival": "2027-08-21T11:50+02:00",
+              "departure": "2027-08-20T16:35-07:00",
+              "duration": 615
+            },
+            {
+              "bookingInfos": [
+                {
+                  "bookingCode": "E",
+                  "cabin": "COACH"
+                }
+              ],
+              "carrier": {
+                "code": "SK",
+                "shortName": "Scandinavian Airlines"
+              },
+              "destination": {
+                "city": {
+                  "name": "Berlin"
+                },
+                "code": "BER"
+              },
+              "ext": {
+                "operationalDisclosure": "OPERATED BY SAS LINK"
+              },
+              "flight": {
+                "number": 1677
+              },
+              "legs": [
+                {
+                  "aircraft": {
+                    "shortName": "Embraer 195"
+                  },
+                  "destination": {
+                    "city": {
+                      "name": "Berlin"
+                    },
+                    "code": "BER",
+                    "name": "Berlin Brandenburg"
+                  },
+                  "origin": {
+                    "city": {
+                      "name": "Copenhagen"
+                    },
+                    "code": "CPH"
+                  },
+                  "services": [
+                    {
+                      "amenities": [
+                        "Non-smoking"
+                      ],
+                      "meals": [
+                        "Refreshments for Purchase"
+                      ]
+                    }
+                  ],
+                  "arrival": "2027-08-21T14:00+02:00",
+                  "departure": "2027-08-21T13:00+02:00",
+                  "duration": 60
+                }
+              ],
+              "origin": {
+                "city": {
+                  "name": "Copenhagen"
+                },
+                "code": "CPH"
+              },
+              "arrival": "2027-08-21T14:00+02:00",
+              "codeshare": true,
+              "departure": "2027-08-21T13:00+02:00",
+              "duration": 60
+            }
+          ],
+          "arrival": "2027-08-21T14:00+02:00",
+          "departure": "2027-08-20T16:35-07:00",
+          "stopCount": 1
+        }
+      ]
+    },
+    "pricings": [
+      {
+        "ext": {
+          "pax": {
+            "adults": 1
+          },
+          "totalPrice": "USD2812.20"
+        },
+        "displayPrice": "USD2812.20"
+      }
+    ],
+    "tickets": [
+      {
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              },
+              "taxTotals": [
+                {
+                  "tax": {
+                    "key": "0/0",
+                    "name": "United States Passenger Civil Aviation Security Service Fee"
+                  },
+                  "code": "AY",
+                  "totalDisplayPrice": "USD5.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/1",
+                    "name": "Germany Passenger Service Charge International Arrival"
+                  },
+                  "code": "RA",
+                  "totalDisplayPrice": "USD0.60"
+                },
+                {
+                  "tax": {
+                    "key": "0/2",
+                    "name": "United States Transportation Tax International Departure Including AK And HI"
+                  },
+                  "code": "US",
+                  "totalDisplayPrice": "USD23.40"
+                },
+                {
+                  "tax": {
+                    "key": "0/3",
+                    "name": "US Passenger Facility Charge"
+                  },
+                  "code": "XF",
+                  "totalDisplayPrice": "USD4.50"
+                },
+                {
+                  "tax": {
+                    "key": "0/4",
+                    "name": "SK YQ surcharge"
+                  },
+                  "code": "YQ",
+                  "totalDisplayPrice": "USD200.00"
+                },
+                {
+                  "tax": {
+                    "key": "0/5",
+                    "name": "LH YR surcharge"
+                  },
+                  "code": "YR",
+                  "totalDisplayPrice": "USD7.00"
+                },
+                {
+                  "tax": {
+                    "key": "0/6",
+                    "name": "Denmark Passenger Service Charge"
+                  },
+                  "code": "ZO",
+                  "totalDisplayPrice": "USD19.10"
+                }
+              ],
+              "totalPrice": "USD2812.20"
+            },
+            "fareCalculations": [
+              {
+                "lines": [
+                  "SFO SK X/CPH SK BER 2552.00ELWAOWEF NUC 2552.00 END ROE 1.00 XT 23.40US 5.60AY 19.10ZO 0.60RA 200.00YQ 7.00YR 4.50XF SFO4.50"
+                ]
+              }
+            ],
+            "fares": [
+              {
+                "bookingInfos": [
+                  {
+                    "segment": {
+                      "destination": "CPH",
+                      "origin": "SFO"
+                    },
+                    "bookingCode": "E",
+                    "cabin": "COACH"
+                  },
+                  {
+                    "segment": {
+                      "destination": "BER",
+                      "origin": "CPH"
+                    },
+                    "bookingCode": "E",
+                    "cabin": "COACH"
+                  }
+                ],
+                "ptcs": [
+                  "ADT"
+                ],
+                "carrier": "SK",
+                "code": "ELWAOWEF",
+                "destinationCity": "BER",
+                "displayAdjustedPrice": "USD2552.00",
+                "key": "0/0",
+                "originCity": "SFO",
+                "tag": "ONE-WAY-ONLY"
+              }
+            ],
+            "pricingTaxes": [
+              {
+                "code": "YR",
+                "displayPrice": "USD7.00",
+                "name": "LH YR surcharge"
+              }
+            ],
+            "displayPrice": "USD2812.20"
+          }
+        ],
+        "displayPrice": "USD2812.20"
+      }
+    ],
+    "displayTotal": "USD2812.20",
+    "id": "UHfTiixkkjSQeY6J1Nmab2008",
+    "passengerCount": 1
+  },
+  "id": "0zjNXqIy5dKu3pMJB0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
+
+--batch_2G2ObLOkNsvs1TqSwrM8OOFxoh4g7WX6--
