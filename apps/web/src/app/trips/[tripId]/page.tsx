@@ -456,6 +456,10 @@ function formatTimeRange(dep: string | null | undefined, arr: string | null | un
   return dep ?? arr ?? "—";
 }
 
+/** Failed reads in a row after which the pricing poll gives up. */
+const MAX_PRICING_MISSES = 3;
+const PRICING_STOPPED = "Couldn't update this trip's prices. Reload the page to try again.";
+
 function resolveTripErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 404) return "Trip not found";
@@ -1101,16 +1105,22 @@ export default function TripDetailPage({
 
   // While a ticket is being priced, read trip detail every 3 seconds. A read
   // that lands replaces the trip, which schedules the next one; a failed read
-  // leaves the trip as it was, so the miss count schedules it instead.
+  // leaves the trip as it was, so the miss count schedules it instead. After
+  // MAX_PRICING_MISSES failures in a row (a lost session, a deleted trip) the
+  // page says so once and stops.
   const pricingNow = onTicketPath && isPricing(trip?.tickets ?? []);
   const [pricingMisses, setPricingMisses] = useState(0);
   useEffect(() => {
-    if (!pricingNow) return;
+    if (!pricingNow || pricingMisses >= MAX_PRICING_MISSES) return;
     const timer = setTimeout(async () => {
-      if (!(await fetchTripDetails(false, true))) setPricingMisses((misses) => misses + 1);
+      const landed = await fetchTripDetails(false, true);
+      setPricingMisses((misses) => (landed ? 0 : misses + 1));
     }, 3000);
     return () => clearTimeout(timer);
   }, [pricingNow, trip, pricingMisses, fetchTripDetails]);
+  useEffect(() => {
+    if (pricingMisses === MAX_PRICING_MISSES) toast.error(PRICING_STOPPED);
+  }, [pricingMisses]);
 
   const legRequest = useCallback(
     async (legId: string, call: () => Promise<{ trip: TripDetail; price_history: PriceSnapshot[] }>) => {
