@@ -2741,6 +2741,32 @@
             ],
             "title": "Min Star Rating",
             "description": "Minimum hotel star rating (1-5). Hotels below this rating are filtered out."
+          },
+          "check_in": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check In",
+            "description": "Hotel check-in date (defaults to the trip's first flight date)"
+          },
+          "check_out": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Out",
+            "description": "Hotel check-out date (defaults to the trip's last flight date)"
           }
         },
         "type": "object",
@@ -2821,6 +2847,11 @@
             ],
             "title": "Assumes Label"
           },
+          "partial": {
+            "type": "boolean",
+            "title": "Partial",
+            "default": false
+          },
           "options": {
             "items": {
               "$ref": "#/components/schemas/LegOptionOut"
@@ -2835,6 +2866,36 @@
         ],
         "title": "LegBoard",
         "description": "A leg's options from its newest check.\n\n``stale`` marks a return board priced with an outbound other than the one\nnow picked; ``assumes_label`` names the outbound it was priced with."
+      },
+      "LegIn": {
+        "properties": {
+          "origin": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Origin",
+            "description": "Departure airport IATA code"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Destination",
+            "description": "Arrival airport IATA code"
+          },
+          "depart_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart Date",
+            "description": "Date of this flight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin",
+          "destination",
+          "depart_date"
+        ],
+        "title": "LegIn",
+        "description": "One flight of a trip as the user enters it."
       },
       "LegOptionOut": {
         "properties": {
@@ -3803,6 +3864,21 @@
           "notification_prefs": {
             "$ref": "#/components/schemas/NotificationPrefs-Input",
             "description": "Notification settings (required)"
+          },
+          "legs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LegIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legs",
+            "description": "The trip's flights in order, 1 to 6. Omit for a round trip or one-way given by the fields above."
           }
         },
         "type": "object",
@@ -3814,7 +3890,7 @@
           "notification_prefs"
         ],
         "title": "TripCreate",
-        "description": "Schema for creating a new trip."
+        "description": "Schema for creating a new trip.\n\nA multi-city trip sends ``legs``; the route and date fields are then filled\nfrom them (first leg's origin, destination and date; last leg's date as\n``return_date``; a round trip when the last leg lands where the first left)."
       },
       "TripDetail": {
         "properties": {
@@ -4033,6 +4109,35 @@
               }
             ],
             "title": "Separated From Price"
+          },
+          "flights_paused": {
+            "type": "boolean",
+            "title": "Flights Paused",
+            "default": false
+          },
+          "last_flight_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Flight Price"
+          },
+          "last_flight_price_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Flight Price At"
           }
         },
         "type": "object",
@@ -4713,6 +4818,20 @@
                 "type": "null"
               }
             ]
+          },
+          "legs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LegIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legs"
           }
         },
         "type": "object",

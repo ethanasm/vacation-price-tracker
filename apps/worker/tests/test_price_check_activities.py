@@ -154,6 +154,8 @@ async def test_load_trip_details(monkeypatch):
         preferred_room_types=["King"],
         preferred_views=["Ocean"],
         min_star_rating=None,
+        check_in=None,
+        check_out=None,
     )
 
     session = DummySession(
@@ -195,6 +197,8 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
         preferred_room_types=[],
         preferred_views=[],
         min_star_rating=None,
+        check_in=None,
+        check_out=None,
     )
 
     session = DummySession(
@@ -2470,3 +2474,62 @@ async def test_route_insights_are_skipped_when_the_google_share_is_used_up(monke
     monkeypatch.setattr(pc, "FastFlightsClient", lambda: client)
 
     assert await pc.fetch_route_insights_activity(_trip_details() | {"user_id": "owner-g"}) is None
+
+
+@pytest.mark.asyncio
+async def test_load_trip_details_gives_the_stay_dates(monkeypatch):
+    trip = SimpleNamespace(
+        id=uuid.uuid4(),
+        user_id=OWNER_ID,
+        origin_airport="SFO",
+        destination_code="NRT",
+        is_round_trip=True,
+        depart_date=date(2027, 5, 4),
+        return_date=date(2027, 5, 18),
+        adults=1,
+        track_flights=True,
+        track_hotels=True,
+    )
+    hotel_prefs = SimpleNamespace(
+        rooms=1,
+        adults_per_room=2,
+        city="Tokyo",
+        room_selection_mode=RoomSelectionMode.CHEAPEST,
+        preferred_room_types=[],
+        preferred_views=[],
+        min_star_rating=None,
+        check_in=date(2027, 5, 5),
+        check_out=None,
+    )
+    session = DummySession(
+        trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([]), DummyResult("owner@example.com")]
+    )
+    monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
+
+    result = await pc.load_trip_details(str(trip.id))
+
+    # The prefs' own check-in; no check-out set, so the trip's last date.
+    assert (result["hotel_prefs"]["check_in"], result["hotel_prefs"]["check_out"]) == ("2027-05-05", "2027-05-18")
+
+
+@pytest.mark.asyncio
+async def test_hotel_search_uses_check_in_and_check_out(monkeypatch):
+    from unittest.mock import AsyncMock, patch
+
+    from app.schemas.hotel_search import HotelSearchResult
+
+    client = AsyncMock()
+    client.search_hotels_all = AsyncMock(
+        return_value=HotelSearchResult(
+            hotels=[], city="Tokyo", checkin="2027-05-05", checkout="2027-05-10", total_results=0, success=True
+        )
+    )
+    trip = _trip_details()
+    trip["hotel_prefs"] = {**trip["hotel_prefs"], "check_in": "2027-05-05", "check_out": "2027-05-10"}
+    monkeypatch.setattr(pc.settings, "mock_skiplagged_api", False)
+
+    with patch("worker.activities.price_check.SkiplaggedClient", return_value=client):
+        await pc.fetch_hotels_activity(trip)
+
+    kwargs = client.search_hotels_all.await_args.kwargs
+    assert (kwargs["checkin"], kwargs["checkout"]) == ("2027-05-05", "2027-05-10")

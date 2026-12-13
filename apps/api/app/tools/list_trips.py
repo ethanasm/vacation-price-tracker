@@ -13,6 +13,7 @@ from app.schemas.mcp import ToolResult
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
 from app.services.purchases import has_side_to_track, purchase_facts
 from app.services.snapshot_prices import snapshot_prices
+from app.services.trip_legs import leg_facts, load_live
 from app.tools.base import BaseTool
 
 
@@ -80,6 +81,7 @@ class ListTripsTool(BaseTool):
         rows = (await db.execute(stmt)).all()
 
         exclusions = await load_exclusions(db, [trip.id for trip, _ in rows])
+        shapes = await load_live(db, [trip.id for trip, _ in rows])
 
         trips = []
         for trip, snapshot in rows:
@@ -89,6 +91,8 @@ class ListTripsTool(BaseTool):
                 "name": trip.name,
                 "route": f"{trip.origin_airport} → {trip.destination_code}",
                 "dates": f"{trip.depart_date} - {trip.return_date}",
+                # Every flight in order: a multi-city trip is not a round trip.
+                "legs": leg_facts(trip, shapes.get(trip.id)),
                 "status": trip.status.value,
                 "current_price": None,
                 # The current price covers only the sides still tracked.

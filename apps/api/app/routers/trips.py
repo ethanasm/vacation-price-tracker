@@ -2,6 +2,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
@@ -22,7 +23,9 @@ from app.core.errors import (
     DuplicateTripName,
     ExcludedOfferLimitExceeded,
     ExcludedOfferNotFound,
+    FlightsNeedNewerApp,
     MeterUnavailable,
+    MultiCityDisabled,
     NothingToTrack,
     OfferNotFound,
     PriceCheckWorkflowStartFailed,
@@ -102,7 +105,18 @@ from app.services.temporal import (
     start_refresh_all_workflow,
     trigger_price_check_workflow,
 )
-from app.services.trip_legs import LegSync, TripShape, ensure_trip_legs, load_live, summary_leg_specs, sync_legs
+from app.services.trip_legs import (
+    LegSpec,
+    LegSync,
+    TripShape,
+    ensure_trip_legs,
+    is_plain,
+    load_live,
+    summary_leg_specs,
+    sync_legs,
+    ticket_kind,
+    write_summary_columns,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +159,8 @@ def _hotel_prefs_to_schema(prefs: TripHotelPrefs | None) -> HotelPrefs | None:
         preferred_room_types=prefs.preferred_room_types,
         preferred_views=prefs.preferred_views,
         min_star_rating=prefs.min_star_rating,
+        check_in=prefs.check_in,
+        check_out=prefs.check_out,
     )
 
 
@@ -434,6 +450,8 @@ async def create_trip(
     """Create a new trip for the current user."""
 
     user_id = uuid.UUID(current_user.id)
+    specs = _leg_specs(payload.legs)
+    await _refuse_multi_city_when_off(db, specs)
 
     # Serialize this user's creates on their row, so two concurrent requests
     # cannot both count N-1 trips and both insert. Held until the commit below.
@@ -477,7 +495,11 @@ async def create_trip(
 
     notification_rule = NotificationRule(trip_id=trip.id, **payload.notification_prefs.model_dump())
     db.add(notification_rule)
-    shape = await ensure_trip_legs(db, trip)
+    if specs is not None:
+        write_summary_columns(trip, specs)
+        shape = (await sync_legs(db, trip, specs)).shape
+    else:
+        shape = await ensure_trip_legs(db, trip)
 
     try:
         await db.commit()
@@ -522,6 +544,61 @@ _TRIP_UPDATE_FIELDS = {
     "name", "origin_airport", "destination_code", "is_round_trip",
     "depart_date", "return_date", "adults", "track_flights", "track_hotels",
 }
+# Ignored when an update sends legs: the legs decide them.
+_ROUTE_FIELDS = {"origin_airport", "destination_code", "is_round_trip", "depart_date", "return_date"}
+
+
+async def _apply_trip_fields(db: AsyncSession, trip: Trip, payload: TripUpdate, specs: list[LegSpec] | None) -> None:
+    """Copy the update's trip fields onto ``trip``; with legs, they decide the route and dates."""
+    if specs is None and _changes_route(trip, payload):
+        await _refuse_route_edit_of_multi_city(db, trip)
+    fields = _TRIP_UPDATE_FIELDS - _ROUTE_FIELDS if specs is not None else _TRIP_UPDATE_FIELDS
+    for field in fields:
+        value = getattr(payload, field, None)
+        if value is not None:
+            setattr(trip, field, value)
+    if specs is not None:
+        write_summary_columns(trip, specs)
+    elif payload.is_round_trip is False:
+        trip.return_date = None
+
+
+def _changes_route(trip: Trip, payload: TripUpdate) -> bool:
+    """Whether ``payload``'s route and date fields differ from the trip's."""
+    for field in _ROUTE_FIELDS:
+        value = getattr(payload, field, None)
+        if value is not None and value != getattr(trip, field):
+            return True
+    return payload.is_round_trip is False and trip.return_date is not None
+
+
+async def _refuse_route_edit_of_multi_city(db: AsyncSession, trip: Trip) -> None:
+    """Raise ``FlightsNeedNewerApp`` when a route edit without legs targets a multi-city trip.
+
+    Builds that predate legs send only the summary columns, which cannot
+    describe a multi-city trip; applying them would replace its flights.
+    """
+    shape = (await load_live(db, [trip.id])).get(trip.id)
+    if shape is not None and shape.legs and not is_plain(shape.legs):
+        raise FlightsNeedNewerApp()
+
+
+def _leg_specs(legs) -> list[LegSpec] | None:
+    """The payload's legs as specs, or None when the payload lists none."""
+    if legs is None:
+        return None
+    return [LegSpec(leg.origin, leg.destination, leg.depart_date) for leg in legs]
+
+
+async def _refuse_multi_city_when_off(db: AsyncSession, specs: list[LegSpec] | None) -> None:
+    """Raise ``MultiCityDisabled`` for multi-city legs while the flag is off.
+
+    Legs that make a plain round trip or one-way are allowed either way.
+    """
+    if specs is None or ticket_kind(specs) != "multi_city":
+        return
+    if not await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS):
+        raise MultiCityDisabled()
 
 
 def _flight_search_fields(trip: Trip) -> tuple:
@@ -584,14 +661,22 @@ async def _apply_search_change(
     hotel_prefs: TripHotelPrefs | None,
     flight_fields_before: tuple,
     hotel_city_before: str | None,
+    specs: list[LegSpec] | None,
 ) -> tuple[LegSync, list[OfferKind]]:
     """Bring the legs in line with an edited trip and drop what the edit invalidated.
 
+    ``specs`` are the legs the edit sent, else None: the summary columns then
+    describe the legs, and only a change to them touches the legs at all.
     A changed leg clears the alert marker (its price series starts again) and
     the removals that named it; a new destination or hotel city clears hotel
     removals, as before.
     """
-    legs_synced = await sync_legs(db, trip, summary_leg_specs(trip))
+    if specs is None and _flight_search_fields(trip) != flight_fields_before:
+        specs = summary_leg_specs(trip)
+    if specs is None:
+        legs_synced = LegSync(shape=await ensure_trip_legs(db, trip), changed_positions=frozenset())
+    else:
+        legs_synced = await sync_legs(db, trip, specs)
     if legs_synced.changed_positions:
         await clear_alert_marker(db, trip.id)
     cleared_kinds = _search_changed_kinds(trip, hotel_prefs, flight_fields_before, hotel_city_before)
@@ -599,7 +684,12 @@ async def _apply_search_change(
         await db.execute(
             delete(TripExcludedOffer).where(TripExcludedOffer.trip_id == trip.id, TripExcludedOffer.kind == "hotel")
         )
-    if "flight" in cleared_kinds:
+    if not is_plain(legs_synced.shape.legs):
+        # A multi-city ticket is priced as one fare: any changed leg can move
+        # every option, so it clears like a new outbound.
+        if legs_synced.changed_positions:
+            await _clear_flight_removals(db, trip.id, frozenset({0}))
+    elif "flight" in cleared_kinds:
         # A new trip type re-prices the outbound too (round-trip totals vs one-way
         # fares), so it clears like a new outbound.
         type_changed = trip.is_round_trip != flight_fields_before[4]
@@ -630,23 +720,20 @@ async def update_trip(
             raise DuplicateTripName()
 
     await _refuse_tracking_a_bought_side(db, trip.id, payload)
+    specs = _leg_specs(payload.legs)
+    await _refuse_multi_city_when_off(db, specs)
 
     flight_fields_before = _flight_search_fields(trip)
     hotel_city_before = await _hotel_city(db, trip.id)
 
-    for field in _TRIP_UPDATE_FIELDS:
-        value = getattr(payload, field, None)
-        if value is not None:
-            setattr(trip, field, value)
-    if payload.is_round_trip is False:
-        trip.return_date = None
+    await _apply_trip_fields(db, trip, payload, specs)
 
     flight_prefs_row = await _upsert_prefs(db, TripFlightPrefs, trip.id, payload.flight_prefs)
     hotel_prefs_row = await _upsert_prefs(db, TripHotelPrefs, trip.id, payload.hotel_prefs)
     notification_row = await _upsert_prefs(db, NotificationRule, trip.id, payload.notification_prefs)
 
     legs_synced, cleared_kinds = await _apply_search_change(
-        db, trip, hotel_prefs_row, flight_fields_before, hotel_city_before
+        db, trip, hotel_prefs_row, flight_fields_before, hotel_city_before, specs
     )
     changed_positions = legs_synced.changed_positions
 
@@ -765,6 +852,19 @@ async def get_trip_details(
     )
 
 
+async def _last_flight_price(db: AsyncSession, trip_id: uuid.UUID) -> tuple[Decimal | None, datetime | None]:
+    """The newest flight price any check found, and when."""
+    row = (
+        await db.execute(
+            select(PriceSnapshot.flight_price, PriceSnapshot.created_at)
+            .where(PriceSnapshot.trip_id == trip_id, PriceSnapshot.flight_price.is_not(None))  # type: ignore[union-attr]
+            .order_by(PriceSnapshot.created_at.desc())  # type: ignore[attr-defined]
+            .limit(1)
+        )
+    ).first()
+    return (row[0], row[1]) if row is not None else (None, None)
+
+
 async def trip_detail_response(
     db: AsyncSession, trip: Trip, *, page: int = 1, limit: int = 10
 ) -> tuple[TripDetailResponse, int]:
@@ -817,8 +917,15 @@ async def trip_detail_response(
     detail.flight_basis_key = view.flight_basis_key
     detail.flight_series_since = view.flight_series_since
     detail.separated_from_price = view.separated_from_price
+    multi_city = any(ticket.kind == "multi_city" for ticket in shape.tickets)
+    detail.flights_paused = multi_city and not flag_on
+    detail.last_flight_price, detail.last_flight_price_at = await _last_flight_price(db, trip_id)
     history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]
-    if flag_on and latest_snapshot is not None and latest_snapshot.flight_basis_key is not None:
+    if multi_city:
+        # Builds that predate legs would show these as round-trip fares.
+        for item in history:
+            item.flight_offers = []
+    elif flag_on and latest_snapshot is not None and latest_snapshot.flight_basis_key is not None:
         # Builds that predate boards read the newest check's offers.
         legacy = [] if exclusions.bought_kind("flight") else filter_offers(view.legacy_offers, exclusions.flights)
         for item in history:

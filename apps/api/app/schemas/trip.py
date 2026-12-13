@@ -3,7 +3,7 @@
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StringConstraints, field_validator, model_validator
 
@@ -79,6 +79,20 @@ class HotelPrefs(BaseModel):
         default=None,
         description="Minimum hotel star rating (1-5). Hotels below this rating are filtered out.",
     )
+    check_in: date | None = Field(
+        default=None,
+        description="Hotel check-in date (defaults to the trip's first flight date)",
+    )
+    check_out: date | None = Field(
+        default=None,
+        description="Hotel check-out date (defaults to the trip's last flight date)",
+    )
+
+    @model_validator(mode="after")
+    def validate_stay(self) -> "HotelPrefs":
+        if self.check_in is not None and self.check_out is not None and self.check_out <= self.check_in:
+            raise ValueError("check_out must be after check_in")
+        return self
 
 
 class NotificationPrefs(BaseModel):
@@ -103,8 +117,52 @@ class NotificationPrefs(BaseModel):
     )
 
 
+# One leg is a one-way: how an edit turns a multi-city trip into one.
+MIN_LEGS = 1
+MAX_LEGS = 6
+BOOKING_WINDOW_DAYS = 359
+
+
+def _check_booking_window(v: date) -> date:
+    """A date not in the past and within the 359-day booking window."""
+    max_date = date.today() + timedelta(days=BOOKING_WINDOW_DAYS)
+    if v > max_date:
+        raise ValueError(f"Date cannot be more than {BOOKING_WINDOW_DAYS} days out. Maximum: {max_date}")
+    if v < date.today():
+        raise ValueError("Date cannot be in the past")
+    return v
+
+
+class LegIn(BaseModel):
+    """One flight of a trip as the user enters it."""
+
+    origin: str = Field(pattern=r"^[A-Z]{3}$", description="Departure airport IATA code")
+    destination: str = Field(pattern=r"^[A-Z]{3}$", description="Arrival airport IATA code")
+    depart_date: date = Field(description="Date of this flight")
+
+
+def _check_legs(legs: list[LegIn]) -> list[LegIn]:
+    """1 to 6 flights, each between two airports, in date order, inside the booking window."""
+    if len(legs) < MIN_LEGS:
+        raise ValueError("List at least one flight")
+    if len(legs) > MAX_LEGS:
+        raise ValueError(f"A trip can have at most {MAX_LEGS} flights")
+    for index, leg in enumerate(legs):
+        if leg.origin == leg.destination:
+            raise ValueError(f"Flight {index + 1}: Pick two different airports")
+        if index and leg.depart_date < legs[index - 1].depart_date:
+            raise ValueError(f"Flight {index + 1}: This flight is before the one above it")
+        _check_booking_window(leg.depart_date)
+    return legs
+
+
 class TripCreate(BaseModel):
-    """Schema for creating a new trip."""
+    """Schema for creating a new trip.
+
+    A multi-city trip sends ``legs``; the route and date fields are then filled
+    from them (first leg's origin, destination and date; last leg's date as
+    ``return_date``; a round trip when the last leg lands where the first left).
+    """
 
     name: Annotated[str, Field(min_length=1, max_length=100)] = Field(
         description="Trip name (must be unique per user)",
@@ -151,22 +209,50 @@ class TripCreate(BaseModel):
     notification_prefs: NotificationPrefs = Field(
         description="Notification settings (required)",
     )
+    legs: list[LegIn] | None = Field(
+        default=None,
+        description="The trip's flights in order, 1 to 6. Omit for a round trip or one-way given by the fields above.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def fill_route_from_legs(cls, data: Any) -> Any:
+        """With ``legs``, the route and date fields describe the first and last of them."""
+        if not isinstance(data, dict) or not isinstance(data.get("legs"), list) or not data["legs"]:
+            return data
+        legs = data["legs"]
+        first, last = legs[0], legs[-1]
+        if not isinstance(first, dict) or not isinstance(last, dict):
+            return data
+        return {
+            **data,
+            "origin_airport": first.get("origin"),
+            "destination_code": first.get("destination"),
+            "depart_date": first.get("depart_date"),
+            "return_date": last.get("depart_date") if len(legs) > 1 else None,
+            "is_round_trip": len(legs) > 1 and last.get("destination") == first.get("origin"),
+        }
+
+    @field_validator("legs")
+    @classmethod
+    def validate_legs(cls, v: list[LegIn] | None) -> list[LegIn] | None:
+        return _check_legs(v) if v is not None else None
 
     @field_validator("depart_date", "return_date")
     @classmethod
     def validate_date_within_range(cls, v: date | None) -> date | None:
         """Ensure dates are not in the past and within a 359-day booking window."""
-        if v is not None:
-            max_date = date.today() + timedelta(days=359)
-            if v > max_date:
-                raise ValueError(f"Date cannot be more than 359 days out. Maximum: {max_date}")
-            if v < date.today():
-                raise ValueError("Date cannot be in the past")
-        return v
+        return _check_booking_window(v) if v is not None else None
 
     @model_validator(mode="after")
     def validate_return_after_depart(self) -> "TripCreate":
-        """Ensure return date is after departure date, and matches is_round_trip."""
+        """Ensure return date is after departure date, and matches is_round_trip.
+
+        Skipped with ``legs``: they were checked in order, and an open-jaw
+        trip has a last date without being a round trip.
+        """
+        if self.legs is not None:
+            return self
         if self.is_round_trip and self.return_date is None:
             raise ValueError("return_date is required for round trips")
         if not self.is_round_trip and self.return_date is not None:
@@ -203,17 +289,19 @@ class TripUpdate(BaseModel):
     flight_prefs: FlightPrefs | None = None
     hotel_prefs: HotelPrefs | None = None
     notification_prefs: NotificationPrefs | None = None
+    # The trip's flights in order. When sent, they replace the route and date
+    # fields above, which are then ignored.
+    legs: list[LegIn] | None = None
+
+    @field_validator("legs")
+    @classmethod
+    def validate_legs(cls, v: list[LegIn] | None) -> list[LegIn] | None:
+        return _check_legs(v) if v is not None else None
 
     @field_validator("depart_date", "return_date")
     @classmethod
     def validate_date_within_range(cls, v: date | None) -> date | None:
-        if v is not None:
-            max_date = date.today() + timedelta(days=359)
-            if v > max_date:
-                raise ValueError(f"Date cannot be more than 359 days out. Maximum: {max_date}")
-            if v < date.today():
-                raise ValueError("Date cannot be in the past")
-        return v
+        return _check_booking_window(v) if v is not None else None
 
 
 _EARLIEST_PURCHASE = date(2020, 1, 1)
@@ -379,6 +467,11 @@ class TripDetail(TripResponse):
     flight_series_since: date | None = None
     # The last price of the ticket a split replaced, once the new tickets are priced.
     separated_from_price: Decimal | None = None
+    # A multi-city trip while the multi_city_trips flag is off: its flights are
+    # not checked, and the last flight price stands with when it was found.
+    flights_paused: bool = False
+    last_flight_price: Decimal | None = None
+    last_flight_price_at: datetime | None = None
 
 
 class FlightSegment(BaseModel):
@@ -460,6 +553,8 @@ class LegBoard(BaseModel):
     created_at: datetime
     stale: bool = False
     assumes_label: str | None = None
+    # The board lists only the picked flight; opening the leg loads the rest.
+    partial: bool = False
     options: list[LegOptionOut] = Field(default_factory=list)
 
 

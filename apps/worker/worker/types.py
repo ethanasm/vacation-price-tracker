@@ -16,6 +16,10 @@ class HotelPrefsData(TypedDict):
     preferred_room_types: list[str]
     preferred_views: list[str]
     min_star_rating: int | None
+    # The stay (ISO dates): the prefs' own, else the trip's first and last dates.
+    # Absent from payloads recorded before multi-city trips.
+    check_in: NotRequired[str]
+    check_out: NotRequired[str | None]
 
 
 class LegData(TypedDict):

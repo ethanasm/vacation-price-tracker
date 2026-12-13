@@ -1350,6 +1350,16 @@ export interface components {
              * @description Minimum hotel star rating (1-5). Hotels below this rating are filtered out.
              */
             min_star_rating?: number | null;
+            /**
+             * Check In
+             * @description Hotel check-in date (defaults to the trip's first flight date)
+             */
+            check_in?: string | null;
+            /**
+             * Check Out
+             * @description Hotel check-out date (defaults to the trip's last flight date)
+             */
+            check_out?: string | null;
         };
         /** InsightsResponse */
         InsightsResponse: {
@@ -1399,8 +1409,35 @@ export interface components {
             stale: boolean;
             /** Assumes Label */
             assumes_label?: string | null;
+            /**
+             * Partial
+             * @default false
+             */
+            partial: boolean;
             /** Options */
             options?: components["schemas"]["LegOptionOut"][];
+        };
+        /**
+         * LegIn
+         * @description One flight of a trip as the user enters it.
+         */
+        LegIn: {
+            /**
+             * Origin
+             * @description Departure airport IATA code
+             */
+            origin: string;
+            /**
+             * Destination
+             * @description Arrival airport IATA code
+             */
+            destination: string;
+            /**
+             * Depart Date
+             * Format: date
+             * @description Date of this flight
+             */
+            depart_date: string;
         };
         /**
          * LegOptionOut
@@ -1753,6 +1790,10 @@ export interface components {
         /**
          * TripCreate
          * @description Schema for creating a new trip.
+         *
+         *     A multi-city trip sends ``legs``; the route and date fields are then filled
+         *     from them (first leg's origin, destination and date; last leg's date as
+         *     ``return_date``; a round trip when the last leg lands where the first left).
          */
         TripCreate: {
             /**
@@ -1811,6 +1852,11 @@ export interface components {
             hotel_prefs?: components["schemas"]["HotelPrefs"] | null;
             /** @description Notification settings (required) */
             notification_prefs: components["schemas"]["NotificationPrefs-Input"];
+            /**
+             * Legs
+             * @description The trip's flights in order, 1 to 6. Omit for a round trip or one-way given by the fields above.
+             */
+            legs?: components["schemas"]["LegIn"][] | null;
         };
         /**
          * TripDetail
@@ -1886,6 +1932,15 @@ export interface components {
             flight_series_since?: string | null;
             /** Separated From Price */
             separated_from_price?: string | null;
+            /**
+             * Flights Paused
+             * @default false
+             */
+            flights_paused: boolean;
+            /** Last Flight Price */
+            last_flight_price?: string | null;
+            /** Last Flight Price At */
+            last_flight_price_at?: string | null;
         };
         /**
          * TripDetailResponse
@@ -2120,6 +2175,8 @@ export interface components {
             flight_prefs?: components["schemas"]["FlightPrefs"] | null;
             hotel_prefs?: components["schemas"]["HotelPrefs"] | null;
             notification_prefs?: components["schemas"]["NotificationPrefs-Input"] | null;
+            /** Legs */
+            legs?: components["schemas"]["LegIn"][] | null;
         };
         /** UserAccessItem */
         UserAccessItem: {

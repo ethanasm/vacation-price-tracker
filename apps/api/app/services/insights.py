@@ -90,6 +90,10 @@ class Signature:
     return_: date | None
     # The flights priced (``price_snapshots.flight_basis_key``); None before tickets.
     basis_key: str | None = None
+    # The hotel stay. On a snapshot, from its hotel search (None: unknown, and the
+    # hotel side reads depart and return instead); on a trip, its stay dates.
+    check_in: date | None = None
+    check_out: date | None = None
 
 
 class _TripShape(Protocol):
@@ -172,17 +176,27 @@ def snapshot_signature(
         ),
         return_=_first_known(return_, NO_RETURN if one_way else None, hotels_url and _iso_date(hotels_url.group(2))),
         basis_key=basis_key,
+        check_in=_iso_date(hotels_url.group(1)) if hotels_url else None,
+        check_out=_iso_date(hotels_url.group(2)) if hotels_url else None,
     )
 
 
-def trip_signature(trip: _TripShape, basis_key: str | None = None) -> Signature:
-    """The search a trip asks for now (``NO_RETURN`` on a one-way trip)."""
+def trip_signature(
+    trip: _TripShape, basis_key: str | None = None, stay: tuple[date, date | None] | None = None
+) -> Signature:
+    """The search a trip asks for now (``NO_RETURN`` on a one-way trip).
+
+    ``stay`` is the hotel's check-in and check-out (``stay_dates``); without
+    it the hotel side compares the trip's depart and return dates.
+    """
     return Signature(
         origin=trip.origin_airport.upper(),
         destination=trip.destination_code.upper(),
         depart=trip.depart_date,
         return_=trip.return_date if trip.is_round_trip and trip.return_date else NO_RETURN,
         basis_key=basis_key,
+        check_in=stay[0] if stay else None,
+        check_out=stay[1] if stay else None,
     )
 
 
@@ -204,12 +218,23 @@ def matches(snapshot_sig: Signature, trip_sig: Signature, kind: OfferKind) -> bo
     has_basis = snapshot_sig.basis_key is not None or trip_sig.basis_key is not None
     if kind == "flight" and has_basis and snapshot_sig.basis_key != trip_sig.basis_key:
         return False
+    if kind == "hotel" and trip_sig.check_in is not None:
+        return _same(snapshot_sig.destination, trip_sig.destination) and _same_stay(snapshot_sig, trip_sig)
     check_return = kind == "flight" or trip_sig.return_ != NO_RETURN
     return (
         _same(snapshot_sig.destination, trip_sig.destination)
         and _same(snapshot_sig.depart, trip_sig.depart)
         and (not check_return or _same(snapshot_sig.return_, trip_sig.return_))
     )
+
+
+def _same_stay(snapshot_sig: Signature, trip_sig: Signature) -> bool:
+    """The snapshot's hotel stay against the trip's; a snapshot without one uses its dates."""
+    check_in = snapshot_sig.check_in or snapshot_sig.depart
+    check_out = snapshot_sig.check_out or snapshot_sig.return_
+    if not _same(check_in, trip_sig.check_in):
+        return False
+    return trip_sig.check_out is None or _same(check_out, trip_sig.check_out)
 
 
 # --- Series -----------------------------------------------------------------
