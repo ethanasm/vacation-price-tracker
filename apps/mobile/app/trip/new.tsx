@@ -183,6 +183,8 @@ export default function NewTripScreen(): React.JSX.Element {
   function changeLeg(index: number, leg: FlightLegRow): void {
     setLegs((current) => setLegRow(current, index, leg));
     clearLegError(index);
+    // A row below whose From followed this To has a new route, so its old error goes too.
+    if (setLegRow(legs, index, leg)[index + 1] !== legs[index + 1]) clearLegError(index + 1);
   }
 
   function removeLeg(index: number): void {

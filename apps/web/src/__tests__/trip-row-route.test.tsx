@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { TripRow, type TripSummary } from "@/components/trips/trip-row";
+import { TripRow, TripRowList, type TripSummary } from "@/components/trips/trip-row";
 
 const base: TripSummary = {
   id: "t1",
@@ -36,4 +36,16 @@ test("without legs keeps the origin and destination", () => {
   render(<TripRow trip={base} actions={null} />);
   expect(screen.queryByTestId("trip-row-route")).not.toBeInTheDocument();
   expect(screen.getByRole("img", { name: "round trip" })).toBeInTheDocument();
+});
+
+test("the list holds its rows in one rowgroup, so their columns line up", () => {
+  render(
+    <TripRowList>
+      <TripRow trip={base} actions={null} />
+      <TripRow trip={{ ...base, id: "t2", name: "Europe" }} actions={null} />
+    </TripRowList>,
+  );
+  const group = screen.getByRole("rowgroup");
+  expect(group).toHaveClass("list");
+  expect(group.children).toHaveLength(2);
 });

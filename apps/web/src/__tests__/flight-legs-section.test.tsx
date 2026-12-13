@@ -218,10 +218,18 @@ describe("Multi-city in the trip form", () => {
     chooseMultiCity();
     const warning = "Changing this flight clears your pick";
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Flight 1 to"), { target: { value: "HND" } });
-    expect(screen.queryByText(warning)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Flight 2 to"), { target: { value: "KIX" } });
     expect(within(screen.getByTestId("flight-leg-1")).getByText(warning)).toBeInTheDocument();
+  });
+
+  it("warns under the row below when its From follows an edited To", () => {
+    render(<MultiCityForm pickedPositions={[1]} />);
+    chooseMultiCity();
+    const warning = "Changing this flight clears your pick";
+    fireEvent.change(screen.getByLabelText("Flight 1 to"), { target: { value: "HND" } });
+    expect(screen.getByLabelText("Flight 2 from")).toHaveValue("HND");
+    expect(within(screen.getByTestId("flight-leg-1")).getByText(warning)).toBeInTheDocument();
+    expect(within(screen.getByTestId("flight-leg-0")).queryByText(warning)).not.toBeInTheDocument();
   });
 
   it("the chat form offers no Multi-city", () => {
@@ -281,6 +289,25 @@ describe("FlightLegsSection", () => {
     expect(onBlur).not.toHaveBeenCalled();
     fireEvent.blur(from, { relatedTarget: screen.getByLabelText("Flight 3 from") });
     expect(onBlur).toHaveBeenCalledWith(1);
+  });
+
+  it("a blur with nowhere to go is not leaving the row", () => {
+    // Picking an airport blurs the input itself (keyboard Enter, or a tap in
+    // Safari, where a button takes no focus), with no next element.
+    const onBlur = jest.fn();
+    render(
+      <FlightLegsSection
+        legs={legs}
+        pickedPositions={[]}
+        onChange={jest.fn()}
+        onBlur={onBlur}
+        onAdd={jest.fn()}
+        onRemove={jest.fn()}
+        searchLocations={() => []}
+      />
+    );
+    fireEvent.blur(screen.getByLabelText("Flight 1 from"), { relatedTarget: null });
+    expect(onBlur).not.toHaveBeenCalled();
   });
 
   it("reports changes, adds and removes by index", () => {

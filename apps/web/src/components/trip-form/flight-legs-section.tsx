@@ -7,6 +7,7 @@ import { Label } from "../ui/label";
 import { DatePicker } from "../ui/date-picker";
 import { AirportAutocomplete, type Location } from "./airport-autocomplete";
 import { MAX_FLIGHT_LEGS, MIN_MULTI_CITY_LEGS } from "./constants";
+import { nextRowFollows } from "../../lib/hooks/use-trip-form";
 import type { TripFormLeg } from "./types";
 import styles from "./form-section.module.css";
 
@@ -28,10 +29,15 @@ const CLEARS_PICK = "Changing this flight clears your pick";
 /** Short enough for one line beside the airports: "Tue, May 4". */
 const ROW_DATE_FORMAT = "EEE, MMM d";
 
-/** Whether focus went somewhere outside the row: not into it, and not into a popover it opened. */
+/**
+ * Whether focus went somewhere outside the row: not into it, and not into a
+ * popover it opened. A blur with no next element is not leaving: picking an
+ * airport blurs its input that way (Enter, or a tap in Safari, where buttons
+ * take no focus). Submit still shows every row's error.
+ */
 function leftRow(event: FocusEvent<HTMLElement>): boolean {
   const next = event.relatedTarget;
-  if (!(next instanceof Element)) return true;
+  if (!(next instanceof Element)) return false;
   if (event.currentTarget.contains(next)) return false;
   return next.closest("[data-radix-popper-content-wrapper]") === null;
 }
@@ -56,7 +62,9 @@ export function FlightLegsSection({
   const maxDate = addDays(today, 359);
   const [edited, setEdited] = useState<ReadonlySet<number>>(new Set());
   const change = (index: number, leg: TripFormLeg) => {
-    setEdited((current) => (current.has(index) ? current : new Set(current).add(index)));
+    // A row below that follows this To changes route too, which clears its pick.
+    const follower = nextRowFollows(legs[index], leg, legs[index + 1]) ? [index + 1] : [];
+    setEdited((current) => new Set([...current, index, ...follower]));
     onChange(index, leg);
   };
   const remove = (index: number) => {

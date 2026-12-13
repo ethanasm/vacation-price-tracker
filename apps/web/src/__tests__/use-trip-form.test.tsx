@@ -729,6 +729,22 @@ describe("useTripForm multi-city", () => {
     expect(hookRef.current?.errors.legs?.[1]).toBeUndefined();
   });
 
+  it("moving a flight past the next one says so on the next row", async () => {
+    const hookRef = renderMultiCity();
+    act(() => hookRef.current?.setters.setLeg(1, { origin: "NRT", destination: "SFO", date: day(14) }));
+    act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "NRT", date: day(16) }));
+    act(() => hookRef.current?.setters.blurLeg(0));
+    await waitFor(() => expect(hookRef.current?.errors.legs?.[1]).toBe("This flight is before the one above it"));
+  });
+
+  it("leaving a row doesn't reveal the next row's other errors", async () => {
+    const hookRef = renderMultiCity({ destinationCode: "" });
+    act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "", date: day(10) }));
+    act(() => hookRef.current?.setters.blurLeg(0));
+    await waitFor(() => expect(hookRef.current?.errors.legs?.[0]).toBeDefined());
+    expect(hookRef.current?.errors.legs?.[1]).toBeUndefined();
+  });
+
   it("shows a row's error once focus has left that row", async () => {
     const hookRef = renderMultiCity();
     act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "SFO", date: day(10) }));
