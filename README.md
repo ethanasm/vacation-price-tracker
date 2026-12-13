@@ -1,22 +1,20 @@
 # Vacation Price Tracker
 
-## Overview
-Vacation Price Tracker is a full-stack web application designed for travelers to track flight and hotel prices for specific vacations. Users can monitor price fluctuations and receive notifications when total costs drop below a custom threshold.
+Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked daily, each trip gets a buy-or-wait verdict from its own price history, and you get an email or push alert when it drops under your budget. Self-hosted, with a web app and an iOS/Android app.
 
-## Key Features
-- **Flexible Tracking**: Track flights only, hotels only (up to 3 per trip), or both combined.
-- **AI-Powered Chat**: Natural language interface using Groq (GPT OSS 120B) and MCP for conversational trip management.
-- **Distributed Reliability**: Orchestrated workflows via **Temporal** for reliable price fetching.
-- **Smart Notifications**: Price-drop alerts via daily email digest and mobile push.
-- **Flexible Date Optimizer** (Phase 4): Survey date ranges to find cheaper travel windows.
+![Trips list with buy-or-wait verdicts for each trip's cheapest flight and hotel](docs/screenshots/web-trips-dark.webp)
+
+## What it does
+
+- **Track a whole trip.** Flights only, hotels only (up to 3 per trip), or both, priced as one total.
+- **Know when to book.** Each trip compares today's price with its own tracked low and Google's typical fares for the route.
+- **Get alerted.** A daily email digest and mobile push when a trip drops below your threshold.
+- **Keep tracking what's left.** Mark the flights or the hotel as bought, and the alert switches to the side you still need.
+- **Ask in plain language.** A chat assistant creates trips, changes alerts and answers from your tracked prices.
 
 ## Screenshots
 
 Screens from a demo account; `pnpm screenshots:readme` regenerates them.
-
-**See which trips to book now.** Every trip shows its cheapest flight and hotel against their own history, with a buy-or-wait verdict.
-
-![Trips with price insights](docs/screenshots/web-trips-dark.webp)
 
 **Know when a price is good.** Trip detail compares today's pair with its tracked low and Google's typical route fares, and charts the history.
 
@@ -302,3 +300,7 @@ app.add_middleware(
 
 ### CSRF Protection
 All state-changing requests require a CSRF token. Frontend includes the token in request headers; backend middleware validates it.
+
+## License
+
+[MIT](./LICENSE) © 2026 Ethan Smith.
