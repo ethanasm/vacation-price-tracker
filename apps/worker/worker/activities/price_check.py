@@ -833,6 +833,9 @@ async def filter_results_activity(payload: FilterInput) -> FilterOutput:
 SNAPSHOT_DEDUP_WINDOW_SECONDS = 60
 # Leg boards are kept this long; each live leg's newest board is kept regardless.
 BOARD_RETENTION_DAYS = 30
+# A pick pins its leg, so the next search lists only the pick. The leg's full
+# list from a search this recent, priced with the same other picks, is kept.
+KEEP_LIST_SECONDS = 3600
 
 
 def _both_sides_skipped(raw_data: dict[str, Any] | None) -> bool:
@@ -1040,7 +1043,7 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
         session.add(snapshot)
         if ticket_results is not None:
             await session.flush()
-            _add_ticket_rows(session, snapshot, ticket_results)
+            await _add_ticket_rows(session, snapshot, ticket_results)
             await _prune_boards(session, trip_uuid, snapshot.created_at)
         await session.commit()
         await session.refresh(snapshot)
@@ -1070,7 +1073,7 @@ def _ticket_flight_price(results: list[PriceTicketResult]) -> Decimal | None:
     return sum(prices, Decimal(0))  # type: ignore[arg-type]
 
 
-def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[PriceTicketResult]) -> None:
+async def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[PriceTicketResult]) -> None:
     """One price row per ticket and one board row per leg, stamped with the snapshot's time."""
     for result in results:
         session.add(
@@ -1088,16 +1091,72 @@ def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[PriceT
             )
         )
         for board in result["boards"]:
+            leg_id = uuid.UUID(board["leg_id"])
+            offers, partial = board["offers"], bool(board.get("partial", False))
+            if partial:
+                kept = await _kept_list(session, leg_id, offers, _aware(snapshot.created_at))
+                if kept is not None:
+                    offers, partial = kept, False
             session.add(
                 SnapshotLegOffers(
                     snapshot_id=snapshot.id,
-                    leg_id=uuid.UUID(board["leg_id"]),
+                    leg_id=leg_id,
                     trip_id=snapshot.trip_id,
                     created_at=snapshot.created_at,
-                    offers=board["offers"],
-                    partial=bool(board.get("partial", False)),
+                    offers=offers,
+                    partial=partial,
                 )
             )
+
+
+async def _kept_list(
+    session: Any, leg_id: uuid.UUID, offers: list[dict[str, Any]], now: datetime
+) -> list[dict[str, Any]] | None:
+    """The leg's last full list with the pick at today's price, or None if it can't stand.
+
+    It stands when it was searched under ``KEEP_LIST_SECONDS`` ago, assumed the
+    same other picks and lists the pick. Kept options carry ``searched_at``, so
+    a list kept across several picks still ages from its own search.
+    """
+    if len(offers) != 1:
+        return None
+    pick = offers[0]
+    previous = (
+        (
+            await session.execute(
+                select(SnapshotLegOffers)
+                .where(SnapshotLegOffers.leg_id == leg_id)
+                .order_by(SnapshotLegOffers.created_at.desc())  # type: ignore[attr-defined]
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if previous is None or previous.partial or not isinstance(previous.offers, list):
+        return None
+    options = [option for option in previous.offers if isinstance(option, dict)]
+    others = [option for option in options if option.get("key") != pick.get("key")]
+    if len(others) == len(options) or not others:
+        return None
+    if any(option.get("assumes", {}) != pick.get("assumes", {}) for option in others):
+        return None
+    searched = _searched_at(others[0], _aware(previous.created_at))
+    if searched is None or (now - searched).total_seconds() >= KEEP_LIST_SECONDS:
+        return None
+    stamp = searched.isoformat()
+    kept = [{**option, "searched_at": option.get("searched_at", stamp)} for option in others] + [pick]
+    return sorted(kept, key=lambda option: _to_decimal(option.get("price")) or Decimal("Infinity"))
+
+
+def _searched_at(option: dict[str, Any], default: datetime) -> datetime | None:
+    stamp = option.get("searched_at")
+    if stamp is None:
+        return default
+    try:
+        return _aware(datetime.fromisoformat(str(stamp)))
+    except ValueError:
+        return None
 
 
 async def _prune_boards(session: Any, trip_id: uuid.UUID, now: datetime) -> None:
