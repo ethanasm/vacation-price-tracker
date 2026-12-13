@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown } from 'lucide-react-native';
+import { Check, ChevronDown } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { SHEET_ORIENTATIONS } from './sheet-orientations';
 

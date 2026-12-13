@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
-import { BedDouble, Check, Plane, Undo2 } from 'lucide-react-native';
+import { BedDouble, Check, Plane, Undo2 } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import type { Purchase, PurchaseKind } from '@/lib/api/client';
 import { MARK_COPY, purchaseRecordLine } from '@/lib/purchases';

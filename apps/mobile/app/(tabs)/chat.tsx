@@ -8,7 +8,7 @@ import {
   Platform,
   StyleSheet,
 } from 'react-native';
-import { MessageCircle, Send } from 'lucide-react-native';
+import { MessageCircle, Send } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, Switch, StyleSheet } from 'react-native';
-import { ChevronDown, ChevronRight } from 'lucide-react-native';
+import { ChevronDown, ChevronRight } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 
 /**

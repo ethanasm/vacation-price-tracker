@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, FlatList, ScrollView, RefreshControl, Platform, Alert, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from 'lucide-react-native';
+import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from '@/lib/icons';
 import { AuroraCard, Button, Pictogram, SignBand, type PictogramTone } from '@/components/aurora';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { TripCard } from '@/components/aurora/trip-card';

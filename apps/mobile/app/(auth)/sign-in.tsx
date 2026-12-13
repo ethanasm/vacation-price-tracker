@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { AlertCircle, Bed, Bell, Plane } from 'lucide-react-native';
+import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useAuth } from '@/lib/auth';

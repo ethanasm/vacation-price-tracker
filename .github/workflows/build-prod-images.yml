@@ -23,14 +23,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Contexts mirror docker-compose.yml: web builds from apps/web,
-          # api/worker build from the repo root (they COPY root pyproject/uv.lock).
+          # All three build from the repo root: api/worker COPY root
+          # pyproject/uv.lock, and web installs from the workspace
+          # pnpm-lock.yaml (see the header of apps/web/Dockerfile; dev compose
+          # still builds web's `development` target from apps/web).
           - app: web
-            context: apps/web
+            context: .
             dockerfile: apps/web/Dockerfile
             # NEXT_PUBLIC_* must be baked at build time (inlined into the client
             # bundle); a runtime env var can't reach the browser.
             build_args: NEXT_PUBLIC_API_URL=https://vacation-price-tracker.ethanasm.me
+            # Cache only the final stage's layers: restoring the cached
+            # install layer took longer (29.5 s) than a fresh install
+            # (13.4 s), and exporting the builder stage cost 20-85 s a run.
+            cache_mode: min
           - app: api
             context: .
             dockerfile: apps/api/Dockerfile
@@ -77,4 +83,4 @@ jobs:
           provenance: false
           sbom: false
           cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=${{ matrix.cache_mode || 'max' }},scope=${{ matrix.app }}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Image, StyleSheet } from 'react-native';
-import { BedDouble } from 'lucide-react-native';
+import { BedDouble } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 
 /**

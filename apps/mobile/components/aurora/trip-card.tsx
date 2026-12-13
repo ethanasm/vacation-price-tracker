@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, View, StyleSheet } from 'react-native';
-import { Check, Plane } from 'lucide-react-native';
+import { Check, Plane } from '@/lib/icons';
 import { StatusChip, type ChipKind } from './status-chip';
 import { Button } from './button';
 import { Pictogram } from './pictogram';

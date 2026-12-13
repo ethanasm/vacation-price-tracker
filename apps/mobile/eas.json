@@ -29,13 +29,19 @@
 		"production": {
 			"extends": "base",
 			"channel": "production",
-			"autoIncrement": true
+			"autoIncrement": true,
+			"env": {
+				"VPT_ANDROID_STORE_BUILD": "1"
+			}
 		},
 		"preview-store": {
 			"extends": "base",
 			"distribution": "store",
 			"channel": "preview",
 			"autoIncrement": true,
+			"env": {
+				"VPT_ANDROID_STORE_BUILD": "1"
+			},
 			"android": {
 				"buildType": "app-bundle"
 			}

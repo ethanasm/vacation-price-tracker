@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TextInput, Pressable, Keyboard, StyleSheet } from 'react-native';
-import { Plane } from 'lucide-react-native';
+import { Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { searchAirports, findAirportByCode, type LocationResult } from '@/lib/locations';
 

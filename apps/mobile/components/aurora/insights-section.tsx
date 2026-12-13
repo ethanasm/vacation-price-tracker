@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CircleAlert, RefreshCw } from 'lucide-react-native';
+import { CircleAlert, RefreshCw } from '@/lib/icons';
 import { AuroraCard } from './aurora-card';
 import { Button } from './button';
 import { Pictogram } from './pictogram';

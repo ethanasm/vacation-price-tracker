@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Settings } from 'lucide-react-native';
+import { Settings } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { useOnSign } from './sign-band';
 

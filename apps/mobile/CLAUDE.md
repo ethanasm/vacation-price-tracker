@@ -100,6 +100,18 @@ pnpm mobile:test:coverage
 Or from `apps/mobile/`: `pnpm start` / `pnpm ios` / `pnpm typecheck` /
 `pnpm lint` / `pnpm test`.
 
+**Icons:** import them from `@/lib/icons`, and add new ones there (one deep
+import per icon). Metro doesn't tree-shake, so the `lucide-react-native` barrel
+ships every icon (~1.4 MB, about 27% of the JS bundle before this rule); ESLint
+rejects barrel imports.
+
+**Store builds** (`preview-store`, `production`) set
+`VPT_ANDROID_STORE_BUILD=1`, which makes `app.config.ts` build ARM ABIs only
+and skip Android `lintVital*` tasks. Emulator-facing builds keep x86_64. No
+automated build runs Android lint any more (the mobile.yml e2e build already
+skipped it), so after bumping a native dependency run
+`./gradlew :app:lintRelease` locally from a prebuilt `android/`.
+
 ## Test coverage
 
 An **80%** line / branch / function gate **scoped to `apps/mobile/lib/**` only** —

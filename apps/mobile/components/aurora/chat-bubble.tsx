@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Wrench } from 'lucide-react-native';
+import { Wrench } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 
 export type ChatRole = 'user' | 'assistant' | 'tool';
