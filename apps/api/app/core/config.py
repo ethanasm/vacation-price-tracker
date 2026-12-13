@@ -121,6 +121,9 @@ class Settings(BaseSettings):
     daily_quota_per_user: int = 2000  # overall API requests/user/day
     global_daily_groq_token_budget: int = 50_000_000  # Groq tokens/day across all users
     global_daily_skiplagged_call_budget: int = 50_000  # Skiplagged MCP calls/day, all users
+    # ITA Matrix searches/day, all users. Read only by the Matrix client: no
+    # middleware breaker reads it, so it cannot block chat or manual refresh.
+    global_daily_matrix_call_budget: int = 500
 
     # Observability
     otel_exporter_otlp_endpoint: str = "http://localhost:4317"
