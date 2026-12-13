@@ -136,6 +136,10 @@ services:
     environment:
       NEXT_PUBLIC_API_URL: ${BACKEND_URL}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      # Shown on the public /privacy, /terms and /account-deletion pages; read
+      # per request, so a change needs `pnpm prod:up`, not a rebuild.
+      LEGAL_CONTACT_EMAIL: ${LEGAL_CONTACT_EMAIL:-}
+      LEGAL_GOVERNING_LAW: ${LEGAL_GOVERNING_LAW:-}
     ports:
       - "127.0.0.1:3005:3000"
     depends_on:

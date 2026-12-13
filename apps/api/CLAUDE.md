@@ -86,6 +86,27 @@ the SQLite test DB.
 - A global exception handler returns **RFC 7807 Problem Details** JSON.
 - `/health` is a liveness ping; `/ready` checks database, Redis, and Temporal and
   returns 503 if any dependency is down (used by the prod compose healthcheck).
+  The same handler also answers at `/v1/ready`: the public tunnel only routes
+  `/v1/*` to the API, so that is the path the outside uptime check
+  (`.github/workflows/uptime.yml`) probes.
+
+## Account deletion
+
+`DELETE /v1/users/me` (cookie + CSRF, or bearer) permanently deletes the caller:
+`services/account_deletion.py` removes every row tied to the user in one
+transaction, then (best effort) drops their Redis keys, which revokes every
+refresh token, and cancels their running price-check workflows. It returns 204
+and clears the auth cookies.
+
+- **`USER_OWNED_TABLES` must list every table reachable from `users` by foreign
+  key.** The deletes are explicit and ordered children-first rather than relying
+  on `ON DELETE CASCADE`, because the SQLite test DB does not enforce foreign
+  keys. `test_every_user_linked_table_is_covered` fails when a new table
+  with a user or trip FK is missing from the list: add it there (before its
+  parent), not to a test allowlist.
+- It does **not** purge Langfuse traces, Axiom logs or backups. The public
+  `/account-deletion` and `/privacy` pages (`apps/web/src/app/(legal)`) say so;
+  keep those pages in step with what this service deletes.
 
 ## Auth, CORS, CSRF
 

@@ -32,7 +32,9 @@ export { default as ChevronRight } from 'lucide-react-native/icons/chevron-right
 export { default as ChevronUp } from 'lucide-react-native/icons/chevron-up';
 export { default as CircleAlert } from 'lucide-react-native/icons/circle-alert';
 export { default as Clock } from 'lucide-react-native/icons/clock';
+export { default as ExternalLink } from 'lucide-react-native/icons/external-link';
 export { default as EyeOff } from 'lucide-react-native/icons/eye-off';
+export { default as FileText } from 'lucide-react-native/icons/file-text';
 export { default as Hotel } from 'lucide-react-native/icons/hotel';
 export { default as Mail } from 'lucide-react-native/icons/mail';
 export { default as MessageCircle } from 'lucide-react-native/icons/message-circle';

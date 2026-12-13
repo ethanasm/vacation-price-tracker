@@ -26,7 +26,7 @@ jest.mock("../../../components/admin-users-card", () => ({ AdminUsersCard: () =>
 
 jest.mock("../../../lib/api", () => ({
   api: {
-    users: { updatePreferences: jest.fn() },
+    users: { updatePreferences: jest.fn(), deleteAccount: jest.fn() },
     featureFlags: { list: jest.fn(), set: jest.fn() },
     appSettings: { list: jest.fn(), set: jest.fn() },
   },
@@ -208,4 +208,13 @@ it("shows a loading note, then a failure note, for the admin card", async () => 
 
   expect(screen.getByText("Loading flags…")).toBeInTheDocument();
   expect(await screen.findByText("Failed to load feature flags.")).toBeInTheDocument();
+});
+
+it("offers account deletion and the legal pages to every user", () => {
+  mockUser(true);
+  render(<SettingsPage />);
+  expect(screen.getByRole("button", { name: "Delete account" })).toBeInTheDocument();
+  const legal = screen.getByRole("navigation", { name: "Legal" });
+  expect(within(legal).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+  expect(within(legal).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
 });

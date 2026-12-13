@@ -7,6 +7,14 @@
 export const API_URL: string =
   process.env.EXPO_PUBLIC_API_URL ?? 'https://localhost:8000';
 
+/**
+ * Origin of the web app, for links that open in the browser (the legal pages).
+ * Production serves the web app and the API from one host, so it defaults to
+ * API_URL; set EXPO_PUBLIC_WEB_URL when they differ (local dev: the web app is
+ * on :3000, the API on :8000).
+ */
+export const WEB_URL: string = process.env.EXPO_PUBLIC_WEB_URL ?? API_URL;
+
 export const GOOGLE_OAUTH_CLIENT_ID_IOS = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_IOS;
 export const GOOGLE_OAUTH_CLIENT_ID_ANDROID = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_ANDROID;
 export const GOOGLE_OAUTH_CLIENT_ID_WEB = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB;

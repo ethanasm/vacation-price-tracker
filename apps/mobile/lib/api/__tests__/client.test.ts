@@ -226,6 +226,40 @@ test('deleteTrip surfaces failures as ApiError with telemetry', async () => {
   assert.equal(reportedEvents.at(-1)?.event, 'api.request.failed');
 });
 
+test('deleteAccount issues DELETE /v1/users/me with the bearer token', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  let seenAuth: string | null = null;
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      seenAuth = new Headers(init?.headers).get('authorization');
+      return new Response(null, { status: 204 });
+    },
+  });
+  await client.deleteAccount();
+  assert.equal(seenUrl, 'https://api.test/v1/users/me');
+  assert.equal(seenMethod, 'DELETE');
+  assert.equal(seenAuth, 'Bearer jwt');
+});
+
+test('deleteAccount surfaces failures as ApiError so the caller keeps the session', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Server error', detail: 'boom' }, 500),
+  });
+  await assert.rejects(
+    () => client.deleteAccount(),
+    (err: unknown) => err instanceof ApiError && (err as ApiError).status === 500,
+  );
+});
+
 test('getTrip requests the full 100-snapshot history window (parity with web)', async () => {
   let seenUrl = '';
   const client = createApiClient({
