@@ -14,6 +14,7 @@ import { WIDTH_CLASS } from "../../lib/width-class";
 import { Button } from "../ui/button";
 import { Panel } from "../ui/panel";
 import { useChatContext } from "../../lib/chat-provider";
+import { formatDailyLimit } from "../../lib/limits";
 import { ChatMessageList } from "./chat-message";
 import { ChatInput } from "./chat-input";
 import { ThreadHistoryDropdown } from "./thread-history-dropdown";
@@ -65,6 +66,7 @@ export function ChatPanel({
     messages,
     isLoading,
     error,
+    dailyLimit,
     pendingRefreshIds,
     sendMessage,
     clearMessages,
@@ -238,11 +240,24 @@ export function ChatPanel({
                   variant="outline"
                   size="sm"
                   onClick={retryLastMessage}
+                  disabled={Boolean(dailyLimit)}
                   className="mt-2"
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
                   Try again
                 </Button>
+              </div>
+            )}
+
+            {/* Daily assistant limit: its own notice, not an error; sending is off until it resets. */}
+            {dailyLimit && (
+              <div
+                role="status"
+                data-testid="chat-daily-limit"
+                className="mt-2.5 max-w-[88%] rounded-[var(--wf-radius-panel)] bg-[var(--wf-bg)] px-3.5 py-2.5 text-[14.5px] shadow-[inset_0_0_0_2px_var(--wf-hold)]"
+              >
+                <p className="font-extrabold">Daily limit reached</p>
+                <p className="mt-0.5">{formatDailyLimit(dailyLimit)}</p>
               </div>
             )}
 
@@ -254,7 +269,8 @@ export function ChatPanel({
           <ChatInput
             onSend={handleSend}
             isLoading={isLoading}
-            placeholder="Ask me to track a trip..."
+            disabled={Boolean(dailyLimit)}
+            placeholder={dailyLimit ? "Daily limit reached" : "Ask me to track a trip..."}
           />
           <small className="mt-2 text-center text-[13px] text-[var(--wf-muted)]">
             Powered by Groq

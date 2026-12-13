@@ -34,6 +34,14 @@ jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
+// The Users card has its own test (admin-users-card.test.tsx); here a marker
+// shows whether the page mounts it, and for whom.
+jest.mock("@/components/admin-users-card", () => ({
+  AdminUsersCard: ({ currentUserId }: { currentUserId?: string }) => (
+    <div data-testid="admin-users-card" data-current-user={currentUserId} />
+  ),
+}));
+
 const FLAGS = [
   {
     name: "beta_optimizer",
@@ -82,6 +90,14 @@ describe("Settings admin flags card", () => {
     expect(screen.queryByText("Admin")).not.toBeInTheDocument();
     expect(mockList).not.toHaveBeenCalled();
     expect(mockSettingsList).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("admin-users-card")).not.toBeInTheDocument();
+  });
+
+  it("mounts the Users card for admin users, with their own id", async () => {
+    authAs(true);
+    render(<SettingsPage />);
+    expect(await screen.findByText("Admin")).toBeInTheDocument();
+    expect(screen.getByTestId("admin-users-card")).toHaveAttribute("data-current-user", "u1");
   });
 
   it("lists flags with humanized labels for admin users", async () => {

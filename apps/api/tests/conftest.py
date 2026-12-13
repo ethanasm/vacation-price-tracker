@@ -127,6 +127,39 @@ def _allow_all_quota_redis():
     quota_module.redis_client = original
 
 
+#: The user metered calls are billed to in tests that bind no subject of their own.
+TEST_BILLING_USER_ID = "test-billing-user"
+
+
+@pytest.fixture(autouse=True)
+def spend_backend(monkeypatch):
+    """Run the per-user meter on an in-memory backend, billed to a default user.
+
+    The backend is the library's `MemoryBackend`, so reservations and caps do
+    their real arithmetic and each test starts from zero. The default subject
+    stands in for the route or activity that binds one in production; tests of
+    unattributed calls put a `ContextVar` with a `None` default back.
+    """
+    from contextvars import ContextVar
+
+    import app.core.spend as spend_module
+    from mcp_budget_governor import MemoryBackend
+
+    backend = MemoryBackend()
+    monkeypatch.setattr(spend_module, "_backend", backend)
+    monkeypatch.setattr(spend_module, "_ledger", spend_module.MemoryLedger())
+    monkeypatch.setattr(
+        spend_module,
+        "_subject",
+        # Subject is a frozen dataclass, so sharing one default is safe.
+        ContextVar(
+            "spend_subject_test",
+            default=spend_module.Subject(user_id=TEST_BILLING_USER_ID),  # noqa: B039
+        ),
+    )
+    return backend
+
+
 @pytest.fixture
 def mock_redis():
     """Mock Redis client for testing."""
@@ -134,6 +167,7 @@ def mock_redis():
     mock.set = AsyncMock(return_value=True)
     mock.get = AsyncMock(return_value=None)
     mock.delete = AsyncMock(return_value=1)
+    mock.ttl = AsyncMock(return_value=1800)
     mock.ping = AsyncMock(return_value=True)
     # Rate limiting Lua script returns [allowed, remaining, retry_after]
     mock.eval = AsyncMock(return_value=[1, 99, 0])

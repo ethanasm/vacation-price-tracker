@@ -16,11 +16,16 @@ import type {
   ToolResult,
   UseChatOptions,
 } from "./chat-types";
+import type { DailyLimit } from "./limits";
 
 interface ChatContextValue {
   messages: ChatMessage[];
   isLoading: boolean;
   error: Error | null;
+  /** Set while the daily assistant limit blocks sending; clears at its reset time. */
+  dailyLimit: DailyLimit | null;
+  /** Record the daily limit when `err` is one; returns it, else null. */
+  noteDailyLimit: (err: unknown) => DailyLimit | null;
   threadId: string | null;
   /** Tool call IDs that are waiting for async updates (e.g., price refresh via SSE) */
   pendingRefreshIds: Set<string>;
@@ -119,6 +124,8 @@ export function ChatProvider({
       messages: chat.messages,
       isLoading: chat.isLoading,
       error: chat.error,
+      dailyLimit: chat.dailyLimit,
+      noteDailyLimit: chat.noteDailyLimit,
       threadId: chat.threadId,
       pendingRefreshIds,
       addPendingRefresh,
@@ -136,6 +143,8 @@ export function ChatProvider({
       chat.messages,
       chat.isLoading,
       chat.error,
+      chat.dailyLimit,
+      chat.noteDailyLimit,
       chat.threadId,
       pendingRefreshIds,
       addPendingRefresh,

@@ -20,6 +20,12 @@ class User(SQLModel, table=True):
         sa_column=Column(Boolean, server_default=text("true"), nullable=False),
         default=True,
     )
+    # Whether the account may use the app. The owner turns it off (or on) from
+    # the admin Settings page; see app.core.admission.
+    approved: bool = Field(
+        sa_column=Column(Boolean, server_default=text("true"), nullable=False),
+        default=True,
+    )
 
     created_at: datetime = Field(
         sa_column=Column(

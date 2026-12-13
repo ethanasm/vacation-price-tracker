@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased
 from temporalio import client as temporal_client
 from temporalio import exceptions as temporal_exceptions
 
+from app.core import spend
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import NotificationStatus, ThresholdType, TripStatus
@@ -21,10 +22,12 @@ from app.core.errors import (
     DuplicateTripName,
     ExcludedOfferLimitExceeded,
     ExcludedOfferNotFound,
+    MeterUnavailable,
     NothingToTrack,
     OfferNotFound,
     PriceCheckWorkflowStartFailed,
     PurchaseNotFound,
+    RefreshCooldown,
     RefreshGroupNotFound,
     RefreshInProgress,
     RefreshWorkflowStartFailed,
@@ -43,6 +46,7 @@ from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
+from app.models.user import User
 from app.routers.auth import UserResponse, get_current_user
 from app.schemas.base import APIResponse, PaginationMeta
 from app.schemas.trip import (
@@ -66,6 +70,7 @@ from app.schemas.trip import (
     TripStatusUpdate,
     TripUpdate,
 )
+from app.services import guards
 from app.services.excluded_offers import (
     EMPTY_EXCLUSIONS,
     MAX_EXCLUSIONS_PER_TRIP,
@@ -345,6 +350,18 @@ async def list_trips(
     )
 
 
+async def _start_cooldown_quietly(trip_id: uuid.UUID) -> bool:
+    """Claim the trip's refresh cooldown for a check the app starts itself.
+
+    Returns whether the cooldown was free. Never raises: these checks follow a
+    change that has already been saved, so a cooldown problem must not fail it.
+    """
+    try:
+        return await guards.claim_trip_cooldown(redis_client, trip_id) is None
+    except MeterUnavailable:
+        return False
+
+
 @router.post("/v1/trips", status_code=status.HTTP_201_CREATED, response_model=APIResponse[TripDetail])
 async def create_trip(
     payload: TripCreate,
@@ -355,6 +372,10 @@ async def create_trip(
 
     user_id = uuid.UUID(current_user.id)
 
+    # Serialize this user's creates on their row, so two concurrent requests
+    # cannot both count N-1 trips and both insert. Held until the commit below.
+    # (SQLite, used in tests, has no row locks and ignores FOR UPDATE.)
+    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
     count_stmt = select(func.count()).select_from(Trip).where(Trip.user_id == user_id)
     trip_count = (await db.execute(count_stmt)).scalar_one()
     if trip_count >= settings.max_trips_per_user:
@@ -401,12 +422,16 @@ async def create_trip(
         raise ConflictError("Trip could not be created.") from exc
 
     await db.refresh(trip)
+    # The first check is not gated here: the worker charges it to this user's
+    # daily provider budget and skips it when that is used up, which is what
+    # stops delete-and-recreate from buying unlimited checks.
     try:
         await trigger_price_check_workflow(trip.id)
     except PriceCheckWorkflowStartFailed:
         trip.status = TripStatus.ERROR
         await db.commit()
         raise
+    await _start_cooldown_quietly(trip.id)
 
     detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule)
     return APIResponse(data=detail)
@@ -565,10 +590,14 @@ async def update_trip(
 
 @router.post("/v1/trips/refresh-all", response_model=APIResponse[RefreshStartResponse])
 async def refresh_all_trips(
+    db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Trigger a manual refresh for all active trips."""
     user_id = uuid.UUID(current_user.id)
+    # Kill switch, then room for at least one check in the caller's daily
+    # provider budget. The worker gates each trip's check after that.
+    await guards.require_manual_refresh(db, spend.subject_for(current_user.id, current_user.email))
     refresh_group_id = f"refresh-{uuid.uuid4()}"
     lock_key = CacheKeys.refresh_lock(str(user_id))
 
@@ -615,7 +644,9 @@ async def refresh_status(
         raise TemporalServiceError("Failed to fetch refresh status.") from exc
 
     if progress["status"] in {"completed", "failed", "canceled", "terminated", "timed_out"}:
-        await redis_client.delete(CacheKeys.refresh_lock(str(user_id)))
+        # Only the run that holds the lock may clear it. Any finished id used to,
+        # so polling an old run released a refresh-all that was still going.
+        await guards.release_refresh_lock_if_owner(redis_client, user_id, refresh_group_id)
 
     return APIResponse(data=RefreshStatusResponse(refresh_group_id=refresh_group_id, **progress))
 
@@ -761,6 +792,14 @@ async def refresh_trip(
     if not has_side_to_track(trip, exclusions.bought):
         raise NothingToTrack()
 
+    await guards.require_manual_refresh(db, spend.subject_for(current_user.id, current_user.email))
+
+    # One check is about 30 provider calls, so a trip is refreshed on demand at
+    # most once per cooldown window.
+    cooldown = await guards.claim_trip_cooldown(redis_client, trip_id)
+    if cooldown is not None:
+        raise RefreshCooldown(cooldown)
+
     # Return the real workflow id so the UI can poll `/v1/trips/refresh-status`
     # and see whether the run succeeded, is pending, or failed upstream.
     refresh_group_id = f"price-check-{trip_id}"
@@ -768,6 +807,7 @@ async def refresh_trip(
     try:
         await trigger_price_check_workflow(trip_id)
     except PriceCheckWorkflowStartFailed:
+        await guards.release_trip_cooldown(redis_client, trip_id)
         raise
 
     return APIResponse(data=RefreshStartResponse(refresh_group_id=refresh_group_id))
@@ -1061,7 +1101,15 @@ async def undo_purchase(
     )
     # The latest check left the undone side out, so price it again now rather
     # than show the other side as the total until the next scheduled sweep.
-    # Best effort: the undo itself has already happened.
+    # Best effort: the undo itself has already happened. Inside the trip's
+    # refresh cooldown no check starts (buy, undo, buy, undo would otherwise
+    # start one each time); the next scheduled check prices the side.
+    if not await _start_cooldown_quietly(trip_uuid):
+        logger.info(
+            "Skipped the price check after undoing a purchase: trip is in its refresh cooldown",
+            extra={"event": "trips.purchase.refresh_skipped", "trip_id": str(trip_uuid), "kind": kind},
+        )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     try:
         await trigger_price_check_workflow(trip_uuid)
     except PriceCheckWorkflowStartFailed:

@@ -1715,7 +1715,12 @@ async def test_refresh_status_clears_lock_on_completion(client_with_csrf, test_s
     response = client_with_csrf.get("/v1/trips/refresh-status?refresh_group_id=refresh-done")
 
     assert response.status_code == 200
-    mock_redis.delete.assert_awaited_once()
+    # The lock is cleared by a compare-and-delete on the finished run's own id,
+    # never by a bare DEL.
+    mock_redis.delete.assert_not_awaited()
+    release = [call for call in mock_redis.eval.await_args_list if "DEL" in call.args[0]]
+    assert len(release) == 1
+    assert release[0].args[1:] == (1, f"refresh:lock:{user.id}", "refresh-done")
 
 
 @pytest.mark.asyncio
@@ -1784,11 +1789,12 @@ async def test_refresh_trip_workflow_failure(client_with_csrf, test_session, moc
 
 
 @pytest.mark.asyncio
-async def test_refresh_trip_direct_call(test_session, monkeypatch):
+async def test_refresh_trip_direct_call(test_session, mock_redis, monkeypatch):
     user = await _create_user(test_session, email="refresh-direct@example.com")
     user_response = trips_module.UserResponse(id=str(user.id), email=user.email)
     trigger_mock = AsyncMock()
     monkeypatch.setattr(trips_module, "trigger_price_check_workflow", trigger_mock)
+    monkeypatch.setattr(trips_module, "redis_client", mock_redis)
 
     payload = TripCreate(**_build_trip_payload(name="Direct Refresh Trip"))
     create_response = await trips_module.create_trip(

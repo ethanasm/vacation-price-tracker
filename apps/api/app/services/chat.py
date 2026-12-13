@@ -29,7 +29,8 @@ from app.clients.groq import (
 from app.clients.groq import (
     Message as GroqMessage,
 )
-from app.core.errors import GlobalBudgetExceeded
+from app.core.config import settings
+from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.core.prompts import TripPurchases, build_system_prompt
 from app.core.telemetry import langfuse_context, observe
 from app.models.message import Message
@@ -337,9 +338,51 @@ async def _execute_tool_call(
         ), result
 
 
+# List lengths tried, longest first, when a tool result is too long for the model.
+_TRIM_LIST_LENGTHS = (20, 10, 5, 3, 1)
+
+
+def _cap_lists(value: Any, keep: int) -> Any:
+    """``value`` with every list cut to ``keep`` items and a note of how many were dropped."""
+    if isinstance(value, dict):
+        return {key: _cap_lists(item, keep) for key, item in value.items()}
+    if isinstance(value, list):
+        kept = [_cap_lists(item, keep) for item in value[:keep]]
+        if len(value) > keep:
+            kept.append(f"({len(value) - keep} more omitted)")
+        return kept
+    return value
+
+
+def trim_tool_result(payload: Any, max_chars: int) -> str:
+    """A tool result as JSON for the model, at most ``max_chars`` long.
+
+    Every tool round re-sends all earlier tool results, so one 40 KB search
+    result is paid for up to ten times. Long lists are cut first (results are
+    sorted, so the head is the useful part); a result that is still too long is
+    cut as text. The UI and the stored message keep the full result.
+    """
+    text = json.dumps(payload)
+    if len(text) <= max_chars:
+        return text
+    for keep in _TRIM_LIST_LENGTHS:
+        text = json.dumps(_cap_lists(payload, keep))
+        if len(text) <= max_chars:
+            return text
+    # Still too long with one item per list: cut the text. Quoting it as a JSON
+    # string adds escapes, so shrink until the wrapped form fits.
+    keep_chars = max(0, max_chars - 64)
+    while True:
+        wrapped = json.dumps({"truncated": True, "partial": text[:keep_chars]})
+        if len(wrapped) <= max_chars or keep_chars == 0:
+            return wrapped
+        keep_chars = keep_chars * 3 // 4
+
+
 def _create_tool_result_message(tool_call: ToolCall, result: ToolResult) -> GroqMessage:
     """Create a tool result message for the conversation."""
-    result_content = json.dumps(result.data) if result.success else json.dumps({"error": result.error})
+    payload = result.data if result.success else {"error": result.error}
+    result_content = trim_tool_result(payload, settings.chat_tool_result_max_chars)
     return GroqMessage(
         role="tool",
         content=result_content,
@@ -587,8 +630,19 @@ async def process_chat_with_tools(
                     )
                 return
 
-        except GlobalBudgetExceeded as e:
-            logger.warning("Global budget breaker tripped during chat: %s", e)
+        except DailyLimitReached as e:
+            # The user's own daily allowance ran out, before this call or between
+            # tool rounds. Clients show their "daily limit reached" state on the code.
+            yield ChatChunk.error_chunk(
+                str(e.detail), code="daily_limit_reached", retry_after=e.retry_after
+            )
+            return
+        except (GlobalBudgetExceeded, MeterUnavailable) as e:
+            logger.warning(
+                "Chat stopped by a spend guard: %s",
+                type(e).__name__,
+                extra={"event": "chat.spend_guard", "reason": type(e).__name__},
+            )
             yield ChatChunk.error_chunk(str(e.detail))
             return
         except GroqClientError as e:

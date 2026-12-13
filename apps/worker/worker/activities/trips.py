@@ -2,6 +2,7 @@ import logging
 import uuid
 from datetime import UTC, date, datetime
 
+from app.core.admission import may_use_app
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
 from app.core.telemetry import langfuse_context, observe
@@ -9,6 +10,8 @@ from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.trip import Trip
 from app.models.trip_purchase import TripPurchase
+from app.models.user import User
+from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import and_, exists, func, or_, update
 from sqlmodel import select
 from temporalio import activity
@@ -112,11 +115,27 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
     )
     async with AsyncSessionLocal() as session:
         result = await session.execute(
-            select(Trip.user_id)
+            select(Trip.user_id, User.email, User.approved)
+            .join(User, User.id == Trip.user_id)
             .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
             .distinct()
         )
-        user_ids = [str(user_id) for user_id in result.scalars().all()]
+        rows = result.all()
+        # Only users who could still sign in are refreshed. Someone unapproved,
+        # removed from the allowlist or put on the block list keeps their rows,
+        # and without this the cron kept spending provider calls on them every day.
+        user_ids = [
+            str(user_id)
+            for user_id, email, approved in rows
+            if may_use_app(email=email, approved=approved)
+        ]
+        skipped = len(rows) - len(user_ids)
+        if skipped:
+            logger.info(
+                "Skipping %d users who are no longer admitted",
+                skipped,
+                extra={"event": "trips.users.not_admitted", "count": skipped},
+            )
         logger.info(
             "Found %d users with active trips for scheduled refresh",
             len(user_ids),
@@ -129,8 +148,26 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
 
 
 @activity.defn
+async def release_refresh_lock(user_id: str, workflow_id: str) -> bool:
+    """Clear the user's refresh-all lock if ``workflow_id`` is the run holding it.
+
+    The lock's value is the id of the manual run that took it. The daily
+    cron's per-user runs never take the lock, so they must not clear one a
+    manual run is holding.
+    """
+    released = await release_refresh_lock_if_owner(redis_client, user_id, workflow_id)
+    logger.info(
+        "Refresh lock %s",
+        "cleared" if released else "left in place",
+        extra={"event": "refresh.lock.cleared" if released else "refresh.lock.not_owner", "user_id": user_id},
+    )
+    return released
+
+
+@activity.defn
 async def clear_refresh_lock(user_id: str) -> bool:
-    """Clear the refresh lock for a user after workflow completion."""
+    """Clear the refresh lock for a user. Kept for runs started before
+    ``release_refresh_lock``; new runs use that instead."""
     lock_key = CacheKeys.refresh_lock(user_id)
     deleted = await redis_client.delete(lock_key)
     if deleted:

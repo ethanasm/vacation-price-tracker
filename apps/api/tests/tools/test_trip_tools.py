@@ -164,6 +164,13 @@ def test_base_tool_error_helper():
 # =============================================================================
 
 
+@pytest.fixture(autouse=True)
+def _resume_cooldown_redis(monkeypatch, mock_redis):
+    """Resuming a trip claims the per-trip refresh cooldown; give it a free one."""
+    monkeypatch.setattr("app.tools.pause_resume.redis_client", mock_redis)
+    return mock_redis
+
+
 @pytest.mark.asyncio
 async def test_create_trip_success(test_session):
     """Test successful trip creation."""
@@ -1079,8 +1086,8 @@ async def test_refresh_trip_prices_already_in_progress(test_session, monkeypatch
     user = await create_test_user(test_session, "refresh-trip-lock@example.com")
     trip = await create_test_trip(test_session, user.id, "Lock Trip", TripStatus.ACTIVE)
 
-    mock_redis.set = AsyncMock(return_value=None)  # Lock not acquired
-    mock_redis.get = AsyncMock(return_value="existing-refresh-id")
+    mock_redis.set = AsyncMock(return_value=None)  # Cooldown already held
+    mock_redis.ttl = AsyncMock(return_value=1260)
     monkeypatch.setattr("app.tools.trigger_refresh.redis_client", mock_redis)
 
     mock_trigger = AsyncMock()
@@ -1090,29 +1097,97 @@ async def test_refresh_trip_prices_already_in_progress(test_session, monkeypatch
     result = await tool.execute({"trip_id": str(trip.id)}, str(user.id), test_session)
 
     assert result.success is False
-    assert "already in progress" in result.error
+    assert "refreshed recently" in result.error
+    assert "about 21 min" in result.error
     assert "Lock Trip" in result.error
     mock_trigger.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_refresh_trip_prices_already_in_progress_bytes(test_session, monkeypatch, mock_redis):
-    """Test triggering refresh when lock value is bytes."""
-    user = await create_test_user(test_session, "refresh-trip-bytes@example.com")
-    trip = await create_test_trip(test_session, user.id, "Bytes Trip", TripStatus.ACTIVE)
+async def test_refresh_trip_prices_refused_when_cooldown_is_unreadable(test_session, monkeypatch, mock_redis):
+    """Redis down: the refresh is refused instead of starting unguarded."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
 
-    mock_redis.set = AsyncMock(return_value=None)  # Lock not acquired
-    mock_redis.get = AsyncMock(return_value=b"existing-refresh-id")
+    user = await create_test_user(test_session, "refresh-trip-down@example.com")
+    trip = await create_test_trip(test_session, user.id, "Down Trip", TripStatus.ACTIVE)
+
+    mock_redis.set = AsyncMock(side_effect=RedisConnectionError("down"))
     monkeypatch.setattr("app.tools.trigger_refresh.redis_client", mock_redis)
-
     mock_trigger = AsyncMock()
     monkeypatch.setattr("app.tools.trigger_refresh.trigger_price_check_workflow", mock_trigger)
 
-    tool = RefreshTripPricesTool()
-    result = await tool.execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+    result = await RefreshTripPricesTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
 
     assert result.success is False
-    assert "already in progress" in result.error
+    assert "metering is unavailable" in result.error.lower()
+    mock_trigger.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool_cls", [RefreshAllTripPricesTool, RefreshTripPricesTool])
+async def test_refresh_tools_refuse_when_manual_refresh_is_switched_off(
+    test_session, monkeypatch, mock_redis, tool_cls
+):
+    from app.core.feature_flags import FeatureFlags, set_feature_flag
+
+    user = await create_test_user(test_session, f"refresh-off-{tool_cls.__name__}@example.com")
+    trip = await create_test_trip(test_session, user.id, "Off Trip", TripStatus.ACTIVE)
+    await set_feature_flag(test_session, FeatureFlags.MANUAL_REFRESH, False)
+    monkeypatch.setattr("app.tools.trigger_refresh.redis_client", mock_redis)
+    mock_all = AsyncMock()
+    mock_one = AsyncMock()
+    monkeypatch.setattr("app.tools.trigger_refresh.start_refresh_all_workflow", mock_all)
+    monkeypatch.setattr("app.tools.trigger_refresh.trigger_price_check_workflow", mock_one)
+
+    result = await tool_cls().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.success is False
+    assert "turned off" in result.error
+    mock_all.assert_not_called()
+    mock_one.assert_not_called()
+    mock_redis.set.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool_cls", [RefreshAllTripPricesTool, RefreshTripPricesTool])
+async def test_refresh_tools_refuse_when_the_user_is_out_of_provider_calls(
+    test_session, monkeypatch, mock_redis, tool_cls
+):
+    """Fewer than one check's worth of calls left today: no workflow, no lock taken."""
+    from app.core.config import settings
+
+    user = await create_test_user(test_session, f"refresh-broke-{tool_cls.__name__}@example.com")
+    trip = await create_test_trip(test_session, user.id, "Broke Trip", TripStatus.ACTIVE)
+    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 29)
+    monkeypatch.setattr("app.tools.trigger_refresh.redis_client", mock_redis)
+    mock_all = AsyncMock()
+    mock_one = AsyncMock()
+    monkeypatch.setattr("app.tools.trigger_refresh.start_refresh_all_workflow", mock_all)
+    monkeypatch.setattr("app.tools.trigger_refresh.trigger_price_check_workflow", mock_one)
+
+    result = await tool_cls().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.success is False
+    assert "price check limit" in result.error
+    mock_all.assert_not_called()
+    mock_one.assert_not_called()
+    mock_redis.set.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_resume_trip_inside_the_cooldown_starts_no_check(test_session, monkeypatch, mock_redis):
+    """Pause, resume, pause, resume must not start a check each time."""
+    user = await create_test_user(test_session, "resume-cooldown@example.com")
+    trip = await create_test_trip(test_session, user.id, "Cool Trip", TripStatus.PAUSED)
+    mock_redis.set = AsyncMock(return_value=None)  # Cooldown already held
+    mock_trigger = AsyncMock()
+    monkeypatch.setattr("app.tools.pause_resume.trigger_price_check_workflow", mock_trigger)
+
+    result = await ResumeTripTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.success is True
+    assert result.data["status"] == "active"
+    assert "checked recently" in result.data["message"]
     mock_trigger.assert_not_called()
 
 

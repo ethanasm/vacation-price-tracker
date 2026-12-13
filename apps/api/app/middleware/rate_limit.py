@@ -10,10 +10,16 @@ import jwt
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
+from app.core import spend
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims, TokenType
-from app.core.errors import PROBLEM_JSON_MEDIA_TYPE, GlobalBudgetExceeded, RateLimitExceeded
+from app.core.errors import (
+    PROBLEM_JSON_MEDIA_TYPE,
+    GlobalBudgetExceeded,
+    MeterUnavailable,
+    RateLimitExceeded,
+)
 from app.core.quota import (
     _seconds_to_utc_midnight,
     check_and_incr_daily_quota,
@@ -259,12 +265,26 @@ def _budget_response(retry_after: int, path: str) -> Response:
     )
 
 
+def _meter_unavailable_response(path: str) -> Response:
+    """Create a 503 response when the usage meter cannot be reached."""
+    exc = MeterUnavailable()
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=exc.to_problem_detail(path),
+        media_type=PROBLEM_JSON_MEDIA_TYPE,
+    )
+
+
 async def _check_daily_ceilings(request: Request, identifier: str) -> Response | None:
-    """Enforce per-user daily quotas + the global budget breaker at the edge.
+    """Enforce per-user daily quotas + the global budget breakers at the edge.
 
     Returns a rejection Response when a ceiling is hit, or None to proceed.
-    Always on (like the per-minute limiter); fails open (returns None) on Redis
-    errors via the underlying quota helpers.
+    Always on (like the per-minute limiter). The request-count quotas and the
+    provider-call breaker fail open on Redis errors; the paid-API backstop
+    fails closed, so chat is refused when the meter cannot answer. The
+    per-user dollar and provider-call caps are enforced past this middleware
+    (``app.services.guards`` at the route, ``app.core.spend`` per call), where
+    the caller's email, and so the exempt list, is known.
 
     **All-or-nothing.** Ceilings are charged in order — api, then chat, then the
     read-only breakers — so a request refused by a later ceiling has already
@@ -316,20 +336,29 @@ async def _check_daily_ceilings(request: Request, identifier: str) -> Response |
             return _rate_limit_response(retry_after, path)
         charged.append("chat")
 
-    # Global budget breaker (read-only gate): reject new expensive work cheaply.
-    if is_chat_message and await is_global_budget_tripped(
-        "groq_tokens", settings.global_daily_groq_token_budget
-    ):
-        logger.warning(
-            "Global Groq budget tripped; rejecting chat on %s",
-            path,
-            extra={"event": "budget.breaker_rejected", "metric": "groq_tokens", "path": path},
-        )
-        await _refund()
-        return _budget_response(_seconds_to_utc_midnight(), path)
+    # Global backstops (read-only gates): reject new expensive work cheaply.
+    if is_chat_message:
+        try:
+            tripped = await spend.paid_backstop_tripped()
+        except MeterUnavailable:
+            logger.warning(
+                "Usage meter unavailable; rejecting chat on %s",
+                path,
+                extra={"event": "spend.meter_unavailable", "path": path},
+            )
+            await _refund()
+            return _meter_unavailable_response(path)
+        if tripped:
+            logger.warning(
+                "Paid-API backstop reached; rejecting chat on %s",
+                path,
+                extra={"event": "budget.breaker_rejected", "metric": spend.GLOBAL_USD, "path": path},
+            )
+            await _refund()
+            return _budget_response(_seconds_to_utc_midnight(), path)
 
     if is_refresh and await is_global_budget_tripped(
-        "skiplagged_calls", settings.global_daily_skiplagged_call_budget
+        "skiplagged_calls", settings.global_daily_provider_call_budget
     ):
         logger.warning(
             "Global Skiplagged budget tripped; rejecting refresh on %s",

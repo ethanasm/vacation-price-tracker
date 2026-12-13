@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exchangeGoogleIdTokenForSession } from '../exchange';
+import { describeSignInError, exchangeGoogleIdTokenForSession } from '../exchange';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -65,4 +65,56 @@ test('a malformed success body throws invalid_response', async () => {
       }),
     (err: unknown) => err instanceof Error && err.message === 'invalid_response',
   );
+});
+
+test('a 403 whose problem detail is signups_full is its own error', async () => {
+  await assert.rejects(
+    () =>
+      exchangeGoogleIdTokenForSession({
+        idToken: 'x',
+        apiUrl: 'https://api.test',
+        fetchImpl: async () =>
+          jsonResponse({ title: 'Forbidden', status: 403, detail: 'signups_full' }, 403),
+      }),
+    (err: unknown) => err instanceof Error && err.message === 'signups_full',
+  );
+});
+
+test('a 403 whose problem detail is not_approved is its own error', async () => {
+  await assert.rejects(
+    () =>
+      exchangeGoogleIdTokenForSession({
+        idToken: 'x',
+        apiUrl: 'https://api.test',
+        fetchImpl: async () => jsonResponse({ title: 'Forbidden', status: 403, detail: 'not_approved' }, 403),
+      }),
+    (err: unknown) => err instanceof Error && err.message === 'not_approved',
+  );
+  assert.equal(
+    describeSignInError(new Error('not_approved')),
+    'This account is waiting for approval or has been turned off.',
+  );
+});
+
+test('any other 403 stays access_denied, including an unreadable body', async () => {
+  const bodies: Response[] = [
+    jsonResponse({ title: 'Forbidden', status: 403, detail: 'access_denied' }, 403),
+    new Response('not json', { status: 403 }),
+    jsonResponse(null, 403),
+  ];
+  for (const res of bodies) {
+    await assert.rejects(
+      () => exchangeGoogleIdTokenForSession({ idToken: 'x', apiUrl: 'https://api.test', fetchImpl: async () => res }),
+      (err: unknown) => err instanceof Error && err.message === 'access_denied',
+    );
+  }
+});
+
+test('describeSignInError has its own copy for full sign-ups and for an allowlist denial', () => {
+  assert.equal(describeSignInError(new Error('signups_full')), 'Sign-ups are full right now. Try again later.');
+  assert.equal(
+    describeSignInError(new Error('access_denied')),
+    'Access denied. Contact the admin to be added to the allowlist.',
+  );
+  assert.notEqual(describeSignInError(new Error('signups_full')), describeSignInError(new Error('access_denied')));
 });

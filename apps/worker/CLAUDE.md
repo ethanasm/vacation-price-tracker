@@ -56,7 +56,10 @@ duplicate send.
 ### RefreshAllTripsWorkflow
 Orchestrates updating all active trips for a user. Triggered by the manual refresh
 button (`POST /v1/trips/refresh-all`) and the daily cron (`daily_refresh_cron`,
-default `0 6 * * *`).
+default `0 6 * * *`). When it ends it releases the user's refresh-all lock only
+if the lock holds this run's workflow id (`release_refresh_lock`, behind
+`workflow.patched("refresh-lock-owner-v1")`), so a cron run cannot clear a lock
+a manual run is holding.
 
 ### RunHealthCheckWorkflow
 Daily system-health digest (showbook's `runHealthCheck` analog). One activity
@@ -65,12 +68,30 @@ its own errors → a `CheckResult{name, status: ok|warn|fail|unknown, summary}` 
 rolls them up, and emails a color-coded summary to `ADMIN_EMAILS` via `ResendClient`
 (idempotency key `health-summary-{date}`; skips when `ADMIN_EMAILS`/`RESEND_API_KEY`
 unset; **never throws**). Checks: DB/Redis/Temporal connectivity, snapshot
-freshness, errored trips, notification-outbox failures, Groq/Skiplagged daily-budget
-usage, last refresh-run outcome (Temporal history), and Axiom error volume
+freshness, errored trips, notification-outbox failures, daily backstop usage
+(paid APIs in dollars, plus Skiplagged, Kiwi and Google call counts),
+yesterday's paid spend (`spend_yesterday`: total, top 5 users, who hit the
+daily cap; always `ok`, and its logged summary carries counts instead of the
+addresses the email shows), last refresh-run outcome (Temporal history), and Axiom error volume
 (`unknown` when `AXIOM_QUERY_TOKEN` unset). Subject: `[VPT health] OK|FAIL|WARN|UNKNOWN`.
 
 ### PriceCheckWorkflow
-Single trip, saga-style (Temporal handles retries/compensation):
+Single trip, saga-style (Temporal handles retries/compensation).
+
+**Every provider call is charged to the trip's owner** (`app/core/spend.py`,
+details in `apps/api/CLAUDE.md`), for the daily cron as much as for a manual
+refresh. `load_trip_details` returns the owner (`user_id`, `owner_exempt`) and
+the fetch activities run under `_billed_to_owner`. Before fetching,
+`admit_price_check_activity` (behind `workflow.patched("admit-price-check-v1")`)
+skips the check when the owner has fewer than `PRICE_CHECK_CALLS` (30) calls
+left today: the run returns `skipped: "provider_budget"` and logs
+`price_check.skipped_budget`, and the trip is picked up again after the UTC
+reset. In the fetch activities a refused call (the owner's budget or a global
+backstop) is non-retryable; an unreadable meter is retried, and nothing is
+sent until it answers. The daily cron also drops users who may no longer use the app
+(`get_all_user_ids_with_active_trips` filters on `may_use_app`: approved and
+admitted, logging `trips.users.not_admitted`), so an account an admin turned
+off, removed or blocked stops costing calls. Steps:
 1. `search_flights_all` via the active flight provider — Skiplagged (up to
    `max_pages=4`, ~300 results), Kiwi (union of `COVERAGE_QUERIES` samples
    deduped by segment fingerprint — each stateless call returns a varying

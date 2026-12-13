@@ -113,9 +113,11 @@ arguments it accepts.
 With `failover=True` the `flight_provider` setting is the *preferred* provider,
 not the only one: a rate limit or transient failure moves down
 `failover_order()` (preferred first, then the rest) via
-[`provider-router`](https://pypi.org/project/provider-router/). A spend ceiling
-(`GlobalBudgetExceeded`) is route-terminal — the router aborts rather than
-spending more against the ceiling that just tripped. **The tracking sweep opts
+[`provider-router`](https://pypi.org/project/provider-router/). A spend stop
+(`GlobalBudgetExceeded`, the user's own `DailyLimitReached`, or an unreachable
+meter) is route-terminal — the router aborts rather than spending more against
+the limit that just tripped. The exception is a used-up per-user **Google
+share**: it limits one provider, so it counts as a rate limit and fails over. **The tracking sweep opts
 in; the chat search does not** — the worker runs unattended overnight, while a
 chat user is right there and can ask again. The answering provider lands on
 `FlightSearchResult.provider` → `price_snapshots.provider`, so a failover is
@@ -186,17 +188,28 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 **Feature flags:** boolean feature gates (`email_notifications`,
 `push_notifications`, `beta_optimizer`) live in the DB `feature_flags` table
 (`app/core/feature_flags.py`), seeded disabled on startup and toggled at runtime
-(no redeploy) — not env vars. String-valued operator settings (currently
+(no redeploy) — not env vars. Two more flags are kill switches that default to
+**on**: `chat` (assistant + AI insights summary) and `manual_refresh` (the
+refresh buttons and the chat refresh tool). String-valued operator settings (currently
 `flight_provider`) live in the sibling `app_settings` table
 (`app/core/app_settings.py`), same seeding/runtime-change model.
 `MAX_TRIPS_PER_USER` (default 10) stays an env limit.
 
-**Cost / abuse ceilings** are always on (like the per-minute rate limiter):
-per-user daily quotas + a global daily Groq/Skiplagged spend circuit-breaker in
-Redis, auto-resetting at UTC midnight. Tune via `CHAT_DAILY_QUOTA_PER_USER`,
-`DAILY_QUOTA_PER_USER`, `GLOBAL_DAILY_GROQ_TOKEN_BUDGET`,
-`GLOBAL_DAILY_SKIPLAGGED_CALL_BUDGET` (details in
-[`apps/api/CLAUDE.md`](apps/api/CLAUDE.md)).
+**Cost ceilings are per user, never a shared pool.** One user may cost at most
+`USER_DAILY_USD_CAP` (default $0.50) per UTC day, summed over every paid API
+(today only Groq), enforced by the meter in `apps/api/app/core/spend.py`:
+reserve the call's worst case, settle to billed usage. Free but bannable
+providers (Skiplagged, Kiwi, Google) get per-user daily call budgets
+(`PROVIDER_DAILY_CALLS_PER_USER`, `GOOGLE_DAILY_CALLS_PER_USER`), charged to the
+trip's owner for the daily cron too. `MAX_USERS` caps accounts, so worst-case
+spend is `MAX_USERS` x cap; the global breakers are backstops derived from that
+product, not knobs. Admins turn single accounts off or on at runtime
+(`users.approved`, Settings > Users, which also shows each user's spend today),
+and the daily health email carries yesterday's spend summary. `COST_CAP_EXEMPT_EMAILS` lists the accounts the per-user
+caps skip (set in the deployment env; never commit real addresses). Chat and
+manual refresh **fail closed** when Redis is down. **A new paid API must charge
+this meter before it ships** (`spend.paid_call`, price in `FLAT_CALL_PRICES`).
+Details in [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md).
 
 ## Directory Structure
 
@@ -310,6 +323,10 @@ Detailed phase checklists live in the knowledge vault
 ## Important Constraints
 
 - Max 10 trips per user (`MAX_TRIPS_PER_USER`).
+- One user costs at most `USER_DAILY_USD_CAP` per day across all paid APIs, and
+  no cost limit is a pool shared between users (see Environment Configuration).
+- Flight and hotel sources must be free and exact: no paid providers, no
+  estimated fares.
 - Skiplagged MCP is public — no auth, no documented rate limits.
 - Flight numbers are **not** structured fields; they're parsed from the Skiplagged
   `id` field (see `apps/api/CLAUDE.md`).

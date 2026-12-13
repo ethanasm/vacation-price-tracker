@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type {
   ApiChatMessageResponse,
@@ -14,6 +14,7 @@ import type {
   UseChatReturn,
 } from "../lib/chat-types";
 import { fetchWithAuth } from "../lib/api";
+import { dailyLimitFromError, dailyLimitFromProblem, errorFromChunk, type DailyLimit } from "../lib/limits";
 
 const DEFAULT_API_ENDPOINT = "/api/chat";
 const CSRF_COOKIE_NAME = "csrf_token";
@@ -261,7 +262,7 @@ function processChunk(
       }
       break;
     case "error":
-      throw new Error(chunk.error);
+      throw errorFromChunk(chunk);
   }
 }
 
@@ -326,6 +327,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [dailyLimit, setDailyLimit] = useState<DailyLimit | null>(null);
   const [threadId, setThreadId] = useState<string | null>(initialThreadId ?? null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -345,9 +347,24 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
   onErrorRef.current = onError;
   onElicitationRef.current = onElicitation;
 
+  // The daily limit lives in memory only: it lifts at its reset time (or on reload).
+  useEffect(() => {
+    if (!dailyLimit) return;
+    const timer = setTimeout(() => setDailyLimit(null), Math.max(0, dailyLimit.resetAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [dailyLimit]);
+
+  const noteDailyLimit = useCallback((err: unknown): DailyLimit | null => {
+    const limit = dailyLimitFromError(err);
+    if (limit) setDailyLimit(limit);
+    return limit;
+  }, []);
+
   const sendMessage = useCallback(
     async (content: string) => {
       if (!content.trim()) return;
+      // Sending stays off until the daily assistant limit resets.
+      if (dailyLimit && Date.now() < dailyLimit.resetAt) return;
 
       // Cancel any in-flight request
       abortControllerRef.current?.abort();
@@ -396,7 +413,12 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
             throw new ChatAuthError("Session expired. Please sign in again.");
           }
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.detail || `Request failed with status ${response.status}`);
+          // 429 daily-limit-reached gets its own notice; anything else (a 503
+          // feature-disabled or meter-unavailable included) shows the server's detail.
+          throw (
+            dailyLimitFromProblem(response.status, errorData) ??
+            new Error(errorData.detail || `Request failed with status ${response.status}`)
+          );
         }
 
         if (!response.body) {
@@ -421,6 +443,18 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
 
+        // Daily assistant limit (the 429, or an error chunk mid-conversation):
+        // show the limit notice instead of an error, and drop the reply
+        // placeholder if nothing was streamed into it.
+        if (noteDailyLimit(err)) {
+          setMessages((prev) =>
+            prev.filter(
+              (msg) => msg.id !== assistantMessageId || msg.content !== "" || (msg.toolCalls?.length ?? 0) > 0
+            )
+          );
+          return;
+        }
+
         const error = err instanceof Error ? err : new Error("Unknown error occurred");
         setError(error);
         onErrorRef.current?.(error);
@@ -437,7 +471,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
         abortControllerRef.current = null;
       }
     },
-    [api, threadId, router]
+    [api, threadId, router, dailyLimit, noteDailyLimit]
   );
 
   const clearMessages = useCallback(() => {
@@ -716,7 +750,9 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
             }
 
             case "error": {
-              throw new Error(chunk.error);
+              const chunkError = errorFromChunk(chunk);
+              noteDailyLimit(chunkError);
+              throw chunkError;
             }
           }
         }
@@ -724,13 +760,15 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
 
       return { tripId };
     },
-    []
+    [noteDailyLimit]
   );
 
   return {
     messages,
     isLoading,
     error,
+    dailyLimit,
+    noteDailyLimit,
     threadId,
     sendMessage,
     clearMessages,

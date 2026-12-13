@@ -713,15 +713,15 @@ async def test_daily_chat_quota_exceeded_returns_429(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_global_groq_budget_tripped_returns_503(monkeypatch):
+async def test_global_paid_backstop_tripped_returns_503(monkeypatch):
     async def allow_quota(*args, **kwargs):
         return True, 1, 0
 
-    async def tripped(metric, limit, **kwargs):
-        return metric == "groq_tokens"
+    async def tripped():
+        return True
 
     monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
-    monkeypatch.setattr(rate_limit_module, "is_global_budget_tripped", tripped)
+    monkeypatch.setattr(rate_limit_module.spend, "paid_backstop_tripped", tripped)
 
     request = _make_request(method="POST", path="/v1/chat/messages")
     result = await _check_daily_ceilings(request, "user:abc")
@@ -810,14 +810,14 @@ async def test_breaker_rejection_refunds_every_quota_it_charged(monkeypatch):
     async def allow_quota(*args, **kwargs):
         return True, 1, 0
 
-    async def tripped(metric, limit, **kwargs):
-        return metric == "groq_tokens"
+    async def tripped():
+        return True
 
     async def mock_release(identifier, resource, **kwargs):
         refunded.append((identifier, resource))
 
     monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
-    monkeypatch.setattr(rate_limit_module, "is_global_budget_tripped", tripped)
+    monkeypatch.setattr(rate_limit_module.spend, "paid_backstop_tripped", tripped)
     monkeypatch.setattr(rate_limit_module, "release_daily_quota", mock_release)
 
     request = _make_request(method="POST", path="/v1/chat/messages")
@@ -898,3 +898,32 @@ async def test_middleware_blocks_on_daily_ceiling(monkeypatch):
     response = await rate_limit_middleware(request, call_next)
     assert response.status_code == 429
     assert call_next_called is False
+
+
+@pytest.mark.asyncio
+async def test_chat_is_refused_and_refunded_when_the_meter_cannot_be_read(monkeypatch):
+    """Redis down for the dollar meter: chat fails closed (503) and the quotas it charged come back."""
+    from app.core.errors import MeterUnavailable
+
+    refunded: list[tuple[str, str]] = []
+
+    async def allow_quota(*args, **kwargs):
+        return True, 1, 0
+
+    async def meter_down():
+        raise MeterUnavailable()
+
+    async def mock_release(identifier, resource, **kwargs):
+        refunded.append((identifier, resource))
+
+    monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
+    monkeypatch.setattr(rate_limit_module.spend, "paid_backstop_tripped", meter_down)
+    monkeypatch.setattr(rate_limit_module, "release_daily_quota", mock_release)
+
+    request = _make_request(method="POST", path="/v1/chat/messages")
+    result = await _check_daily_ceilings(request, "user:abc")
+
+    assert result is not None and result.status_code == 503
+    body = json.loads(bytes(result.body))
+    assert body["type"] == "https://vacation-price-tracker.dev/problems/meter-unavailable"
+    assert refunded == [("user:abc", "api"), ("user:abc", "chat")]

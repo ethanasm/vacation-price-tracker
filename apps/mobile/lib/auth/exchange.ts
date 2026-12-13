@@ -24,7 +24,15 @@ export async function exchangeGoogleIdTokenForSession(args: {
   }
 
   if (res.status === 401) throw new Error('invalid_google_token');
-  if (res.status === 403) throw new Error('access_denied');
+  if (res.status === 403) {
+    // Three 403s, told apart by the problem detail: the sign-up seat cap
+    // (`signups_full`), an account waiting for approval or turned off by an
+    // admin (`not_approved`), and the allowlist denial (`access_denied`, also
+    // the fallback for any other body).
+    const problem = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+    const detail = problem?.detail;
+    throw new Error(detail === 'signups_full' || detail === 'not_approved' ? detail : 'access_denied');
+  }
   if (res.status === 429) throw new Error('rate_limited');
   if (!res.ok) throw new Error(`server_error_${res.status}`);
 
@@ -51,6 +59,10 @@ export function describeSignInError(err: unknown): string {
         return 'Google rejected the sign-in token. Check GOOGLE_OAUTH_MOBILE_AUDIENCES on the API.';
       case 'access_denied':
         return 'Access denied. Contact the admin to be added to the allowlist.';
+      case 'signups_full':
+        return 'Sign-ups are full right now. Try again later.';
+      case 'not_approved':
+        return 'This account is waiting for approval or has been turned off.';
       case 'rate_limited':
         return 'Too many sign-in attempts. Wait a minute and try again.';
       case 'invalid_response':

@@ -50,7 +50,7 @@ from app.clients.skiplagged import (
     skiplagged_client,
 )
 from app.core.app_settings import AppSettings, get_app_setting
-from app.core.errors import GlobalBudgetExceeded
+from app.core.spend import BUDGET_STOP_ERRORS, is_google_share_error
 from app.schemas.flight_search import FlightSearchResult
 
 logger = logging.getLogger(__name__)
@@ -297,7 +297,13 @@ class _FlightProvider:
         after a daily spend ceiling trips would spend *more* against the very
         ceiling that just tripped — the failure amplifies itself.
         """
-        if isinstance(exc, GlobalBudgetExceeded):
+        if is_google_share_error(exc):
+            # Only this user's Google share is used up. That is a limit on one
+            # provider, so the next provider may still answer.
+            return rate_limited(str(exc), cause=exc)
+        if isinstance(exc, BUDGET_STOP_ERRORS):
+            # A tripped global breaker, the user's own daily call budget, or a
+            # meter that cannot answer: all route-terminal for the same reason.
             return budget_exhausted(str(exc), cause=exc)
 
         retry_after = getattr(exc, "retry_after", None)

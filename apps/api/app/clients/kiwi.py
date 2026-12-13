@@ -44,6 +44,7 @@ from app.core.airlines import airline_display_name
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
+from app.core.spend import BUDGET_STOP_ERRORS, charge_provider_call
 from app.core.telemetry import langfuse_context, observe
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 
@@ -149,14 +150,15 @@ class KiwiClient:
 
     @staticmethod
     async def _enforce_global_budget() -> None:
-        """Meter this MCP call against the global daily provider-call budget.
+        """Charge this MCP call to the current user, then to the Kiwi backstop.
 
-        Kiwi calls count under their own ``kiwi_calls`` metric but share the
-        ceiling with Skiplagged (`GLOBAL_DAILY_SKIPLAGGED_CALL_BUDGET`) — the
-        knob bounds external provider spend, whichever provider is active.
+        The user's daily provider-call budget is the limit that binds
+        (``app.core.spend``). The global ``kiwi_calls`` counter is a backstop
+        sized at ``MAX_USERS`` x that budget.
         """
+        await charge_provider_call("kiwi")
         within, _ = await incr_and_check_global_budget(
-            "kiwi_calls", 1, settings.global_daily_skiplagged_call_budget
+            "kiwi_calls", 1, settings.global_daily_provider_call_budget
         )
         if not within:
             raise GlobalBudgetExceeded(
@@ -442,7 +444,7 @@ class KiwiClient:
             response = await self._call_mcp("search-flight", params)
         except KiwiMCPError:
             raise
-        except GlobalBudgetExceeded:
+        except BUDGET_STOP_ERRORS:
             raise
         except Exception as e:
             logger.exception(

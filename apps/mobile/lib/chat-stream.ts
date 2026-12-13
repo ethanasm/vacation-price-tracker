@@ -7,6 +7,8 @@
  *   - text:       {"type":"content","content":"…","thread_id":"…"}
  *   - tool call:  {"type":"tool_call","tool_call":{"id","name","arguments"}}
  *   - terminal:   {"type":"done","thread_id":"…"}
+ *   - error:      {"type":"error","error":"…","code":"daily_limit_reached","retry_after":3600}
+ *                 (`code` and `retry_after` are null on ordinary errors)
  *
  * The backend stamps `thread_id` on the first content chunk and the terminal
  * done chunk; the parser captures it into `SseState.threadId` so the caller can
@@ -38,6 +40,19 @@ export interface SseState {
    * be threaded into the same server-side conversation. `undefined` until seen.
    */
   threadId?: string;
+  /**
+   * The stream's `error` chunk, when one arrived (it ends the stream). Shaped
+   * like the chunk so `errorFromChunk` (lib/limits) can read it: `code` is
+   * `daily_limit_reached` when the daily assistant limit ran out mid-conversation.
+   */
+  error?: SseStreamError;
+}
+
+export interface SseStreamError {
+  error: string;
+  code: string | null;
+  /** Seconds until the limit resets; null on ordinary errors. */
+  retry_after: number | null;
 }
 
 /** A fresh, empty parser state. */
@@ -54,6 +69,9 @@ type ChunkPayload = {
   name?: unknown;
   tool_call?: { name?: unknown } | null;
   thread_id?: unknown;
+  error?: unknown;
+  code?: unknown;
+  retry_after?: unknown;
 };
 
 function asText(v: unknown): string {
@@ -74,7 +92,7 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
   // terminator) — keep it buffered until its terminator arrives.
   const nextBuffer = parts.pop() ?? '';
 
-  let { text, done, threadId } = state;
+  let { text, done, threadId, error } = state;
   const toolCalls = [...state.toolCalls];
 
   for (const rawEvent of parts) {
@@ -108,6 +126,18 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
       continue;
     }
 
+    // An error chunk ends the stream; keep its code so the screen can tell the
+    // daily assistant limit from an ordinary failure.
+    if (payload.type === 'error') {
+      error = {
+        error: asText(payload.error),
+        code: asText(payload.code) || null,
+        retry_after: typeof payload.retry_after === 'number' ? payload.retry_after : null,
+      };
+      done = true;
+      continue;
+    }
+
     // Text delta — accept whichever field the backend used.
     const delta =
       asText(payload.content) || asText(payload.text) || asText(payload.token) || asText(payload.delta);
@@ -119,5 +149,5 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
     }
   }
 
-  return { buffer: nextBuffer, text, toolCalls, done, threadId };
+  return { buffer: nextBuffer, text, toolCalls, done, threadId, error };
 }
