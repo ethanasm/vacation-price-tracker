@@ -8,8 +8,8 @@ sorts newest first, so history lengths also set the order (Lisbon on top).
 
 Snapshots store provider payloads the way the worker does: flights in Kiwi's
 structured shape, hotels in Skiplagged's detail shape (with a stay total).
-Prices follow a seeded random walk shaped per trip, so every run produces the
-same images. Usage: ``python seed.py <output-json>``; it writes the user id and
+Prices follow a seeded random walk shaped per trip, so reruns show the same
+prices; trip dates are offsets from today, so they never go stale. Usage: ``python seed.py <output-json>``; it writes the user id and
 trip ids there for the capture specs.
 """
 
@@ -24,18 +24,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import text
-from sqlmodel import SQLModel
-
+import app.models  # noqa: F401  (registers every table on the metadata)
 from app.core.constants import CabinClass, RoomSelectionMode, StopsMode, ThresholdType, TripStatus
 from app.db.session import AsyncSessionLocal, async_engine
-import app.models  # noqa: F401  (registers every table on the metadata)
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
+from sqlalchemy import text
+from sqlmodel import SQLModel
 
 USER_EMAIL = "jordan.reyes@example.com"
 # Fixed ids, so a rerun keeps the user id baked into the mobile bundle's token.
@@ -107,11 +106,11 @@ def leg(*segments: tuple[str, str, str, str, str, int]) -> Leg:
 TRIPS: list[TripSpec] = [
     TripSpec(
         key="lisbon",
-        name="Lisbon & Porto in May",
+        name="Lisbon & Porto",
         origin="SFO",
         destination="LIS",
-        depart=date(2027, 5, 8),
-        ret=date(2027, 5, 18),
+        depart=TODAY + timedelta(days=147),
+        ret=TODAY + timedelta(days=157),
         adults=2,
         days=21,
         hotel_city="Lisbon",
@@ -139,11 +138,11 @@ TRIPS: list[TripSpec] = [
     ),
     TripSpec(
         key="tokyo",
-        name="Tokyo for cherry blossoms",
+        name="Tokyo in the spring",
         origin="SFO",
         destination="HND",
-        depart=date(2027, 3, 27),
-        ret=date(2027, 4, 6),
+        depart=TODAY + timedelta(days=105),
+        ret=TODAY + timedelta(days=115),
         adults=2,
         days=41,
         hotel_city="Tokyo",
@@ -172,8 +171,8 @@ TRIPS: list[TripSpec] = [
         name="Maui with the family",
         origin="SFO",
         destination="OGG",
-        depart=date(2027, 6, 19),
-        ret=date(2027, 6, 26),
+        depart=TODAY + timedelta(days=189),
+        ret=TODAY + timedelta(days=196),
         adults=4,
         days=27,
         hotel_city="Maui",
@@ -205,8 +204,8 @@ TRIPS: list[TripSpec] = [
         name="Mexico City long weekend",
         origin="SFO",
         destination="MEX",
-        depart=date(2027, 2, 11),
-        ret=date(2027, 2, 15),
+        depart=TODAY + timedelta(days=60),
+        ret=TODAY + timedelta(days=64),
         adults=2,
         days=24,
         hotel_city="Mexico City",
@@ -229,11 +228,11 @@ TRIPS: list[TripSpec] = [
     ),
     TripSpec(
         key="chicago",
-        name="Christmas in Chicago",
+        name="Chicago to see family",
         origin="SFO",
         destination="ORD",
-        depart=date(2026, 12, 22),
-        ret=date(2026, 12, 27),
+        depart=TODAY + timedelta(days=12),
+        ret=TODAY + timedelta(days=17),
         adults=2,
         days=30,
         threshold=(ThresholdType.FLIGHT_TOTAL, 700),
@@ -306,14 +305,19 @@ def kiwi_leg(day: date, spec: Leg) -> dict:
 def flight_payload(trip: TripSpec, flight: Flight, price: int, index: int) -> dict:
     outbound = kiwi_leg(trip.depart, flight.outbound)
     inbound = kiwi_leg(trip.ret, flight.inbound) if trip.ret and flight.inbound else None
+    # The worker stores Kiwi's itinerary as returned (flat price, structured
+    # legs) plus the provider marker and the normalized stop counts.
+    return_stops = inbound["stops"] if inbound else None
     return {
         "id": f"{trip.key}-{flight.carrier}{flight.outbound.segments[0][1]}-{index}",
         "provider": "kiwi",
-        "airlines": flight.name,
-        "carrier_code": flight.carrier,
-        "price": {"amount": str(price), "currency": "USD"},
+        "price": price,
+        "priceFormatted": f"${price:,}",
         "outbound": outbound,
         "inbound": inbound,
+        "stops": max(outbound["stops"], return_stops or 0),
+        "outbound_stops": outbound["stops"],
+        "return_stops": return_stops,
     }
 
 
@@ -373,7 +377,7 @@ def snapshots_for(trip: TripSpec, trip_id: uuid.UUID) -> list[PriceSnapshot]:
             for i, hotel in enumerate(trip.hotels)
         ]
 
-        flight_min = min((int(f["price"]["amount"]) for f in flights), default=None)
+        flight_min = min((f["price"] for f in flights), default=None)
         hotel_min = min((h["total_price"] for h in hotels), default=None)
         total = (flight_min or 0) + (hotel_min or 0)
         raw: dict = {}
@@ -401,6 +405,10 @@ def snapshots_for(trip: TripSpec, trip_id: uuid.UUID) -> list[PriceSnapshot]:
 
 
 async def main(out_path: str) -> None:
+    # drop_all below wipes every table, so only ever run against vpt_readme.
+    database = async_engine.url.database
+    if database != "vpt_readme":
+        raise SystemExit(f"Refusing to seed {database!r}: this script only writes to vpt_readme")
     async with async_engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.drop_all)
         await conn.run_sync(SQLModel.metadata.create_all)

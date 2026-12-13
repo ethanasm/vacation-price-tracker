@@ -3,7 +3,9 @@
 #
 #   pnpm screenshots:readme
 #
-# Needs the Docker dev stack's `db` and `redis` containers up. Everything else
+# Needs the Docker dev stack's `db`, `redis` and `temporal` containers up (the
+# API won't start without Temporal; it gets its own task queue, so nothing it
+# enqueues reaches the dev worker). Everything else
 # is throwaway: a `vpt_readme` database seeded with a made-up traveler, an API
 # on :8011 against it, `next dev` on :3211, and an Expo web export of the
 # mobile app on :3212, built with the e2e sign-in bypass and a token for the
@@ -19,7 +21,6 @@ WEB_PORT=3211
 MOBILE_PORT=3212
 DB_CONTAINER="${README_DB_CONTAINER:-db}"
 DB_NAME=vpt_readme
-DB_URL="${README_DATABASE_URL:-postgresql+asyncpg://postgres:postgres@127.0.0.1:5434/$DB_NAME}"
 SECRET="readme-$(openssl rand -hex 24)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vpt-readme.XXXXXX")"
 OUT_DIR="$ROOT/docs/screenshots"
@@ -42,7 +43,7 @@ cleanup() {
     done
   fi
   wait 2>/dev/null || true
-  cp "$WORK/next-env.d.ts" apps/web/next-env.d.ts
+  cp "$WORK/next-env.d.ts" apps/web/next-env.d.ts || true
   [ "$AGENTS_EXISTED" = 1 ] || rm -f apps/web/AGENTS.md
   if [ "$status" -ne 0 ]; then
     echo "Logs kept in $WORK" >&2
@@ -51,6 +52,8 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+# Without this an interrupted run reaches cleanup with status 0 and deletes its logs.
+trap 'exit 130' INT TERM
 
 for port in $API_PORT $WEB_PORT $MOBILE_PORT; do
   if lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
@@ -60,12 +63,20 @@ for port in $API_PORT $WEB_PORT $MOBILE_PORT; do
 done
 PORTS_CHECKED=1
 
+# The seed and the API reach the same container `docker exec` uses below, and
+# the database name is always $DB_NAME (seed.py refuses any other).
+DB_PORT="$(docker port "$DB_CONTAINER" 5432/tcp | head -1 | sed 's/.*://')"
+DB_USER="$(docker exec "$DB_CONTAINER" printenv POSTGRES_USER 2>/dev/null || echo postgres)"
+DB_PASSWORD="$(docker exec "$DB_CONTAINER" printenv POSTGRES_PASSWORD)"
+DB_URL="postgresql+asyncpg://$DB_USER:$DB_PASSWORD@127.0.0.1:$DB_PORT/$DB_NAME"
+
 # The API reads only what is set here: no .env, no dev keys.
 api_env() {
   env -i PATH="$PATH" HOME="$HOME" \
     DATABASE_URL="$DB_URL" SECRET_KEY="$SECRET" ENVIRONMENT=development \
     GOOGLE_CLIENT_ID=readme GOOGLE_CLIENT_SECRET=readme GROQ_API_KEY= \
     REDIS_URL=redis://localhost:6379/9 TEMPORAL_ADDRESS=localhost:7233 \
+    TEMPORAL_TASK_QUEUE=vpt-readme-screenshots \
     CORS_ALLOWED_ORIGINS="http://localhost:$WEB_PORT,http://localhost:$MOBILE_PORT" \
     FRONTEND_URL="http://localhost:$WEB_PORT" \
     "$@"
@@ -84,7 +95,7 @@ wait_for() {
 }
 
 echo "==> Seeding $DB_NAME"
-docker exec "$DB_CONTAINER" psql -q -U postgres -c "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)" -c "CREATE DATABASE $DB_NAME"
+docker exec "$DB_CONTAINER" psql -q -U "$DB_USER" -c "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)" -c "CREATE DATABASE $DB_NAME"
 (cd apps/api && api_env uv run python ../../scripts/readme-screenshots/seed.py "$WORK/seed.json") >"$WORK/seed.log" 2>&1 \
   || { tail -30 "$WORK/seed.log" >&2; exit 1; }
 USER_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ids"]["user"])' "$WORK/seed.json")"

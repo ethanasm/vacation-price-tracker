@@ -5,6 +5,8 @@ import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+// sharp isn't a direct dependency: it resolves through Next, which ships it
+// for image optimization. Resolve it from apps/web so that copy is found.
 const require = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const sharp = require("sharp");
 

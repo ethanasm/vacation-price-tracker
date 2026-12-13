@@ -12,7 +12,7 @@ Vacation Price Tracker is a full-stack web application designed for travelers to
 
 ## Screenshots
 
-Screens from a demo account (`pnpm screenshots:readme` regenerates them; the assistant's reply is scripted because the run has no Groq key).
+Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 
 **See which trips to book now.** Every trip shows its cheapest flight and hotel against their own history, with a buy-or-wait verdict.
 
@@ -24,11 +24,11 @@ Screens from a demo account (`pnpm screenshots:readme` regenerates them; the ass
 
 ![Hotel options for a family trip](docs/screenshots/web-trip-hotels-light.webp)
 
-**Ask the assistant.** It answers from your tracked prices.
+**Ask the assistant.** It answers from your tracked prices. (The reply in these shots is scripted, since the capture runs without a Groq key; its figures match the demo data.)
 
 ![Assistant answering which trips to book](docs/screenshots/web-chat-dark.webp)
 
-**Take it with you.** The iOS and Android app has the same screens.
+**Take it with you.** The iOS and Android app has the same screens (captured from its Expo web build).
 
 <p>
   <img src="docs/screenshots/mobile-trips.webp" width="200" alt="Mobile trip list with buy-now verdicts">
