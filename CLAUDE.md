@@ -533,6 +533,12 @@ the frontend (`apps/web/src/{app,components}`, `apps/web/src/**/*.tsx`).
 Reviewers should never have to pull a branch to see a UI change, and visual diffs
 in the PR body should be **before/after** rather than just "after".
 
+**PR descriptions follow `.github/pull_request_template.md`**, which is shared
+with tiny-transit, showbook and vacation-price-tracker (change it in all three
+together). Fill in every section, including Decisions: what the user decided
+and what the agent decided. `gh pr create --body` skips the template, so write
+those sections yourself.
+
 ## Deployment
 
 - **Frontend:** hosted on **Vercel** (preview deploys, global CDN). Set

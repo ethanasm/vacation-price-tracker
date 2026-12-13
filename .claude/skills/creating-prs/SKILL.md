@@ -108,12 +108,13 @@ Use `mcp__github__create_pull_request` with
   70 chars. Types: `feat` `fix` `docs` `refactor` `test` `chore`. Scopes:
   `web` `api` `worker` `mcp-server`, or no scope for repo-wide changes (see
   CLAUDE.md → Commit Message Conventions).
-- **Body** has `## Summary` (1–3 bullets) and `## Test plan` (markdown
-  checklist). End the PR body with the required harness footer:
-
-      🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
-      https://claude.ai/code/session_01CLU2qzji7MCM2UREz8yaZR
+- **Body** fills in every section of `.github/pull_request_template.md` (Summary, Why,
+  Before and after, Decisions split into what the user decided and what the
+  agent decided, Scope, Checks run, Not verified). Write "None" rather than
+  dropping a section. The template is shared with tiny-transit, showbook and
+  vacation-price-tracker; change it in all three together.
+  No session-link footer and no Claude trailer (CLAUDE.md → Commit and PR
+  Hygiene).
 
 Tell the user the PR URL as soon as it's created.
 
@@ -123,7 +124,7 @@ review-comment changes (step 7), and any later commits you push to the branch.
 **Every time you push a commit that changes what the PR does, update the PR body
 to match** via `mcp__github__update_pull_request` (`owner: "ethanasm",
 repo: "vacation-price-tracker", pullNumber: <n>, body: <updated>`) before moving
-on. Refresh the `## Summary` bullets and the `## Test plan` checklist so they
+on. Refresh every template section (Summary, Decisions, Checks run and the rest) so they
 describe the *current* head of the branch, not just the first commit. A
 follow-up commit that adds, removes, or materially changes behavior, files, or
 test coverage without a matching body edit leaves the description stale — treat
