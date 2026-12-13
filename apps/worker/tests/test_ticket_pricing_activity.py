@@ -319,6 +319,40 @@ async def test_a_tripped_budget_raises_non_retryable(searches, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_ticket_calls_are_billed_to_the_trip_owner(searches, monkeypatch):
+    import app.core.spend as spend
+
+    async def setting():
+        return "skiplagged"
+
+    seen: list = []
+
+    async def fake_search(provider, request, *, client_factory, all_pages, failover):
+        seen.append(spend.current_subject())
+        raise SkiplaggedMCPError("down")
+
+    monkeypatch.setattr(tp, "_provider_setting", setting)
+    monkeypatch.setattr(tp, "run_flight_search", fake_search)
+    await tp.price_ticket_activity({"trip": _trip(user_id="owner-1", owner_exempt=True), "ticket": _one_way()})
+    assert seen and all(s == spend.Subject(user_id="owner-1", exempt=True) for s in seen)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retryable", [False, True])
+async def test_an_owner_out_of_budget_stops_the_ticket(searches, monkeypatch, retryable):
+    import app.core.spend as spend
+
+    async def setting():
+        return "skiplagged"
+
+    monkeypatch.setattr(tp, "_provider_setting", setting)
+    searches["skiplagged"] = spend.MeterUnavailable() if retryable else spend.DailyLimitReached("provider_calls", 60)
+    with pytest.raises(ApplicationError) as err:
+        await tp.price_ticket_activity({"trip": _trip(user_id="owner-1"), "ticket": _one_way()})
+    assert err.value.non_retryable is not retryable
+
+
+@pytest.mark.asyncio
 async def test_an_unexpected_error_is_failed(google, monkeypatch):
     async def boom(*args, **kwargs):
         raise RuntimeError("bug")

@@ -26,8 +26,9 @@ from app.clients.fast_flights_parser import ParsedItinerary
 from app.clients.kiwi import KiwiMCPError
 from app.clients.skiplagged import SkiplaggedMCPError
 from app.clients.skiplagged_mock import mock_flight_search
+from app.core import spend
 from app.core.config import settings
-from app.core.errors import GlobalBudgetExceeded
+from app.core.spend import BUDGET_STOP_ERRORS
 from app.db.session import AsyncSessionLocal
 from app.services.flight_provider import (
     PROVIDER_KIWI,
@@ -57,6 +58,7 @@ from worker.activities.price_check import (
     _client_for,
     _filter_flights,
     _flight_to_offer_dict,
+    _owner_subject,
     _trip_max_stops,
 )
 from worker.types import LegData, PriceTicketInput, PriceTicketResult, TicketData, TripDetails
@@ -340,22 +342,31 @@ def _price_mock(trip: TripDetails, ticket: TicketData, legs: Sequence[LegData]) 
 # --------------------------------------------------------------------------
 
 
+async def _price_ticket(trip: TripDetails, ticket: TicketData, legs: list[LegData]) -> tuple[TicketPrice, Boards]:
+    if settings.mock_skiplagged_api:
+        return _price_mock(trip, ticket, legs)
+    if ticket["kind"] == "round_trip" and len(legs) == 2:
+        return await _price_round_trip(trip, legs[0], legs[1])
+    if ticket["kind"] == "one_way" and len(legs) == 1:
+        return await _price_one_way(trip, legs[0])
+    # Multi-city tickets are priced by ITA Matrix (its own queue).
+    return failed_price(_picks_key(legs)), []
+
+
 @activity.defn
 async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
-    """Price one ticket; ``failed`` (never an exception) when every source fails."""
+    """Price one ticket; ``failed`` (never an exception) when every source fails.
+
+    Every provider call is billed to the trip's owner, like the trip-level
+    fetch. A refused call (the owner's budget or a global backstop) stops the
+    ticket with a Temporal error rather than marking it failed.
+    """
     trip, ticket = payload["trip"], payload["ticket"]
     legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
     try:
-        if settings.mock_skiplagged_api:
-            price, boards = _price_mock(trip, ticket, legs)
-        elif ticket["kind"] == "round_trip" and len(legs) == 2:
-            price, boards = await _price_round_trip(trip, legs[0], legs[1])
-        elif ticket["kind"] == "one_way" and len(legs) == 1:
-            price, boards = await _price_one_way(trip, legs[0])
-        else:
-            # Multi-city tickets are priced by ITA Matrix (its own queue).
-            price, boards = failed_price(_picks_key(legs)), []
-    except GlobalBudgetExceeded as exc:
+        with spend.bill_to(await _owner_subject(trip)):
+            price, boards = await _price_ticket(trip, ticket, legs)
+    except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
     except Exception as exc:  # noqa: BLE001 - one ticket's failure must not sink the run
         logger.warning(

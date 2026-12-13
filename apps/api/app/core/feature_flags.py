@@ -24,6 +24,10 @@ class FeatureFlags:
     PUSH_NOTIFICATIONS = "push_notifications"
     BETA_OPTIMIZER = "beta_optimizer"
     MULTI_CITY_TRIPS = "multi_city_trips"
+    # Kill switches: on by default, turned off to stop a cost or abuse problem
+    # without a deploy.
+    CHAT = "chat"
+    MANUAL_REFRESH = "manual_refresh"
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,16 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
     FeatureFlagSpec(
         FeatureFlags.MULTI_CITY_TRIPS,
         "Multi-city trips and a flight picked per leg. Multi-city prices come from ITA Matrix.",
+        True,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.CHAT,
+        "Kill switch: the assistant and the AI insights summary. Off stops all Groq calls.",
+        True,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.MANUAL_REFRESH,
+        "Kill switch: user-triggered price refreshes. The daily check still runs.",
         True,
     ),
 )
@@ -94,10 +108,7 @@ async def is_feature_enabled(session: AsyncSession, name: str) -> bool:
 
 async def list_feature_flags(session: AsyncSession) -> list[dict]:
     """List every known flag (merging registry metadata with the live state)."""
-    rows = {
-        row.name: row
-        for row in (await session.execute(select(FeatureFlag))).scalars().all()
-    }
+    rows = {row.name: row for row in (await session.execute(select(FeatureFlag))).scalars().all()}
     return [
         {
             "name": spec.name,
@@ -138,15 +149,11 @@ async def set_feature_flag(session: AsyncSession, name: str, enabled: bool) -> N
 
 async def ensure_feature_flags(session: AsyncSession) -> None:
     """Idempotently seed any missing known flags with their defaults."""
-    existing = {
-        name for (name,) in (await session.execute(select(FeatureFlag.name))).all()
-    }
+    existing = {name for (name,) in (await session.execute(select(FeatureFlag.name))).all()}
     created = False
     for spec in KNOWN_FLAGS:
         if spec.name not in existing:
-            session.add(
-                FeatureFlag(name=spec.name, description=spec.description, enabled=spec.default)
-            )
+            session.add(FeatureFlag(name=spec.name, description=spec.description, enabled=spec.default))
             created = True
     if created:
         await session.commit()

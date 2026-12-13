@@ -49,6 +49,7 @@ from app.routers import (
     telemetry,
     trip_legs,
     trips,
+    user_access,
     users,
 )
 
@@ -174,6 +175,7 @@ app.include_router(admin.router)
 app.include_router(feature_flags.router)
 app.include_router(features.router)
 app.include_router(app_settings.router)
+app.include_router(user_access.router)
 
 
 @app.exception_handler(AppError)

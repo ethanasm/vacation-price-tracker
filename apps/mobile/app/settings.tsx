@@ -25,6 +25,7 @@ import { DELETE_CONFIRMATION, isDeleteConfirmed, legalLinks } from '@/lib/legal'
 import { AuroraCard, Button, Pictogram, SegmentedControl, SignBand, StatusChip } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
+import { AdminUsersCard } from '@/components/admin-users-card';
 import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 
@@ -464,6 +465,7 @@ export default function SettingsScreen(): React.JSX.Element {
         </AuroraCard>
 
         {meQuery.data?.is_admin ? <AdminFlagsCard /> : null}
+        {meQuery.data?.is_admin ? <AdminUsersCard currentUserId={meQuery.data.id} /> : null}
 
         {__DEV__ ? <DevNotificationPreviewCard /> : null}
 

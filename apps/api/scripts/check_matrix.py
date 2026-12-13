@@ -12,8 +12,8 @@ Exits non-zero unless (a) and (c) return a solution whose flights equal the
 pins, (b) returns more than one return option, and every cabin returns
 solutions.
 
-The key is kept in memory and the daily budget counter is skipped, so the
-check needs no Redis and touches no shared counter.
+The key is kept in memory and the per-user and global call counters are
+skipped, so the check needs no Redis and charges no one.
 """
 
 from __future__ import annotations
@@ -44,6 +44,10 @@ async def _always_within_budget(metric: str, amount: int, limit: int) -> tuple[b
     return True, 0
 
 
+async def _charge_no_one(provider: str) -> None:
+    return None
+
+
 def _honors(solutions: list[matrix.MatrixSolution], pins: list[str | None]) -> bool:
     for sol in solutions:
         if all(pin is None or " ".join(leg.flights) == pin for leg, pin in zip(sol.legs, pins, strict=True)):
@@ -53,6 +57,7 @@ def _honors(solutions: list[matrix.MatrixSolution], pins: list[str | None]) -> b
 
 async def main() -> int:
     matrix.incr_and_check_global_budget = _always_within_budget
+    matrix.charge_provider_call = _charge_no_one
     client = ItaMatrixClient(redis=MemoryRedis())
     failures: list[str] = []
 

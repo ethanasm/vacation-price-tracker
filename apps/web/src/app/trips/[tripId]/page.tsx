@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/chart";
 import type { TripDetail, PriceSnapshot, ApiFlightOffer, ApiHotelOffer, Purchase, PurchaseKind } from "@/lib/api";
 import { api, ApiError } from "@/lib/api";
+import { refreshErrorCopy } from "@/lib/limits";
 import { formatPrice, formatShortDate, formatDuration, formatFlightTime, renderStars, getAirlineName } from "@/lib/format";
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
@@ -1245,7 +1246,10 @@ export default function TripDetailPage({
       // "the fetch failed" vs. "the fetch found nothing".
       pollRefreshStatus(refreshGroupId).catch(stopRefreshSpinner);
     } catch (err) {
-      if (err instanceof ApiError) {
+      const specific = refreshErrorCopy(err);
+      if (specific) {
+        toast.error(specific.message);
+      } else if (err instanceof ApiError) {
         toast.error(err.detail || "Failed to refresh trip");
       } else {
         toast.error("Failed to refresh trip");

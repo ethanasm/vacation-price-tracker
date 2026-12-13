@@ -24,6 +24,7 @@ with workflow.unsafe.imports_passed_through():
         send_push_notification_activity,
     )
     from worker.activities.price_check import (
+        admit_price_check_activity,
         fetch_flights_activity,
         fetch_hotels_activity,
         fetch_route_insights_activity,
@@ -58,6 +59,10 @@ class PriceCheckWorkflow:
             trip_id,
             start_to_close_timeout=timedelta(seconds=10),
         )
+
+        skipped = await _skip_for_budget(trip, trip_id)
+        if skipped is not None:
+            return skipped
 
         # Patched: runs started before per-ticket pricing replay the trip-level
         # fetch. Asked only for trips on the ticket path, so legacy runs record
@@ -345,6 +350,41 @@ def _failed_ticket(ticket: TicketData) -> PriceTicketResult:
         "provider": None,
         "status": "failed",
         "boards": [],
+    }
+
+
+async def _skip_for_budget(trip: TripDetails, trip_id: str) -> PriceCheckResult | None:
+    """The skipped result when the trip's owner is out of budget, else ``None``.
+
+    The owner's daily provider-call budget is checked before any fetch. A user
+    who is out of budget skips today's check: no snapshot, no error, one log
+    line from the activity. Patched so runs started before this existed replay
+    without scheduling it.
+    """
+    if not workflow.patched("admit-price-check-v1"):
+        return None
+    admission = await workflow.execute_activity(
+        admit_price_check_activity,
+        trip,
+        start_to_close_timeout=timedelta(seconds=10),
+        retry_policy=RetryPolicy(maximum_attempts=3),
+    )
+    if admission["admitted"]:
+        return None
+    wf_logger(logger).info(
+        "Price check skipped; the trip owner is out of budget for today",
+        extra={
+            "event": "workflow.price_check.skipped",
+            "trip_id": trip_id,
+            "reason": admission["reason"],
+        },
+    )
+    return {
+        "success": False,
+        "snapshot_id": None,
+        "flight_error": None,
+        "hotel_error": None,
+        "skipped": admission["reason"],
     }
 
 

@@ -57,6 +57,4 @@ async def test_send_http_error_raises():
 
     with patch("worker.clients.expo_push.httpx.AsyncClient", return_value=fake_client):
         with pytest.raises(ExpoPushError):
-            await ExpoPushClient().send(
-                [{"to": "ExponentPushToken[a]", "title": "x", "body": "y", "data": {}}]
-            )
+            await ExpoPushClient().send([{"to": "ExponentPushToken[a]", "title": "x", "body": "y", "data": {}}])

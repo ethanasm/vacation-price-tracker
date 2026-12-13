@@ -8,9 +8,16 @@ public browser key embedded in the page's script bundle. No cookies, no
 
 A leg the user has picked is pinned with Matrix's routing language (the flight
 numbers, space-separated); an open leg is left unpinned so the search lists its
-options. Every failure (HTTP, timeout, key, budget, bad payload, non-USD total)
+options. Every Matrix failure (HTTP, timeout, key, bad payload, non-USD total)
 raises :class:`MatrixError`, so a caller can mark the ticket failed rather than
 price it from anything else.
+
+Each search is charged to the current billing subject's daily provider-call
+budget (``app.core.spend``), then to the global ``matrix_calls`` backstop sized
+at ``MAX_USERS`` x that budget, both before anything is sent. A refusal raises
+the spend error (``DailyLimitReached``, ``MeterUnavailable`` or
+``GlobalBudgetExceeded``), not :class:`MatrixError`, so a caller stops instead
+of marking the ticket failed.
 
 The key is cached in Redis for 24 hours. A 403 means the key rotated: the
 client refetches it once and retries once.
@@ -33,7 +40,9 @@ import httpx
 
 from app.core.cache_keys import CacheKeys
 from app.core.config import settings
+from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
+from app.core.spend import charge_provider_call
 
 logger = logging.getLogger(__name__)
 
@@ -230,10 +239,9 @@ class ItaMatrixClient:
         outcome = "error"
         solutions: list[MatrixSolution] = []
         try:
-            ok, _ = await incr_and_check_global_budget(BUDGET_METRIC, 1, settings.global_daily_matrix_call_budget)
-            if not ok:
-                outcome = "over_budget"
-                raise MatrixError("daily Matrix call budget reached")
+            outcome = "over_budget"
+            await self._charge()
+            outcome = "error"
             body = build_search_body(slices, adults=adults, cabin=cabin)
             async with httpx.AsyncClient(transport=self._transport, timeout=MATRIX_TIMEOUT_SECONDS) as http:
                 key = await self._cached_key()
@@ -263,6 +271,15 @@ class ItaMatrixClient:
                     "solution_count": len(solutions),
                     "outcome": outcome,
                 },
+            )
+
+    @staticmethod
+    async def _charge() -> None:
+        await charge_provider_call("matrix")
+        within, _ = await incr_and_check_global_budget(BUDGET_METRIC, 1, settings.global_daily_provider_call_budget)
+        if not within:
+            raise GlobalBudgetExceeded(
+                "The fare search service has reached its daily ceiling. Please try again tomorrow."
             )
 
     async def _cached_key(self) -> str | None:

@@ -916,6 +916,67 @@ describe("DashboardPage", () => {
       jest.useRealTimers();
     });
 
+    it("shows the feature-off message from the server when manual refresh is disabled", async () => {
+      jest.useFakeTimers();
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      const MockApiError = jest.requireMock("@/lib/api").ApiError;
+      (api.trips.refreshAll as jest.Mock).mockRejectedValue(
+        Object.assign(
+          new MockApiError(503, "Feature disabled", "Manual refresh is turned off right now. Prices still update daily."),
+          { type: "https://vacation-price-tracker.dev/problems/feature-disabled" }
+        )
+      );
+
+      render(<DashboardPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Refresh unavailable", {
+          description: "Manual refresh is turned off right now. Prices still update daily.",
+        });
+      });
+
+      jest.useRealTimers();
+    });
+
+    it("shows the daily price check limit with its reset time", async () => {
+      jest.useFakeTimers();
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      const MockApiError = jest.requireMock("@/lib/api").ApiError;
+      (api.trips.refreshAll as jest.Mock).mockRejectedValue(
+        Object.assign(new MockApiError(429, "Daily limit reached", "server words"), {
+          type: "https://vacation-price-tracker.dev/problems/daily-limit-reached",
+          limit: "price_checks",
+          retryAfter: 3600,
+        })
+      );
+
+      render(<DashboardPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "Refresh all" }));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Daily limit reached", {
+          description: expect.stringMatching(
+            /^You've reached today's price check limit\. Prices still update on the daily schedule\. Resets at \d{1,2}[:.]\d{2}/
+          ),
+        });
+      });
+
+      jest.useRealTimers();
+    });
+
     it("shows error toast with detail from ApiError", async () => {
       jest.useFakeTimers();
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });

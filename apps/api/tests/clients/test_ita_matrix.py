@@ -17,6 +17,8 @@ from app.clients.ita_matrix import (
     parse_solutions,
     route_code,
 )
+from app.core.config import settings
+from app.core.errors import DailyLimitReached, GlobalBudgetExceeded
 
 FIXTURE = Path(__file__).parent / "fixtures" / "matrix_open_return.json"
 KEY = "AIza" + "B" * 35
@@ -174,14 +176,41 @@ async def test_search_uses_a_cached_key_without_fetching_it():
     assert rec.count("matrix.itasoftware.com") == 0 and rec.count(SEARCH_HOST) == 1
 
 
-async def test_over_budget_raises_without_a_request():
+async def test_the_global_backstop_stops_a_search_before_any_request():
     rec = Recorder([200])
     client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
     with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget(False)) as budget:
-        with pytest.raises(MatrixError):
+        with pytest.raises(GlobalBudgetExceeded):
             await client.search(SLICES)
     assert rec.requests == []
-    assert budget.await_args.args[0] == "matrix_calls"
+    assert budget.await_args.args == ("matrix_calls", 1, settings.global_daily_provider_call_budget)
+
+
+async def test_each_search_is_charged_to_the_owner_before_any_request():
+    rec = Recorder([200])
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    charged: list[str] = []
+
+    async def charge(provider: str) -> None:
+        charged.append(provider)
+        assert rec.requests == []
+
+    with (
+        patch("app.clients.ita_matrix.charge_provider_call", new=charge),
+        patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()),
+    ):
+        await client.search(SLICES)
+    assert charged == ["matrix"]
+
+
+async def test_an_owner_out_of_calls_is_refused_without_a_request(monkeypatch):
+    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 0)
+    rec = Recorder([200])
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis(KEY))
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
+        with pytest.raises(DailyLimitReached):
+            await client.search(SLICES)
+    assert rec.requests == []
 
 
 async def test_a_403_refetches_the_key_once():

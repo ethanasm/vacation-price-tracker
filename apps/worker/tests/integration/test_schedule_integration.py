@@ -94,9 +94,7 @@ async def _start_local_env() -> WorkflowEnvironment:
         try:
             return await WorkflowEnvironment.start_local()
         except RuntimeError as exc:
-            if attempt == attempts or not any(
-                marker in str(exc).lower() for marker in _TRANSIENT_START_ERRORS
-            ):
+            if attempt == attempts or not any(marker in str(exc).lower() for marker in _TRANSIENT_START_ERRORS):
                 raise
             logging.getLogger(__name__).warning(
                 "Temporal dev server startup attempt %d/%d failed (%s); retrying",

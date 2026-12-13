@@ -21,6 +21,7 @@ import {
 } from "../../components/ui/alert-dialog";
 import { formatTimestamp } from "@/lib/format";
 import { api, ApiError, type TripResponse } from "@/lib/api";
+import { formatDailyLimit, refreshErrorCopy } from "@/lib/limits";
 import { nothingLeftToTrack } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
 import { TripRowActions, TripRowContextMenu } from "@/components/trip-row-actions";
@@ -158,6 +159,7 @@ function ChatPanelWithElicitation({
     pendingElicitation,
     setPendingElicitation,
     processElicitationResponse,
+    noteDailyLimit,
   } = useChatContext();
 
   // Handle elicitation form completion
@@ -220,7 +222,13 @@ function ChatPanelWithElicitation({
         level: "error",
         context: { status: err instanceof ApiError ? err.status : undefined },
       });
-      if (err instanceof ApiError) {
+      // The daily assistant limit also turns sending off in the panel.
+      const limit = noteDailyLimit(err);
+      if (limit) {
+        toast.error("Daily limit reached", {
+          description: formatDailyLimit(limit),
+        });
+      } else if (err instanceof ApiError) {
         toast.error("Failed to create trip", {
           description: err.detail,
         });
@@ -230,7 +238,7 @@ function ChatPanelWithElicitation({
         });
       }
     }
-  }, [threadId, pendingElicitation, setPendingElicitation, processElicitationResponse, onTripCreated]);
+  }, [threadId, pendingElicitation, setPendingElicitation, processElicitationResponse, noteDailyLimit, onTripCreated]);
 
   // Handle elicitation cancellation
   const handleElicitationCancel = useCallback(() => {
@@ -460,7 +468,10 @@ export default function DashboardPage() {
       setIsRefreshing(false);
       setRefreshProgress(null);
 
-      if (err instanceof ApiError) {
+      const specific = refreshErrorCopy(err);
+      if (specific) {
+        toast.error(specific.title, { description: specific.message });
+      } else if (err instanceof ApiError) {
         if (err.status === 409) {
           toast.error("Refresh already in progress", {
             description: "Please wait for the current refresh to complete.",

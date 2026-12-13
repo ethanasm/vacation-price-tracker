@@ -231,6 +231,30 @@ describe("TripRowActions", () => {
     });
   });
 
+  it("shows the cooldown wait when the trip was refreshed recently", async () => {
+    jest.useRealTimers();
+    const user = setupUser();
+    mockRefresh.mockRejectedValue(
+      Object.assign(new ApiError(429, "Refresh cooldown", "server words"), {
+        type: "https://vacation-price-tracker.dev/problems/refresh-cooldown",
+        retryAfter: 1500,
+      })
+    );
+
+    render(
+      <TripRowActions {...defaultProps} />
+    );
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    await waitFor(() => screen.getByText("Refresh"));
+    await user.click(screen.getByText("Refresh"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "This trip was refreshed recently. Try again in about 25 min."
+      );
+    });
+  });
+
   it("shows generic error toast on refresh non-ApiError", async () => {
     jest.useRealTimers();
     const user = setupUser();

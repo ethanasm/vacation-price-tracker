@@ -151,6 +151,11 @@ class ChatChunk(BaseModel):
     elicitation: ElicitationChunk | None = None
     rate_limit: RateLimitChunk | None = None
     error: str | None = None
+    # Machine-readable reason on an error chunk. "daily_limit_reached" means the
+    # user's daily assistant allowance is used up; retry_after is the seconds
+    # until it resets.
+    code: str | None = None
+    retry_after: int | None = None
     thread_id: uuid.UUID | None = None  # Included on first and last chunk
 
     @classmethod
@@ -186,9 +191,11 @@ class ChatChunk(BaseModel):
         )
 
     @classmethod
-    def error_chunk(cls, error_message: str) -> ChatChunk:
+    def error_chunk(
+        cls, error_message: str, *, code: str | None = None, retry_after: int | None = None
+    ) -> ChatChunk:
         """Create an error chunk."""
-        return cls(type=ChatChunkType.ERROR, error=error_message)
+        return cls(type=ChatChunkType.ERROR, error=error_message, code=code, retry_after=retry_after)
 
     @classmethod
     def rate_limited_chunk(

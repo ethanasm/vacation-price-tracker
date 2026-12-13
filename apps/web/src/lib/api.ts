@@ -12,6 +12,8 @@ export type {
   UserResponse as User,
   FeatureFlagItem,
   AppSettingItem,
+  UserAccessItem,
+  UserAccessResponse,
   TripStatus,
   TripCreate,
   TripResponse,
@@ -58,6 +60,8 @@ import type {
   FeatureFlagsResponse as GeneratedFeatureFlagsResponse,
   AppSettingItem as GeneratedAppSettingItem,
   AppSettingsResponse as GeneratedAppSettingsResponse,
+  UserAccessItem as GeneratedUserAccessItem,
+  UserAccessResponse as GeneratedUserAccessResponse,
   TripDetail as GeneratedTripDetail,
   TripCreate,
   TripResponse,
@@ -110,19 +114,46 @@ export class AuthError extends Error {
   }
 }
 
+/** Extra problem-details members the cost-cap errors carry. */
+export interface ProblemExtras {
+  /** Which daily allowance ran out: `assistant` or `price_checks`. */
+  limit?: string;
+  /** Seconds until the caller may try again. */
+  retryAfter?: number;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
   /** The problem-details `type` URI, when the server sent one. */
   type?: string;
+  limit?: string;
+  retryAfter?: number;
 
-  constructor(status: number, message: string, detail?: string, type?: string) {
+  constructor(status: number, message: string, detail?: string, type?: string, extras?: ProblemExtras) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail || message;
     this.type = type;
+    this.limit = extras?.limit;
+    this.retryAfter = extras?.retryAfter;
   }
+}
+
+/**
+ * An ApiError carrying everything a problem+json body says: `type`, plus the
+ * cost-cap members `limit` and `retry_after` (falling back to the Retry-After
+ * header). Used by the routes the per-user caps guard (refresh, assistant).
+ */
+function problemError(response: Response, body: Record<string, unknown>, fallbackTitle: string): ApiError {
+  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const headerSeconds = Number(response.headers?.get?.("Retry-After") ?? Number.NaN);
+  const seconds = typeof body.retry_after === "number" ? body.retry_after : headerSeconds;
+  return new ApiError(response.status, str(body.title) ?? fallbackTitle, str(body.detail), str(body.type), {
+    limit: str(body.limit),
+    retryAfter: Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined,
+  });
 }
 
 // =============================================================================
@@ -591,6 +622,45 @@ export const api = {
     },
   },
 
+  userAccess: {
+    /**
+     * List every user with their access state and today's spend, plus the
+     * seat and cap summary (admin users only: 403 otherwise).
+     */
+    async list(): Promise<GeneratedUserAccessResponse> {
+      const response = await fetchWithAuth("/v1/user-access");
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw problemError(response, error, "Failed to load users");
+      }
+
+      return response.json();
+    },
+
+    /**
+     * Approve a user or turn their account off (admin users only). The
+     * server's `detail` says why not: 400 for your own account, 409 when all
+     * seats are taken.
+     */
+    async setApproved(userId: string, approved: boolean): Promise<GeneratedUserAccessItem> {
+      const response = await fetchWithAuth(`/v1/user-access/${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ approved }),
+      });
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw problemError(response, error, "Failed to update user");
+      }
+
+      return response.json();
+    },
+  },
+
   locations: {
     /**
      * Search airports using static data.
@@ -1009,11 +1079,7 @@ export const api = {
             error.detail
           );
         }
-        throw new ApiError(
-          response.status,
-          error.title || "Failed to start refresh",
-          error.detail
-        );
+        throw problemError(response, error, "Failed to start refresh");
       }
 
       return response.json();
@@ -1070,11 +1136,7 @@ export const api = {
             error.detail
           );
         }
-        throw new ApiError(
-          response.status,
-          error.title || "Failed to start refresh",
-          error.detail
-        );
+        throw problemError(response, error, "Failed to start refresh");
       }
 
       return response.json();
@@ -1200,11 +1262,7 @@ export const api = {
           );
         }
         const error = await response.json().catch(() => ({}));
-        throw new ApiError(
-          response.status,
-          error.title || "Failed to submit elicitation",
-          error.detail
-        );
+        throw problemError(response, error, "Failed to submit elicitation");
       }
 
       return response;

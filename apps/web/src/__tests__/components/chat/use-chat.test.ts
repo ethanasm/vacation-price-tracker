@@ -731,6 +731,173 @@ function createMockSSEStreamWithDoneThreadId(threadId: string) {
   };
 }
 
+describe("useChat daily assistant limit", () => {
+  const DAILY_LIMIT_TYPE = "https://vacation-price-tracker.dev/problems/daily-limit-reached";
+  const SENTENCE = "You've reached today's assistant limit. It resets at midnight UTC.";
+  const limitResponse = (retryAfter: number) => ({
+    ok: false,
+    status: 429,
+    json: () =>
+      Promise.resolve({
+        type: DAILY_LIMIT_TYPE,
+        title: "Daily limit reached",
+        status: 429,
+        detail: SENTENCE,
+        limit: "assistant",
+        retry_after: retryAfter,
+      }),
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("starts with no limit", () => {
+    const { result } = renderHook(() => useChat());
+    expect(result.current.dailyLimit).toBeNull();
+  });
+
+  it("records the limit from a 429 problem response instead of an error", async () => {
+    mockFetch.mockResolvedValueOnce(limitResponse(3600));
+    const onError = jest.fn();
+    const { result } = renderHook(() => useChat({ onError }));
+
+    const before = Date.now();
+    await act(async () => {
+      await result.current.sendMessage("Hi");
+    });
+
+    expect(result.current.dailyLimit?.message).toBe(SENTENCE);
+    expect(result.current.dailyLimit?.resetAt).toBeGreaterThanOrEqual(before + 3_600_000);
+    expect(result.current.error).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+    // The user's message stays; the empty reply placeholder is dropped.
+    expect(result.current.messages.map((m) => m.role)).toEqual(["user"]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("records the limit from a stream error chunk and keeps what was already streamed", async () => {
+    mockFetch.mockResolvedValueOnce(
+      createMockSSEStream([
+        { type: "content", content: "Looking that up" },
+        { type: "error", error: SENTENCE, code: "daily_limit_reached", retry_after: 120 },
+      ])
+    );
+    const { result } = renderHook(() => useChat());
+
+    await act(async () => {
+      await result.current.sendMessage("Hi");
+    });
+
+    expect(result.current.dailyLimit?.message).toBe(SENTENCE);
+    expect(result.current.error).toBeNull();
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.messages[1]).toMatchObject({ role: "assistant", content: "Looking that up" });
+  });
+
+  it("treats an error chunk without the code as an ordinary error", async () => {
+    mockFetch.mockResolvedValueOnce(
+      createMockSSEStream([{ type: "error", error: "Server error", code: null, retry_after: null }])
+    );
+    const { result } = renderHook(() => useChat());
+
+    await act(async () => {
+      await result.current.sendMessage("Hi");
+    });
+
+    expect(result.current.dailyLimit).toBeNull();
+    expect(result.current.error?.message).toBe("Server error");
+  });
+
+  it("shows the server's detail for a 503 feature-disabled response", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: () =>
+        Promise.resolve({
+          type: "https://vacation-price-tracker.dev/problems/feature-disabled",
+          detail: "The assistant is turned off right now.",
+        }),
+    });
+    const { result } = renderHook(() => useChat());
+
+    await act(async () => {
+      await result.current.sendMessage("Hi");
+    });
+
+    expect(result.current.dailyLimit).toBeNull();
+    expect(result.current.error?.message).toBe("The assistant is turned off right now.");
+  });
+
+  it("blocks sending until the reset time, then clears", async () => {
+    jest.useFakeTimers();
+    mockFetch.mockResolvedValueOnce(limitResponse(60));
+    const { result } = renderHook(() => useChat());
+
+    await act(async () => {
+      await result.current.sendMessage("Hi");
+    });
+    expect(result.current.dailyLimit).not.toBeNull();
+
+    await act(async () => {
+      await result.current.sendMessage("Again");
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(result.current.messages).toHaveLength(1);
+
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(result.current.dailyLimit).toBeNull();
+
+    mockFetch.mockResolvedValueOnce(createMockSSEStream([{ type: "content", content: "Back" }]));
+    await act(async () => {
+      await result.current.sendMessage("Again");
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("noteDailyLimit records a limit error and ignores anything else", () => {
+    const { result } = renderHook(() => useChat());
+
+    act(() => {
+      expect(result.current.noteDailyLimit(new Error("boom"))).toBeNull();
+    });
+    expect(result.current.dailyLimit).toBeNull();
+
+    const limitError = Object.assign(new Error("Daily limit reached"), {
+      status: 429,
+      type: DAILY_LIMIT_TYPE,
+      detail: SENTENCE,
+      retryAfter: 300,
+    });
+    act(() => {
+      expect(result.current.noteDailyLimit(limitError)?.message).toBe(SENTENCE);
+    });
+    expect(result.current.dailyLimit?.message).toBe(SENTENCE);
+  });
+
+  it("records the limit when an elicitation stream runs out mid-conversation", async () => {
+    const { result } = renderHook(() => useChat());
+    const response = createMockElicitationResponse([
+      { type: "error", error: SENTENCE, code: "daily_limit_reached", retry_after: 120 },
+    ]);
+
+    // Catch inside act: an act whose callback rejects drops the queued state update.
+    let thrown: unknown;
+    await act(async () => {
+      thrown = await result.current.processElicitationResponse(response).catch((e) => e);
+    });
+
+    expect((thrown as Error).message).toBe(SENTENCE);
+    expect(result.current.dailyLimit?.message).toBe(SENTENCE);
+  });
+});
+
 describe("useChat edge cases", () => {
   beforeEach(() => {
     jest.clearAllMocks();

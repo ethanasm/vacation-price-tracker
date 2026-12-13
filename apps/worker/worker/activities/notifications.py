@@ -123,11 +123,7 @@ def _comparable_previous_price(
         )
         return None
 
-    changed = (
-        previous.provider is not None
-        and snapshot.provider is not None
-        and previous.provider != snapshot.provider
-    )
+    changed = previous.provider is not None and snapshot.provider is not None and previous.provider != snapshot.provider
     if changed:
         logger.info(
             "Skipping drop comparison across a provider change",
@@ -143,9 +139,7 @@ def _comparable_previous_price(
     return _price_for(previous, threshold_type, exclusions)
 
 
-async def _crossed_threshold(
-    session, rule: NotificationRule, price: Decimal, threshold_value: Decimal
-) -> bool:
+async def _crossed_threshold(session, rule: NotificationRule, price: Decimal, threshold_value: Decimal) -> bool:
     """Threshold mode: at or under the threshold, deduped against the last alert.
 
     Re-arm first: once the price climbs back above the threshold, clear the
@@ -160,9 +154,7 @@ async def _crossed_threshold(
         return False
     # Alert at/below the threshold, deduped so we only re-alert when the
     # price drops further than the last alert.
-    return price <= threshold_value and (
-        rule.last_notified_price is None or price < rule.last_notified_price
-    )
+    return price <= threshold_value and (rule.last_notified_price is None or price < rule.last_notified_price)
 
 
 @activity.defn
@@ -188,20 +180,14 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
             return False
 
         rule = (
-            await session.execute(
-                select(NotificationRule).where(NotificationRule.trip_id == snapshot.trip_id)
-            )
+            await session.execute(select(NotificationRule).where(NotificationRule.trip_id == snapshot.trip_id))
         ).scalar_one_or_none()
         if rule is None or not rule.email_enabled:
             return False
 
         # Idempotency: never enqueue twice for the same snapshot.
         existing = (
-            await session.execute(
-                select(NotificationOutbox.id).where(
-                    NotificationOutbox.snapshot_id == snapshot_uuid
-                )
-            )
+            await session.execute(select(NotificationOutbox.id).where(NotificationOutbox.snapshot_id == snapshot_uuid))
         ).first()
         if existing is not None:
             return False
@@ -300,9 +286,7 @@ async def _load_push_context(session, snapshot_uuid: uuid.UUID):
     advancing any dedup state.
     """
     outbox = (
-        await session.execute(
-            select(NotificationOutbox).where(NotificationOutbox.snapshot_id == snapshot_uuid)
-        )
+        await session.execute(select(NotificationOutbox).where(NotificationOutbox.snapshot_id == snapshot_uuid))
     ).scalar_one_or_none()
     if outbox is None:
         return None, None, []
@@ -312,11 +296,7 @@ async def _load_push_context(session, snapshot_uuid: uuid.UUID):
     if user is None or not user.push_notifications_enabled:
         return None, None, []
     trip = await session.get(Trip, outbox.trip_id)
-    devices = (
-        await session.execute(
-            select(DeviceToken).where(DeviceToken.user_id == outbox.user_id)
-        )
-    ).scalars().all()
+    devices = (await session.execute(select(DeviceToken).where(DeviceToken.user_id == outbox.user_id))).scalars().all()
     return outbox, trip, list(devices)
 
 
@@ -337,9 +317,7 @@ def _format_push(trip_name: str, new_price: Decimal, threshold_type: ThresholdTy
     return title, body
 
 
-def _dead_tokens_from_tickets(
-    messages: list[ExpoPushMessage], tickets: list[dict]
-) -> list[str]:
+def _dead_tokens_from_tickets(messages: list[ExpoPushMessage], tickets: list[dict]) -> list[str]:
     """Return the push tokens Expo reported as ``DeviceNotRegistered``.
 
     Expo returns one ticket per message, in order. A ticket with
@@ -362,9 +340,7 @@ async def _prune_dead_tokens(dead_tokens: list[str]) -> None:
     if not dead_tokens:
         return
     async with AsyncSessionLocal() as session:
-        await session.execute(
-            delete(DeviceToken).where(DeviceToken.expo_push_token.in_(dead_tokens))
-        )
+        await session.execute(delete(DeviceToken).where(DeviceToken.expo_push_token.in_(dead_tokens)))
         await session.commit()
     logger.info(
         "Pruned unregistered device tokens",
@@ -439,9 +415,7 @@ async def get_pending_digest_user_ids() -> list[str]:
         if not await is_feature_enabled(session, FeatureFlags.EMAIL_NOTIFICATIONS):
             return []
         result = await session.execute(
-            select(NotificationOutbox.user_id)
-            .where(NotificationOutbox.status == NotificationStatus.PENDING)
-            .distinct()
+            select(NotificationOutbox.user_id).where(NotificationOutbox.status == NotificationStatus.PENDING).distinct()
         )
         return [str(user_id) for user_id in result.scalars().all()]
 
@@ -465,15 +439,19 @@ async def send_user_digest_activity(user_id: str) -> dict:
             return {"sent": False, "count": 0}
 
         rows = (
-            await session.execute(
-                select(NotificationOutbox)
-                .where(
-                    NotificationOutbox.user_id == user_uuid,
-                    NotificationOutbox.status == NotificationStatus.PENDING,
+            (
+                await session.execute(
+                    select(NotificationOutbox)
+                    .where(
+                        NotificationOutbox.user_id == user_uuid,
+                        NotificationOutbox.status == NotificationStatus.PENDING,
+                    )
+                    .order_by(NotificationOutbox.created_at)
                 )
-                .order_by(NotificationOutbox.created_at)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         if not rows:
             return {"sent": False, "count": 0}
 
@@ -502,13 +480,7 @@ async def send_user_digest_activity(user_id: str) -> dict:
             return {"sent": False, "count": 0}
 
         trip_names = dict(
-            (
-                await session.execute(
-                    select(Trip.id, Trip.name).where(
-                        Trip.id.in_([row.trip_id for row in rows])
-                    )
-                )
-            ).all()
+            (await session.execute(select(Trip.id, Trip.name).where(Trip.id.in_([row.trip_id for row in rows])))).all()
         )
 
         app_base = settings.frontend_url.rstrip("/")

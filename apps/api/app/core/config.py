@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     # is set, the OAuth callback denies anyone not on the list.
     auth_allowed_emails: str = ""
     auth_allowed_domains: str = ""
+    # Deny-list (comma-separated emails). Checked wherever the allowlist is, so
+    # adding an address signs that user out on their next request and stops
+    # their scheduled price checks. Works with open sign-up too.
+    auth_blocked_emails: str = ""
+    # Admission cap: how many admitted accounts may exist. A new Google account
+    # is refused once this many are admitted. Worst-case daily spend is
+    # max_users x user_daily_usd_cap, which is also the global backstop below.
+    max_users: int = 50
+    # When true a new account is created unapproved and cannot sign in until an
+    # admin approves it on the Settings page. Default: new accounts are
+    # approved on sign-up, bounded by max_users.
+    signup_requires_approval: bool = False
 
     # Mobile auth bridge: comma-separated Google OAuth client IDs (iOS + Android)
     # that may mint a session via POST /v1/auth/mobile-token. The native app's
@@ -63,7 +75,10 @@ class Settings(BaseSettings):
     # IPs); empty = direct.
     fast_flights_proxy: str = ""
 
-    # SearchAPI (Phase 4)
+    # SearchAPI (Phase 4). A paid API: before any code reads this key, give the
+    # call a list price in app.core.spend.FLAT_CALL_PRICES and wrap it in
+    # spend.paid_call("searchapi") so it charges the caller's daily USD meter.
+    # tests/test_spend.py fails if the key is read anywhere else first.
     searchapi_key: str = ""
     optimizer_max_date_range_days: int = 90
     optimizer_rate_limit_per_hour: int = 2000
@@ -113,17 +128,32 @@ class Settings(BaseSettings):
     # and daily quota key on this IP, so an over-count lets a client forge buckets.
     trusted_proxy_count: int = 1
 
-    # Cost / abuse ceilings (daily quotas + global daily spend circuit-breaker).
-    # Always on, like the per-minute rate limiter above. All counters live in
-    # Redis and auto-reset at UTC midnight. The four limits are the tunable knobs
-    # (surfaced in .env.example); set one very high to effectively disable it.
+    # Cost / abuse ceilings. Always on, like the per-minute rate limiter above.
+    # All counters live in Redis and reset at UTC midnight. See app.core.spend
+    # (per-user meters) and app.core.quota (request counts, global breakers).
     chat_daily_quota_per_user: int = 200  # message-producing chat requests/user/day
     daily_quota_per_user: int = 2000  # overall API requests/user/day
-    global_daily_groq_token_budget: int = 50_000_000  # Groq tokens/day across all users
-    global_daily_skiplagged_call_budget: int = 50_000  # Skiplagged MCP calls/day, all users
-    # ITA Matrix searches/day, all users. Read only by the Matrix client: no
-    # middleware breaker reads it, so it cannot block chat or manual refresh.
-    global_daily_matrix_call_budget: int = 500
+
+    # Per-user daily dollar cap, summed over every paid API (Groq today). Each
+    # call is priced from app.core.spend.MODEL_PRICES and refused once the
+    # user's day total would pass this. The owner's rule is at most $2.
+    user_daily_usd_cap: float = 0.50
+    # Emails (comma-separated) exempt from the per-user caps below and above.
+    # Their usage still counts toward the global backstops.
+    cost_cap_exempt_emails: str = ""
+    # Output ceiling for one chat completion (reasoning tokens included).
+    chat_max_tokens: int = 4096
+    # Longest tool result re-sent to the model, in characters. The UI still
+    # gets the full result.
+    chat_tool_result_max_chars: int = 6000
+
+    # Free but bannable providers (Skiplagged, Kiwi, Google): calls per user per
+    # day, charged to the trip's owner whether a request or the daily cron made
+    # them. One full price check is about 30 calls.
+    provider_daily_calls_per_user: int = 600
+    # Share of the above that may go to Google (route insights, fast-flights),
+    # which is scraped from the home IP.
+    google_daily_calls_per_user: int = 40
 
     # Observability
     otel_exporter_otlp_endpoint: str = "http://localhost:4317"
@@ -174,6 +204,26 @@ class Settings(BaseSettings):
     def axiom_query_enabled(self) -> bool:
         """Whether Axiom read/query access is configured (health digest)."""
         return bool(self.axiom_query_token and self.axiom_org_id and self.axiom_dataset)
+
+    @property
+    def user_daily_usd_cap_micros(self) -> int:
+        """The per-user daily dollar cap in millionths of a dollar."""
+        return round(self.user_daily_usd_cap * 1_000_000)
+
+    @property
+    def global_daily_usd_budget_micros(self) -> int:
+        """Backstop for all paid APIs: every admitted user at their cap."""
+        return self.max_users * self.user_daily_usd_cap_micros
+
+    @property
+    def global_daily_provider_call_budget(self) -> int:
+        """Backstop per free provider: every admitted user at their cap."""
+        return self.max_users * self.provider_daily_calls_per_user
+
+    @property
+    def cost_cap_exempt_emails_list(self) -> list[str]:
+        """Lowercased COST_CAP_EXEMPT_EMAILS."""
+        return [e.strip().lower() for e in self.cost_cap_exempt_emails.split(",") if e.strip()]
 
     @property
     def admin_emails_list(self) -> list[str]:

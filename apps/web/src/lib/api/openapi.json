@@ -1439,6 +1439,82 @@
           }
         }
       }
+    },
+    "/v1/user-access": {
+      "get": {
+        "tags": [
+          "user-access"
+        ],
+        "summary": "List User Access",
+        "description": "Every account with today's spend against the cap (admin users only).",
+        "operationId": "list_user_access_v1_user_access_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/user-access/{user_id}": {
+      "patch": {
+        "tags": [
+          "user-access"
+        ],
+        "summary": "Update User Access",
+        "description": "Approve an account or turn it off (admin users only).\n\nPATCH (not PUT) so the browser call passes the API's pinned CORS method\nallowlist, like the other Settings-page admin routes.",
+        "operationId": "update_user_access_v1_user_access__user_id__patch",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserAccessUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAccessItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4642,6 +4718,129 @@
         "type": "object",
         "title": "TripUpdate",
         "description": "Schema for updating an existing trip. All fields optional."
+      },
+      "UserAccessItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          },
+          "admitted": {
+            "type": "boolean",
+            "title": "Admitted"
+          },
+          "exempt": {
+            "type": "boolean",
+            "title": "Exempt"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "spent_today_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Today Usd"
+          },
+          "hit_cap_today": {
+            "type": "boolean",
+            "title": "Hit Cap Today"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "approved",
+          "admitted",
+          "exempt",
+          "is_admin",
+          "created_at",
+          "spent_today_usd",
+          "hit_cap_today"
+        ],
+        "title": "UserAccessItem"
+      },
+      "UserAccessResponse": {
+        "properties": {
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/UserAccessItem"
+            },
+            "type": "array",
+            "title": "Users"
+          },
+          "cap_usd": {
+            "type": "number",
+            "title": "Cap Usd"
+          },
+          "max_users": {
+            "type": "integer",
+            "title": "Max Users"
+          },
+          "seats_used": {
+            "type": "integer",
+            "title": "Seats Used"
+          },
+          "signup_requires_approval": {
+            "type": "boolean",
+            "title": "Signup Requires Approval"
+          },
+          "spent_today_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Today Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "users",
+          "cap_usd",
+          "max_users",
+          "seats_used",
+          "signup_requires_approval",
+          "spent_today_usd"
+        ],
+        "title": "UserAccessResponse"
+      },
+      "UserAccessUpdate": {
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          }
+        },
+        "type": "object",
+        "required": [
+          "approved"
+        ],
+        "title": "UserAccessUpdate"
       },
       "UserResponse": {
         "properties": {
