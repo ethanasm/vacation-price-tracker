@@ -212,20 +212,25 @@ Give the subagent:
   schemas), edge/empty/error states, and test coverage of the key invariants
   (95% Python gate) — correctness and robustness, not style nits;
 - the deliverable: a structured verdict (approve / approve-with-nits /
-  request-changes) plus findings grouped by severity (P0 / P1 / P2), each with a
+  request-changes) plus findings grouped under P0 / P1 / P2 / Nits ("None" under an empty one), each with a
   `file:line` reference and a concrete recommendation;
 - instructions to **post the review as ONE consolidated comment** via
-  `mcp__github__add_issue_comment` (prefixed `## Peer review (automated)`), to
+  `mcp__github__add_issue_comment` (headed `## Peer review`), to
   **not** post multiple comments, and to **not** modify any code. (Posting a
   review comment is the point of this step, so the external-write is intended —
   note that to the user when you relay results.)
 
-When it returns, **you (the main agent) own the findings**: fix every P0 and P1,
-and fix P2s at your discretion (lean toward fixing). Re-run the relevant non-E2E
-gate (`pnpm verify` or the targeted Nx task) and push. If those fixes change what
-the PR does, **update the PR body** (see "Keep the body in sync with the diff"
-in step 3) before continuing. Surface anything you're deliberately not fixing
-(with the reason) to the user rather than dropping it silently.
+When it returns, **you (the main agent) own the findings**. Fix every P0 and
+P1, fix P2s and nits at your discretion, re-run the relevant gate and push.
+Then post ONE comment headed `## Review response` that lists every finding as
+**Addressed** (with the commit) or **Rejected** (with the reason). A rejected P0
+or P1 blocks the merge until the user agrees. **The PR may not merge until that response
+is posted and covers every finding** (workspace `CLAUDE.md` → Merging PRs →
+Review gate). If those fixes change what the PR does, **update the PR body**
+(see "Keep the body in sync with the diff" in step 3) before posting the
+response.
+If you push more than review fixes or a clean merge of `main` afterwards,
+review again.
 
 ### 6. Subscribe to CI activity
 
