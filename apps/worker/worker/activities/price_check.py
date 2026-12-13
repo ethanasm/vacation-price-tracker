@@ -1114,9 +1114,11 @@ async def _kept_list(
 ) -> list[dict[str, Any]] | None:
     """The leg's last full list with the pick at today's price, or None if it can't stand.
 
-    It stands when it was searched under ``KEEP_LIST_SECONDS`` ago, assumed the
-    same other picks and lists the pick. Kept options carry ``searched_at``, so
-    a list kept across several picks still ages from its own search.
+    It stands when it came from the same search (``search``: ticket, legs,
+    party, cabin, airlines, removed flights), assumed the same other picks,
+    lists the pick and its oldest option was searched under
+    ``KEEP_LIST_SECONDS`` ago. Kept options carry ``searched_at``, so a list
+    kept across several picks still ages from its own search.
     """
     if len(offers) != 1:
         return None
@@ -1139,13 +1141,21 @@ async def _kept_list(
     others = [option for option in options if option.get("key") != pick.get("key")]
     if len(others) == len(options) or not others:
         return None
+    search = pick.get("search")
+    if not search or any(option.get("search") != search for option in others):
+        return None
     if any(option.get("assumes", {}) != pick.get("assumes", {}) for option in others):
         return None
-    searched = _searched_at(others[0], _aware(previous.created_at))
-    if searched is None or (now - searched).total_seconds() >= KEEP_LIST_SECONDS:
+    created = _aware(previous.created_at)
+    times = [_searched_at(option, created) for option in others]
+    if any(time is None for time in times):
         return None
-    stamp = searched.isoformat()
-    kept = [{**option, "searched_at": option.get("searched_at", stamp)} for option in others] + [pick]
+    searched = min(time for time in times if time is not None)
+    if (now - searched).total_seconds() >= KEEP_LIST_SECONDS:
+        return None
+    kept = [
+        {**option, "searched_at": (time or created).isoformat()} for option, time in zip(others, times, strict=True)
+    ] + [pick]
     return sorted(kept, key=lambda option: _to_decimal(option.get("price")) or Decimal("Infinity"))
 
 
