@@ -204,8 +204,15 @@ async def health_check():
 
 
 @app.get("/ready")
+@app.get("/v1/ready", include_in_schema=False)
 async def readiness_check(session: AsyncSession = Depends(get_db)):
-    """Readiness probe endpoint."""
+    """Readiness probe endpoint.
+
+    Served at ``/ready`` for the compose healthcheck and the deploy gate (both
+    on the host), and at ``/v1/ready`` for the outside uptime check: the public
+    ingress routes only ``/v1/*`` to the API, so ``/ready`` is not reachable
+    from the internet.
+    """
     checks: dict[str, str] = {}
     status_code = 200
 

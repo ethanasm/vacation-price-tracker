@@ -132,6 +132,15 @@ class TestReadinessEndpoint:
             "checks": {"database": "ok", "redis": "ok", "temporal": "ok"},
         }
 
+    def test_readiness_check_is_reachable_under_v1(self, client: TestClient, mock_redis):
+        """The public ingress only routes /v1/* to the API, so the uptime check uses /v1/ready."""
+        assert client.get("/v1/ready").json() == client.get("/ready").json()
+
+        mock_redis.ping.side_effect = Exception("Redis down")
+        response = client.get("/v1/ready")
+        assert response.status_code == 503
+        assert response.json()["checks"]["redis"] == "error"
+
     def test_readiness_check_returns_degraded(self, client: TestClient, mock_redis):
         """Test readiness endpoint returns degraded status on failure."""
         mock_redis.ping = AsyncMock(side_effect=RuntimeError("redis down"))
