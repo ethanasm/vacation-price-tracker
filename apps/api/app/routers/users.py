@@ -1,17 +1,19 @@
-"""User preference endpoints (e.g. the Settings page email-notifications toggle)."""
+"""Per-user endpoints: notification preferences and account deletion."""
 
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core.constants import CookieNames
 from app.core.errors import AuthenticationRequired
 from app.db.deps import get_db
 from app.models.user import User
 from app.routers.auth import UserResponse, get_current_user
+from app.services.account_deletion import delete_account
 
 logger = logging.getLogger(__name__)
 
@@ -75,3 +77,24 @@ async def update_preferences(
         email_notifications_enabled=user.email_notifications_enabled,
         push_notifications_enabled=user.push_notifications_enabled,
     )
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+) -> Response:
+    """Permanently delete the signed-in user and everything tied to them.
+
+    Removes trips, price history, purchases, chat conversations, device tokens
+    and notification rows, revokes every refresh token (all devices), cancels
+    in-flight price checks and clears the auth cookies. Not reversible: signing
+    in with the same Google account afterwards creates a new, empty account.
+    CSRF-protected by the global middleware for cookie sessions; bearer (mobile)
+    requests are exempt there by design.
+    """
+    await delete_account(db, uuid.UUID(current_user.id))
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(CookieNames.ACCESS_TOKEN, path="/")
+    response.delete_cookie(CookieNames.REFRESH_TOKEN, path="/")
+    return response

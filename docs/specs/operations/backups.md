@@ -1,0 +1,112 @@
+# Postgres backups (prod)
+
+Nightly dump of the production database, kept 30 days, with an optional copy
+off the host. Script: `scripts/backup-postgres.mjs`, run as
+`pnpm prod:db:backup:nightly`.
+
+**Status: not installed.** The script, its tests and this runbook are in the
+repo, but the cron entry in step 3 has to be added by hand on the prod host.
+Whoever wrote this had no access to that host. Until step 3 is done, the only
+backups are the `backups/pre-migrate-<sha>.dump` files the deploy workflow takes
+before each migration.
+
+## What a run does
+
+1. `pg_dump --format=custom` of the `vacation_tracker` database from the running
+   `db` container (compose project `vpt-prod`) into
+   `backups/vpt-prod-<UTC stamp>.dump`, e.g. `vpt-prod-20261212T073000Z.dump`.
+   It writes to a `.partial` file first and checks the archive header, so a
+   failed run never leaves a file that looks like a good backup.
+2. Copies the dump to an S3-compatible bucket if `BACKUP_S3_*` is set in
+   `.env.prod`. If it is not set, the log says
+   `off-box copy SKIPPED: BACKUP_S3_* is not set` and the run still succeeds.
+3. Deletes dumps older than `BACKUP_RETENTION_DAYS` (default 30): local nightly
+   dumps, local `pre-migrate-*.dump` files (nothing else removes those), and the
+   script's own objects in the bucket. Other files are never touched.
+
+The privacy and account-deletion pages tell users that backups are deleted
+after 30 days. Raising `BACKUP_RETENTION_DAYS`, or keeping dumps anywhere this
+script does not prune, makes those pages wrong.
+
+Exit codes: `0` ok. `1` the dump failed. `2` the dump is on disk but the
+off-box copy failed or is half-configured. `3` only pruning failed.
+
+Worst case loss is 24 hours of data (one day of price snapshots and any trips
+or chat created since the last run).
+
+## Install (once, on the prod host)
+
+1. **Bucket (optional but recommended).** A dump that lives only on the host is
+   lost with the host. Create a private bucket (Cloudflare R2, Backblaze B2, AWS
+   S3) and an access key limited to that bucket, with read, write, list and
+   delete.
+2. **Config.** In `/opt/vacation-price-tracker/.env.prod`, fill in the
+   `BACKUP_S3_*` block copied from `.env.prod.example`. Leave all of it blank to
+   run local-only.
+3. **Cron.** `crontab -e` as the user that owns the checkout and can run
+   `docker` (the deploy runner's user):
+
+   ```cron
+   # 07:30 UTC nightly, clear of the 09:00 and 11:00 UTC e2e jobs on this box
+   30 7 * * * cd /opt/vacation-price-tracker && /usr/bin/flock -n /tmp/vpt-backup.lock node scripts/backup-postgres.mjs >> /var/log/vpt-backup.log 2>&1
+   ```
+
+   Cron runs with a minimal `PATH`. If `node` or `docker` is not found, use
+   absolute paths (`command -v node`, `command -v docker`) or add a `PATH=` line
+   at the top of the crontab. Create the log file first if the user cannot write
+   to `/var/log`: `sudo touch /var/log/vpt-backup.log && sudo chown "$USER" /var/log/vpt-backup.log`.
+   The host is a WSL box, where cron is not always running: check with
+   `service cron status`.
+4. **Prove it works.** Run it once by hand and read the output:
+
+   ```bash
+   cd /opt/vacation-price-tracker && pnpm prod:db:backup:nightly; echo "exit $?"
+   ```
+
+   Expect `dump written: ...`, then either `off-box copy uploaded: ...` or the
+   `SKIPPED` line, then `done`, and `exit 0`. Then do the restore check below
+   once, so the first real restore is not the first attempt.
+
+## Restore
+
+Pick the dump (`ls -lt backups/`, or download one from the bucket into
+`backups/`). All commands run from `/opt/vacation-price-tracker`.
+
+**Check a dump without touching live data** (restores into a scratch database):
+
+```bash
+DC="docker compose --env-file .env.prod -f infra/docker-compose.prod.yml"
+$DC exec -T db createdb -U postgres restore_check
+$DC exec -T db pg_restore --no-owner --no-acl -U postgres -d restore_check < backups/vpt-prod-<stamp>.dump
+$DC exec -T db psql -U postgres -d restore_check -c "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM trips) AS trips, (SELECT max(created_at) FROM price_snapshots) AS newest_snapshot"
+$DC exec -T db dropdb -U postgres restore_check
+```
+
+**Restore over production** (replaces everything in `vacation_tracker`):
+
+```bash
+DC="docker compose --env-file .env.prod -f infra/docker-compose.prod.yml"
+pnpm prod:db:backup                       # keep a copy of the current state first
+$DC stop web api worker                   # nothing may write during the restore
+$DC exec -T db pg_restore --clean --if-exists --no-owner --no-acl -U postgres -d vacation_tracker < backups/vpt-prod-<stamp>.dump
+pnpm prod:db:migrate                      # the dump may be older than the code
+pnpm prod:up
+pnpm prod:health:ready
+```
+
+Afterwards, open the app and check that a trip shows its price history.
+
+Accounts deleted after the dump was taken come back when it is restored. Before
+bringing `web` up, delete them again (the `users.delete.ok` log events in Axiom
+list the account IDs deleted in the window).
+
+## Not covered
+
+- **Redis** (sign-in sessions, rate-limit and quota counters). Lost with the
+  host: everyone signs in again and counters restart.
+- **Temporal's own databases** in the same Postgres container. The worker
+  recreates its schedule on startup, and the next daily run reads trips from
+  `vacation_tracker`.
+- **`.env.prod`.** Keep a copy of the secrets somewhere other than the host.
+- **Alerting.** A failed run only shows in `/var/log/vpt-backup.log`. Check it
+  (and the age of the newest file in `backups/`) from time to time.

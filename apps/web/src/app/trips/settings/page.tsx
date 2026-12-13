@@ -13,6 +13,8 @@ import { Button } from "../../../components/ui/button";
 import { useAuth } from "../../../context/AuthContext";
 import { useFeatures } from "../../../context/FeaturesContext";
 import { SignBand } from "../../../components/shell/sign-band";
+import { DeleteAccountPanel } from "../../../components/settings/delete-account-panel";
+import { LegalLinks } from "../../../components/legal-links";
 import { api, type AppSettingItem, type FeatureFlagItem } from "../../../lib/api";
 
 // Names whose plain humanized form reads wrong.
@@ -291,6 +293,10 @@ export default function SettingsPage() {
           </Panel>
 
           {user.is_admin && <AdminFlagsCard />}
+
+          <DeleteAccountPanel />
+
+          <LegalLinks className="mt-5" />
         </div>
       </div>
     </>
