@@ -14,6 +14,7 @@ from app.clients.ita_matrix import MatrixError, parse_booking_details, parse_sol
 from app.core.errors import DailyLimitReached
 from temporalio.exceptions import ApplicationError
 from worker.activities import matrix_pricing as mp
+from worker.activities import price_check as pc
 
 FIXTURE = Path(__file__).parents[2] / "api" / "tests" / "clients" / "fixtures" / "matrix_open_return.json"
 SOLS = parse_solutions(json.loads(FIXTURE.read_text()))
@@ -613,3 +614,40 @@ async def test_split_multi_city_legs_are_not_plain_on_the_ticket_path(worker_db)
     await _split_onto_one_way_tickets(worker_db, trip_id)
     details = await pc.load_trip_details(trip_id)
     assert details["pricing_path"] == "legs" and details["plain"] is False
+
+
+def test_a_legs_search_key_names_what_its_list_was_searched_for():
+    legs = sorted(_ticket()["legs"], key=lambda leg: leg["position"])
+    key = mp._search_key("t-mc", legs, _trip(), 0)
+    assert key == mp._search_key("t-mc", legs, _trip(), 0)
+    assert key != mp._search_key("t-other", legs, _trip(), 0)
+    assert key != mp._search_key("t-mc", legs[:1], _trip(), 0)
+    assert key != mp._search_key("t-mc", legs, _trip(adults=1), 0)
+    prefs = _trip()["flight_prefs"]
+    assert key != mp._search_key("t-mc", legs, _trip(flight_prefs={**prefs, "cabin": "economy"}), 0)
+    assert key != mp._search_key("t-mc", legs, _trip(flight_prefs={**prefs, "airlines": ["UA"]}), 0)
+    assert key != mp._search_key("t-mc", legs, _trip(excluded_flight_keys=["f1:2027-05-04:UA1"]), 0)
+
+
+async def test_every_option_on_a_board_carries_its_legs_search(fake):
+    trip, ticket = _trip(), _ticket()
+    r = await mp.price_multi_city_ticket_activity({"trip": trip, "ticket": ticket})
+    legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
+    for index, board in enumerate(r["boards"]):
+        assert {o["search"] for o in board["offers"]} == {mp._search_key("t-mc", legs, trip, index)}
+
+
+async def test_the_price_check_and_an_opened_leg_stamp_the_same_search(board_db, fake, monkeypatch):
+    from app.core.feature_flags import FeatureFlags
+
+    async def flag_on(_session, flag):
+        return flag == FeatureFlags.MULTI_CITY_TRIPS
+
+    monkeypatch.setattr(pc, "is_feature_enabled", flag_on)
+    fake.solutions = list(SOLS)
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    trip = await pc.load_trip_details(trip_id)
+    r = await mp.price_multi_city_ticket_activity({"trip": trip, "ticket": trip["tickets"][0]})
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
+    (row,) = await _board_row(board_db, out_id)
+    assert {o["search"] for o in row.offers} == {r["boards"][0]["offers"][0]["search"]}

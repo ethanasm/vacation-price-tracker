@@ -21,6 +21,8 @@ ticket's price, which came from the search, stands.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Sequence
@@ -84,6 +86,23 @@ def _preferred(solutions: Sequence[MatrixSolution], trip: TripDetails) -> list[M
 
 def _leg_excluded(trip: TripDetails, index: int) -> frozenset[str]:
     return excluded_leg_keys(frozenset(trip.get("excluded_flight_keys") or []), index, None)
+
+
+def _search_key(ticket_id: str, legs: Sequence[LegData], trip: TripDetails, index: int) -> str:
+    """What one leg's list was searched for, so a list is only ever kept for the same search.
+
+    The ticket and its legs, the party, the cabin, the airline preference and
+    the flights removed from this leg. The other legs' picks are in ``assumes``.
+    """
+    search = {
+        "ticket": ticket_id,
+        "legs": [[leg["origin"], leg["destination"], leg["depart_date"]] for leg in legs],
+        "adults": trip["adults"],
+        "cabin": trip["flight_prefs"].get("cabin"),
+        "airlines": sorted(str(code).upper() for code in trip["flight_prefs"].get("airlines") or []),
+        "excluded": sorted(_leg_excluded(trip, index)),
+    }
+    return hashlib.sha256(json.dumps(search, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def _boards(
@@ -245,13 +264,18 @@ def _result(
     payload: PriceTicketInput, legs: Sequence[LegData], price: TicketPrice, boards: list[tuple[list[LegOption], bool]]
 ) -> PriceTicketResult:
     board_rows: list[LegBoardData] = []
+    ticket_id = payload["ticket"]["ticket_id"]
     if price.status != "failed":
         board_rows = [
-            {"leg_id": leg["leg_id"], "offers": [dict(o) for o in offers], "partial": partial}
-            for leg, (offers, partial) in zip(legs, boards, strict=True)
+            {
+                "leg_id": leg["leg_id"],
+                "offers": [{**o, "search": _search_key(ticket_id, legs, payload["trip"], i)} for o in offers],
+                "partial": partial,
+            }
+            for i, (leg, (offers, partial)) in enumerate(zip(legs, boards, strict=True))
         ]
     return {
-        "ticket_id": payload["ticket"]["ticket_id"],
+        "ticket_id": ticket_id,
         "price": _cents(price.price),
         "basis": price.basis,
         "picks_key": price.picks_key,
@@ -376,7 +400,8 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
         row = await session.get(SnapshotLegOffers, (snapshot_id, uuid.UUID(leg_id)))
         if row is None:  # pragma: no cover - pruned between the reads; nothing to write over
             return
-        row.offers = [dict(o) for o in board]
+        search = _search_key(str(ticket.id), legs, trip, index)
+        row.offers = [{**o, "search": search} for o in board]
         row.partial = False
         session.add(row)
         await session.commit()

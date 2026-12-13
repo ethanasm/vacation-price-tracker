@@ -2067,6 +2067,148 @@ async def test_save_marks_a_board_that_lists_only_the_pick_as_partial(worker_db)
     assert partial == {leg_ids[0]: True, leg_ids[1]: False}
 
 
+def _full_board_payload(trip_id, ticket_id, leg_ids, *, key="k1", search="s1"):
+    """Both legs listed in full (nothing picked): leg 0 has three options."""
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids, key=key)
+    payload["ticket_results"][0]["boards"][0]["offers"] = [
+        {"key": "A", "price": "860", "assumes": {}, "search": search},
+        {"key": "B", "price": "1297", "assumes": {}, "search": search},
+        {"key": "C", "price": "1544", "assumes": {}, "search": search},
+    ]
+    return payload
+
+
+def _picked_payload(trip_id, ticket_id, leg_ids, *, pick="C", price="1500", assumes=None, key="k2", search="s1"):
+    """Leg 0 pinned to its pick: the search lists only the pick, at today's price."""
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids, key=key, price=price)
+    board = payload["ticket_results"][0]["boards"][0]
+    board["offers"] = [{"key": pick, "price": price, "assumes": assumes or {}, "search": search}]
+    board["partial"] = True
+    return payload
+
+
+async def _newest_board(factory, leg_id):
+    from app.models.snapshot_ticket import SnapshotLegOffers
+
+    rows = await _rows(factory, SnapshotLegOffers, leg_id=uuid.UUID(leg_id))
+    return max(rows, key=lambda row: row.created_at)
+
+
+async def _age_boards(factory, seconds):
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from sqlmodel import select as sql_select
+
+    async with factory() as session:
+        for row in (await session.execute(sql_select(SnapshotLegOffers))).scalars().all():
+            row.created_at = row.created_at - timedelta(seconds=seconds)
+            row.offers = [
+                {
+                    **o,
+                    "searched_at": (datetime.fromisoformat(o["searched_at"]) - timedelta(seconds=seconds)).isoformat(),
+                }
+                if "searched_at" in o
+                else o
+                for o in row.offers
+            ]
+            session.add(row)
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_pick_keeps_the_legs_list_from_the_search_just_before(worker_db):
+    # Picking pins the leg, so its new search lists only the pick. The list
+    # from minutes ago assumed the same other legs, so it stays, with the
+    # pick at today's price.
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_full_board_payload(trip_id, ticket_id, leg_ids))
+    await _age_boards(worker_db, 120)
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is False
+    assert [(o["key"], o["price"]) for o in row.offers] == [("A", "860"), ("B", "1297"), ("C", "1500")]
+    assert "searched_at" in row.offers[0] and "searched_at" not in row.offers[2]
+
+
+@pytest.mark.asyncio
+async def test_a_list_older_than_an_hour_is_not_kept(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_full_board_payload(trip_id, ticket_id, leg_ids))
+    await _age_boards(worker_db, 3700)
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True and [o["key"] for o in row.offers] == ["C"]
+
+
+@pytest.mark.asyncio
+async def test_a_kept_list_ages_from_its_first_search(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_full_board_payload(trip_id, ticket_id, leg_ids))
+    await _age_boards(worker_db, 2000)
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids, pick="C", key="k2"))
+    await _age_boards(worker_db, 2000)
+    # The kept list was first searched over an hour ago now, so the next pick searches afresh.
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids, pick="B", price="1300", key="k3"))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True and [o["key"] for o in row.offers] == ["B"]
+
+
+@pytest.mark.asyncio
+async def test_a_list_priced_with_other_picks_is_not_kept(worker_db):
+    # Leg 1 was picked since, so the old prices assumed something else.
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_full_board_payload(trip_id, ticket_id, leg_ids))
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids, assumes={"1": "X"}))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True and [o["key"] for o in row.offers] == ["C"]
+
+
+@pytest.mark.asyncio
+async def test_a_list_from_another_search_is_not_kept(worker_db):
+    # Another ticket, party, cabin or removed flight: the old totals priced something else.
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_full_board_payload(trip_id, ticket_id, leg_ids, search="s1"))
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids, search="s2"))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True and [o["key"] for o in row.offers] == ["C"]
+
+
+@pytest.mark.asyncio
+async def test_a_list_without_a_search_is_not_kept(worker_db):
+    # One-way and round-trip boards carry no search, and their options assume nothing.
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    full = _full_board_payload(trip_id, ticket_id, leg_ids)
+    for option in full["ticket_results"][0]["boards"][0]["offers"]:
+        del option["search"]
+    await pc.save_snapshot_activity(full)
+    picked = _picked_payload(trip_id, ticket_id, leg_ids)
+    del picked["ticket_results"][0]["boards"][0]["offers"][0]["search"]
+    await pc.save_snapshot_activity(picked)
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True and [o["key"] for o in row.offers] == ["C"]
+
+
+@pytest.mark.asyncio
+async def test_a_list_that_lacks_the_pick_is_not_kept(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_full_board_payload(trip_id, ticket_id, leg_ids))
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids, pick="Z"))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True and [o["key"] for o in row.offers] == ["Z"]
+
+
+@pytest.mark.asyncio
+async def test_a_kept_list_ages_from_its_oldest_option(worker_db):
+    # Picking the cheapest puts the fresh pick first; the rest still date from the first search.
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_full_board_payload(trip_id, ticket_id, leg_ids))
+    await _age_boards(worker_db, 2000)
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids, pick="A", price="850", key="k2"))
+    await _age_boards(worker_db, 2000)
+    await pc.save_snapshot_activity(_picked_payload(trip_id, ticket_id, leg_ids, pick="B", price="1300", key="k3"))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True and [o["key"] for o in row.offers] == ["B"]
+
+
 @pytest.mark.asyncio
 async def test_a_ticket_without_a_price_leaves_the_trip_without_a_flight_price(worker_db):
     trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
