@@ -12,7 +12,13 @@ import type {
   TripPayloadLeg,
   TripType,
 } from "../../components/trip-form/types";
-import { validateTripForm, hasErrors, tracksNothing, stayDates } from "../../components/trip-form/validation";
+import {
+  validateTripForm,
+  hasErrors,
+  tracksNothing,
+  stayDates,
+  LEG_BEFORE_ABOVE,
+} from "../../components/trip-form/validation";
 import {
   MAX_FLIGHT_LEGS,
   MIN_MULTI_CITY_LEGS,
@@ -41,6 +47,20 @@ interface UseTripFormReturn {
 }
 
 /** A new row leaves from where the row above lands, on the same day. */
+/**
+ * Whether changing a row from ``old`` to ``leg`` moves the row below's From:
+ * it follows this row's To while it is empty or still the old To.
+ */
+export function nextRowFollows(
+  old: TripFormLeg | undefined,
+  leg: TripFormLeg,
+  below: TripFormLeg | undefined
+): below is TripFormLeg {
+  return Boolean(
+    old && below && leg.destination !== old.destination && (below.origin === "" || below.origin === old.destination)
+  );
+}
+
 export function nextLeg(previous: TripFormLeg | undefined): TripFormLeg {
   return { origin: previous?.destination ?? "", destination: "", date: previous?.date };
 }
@@ -280,17 +300,20 @@ export function useTripForm(
     (value: boolean) => setTripType(value ? "round_trip" : "one_way"),
     [setTripType]
   );
-  // A row's error shows once it is edited; a date change also checks the row below.
+  // A row's error shows once focus has left the row (or on submit), never while
+  // it is being filled in.
   const [touchedLegs, setTouchedLegs] = useState<ReadonlySet<number>>(new Set());
+  const blurLeg = useCallback((index: number) => {
+    setTouchedLegs((current) => (current.has(index) ? current : new Set(current).add(index)));
+  }, []);
   const setLeg = useCallback((index: number, leg: TripFormLeg) => {
-    const legs = formDataRef.current.legs;
-    const dateChanged = legs[index]?.date?.getTime() !== leg.date?.getTime();
-    setTouchedLegs((current) => {
-      const next = new Set(current).add(index);
-      if (dateChanged && index + 1 < legs.length) next.add(index + 1);
-      return next;
+    setFormData((prev) => {
+      const old = prev.legs[index];
+      const legs = prev.legs.map((current, i) => (i === index ? leg : current));
+      const below = legs[index + 1];
+      if (nextRowFollows(old, leg, below)) legs[index + 1] = { ...below, origin: leg.destination };
+      return { ...prev, legs };
     });
-    setFormData((prev) => ({ ...prev, legs: prev.legs.map((current, i) => (i === index ? leg : current)) }));
   }, []);
   const addLeg = useCallback(
     () =>
@@ -491,6 +514,7 @@ export function useTripForm(
       setIsRoundTrip,
       setTripType,
       setLeg,
+      blurLeg,
       addLeg,
       removeLeg,
       setLegs,
@@ -527,6 +551,7 @@ export function useTripForm(
       setIsRoundTrip,
       setTripType,
       setLeg,
+      blurLeg,
       addLeg,
       removeLeg,
       setLegs,
@@ -570,7 +595,11 @@ export function useTripForm(
           visibleErrors[key] = allErrors[key];
         }
       }
-      const legErrors = allErrors.legs?.map((error, i) => (touchedLegs.has(i) ? error : undefined));
+      // A row shows its error once left; the row below also shows that it now
+      // departs before this one, the one problem leaving this row can cause it.
+      const legErrors = allErrors.legs?.map((error, i) =>
+        touchedLegs.has(i) || (error === LEG_BEFORE_ABOVE && touchedLegs.has(i - 1)) ? error : undefined
+      );
       if (legErrors?.some(Boolean)) visibleErrors.legs = legErrors;
       setErrors(visibleErrors);
     }

@@ -17,6 +17,8 @@ interface DatePickerProps {
   fromDate?: Date
   toDate?: Date
   defaultMonth?: Date
+  /** date-fns format for the chosen date; default "PPP" (December 13th, 2026). */
+  displayFormat?: string
   className?: string
 }
 
@@ -28,6 +30,7 @@ export function DatePicker({
   fromDate,
   toDate,
   defaultMonth,
+  displayFormat = "PPP",
   className,
 }: DatePickerProps) {
   const [isHydrated, setIsHydrated] = useState(false)
@@ -50,7 +53,7 @@ export function DatePicker({
           )}
         >
           <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-[18px] w-[18px]" style={{ color: "var(--wf-muted)" }} />
-          {isHydrated && date ? format(date, "PPP") : <span>{placeholder}</span>}
+          {isHydrated && date ? format(date, displayFormat) : <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">

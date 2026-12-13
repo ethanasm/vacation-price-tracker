@@ -25,7 +25,7 @@ import { formatDailyLimit, refreshErrorCopy } from "@/lib/limits";
 import { nothingLeftToTrack } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
 import { TripRowActions, TripRowContextMenu } from "@/components/trip-row-actions";
-import { TripRow, type TripStatus, type TripSummary } from "@/components/trips/trip-row";
+import { TripRow, TripRowList, type TripStatus, type TripSummary } from "@/components/trips/trip-row";
 import { useFeatures } from "@/context/FeaturesContext";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ChatProvider, useChatContext } from "@/lib/chat-provider";
@@ -689,7 +689,7 @@ export default function DashboardPage() {
               ))}
             </div>
           </div>
-          <div role="rowgroup">
+          <TripRowList>
             {trips.map((trip) => {
               const rowActions = {
                 tripId: trip.id,
@@ -710,7 +710,7 @@ export default function DashboardPage() {
                 </TripRowContextMenu>
               );
             })}
-          </div>
+          </TripRowList>
         </div>
       </>
     );

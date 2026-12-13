@@ -88,6 +88,8 @@ function dayOnly(date: Date): number {
   return copy.getTime();
 }
 
+export const LEG_BEFORE_ABOVE = "This flight is before the one above it";
+
 /** One Multi-city row's first problem, or undefined. */
 export function validateLeg(leg: TripFormLeg, previous?: TripFormLeg): string | undefined {
   const airportError = validateAirportCode(leg.origin) ?? validateAirportCode(leg.destination);
@@ -98,7 +100,7 @@ export function validateLeg(leg: TripFormLeg, previous?: TripFormLeg): string | 
   const dateError = validateDepartDate(leg.date);
   if (dateError) return dateError;
   if (leg.date && previous?.date && dayOnly(leg.date) < dayOnly(previous.date)) {
-    return "This flight is before the one above it";
+    return LEG_BEFORE_ABOVE;
   }
   return undefined;
 }
