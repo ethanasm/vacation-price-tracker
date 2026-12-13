@@ -1,7 +1,7 @@
 import logging
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
@@ -15,6 +15,7 @@ from temporalio import exceptions as temporal_exceptions
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import NotificationStatus, ThresholdType, TripStatus
+from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.errors import (
     AlreadyBought,
     ConflictError,
@@ -89,6 +90,7 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
     parse_snapshot_offers,
 )
 from app.services.purchases import effective_alert, has_side_to_track
+from app.services.leg_boards import load_ticket_view
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
@@ -293,6 +295,7 @@ def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None
         flight_offers=flight_offers,
         hotel_offers=hotel_offers,
         route_insights=route_insights,
+        flight_basis_key=snapshot.flight_basis_key,
     )
 
 
@@ -766,6 +769,8 @@ async def trip_detail_response(
     exclusions = exclusions_from_rows(excluded_rows, purchase_rows)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
     shape = (await _load_shapes(db, [trip]))[trip_id]
+    flag_on = await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS)
+    view = await load_ticket_view(db, trip, shape, flag_on=flag_on, now=datetime.now(UTC))
     detail = _build_trip_detail(
         trip,
         latest_snapshot,
@@ -776,10 +781,19 @@ async def trip_detail_response(
         excluded_offers=_excluded_offers(excluded_rows),
         legs=shape.legs,
     )
-    data = TripDetailResponse(
-        trip=detail,
-        price_history=[_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots],
-    )
+    detail.legs = view.legs
+    detail.tickets = view.tickets
+    detail.flight_basis_key = view.flight_basis_key
+    detail.flight_series_since = view.flight_series_since
+    detail.separated_from_price = view.separated_from_price
+    history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]
+    if flag_on and latest_snapshot is not None and latest_snapshot.flight_basis_key is not None:
+        # Builds that predate boards read the newest check's offers.
+        legacy = [] if exclusions.bought_kind("flight") else filter_offers(view.legacy_offers, exclusions.flights)
+        for item in history:
+            if item.id == latest_snapshot.id:
+                item.flight_offers = legacy
+    data = TripDetailResponse(trip=detail, price_history=history)
     return data, total_snapshots
 
 

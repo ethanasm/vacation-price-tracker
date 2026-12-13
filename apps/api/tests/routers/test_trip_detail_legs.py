@@ -1,0 +1,237 @@
+"""Trip detail's ticket side: legs with their boards, per-ticket prices and status."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from app.core.feature_flags import FeatureFlags, set_feature_flag
+from app.models.price_snapshot import PriceSnapshot
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
+from app.models.trip_leg import TripLeg, TripTicket
+from app.services.trip_legs import flight_basis_key, load_live
+from sqlmodel import select
+
+from tests.routers.test_trip_legs import _group, _pick, _trip, api  # noqa: F401 - api is a fixture
+
+OUT = "2027-05-04"
+RET = "2027-05-18"
+
+
+def _seg(number: str, day: str, origin: str, dest: str) -> dict:
+    return {
+        "carrier_code": number[:2],
+        "flight_number": number,
+        "departure_airport": origin,
+        "arrival_airport": dest,
+        "departure_time": f"{day}T10:00:00",
+        "arrival_time": f"{day}T18:00:00",
+        "duration_minutes": 480,
+    }
+
+
+def _opt(number: str, day: str, price: str, *, kind="from", assumes=None, origin="SFO", dest="NRT") -> dict:
+    return {
+        "key": f"{day}:{number}",
+        "label": number,
+        "price": price,
+        "price_kind": kind,
+        "assumes": assumes or {},
+        "departure_time": f"{day}T10:00:00",
+        "arrival_time": f"{day}T18:00:00",
+        "duration_minutes": 480,
+        "stops": 0,
+        "stop_airports": [],
+        "carriers": [number[:2]],
+        "segments": [_seg(number, day, origin, dest)],
+    }
+
+
+OUT_BOARD = [_opt("UA837", OUT, "1446.00"), _opt("NH7", OUT, "1510.00")]
+RET_BOARD = [_opt("UA838", RET, "1446.00", kind="total", assumes={"0": f"{OUT}:UA837"}, origin="NRT", dest="SFO")]
+
+
+async def _shape(test_session, trip: dict):
+    test_session.expire_all()
+    return (await load_live(test_session, [uuid.UUID(trip["id"])]))[uuid.UUID(trip["id"])]
+
+
+async def _check(
+    test_session,
+    trip: dict,
+    *,
+    at: datetime | None = None,
+    key: str | None = "current",
+    status: str = "ok",
+    price: str | None = "1446.00",
+    boards: tuple | None = (OUT_BOARD, RET_BOARD),
+) -> PriceSnapshot:
+    """A saved ticket-path check: snapshot, the shared ticket's row and both legs' boards."""
+    shape = await _shape(test_session, trip)
+    trip_id = uuid.UUID(trip["id"])
+    at = at or datetime.now(UTC)
+    snapshot = PriceSnapshot(
+        trip_id=trip_id,
+        created_at=at,
+        flight_price=Decimal(price) if price else None,
+        flight_basis_key=flight_basis_key(shape) if key == "current" else key,
+        provider="fast_flights",
+        raw_data={"flights": {"provider": "fast_flights"}, "hotels": {"data": []}},
+    )
+    test_session.add(snapshot)
+    await test_session.flush()
+    ticket = shape.tickets[0]
+    test_session.add(
+        SnapshotTicketPrice(
+            snapshot_id=snapshot.id,
+            ticket_id=ticket.id,
+            trip_id=trip_id,
+            created_at=at,
+            price=Decimal(price) if price else None,
+            basis="cheapest",
+            picks_key="",
+            cheapest_price=Decimal(price) if price else None,
+            provider="fast_flights",
+            status=status,
+        )
+    )
+    for leg, offers in zip(shape.legs, boards or (), strict=False):
+        test_session.add(SnapshotLegOffers(snapshot_id=snapshot.id, leg_id=leg.id, trip_id=trip_id, created_at=at, offers=offers))
+    await test_session.commit()
+    return snapshot
+
+
+def _detail(api, trip: dict) -> dict:  # noqa: F811
+    response = api.get(f"/v1/trips/{trip['id']}")
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+@pytest.mark.asyncio
+async def test_detail_returns_tickets_and_boards(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip)
+
+    body = _detail(api, trip)
+
+    t = body["trip"]["tickets"][0]
+    assert (t["kind"], t["status"], t["price"], t["basis"]) == ("round_trip", "ok", "1446.00", "cheapest")
+    assert t["leg_ids"] == [leg["id"] for leg in body["trip"]["legs"]]
+    assert [o["key"] for o in body["trip"]["legs"][0]["board"]["options"]] == [f"{OUT}:UA837", f"{OUT}:NH7"]
+    assert body["trip"]["legs"][1]["board"]["stale"] is False
+    assert body["price_history"][0]["flight_basis_key"] == body["trip"]["flight_basis_key"]
+    assert body["trip"]["flight_series_since"] == datetime.now(UTC).date().isoformat()
+
+
+@pytest.mark.asyncio
+async def test_status_is_pricing_just_after_a_pick_then_failed(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=1))
+    assert _pick(api, trip, 0, f"{OUT}:UA837").status_code == 200
+
+    [ticket] = _detail(api, trip)["trip"]["tickets"]
+    assert (ticket["status"], ticket["price"]) == ("pricing", None)
+
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    leg.picked_at = datetime.now(UTC) - timedelta(minutes=10)
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+    ticket.created_at = datetime.now(UTC) - timedelta(hours=1)
+    await test_session.commit()
+    assert _detail(api, trip)["trip"]["tickets"][0]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_status_is_pending_before_the_first_new_path_check(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+    ticket.created_at = datetime.now(UTC) - timedelta(hours=1)
+    test_session.add(PriceSnapshot(trip_id=uuid.UUID(trip["id"]), created_at=datetime.now(UTC), flight_price=Decimal("900")))
+    await test_session.commit()
+
+    body = _detail(api, trip)
+    assert body["trip"]["tickets"][0]["status"] == "pending"
+    assert body["trip"]["legs"][0]["board"] is None
+    assert body["trip"]["flight_series_since"] is None
+
+
+@pytest.mark.asyncio
+async def test_malformed_board_never_errors(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    valid = _opt("UA837", OUT, "1446.00")
+    await _check(test_session, trip, boards=({"x": 1}, [{"label": "no key"}, valid, "junk"]))
+
+    legs = _detail(api, trip)["trip"]["legs"]
+    assert legs[0]["board"]["options"] == []
+    assert [o["key"] for o in legs[1]["board"]["options"]] == [valid["key"]]
+
+
+@pytest.mark.asyncio
+async def test_return_board_is_stale_after_the_outbound_pick_changes(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip)
+    assert _pick(api, trip, 0, f"{OUT}:NH7").status_code == 200
+
+    board = _detail(api, trip)["trip"]["legs"][1]["board"]
+    assert (board["stale"], board["assumes_label"]) == (True, "UA837")
+
+
+@pytest.mark.asyncio
+async def test_board_older_than_a_newer_snapshot_is_dropped(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=2))
+    await _check(test_session, trip, boards=(OUT_BOARD,))
+
+    legs = _detail(api, trip)["trip"]["legs"]
+    assert legs[0]["board"] is not None
+    assert legs[1]["board"] is None
+
+
+@pytest.mark.asyncio
+async def test_newest_snapshot_carries_legacy_offers(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=2))
+    await _check(test_session, trip)
+
+    history = _detail(api, trip)["price_history"]
+    offers = history[0]["flight_offers"]
+    assert offers[0]["stable_key"] == f"f1:{OUT}:UA837|rt" and offers[0]["round_trip_total"] is True
+    assert offers[0]["return_flight"] is not None and offers[1]["return_flight"] is None
+    assert Decimal(offers[1]["price"]) == Decimal("1510.00")
+    assert history[1]["flight_offers"] == []
+
+
+@pytest.mark.asyncio
+async def test_flag_off_returns_legs_without_boards_or_tickets(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip)
+    await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
+
+    body = _detail(api, trip)
+    assert [leg["board"] for leg in body["trip"]["legs"]] == [None, None]
+    assert body["trip"]["tickets"] == []
+    assert body["trip"]["flight_basis_key"] is None
+    assert body["price_history"][0]["flight_offers"] == []
+
+
+@pytest.mark.asyncio
+async def test_separated_from_price_after_a_split(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=2))
+    assert _group(api, trip, 1, True).status_code == 200
+    assert _detail(api, trip)["trip"]["separated_from_price"] is None  # new tickets not priced yet
+
+    shape = await _shape(test_session, trip)
+    trip_id = uuid.UUID(trip["id"])
+    snapshot = PriceSnapshot(trip_id=trip_id, created_at=datetime.now(UTC), flight_basis_key=flight_basis_key(shape))
+    test_session.add(snapshot)
+    await test_session.flush()
+    for ticket in shape.tickets:
+        test_session.add(
+            SnapshotTicketPrice(snapshot_id=snapshot.id, ticket_id=ticket.id, trip_id=trip_id, created_at=snapshot.created_at,
+                                price=Decimal("700"), basis="cheapest", picks_key="", status="ok")
+        )
+    await test_session.commit()
+
+    body = _detail(api, trip)
+    assert [t["kind"] for t in body["trip"]["tickets"]] == ["one_way", "one_way"]
+    assert body["trip"]["separated_from_price"] == "1446.00"

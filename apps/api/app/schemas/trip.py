@@ -368,6 +368,17 @@ class TripDetail(TripResponse):
     # The alert in force once a side is bought, with why; None when the
     # stored notification_prefs apply as they are.
     alert_adjustment: AlertAdjustment | None = None
+    # The trip's flights with each one's newest option board (None with the
+    # multi_city_trips flag off, or before a check lists it).
+    legs: list["TripLegDetail"] = Field(default_factory=list)  # type: ignore[assignment]
+    # How the flights are booked, each with today's price. Empty with the flag off.
+    tickets: list["TripTicketOut"] = Field(default_factory=list)
+    # The flights question checks price now; a snapshot with the same key priced it.
+    flight_basis_key: str | None = None
+    # The day the unbroken run of checks for the current flights began.
+    flight_series_since: date | None = None
+    # The last price of the ticket a split replaced, once the new tickets are priced.
+    separated_from_price: Decimal | None = None
 
 
 class FlightSegment(BaseModel):
@@ -419,6 +430,68 @@ class FlightOffer(BaseModel):
     stable_key: str | None = None
 
 
+class LegOptionOut(BaseModel):
+    """One flight on a leg's board, priced the way it would be booked.
+
+    ``price_kind`` is "from" (the cheapest ticket that includes this flight),
+    "total" (the ticket with the other legs as assumed) or "one_way".
+    """
+
+    key: str
+    label: str
+    price: Decimal
+    price_kind: str = "from"
+    departure_time: str | None = None
+    arrival_time: str | None = None
+    duration_minutes: int | None = None
+    stops: int = 0
+    stop_airports: list[str] = Field(default_factory=list)
+    carriers: list[str] = Field(default_factory=list)
+    segments: list[FlightSegment] = Field(default_factory=list)
+
+
+class LegBoard(BaseModel):
+    """A leg's options from its newest check.
+
+    ``stale`` marks a return board priced with an outbound other than the one
+    now picked; ``assumes_label`` names the outbound it was priced with.
+    """
+
+    created_at: datetime
+    stale: bool = False
+    assumes_label: str | None = None
+    options: list[LegOptionOut] = Field(default_factory=list)
+
+
+class TripLegDetail(TripLegOut):
+    """A trip leg with its newest option board."""
+
+    board: LegBoard | None = None
+
+
+TicketStatus = Literal["ok", "pick_not_found", "failed", "paused", "pricing", "pending"]
+
+
+class TripTicketOut(BaseModel):
+    """One ticket of a trip and its price today.
+
+    ``pricing``: a change is being priced now. ``pending``: no check has priced
+    tickets for this trip yet. Otherwise the status of the newest check that
+    priced the current flights, or ``failed`` when none did.
+    """
+
+    id: uuid.UUID
+    position: int
+    kind: str
+    leg_ids: list[uuid.UUID] = Field(default_factory=list)
+    price: Decimal | None = None
+    cheapest_price: Decimal | None = None
+    basis: str | None = None
+    provider: str | None = None
+    priced_at: datetime | None = None
+    status: TicketStatus
+
+
 class HotelOffer(BaseModel):
     """Schema for a hotel offer."""
 
@@ -457,6 +530,8 @@ class PriceSnapshotResponse(BaseModel):
     flight_offers: list[FlightOffer] = Field(default_factory=list)
     hotel_offers: list[HotelOffer] = Field(default_factory=list)
     route_insights: RouteInsights | None = None
+    # The flights question this check priced (None before per-ticket pricing).
+    flight_basis_key: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -498,3 +573,7 @@ class TripStatusUpdate(BaseModel):
     status: Literal[TripStatus.ACTIVE, TripStatus.PAUSED] = Field(
         description="New status: 'active' or 'paused'",
     )
+
+
+TripDetail.model_rebuild()
+TripDetailResponse.model_rebuild()

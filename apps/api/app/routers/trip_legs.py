@@ -35,6 +35,7 @@ from app.schemas.base import APIResponse
 from app.schemas.trip import LegGroupingUpdate, LegPickUpdate, TripDetailResponse
 from app.services.temporal import trigger_price_check_workflow
 from app.services.trip_legs import ensure_trip_legs, set_separate
+from app.services.leg_boards import label_from_key
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +81,6 @@ async def _newest_board(db: AsyncSession, leg_id: uuid.UUID) -> list[dict[str, A
 
 def _find(board: list[dict[str, Any]], key: str) -> dict[str, Any] | None:
     return next((option for option in board if option.get("key") == key), None)
-
-
-def label_from_key(key: str) -> str:
-    """``2027-05-04:UA1,UA2`` -> ``UA1 + UA2``: a label when no board names the flight."""
-    return " + ".join(part for part in key.partition(":")[2].split(",") if part) or key
 
 
 async def _respond(db: AsyncSession, trip: Trip) -> APIResponse[TripDetailResponse]:

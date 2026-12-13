@@ -2722,6 +2722,133 @@
         "title": "InsightsSummary",
         "description": "A short summary across the user's trips: the assistant's text, or a plain fallback."
       },
+      "LegBoard": {
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          },
+          "assumes_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assumes Label"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/LegOptionOut"
+            },
+            "type": "array",
+            "title": "Options"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created_at"
+        ],
+        "title": "LegBoard",
+        "description": "A leg's options from its newest check.\n\n``stale`` marks a return board priced with an outbound other than the one\nnow picked; ``assumes_label`` names the outbound it was priced with."
+      },
+      "LegOptionOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Price"
+          },
+          "price_kind": {
+            "type": "string",
+            "title": "Price Kind",
+            "default": "from"
+          },
+          "departure_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
+          "arrival_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Time"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "stops": {
+            "type": "integer",
+            "title": "Stops",
+            "default": 0
+          },
+          "stop_airports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stop Airports"
+          },
+          "carriers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Carriers"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/FlightSegment"
+            },
+            "type": "array",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "price"
+        ],
+        "title": "LegOptionOut",
+        "description": "One flight on a leg's board, priced the way it would be booked.\n\n``price_kind`` is \"from\" (the cheapest ticket that includes this flight),\n\"total\" (the ticket with the other legs as assumed) or \"one_way\"."
+      },
       "MobileTokenRequest": {
         "properties": {
           "id_token": {
@@ -2915,6 +3042,17 @@
                 "type": "null"
               }
             ]
+          },
+          "flight_basis_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Basis Key"
           }
         },
         "type": "object",
@@ -3706,6 +3844,13 @@
             "type": "array",
             "title": "Purchases"
           },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/TripLegDetail"
+            },
+            "type": "array",
+            "title": "Legs"
+          },
           "is_round_trip": {
             "type": "boolean",
             "title": "Is Round Trip"
@@ -3770,6 +3915,48 @@
                 "type": "null"
               }
             ]
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/TripTicketOut"
+            },
+            "type": "array",
+            "title": "Tickets"
+          },
+          "flight_basis_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Basis Key"
+          },
+          "flight_series_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Series Since"
+          },
+          "separated_from_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separated From Price"
           }
         },
         "type": "object",
@@ -3916,6 +4103,144 @@
         "title": "TripInsight",
         "description": "One active trip's card. A side is None when the trip neither tracks nor bought it."
       },
+      "TripLegDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "depart_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart Date"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ticket Id"
+          },
+          "picked_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Key"
+          },
+          "picked_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Label"
+          },
+          "board": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegBoard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "origin",
+          "destination",
+          "depart_date",
+          "ticket_id"
+        ],
+        "title": "TripLegDetail",
+        "description": "A trip leg with its newest option board."
+      },
+      "TripLegOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "depart_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart Date"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ticket Id"
+          },
+          "picked_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Key"
+          },
+          "picked_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "origin",
+          "destination",
+          "depart_date",
+          "ticket_id"
+        ],
+        "title": "TripLegOut",
+        "description": "One flight of a trip as the user entered it, with the flight picked for it."
+      },
       "TripResponse": {
         "properties": {
           "id": {
@@ -4019,6 +4344,13 @@
             },
             "type": "array",
             "title": "Purchases"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/TripLegOut"
+            },
+            "type": "array",
+            "title": "Legs"
           }
         },
         "type": "object",
@@ -4062,6 +4394,110 @@
         ],
         "title": "TripStatusUpdate",
         "description": "Schema for updating trip status (pause/resume)."
+      },
+      "TripTicketOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "leg_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Leg Ids"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "cheapest_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheapest Price"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "priced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priced At"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "pick_not_found",
+              "failed",
+              "paused",
+              "pricing",
+              "pending"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "kind",
+          "status"
+        ],
+        "title": "TripTicketOut",
+        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now. ``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did."
       },
       "TripUpdate": {
         "properties": {
