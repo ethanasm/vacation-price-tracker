@@ -460,8 +460,9 @@ solutions cheapest first and takes each one that covers a board option not
 yet covered, up to 40 (`solutions_to_detail`); options past that go without
 middle-flight times and are counted in `activity.matrix_details.partial`, and `attach_segments` fills a leg only when the
 details list exactly its flights, ends and times. A multi-city price check or
-board load is therefore two Matrix calls. The details call is best effort: on
-any failure, a refused call included, the boards keep the search's two times
+board load is therefore two Matrix calls. The details call is best effort and
+capped at 5s (0.4s live for 15 solutions, against 43s for the search): on
+any failure, a refused call or the cap included, the boards keep the search's two times
 and the price stands. A middle flight's times are never filled any other way.
 `scripts/check_matrix.py` is the manual live check: pinned, open, connecting
 and per-cabin searches, then a details batch for the open economy search,

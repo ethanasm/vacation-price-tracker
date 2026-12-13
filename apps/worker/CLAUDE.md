@@ -145,7 +145,10 @@ open and the others pinned to their picks, and writes the leg's board. After
 either Matrix search the activity makes one more, best-effort call for the
 booking details of the solutions behind the board's options, so each flight
 carries its own airports and times (`_with_segments` in
-`activities/matrix_pricing.py`).
+`activities/matrix_pricing.py`). That call shares the search's activity and so
+holds the one Matrix slot, but for at most `DETAILS_TIMEOUT_SECONDS` (5s; it
+took 0.4s live for 15 solutions after a 43s search). Past that, or with too
+little of the activity left, the board is written with the search's times.
 
 ### RunOptimizerWorkflow (Phase 4)
 Surveys date ranges via the Skiplagged flexible calendar: generate up to 90 date

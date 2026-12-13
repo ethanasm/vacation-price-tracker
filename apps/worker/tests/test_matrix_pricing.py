@@ -267,6 +267,26 @@ async def test_a_slow_details_call_is_cut_off_and_the_price_kept(ber, monkeypatc
     assert [rec.error_type for rec in failed] == ["TimeoutError"]
 
 
+@pytest.mark.parametrize("left", [None, 1000.0])
+async def test_the_details_call_never_waits_past_its_cap(ber, monkeypatch, left):
+    import asyncio
+
+    monkeypatch.setattr(mp, "DETAILS_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(mp, "DETAILS_MIN_SECONDS", 0.0)
+    monkeypatch.setattr(mp, "_seconds_left", lambda: left)
+    original = ber.segment_details
+
+    async def slow(*args, **kwargs):
+        await asyncio.sleep(5)
+        return await original(*args, **kwargs)
+
+    ber.segment_details = slow
+    started = asyncio.get_running_loop().time()
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ber_ticket()})
+    assert asyncio.get_running_loop().time() - started < 2
+    assert (r["status"], r["price"]) == ("ok", "474.10")
+
+
 async def test_no_details_are_asked_with_too_little_time_left(ber, monkeypatch, caplog):
     caplog.set_level("INFO")
     monkeypatch.setattr(mp, "_seconds_left", lambda: mp.DETAILS_MARGIN_SECONDS + mp.DETAILS_MIN_SECONDS - 1)

@@ -110,10 +110,13 @@ async def _search(trip: TripDetails, legs: Sequence[LegData], picks: Sequence[st
     return _preferred(solutions, trip)
 
 
-# The details call gets what is left of the search's activity, less this margin for
-# writing the board, and is not made at all with less than DETAILS_MIN_SECONDS left.
+# The details call may hold up the price and the board for at most DETAILS_TIMEOUT_SECONDS
+# (measured live on 2026-12-13: 0.4s for 15 solutions, after a 43s search). It also gets
+# no more than what is left of the search's activity, less DETAILS_MARGIN_SECONDS for
+# writing the board, and is not made at all with less than DETAILS_MIN_SECONDS to spend.
+DETAILS_TIMEOUT_SECONDS = 5.0
 DETAILS_MARGIN_SECONDS = 8.0
-DETAILS_MIN_SECONDS = 10.0
+DETAILS_MIN_SECONDS = 1.0
 
 
 def _seconds_left() -> float | None:
@@ -139,7 +142,8 @@ async def _with_segments(
     Best effort: any failure, a refused call included, leaves the solutions
     as the search listed them. Nothing is asked in mock mode. The call shares
     the search's activity, so it is cut off before that activity's limit: a
-    slow details call must not cost the price the search already found.
+    slow details call must not cost the price the search already found, and
+    it holds the one Matrix slot for at most a few seconds.
     """
     if settings.mock_skiplagged_api or not solutions:
         return list(solutions)
@@ -163,14 +167,14 @@ async def _with_segments(
         [(leg["origin"], leg["destination"], leg["depart_date"], pick) for leg, pick in zip(legs, picks, strict=True)]
     )
     left = _seconds_left()
-    budget = None if left is None else left - DETAILS_MARGIN_SECONDS
-    if budget is not None and budget < DETAILS_MIN_SECONDS:
+    budget = DETAILS_TIMEOUT_SECONDS if left is None else min(DETAILS_TIMEOUT_SECONDS, left - DETAILS_MARGIN_SECONDS)
+    if budget < DETAILS_MIN_SECONDS:
         logger.info(
             "No time left for Matrix booking details",
             extra={
                 "event": "activity.matrix_details.skipped",
                 "trip_id": trip["trip_id"],
-                "seconds_left": round(left, 1),
+                "seconds_left": None if left is None else round(left, 1),
             },
         )
         return list(solutions)
