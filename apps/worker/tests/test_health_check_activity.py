@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -67,14 +67,6 @@ class _BoomSession:
         return None
 
 
-class _RaisingGetRedis:
-    async def ping(self):
-        return True
-
-    async def get(self, _key):
-        raise RuntimeError("redis get boom")
-
-
 @pytest_asyncio.fixture
 async def configured(monkeypatch):
     import app.models  # noqa: F401 - register tables
@@ -90,6 +82,8 @@ async def configured(monkeypatch):
 
     monkeypatch.setattr(hc, "AsyncSessionLocal", factory)
     monkeypatch.setattr(hc, "redis_client", _FakeRedis())
+    # Baseline: nothing spent today on any backstop.
+    monkeypatch.setattr(hc, "global_budget_used", AsyncMock(return_value=0))
     # Baseline: Temporal up with a clean last refresh, so individual tests isolate
     # whatever they break. Override _connect_temporal to test the down path.
     monkeypatch.setattr(
@@ -236,16 +230,48 @@ async def test_redis_down_marks_fail(configured, monkeypatch):
     assert result["status"] == "fail"
 
 
+def _used(**by_metric):
+    async def used(metric):
+        return by_metric.get(metric, 0)
+
+    return used
+
+
 @pytest.mark.asyncio
 async def test_budget_warn_threshold(configured, monkeypatch):
-    # 90% of the Groq ceiling → warn (no fail elsewhere if snapshots present).
-    monkeypatch.setattr(hc.settings, "global_daily_groq_token_budget", 1000)
-    monkeypatch.setattr(hc, "redis_client", _FakeRedis(get_value="900"))
+    # 90% of the paid-API backstop (max_users x per-user cap) → warn.
+    monkeypatch.setattr(hc.settings, "max_users", 10)
+    monkeypatch.setattr(hc.settings, "user_daily_usd_cap", 1.0)
+    monkeypatch.setattr(hc, "global_budget_used", _used(paid_usd=9_000_000))
     monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
     result = await hc.run_health_check_activity()
     assert result["warn"] >= 1
+    assert result["status"] == "warn"
+
+
+@pytest.mark.asyncio
+async def test_budget_summaries_name_units(monkeypatch):
+    monkeypatch.setattr(hc, "global_budget_used", _used(paid_usd=1_250_000, skiplagged_calls=1500))
+
+    paid = await hc._check_budget("paid_api_budget", "paid_usd", 25_000_000, "Paid API spend", hc._dollars)
+    calls = await hc._check_budget("skiplagged_budget", "skiplagged_calls", 30_000, "Skiplagged calls")
+
+    assert paid["status"] == "ok" and paid["summary"] == "Paid API spend: $1.25/$25.00 (5%) today"
+    assert calls["status"] == "ok" and calls["summary"] == "Skiplagged calls: 1,500/30,000 (5%) today"
+
+
+@pytest.mark.asyncio
+async def test_budget_read_failure_is_unknown_not_a_crash(monkeypatch):
+    async def down(_metric):
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(hc, "global_budget_used", down)
+
+    check = await hc._check_budget("kiwi_budget", "kiwi_calls", 100, "Kiwi calls")
+
+    assert check["status"] == "unknown"
 
 
 @pytest.mark.asyncio
@@ -273,8 +299,9 @@ async def test_error_trips_and_failed_notifications_warn(configured, monkeypatch
 
 @pytest.mark.asyncio
 async def test_budget_fail_when_over_ceiling(configured, monkeypatch):
-    monkeypatch.setattr(hc.settings, "global_daily_skiplagged_call_budget", 100)
-    monkeypatch.setattr(hc, "redis_client", _FakeRedis(get_value="100"))
+    monkeypatch.setattr(hc.settings, "max_users", 1)
+    monkeypatch.setattr(hc.settings, "provider_daily_calls_per_user", 100)
+    monkeypatch.setattr(hc, "global_budget_used", _used(skiplagged_calls=100))
     monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
@@ -445,11 +472,14 @@ async def test_db_check_errors_handled(configured, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_budget_read_error_is_unknown(configured, monkeypatch):
-    monkeypatch.setattr(hc, "redis_client", _RaisingGetRedis())
+    async def read_fails(_metric):
+        raise RuntimeError("redis get boom")
+
+    monkeypatch.setattr(hc, "global_budget_used", read_fails)
     monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
-    assert result["unknown"] >= 2  # both budget checks → unknown
+    assert result["unknown"] >= 4  # every budget check → unknown
 
 
 @pytest.mark.asyncio
@@ -493,3 +523,107 @@ async def test_refresh_run_from_temporal_history(configured, monkeypatch):
     # database/redis/temporal/data_freshness/failed_trips/notifications/budgets/refresh_run ok,
     # error_volume unknown → rollup ok.
     assert result["status"] == "ok"
+
+
+# --- The owner's daily spend summary -----------------------------------------
+
+
+async def _spend_users(factory, *emails: str) -> list[User]:
+    async with factory() as session:
+        users = [User(email=email, google_sub=f"s-{uuid.uuid4()}") for email in emails]
+        session.add_all(users)
+        await session.commit()
+        return users
+
+
+async def _ledger_day(when: datetime, spend_by_user: dict[str, int], capped: tuple[str, ...] = ()) -> None:
+    from app.core import spend
+
+    day = spend.utc_day(when)
+    for user_id, micros in spend_by_user.items():
+        await spend._ledger.add(day, user_id, micros)
+    for user_id in capped:
+        await spend._ledger.mark_capped(day, user_id)
+
+
+@pytest.mark.asyncio
+async def test_spend_summary_reports_yesterdays_total_top_five_and_cap_hits(configured, monkeypatch):
+    monkeypatch.setattr(hc.settings, "user_daily_usd_cap", 0.5)
+    now = datetime(2026, 12, 13, 6, 5, tzinfo=UTC)
+    users = await _spend_users(configured, *[f"u{n}@example.com" for n in range(7)])
+    ids = [str(user.id) for user in users]
+    yesterday = {ids[0]: 500_000, ids[1]: 310_000, ids[2]: 120_000, ids[3]: 90_000, ids[4]: 40_000, ids[5]: 10_000}
+    await _ledger_day(datetime(2026, 12, 12, 15, tzinfo=UTC), yesterday, capped=(ids[0],))
+    # Today's and the day before's spend are not yesterday's.
+    await _ledger_day(now, {ids[6]: 9_000_000})
+    await _ledger_day(datetime(2026, 12, 11, 23, 59, tzinfo=UTC), {ids[6]: 9_000_000}, capped=(ids[6],))
+
+    check = await hc._check_spend_yesterday(now)
+
+    assert check["name"] == "spend_yesterday" and check["status"] == "ok"
+    assert check["summary"] == (
+        "Paid spend yesterday: $1.07 across 6 users. "
+        "Top: u0@example.com $0.50, u1@example.com $0.31, u2@example.com $0.12, "
+        "u3@example.com $0.09, u4@example.com $0.04. "
+        "Hit the $0.50 cap: u0@example.com."
+    )
+    assert check["detail"] == {"total_micros": 1_070_000, "spenders": 6, "capped": 1}
+    # Logs get counts, not addresses.
+    assert check["log_summary"] == "Paid spend yesterday: $1.07 across 6 users. 1 hit the cap."
+
+
+@pytest.mark.asyncio
+async def test_spend_summary_on_a_day_with_no_spend(configured):
+    check = await hc._check_spend_yesterday(datetime(2026, 12, 13, 6, 5, tzinfo=UTC))
+
+    assert check["status"] == "ok"
+    assert check["summary"] == "Paid spend yesterday: $0.00 across 0 users. No one hit the cap."
+
+
+@pytest.mark.asyncio
+async def test_spend_summary_names_a_deleted_account_without_failing(configured):
+    now = datetime(2026, 12, 13, 6, 5, tzinfo=UTC)
+    await _ledger_day(datetime(2026, 12, 12, 9, tzinfo=UTC), {str(uuid.uuid4()): 250_000})
+
+    check = await hc._check_spend_yesterday(now)
+
+    assert check["summary"] == (
+        "Paid spend yesterday: $0.25 across 1 user. Top: deleted account $0.25. No one hit the cap."
+    )
+
+
+@pytest.mark.asyncio
+async def test_spend_summary_is_unknown_when_the_ledger_cannot_be_read(configured, monkeypatch):
+    from app.core import spend
+
+    class Broken:
+        async def by_user(self, _day):
+            raise ConnectionError("redis down")
+
+    monkeypatch.setattr(spend, "_ledger", Broken())
+
+    check = await hc._check_spend_yesterday(datetime(2026, 12, 13, 6, 5, tzinfo=UTC))
+
+    assert check["status"] == "unknown"
+    assert "Spend ledger read failed" in check["summary"]
+
+
+@pytest.mark.asyncio
+async def test_the_digest_email_names_spenders_and_the_log_does_not(configured, monkeypatch, caplog):
+    fake = _FakeResend()
+    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+    await _seed(configured, snapshots_24h=2)
+    [spender] = await _spend_users(configured, "spender@example.com")
+    await _ledger_day(datetime.now(UTC) - timedelta(days=1), {str(spender.id): 420_000}, capped=(str(spender.id),))
+
+    with caplog.at_level("INFO", logger=hc.logger.name):
+        result = await hc.run_health_check_activity()
+
+    assert result["sent"] == 1
+    html = fake.calls[0]["html"]
+    assert "Paid spend yesterday: $0.42 across 1 user" in html
+    assert "spender@example.com" in html
+    logged = [r.getMessage() for r in caplog.records if getattr(r, "event", "") == "health.check.spend_yesterday.ok"]
+    assert logged == ["Health check spend_yesterday: ok — Paid spend yesterday: $0.42 across 1 user. 1 hit the cap."]
+    assert not any("spender@example.com" in r.getMessage() for r in caplog.records)
+

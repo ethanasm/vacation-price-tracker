@@ -11,19 +11,23 @@ showbook's skip semantics); DB/infra checks run without Axiom.
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from app.clients.axiom_query import query_count
 from app.clients.email import EmailSendError, ResendClient
-from app.core.cache_keys import CacheKeys
+from app.core import spend
 from app.core.config import settings
 from app.core.constants import NotificationStatus, TripStatus
 from app.core.feature_flags import list_feature_flags
+from app.core.quota import global_budget_used
+from app.core.spend import GLOBAL_USD
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.notification_outbox import NotificationOutbox
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.user import User
 from app.services.email_render import CheckResult, render_health_digest
 from sqlalchemy import func, text
 from sqlmodel import select
@@ -168,14 +172,23 @@ async def _check_notifications() -> CheckResult:
         return _errored("notifications", "fail", f"Outbox query failed: {exc}", exc)
 
 
-async def _check_budget(name: str, metric: str, limit: int, label: str) -> CheckResult:
+def _count(value: int) -> str:
+    return f"{value:,}"
+
+
+def _dollars(micros: int) -> str:
+    return f"${micros / 1_000_000:,.2f}"
+
+
+async def _check_budget(
+    name: str, metric: str, limit: int, label: str, fmt: Callable[[int], str] = _count
+) -> CheckResult:
+    """Today's use of one global backstop, read from the counter the breaker uses."""
     try:
-        day = datetime.now(UTC).strftime("%Y%m%d")
-        raw = await redis_client.get(CacheKeys.global_budget(metric, day))
-        used = int(raw) if raw else 0
+        used = await global_budget_used(metric)
         pct = (used / limit * 100) if limit else 0.0
         detail = {"used": used, "limit": limit, "pct": round(pct, 1)}
-        summary = f"{label}: {used:,}/{limit:,} ({pct:.0f}%) today"
+        summary = f"{label}: {fmt(used)}/{fmt(limit)} ({pct:.0f}%) today"
         if limit and used >= limit:
             return _result(name, "fail", f"{summary} — breaker tripped", detail)
         if pct >= 80:
@@ -183,6 +196,62 @@ async def _check_budget(name: str, metric: str, limit: int, label: str) -> Check
         return _result(name, "ok", summary, detail)
     except Exception as exc:
         return _errored(name, "unknown", f"{label} budget read failed: {exc}", exc)
+
+
+#: Users named in the daily spend summary.
+_SPEND_TOP_USERS = 5
+
+
+async def _emails_by_id(user_ids: set[str]) -> dict[str, str]:
+    if not user_ids:
+        return {}
+    async with AsyncSessionLocal() as session:
+        rows = (await session.execute(select(User.id, User.email))).all()
+    return {str(user_id): email for user_id, email in rows if str(user_id) in user_ids}
+
+
+async def _check_spend_yesterday(now: datetime) -> CheckResult:
+    """Yesterday's paid spend: the total, the top spenders, and who hit the cap.
+
+    The owner's daily spend summary. Read from the spend ledger
+    (``app.core.spend``), which keeps each UTC day for three days. Always
+    ``ok``: a user stopped at the cap is the cap working. ``unknown`` when the
+    ledger cannot be read. The email names users by address; the logged
+    summary carries only counts.
+    """
+    name = "spend_yesterday"
+    try:
+        report = await spend.spend_report(spend.utc_day(now - timedelta(days=1)))
+        top = report.top(_SPEND_TOP_USERS)
+        spenders = sum(1 for micros in report.by_user.values() if micros > 0)
+        emails = await _emails_by_id({user_id for user_id, _ in top} | set(report.capped))
+
+        def who(user_id: str) -> str:
+            return emails.get(user_id, "deleted account")
+
+        counts = (
+            f"Paid spend yesterday: {_dollars(report.total)} across "
+            f"{spenders} user{'' if spenders == 1 else 's'}"
+        )
+        parts = [counts]
+        if top:
+            parts.append("Top: " + ", ".join(f"{who(user_id)} {_dollars(micros)}" for user_id, micros in top))
+        capped = sorted(who(user_id) for user_id in report.capped)
+        parts.append(
+            f"Hit the {_dollars(settings.user_daily_usd_cap_micros)} cap: {', '.join(capped)}"
+            if capped
+            else "No one hit the cap"
+        )
+        result = _result(
+            name,
+            "ok",
+            ". ".join(parts) + ".",
+            {"total_micros": report.total, "spenders": spenders, "capped": len(report.capped)},
+        )
+        result["log_summary"] = f"{counts}. {len(report.capped)} hit the cap."
+        return result
+    except Exception as exc:
+        return _errored(name, "unknown", f"Spend ledger read failed: {exc}", exc)
 
 
 def _summarize_chained_refresh(refresh_summary: dict) -> CheckResult:
@@ -336,19 +405,30 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             _check_failed_trips(),
             _check_notifications(),
             _check_budget(
-                "groq_budget", "groq_tokens", settings.global_daily_groq_token_budget, "Groq tokens"
+                "paid_api_budget",
+                GLOBAL_USD,
+                settings.global_daily_usd_budget_micros,
+                "Paid API spend",
+                _dollars,
             ),
+            _check_spend_yesterday(now),
             _check_budget(
                 "skiplagged_budget",
                 "skiplagged_calls",
-                settings.global_daily_skiplagged_call_budget,
+                settings.global_daily_provider_call_budget,
                 "Skiplagged calls",
             ),
             _check_budget(
                 "kiwi_budget",
                 "kiwi_calls",
-                settings.global_daily_skiplagged_call_budget,
+                settings.global_daily_provider_call_budget,
                 "Kiwi calls",
+            ),
+            _check_budget(
+                "google_budget",
+                "fast_flights_calls",
+                settings.global_daily_provider_call_budget,
+                "Google calls",
             ),
             _refresh_run_check(temporal_client, refresh_summary),
             _check_error_volume(),
@@ -369,7 +449,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             "Health check %s: %s — %s",
             check["name"],
             check["status"],
-            check["summary"],
+            check.get("log_summary", check["summary"]),
             extra={
                 "event": f"health.check.{check['name']}.{check['status']}",
                 "status": check["status"],

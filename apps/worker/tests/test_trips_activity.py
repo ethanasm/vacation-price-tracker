@@ -87,7 +87,7 @@ async def test_get_active_trips(monkeypatch):
 @pytest.mark.asyncio
 async def test_get_all_user_ids_with_active_trips(monkeypatch):
     user_ids = [uuid.uuid4(), uuid.uuid4(), uuid.uuid4()]
-    session = DummySession(user_ids)
+    session = DummySession([(user_id, f"user{n}@example.com", True) for n, user_id in enumerate(user_ids)])
     monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await trips_activity.get_all_user_ids_with_active_trips()
@@ -96,9 +96,33 @@ async def test_get_all_user_ids_with_active_trips(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_get_all_user_ids_skips_users_who_can_no_longer_sign_in(monkeypatch, caplog):
+    """Turned off by an admin, removed from the allowlist, or blocked: their trips stop being refreshed."""
+    kept, removed, blocked, unapproved = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    rows = [
+        (kept, "kept@example.com", True),
+        (removed, "removed@example.com", True),
+        (blocked, "blocked@example.com", True),
+        (unapproved, "kept@example.com", False),
+    ]
+    monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(DummySession(rows)))
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "auth_allowed_emails", "kept@example.com,blocked@example.com")
+    monkeypatch.setattr(settings, "auth_blocked_emails", "Blocked@example.com")
+
+    with caplog.at_level("INFO", logger=trips_activity.logger.name):
+        result = await trips_activity.get_all_user_ids_with_active_trips()
+
+    assert result == [str(kept)]
+    [record] = [r for r in caplog.records if getattr(r, "event", "") == "trips.users.not_admitted"]
+    assert record.count == 3
+
+
+@pytest.mark.asyncio
 async def test_get_all_user_ids_tags_langfuse_trace(monkeypatch):
     user_ids = [uuid.uuid4()]
-    session = DummySession(user_ids)
+    session = DummySession([(user_id, "someone@example.com", True) for user_id in user_ids])
     monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     trace_updates: list[dict] = []

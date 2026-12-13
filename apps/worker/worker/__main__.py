@@ -22,6 +22,7 @@ from worker.activities.notifications import (
     send_user_digest_activity,
 )
 from worker.activities.price_check import (
+    admit_price_check_activity,
     fetch_flights_activity,
     fetch_hotels_activity,
     fetch_route_insights_activity,
@@ -78,6 +79,7 @@ async def main() -> None:
             expire_past_trips,
             clear_refresh_lock,
             load_trip_details,
+            admit_price_check_activity,
             fetch_flights_activity,
             fetch_hotels_activity,
             fetch_route_insights_activity,

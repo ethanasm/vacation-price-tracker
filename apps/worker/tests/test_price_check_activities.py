@@ -12,6 +12,8 @@ from app.core.errors import GlobalBudgetExceeded
 from worker.activities import price_check as pc
 from worker.types import TripDetails
 
+OWNER_ID = uuid.UUID("00000000-0000-0000-0000-0000000000b1")
+
 
 @dataclass
 class DummyResult:
@@ -115,6 +117,7 @@ async def test_load_trip_details(monkeypatch):
     trip_id = uuid.uuid4()
     trip = SimpleNamespace(
         id=trip_id,
+        user_id=OWNER_ID,
         origin_airport="SFO",
         destination_code="MCO",
         is_round_trip=True,
@@ -140,7 +143,7 @@ async def test_load_trip_details(monkeypatch):
         min_star_rating=None,
     )
 
-    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(hotel_prefs), DummyResult([])])
+    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(hotel_prefs), DummyResult([]), DummyResult("owner@example.com")])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
@@ -159,6 +162,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
     trip_id = uuid.uuid4()
     trip = SimpleNamespace(
         id=trip_id,
+        user_id=OWNER_ID,
         origin_airport="SFO",
         destination_code="MCO",
         is_round_trip=True,
@@ -178,7 +182,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
         min_star_rating=None,
     )
 
-    session = DummySession(trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([])])
+    session = DummySession(trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([]), DummyResult("owner@example.com")])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
@@ -202,6 +206,7 @@ async def test_load_trip_details_reports_a_bought_side_as_untracked(monkeypatch,
     trip_id = uuid.uuid4()
     trip = SimpleNamespace(
         id=trip_id,
+        user_id=OWNER_ID,
         origin_airport="SFO",
         destination_code="MCO",
         is_round_trip=True,
@@ -211,7 +216,7 @@ async def test_load_trip_details_reports_a_bought_side_as_untracked(monkeypatch,
         track_flights=True,
         track_hotels=True,
     )
-    session = DummySession(trip, [DummyResult(None), DummyResult(None), DummyResult(bought)])
+    session = DummySession(trip, [DummyResult(None), DummyResult(None), DummyResult(bought), DummyResult("owner@example.com")])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
@@ -225,6 +230,7 @@ async def test_load_trip_details_one_way(monkeypatch):
     trip_id = uuid.uuid4()
     trip = SimpleNamespace(
         id=trip_id,
+        user_id=OWNER_ID,
         origin_airport="SFO",
         destination_code="MCO",
         is_round_trip=False,
@@ -241,7 +247,7 @@ async def test_load_trip_details_one_way(monkeypatch):
         cabin=CabinClass.ECONOMY,
     )
 
-    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(None), DummyResult([])])
+    session = DummySession(trip, [DummyResult(flight_prefs), DummyResult(None), DummyResult([]), DummyResult("owner@example.com")])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
@@ -1358,6 +1364,31 @@ async def test_fetch_flights_budget_exceeded_is_non_retryable(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error_name", ["DailyLimitReached", "MeterUnavailable"])
+async def test_fetch_flights_user_budget_and_meter_stops_are_non_retryable(monkeypatch, error_name):
+    """The owner's own budget and an unreadable meter stop the fetch like the breaker does."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.core import errors
+    from temporalio.exceptions import ApplicationError
+
+    error = (
+        errors.DailyLimitReached("price_checks", 3600)
+        if error_name == "DailyLimitReached"
+        else errors.MeterUnavailable()
+    )
+    mock_client = AsyncMock()
+    mock_client.search_flights_all = AsyncMock(side_effect=error)
+    _patch_flag_session(monkeypatch)
+    with patch("worker.activities.price_check.SkiplaggedClient", return_value=mock_client):  # noqa: SIM117
+        with pytest.raises(ApplicationError) as exc_info:
+            await pc.fetch_flights_activity(_trip_details())
+
+    assert exc_info.value.non_retryable is True
+    assert exc_info.value.type == error_name
+
+
+@pytest.mark.asyncio
 async def test_fetch_hotels_budget_exceeded_is_non_retryable(monkeypatch):
     """Hotel fetch also marks a tripped budget non-retryable."""
     from unittest.mock import AsyncMock, patch
@@ -1904,3 +1935,320 @@ def test_offer_dict_stores_the_clients_worst_leg_stops():
     assert offer["stops"] == 1
     assert offer["outbound_stops"] == 0
     assert offer["return_stops"] == 1
+
+
+# --- Who pays: owner attribution, the admission gate, the insights cache ---------
+
+
+@pytest.mark.asyncio
+async def test_load_trip_details_names_the_owner_and_their_exemption(monkeypatch):
+    trip_id = uuid.uuid4()
+    trip = SimpleNamespace(
+        id=trip_id,
+        user_id=OWNER_ID,
+        origin_airport="SFO",
+        destination_code="MCO",
+        is_round_trip=False,
+        depart_date=date(2026, 2, 1),
+        return_date=None,
+        adults=1,
+        track_flights=True,
+        track_hotels=False,
+    )
+    monkeypatch.setattr(pc.settings, "cost_cap_exempt_emails", "Owner@Example.com")
+    session = DummySession(
+        trip, [DummyResult(None), DummyResult(None), DummyResult([]), DummyResult("owner@example.com")]
+    )
+    monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
+
+    result = await pc.load_trip_details(str(trip_id))
+
+    assert result["user_id"] == str(OWNER_ID)
+    assert result["owner_exempt"] is True
+
+
+@pytest.mark.asyncio
+async def test_owner_subject_comes_from_the_payload_without_a_lookup(monkeypatch):
+    async def no_lookup(_trip_id):
+        raise AssertionError("the payload names the owner; no database read")
+
+    monkeypatch.setattr(pc, "_load_owner_subject", no_lookup)
+    trip = _trip_details() | {"user_id": "owner-1", "owner_exempt": True}
+
+    assert await pc._owner_subject(trip) == pc.spend.Subject(user_id="owner-1", exempt=True)
+
+
+class _RowResult:
+    def __init__(self, row) -> None:
+        self._row = row
+
+    def first(self):
+        return self._row
+
+
+class _RowSession:
+    def __init__(self, row) -> None:
+        self._row = row
+
+    async def execute(self, *_args, **_kwargs):
+        return _RowResult(self._row)
+
+
+@pytest.mark.asyncio
+async def test_owner_subject_is_looked_up_for_a_payload_without_user_id(monkeypatch):
+    """Payloads loaded before `user_id` existed fall back to the database."""
+    lookup = pc._load_owner_subject.__wrapped__
+    monkeypatch.setattr(pc, "_load_owner_subject", lookup)
+    monkeypatch.setattr(pc.settings, "cost_cap_exempt_emails", "boss@example.com")
+    monkeypatch.setattr(
+        pc, "AsyncSessionLocal", lambda: DummySessionManager(_RowSession((OWNER_ID, "boss@example.com")))
+    )
+
+    subject = await pc._owner_subject(_trip_details())
+
+    assert subject == pc.spend.Subject(user_id=str(OWNER_ID), exempt=True)
+
+
+@pytest.mark.asyncio
+async def test_owner_lookup_fails_when_the_trip_is_gone(monkeypatch):
+    lookup = pc._load_owner_subject.__wrapped__
+    monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(_RowSession(None)))
+
+    with pytest.raises(ValueError, match="owner not found"):
+        await lookup(str(uuid.uuid4()))
+
+
+@pytest.mark.asyncio
+async def test_fetch_activities_bill_provider_calls_to_the_trip_owner(monkeypatch):
+    """Cron or manual, the check's calls are charged to the trip's owner."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.schemas.flight_search import FlightSearchResult
+    from app.schemas.hotel_search import HotelSearchResult
+
+    billed: list = []
+
+    async def flights(**_kwargs):
+        billed.append(("flights", pc.spend.current_subject()))
+        return FlightSearchResult(
+            flights=[], origin="SFO", destination="MCO", departure_date="2026-02-01", total_results=0
+        )
+
+    async def hotels(**_kwargs):
+        billed.append(("hotels", pc.spend.current_subject()))
+        return HotelSearchResult(
+            hotels=[], city="MCO", checkin="2026-02-01", checkout="2026-02-08", total_results=0
+        )
+
+    async def insights(**_kwargs):
+        billed.append(("insights", pc.spend.current_subject()))
+        return None
+
+    client = AsyncMock()
+    client.search_flights_all = AsyncMock(side_effect=flights)
+    client.search_hotels_all = AsyncMock(side_effect=hotels)
+    google = AsyncMock()
+    google.fetch_route_insights = AsyncMock(side_effect=insights)
+    trip = _trip_details() | {"user_id": "owner-7", "owner_exempt": False}
+    _patch_flag_session(monkeypatch)
+
+    with (
+        patch("worker.activities.price_check.SkiplaggedClient", return_value=client),
+        patch("worker.activities.price_check.FastFlightsClient", return_value=google),
+    ):
+        await pc.fetch_flights_activity(trip)
+        await pc.fetch_hotels_activity(trip)
+        await pc.fetch_route_insights_activity(trip)
+
+    owner = pc.spend.Subject(user_id="owner-7")
+    assert billed == [("flights", owner), ("hotels", owner), ("insights", owner)]
+
+
+@pytest.mark.asyncio
+async def test_owner_out_of_provider_calls_stops_the_fetch_without_a_retry(monkeypatch):
+    """The real Skiplagged chokepoint refuses the call once the owner's day is used up."""
+    from app.clients.skiplagged import SkiplaggedClient
+    from temporalio.exceptions import ApplicationError
+
+    monkeypatch.setattr(pc.settings, "provider_daily_calls_per_user", 0)
+    client = SkiplaggedClient()
+
+    async def must_not_send(*_args, **_kwargs):
+        raise AssertionError("no request may leave once the budget is used up")
+
+    monkeypatch.setattr(client, "_send_request", must_not_send, raising=False)
+    monkeypatch.setattr(pc, "SkiplaggedClient", lambda: client)
+    trip = _trip_details() | {"user_id": "owner-broke", "owner_exempt": False}
+
+    with pytest.raises(ApplicationError) as refused:
+        await pc.fetch_hotels_activity(trip)
+
+    assert refused.value.non_retryable is True
+    assert refused.value.type == "DailyLimitReached"
+
+
+@pytest.mark.asyncio
+async def test_admit_price_check_admits_an_owner_with_budget():
+    trip = _trip_details() | {"user_id": "owner-ok", "owner_exempt": False}
+
+    assert await pc.admit_price_check_activity(trip) == {"admitted": True, "reason": None}
+
+
+@pytest.mark.asyncio
+async def test_admit_price_check_skips_an_owner_who_is_out_of_calls(monkeypatch, caplog):
+    """Fewer than one check's worth of calls left: skipped, with one log line."""
+    monkeypatch.setattr(pc.settings, "provider_daily_calls_per_user", pc.spend.PRICE_CHECK_CALLS + 5)
+    trip = _trip_details() | {"user_id": "owner-low", "owner_exempt": False}
+    with pc.spend.bill_to(pc.spend.Subject(user_id="owner-low")):
+        for _ in range(6):
+            await pc.spend.charge_provider_call("skiplagged")
+
+    with caplog.at_level("INFO", logger=pc.logger.name):
+        result = await pc.admit_price_check_activity(trip)
+
+    assert result == {"admitted": False, "reason": "provider_budget"}
+    [record] = [r for r in caplog.records if getattr(r, "event", "") == "price_check.skipped_budget"]
+    assert (record.user_id, record.remaining, record.needed) == ("owner-low", 29, 30)
+
+
+@pytest.mark.asyncio
+async def test_admit_price_check_one_users_spend_does_not_block_another(monkeypatch):
+    """Budgets are per user: there is no pool another user can drain."""
+    monkeypatch.setattr(pc.settings, "provider_daily_calls_per_user", pc.spend.PRICE_CHECK_CALLS)
+    with pc.spend.bill_to(pc.spend.Subject(user_id="heavy")):
+        for _ in range(pc.spend.PRICE_CHECK_CALLS):
+            await pc.spend.charge_provider_call("skiplagged")
+
+    heavy = await pc.admit_price_check_activity(_trip_details() | {"user_id": "heavy"})
+    light = await pc.admit_price_check_activity(_trip_details() | {"user_id": "light"})
+
+    assert heavy["admitted"] is False
+    assert light["admitted"] is True
+
+
+@pytest.mark.asyncio
+async def test_admit_price_check_always_admits_an_exempt_owner(monkeypatch):
+    monkeypatch.setattr(pc.settings, "provider_daily_calls_per_user", 0)
+    trip = _trip_details() | {"user_id": "the-owner", "owner_exempt": True}
+
+    assert (await pc.admit_price_check_activity(trip))["admitted"] is True
+
+
+@pytest.mark.asyncio
+async def test_admit_price_check_admits_in_mock_mode_without_reading_the_meter(monkeypatch):
+    monkeypatch.setattr(pc.settings, "mock_skiplagged_api", True)
+    monkeypatch.setattr(pc.settings, "provider_daily_calls_per_user", 0)
+
+    assert (await pc.admit_price_check_activity(_trip_details()))["admitted"] is True
+
+
+@pytest.mark.asyncio
+async def test_admit_price_check_raises_when_the_meter_is_down(monkeypatch):
+    """An unreadable meter is not an admission; Temporal retries the activity."""
+    from app.core.errors import MeterUnavailable
+
+    async def down(_subject):
+        raise MeterUnavailable()
+
+    monkeypatch.setattr(pc.spend, "provider_calls_remaining", down)
+
+    with pytest.raises(MeterUnavailable):
+        await pc.admit_price_check_activity(_trip_details() | {"user_id": "owner-x"})
+
+
+def _insights_fixture():
+    from app.clients.fast_flights_parser import ParsedPriceInsights
+
+    return ParsedPriceInsights(
+        price_level="low",
+        price_level_code=1,
+        lowest_price=640,
+        typical_low=700,
+        typical_high=950,
+        history=[(date(2026, 1, 10), 720)],
+    )
+
+
+@pytest.mark.asyncio
+async def test_route_insights_are_cached_for_24h_per_query(monkeypatch, _no_route_insights_cache):
+    """The second check of the same query inside a day sends nothing to Google."""
+    stub, _ = _route_insights_stub(monkeypatch, return_value=_insights_fixture())
+    trip = _trip_details()
+
+    first = await pc.fetch_route_insights_activity(trip)
+    second = await pc.fetch_route_insights_activity(_trip_details() | {"trip_id": "another-users-trip"})
+
+    assert first == second and first is not None
+    assert stub.fetch_route_insights.await_count == 1
+    [(args, kwargs)] = [(c.args, c.kwargs) for c in _no_route_insights_cache.set.await_args_list]
+    assert args[0].startswith("insights:route:") and kwargs == {"ex": 24 * 3600}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"depart_date": "2026-02-02"},
+        {"return_date": "2026-02-09"},
+        {"destination_code": "LAX"},
+        {"adults": 3},
+        {"is_round_trip": False},
+        {"flight_prefs": {"airlines": ["DL"], "stops_mode": "any", "max_stops": None, "cabin": "economy"}},
+        {"flight_prefs": {"airlines": ["UA"], "stops_mode": "nonstop", "max_stops": None, "cabin": "economy"}},
+        {"flight_prefs": {"airlines": ["UA"], "stops_mode": "any", "max_stops": None, "cabin": "business"}},
+    ],
+)
+async def test_route_insights_cache_key_follows_the_query(change):
+    assert pc._route_insights_cache_key(_trip_details() | change) != pc._route_insights_cache_key(_trip_details())
+
+
+def test_route_insights_cache_key_ignores_the_trip_and_its_owner():
+    base = _trip_details()
+    other = base | {"trip_id": "x", "user_id": "someone-else", "track_hotels": False}
+
+    assert pc._route_insights_cache_key(base) == pc._route_insights_cache_key(other)
+
+
+@pytest.mark.asyncio
+async def test_route_insights_with_nothing_from_google_are_not_cached(monkeypatch, _no_route_insights_cache):
+    stub, _ = _route_insights_stub(monkeypatch, return_value=None)
+
+    assert await pc.fetch_route_insights_activity(_trip_details()) is None
+    assert await pc.fetch_route_insights_activity(_trip_details()) is None
+
+    assert stub.fetch_route_insights.await_count == 2
+    _no_route_insights_cache.set.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_route_insights_survive_a_cache_that_is_down(monkeypatch, _no_route_insights_cache, caplog):
+    """The cache is an optimization: a Redis error is a miss, then an unsaved result."""
+    from unittest.mock import AsyncMock
+
+    _no_route_insights_cache.get = AsyncMock(side_effect=RuntimeError("redis down"))
+    _no_route_insights_cache.set = AsyncMock(side_effect=RuntimeError("redis down"))
+    stub, _ = _route_insights_stub(monkeypatch, return_value=_insights_fixture())
+
+    with caplog.at_level("WARNING", logger=pc.logger.name):
+        result = await pc.fetch_route_insights_activity(_trip_details())
+
+    assert result is not None and result["price_level"] == "low"
+    ops = [r.op for r in caplog.records if getattr(r, "event", "") == "activity.route_insights.cache_failed"]
+    assert ops == ["read", "write"]
+
+
+@pytest.mark.asyncio
+async def test_route_insights_are_skipped_when_the_google_share_is_used_up(monkeypatch):
+    """The real Google chokepoint refuses; the activity returns None and the check carries on."""
+    from app.clients.fast_flights import FastFlightsClient
+
+    monkeypatch.setattr(pc.settings, "google_daily_calls_per_user", 0)
+    client = FastFlightsClient()
+
+    async def must_not_fetch(*_args, **_kwargs):
+        raise AssertionError("no request to Google once the share is used up")
+
+    monkeypatch.setattr(client, "_fetch_page_html", must_not_fetch, raising=False)
+    monkeypatch.setattr(pc, "FastFlightsClient", lambda: client)
+
+    assert await pc.fetch_route_insights_activity(_trip_details() | {"user_id": "owner-g"}) is None
