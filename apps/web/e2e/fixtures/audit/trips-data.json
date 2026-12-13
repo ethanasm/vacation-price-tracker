@@ -35,6 +35,40 @@
             "purchases": []
           },
           {
+            "id": "trip-mc",
+            "name": "Europe summer",
+            "origin_airport": "SFO",
+            "destination_code": "SFO",
+            "depart_date": "2027-08-20",
+            "return_date": "2027-09-03",
+            "status": "active",
+            "track_flights": true,
+            "track_hotels": false,
+            "current_flight_price": "1845",
+            "current_hotel_price": null,
+            "total_price": "1845",
+            "last_refreshed": "2026-12-10T09:00:00Z",
+            "purchases": [],
+            "legs": [
+              {
+                "origin": "SFO",
+                "destination": "BER"
+              },
+              {
+                "origin": "BER",
+                "destination": "MUC"
+              },
+              {
+                "origin": "MUC",
+                "destination": "LIS"
+              },
+              {
+                "origin": "LIS",
+                "destination": "SFO"
+              }
+            ]
+          },
+          {
             "id": "trip-b",
             "name": "Lisbon with the whole extended family for the reunion weekend away, then Porto and the Douro valley.",
             "origin_airport": "SFO",
@@ -726,6 +760,14 @@
           "generated_at": "2026-12-10T09:00:00Z"
         },
         "meta": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/features",
+      "status": 200,
+      "body": {
+        "multi_city_trips": true
       }
     }
   ]

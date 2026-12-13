@@ -13,10 +13,13 @@ import { AUDIT_ROUTES } from "./audit-routes";
 /**
  * Responsive audit for the Wayfinding redesign.
  *
- * Every route in AUDIT_ROUTES is loaded at 390 / 820 / 1180 / 1440 in light and
- * dark and checked for horizontal overflow, touch targets under 44px high and
+ * Every route in AUDIT_ROUTES is loaded at 390 / 700 / 820 / 1100 / 1180 / 1440
+ * in light and dark and checked for horizontal overflow (the page's, and a
+ * trip row's past its own list, which scrolls by itself from 1100), the trip
+ * flights column's height against the panels on its left, touch targets under 44px high and
  * bare icon buttons, and visible controls whose text is under 4.5:1 against its
- * effective background; one extra pass at 390 with 200% zoom checks overflow only.
+ * effective background. Extra passes: chat open at 1100 and 1400 (signed-in routes)
+ * and 390 at 200% zoom check overflow and layout only.
  * Any finding fails the run. `redesign-fixmes.json` held the known failures
  * while the redesign was built; it is now empty, and a row in it fails too.
  *
@@ -39,10 +42,11 @@ import { AUDIT_ROUTES } from "./audit-routes";
  * its own tokens with the same secret (AUDIT_SECRET_KEY overrides the default).
  */
 
-const WIDTHS = [390, 820, 1180, 1440] as const;
+// 700 and 1100 are where the trip list is narrowest (the 1100 frame adds side columns).
+const WIDTHS = [390, 700, 820, 1100, 1180, 1440] as const;
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
-type Kind = "overflow" | "target" | "bare-icon" | "contrast";
+type Kind = "overflow" | "layout" | "target" | "bare-icon" | "contrast";
 
 const API_ORIGIN = process.env.AUDIT_API_ORIGIN ?? "http://audit-api.localhost:8999";
 const SECRET = process.env.AUDIT_SECRET_KEY ?? "audit-throwaway-secret";
@@ -181,14 +185,71 @@ interface RawFinding {
 /** Runs in the page: returns the audit findings for the current document. */
 function collectFindings(checks: { overflow: boolean; controls: boolean }): RawFinding[] {
   const findings: RawFinding[] = [];
+  const describe = (el: Element): string => {
+    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    const label = el.getAttribute("aria-label");
+    const cls = (el.getAttribute("class") ?? "").split(/\s+/)[0]?.slice(0, 40) ?? "";
+    return `<${el.tagName.toLowerCase()}${el.getAttribute("role") ? ` role=${el.getAttribute("role")}` : ""}${cls ? ` .${cls}` : ""}> ${label ? `aria-label="${label}"` : text ? `"${text}"` : "(no text)"}`;
+  };
 
   if (checks.overflow) {
-    const root = document.documentElement;
-    if (root.scrollWidth > root.clientWidth + 1) {
-      findings.push({
-        kind: "overflow",
-        detail: `scrollWidth ${root.scrollWidth} > clientWidth ${root.clientWidth}`,
-      });
+    // The app frame scrolls inside <main> (overflow-y: auto makes it scroll
+    // sideways too), so the root alone never sees content wider than the page.
+    for (const box of [document.documentElement, ...Array.from(document.querySelectorAll("main"))]) {
+      if (box.scrollWidth > box.clientWidth + 1) {
+        // Name the outermost element that runs past the box's right edge.
+        const edge = box.getBoundingClientRect().left + box.clientWidth;
+        const culprit = Array.from(box.querySelectorAll("*")).find((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.right > edge + 1 && el.parentElement && el.parentElement.getBoundingClientRect().right <= edge + 1;
+        });
+        findings.push({
+          kind: "overflow",
+          detail: `<${box.tagName.toLowerCase()}> scrollWidth ${box.scrollWidth} > clientWidth ${box.clientWidth}${culprit ? `; ${describe(culprit)} ends at ${Math.round(culprit.getBoundingClientRect().right)}` : ""}`,
+        });
+      }
+    }
+    // A list that scrolls inside its own box hides a row wider than the list
+    // from the page check above. The header rowgroup is visually hidden.
+    for (const list of Array.from(document.querySelectorAll('[role="rowgroup"]'))) {
+      const box = list.getBoundingClientRect();
+      if (getComputedStyle(list).clip !== "auto" || getComputedStyle(list).position === "absolute") continue;
+      for (const row of Array.from(list.querySelectorAll('[role="row"]'))) {
+        const rect = row.getBoundingClientRect();
+        if (rect.right > box.right + 1 || rect.left < box.left - 1) {
+          const id = row.getAttribute("data-testid") ?? "row";
+          findings.push({
+            kind: "overflow",
+            detail: `${id} spans ${Math.round(rect.left)}-${Math.round(rect.right)}, past its list's ${Math.round(box.left)}-${Math.round(box.right)}`,
+          });
+        }
+      }
+    }
+  }
+
+  // From 1100 the trip flights column ends where the panels on its left end,
+  // or at the page's visible height when they are taller.
+  const offers = document.querySelector('section[aria-label="Offers"]');
+  if (offers && window.innerWidth >= 1100 && offers.parentElement) {
+    const left = Array.from(offers.parentElement.children).filter((el) => el !== offers);
+    let page: Element | null = offers.parentElement;
+    while (page && getComputedStyle(page).overflowY !== "auto") page = page.parentElement;
+    // The column is sticky: measured on a scrolled page its top has moved.
+    for (let node: Element | null = page; node; node = node.parentElement) node.scrollTop = 0;
+    if (!page) {
+      findings.push({ kind: "layout", detail: "flights column has no scrolling page above it" });
+    } else if (left.length > 0) {
+      const rect = offers.getBoundingClientRect();
+      const leftBottom = Math.max(...left.map((el) => el.getBoundingClientRect().bottom));
+      const style = getComputedStyle(page);
+      const cap = page.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+      const expected = Math.min(leftBottom - rect.top, cap);
+      if (Math.abs(rect.height - expected) > 1) {
+        findings.push({
+          kind: "layout",
+          detail: `flights column is ${Math.round(rect.height)}px tall, expected ${Math.round(expected)}px (left panels end at ${Math.round(leftBottom)}, cap ${Math.round(cap)})`,
+        });
+      }
     }
   }
   if (!checks.controls) {
@@ -197,12 +258,6 @@ function collectFindings(checks: { overflow: boolean; controls: boolean }): RawF
 
   const SELECTOR = 'button, a[role="button"], [role="switch"], [role="tab"]';
   const CONTRAST_SELECTOR = 'button, a[role="button"], [role="tab"], [role="switch"], [role="checkbox"]';
-  const describe = (el: Element): string => {
-    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
-    const label = el.getAttribute("aria-label");
-    const cls = (el.getAttribute("class") ?? "").split(/\s+/)[0]?.slice(0, 40) ?? "";
-    return `<${el.tagName.toLowerCase()}${el.getAttribute("role") ? ` role=${el.getAttribute("role")}` : ""}${cls ? ` .${cls}` : ""}> ${label ? `aria-label="${label}"` : text ? `"${text}"` : "(no text)"}`;
-  };
 
   const isVisible = (el: Element): boolean => {
     const rect = el.getBoundingClientRect();
@@ -401,6 +456,35 @@ for (const route of AUDIT_ROUTES) {
           });
         } finally {
           await context.close();
+        }
+      }
+    }
+
+    // Chat open at 1100 and 1400: the chat column takes the most width from the
+    // trip list (636px at 1400 with insights). Overflow and layout only.
+    if (fixture.session) {
+      for (const width of [1100, 1400]) {
+        const chatContext = await newAuditContext(browser, {
+          fixture,
+          theme: "light",
+          viewport: { width, height: 900 },
+          baseURL: base,
+        });
+        await chatContext.addInitScript(() => {
+          sessionStorage.setItem("vacation-tracker-chat-expanded", "true");
+        });
+        try {
+          const page = await chatContext.newPage();
+          await page.goto(route.path, { waitUntil: "domcontentloaded" });
+          await settle(page, hasHeldRequest(fixture));
+          await assertLanded(page, route);
+          const found = await page.evaluate(collectFindings, { overflow: true, controls: false });
+          for (const f of found) {
+            failures.push({ kind: f.kind, route: route.id, width, theme: "light", detail: `chat open: ${f.detail}` });
+          }
+          await page.screenshot({ path: path.join(SHOT_DIR, `${route.id}-${width}-chat.png`), fullPage: true });
+        } finally {
+          await chatContext.close();
         }
       }
     }
