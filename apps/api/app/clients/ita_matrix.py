@@ -21,6 +21,13 @@ of marking the ticket failed.
 
 The key is cached in Redis for 24 hours. A 403 means the key rotated: the
 client refetches it once and retries once.
+
+A search lists each slice's first departure and last arrival only. Every
+flight's own airports and times come from Matrix's booking details, which the
+page asks for one solution at a time (``POST /v1/summarize`` with the
+``bookingDetails`` summarizer, the search's ``solutionSet`` and ``session``).
+:meth:`ItaMatrixClient.segment_details` sends those requests for several
+solutions as parts of one batch, charged as one call.
 """
 
 from __future__ import annotations
@@ -49,6 +56,8 @@ logger = logging.getLogger(__name__)
 MATRIX_TIMEOUT_SECONDS = 90.0
 MATRIX_PAGE_SIZE = 100
 MATRIX_KEY_TTL_SECONDS = 24 * 60 * 60
+# Booking details asked for in one batch at most: a board holds up to 40 options.
+MATRIX_DETAILS_MAX = 40
 MATRIX_HOME_URL = "https://matrix.itasoftware.com/"
 MATRIX_BATCH_URL = "https://content-alkalimatrix-pa.googleapis.com/batch"
 BUDGET_METRIC = "matrix_calls"
@@ -77,6 +86,18 @@ class MatrixSlice:
 
 
 @dataclass(frozen=True)
+class MatrixSegment:
+    """One flight of a slice, as Matrix's booking details list it (local times)."""
+
+    flight: str
+    origin: str
+    destination: str
+    departure: datetime
+    arrival: datetime
+    duration_minutes: int | None
+
+
+@dataclass(frozen=True)
 class MatrixLeg:
     origin: str
     destination: str
@@ -86,6 +107,8 @@ class MatrixLeg:
     stop_airports: tuple[str, ...]
     carriers: tuple[str, ...]
     duration_minutes: int | None
+    # Each flight's airports and times, from the booking details; empty until fetched.
+    segments: tuple[MatrixSegment, ...] = ()
 
     @property
     def key(self) -> str:
@@ -94,9 +117,19 @@ class MatrixLeg:
 
 
 @dataclass(frozen=True)
+class MatrixRef:
+    """Where a solution's booking details are: its search's solution set and session, and its id."""
+
+    solution_set: str
+    session: str
+    solution_id: str
+
+
+@dataclass(frozen=True)
 class MatrixSolution:
     total: Decimal
     legs: tuple[MatrixLeg, ...]
+    ref: MatrixRef | None = None
 
 
 def route_code(pick_key: str) -> str:
@@ -176,12 +209,16 @@ def parse_solutions(payload: dict) -> list[MatrixSolution]:
     if not isinstance(payload, dict) or "solutionList" not in payload:
         raise MatrixError("payload has no solutionList")
     raw_solutions = (payload["solutionList"] or {}).get("solutions") or []
+    solution_set, session = payload.get("solutionSet"), payload.get("session")
     out = []
     try:
         for raw in raw_solutions:
             total = _parse_total(raw.get("displayTotal"))
             legs = tuple(_parse_leg(s) for s in raw["itinerary"]["slices"])
-            out.append(MatrixSolution(total=total, legs=legs))
+            ref = None
+            if isinstance(solution_set, str) and isinstance(session, str) and isinstance(raw.get("id"), str):
+                ref = MatrixRef(solution_set, session, raw["id"])
+            out.append(MatrixSolution(total=total, legs=legs, ref=ref))
     except MatrixError:
         raise
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
@@ -189,24 +226,80 @@ def parse_solutions(payload: dict) -> list[MatrixSolution]:
     return out
 
 
-def _batch_body(boundary: str, key: str, search: dict) -> str:
-    lines = [
-        f"--{boundary}",
-        "Content-Type: application/http",
-        "Content-Transfer-Encoding: binary",
-        f"Content-ID: <{boundary}+gapiRequest@googleapis.com>",
-        "",
-        f"POST /v1/search?key={key}&alt=json",
-        "x-alkali-application-key: applications/matrix",
-        "x-alkali-auth-apps-namespace: alkali_v2",
-        "x-alkali-auth-entities-namespace: alkali_v2",
-        "X-Requested-With: XMLHttpRequest",
-        "Content-Type: application/json",
-        "",
-        json.dumps(search),
-        f"--{boundary}--",
-    ]
+def build_details_body(search: dict, ref: MatrixRef) -> dict:
+    """The JSON ``/v1/summarize`` takes for one solution's booking details: the search's inputs plus the solution."""
+    inputs = dict(search["inputs"])
+    inputs["solution"] = f"{ref.solution_set}/{ref.solution_id}"
+    return {
+        "summarizers": ["bookingDetails"],
+        "inputs": inputs,
+        "summarizerSet": "viewDetails",
+        "solutionSet": ref.solution_set,
+        "session": ref.session,
+    }
+
+
+def _parse_segment(raw: dict) -> MatrixSegment:
+    duration = raw.get("duration")
+    return MatrixSegment(
+        flight=f"{raw['carrier']['code']}{raw['flight']['number']}",
+        origin=raw["origin"]["code"],
+        destination=raw["destination"]["code"],
+        departure=datetime.fromisoformat(raw["departure"]),
+        arrival=datetime.fromisoformat(raw["arrival"]),
+        duration_minutes=int(duration) if isinstance(duration, int | float) else None,
+    )
+
+
+def parse_booking_details(payload: dict) -> tuple[str, tuple[tuple[MatrixSegment, ...], ...]]:
+    """A solution's id and, per slice, its flights from ``bookingDetails``."""
+    try:
+        details = payload["bookingDetails"]
+        slices = tuple(
+            tuple(_parse_segment(seg) for seg in raw["segments"]) for raw in details["itinerary"]["slices"]
+        )
+        return str(details["id"]), slices
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise MatrixError(f"malformed booking details: {exc!r}") from exc
+
+
+def _batch_parts(boundary: str, key: str, parts: Sequence[tuple[str, dict]]) -> str:
+    lines: list[str] = []
+    for index, (path, body) in enumerate(parts):
+        lines += [
+            f"--{boundary}",
+            "Content-Type: application/http",
+            "Content-Transfer-Encoding: binary",
+            f"Content-ID: <{boundary}+gapiRequest{index}@googleapis.com>",
+            "",
+            f"POST {path}?key={key}&alt=json",
+            "x-alkali-application-key: applications/matrix",
+            "x-alkali-auth-apps-namespace: alkali_v2",
+            "x-alkali-auth-entities-namespace: alkali_v2",
+            "X-Requested-With: XMLHttpRequest",
+            "Content-Type: application/json",
+            "",
+            json.dumps(body),
+        ]
+    lines.append(f"--{boundary}--")
     return "\r\n".join(lines)
+
+
+def split_batch(text: str) -> list[dict]:
+    """The JSON body of each part of a batch response, in order; a part with none is skipped."""
+    first = text.lstrip().split("\n", 1)[0].strip()
+    if not first.startswith("--"):
+        return [_unwrap(text)]
+    out = []
+    for part in text.split(first):
+        start, end = part.find("{"), part.rfind("}")
+        if start < 0 or end <= start:
+            continue
+        try:
+            out.append(json.loads(part[start : end + 1]))
+        except json.JSONDecodeError as exc:
+            raise MatrixError("batch part JSON is unreadable") from exc
+    return out
 
 
 def _unwrap(text: str) -> dict:
@@ -313,16 +406,84 @@ class ItaMatrixClient:
             logger.warning("Matrix key not cached", extra={"event": "matrix.key_cache_failed"})
         return key
 
+    async def segment_details(
+        self,
+        slices: Sequence[MatrixSlice],
+        solutions: Sequence[MatrixSolution],
+        *,
+        adults: int = 1,
+        cabin: str | None = None,
+    ) -> dict[str, tuple[tuple[MatrixSegment, ...], ...]]:
+        """Each solution's flights per slice, by solution id, from one batch of booking details.
+
+        ``slices``, ``adults`` and ``cabin`` must be the search's: Matrix reads
+        the details from that search's session. At most ``MATRIX_DETAILS_MAX``
+        solutions are asked for; one without a ref is skipped. The batch is
+        charged as one call. A part Matrix answers with an error, or with
+        details that are unreadable, is left out of the result.
+        """
+        refs = [s.ref for s in solutions if s.ref is not None][:MATRIX_DETAILS_MAX]
+        if not refs:
+            return {}
+        started = time.monotonic()
+        outcome = "error"
+        found: dict[str, tuple[tuple[MatrixSegment, ...], ...]] = {}
+        try:
+            outcome = "over_budget"
+            await self._charge()
+            outcome = "error"
+            search = build_search_body(slices, adults=adults, cabin=cabin)
+            parts = [("/v1/summarize", build_details_body(search, ref)) for ref in refs]
+            async with httpx.AsyncClient(transport=self._transport, timeout=MATRIX_TIMEOUT_SECONDS) as http:
+                key = await self._cached_key()
+                if key is None:
+                    key = await self._fetch_key(http)
+                try:
+                    payloads = await self._post_parts(http, key, parts)
+                except _KeyRejected as exc:
+                    # The search just used this key, so a refusal now is not a rotation.
+                    raise MatrixError("Matrix refused the key for booking details") from exc
+            for payload in payloads:
+                if not isinstance(payload, dict) or "bookingDetails" not in payload:
+                    continue
+                try:
+                    solution_id, segments = parse_booking_details(payload)
+                except MatrixError:
+                    continue
+                found[solution_id] = segments
+            outcome = "ok"
+            return found
+        except httpx.HTTPError as exc:
+            outcome = "timeout" if isinstance(exc, httpx.TimeoutException) else "http_error"
+            raise MatrixError(f"Matrix request failed: {exc!r}") from exc
+        finally:
+            logger.info(
+                "Matrix booking details",
+                extra={
+                    "event": "matrix.details",
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                    "requested_count": len(refs),
+                    "solution_count": len(found),
+                    "outcome": outcome,
+                },
+            )
+
     async def _post(self, http: httpx.AsyncClient, key: str, search: dict) -> dict:
+        return (await self._post_parts(http, key, [("/v1/search", search)]))[0]
+
+    async def _post_parts(self, http: httpx.AsyncClient, key: str, parts: Sequence[tuple[str, dict]]) -> list[dict]:
         boundary = f"batch{uuid.uuid4().hex}"
         response = await http.post(
             MATRIX_BATCH_URL,
             params={"$ct": f"multipart/mixed; boundary={boundary}"},
             headers={"Content-Type": "text/plain; charset=UTF-8"},
-            content=_batch_body(boundary, key, search),
+            content=_batch_parts(boundary, key, parts),
         )
         if response.status_code == 403:
             raise _KeyRejected()
         if response.status_code != 200:
             raise MatrixError(f"Matrix answered {response.status_code}")
-        return _unwrap(response.text)
+        payloads = split_batch(response.text)
+        if not payloads:
+            raise MatrixError("response has no JSON body")
+        return payloads

@@ -13,13 +13,13 @@ substitute.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, TypedDict
 
 from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage
-from app.clients.ita_matrix import MatrixLeg, MatrixSlice, MatrixSolution, route_code
+from app.clients.ita_matrix import MatrixLeg, MatrixSegment, MatrixSlice, MatrixSolution, route_code
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment
 from app.services.offers import _keyed_flight_offer, _leg_key
 
@@ -342,9 +342,27 @@ def price_multi_city(solutions: Sequence[MatrixSolution], picks: Sequence[str | 
     return TicketPrice(price, basis, picks_key, cheapest, MATRIX_PROVIDER, "ok")
 
 
-def _matrix_option(leg: MatrixLeg, total: Decimal, assumes: dict[str, str]) -> LegOption:
+def _matrix_segments(leg: MatrixLeg) -> list[FlightSegment]:
+    """Each flight of a leg: from the booking details when fetched, else what the search listed.
+
+    The search gives the leg's first departure and last arrival only, so
+    without details a middle flight has no times, and none are made up.
+    """
+    if [seg.flight for seg in leg.segments] == list(leg.flights):
+        return [
+            FlightSegment(
+                carrier_code=_carrier(seg.flight),
+                flight_number=seg.flight,
+                departure_airport=seg.origin,
+                arrival_airport=seg.destination,
+                departure_time=seg.departure.isoformat(),
+                arrival_time=seg.arrival.isoformat(),
+                duration_minutes=seg.duration_minutes,
+            )
+            for seg in leg.segments
+        ]
     airports = [leg.origin, *leg.stop_airports, leg.destination]
-    segments = [
+    return [
         FlightSegment(
             carrier_code=_carrier(flight),
             flight_number=flight,
@@ -355,6 +373,10 @@ def _matrix_option(leg: MatrixLeg, total: Decimal, assumes: dict[str, str]) -> L
         )
         for i, flight in enumerate(leg.flights)
     ]
+
+
+def _matrix_option(leg: MatrixLeg, total: Decimal, assumes: dict[str, str]) -> LegOption:
+    segments = _matrix_segments(leg)
     return LegOption(
         key=leg.key,
         label=" + ".join(leg.flights),
@@ -438,3 +460,68 @@ def boards_from_solutions(
         board = build_board(options, keep=kept[index], excluded=frozenset())
         boards.append((board, pick is not None))
     return boards
+
+
+def solutions_to_detail(
+    solutions: Sequence[MatrixSolution],
+    boards: Sequence[tuple[Sequence[LegOption], bool]],
+    *,
+    limit: int,
+) -> list[MatrixSolution]:
+    """The fewest solutions, cheapest first, whose legs cover every option on the boards.
+
+    One solution's booking details list all its legs, and a leg's flights on
+    its date fly at the same times in every solution, so one solution per
+    option is enough. At most ``limit``, the cheapest options covered first.
+    """
+    needed = {(index, option["key"]) for index, (board, _) in enumerate(boards) for option in board}
+    chosen: list[MatrixSolution] = []
+    for solution in sorted(solutions, key=lambda s: s.total):
+        if not needed or len(chosen) >= limit:
+            break
+        if solution.ref is None:
+            continue
+        covers = {(index, leg.key) for index, leg in enumerate(solution.legs)} & needed
+        if covers:
+            chosen.append(solution)
+            needed -= covers
+    return chosen
+
+
+def attach_segments(
+    solutions: Sequence[MatrixSolution],
+    details: Mapping[str, Sequence[Sequence[MatrixSegment]]],
+) -> list[MatrixSolution]:
+    """Every solution with its legs' flights filled from the booking details, wherever that leg was fetched.
+
+    Details are used only when they list exactly the leg's flights, in order,
+    from its origin at its departure to its destination at its arrival;
+    anything else is ignored rather than trusted.
+    """
+    by_leg: dict[str, tuple[MatrixSegment, ...]] = {}
+    for solution in solutions:
+        fetched = details.get(solution.ref.solution_id) if solution.ref is not None else None
+        if fetched is None or len(fetched) != len(solution.legs):
+            continue
+        for leg, segments in zip(solution.legs, fetched, strict=True):
+            if _details_match(leg, segments):
+                by_leg.setdefault(leg.key, tuple(segments))
+    if not by_leg:
+        return list(solutions)
+    return [
+        replace(s, legs=tuple(replace(leg, segments=by_leg.get(leg.key, leg.segments)) for leg in s.legs))
+        for s in solutions
+    ]
+
+
+def _details_match(leg: MatrixLeg, segments: Sequence[MatrixSegment]) -> bool:
+    """The details describe this leg: its flights in order, its two ends and its two times."""
+    if not segments or [seg.flight for seg in segments] != list(leg.flights):
+        return False
+    first, last = segments[0], segments[-1]
+    return (
+        first.origin == leg.origin
+        and last.destination == leg.destination
+        and first.departure == leg.departure
+        and last.arrival == leg.arrival
+    )

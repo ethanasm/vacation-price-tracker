@@ -5,11 +5,21 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage, ParsedSegment
-from app.clients.ita_matrix import MatrixLeg, MatrixSlice, MatrixSolution, parse_solutions
+from app.clients.ita_matrix import (
+    MatrixLeg,
+    MatrixRef,
+    MatrixSlice,
+    MatrixSolution,
+    parse_booking_details,
+    parse_solutions,
+    split_batch,
+)
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment
 from app.services.ticket_pricing import (
     BOARD_MAX_OPTIONS,
+    attach_segments,
     boards_from_combinations,
     boards_from_solutions,
     build_board,
@@ -23,6 +33,7 @@ from app.services.ticket_pricing import (
     price_multi_city,
     price_one_way,
     price_round_trip,
+    solutions_to_detail,
 )
 
 
@@ -489,3 +500,111 @@ def test_different_airports_are_different_planes():
     sols = [MatrixSolution(Decimal("300"), (SFO_BER, jfk)), MatrixSolution(Decimal("310"), (SFO_BER, ewr))]
     _, (ret, _) = boards_from_solutions(sols, [PICK_OUT, None], excluded=NO_EXCLUSIONS)
     assert len(ret) == 2
+
+
+
+# ---------------------------------------------------------------------------
+# Each flight's airports and times, from Matrix's booking details
+# (recorded SFO-BER search and the details batch from its session)
+# ---------------------------------------------------------------------------
+
+_FIXTURES = Path(__file__).parents[1] / "clients" / "fixtures"
+BER_SOLS = parse_solutions(json.loads((_FIXTURES / "matrix_sfo_ber_search.json").read_text()))
+BER_DETAILS = dict(parse_booking_details(p) for p in split_batch((_FIXTURES / "matrix_sfo_ber_details.txt").read_text()))
+ONE_LEG = [frozenset()]
+
+
+def test_without_details_a_middle_flight_has_no_times():
+    (board, _), = boards_from_solutions(BER_SOLS, [None], excluded=ONE_LEG)
+    lh = next(o for o in board if o["label"] == "LH459 + LH1952")
+    first, second = lh["segments"]
+    assert (first["departure_time"], first["arrival_time"]) == ("2027-08-20T20:40:00-07:00", None)
+    assert (second["departure_time"], second["arrival_time"]) == (None, "2027-08-21T19:05:00+02:00")
+
+
+def test_details_fill_every_flight_of_every_option():
+    (board, _), = boards_from_solutions(attach_segments(BER_SOLS, BER_DETAILS), [None], excluded=ONE_LEG)
+    lh = next(o for o in board if o["label"] == "LH459 + LH1952")
+    assert lh["segments"] == [
+        {
+            "carrier_code": "LH",
+            "flight_number": "LH459",
+            "departure_airport": "SFO",
+            "arrival_airport": "MUC",
+            "departure_time": "2027-08-20T20:40:00-07:00",
+            "arrival_time": "2027-08-21T16:45:00+02:00",
+            "duration_minutes": 665,
+        },
+        {
+            "carrier_code": "LH",
+            "flight_number": "LH1952",
+            "departure_airport": "MUC",
+            "arrival_airport": "BER",
+            "departure_time": "2027-08-21T18:00:00+02:00",
+            "arrival_time": "2027-08-21T19:05:00+02:00",
+            "duration_minutes": 65,
+        },
+    ]
+    # The option's own times and price are the search's, unchanged.
+    assert (lh["departure_time"], lh["arrival_time"], lh["price"]) == (
+        "2027-08-20T20:40:00-07:00",
+        "2027-08-21T19:05:00+02:00",
+        "474.10",
+    )
+    assert all(seg["arrival_time"] and seg["departure_time"] for o in board for seg in o["segments"])
+
+
+def test_one_solutions_details_fill_the_same_leg_in_every_solution():
+    first = BER_SOLS[0]
+    details = {first.ref.solution_id: BER_DETAILS[first.ref.solution_id]}
+    twin = MatrixSolution(Decimal("999"), first.legs, MatrixRef("s", "x", "other"))
+    filled = attach_segments([first, twin], details)
+    assert filled[1].legs[0].segments == filled[0].legs[0].segments != ()
+
+
+@pytest.mark.parametrize("change", ["flight", "time", "airport"])
+def test_details_that_do_not_describe_the_leg_are_ignored(change):
+    from dataclasses import replace as dc_replace
+
+    sol = BER_SOLS[0]
+    segments = list(BER_DETAILS[sol.ref.solution_id][0])
+    if change == "flight":
+        segments[1] = dc_replace(segments[1], flight="LH9999")
+    elif change == "time":
+        segments[0] = dc_replace(segments[0], departure=segments[0].arrival)
+    else:
+        segments[1] = dc_replace(segments[1], destination="TXL")
+    filled = attach_segments([sol], {sol.ref.solution_id: (tuple(segments),)})
+    assert filled[0].legs[0].segments == ()
+
+
+def test_details_with_the_wrong_slice_count_or_no_ref_are_ignored():
+    sol = BER_SOLS[0]
+    assert attach_segments([sol], {sol.ref.solution_id: ()})[0].legs[0].segments == ()
+    bare = MatrixSolution(sol.total, sol.legs)
+    assert attach_segments([bare], BER_DETAILS) == [bare]
+
+
+def test_solutions_to_detail_cover_every_option_once():
+    boards = boards_from_solutions(BER_SOLS, [None], excluded=ONE_LEG)
+    chosen = solutions_to_detail(BER_SOLS, boards, limit=40)
+    on_board = {o["key"] for o in boards[0][0]}
+    assert {s.legs[0].key for s in chosen} == on_board and len(chosen) == len(on_board)
+
+
+def test_solutions_to_detail_stop_at_the_limit_cheapest_first():
+    boards = boards_from_solutions(BER_SOLS, [None], excluded=ONE_LEG)
+    chosen = solutions_to_detail(BER_SOLS, boards, limit=2)
+    assert [s.total for s in chosen] == sorted(s.total for s in BER_SOLS)[:2]
+
+
+def test_solutions_to_detail_skip_solutions_without_a_ref():
+    bare = [MatrixSolution(s.total, s.legs) for s in BER_SOLS]
+    boards = boards_from_solutions(bare, [None], excluded=ONE_LEG)
+    assert solutions_to_detail(bare, boards, limit=40) == []
+
+
+def test_a_picked_legs_one_solution_covers_both_legs():
+    boards = boards_from_solutions(SOLS, ["2027-05-04:UA837", "2027-05-18:UA34"], excluded=NO_EXCLUSIONS)
+    chosen = solutions_to_detail(SOLS, boards, limit=40)
+    assert len(chosen) == 1 and [leg.key for leg in chosen[0].legs] == ["2027-05-04:UA837", "2027-05-18:UA34"]

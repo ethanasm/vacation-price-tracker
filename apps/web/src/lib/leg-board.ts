@@ -246,3 +246,72 @@ export function carrierNames(codes: string[], nameOf: (code: string) => string):
   if (names.length === 1) return names[0];
   return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
+
+export type FlightSegment = components["schemas"]["FlightSegment"];
+
+/** An itinerary in travel order: each flight, and the wait between two flights when both times are known. */
+export type ItineraryStep =
+  | { kind: "flight"; segment: FlightSegment }
+  | { kind: "layover"; minutes: number; airport: string; changeTo: string | null };
+
+const HAS_OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/;
+
+/**
+ * Minutes from landing to the next takeoff. Both times are local, read with
+ * their offsets, or both without one (the same airport's clock). Anything else,
+ * a missing time, or a gap that is not positive gives null: a layover is shown
+ * only from two known times, never guessed.
+ */
+export function layoverMinutes(arrival?: string | null, departure?: string | null): number | null {
+  if (!arrival || !departure) return null;
+  const offsets = HAS_OFFSET.test(arrival);
+  if (offsets !== HAS_OFFSET.test(departure)) return null;
+  const read = (iso: string) => Date.parse(offsets ? iso : `${iso}Z`);
+  const diff = read(departure) - read(arrival);
+  if (!Number.isFinite(diff) || diff <= 0) return null;
+  return Math.round(diff / 60000);
+}
+
+/** An option's flights with the layovers between them. A layover without both times is left out. */
+export function itinerarySteps(option: Pick<LegOption, "segments"> | undefined): ItineraryStep[] {
+  const segments = option?.segments ?? [];
+  const steps: ItineraryStep[] = [];
+  segments.forEach((segment, index) => {
+    const before = segments[index - 1];
+    if (before) {
+      const minutes = layoverMinutes(before.arrival_time, segment.departure_time);
+      const airport = before.arrival_airport ?? segment.departure_airport;
+      if (minutes !== null && airport) {
+        const changeTo =
+          before.arrival_airport && segment.departure_airport && before.arrival_airport !== segment.departure_airport
+            ? segment.departure_airport
+            : null;
+        steps.push({ kind: "layover", minutes, airport, changeTo });
+      }
+    }
+    steps.push({ kind: "flight", segment });
+  });
+  return steps;
+}
+
+function minutesText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest}m`;
+  return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
+/** "1h 15m layover in MUC", or "2h 30m to change from LHR to LGW" when the next flight leaves another airport. */
+export function layoverText(step: Extract<ItineraryStep, { kind: "layover" }>): string {
+  const wait = minutesText(step.minutes);
+  return step.changeTo ? `${wait} to change from ${step.airport} to ${step.changeTo}` : `${wait} layover in ${step.airport}`;
+}
+
+const SHORT_WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+
+/** The local weekday ("Sat") of a flight time on another day than the leg's date, else null. */
+export function otherDay(iso: string | null | undefined, legDate: string): string | null {
+  const day = iso?.slice(0, 10);
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day === legDate) return null;
+  return SHORT_WEEKDAY.format(new Date(`${day}T00:00:00Z`));
+}

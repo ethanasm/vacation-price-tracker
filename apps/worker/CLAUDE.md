@@ -141,7 +141,11 @@ drops a connection idle that long.
 `workflow.patched("matrix-tickets-v1")`). `LegBoardWorkflow`
 (`workflows/leg_board.py`, id `leg-board-{leg_id}`, started by
 `POST /v1/trips/{id}/legs/{leg}/board`) runs one Matrix search with that leg
-open and the others pinned to their picks, and writes the leg's board.
+open and the others pinned to their picks, and writes the leg's board. After
+either Matrix search the activity makes one more, best-effort call for the
+booking details of the solutions behind the board's options, so each flight
+carries its own airports and times (`_with_segments` in
+`activities/matrix_pricing.py`).
 
 ### RunOptimizerWorkflow (Phase 4)
 Surveys date ranges via the Skiplagged flexible calendar: generate up to 90 date

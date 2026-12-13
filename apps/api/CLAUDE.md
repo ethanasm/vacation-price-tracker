@@ -448,9 +448,25 @@ Every Matrix failure raises `MatrixError` and the ticket is marked failed, never
 priced elsewhere. Each search is charged with `charge_provider_call("matrix")`
 before it is sent (per-user `PROVIDER_DAILY_CALLS_PER_USER`, then the global
 `matrix_calls` backstop); a refusal raises the spend error, not `MatrixError`.
+A search lists only each slice's first departure and last arrival. Each
+flight's own airports, local times and duration come from Matrix's booking
+details: `POST /v1/summarize` with the `bookingDetails` summarizer, the
+search's inputs plus `solution: "<solutionSet>/<id>"`, and the search's
+`solutionSet` and `session`. The search body cannot carry it (Matrix answers
+"x.solution is required"). `ItaMatrixClient.segment_details` sends one
+summarize per solution as parts of one batch request, at most
+`MATRIX_DETAILS_MAX` (40), charged as one Matrix call. The worker asks for the
+fewest solutions that cover every option on the boards it is about to write
+(`solutions_to_detail`), and `attach_segments` fills a leg only when the
+details list exactly its flights, ends and times. A multi-city price check or
+board load is therefore two Matrix calls. The details call is best effort: on
+any failure, a refused call included, the boards keep the search's two times
+and the price stands. A middle flight's times are never filled any other way.
 `scripts/check_matrix.py` is the manual live check: pinned, open, connecting
-and per-cabin searches, five seconds apart. Last run 2026-12-12 from a laptop:
-UA837 plus UA34, SFO-NRT and KIX-SFO in May 2027, $1,476.59.
+and per-cabin searches, then a details batch for the open economy search,
+five seconds apart. Last run 2026-12-12 from a laptop: UA837 plus UA34,
+SFO-NRT and KIX-SFO in May 2027, $1,476.59, and details for 40 of 40
+solutions, every leg matching.
 
 Multi-city trips are written as legs: `POST`/`PATCH /v1/trips` take `legs`
 (1 to 6, in date order) and fill the summary columns from them. One leg is a

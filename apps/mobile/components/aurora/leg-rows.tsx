@@ -9,7 +9,10 @@ import {
   FINDING_FLIGHTS,
   carrierNames,
   groupingAction,
+  itinerarySteps,
+  layoverText,
   legRowState,
+  otherDay,
   optionCarriers,
   priceColumnLabel,
   priceOnRow,
@@ -18,6 +21,7 @@ import {
   shownOption,
   ticketHeading,
   ticketPriceShown,
+  type FlightSegment,
   type LegOption,
   type LegRowState,
   type TripLegDetail,
@@ -124,7 +128,64 @@ function LinkButton({
   );
 }
 
-/** One row per flight; opening a row shows its options to pick from, inline. */
+/** One end of a flight: "MUC 4:45p Sat", from what is known of it. */
+function segmentEnd(airport: string | null | undefined, time: string | null | undefined, legDate: string): string {
+  return [airport, time ? clockLabel(time) : null, otherDay(time, legDate)].filter(Boolean).join(' ');
+}
+
+/** The route line of one flight, or null when neither end is known. */
+function segmentRoute(segment: FlightSegment, legDate: string): string | null {
+  const from = segmentEnd(segment.departure_airport, segment.departure_time, legDate);
+  const to = segmentEnd(segment.arrival_airport, segment.arrival_time, legDate);
+  if (from && to) return `${keepWhole(from)} → ${keepWhole(to)}`;
+  if (from) return keepWhole(`From ${from}`);
+  return to ? keepWhole(`To ${to}`) : null;
+}
+
+/** Every flight of an option, with the layovers between them. */
+function OptionDetails({
+  option,
+  legDate,
+  testID,
+}: Readonly<{ option: LegOption; legDate: string; testID: string }>): React.JSX.Element {
+  const { tokens } = useTheme();
+  const c = tokens.color;
+  const muted = { color: c.muted, fontFamily: tokens.font[500] };
+  return (
+    <View testID={testID} style={styles.details}>
+      {itinerarySteps(option).map((step, i) => {
+        if (step.kind === 'layover') {
+          return (
+            <View
+              key={`layover-${i}`}
+              style={[styles.layover, { backgroundColor: c.soft, borderRadius: tokens.radius.chip }]}
+            >
+              <Text style={[styles.layoverText, { color: c.ink, fontFamily: tokens.font[700] }]}>{layoverText(step)}</Text>
+            </View>
+          );
+        }
+        const seg = step.segment;
+        const airline = seg.carrier_code ? airlineName(seg.carrier_code) : null;
+        const route = segmentRoute(seg, legDate);
+        const duration = seg.duration_minutes ? durationLabel(seg.duration_minutes) : '';
+        return (
+          <View key={`flight-${i}`} accessible style={styles.segment}>
+            <View style={styles.segmentTop}>
+              <Text style={[styles.small, styles.flex, muted]}>
+                <Text style={{ color: c.ink, fontFamily: tokens.font[700] }}>{seg.flight_number ?? seg.carrier_code}</Text>
+                {airline && airline !== seg.carrier_code ? ` ${airline}` : ''}
+              </Text>
+              {duration ? <Text style={[styles.small, muted]}>{duration}</Text> : null}
+            </View>
+            {route ? <Text style={[styles.small, { color: c.ink, fontFamily: tokens.font[500] }]}>{route}</Text> : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** One row per flight; opening a row shows its options to pick from, inline, each with its flights on request. */
 export function LegRows({
   trip,
   busyLegId,
@@ -138,6 +199,15 @@ export function LegRows({
   const { tokens } = useTheme();
   const c = tokens.color;
   const [openLegId, setOpenLegId] = React.useState<string | null>(null);
+  // Options showing their flights, by "<leg id>:<option key>". Opening a row shows its pick's.
+  const [detailed, setDetailed] = React.useState<ReadonlySet<string>>(new Set());
+  const toggleDetails = (id: string) =>
+    setDetailed((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === 'flight');
@@ -217,7 +287,10 @@ export function LegRows({
               onPress={() => {
                 if (!canOpen) return;
                 setOpenLegId(open ? null : leg.id);
-                if (!open) onOpenLeg?.(leg.id);
+                if (!open) {
+                  if (leg.picked_key) setDetailed((current) => new Set(current).add(`${leg.id}:${leg.picked_key}`));
+                  onOpenLeg?.(leg.id);
+                }
               }}
               style={styles.row}
             >
@@ -299,9 +372,12 @@ export function LegRows({
                       .filter((part): part is string => Boolean(part))
                       .map(keepWhole)
                       .join(', ');
+                    const detailKey = `${leg.id}:${option.key}`;
+                    const showDetails = detailed.has(detailKey);
+                    const hasSegments = (option.segments ?? []).length > 0;
                     return (
+                      <View key={option.key} style={index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
                       <Pressable
-                        key={option.key}
                         testID={`leg-option-${leg.position}-${index}`}
                         accessibilityRole="radio"
                         accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}`}
@@ -309,11 +385,7 @@ export function LegRows({
                         onPress={() => {
                           if (!busy && !picked) onPick(leg.id, option.key);
                         }}
-                        style={[
-                          styles.option,
-                          index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null,
-                          busy ? styles.dim : null,
-                        ]}
+                        style={[styles.option, hasSegments ? styles.optionWithDetails : null, busy ? styles.dim : null]}
                       >
                         <OfferRadio selected={picked} />
                         <View style={styles.optionLogo}>
@@ -337,6 +409,33 @@ export function LegRows({
                           {formatMoneyString(option.price)}
                         </Text>
                       </Pressable>
+                      {hasSegments ? (
+                        <View style={styles.detailsBlock}>
+                          <Pressable
+                            testID={`leg-option-details-toggle-${leg.position}-${index}`}
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: showDetails }}
+                            onPress={() => toggleDetails(detailKey)}
+                            hitSlop={8}
+                            style={styles.detailsToggle}
+                          >
+                            <Text style={[styles.detailsLabel, { color: c.ink, fontFamily: tokens.font[800] }]}>
+                              {showDetails ? 'Hide flight details' : 'Flight details'}
+                            </Text>
+                            <View style={showDetails ? styles.flip : null}>
+                              <ChevronDown size={16} color={c.ink} />
+                            </View>
+                          </Pressable>
+                          {showDetails ? (
+                            <OptionDetails
+                              option={option}
+                              legDate={leg.depart_date}
+                              testID={`leg-option-details-${leg.position}-${index}`}
+                            />
+                          ) : null}
+                        </View>
+                      ) : null}
+                      </View>
                     );
                   })}
                 </View>
@@ -394,6 +493,16 @@ const styles = StyleSheet.create({
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, minHeight: 48 },
   optionTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  optionWithDetails: { paddingBottom: 4 },
+  // Under the option's text: past the radio (22), the logo column (52) and their gaps (10 each).
+  detailsBlock: { paddingLeft: 94, paddingBottom: 12 },
+  detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, alignSelf: 'flex-start' },
+  detailsLabel: { fontSize: 13.5, textDecorationLine: 'underline' },
+  details: { gap: 6, paddingTop: 2 },
+  segment: { gap: 1 },
+  segmentTop: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  layover: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 2 },
+  layoverText: { fontSize: 12.5, lineHeight: 17 },
   footer: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 2, paddingHorizontal: 14, paddingVertical: 10 },
   boardFooter: {
     paddingHorizontal: 0,

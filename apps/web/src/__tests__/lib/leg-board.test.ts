@@ -17,6 +17,10 @@ import {
   ticketPriceShown,
   routeChain,
   rowSummary,
+  itinerarySteps,
+  layoverMinutes,
+  layoverText,
+  otherDay,
   type LegBoard,
   type TripLegDetail,
   type TripTicketOut,
@@ -274,4 +278,73 @@ test("carrier names join with an ampersand", () => {
   expect(carrierNames(["SK"], nameOf)).toBe("SAS");
   expect(carrierNames(["SK", "LH"], nameOf)).toBe("SAS & Lufthansa");
   expect(carrierNames(["SK", "LH", "UA"], nameOf)).toBe("SAS, Lufthansa & United");
+});
+
+
+describe("itinerary steps", () => {
+  const flight = (from: string, to: string, dep: string | null, arr: string | null) => ({
+    flight_number: `XX${from}`,
+    departure_airport: from,
+    arrival_airport: to,
+    departure_time: dep,
+    arrival_time: arr,
+  });
+
+  test("a layover comes from the two local times and their offsets", () => {
+    expect(layoverMinutes("2027-08-21T11:50:00+02:00", "2027-08-21T13:00:00+02:00")).toBe(70);
+    // Offsets differ across a time zone change at the same airport's clock: still exact.
+    expect(layoverMinutes("2027-08-21T23:30-01:00", "2027-08-22T01:00+00:00")).toBe(30);
+  });
+
+  test("times without offsets are read on the same clock", () => {
+    expect(layoverMinutes("2027-03-14T01:30:00", "2027-03-14T03:00:00")).toBe(90);
+  });
+
+  test("a missing time, mixed offsets or a gap that is not positive give no layover", () => {
+    expect(layoverMinutes(null, "2027-08-21T13:00:00")).toBeNull();
+    expect(layoverMinutes("2027-08-21T11:50:00", undefined)).toBeNull();
+    expect(layoverMinutes("2027-08-21T11:50:00+02:00", "2027-08-21T13:00:00")).toBeNull();
+    expect(layoverMinutes("2027-08-21T13:00:00", "2027-08-21T13:00:00")).toBeNull();
+    expect(layoverMinutes("garbage", "2027-08-21T13:00:00")).toBeNull();
+  });
+
+  test("steps put each layover between its two flights", () => {
+    const steps = itinerarySteps({
+      segments: [
+        flight("SFO", "CPH", "2027-08-20T16:35:00-07:00", "2027-08-21T11:50:00+02:00"),
+        flight("CPH", "BER", "2027-08-21T13:00:00+02:00", "2027-08-21T14:00:00+02:00"),
+      ],
+    });
+    expect(steps.map((s) => s.kind)).toEqual(["flight", "layover", "flight"]);
+    expect(steps[1]).toEqual({ kind: "layover", minutes: 70, airport: "CPH", changeTo: null });
+    expect(layoverText(steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>)).toBe("1h 10m layover in CPH");
+  });
+
+  test("a layover without both times is left out", () => {
+    const steps = itinerarySteps({ segments: [flight("SFO", "CPH", "2027-08-20T16:35:00", null), flight("CPH", "BER", null, null)] });
+    expect(steps.map((s) => s.kind)).toEqual(["flight", "flight"]);
+  });
+
+  test("a change of airport is named", () => {
+    const steps = itinerarySteps({
+      segments: [flight("SFO", "LHR", "2027-08-20T16:35:00", "2027-08-21T11:00:00"), flight("LGW", "BER", "2027-08-21T13:30:00", null)],
+    });
+    const layover = steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>;
+    expect(layover).toEqual({ kind: "layover", minutes: 150, airport: "LHR", changeTo: "LGW" });
+    expect(layoverText(layover)).toBe("2h 30m to change from LHR to LGW");
+    expect(layoverText({ kind: "layover", minutes: 45, airport: "DEN", changeTo: null })).toBe("45m layover in DEN");
+    expect(layoverText({ kind: "layover", minutes: 120, airport: "DEN", changeTo: null })).toBe("2h layover in DEN");
+  });
+
+  test("no option or no segments give no steps", () => {
+    expect(itinerarySteps(undefined)).toEqual([]);
+    expect(itinerarySteps({ segments: [] })).toEqual([]);
+  });
+
+  test("a time on another day than the leg names that day", () => {
+    expect(otherDay("2027-08-21T11:50:00+02:00", "2027-08-20")).toBe("Sat");
+    expect(otherDay("2027-08-20T16:35:00-07:00", "2027-08-20")).toBeNull();
+    expect(otherDay(null, "2027-08-20")).toBeNull();
+    expect(otherDay("bad", "2027-08-20")).toBeNull();
+  });
 });

@@ -236,4 +236,106 @@ describe('LegRows', () => {
     assert.equal(textOf(viewByTestID(r, 'leg-flight-1')), 'Updating for UA837');
     assert.equal(byTestID(r, 'leg-row-1')[0].findAll((n) => n.props && n.props.source).length, 0);
   });
+
+  // Matrix's booking details for SAS SK936 + SK1677, SFO to BER on Aug 20 (recorded 2026-12-12).
+  const sas = {
+    key: '2027-08-20:SK936,SK1677',
+    label: 'SK936 + SK1677',
+    price: '860.00',
+    price_kind: 'total',
+    departure_time: '2027-08-20T16:35:00-07:00',
+    arrival_time: '2027-08-21T14:00:00+02:00',
+    duration_minutes: 745,
+    stops: 1,
+    stop_airports: ['CPH'],
+    carriers: ['SK'],
+    segments: [
+      {
+        carrier_code: 'SK',
+        flight_number: 'SK936',
+        departure_airport: 'SFO',
+        arrival_airport: 'CPH',
+        departure_time: '2027-08-20T16:35:00-07:00',
+        arrival_time: '2027-08-21T11:50:00+02:00',
+        duration_minutes: 615,
+      },
+      {
+        carrier_code: 'SK',
+        flight_number: 'SK1677',
+        departure_airport: 'CPH',
+        arrival_airport: 'BER',
+        departure_time: '2027-08-21T13:00:00+02:00',
+        arrival_time: '2027-08-21T14:00:00+02:00',
+        duration_minutes: 60,
+      },
+    ],
+  };
+  const berTrip = (picked, options = [sas]) => ({
+    purchases: [],
+    legs: [
+      {
+        id: 'leg-b',
+        position: 0,
+        origin: 'SFO',
+        destination: 'BER',
+        depart_date: '2027-08-20',
+        ticket_id: 't-b',
+        picked_key: picked,
+        picked_label: picked ? 'SK936 + SK1677' : null,
+        board: { created_at: '2027-08-01T06:00:00Z', stale: false, options },
+      },
+    ],
+    tickets: [{ id: 't-b', position: 0, kind: 'multi_city', leg_ids: ['leg-b'], status: 'ok', price: '860.00' }],
+  });
+  const details = (r) => r.root.findAll((n) => n.props && n.props.testID === 'leg-option-details-0-0' && n.type === 'rn-view');
+
+  it("lists an option's flights with their times and the layover, without picking it", () => {
+    const { r, calls } = render({ trip: berTrip(null) });
+    press(r, 'leg-row-0');
+    assert.equal(details(r).length, 0);
+    assert.equal(byTestID(r, 'leg-option-details-toggle-0-0')[0].props.accessibilityState.expanded, false);
+    press(r, 'leg-option-details-toggle-0-0');
+    assert.deepEqual(calls.pick, []);
+    assert.equal(byTestID(r, 'leg-option-details-toggle-0-0')[0].props.accessibilityState.expanded, true);
+    const text = textOf(details(r)[0]);
+    assert.match(text, /SK936 SAS10h 15mSFO\u00A04:35p → CPH\u00A011:50a\u00A0Sat/);
+    assert.match(text, /1h 10m layover in CPH/);
+    assert.match(text, /SK1677 SAS1hCPH\u00A01:00p\u00A0Sat → BER\u00A02:00p\u00A0Sat/);
+    press(r, 'leg-option-details-toggle-0-0');
+    assert.equal(details(r).length, 0);
+  });
+
+  it("opens a row with its pick's flights showing", () => {
+    const { r } = render({ trip: berTrip(sas.key) });
+    press(r, 'leg-row-0');
+    assert.match(textOf(details(r)[0]), /1h 10m layover in CPH/);
+  });
+
+  it('leaves out a time or layover the source did not list', () => {
+    const partial = {
+      ...sas,
+      segments: [
+        { ...sas.segments[0], arrival_time: null },
+        { ...sas.segments[1], departure_time: null },
+        { carrier_code: 'SK', flight_number: 'SK1', departure_airport: 'BER', departure_time: '2027-08-20T20:00:00' },
+        { carrier_code: 'SK', flight_number: 'SK2', arrival_airport: 'OSL' },
+        { carrier_code: 'XQ', flight_number: 'XQ3' },
+      ],
+    };
+    const { r } = render({ trip: berTrip(null, [partial]) });
+    press(r, 'leg-row-0');
+    press(r, 'leg-option-details-toggle-0-0');
+    const text = textOf(details(r)[0]);
+    assert.doesNotMatch(text, /layover/);
+    assert.match(text, /SFO\u00A04:35p → CPH/);
+    assert.match(text, /From\u00A0BER\u00A08:00p/);
+    assert.match(text, /To\u00A0OSL/);
+    assert.match(text, /XQ3XQ$/.test(text) ? /XQ3/ : /XQ3/);
+  });
+
+  it('offers no flight details for an option without segments', () => {
+    const { r } = render({ trip: berTrip(null, [{ ...sas, segments: [] }]) });
+    press(r, 'leg-row-0');
+    assert.equal(byTestID(r, 'leg-option-details-toggle-0-0').length, 0);
+  });
 });

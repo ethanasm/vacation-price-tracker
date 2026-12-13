@@ -10,6 +10,12 @@ and the Docker bridge on the WSL host drops connections that sit idle that long.
 picked legs pinned. ``load_leg_board_activity`` lists a leg's alternatives,
 which that search could not (a pinned leg has one option), when the user opens
 the leg.
+
+After either search, one more call asks Matrix for the booking details of the
+solutions behind the boards' options, so every flight on a board carries its
+own airports and times. That call is best effort: when it fails or is refused,
+the boards keep the search's first departure and last arrival, and the
+ticket's price, which came from the search, stands.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 
-from app.clients.ita_matrix import ItaMatrixClient, MatrixError, MatrixLeg, MatrixSolution
+from app.clients.ita_matrix import MATRIX_DETAILS_MAX, ItaMatrixClient, MatrixError, MatrixLeg, MatrixSolution
 from app.core import spend
 from app.core.config import settings
 from app.core.spend import BUDGET_STOP_ERRORS
@@ -33,11 +39,13 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.services.ticket_pricing import (
     LegOption,
     TicketPrice,
+    attach_segments,
     boards_from_solutions,
     excluded_leg_keys,
     failed_price,
     matrix_slices,
     price_multi_city,
+    solutions_to_detail,
 )
 from sqlalchemy import select
 from temporalio import activity
@@ -99,6 +107,46 @@ async def _search(trip: TripDetails, legs: Sequence[LegData], picks: Sequence[st
             slices, adults=trip["adults"], cabin=trip["flight_prefs"].get("cabin")
         )
     return _preferred(solutions, trip)
+
+
+async def _with_segments(
+    trip: TripDetails,
+    legs: Sequence[LegData],
+    picks: Sequence[str | None],
+    solutions: Sequence[MatrixSolution],
+    keep: Sequence[str | None] | None = None,
+) -> list[MatrixSolution]:
+    """The solutions with each board option's flights filled from Matrix's booking details.
+
+    Best effort: any failure, a refused call included, leaves the solutions
+    as the search listed them. Nothing is asked in mock mode.
+    """
+    if settings.mock_skiplagged_api or not solutions:
+        return list(solutions)
+    targets = solutions_to_detail(solutions, _boards(solutions, picks, trip, keep), limit=MATRIX_DETAILS_MAX)
+    if not targets:
+        return list(solutions)
+    slices = matrix_slices(
+        [(leg["origin"], leg["destination"], leg["depart_date"], pick) for leg, pick in zip(legs, picks, strict=True)]
+    )
+    try:
+        with spend.bill_to(await _owner_subject(trip)):
+            details = await _matrix_client().segment_details(
+                slices, targets, adults=trip["adults"], cabin=trip["flight_prefs"].get("cabin")
+            )
+    except Exception as exc:  # noqa: BLE001 - details only add times; the price stands without them
+        logger.warning(
+            "Matrix booking details failed",
+            exc_info=exc,
+            extra={
+                "event": "activity.matrix_details.failed",
+                "trip_id": trip["trip_id"],
+                "error_type": type(exc).__name__,
+                "matrix": isinstance(exc, MatrixError),
+            },
+        )
+        return list(solutions)
+    return attach_segments(solutions, details)
 
 
 def _matrix_leg(leg: LegData, option: LegOption) -> MatrixLeg:
@@ -189,6 +237,8 @@ async def price_multi_city_ticket_activity(payload: PriceTicketInput) -> PriceTi
         )
         return _result(payload, legs, failed_price(_picks_key(picks)), [])
     price = price_multi_city(solutions, picks)
+    if price.status != "failed":
+        solutions = await _with_segments(trip, legs, picks, solutions)
     if settings.mock_skiplagged_api and price.provider is not None:
         price = replace(price, provider=MOCK_PROVIDER)
     logger.info(
@@ -268,6 +318,7 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
         return
     # The opened leg is searched open, but its saved pick stays on the board.
     saved = [item["picked_key"] for item in legs]
+    solutions = await _with_segments(trip, legs, picks, solutions, keep=saved)
     board, _ = _boards(solutions, picks, trip, keep=saved)[index]
     async with AsyncSessionLocal() as session:
         row = await session.get(SnapshotLegOffers, (snapshot_id, uuid.UUID(leg_id)))

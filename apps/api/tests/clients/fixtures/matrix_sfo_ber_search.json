@@ -1,0 +1,844 @@
+{
+  "carrierStopMatrix": {
+    "columns": [
+      {
+        "label": {
+          "code": "LH",
+          "shortName": "Lufthansa"
+        }
+      },
+      {
+        "label": {
+          "code": "DL",
+          "shortName": "Delta"
+        }
+      },
+      {
+        "label": {
+          "code": "AA",
+          "shortName": "American"
+        }
+      },
+      {
+        "label": {
+          "code": "KL",
+          "shortName": "KLM"
+        }
+      },
+      {
+        "label": {
+          "code": "SK",
+          "shortName": "Scandinavian Airlines"
+        }
+      }
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "minPrice": "USD475.00",
+            "minPriceInColumn": true,
+            "minPriceInGrid": true,
+            "minPriceInRow": true
+          },
+          {
+            "minPrice": "USD701.00",
+            "minPriceInColumn": true
+          },
+          {
+            "minPrice": "USD713.00",
+            "minPriceInColumn": true
+          },
+          {
+            "minPrice": "USD729.00",
+            "minPriceInColumn": true
+          },
+          {
+            "minPrice": "USD2813.00",
+            "minPriceInColumn": true
+          }
+        ],
+        "label": 1
+      }
+    ]
+  },
+  "currencyNotice": {
+    "ext": {
+      "price": "USD475.00"
+    }
+  },
+  "solutionList": {
+    "pages": {
+      "count": 1,
+      "current": 1
+    },
+    "solutions": [
+      {
+        "ext": {
+          "price": "USD475.00",
+          "pricePerMile": "USD0.0772608979",
+          "totalPrice": "USD474.10"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "LH",
+              "shortName": "Lufthansa"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T19:05+02:00",
+              "departure": "2027-08-20T20:40-07:00",
+              "flights": [
+                "LH459",
+                "LH1952"
+              ],
+              "stops": [
+                {
+                  "code": "MUC",
+                  "name": "Munich Franz Joseph Strauss Int'l"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 805,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "LH",
+              "shortName": "Lufthansa"
+            }
+          ],
+          "singleCarrier": {
+            "code": "LH",
+            "shortName": "Lufthansa"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 6148
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD474.10"
+          }
+        ],
+        "displayTotal": "USD474.10",
+        "id": "UHfTiixkkjSQeY6J1Nmab2001",
+        "passengerCount": 1
+      },
+      {
+        "ext": {
+          "price": "USD514.00",
+          "pricePerMile": "USD0.0864010759",
+          "totalPrice": "USD513.50"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "LH",
+              "shortName": "Lufthansa"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T12:55+02:00",
+              "departure": "2027-08-20T14:40-07:00",
+              "flights": [
+                "LH455",
+                "LH184"
+              ],
+              "stops": [
+                {
+                  "code": "FRA",
+                  "name": "Frankfurt International"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 795,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "LH",
+              "shortName": "Lufthansa"
+            }
+          ],
+          "singleCarrier": {
+            "code": "LH",
+            "shortName": "Lufthansa"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 5949
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD513.50"
+          }
+        ],
+        "displayTotal": "USD513.50",
+        "id": "UHfTiixkkjSQeY6J1Nmab2002",
+        "passengerCount": 1
+      },
+      {
+        "ext": {
+          "price": "USD701.00",
+          "pricePerMile": "USD0.120364011",
+          "totalPrice": "USD700.90"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "DL",
+              "shortName": "Delta"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T11:15+02:00",
+              "departure": "2027-08-20T13:45-07:00",
+              "flights": [
+                "DL9647",
+                "DL9190"
+              ],
+              "stops": [
+                {
+                  "code": "AMS",
+                  "name": "Amsterdam Schiphol Airport"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 750,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "TIGHT_CONNECTION",
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "DL",
+              "shortName": "Delta"
+            }
+          ],
+          "singleCarrier": {
+            "code": "DL",
+            "shortName": "Delta"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 5824
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD700.90"
+          }
+        ],
+        "displayTotal": "USD700.90",
+        "id": "UHfTiixkkjSQeY6J1Nmab2003",
+        "passengerCount": 1
+      },
+      {
+        "ext": {
+          "price": "USD713.00",
+          "pricePerMile": "USD0.119872226",
+          "totalPrice": "USD712.40"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "AA",
+              "shortName": "American"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T18:55+02:00",
+              "departure": "2027-08-20T16:35-07:00",
+              "flights": [
+                "AA6995",
+                "AA6888"
+              ],
+              "stops": [
+                {
+                  "code": "LHR",
+                  "name": "London Heathrow"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 1040,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "LONG_LAYOVER",
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "AA",
+              "shortName": "American"
+            }
+          ],
+          "singleCarrier": {
+            "code": "AA",
+            "shortName": "American"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 5948
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD712.40"
+          }
+        ],
+        "displayTotal": "USD712.40",
+        "id": "UHfTiixkkjSQeY6J1Nmab2004",
+        "passengerCount": 1
+      },
+      {
+        "ext": {
+          "price": "USD729.00",
+          "pricePerMile": "USD0.1251717033",
+          "totalPrice": "USD728.90"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "KL",
+              "shortName": "KLM"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T11:15+02:00",
+              "departure": "2027-08-20T13:45-07:00",
+              "flights": [
+                "KL606",
+                "KL1775"
+              ],
+              "stops": [
+                {
+                  "code": "AMS",
+                  "name": "Amsterdam Schiphol Airport"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 750,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "TIGHT_CONNECTION",
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "KL",
+              "shortName": "KLM"
+            }
+          ],
+          "singleCarrier": {
+            "code": "KL",
+            "shortName": "KLM"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 5824
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD728.90"
+          }
+        ],
+        "displayTotal": "USD728.90",
+        "id": "UHfTiixkkjSQeY6J1Nmab2005",
+        "passengerCount": 1
+      },
+      {
+        "ext": {
+          "price": "USD729.00",
+          "pricePerMile": "USD0.1251717033",
+          "totalPrice": "USD728.90"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "DL",
+              "shortName": "Delta"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T11:15+02:00",
+              "departure": "2027-08-20T13:45-07:00",
+              "flights": [
+                "DL9647",
+                "KL1775"
+              ],
+              "stops": [
+                {
+                  "code": "AMS",
+                  "name": "Amsterdam Schiphol Airport"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 750,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "TIGHT_CONNECTION",
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "DL",
+              "shortName": "Delta"
+            },
+            {
+              "code": "KL",
+              "shortName": "KLM"
+            }
+          ],
+          "singleCarrier": {
+            "code": "*",
+            "shortName": "Multiple Carriers"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 5824
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD728.90"
+          }
+        ],
+        "displayTotal": "USD728.90",
+        "id": "UHfTiixkkjSQeY6J1Nmab2006",
+        "passengerCount": 1
+      },
+      {
+        "ext": {
+          "price": "USD1014.00",
+          "pricePerMile": "USD0.1704774715",
+          "totalPrice": "USD1013.40"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "AA",
+              "shortName": "American"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T18:55+02:00",
+              "departure": "2027-08-20T18:40-07:00",
+              "flights": [
+                "AA6997",
+                "AA6888"
+              ],
+              "stops": [
+                {
+                  "code": "LHR",
+                  "name": "London Heathrow"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 915,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "AA",
+              "shortName": "American"
+            }
+          ],
+          "singleCarrier": {
+            "code": "AA",
+            "shortName": "American"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 5948
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD1013.40"
+          }
+        ],
+        "displayTotal": "USD1013.40",
+        "id": "UHfTiixkkjSQeY6J1Nmab2007",
+        "passengerCount": 1
+      },
+      {
+        "ext": {
+          "price": "USD2813.00",
+          "pricePerMile": "USD0.4937686502",
+          "totalPrice": "USD2812.20"
+        },
+        "itinerary": {
+          "ext": {
+            "dominantCarrier": {
+              "code": "SK",
+              "shortName": "Scandinavian Airlines"
+            }
+          },
+          "slices": [
+            {
+              "origin": {
+                "code": "SFO",
+                "name": "San Francisco International"
+              },
+              "destination": {
+                "code": "BER",
+                "name": "Berlin Brandenburg"
+              },
+              "arrival": "2027-08-21T14:00+02:00",
+              "departure": "2027-08-20T16:35-07:00",
+              "flights": [
+                "SK936",
+                "SK1677"
+              ],
+              "stops": [
+                {
+                  "code": "CPH",
+                  "name": "Copenhagen Kastrup"
+                }
+              ],
+              "cabins": [
+                "COACH"
+              ],
+              "segments": [
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                },
+                {
+                  "pricings": [
+                    {
+                      "paxCount": 1
+                    }
+                  ]
+                }
+              ],
+              "duration": 745,
+              "ext": {
+                "warnings": {
+                  "types": [
+                    "OVERNIGHT"
+                  ],
+                  "overnight": true
+                }
+              }
+            }
+          ],
+          "carriers": [
+            {
+              "code": "SK",
+              "shortName": "Scandinavian Airlines"
+            }
+          ],
+          "singleCarrier": {
+            "code": "SK",
+            "shortName": "Scandinavian Airlines"
+          },
+          "distance": {
+            "units": "MI",
+            "value": 5697
+          }
+        },
+        "pricings": [
+          {
+            "ext": {
+              "pax": {
+                "adults": 1
+              }
+            },
+            "displayPrice": "USD2812.20"
+          }
+        ],
+        "displayTotal": "USD2812.20",
+        "id": "UHfTiixkkjSQeY6J1Nmab2008",
+        "passengerCount": 1
+      }
+    ],
+    "minPrice": "USD475.00",
+    "solutionCount": 8
+  },
+  "id": "pzscm3RZsYfQRBiLq0lgTZ",
+  "session": "ehA0lgTZM0KLnaSIerbiPz9YC",
+  "solutionCount": 8,
+  "solutionSet": "08Res2y3eZBRPvGBAEe2s06"
+}
