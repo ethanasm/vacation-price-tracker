@@ -376,23 +376,37 @@ def _carrier(flight: str) -> str | None:
     return code or None
 
 
-def _same_plane(option: LegOption) -> tuple[str, str, tuple[str, ...]]:
-    """What a codeshare shares with its twin: the times and the stops, not the flight numbers."""
-    return (option["departure_time"] or "", option["arrival_time"] or "", tuple(option["stop_airports"]))
+Plane = tuple[str, str, str, str, tuple[str, ...], tuple[str, ...]]
+
+
+def _same_plane(option: LegOption) -> Plane:
+    """What a codeshare shares with its twin: airports, times, stops and any middle flights.
+
+    The first and last flights are pinned by the times, but on a leg with two
+    or more stops the middle flight is not, so its number is part of the plane.
+    """
+    segments = option["segments"]
+    origin = segments[0].get("departure_airport") or "" if segments else ""
+    destination = segments[-1].get("arrival_airport") or "" if segments else ""
+    middle = tuple(seg.get("flight_number") or "" for seg in segments[1:-1])
+    return (origin, destination, option["departure_time"], option["arrival_time"], tuple(option["stop_airports"]), middle)
 
 
 def merge_codeshares(options: Iterable[LegOption], *, keep: str | None, excluded: frozenset[str]) -> list[LegOption]:
     """One option per plane: the cheapest of the flight numbers it is sold under.
 
     Matrix lists a codeshare (LH2440 on SAS's SK662) as its own solution, so
-    the same flights at the same times showed twice at two fares. Removed
-    flights go first, so removing one leaves its twin; the pick always stays.
+    the same flights at the same times showed twice at two fares. Removing a
+    flight removes its plane, under every number; the pick (``keep``) always
+    stays, as itself, even when a twin is cheaper.
     """
-    best: dict[tuple[str, str, tuple[str, ...]], LegOption] = {}
+    options = list(options)
+    removed = {_same_plane(o) for o in options if o["key"] in excluded and o["key"] != keep}
+    best: dict[Plane, LegOption] = {}
     for option in options:
-        if option["key"] in excluded and option["key"] != keep:
-            continue
         plane = _same_plane(option)
+        if option["key"] != keep and plane in removed:
+            continue
         current = best.get(plane)
         if current is None or current["key"] != keep and (option["key"] == keep or _price(option) < _price(current)):
             best[plane] = option
@@ -400,20 +414,27 @@ def merge_codeshares(options: Iterable[LegOption], *, keep: str | None, excluded
 
 
 def boards_from_solutions(
-    solutions: Sequence[MatrixSolution], picks: Sequence[str | None], *, excluded: Sequence[frozenset[str]]
+    solutions: Sequence[MatrixSolution],
+    picks: Sequence[str | None],
+    *,
+    excluded: Sequence[frozenset[str]],
+    keep: Sequence[str | None] | None = None,
 ) -> list[tuple[list[LegOption], bool]]:
     """One board per leg, ``(options, partial)``, from the solutions that honor every pick.
 
     Each option is priced at the cheapest total containing it and assumes the
     other legs' picks. A picked leg's board holds only the pick and is
     partial: the search pinned it, so its alternatives were never listed.
+    ``keep`` is each leg's pick to hold on its board when that differs from
+    the pins (an opened leg is searched open but keeps its saved pick).
     """
     counted = [s for s in solutions if _honors(s, picks)]
+    kept = picks if keep is None else keep
     boards: list[tuple[list[LegOption], bool]] = []
     for index, pick in enumerate(picks):
         assumes = {str(other): key for other, key in enumerate(picks) if other != index and key}
         options = [_matrix_option(s.legs[index], s.total, assumes) for s in counted]
-        options = merge_codeshares(options, keep=pick, excluded=excluded[index])
-        board = build_board(options, keep=pick, excluded=excluded[index])
+        options = merge_codeshares(options, keep=kept[index], excluded=excluded[index])
+        board = build_board(options, keep=kept[index], excluded=frozenset())
         boards.append((board, pick is not None))
     return boards

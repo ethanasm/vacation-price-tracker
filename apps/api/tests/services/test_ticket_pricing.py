@@ -453,12 +453,39 @@ def test_a_codeshare_is_listed_once_at_its_cheapest_fare():
     assert [(o["label"], o["price"]) for o in ret] == [("SK662 + SK935", "860.00"), ("LH459 + LH1952", "1297.00")]
 
 
-def test_a_removed_codeshare_leaves_its_twin():
+def test_removing_a_codeshare_removes_the_plane():
     removed = [frozenset(), frozenset({SAS.key})]
     _, (ret, _) = boards_from_solutions(CODESHARE_SOLS, [PICK_OUT, None], excluded=removed)
+    assert [o["label"] for o in ret] == ["LH459 + LH1952"]
+
+
+def test_an_opened_leg_keeps_its_pick_over_a_cheaper_twin():
+    # Opening a leg searches it open, so its pick is not a pin but must stay on the board.
+    _, (ret, partial) = boards_from_solutions(
+        CODESHARE_SOLS, [PICK_OUT, None], excluded=NO_EXCLUSIONS, keep=[PICK_OUT, LH_CODESHARE.key]
+    )
+    assert [o["label"] for o in ret] == ["LH2440 + SK935", "LH459 + LH1952"] and not partial
+
+
+def test_a_kept_codeshare_survives_the_removal_of_its_twin():
+    removed = [frozenset(), frozenset({SAS.key})]
+    _, (ret, _) = boards_from_solutions(
+        CODESHARE_SOLS, [PICK_OUT, None], excluded=removed, keep=[PICK_OUT, LH_CODESHARE.key]
+    )
     assert [o["label"] for o in ret] == ["LH2440 + SK935", "LH459 + LH1952"]
 
 
-def test_a_picked_codeshare_stays_picked():
-    (out, _), (ret, partial) = boards_from_solutions(CODESHARE_SOLS, [PICK_OUT, LH_CODESHARE.key], excluded=NO_EXCLUSIONS)
-    assert [o["label"] for o in ret] == ["LH2440 + SK935"] and partial
+def test_different_middle_flights_are_different_planes():
+    a = MatrixLeg("SFO", "BOS", SAS.departure, SAS.arrival, ("UA1", "UA2", "UA3"), ("DEN", "ORD"), ("UA",), 800)
+    b = MatrixLeg("SFO", "BOS", SAS.departure, SAS.arrival, ("UA1", "UA9", "UA3"), ("DEN", "ORD"), ("UA",), 800)
+    sols = [MatrixSolution(Decimal("500"), (SFO_BER, a)), MatrixSolution(Decimal("520"), (SFO_BER, b))]
+    _, (ret, _) = boards_from_solutions(sols, [PICK_OUT, None], excluded=NO_EXCLUSIONS)
+    assert len(ret) == 2
+
+
+def test_different_airports_are_different_planes():
+    jfk = MatrixLeg("JFK", "LAX", SAS.departure, SAS.arrival, ("AA1",), (), ("AA",), 360)
+    ewr = MatrixLeg("EWR", "LAX", SAS.departure, SAS.arrival, ("UA1",), (), ("UA",), 360)
+    sols = [MatrixSolution(Decimal("300"), (SFO_BER, jfk)), MatrixSolution(Decimal("310"), (SFO_BER, ewr))]
+    _, (ret, _) = boards_from_solutions(sols, [PICK_OUT, None], excluded=NO_EXCLUSIONS)
+    assert len(ret) == 2

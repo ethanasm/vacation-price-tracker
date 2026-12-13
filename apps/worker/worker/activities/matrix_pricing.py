@@ -78,9 +78,13 @@ def _leg_excluded(trip: TripDetails, index: int) -> frozenset[str]:
 
 
 def _boards(
-    solutions: Sequence[MatrixSolution], picks: Sequence[str | None], trip: TripDetails
+    solutions: Sequence[MatrixSolution],
+    picks: Sequence[str | None],
+    trip: TripDetails,
+    keep: Sequence[str | None] | None = None,
 ) -> list[tuple[list[LegOption], bool]]:
-    return boards_from_solutions(solutions, picks, excluded=[_leg_excluded(trip, i) for i in range(len(picks))])
+    excluded = [_leg_excluded(trip, i) for i in range(len(picks))]
+    return boards_from_solutions(solutions, picks, excluded=excluded, keep=keep)
 
 
 async def _search(trip: TripDetails, legs: Sequence[LegData], picks: Sequence[str | None]) -> list[MatrixSolution]:
@@ -262,7 +266,9 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
             extra={"event": "activity.load_leg_board.failed", "trip_id": trip_id, "error_type": type(exc).__name__},
         )
         return
-    board, _ = _boards(solutions, picks, trip)[index]
+    # The opened leg is searched open, but its saved pick stays on the board.
+    saved = [item["picked_key"] for item in legs]
+    board, _ = _boards(solutions, picks, trip, keep=saved)[index]
     async with AsyncSessionLocal() as session:
         row = await session.get(SnapshotLegOffers, (snapshot_id, uuid.UUID(leg_id)))
         if row is None:  # pragma: no cover - pruned between the reads; nothing to write over
