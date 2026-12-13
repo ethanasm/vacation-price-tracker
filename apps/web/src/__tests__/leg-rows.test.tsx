@@ -227,3 +227,79 @@ test("a mixed itinerary names both airlines and shows both logos", () => {
   expect(logos.some((src) => src?.endsWith("/NH.png"))).toBe(true);
   expect(logos.some((src) => src?.endsWith("/UA.png"))).toBe(true);
 });
+
+/** Three legs: legs 0 and 2 on one multi-city ticket, leg 1 on its own. */
+function interleaved(shared: Record<string, unknown> = {}): LegRowsTrip {
+  const base = trip();
+  const third = { ...base.legs![1], id: "leg-2", position: 2, origin: "KIX", destination: "SFO", ticket_id: "t-0" };
+  const middle = { ...base.legs![1], origin: "NRT", destination: "KIX", ticket_id: "t-1" };
+  return {
+    purchases: [],
+    legs: [base.legs![0], middle, third],
+    tickets: [
+      { id: "t-0", position: 0, kind: "multi_city", leg_ids: ["leg-0", "leg-2"], status: "ok", price: "1477.00", ...shared },
+      { id: "t-1", position: 1, kind: "one_way", leg_ids: ["leg-1"], status: "ok", price: "74.00" },
+    ],
+  } as LegRowsTrip;
+}
+
+test("interleaved tickets: one heading for the shared ticket, the separate leg keeps its price", () => {
+  render(<LegRows trip={interleaved()} busyLegId={null} {...handlers()} />);
+  expect(screen.getAllByTestId(/^ticket-price-/)).toHaveLength(1);
+  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("One ticket for SFO to NRT and KIX to SFO$1,477");
+  expect(screen.getByTestId("leg-row-1")).toHaveTextContent("$74");
+  expect(screen.getByTestId("leg-row-0")).not.toHaveTextContent("$");
+  expect(screen.getByTestId("leg-row-2")).not.toHaveTextContent("$");
+});
+
+test("a shared ticket with an unlisted pick or a failed check keeps its heading but shows no price", () => {
+  const unlisted = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "pick_not_found", price: null }],
+  } as Partial<LegRowsTrip>);
+  unlisted.legs![0].picked_key = "2027-05-04:GONE";
+  const { unmount } = render(<LegRows trip={unlisted} busyLegId={null} {...handlers()} />);
+  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("One ticket for both flights");
+  expect(screen.getByTestId("ticket-price-0")).not.toHaveTextContent("$");
+  unmount();
+  const failed = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "failed", price: "1446.00" }],
+  } as Partial<LegRowsTrip>);
+  render(<LegRows trip={failed} busyLegId={null} {...handlers()} />);
+  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("One ticket for both flights");
+  expect(screen.getByTestId("ticket-price-0")).not.toHaveTextContent("$");
+});
+
+test("a shared ticket being priced says Pricing once, over the rows", () => {
+  const pricing = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "pricing", price: "1446.00" }],
+  } as Partial<LegRowsTrip>);
+  render(<LegRows trip={pricing} busyLegId={null} {...handlers()} />);
+  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("Pricing");
+  expect(screen.getByTestId("ticket-price-0")).not.toHaveTextContent("$");
+  expect(screen.getByTestId("leg-row-0")).not.toHaveTextContent("Pricing");
+});
+
+test("a fallback source's tag sits with the ticket price, not on the rows", () => {
+  const fallback = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "ok", price: "1446.00", provider: "skiplagged" }],
+  } as Partial<LegRowsTrip>);
+  render(<LegRows trip={fallback} busyLegId={null} {...handlers()} />);
+  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("via Skiplagged today");
+  expect(screen.getByTestId("leg-row-0")).not.toHaveTextContent("Skiplagged");
+});
+
+test("a stale return names the outbound it updates for, without the return's times or logos", () => {
+  const stale = trip();
+  stale.legs![1].board!.stale = true;
+  render(<LegRows trip={stale} busyLegId={null} {...handlers()} />);
+  const row = screen.getByTestId("leg-row-1");
+  expect(screen.getByTestId("leg-flight-1")).toHaveTextContent(/^Updating for UA837$/);
+  expect(row.querySelector("img")).toBeNull();
+});
+
+test("a bought row with no pick shows no flight's logos", () => {
+  const bought = trip({ purchases: [{ kind: "flight" }] });
+  const { container } = render(<LegRows trip={bought} busyLegId={null} {...handlers()} />);
+  expect(container.querySelector('[data-testid="leg-row-0"] img')).not.toBeNull();
+  expect(container.querySelector('[data-testid="leg-row-1"] img')).toBeNull();
+});

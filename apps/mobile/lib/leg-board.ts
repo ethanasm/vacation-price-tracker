@@ -288,7 +288,8 @@ export function ticketPriceShown(
   states: LegRowState[],
 ): "price" | "pricing" | null {
   if (!ticket || states.length === 0) return null;
-  if (states.includes("pricing")) return "pricing";
+  // The ticket's own status first: a row's state can hide it (a board loading on request).
+  if (ticket.status === "pricing" || states.includes("pricing")) return "pricing";
   if (ticket.price == null || !states.every((state) => PRICED_STATES.has(state))) return null;
   return "price";
 }

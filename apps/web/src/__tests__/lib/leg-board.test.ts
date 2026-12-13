@@ -224,6 +224,7 @@ test("a ticket's price shows when every flight on it is priced", () => {
   expect(ticketPriceShown(priced, ["cheapest", "picked"])).toBe("price");
   expect(ticketPriceShown(priced, ["picked", "loading_board", "stale_return"])).toBe("price");
   expect(ticketPriceShown(priced, ["picked", "pricing"])).toBe("pricing");
+  expect(ticketPriceShown(ticket({ status: "pricing", price: "860.00" }), ["loading_board"])).toBe("pricing");
   expect(ticketPriceShown(priced, ["picked", "pick_not_listed"])).toBeNull();
   expect(ticketPriceShown(priced, ["failed", "failed"])).toBeNull();
   expect(ticketPriceShown(ticket({ price: null }), ["cheapest"])).toBeNull();

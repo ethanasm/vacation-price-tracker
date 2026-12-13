@@ -288,6 +288,7 @@ test("a ticket's price shows when every flight on it is priced", () => {
   const priced = ticket({ price: "860.00" });
   assert.equal(ticketPriceShown(priced, ["cheapest", "picked", "stale_return"]), "price");
   assert.equal(ticketPriceShown(priced, ["picked", "pricing"]), "pricing");
+  assert.equal(ticketPriceShown(ticket({ status: "pricing", price: "860.00" }), ["cheapest"]), "pricing");
   assert.equal(ticketPriceShown(priced, ["picked", "pick_not_listed"]), null);
   assert.equal(ticketPriceShown(priced, ["failed", "failed"]), null);
   assert.equal(ticketPriceShown(ticket({ price: null }), ["cheapest"]), null);
@@ -304,6 +305,10 @@ test("a shared ticket's heading names the flights it covers", () => {
   assert.equal(ticketHeading(ticket({ leg_ids: ["a", "b"] }), legs.slice(0, 2)), "One ticket for both flights");
   assert.equal(ticketHeading(ticket({ leg_ids: ["a", "b", "c"] }), legs), "One ticket for all 3 flights");
   assert.equal(ticketHeading(ticket({ leg_ids: ["a", "c"] }), legs), "One ticket for SFO to NRT and KIX to SFO");
+  assert.equal(
+    ticketHeading(ticket({ leg_ids: ["a", "b", "c"] }), [...legs, { id: "d", origin: "SFO", destination: "LAX" }]),
+    "One ticket for SFO to NRT, NRT to KIX and KIX to SFO",
+  );
 });
 
 test("rowSummary puts the airline before the flight numbers", () => {
@@ -311,6 +316,7 @@ test("rowSummary puts the airline before the flight numbers", () => {
   assert.equal(rowSummary(leg({ board: board(["NH7"]) }), "cheapest", null, "ANA"), "Cheapest today: ANA NH7");
   assert.equal(rowSummary(leg({ board: board(["NH7"]) }), "pricing", null, "ANA"), "Cheapest today: ANA NH7");
   assert.equal(rowSummary(leg({ picked_label: "UA837" }), "bought", null, "United"), "United UA837");
+  assert.equal(rowSummary(leg(), "failed", null, "United"), "Couldn't price this. Try again");
 });
 
 test("the shown option is the pick, or the cheapest without one", () => {

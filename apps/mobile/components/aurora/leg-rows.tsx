@@ -68,12 +68,18 @@ function timesText(option: Pick<LegOption, 'departure_time' | 'arrival_time'>): 
 const keepWhole = (text: string): string => text.replaceAll(' ', '\u00A0');
 
 /** The shown flight's times and stops, after its name on the row's one line. */
-function showsFlight(state: LegRowState): boolean {
-  return !['pending', 'no_price', 'failed', 'pick_not_listed'].includes(state);
+/**
+ * The row's logos come from the flight it describes. A stale return's summary
+ * names the outbound it is updating for, and a bought row with no pick names no
+ * flight, so neither shows a flight's logos or details.
+ */
+function showsFlight(leg: TripLegDetail, state: LegRowState): boolean {
+  if (state === 'bought') return Boolean(leg.picked_key);
+  return !['pending', 'no_price', 'failed', 'pick_not_listed', 'stale_return'].includes(state);
 }
 
 function detailParts(leg: TripLegDetail, state: LegRowState): string[] {
-  if (!showsFlight(state) || state === 'bought') return [];
+  if (!showsFlight(leg, state) || state === 'bought') return [];
   const shown = shownOption(leg);
   if (!shown) return [];
   return [timesText(shown), stopsText(shown.stops, shown.stop_airports ?? [])].filter((part): part is string => Boolean(part));
@@ -144,6 +150,7 @@ export function LegRows({
       flightsBought,
     );
   // A ticket for several flights is one price: it is shown once, over the rows.
+  // The heading stays without a price, so the legs still read as booked together.
   const shared = flightsBought
     ? []
     : tickets
@@ -151,27 +158,28 @@ export function LegRows({
         .map((ticket) => {
           const ticketLegs = legs.filter((leg) => leg.ticket_id === ticket.id);
           return { ticket, price: priceText(ticketPriceShown(ticket, ticketLegs.map(stateOf)), ticket.price) };
-        })
-        .filter(({ price }) => price !== null);
+        });
 
   return (
     <View testID="leg-rows" style={styles.list}>
       {shared.map(({ ticket, price }) => {
         const heading = ticketHeading(ticket, legs);
-        const tag = providerTag(ticket);
+        const tag = price && price !== 'Pricing' ? providerTag(ticket) : null;
         return (
           <View
             key={ticket.id}
             testID={`ticket-price-${ticket.position}`}
             accessible
-            accessibilityLabel={`${heading}, ${price}${tag ? `, ${tag}` : ''}`}
+            accessibilityLabel={[heading, price, tag].filter(Boolean).join(', ')}
             style={styles.ticket}
           >
             <Text style={[styles.small, styles.flex, muted]}>{heading}</Text>
-            <View style={styles.ticketPrice}>
-              <Text style={[styles.amount, price === 'Pricing' ? muted : strong]}>{price}</Text>
-              {tag ? <Text style={[styles.small, muted]}>{tag}</Text> : null}
-            </View>
+            {price ? (
+              <View style={styles.ticketPrice}>
+                <Text style={[styles.amount, price === 'Pricing' ? muted : strong]}>{price}</Text>
+                {tag ? <Text style={[styles.small, muted]}>{tag}</Text> : null}
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -181,7 +189,7 @@ export function LegRows({
         const ticketLegs = ticket?.leg_ids ?? [];
         const outbound =
           ticketLegs.length === 2 && ticketLegs[1] === leg.id ? legs.find((l) => l.id === ticketLegs[0]) : undefined;
-        const carriers = showsFlight(state) ? optionCarriers(shownOption(leg)) : [];
+        const carriers = showsFlight(leg, state) ? optionCarriers(shownOption(leg)) : [];
         const summary = rowSummary(leg, state, outbound?.picked_label, carrierNames(carriers, airlineName));
         const detail = detailParts(leg, state);
         const price = !flightsBought && priceOnRow(ticket) ? priceText(ticketPriceShown(ticket, [state]), ticket?.price) : null;
@@ -371,7 +379,7 @@ const styles = StyleSheet.create({
   codes: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   code: { fontSize: 22, lineHeight: 27, letterSpacing: -0.2 },
   when: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  optionLogo: { width: 40 },
+  optionLogo: { width: 52 },
   ticket: { flexDirection: 'row', alignItems: 'baseline', gap: 16, paddingHorizontal: 2 },
   ticketPrice: { alignItems: 'flex-end' },
   flex: { flex: 1 },

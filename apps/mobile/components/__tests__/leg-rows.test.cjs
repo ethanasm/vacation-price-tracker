@@ -181,4 +181,59 @@ describe('LegRows', () => {
     press(r, 'leg-row-1');
     assert.match(textOf(viewByTestID(r, 'leg-option-meta-1-0')), /ANA & United/);
   });
+
+  function interleaved(shared = {}) {
+    const base = trip();
+    const third = { ...base.legs[1], id: 'leg-2', position: 2, origin: 'KIX', destination: 'SFO', ticket_id: 't-0' };
+    const middle = { ...base.legs[1], origin: 'NRT', destination: 'KIX', ticket_id: 't-1' };
+    return {
+      purchases: [],
+      legs: [base.legs[0], middle, third],
+      tickets: [
+        { id: 't-0', position: 0, kind: 'multi_city', leg_ids: ['leg-0', 'leg-2'], status: 'ok', price: '1477.00', ...shared },
+        { id: 't-1', position: 1, kind: 'one_way', leg_ids: ['leg-1'], status: 'ok', price: '74.00' },
+      ],
+    };
+  }
+  const withTicket = (ticket) => trip({ tickets: [{ id: 't-0', position: 0, kind: 'round_trip', leg_ids: ['leg-0', 'leg-1'], ...ticket }] });
+
+  it('interleaved tickets: one heading for the shared ticket, the separate leg keeps its price', () => {
+    const { r } = render({ trip: interleaved() });
+    assert.equal(viewByTestID(r, 'ticket-price-1'), undefined);
+    assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /One ticket for SFO to NRT and KIX to SFO\$1,477/);
+    assert.match(textOf(byTestID(r, 'leg-row-1')[0]), /\$74/);
+    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-2')[0]), /\$/);
+  });
+
+  it('keeps the heading but no price for an unlisted pick or a failed check', () => {
+    const unlisted = withTicket({ status: 'pick_not_found', price: null });
+    unlisted.legs[0].picked_key = '2027-05-04:GONE';
+    for (const t of [unlisted, withTicket({ status: 'failed', price: '1446.00' })]) {
+      const { r } = render({ trip: t });
+      const heading = textOf(viewByTestID(r, 'ticket-price-0'));
+      assert.match(heading, /One ticket for both flights/);
+      assert.doesNotMatch(heading, /\$/);
+    }
+  });
+
+  it('says Pricing once, over the rows, while the shared ticket is priced', () => {
+    const { r } = render({ trip: withTicket({ status: 'pricing', price: '1446.00' }) });
+    assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /Pricing/);
+    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-0')[0]), /Pricing/);
+  });
+
+  it("puts a fallback source's tag with the ticket price", () => {
+    const { r } = render({ trip: withTicket({ status: 'ok', price: '1446.00', provider: 'skiplagged' }) });
+    assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /via Skiplagged today/);
+    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-0')[0]), /Skiplagged/);
+  });
+
+  it("shows a stale return's outbound, without the return's times or logos", () => {
+    const stale = trip();
+    stale.legs[1].board.stale = true;
+    stale.legs[1].board.options = stale.legs[1].board.options.map((o) => ({ ...o, carriers: ['UA'] }));
+    const { r } = render({ trip: stale });
+    assert.equal(textOf(viewByTestID(r, 'leg-flight-1')), 'Updating for UA837');
+    assert.equal(byTestID(r, 'leg-row-1')[0].findAll((n) => n.props && n.props.source).length, 0);
+  });
 });

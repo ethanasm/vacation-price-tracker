@@ -65,12 +65,18 @@ function timesText(option: Pick<LegOption, "departure_time" | "arrival_time">): 
  * The shown flight's times and stops, after its name on the row's one line.
  * Each piece stays whole: the line wraps between pieces, never inside a time.
  */
-function showsFlight(state: LegRowState): boolean {
-  return !["pending", "no_price", "failed", "pick_not_listed", "paused"].includes(state);
+/**
+ * The row's logos come from the flight it describes. A stale return's summary
+ * names the outbound it is updating for, and a bought row with no pick names no
+ * flight, so neither shows a flight's logos or details.
+ */
+function showsFlight(leg: TripLegDetail, state: LegRowState): boolean {
+  if (state === "bought") return Boolean(leg.picked_key);
+  return !["pending", "no_price", "failed", "pick_not_listed", "paused", "stale_return"].includes(state);
 }
 
 function detailParts(leg: TripLegDetail, state: LegRowState): string[] {
-  if (!showsFlight(state) || state === "bought") return [];
+  if (!showsFlight(leg, state) || state === "bought") return [];
   const shown = shownOption(leg);
   if (!shown) return [];
   return [timesText(shown), stopsText(shown.stops, shown.stop_airports ?? [])].filter((part): part is string => Boolean(part));
@@ -80,8 +86,14 @@ function detailParts(leg: TripLegDetail, state: LegRowState): string[] {
  * The carriers' logos: one tile, or two overlapped for a mixed itinerary.
  * ``size`` is the single tile; a pair uses smaller tiles in about the same width.
  */
-function Carriers({ codes, size = 40, className }: Readonly<{ codes: string[]; size?: number; className?: string }>) {
-  if (codes.length === 0) return <span aria-hidden="true" className={className} />;
+function Carriers({
+  codes,
+  size = 40,
+  className,
+  keepPlace,
+}: Readonly<{ codes: string[]; size?: number; className?: string; keepPlace?: boolean }>) {
+  // In a grid column the empty cell keeps its place; inline it takes no room.
+  if (codes.length === 0) return keepPlace ? <span aria-hidden="true" className={className} /> : null;
   return (
     <span aria-hidden="true" className={cn("flex", className)}>
       <AirlineChip
@@ -146,6 +158,7 @@ export function LegRows({
       { loadingBoard: boardLoads[leg.id] === "loading" },
     );
   // A ticket for several flights is one price: it is shown once, over the rows.
+  // The heading stays without a price, so the legs still read as booked together.
   const shared = flightsBought
     ? []
     : tickets
@@ -153,13 +166,12 @@ export function LegRows({
         .map((ticket) => {
           const ticketLegs = legs.filter((leg) => leg.ticket_id === ticket.id);
           return { ticket, shown: ticketPriceShown(ticket, ticketLegs.map(stateOf)) };
-        })
-        .filter(({ shown }) => shown !== null);
+        });
 
   return (
     <div className="@container grid gap-2.5" data-testid="leg-rows">
       {shared.map(({ ticket, shown }) => {
-        const tag = providerTag(ticket);
+        const tag = shown === "price" ? providerTag(ticket) : null;
         return (
           <div
             key={ticket.id}
@@ -178,7 +190,7 @@ export function LegRows({
         const state = stateOf(leg);
         const ticketLegs = ticket?.leg_ids ?? [];
         const outbound = ticketLegs.length === 2 && ticketLegs[1] === leg.id ? legs.find((l) => l.id === ticketLegs[0]) : undefined;
-        const carriers = showsFlight(state) ? optionCarriers(shownOption(leg)) : [];
+        const carriers = showsFlight(leg, state) ? optionCarriers(shownOption(leg)) : [];
         const summary = rowSummary(leg, state, outbound?.picked_label, carrierNames(carriers, getAirlineName));
         const detail = detailParts(leg, state);
         const rowPriceShown = !flightsBought && priceOnRow(ticket) ? ticketPriceShown(ticket, [state]) : null;
@@ -207,7 +219,7 @@ export function LegRows({
               }}
               className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 bg-[var(--wf-surface)] p-3 text-left @md:grid-cols-[52px_58px_minmax(0,1fr)_auto] @2xl:grid-cols-[52px_74px_150px_minmax(0,1fr)_auto] @2xl:gap-x-4 @2xl:px-4 @2xl:py-3.5 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-[color:var(--wf-blue)]"
             >
-              <Carriers codes={carriers} className="hidden @md:col-start-1 @md:row-start-1 @md:flex" />
+              <Carriers codes={carriers} keepPlace className="hidden @md:col-start-1 @md:row-start-1 @md:flex" />
               {/* A narrow panel puts the date, with small logos, on its own line, so the flight line gets the row's width. */}
               <span className="col-start-1 row-start-1 flex items-center gap-2 whitespace-nowrap text-[13px] @md:col-start-2 @md:block @md:text-base">
                 <Carriers codes={carriers} size={20} className="@md:hidden" />
@@ -228,8 +240,8 @@ export function LegRows({
                 </span>
                 <span className="mt-0.5 block text-sm text-[var(--wf-muted)] @2xl:mt-0" data-testid={`leg-flight-${leg.position}`}>
                   <span className="font-semibold text-[var(--wf-ink)]">{summary}</span>
-                  {detail.map((part) => (
-                    <React.Fragment key={part}>
+                  {detail.map((part, i) => (
+                    <React.Fragment key={i}>
                       {", "}
                       <span className="whitespace-nowrap">{part}</span>
                     </React.Fragment>
@@ -300,7 +312,7 @@ export function LegRows({
                           if (!busy && !picked) onPick(leg.id, option.key);
                         }}
                         className={cn(
-                          "grid w-full grid-cols-[22px_40px_minmax(0,1fr)_auto] items-center gap-2.5 py-3 @md:grid-cols-[22px_52px_minmax(0,1fr)_auto] @md:gap-3 text-left aria-disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]",
+                          "grid w-full grid-cols-[22px_44px_minmax(0,1fr)_auto] items-center gap-2.5 py-3 @md:grid-cols-[22px_52px_minmax(0,1fr)_auto] @md:gap-3 text-left aria-disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]",
                           index > 0 && "border-t-2 border-[var(--wf-line)]",
                         )}
                       >
@@ -313,8 +325,8 @@ export function LegRows({
                         >
                           {picked && <span className="h-2.5 w-2.5 rounded-full bg-[var(--wf-ink)]" />}
                         </span>
-                        <Carriers codes={codes} size={32} className="@md:hidden" />
-                        <Carriers codes={codes} className="hidden @md:flex" />
+                        <Carriers codes={codes} size={32} keepPlace className="@md:hidden" />
+                        <Carriers codes={codes} keepPlace className="hidden @md:flex" />
                         <span className="min-w-0">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="font-extrabold">
@@ -336,7 +348,7 @@ export function LegRows({
                           <span className="block text-sm text-[var(--wf-muted)]">
                             {airline && <span className="font-semibold text-[var(--wf-ink)]">{airline} </span>}
                             {meta.map((part, i) => (
-                              <React.Fragment key={part}>
+                              <React.Fragment key={i}>
                                 {i > 0 && ", "}
                                 <span className="whitespace-nowrap">{part}</span>
                               </React.Fragment>
