@@ -41,6 +41,7 @@ from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_leg import TripLeg
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.routers.auth import UserResponse, get_current_user
@@ -62,6 +63,7 @@ from app.schemas.trip import (
     TripCreate,
     TripDetail,
     TripDetailResponse,
+    TripLegOut,
     TripResponse,
     TripStatusUpdate,
     TripUpdate,
@@ -93,6 +95,7 @@ from app.services.temporal import (
     start_refresh_all_workflow,
     trigger_price_check_workflow,
 )
+from app.services.trip_legs import LegSync, TripShape, ensure_trip_legs, load_live, summary_leg_specs, sync_legs
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +156,7 @@ def _build_trip_response(
     trip: Trip,
     snapshot: PriceSnapshot | None,
     exclusions: Exclusions = EMPTY_EXCLUSIONS,
+    legs: Sequence[TripLeg] = (),
 ) -> TripResponse:
     flight_price, hotel_price, total_price = (
         snapshot_prices(snapshot, exclusions) if snapshot else (None, None, None)
@@ -172,6 +176,7 @@ def _build_trip_response(
         total_price=total_price,
         last_refreshed=snapshot.created_at if snapshot else None,
         purchases=[Purchase.model_validate(side) for side in exclusions.bought],
+        legs=[TripLegOut.model_validate(leg) for leg in legs],
     )
 
 
@@ -183,10 +188,11 @@ def _build_trip_detail(
     notification_rule: NotificationRule | None,
     exclusions: Exclusions = EMPTY_EXCLUSIONS,
     excluded_offers: Sequence[ExcludedOffer] = (),
+    legs: Sequence[TripLeg] = (),
 ) -> TripDetail:
     alert = effective_alert(notification_rule, trip, exclusions.bought)
     return TripDetail(
-        **_build_trip_response(trip, snapshot, exclusions).model_dump(),
+        **_build_trip_response(trip, snapshot, exclusions, legs).model_dump(),
         is_round_trip=trip.is_round_trip,
         adults=trip.adults,
         flight_prefs=_flight_prefs_to_schema(flight_prefs),
@@ -290,6 +296,59 @@ def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None
     )
 
 
+async def _load_shapes(db: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, TripShape]:
+    """Each trip's live legs and tickets, creating them for any trip that has none.
+
+    A trip created before legs existed (or between the migration and the code
+    deploy) gets its legs on first read, so no reader ever sees a trip without.
+    """
+    shapes = await load_live(db, [trip.id for trip in trips])
+    missing = [trip for trip in trips if trip.id not in shapes]
+    for trip in missing:
+        shapes[trip.id] = await ensure_trip_legs(db, trip)
+    if missing:
+        await db.commit()
+    return shapes
+
+
+def _is_two_leg_flight_key(offer_key: str) -> bool:
+    """``f1:<out>|<ret>``: a removal that names a return (not ``|rt``, not a one-way)."""
+    _, sep, tail = offer_key.partition("|")
+    return bool(sep) and tail != "rt"
+
+
+async def _clear_flight_removals(db: AsyncSession, trip_id: uuid.UUID, changed_positions: frozenset[int]) -> None:
+    """Drop the flight removals an edit made meaningless, per changed leg.
+
+    A new outbound changes every option, so every flight removal goes. A new
+    return only changes the removals that name a return; removals of an
+    outbound (``|rt``) or of a one-way still identify the same flight.
+    """
+    if not changed_positions:
+        return
+    rows = (
+        await db.execute(
+            select(TripExcludedOffer).where(TripExcludedOffer.trip_id == trip_id, TripExcludedOffer.kind == "flight")
+        )
+    ).scalars().all()
+    doomed = [
+        row.id for row in rows if 0 in changed_positions or _is_two_leg_flight_key(row.offer_key)
+    ]
+    if doomed:
+        await db.execute(delete(TripExcludedOffer).where(TripExcludedOffer.id.in_(doomed)))  # type: ignore[attr-defined]
+
+
+async def _start_check_quietly(trip_id: uuid.UUID) -> None:
+    """Start the trip's price check; a failed start is logged, never raised."""
+    try:
+        await trigger_price_check_workflow(trip_id)
+    except PriceCheckWorkflowStartFailed:
+        logger.warning(
+            "Price check did not start after a trip change",
+            extra={"event": "trips.price_check.start_failed", "trip_id": str(trip_id)},
+        )
+
+
 @router.get("/v1/trips", response_model=APIResponse[list[TripResponse]])
 async def list_trips(
     page: int = Query(1, ge=1),
@@ -334,8 +393,9 @@ async def list_trips(
 
     rows = (await db.execute(stmt)).all()
     exclusions = await load_exclusions(db, [trip.id for trip, _ in rows])
+    shapes = await _load_shapes(db, [trip for trip, _ in rows])
     trips = [
-        _build_trip_response(trip, snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS))
+        _build_trip_response(trip, snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS), shapes[trip.id].legs)
         for trip, snapshot in rows
     ]
 
@@ -393,6 +453,7 @@ async def create_trip(
 
     notification_rule = NotificationRule(trip_id=trip.id, **payload.notification_prefs.model_dump())
     db.add(notification_rule)
+    shape = await ensure_trip_legs(db, trip)
 
     try:
         await db.commit()
@@ -408,7 +469,7 @@ async def create_trip(
         await db.commit()
         raise
 
-    detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule)
+    detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
     return APIResponse(data=detail)
 
 
@@ -489,6 +550,36 @@ async def _refuse_tracking_a_bought_side(db: AsyncSession, trip_id: uuid.UUID, p
         raise SideBought()
 
 
+async def _apply_search_change(
+    db: AsyncSession,
+    trip: Trip,
+    hotel_prefs: TripHotelPrefs | None,
+    flight_fields_before: tuple,
+    hotel_city_before: str | None,
+) -> tuple[LegSync, list[OfferKind]]:
+    """Bring the legs in line with an edited trip and drop what the edit invalidated.
+
+    A changed leg clears the alert marker (its price series starts again) and
+    the removals that named it; a new destination or hotel city clears hotel
+    removals, as before.
+    """
+    legs_synced = await sync_legs(db, trip, summary_leg_specs(trip))
+    if legs_synced.changed_positions:
+        await _clear_alert_marker(db, trip.id)
+    cleared_kinds = _search_changed_kinds(trip, hotel_prefs, flight_fields_before, hotel_city_before)
+    if "hotel" in cleared_kinds:
+        await db.execute(
+            delete(TripExcludedOffer).where(TripExcludedOffer.trip_id == trip.id, TripExcludedOffer.kind == "hotel")
+        )
+    if "flight" in cleared_kinds:
+        # A new trip type re-prices the outbound too (round-trip totals vs one-way
+        # fares), so it clears like a new outbound.
+        type_changed = trip.is_round_trip != flight_fields_before[4]
+        positions = legs_synced.changed_positions | ({0} if type_changed else set())
+        await _clear_flight_removals(db, trip.id, positions)
+    return legs_synced, cleared_kinds
+
+
 @router.patch("/v1/trips/{trip_id}", response_model=APIResponse[TripDetail])
 async def update_trip(
     trip_id: uuid.UUID,
@@ -526,14 +617,10 @@ async def update_trip(
     hotel_prefs_row = await _upsert_prefs(db, TripHotelPrefs, trip.id, payload.hotel_prefs)
     notification_row = await _upsert_prefs(db, NotificationRule, trip.id, payload.notification_prefs)
 
-    cleared_kinds = _search_changed_kinds(trip, hotel_prefs_row, flight_fields_before, hotel_city_before)
-    if cleared_kinds:
-        await db.execute(
-            delete(TripExcludedOffer).where(
-                TripExcludedOffer.trip_id == trip.id,
-                TripExcludedOffer.kind.in_(cleared_kinds),  # type: ignore[attr-defined]
-            )
-        )
+    legs_synced, cleared_kinds = await _apply_search_change(
+        db, trip, hotel_prefs_row, flight_fields_before, hotel_city_before
+    )
+    changed_positions = legs_synced.changed_positions
 
     try:
         await db.commit()
@@ -542,6 +629,8 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
+    if changed_positions:
+        await _start_check_quietly(trip.id)
     if cleared_kinds:
         logger.info(
             "Cleared removed offers after a trip search change",
@@ -559,6 +648,7 @@ async def update_trip(
         notification_row,
         exclusions=exclusions_from_rows(excluded_rows, purchase_rows),
         excluded_offers=_excluded_offers(excluded_rows),
+        legs=legs_synced.shape.legs,
     )
     return APIResponse(data=detail)
 
@@ -664,6 +754,7 @@ async def get_trip_details(
     purchase_rows = await _purchase_rows(db, trip_id)
     exclusions = exclusions_from_rows(excluded_rows, purchase_rows)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
+    shape = (await _load_shapes(db, [trip]))[trip.id]
     detail = _build_trip_detail(
         trip,
         latest_snapshot,
@@ -672,6 +763,7 @@ async def get_trip_details(
         notification_rule,
         exclusions=exclusions,
         excluded_offers=_excluded_offers(excluded_rows),
+        legs=shape.legs,
     )
 
     data = TripDetailResponse(

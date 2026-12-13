@@ -278,6 +278,21 @@ class AlertAdjustment(BaseModel):
     reason: str
 
 
+class TripLegOut(BaseModel):
+    """One flight of a trip as the user entered it, with the flight picked for it."""
+
+    id: uuid.UUID
+    position: int
+    origin: str
+    destination: str
+    depart_date: date
+    ticket_id: uuid.UUID
+    picked_key: str | None = None
+    picked_label: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class TripResponse(BaseModel):
     """Schema for trip list response."""
 
@@ -297,6 +312,8 @@ class TripResponse(BaseModel):
     # The sides bought, flights before hotel. A bought side is untracked and
     # absent from the prices above.
     purchases: list[Purchase] = Field(default_factory=list)
+    # The trip's flights in order (a round trip has two, a one-way one).
+    legs: list[TripLegOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

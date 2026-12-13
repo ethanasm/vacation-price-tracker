@@ -166,6 +166,11 @@ async def ensure_trip_legs(session: AsyncSession, trip: Trip) -> TripShape:
     specs = summary_leg_specs(trip)
     ticket = _new_ticket(trip_id, SHARED_TICKET_POSITION, specs)
     session.add(ticket)
+    try:
+        await session.flush()
+    except IntegrityError:  # pragma: no cover - a ticket insert has no unique key to race on
+        await session.rollback()
+        raise
     for position, spec in enumerate(specs):
         session.add(
             TripLeg(
@@ -221,6 +226,7 @@ async def sync_legs(session: AsyncSession, trip: Trip, specs: Sequence[LegSpec])
     await session.flush()
 
     new_legs: list[TripLeg] = []
+    added: list[TripLeg] = []
     separate_new: set[uuid.UUID] = set()
     changed: set[int] = set()
     for position, (spec, keep) in enumerate(zip(specs, matched, strict=True)):
@@ -231,6 +237,7 @@ async def sync_legs(session: AsyncSession, trip: Trip, specs: Sequence[LegSpec])
         else:
             replaced = old_by_position.get(position)
             was_separate = replaced is not None and replaced.id in separate_old
+            # Added to the session only after _regroup has inserted its ticket.
             leg = TripLeg(
                 trip_id=trip_id,
                 ticket_id=shared_id or uuid.uuid4(),
@@ -239,7 +246,7 @@ async def sync_legs(session: AsyncSession, trip: Trip, specs: Sequence[LegSpec])
                 destination=spec.destination,
                 depart_date=spec.depart_date,
             )
-            session.add(leg)
+            added.append(leg)
             changed.add(position)
         if was_separate:
             separate_new.add(leg.id)
@@ -250,6 +257,7 @@ async def sync_legs(session: AsyncSession, trip: Trip, specs: Sequence[LegSpec])
             changed.add(position)
 
     await _regroup(session, trip_id, shape, new_legs, separate_new)
+    session.add_all(added)
     await session.flush()
     return LegSync(shape=await _reload(session, trip_id), changed_positions=frozenset(changed))
 
@@ -268,10 +276,13 @@ async def _regroup(
     """
     now = _now()
     old_sets = {t.id: frozenset(leg.id for leg in old.legs_of(t.id)) for t in old.tickets}
+    old_shared = old.shared_ticket
+    old_shared_id = old_shared.id if old_shared else None
     kept: set[uuid.UUID] = set()
+    assign: list[tuple[TripLeg, uuid.UUID]] = []
+    new_tickets: list[TripTicket] = []
 
     shared_legs = [leg for leg in legs if leg.id not in separate]
-    old_shared = old.shared_ticket
     if shared_legs:
         wanted = frozenset(leg.id for leg in shared_legs)
         if old_shared is not None and old_sets.get(old_shared.id) == wanted:
@@ -279,26 +290,29 @@ async def _regroup(
             ticket_id = old_shared.id
         else:
             ticket = _new_ticket(trip_id, SHARED_TICKET_POSITION, shared_legs)
-            session.add(ticket)
+            new_tickets.append(ticket)
             ticket_id = ticket.id
-        for leg in shared_legs:
-            leg.ticket_id = ticket_id
+        assign += [(leg, ticket_id) for leg in shared_legs]
 
     next_position = max((t.position for t in old.tickets), default=0) + 1
     for leg in legs:
         if leg.id not in separate:
             continue
-        old_shared_id = old_shared.id if old_shared else None
         own = next((tid for tid, ids in old_sets.items() if ids == {leg.id} and tid != old_shared_id), None)
         if own is not None:
             kept.add(own)
-            leg.ticket_id = own
+            assign.append((leg, own))
             continue
         ticket = _new_ticket(trip_id, next_position, [leg])
         next_position += 1
-        session.add(ticket)
-        leg.ticket_id = ticket.id
+        new_tickets.append(ticket)
+        assign.append((leg, ticket.id))
 
+    # Tickets go in first: a leg row may only point at a ticket that exists.
+    session.add_all(new_tickets)
+    await session.flush()
+    for leg, ticket_id in assign:
+        leg.ticket_id = ticket_id
     for ticket in old.tickets:
         if ticket.id not in kept:
             ticket.retired_at = now

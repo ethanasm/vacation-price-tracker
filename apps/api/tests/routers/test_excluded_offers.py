@@ -455,20 +455,25 @@ async def test_patch_dates_clears_flight_exclusions_keeps_hotels(api, test_sessi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"origin_airport": "OAK"},
-        {"return_date": (date.today() + timedelta(days=40)).isoformat()},
-    ],
-)
-async def test_patch_flight_fields_clear_flight_exclusions(api, test_session, change):
+async def test_patch_origin_clears_flight_exclusions(api, test_session):
     trip_id = await _trip(api, test_session, "patch-flight-fields@example.com")
     await _exclusion(test_session, trip_id, "flight", FLIGHT_A)
     await _exclusion(test_session, trip_id, "hotel", RITZ)
 
-    assert api.patch(f"/v1/trips/{trip_id}", json=change).status_code == 200
+    assert api.patch(f"/v1/trips/{trip_id}", json={"origin_airport": "OAK"}).status_code == 200
     assert await _kinds(test_session, trip_id) == ["hotel"]
+
+
+@pytest.mark.asyncio
+async def test_patch_return_date_clears_only_removals_that_name_a_return(api, test_session):
+    trip_id = await _trip(api, test_session, "patch-return@example.com")
+    await _exclusion(test_session, trip_id, "flight", FLIGHT_A)
+    await _exclusion(test_session, trip_id, "flight", f"{FLIGHT_B}|2026-08-29:UA673")
+    await _exclusion(test_session, trip_id, "hotel", RITZ)
+
+    change = {"return_date": (date.today() + timedelta(days=40)).isoformat()}
+    assert api.patch(f"/v1/trips/{trip_id}", json=change).status_code == 200
+    assert await _kinds(test_session, trip_id) == ["flight", "hotel"]
 
 
 @pytest.mark.asyncio

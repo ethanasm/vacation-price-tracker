@@ -283,3 +283,32 @@ async def test_rejoining_a_leg_already_on_the_shared_ticket_changes_nothing(test
 @pytest.mark.asyncio
 async def test_load_live_with_no_trips(test_session):
     assert await load_live(test_session, []) == {}
+
+
+@pytest.fixture
+def foreign_keys(test_engine):
+    from sqlalchemy import event
+
+    def on(dbapi_connection, _record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    event.listen(test_engine.sync_engine, "connect", on)
+    yield
+    event.remove(test_engine.sync_engine, "connect", on)
+
+
+@pytest.mark.asyncio
+async def test_legs_never_point_at_a_missing_ticket(foreign_keys, test_session):
+    trip = await _trip(test_session)
+    shape = await ensure_trip_legs(test_session, trip)
+    await test_session.commit()
+    await set_separate(test_session, trip, shape.legs[1].id, True)
+    await test_session.commit()
+    trip.return_date = date(2027, 5, 22)
+    await sync_legs(test_session, trip, [OUT, LegSpec("NRT", "KIX", date(2027, 5, 10)), BACK])
+    await test_session.commit()
+
+    live = (await test_session.execute(select(TripLeg).where(TripLeg.retired_at.is_(None)))).scalars().all()
+    assert len(live) == 3
