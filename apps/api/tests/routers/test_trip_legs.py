@@ -210,6 +210,20 @@ async def test_grouping_separate_then_together(api, test_session):
 
 
 @pytest.mark.asyncio
+async def test_grouping_that_changes_nothing_starts_no_check(api, test_session):
+    trip = await _trip(api, test_session)
+    _group(api, trip, 1, True)
+    api.trigger.reset_mock()
+
+    # Leg 0 is still on the shared ticket, so "together" changes nothing.
+    same = _group(api, trip, 0, False)
+    assert same.status_code == 200, same.text
+    legs = same.json()["data"]["trip"]["legs"]
+    assert legs[0]["ticket_id"] != legs[1]["ticket_id"]
+    api.trigger.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_grouping_refused_on_a_one_leg_trip(api, test_session):
     trip = await _trip(api, test_session, is_round_trip=False, return_date=None, track_hotels=False)
     response = _group(api, trip, 0, True)

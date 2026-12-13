@@ -154,8 +154,13 @@ async def set_leg_grouping(
     shape = await ensure_trip_legs(db, trip)
     if len(shape.legs) < 2:
         raise OneFlightTrip()
+    before = {leg.id: leg.ticket_id for leg in shape.legs}
     try:
-        await set_separate(db, trip, leg_id, payload.separate)
+        after = await set_separate(db, trip, leg_id, payload.separate)
     except LookupError as exc:
         raise TripNotFound() from exc
+    if {leg.id: leg.ticket_id for leg in after.legs} == before:
+        # Nothing moved: no alert reset and no price check.
+        data, _ = await trip_detail_response(db, trip)
+        return APIResponse(data=data)
     return await _respond(db, trip)
