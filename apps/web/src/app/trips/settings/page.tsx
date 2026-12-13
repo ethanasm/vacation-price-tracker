@@ -12,6 +12,8 @@ import { Label } from "../../../components/ui/label";
 import { Button } from "../../../components/ui/button";
 import { useAuth } from "../../../context/AuthContext";
 import { SignBand } from "../../../components/shell/sign-band";
+import { DeleteAccountPanel } from "../../../components/settings/delete-account-panel";
+import { LegalLinks } from "../../../components/legal-links";
 import { api, type AppSettingItem, type FeatureFlagItem } from "../../../lib/api";
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
@@ -267,6 +269,10 @@ export default function SettingsPage() {
           </Panel>
 
           {user.is_admin && <AdminFlagsCard />}
+
+          <DeleteAccountPanel />
+
+          <LegalLinks className="mt-5" />
         </div>
       </div>
     </>

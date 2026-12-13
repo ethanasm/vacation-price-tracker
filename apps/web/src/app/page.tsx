@@ -3,6 +3,7 @@ import Image from "next/image";
 import { BedDouble, Bell, Plane, type LucideIcon } from "lucide-react";
 import styles from "./page.module.css";
 import { Button } from "../components/ui/button";
+import { LegalLinks } from "../components/legal-links";
 import { redirectTo } from "../lib/navigation";
 
 const apiBase =
@@ -60,6 +61,9 @@ export default function HomePage() {
           <p className={styles.note}>Google sign-in only. We never store passwords.</p>
         </section>
       </div>
+      <footer className={styles.legal}>
+        <LegalLinks />
+      </footer>
     </main>
   );
 }

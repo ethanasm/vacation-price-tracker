@@ -1,0 +1,104 @@
+/* The app body is a pinned, non-scrolling flex column from expanded up, so the
+   legal shell scrolls itself. */
+.shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 32px;
+}
+
+.header {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 20px 0 8px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--wf-ink);
+  font-size: 17px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.main {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.links {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 2px solid var(--wf-line);
+  color: var(--wf-muted);
+}
+
+.doc {
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+.doc h1 {
+  margin: 4px 0 12px;
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.doc h2 {
+  margin: 28px 0 8px;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.doc p {
+  margin: 0 0 12px;
+}
+
+.doc ul,
+.doc ol {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+
+.doc li {
+  margin-bottom: 8px;
+}
+
+.doc li > ul {
+  margin-top: 8px;
+}
+
+.doc a {
+  color: var(--wf-blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.doc strong {
+  font-weight: 800;
+}
+
+.doc code {
+  padding: 1px 6px;
+  border-radius: var(--wf-radius-tag);
+  background: var(--wf-soft);
+  font-weight: 700;
+}
+
+.updated {
+  margin: 12px 0 0;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (min-width: 700px) {
+  .shell {
+    padding-inline: 24px;
+  }
+}

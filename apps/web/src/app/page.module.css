@@ -3,6 +3,8 @@
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
+  /* The intro and card centre in the space above the legal links. */
+  grid-template-rows: 1fr auto;
   align-items: center;
   padding: 24px 16px 40px;
   background: var(--wf-sign);
@@ -116,6 +118,13 @@
 .card .note {
   margin: 12px 0 0;
   font-size: 13px;
+}
+
+/* Privacy, terms and account deletion: reachable before signing in. */
+.legal {
+  width: 100%;
+  max-width: 1240px;
+  margin: 28px auto 0;
 }
 
 @media (min-width: 700px) {

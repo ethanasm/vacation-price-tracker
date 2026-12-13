@@ -1,0 +1,120 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { LEGAL_LAST_UPDATED, legalContactEmail } from "../../../lib/legal";
+import styles from "../legal.module.css";
+
+export const metadata: Metadata = {
+  title: "Delete your account · Vacation Price Tracker",
+  description: "How to permanently delete your Vacation Price Tracker account and its data.",
+};
+
+// Read LEGAL_CONTACT_EMAIL per request instead of baking it in at build time.
+export const dynamic = "force-dynamic";
+
+// Mirrors DELETE /v1/users/me (apps/api/app/services/account_deletion.py).
+// If that service starts or stops deleting something, change this page too.
+export default function AccountDeletionPage() {
+  const contact = legalContactEmail();
+
+  return (
+    <article className={styles.doc}>
+      <h1>Delete your account</h1>
+      <p>
+        You can permanently delete your Vacation Price Tracker account, and the data tied to it,
+        at any time. There are two ways.
+      </p>
+
+      <h2>In the app</h2>
+      <ol>
+        <li>Sign in on the website or in the mobile app.</li>
+        <li>
+          Open <strong>Settings</strong>: from the account menu at the top right on the website,
+          or the Settings button at the top of the Trips screen in the mobile app.
+        </li>
+        <li>
+          Scroll to <strong>Delete account</strong> and choose it.
+        </li>
+        <li>
+          Type <code>DELETE</code> to confirm. The deletion runs straight away. There is no
+          waiting period and no undo.
+        </li>
+      </ol>
+
+      <h2>By email</h2>
+      <p>
+        If you cannot sign in, email <a href={`mailto:${contact}`}>{contact}</a> from the address
+        you use with Vacation Price Tracker and ask us to delete your account. We act on requests
+        within 30 days.
+      </p>
+
+      <h2>What is deleted</h2>
+      <p>These are removed from our database immediately, in one step:</p>
+      <ul>
+        <li>
+          <strong>Your account.</strong> Your email address and Google&apos;s ID for your account.
+        </li>
+        <li>
+          <strong>Your trips.</strong> Every trip, with its flight and hotel preferences, price
+          targets, removed offers and purchases you marked as bought.
+        </li>
+        <li>
+          <strong>Price history.</strong> Every price and search result saved for your trips.
+        </li>
+        <li>
+          <strong>Chat.</strong> Every conversation with the assistant.
+        </li>
+        <li>
+          <strong>Notifications.</strong> Your notification settings, the push tokens for your
+          devices, and the record of alerts queued or sent.
+        </li>
+        <li>
+          <strong>Sign-in sessions.</strong> You are signed out everywhere, on every device.
+        </li>
+      </ul>
+      <p>
+        Price checks that are running for your trips are stopped, and no further checks, emails
+        or notifications are sent. If you sign in with the same Google account later, you start
+        again with a new, empty account.
+      </p>
+
+      <h2>What is kept, and for how long</h2>
+      <ul>
+        <li>
+          <strong>Database backups.</strong> Nightly backups made before you deleted your account
+          still contain your data. Each backup is deleted 30 days after it was made.
+        </li>
+        <li>
+          <strong>Logs.</strong> Log entries from before the deletion can still show your account
+          ID and, for sign-in and sign-out entries, your email address. Logs are deleted from
+          Axiom after 30 days, and the small rolling copy on the server is overwritten as new
+          entries arrive.
+        </li>
+        <li>
+          <strong>AI request records.</strong> Records of your chat requests in Langfuse, our AI
+          debugging tool, are not removed by the in-app deletion. They include your account ID,
+          your email address and what you typed. Email us and we will delete them.
+        </li>
+        <li>
+          <strong>Other services&apos; own records.</strong> Resend keeps its record of emails we
+          sent you, and Expo, Apple and Google keep their records of push notifications, under
+          their own policies.
+        </li>
+        <li>
+          <strong>Your Google account.</strong> Deleting your account here does not change your
+          Google account. You can remove Vacation Price Tracker from the list of apps with access
+          in your Google account settings.
+        </li>
+      </ul>
+      <p>
+        Nothing else is kept. The <Link href="/privacy">privacy policy</Link> describes everything
+        the service collects.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions, or trouble deleting your account: <a href={`mailto:${contact}`}>{contact}</a>.
+      </p>
+      <p className={styles.updated}>Last updated: {LEGAL_LAST_UPDATED}</p>
+    </article>
+  );
+}
