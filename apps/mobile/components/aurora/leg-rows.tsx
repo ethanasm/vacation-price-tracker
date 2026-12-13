@@ -1,10 +1,12 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArrowRight, ChevronDown } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
 import { formatShortDate } from '@/lib/pair-verdict';
 import {
+  BOARD_LOAD_FAILED,
+  FINDING_FLIGHTS,
   groupingAction,
   legRowState,
   priceColumnLabel,
@@ -30,6 +32,12 @@ export interface LegRowsProps {
   onPick: (legId: string, key: string | null) => void;
   onGrouping: (legId: string, separate: boolean) => void;
   onRetry: () => void;
+  /** Multi-city legs whose board is loading or timed out, by leg id. */
+  boardLoads?: Readonly<Record<string, 'loading' | 'timed_out'>>;
+  /** A row was opened: the screen loads a multi-city leg's board if it needs one. */
+  onOpenLeg?: (legId: string) => void;
+  /** "Try again" after a board load timed out. */
+  onRetryBoard?: (legId: string) => void;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
@@ -88,7 +96,16 @@ function LinkButton({
 }
 
 /** One row per flight; opening a row shows its options to pick from, inline. */
-export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readonly<LegRowsProps>): React.JSX.Element {
+export function LegRows({
+  trip,
+  busyLegId,
+  onPick,
+  onGrouping,
+  onRetry,
+  boardLoads = {},
+  onOpenLeg,
+  onRetryBoard,
+}: Readonly<LegRowsProps>): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
   const [openLegId, setOpenLegId] = React.useState<string | null>(null);
@@ -116,6 +133,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
         const busy = busyLegId === leg.id;
         const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
+        const boardLoad = boardLoads[leg.id];
 
         return (
           <View
@@ -131,7 +149,9 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
               accessibilityLabel={`${weekday(leg.depart_date)} ${date}, ${leg.origin} to ${leg.destination}. ${summary}${price ? `, ${price}` : ''}`}
               accessibilityState={{ expanded: open, disabled: !canOpen }}
               onPress={() => {
-                if (canOpen) setOpenLegId(open ? null : leg.id);
+                if (!canOpen) return;
+                setOpenLegId(open ? null : leg.id);
+                if (!open) onOpenLeg?.(leg.id);
               }}
               style={styles.row}
             >
@@ -184,7 +204,26 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                     </Text>
                     {ticket ? <Text style={[styles.small, muted]}>{priceColumnLabel(ticket, leg, leg.board ?? null)}</Text> : null}
                   </View>
-                  {options.length === 0 ? <Text style={[styles.small, styles.empty, muted]}>Checking prices</Text> : null}
+                  {boardLoad === 'loading' ? (
+                    <View testID={`leg-board-loading-${leg.position}`} accessibilityLiveRegion="polite" style={styles.loading}>
+                      <ActivityIndicator color={c.ink} />
+                      <Text style={[styles.small, styles.flex, muted]}>{FINDING_FLIGHTS}</Text>
+                    </View>
+                  ) : null}
+                  {boardLoad === 'timed_out' ? (
+                    <View
+                      testID={`leg-board-failed-${leg.position}`}
+                      accessible
+                      accessibilityLabel={BOARD_LOAD_FAILED}
+                      style={styles.loading}
+                    >
+                      <Text style={[styles.small, muted]}>{"Couldn't load flights."}</Text>
+                      <LinkButton label="Try again" onPress={() => onRetryBoard?.(leg.id)} />
+                    </View>
+                  ) : null}
+                  {options.length === 0 && !boardLoad ? (
+                    <Text style={[styles.small, styles.empty, muted]}>Checking prices</Text>
+                  ) : null}
                   {options.map((option, index) => {
                     const picked = option.key === leg.picked_key;
                     const meta = [
@@ -274,6 +313,7 @@ const styles = StyleSheet.create({
   board: { borderTopWidth: 2, paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 },
   boardHead: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8, paddingBottom: 2 },
   empty: { paddingVertical: 12 },
+  loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   option: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, minHeight: 48 },
   optionTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   footer: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 2, paddingHorizontal: 14, paddingVertical: 10 },

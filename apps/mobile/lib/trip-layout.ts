@@ -15,6 +15,7 @@
  */
 import type { WidthClass } from './layout/width-class';
 import { trackedSides } from './offer-snapshot';
+import { tripTypeOfLegs } from './trip-form';
 
 export type TripPanel = 'pick' | 'verdict' | 'sides' | 'chart' | 'offers';
 
@@ -98,17 +99,43 @@ export function tripNights(depart?: string | null, ret?: string | null): number 
   return Math.max(Math.round((b - a) / 86400000), 1);
 }
 
-/** The band's fact row: dates, nights (round trips only), adults. */
+/**
+ * Nights the hotel prices divide by: the hotel's check-in to check-out when
+ * both are set (a multi-city stay), else the trip's dates. Null for a one-way
+ * trip with no stay set.
+ */
+export function stayNights(trip: {
+  depart_date?: string | null;
+  return_date?: string | null;
+  hotel_prefs?: { check_in?: string | null; check_out?: string | null } | null;
+}): number | null {
+  const stay = trip.hotel_prefs;
+  if (stay?.check_in && stay.check_out) {
+    const nights = tripNights(stay.check_in, stay.check_out);
+    if (nights !== null) return nights;
+  }
+  return tripNights(trip.depart_date, trip.return_date);
+}
+
+/** The band's fact row: dates, nights (round trips only) or "<n> flights" (multi-city), adults. */
 export function tripFacts(trip: {
   depart_date?: string | null;
   return_date?: string | null;
   adults?: number | null;
+  legs?: { origin: string; destination: string }[] | null;
 }): string[] {
+  const legs = trip.legs ?? [];
+  const multiCity = legs.length > 0 && tripTypeOfLegs(legs) === 'multi_city';
   const nights = tripNights(trip.depart_date, trip.return_date);
   const adults = trip.adults ?? 1;
+  const middle = multiCity
+    ? [`${legs.length} flights`]
+    : nights === null
+      ? []
+      : [`${nights} night${nights === 1 ? '' : 's'}`];
   return [
     tripDateRange(trip.depart_date, trip.return_date),
-    ...(nights === null ? [] : [`${nights} night${nights === 1 ? '' : 's'}`]),
+    ...middle,
     `${adults} adult${adults === 1 ? '' : 's'}`,
   ].filter(Boolean);
 }

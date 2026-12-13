@@ -3,6 +3,8 @@
  * Pure. Port of apps/web/src/lib/leg-board.ts, with identical behavior.
  */
 import type { components } from './api/types';
+import { formatMoneyString } from './aurora';
+import { formatShortDate } from './pair-verdict';
 
 export type TripLegDetail = components["schemas"]["TripLegDetail"];
 export type TripTicketOut = components["schemas"]["TripTicketOut"];
@@ -99,7 +101,8 @@ export function routeChain(legs: { origin: string; destination: string }[]): str
   return chain;
 }
 
-export function heroLabel(legs: TripLegDetail[], hasHotel: boolean): string {
+export function heroLabel(legs: TripLegDetail[], hasHotel: boolean, flightsPaused = false): string {
+  if (flightsPaused) return "Hotel only";
   const lead = legs.length > 0 && legs.every((leg) => leg.picked_key) ? "Your pick" : "Cheapest right now";
   return `${lead}, ${hasHotel ? "flights and hotel" : "flights"}`;
 }
@@ -178,4 +181,47 @@ export function ticketTripTotal(
 ): number | null {
   if (sides.trackFlights && flight === null) return null;
   return Math.round((sides.trackFlights ? (flight ?? 0) : 0) + (sides.trackHotels ? hotel : 0));
+}
+
+/** Polling and patience for a multi-city leg's board, which loads in the background. */
+export const BOARD_POLL_MS = 3000;
+export const BOARD_LOAD_TIMEOUT_MS = 90_000;
+export const FINDING_FLIGHTS = "Finding flights. This takes up to a minute";
+export const BOARD_LOAD_FAILED = "Couldn't load flights. Try again";
+
+/**
+ * A multi-city leg's board is filled on request: when it is missing, lists
+ * only the picked flight (`partial`), or assumes other picks (`stale`).
+ * Round-trip and one-way boards come with the daily check.
+ */
+export function needsBoardLoad(leg: TripLegDetail, ticket: TripTicketOut | undefined): boolean {
+  if (ticket?.kind !== "multi_city") return false;
+  return !leg.board || leg.board.partial || leg.board.stale;
+}
+
+/**
+ * Where an opened leg's board load stands. `startedAt` is when it was asked
+ * for (null: not asked). Loading lasts until the board is whole; after 90
+ * seconds without that, it timed out.
+ */
+export function boardLoadState(
+  leg: TripLegDetail,
+  ticket: TripTicketOut | undefined,
+  startedAt: number | null,
+  now: number,
+): "idle" | "loading" | "timed_out" {
+  if (startedAt === null || !needsBoardLoad(leg, ticket)) return "idle";
+  return now - startedAt >= BOARD_LOAD_TIMEOUT_MS ? "timed_out" : "loading";
+}
+
+/** The Flights section while the trip's flight prices are paused: the last price and its date. */
+export function pausedFlightsLine(trip: {
+  last_flight_price?: string | null;
+  last_flight_price_at?: string | null;
+}): { title: string; detail: string | null } {
+  const title = "Flight prices for this trip are paused";
+  if (trip.last_flight_price == null) return { title, detail: null };
+  const price = `Last price ${formatMoneyString(trip.last_flight_price)}`;
+  const when = trip.last_flight_price_at ? formatShortDate(trip.last_flight_price_at) : null;
+  return { title, detail: when && when !== "—" ? `${price} on ${when}` : price };
 }

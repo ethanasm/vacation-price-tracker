@@ -16,6 +16,11 @@
  * from a bounded calendar (today … today+359, return after depart), airports
  * from the shared OurAirports typeahead, adults from a 1–9 select, and the
  * threshold input is constrained to a decimal number.
+ *
+ * With the multi_city_trips flag on, Multi-city is a third trip type: the
+ * route fields give way to FlightLegsSection (2 to 6 flight rows), the body
+ * sends `legs`, and the hotel card gains Check-in and Check-out, which follow
+ * the first and last flight dates until edited.
  */
 import React from 'react';
 import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
@@ -33,15 +38,25 @@ import { findAirportByCode } from '@/lib/locations';
 import {
   MAX_DATE_DAYS_OUT,
   addDaysIso,
+  addLegRow,
   adjustReturnDate,
+  defaultHotelDates,
   describeHotelOccupancy,
+  firstMessage,
   hasNoErrors,
   hotelOccupancy,
+  legsPayload,
+  removeLegRow,
+  routeFromLegs,
   sanitizeDecimal,
+  startLegs,
   suggestTripName,
   todayIso,
+  tripTypeOptions,
   validateTripFormFields,
+  type FlightLegRow,
   type TripFormErrors,
+  type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
 import { AuroraCard, Button, SegmentedControl, SignBand, type SegmentedOption } from '@/components/aurora';
@@ -51,6 +66,8 @@ import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
 import { SelectField } from '@/components/aurora/select-field';
+import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
+import { useFeatures } from '@/components/use-features';
 import { invalidateTripLists } from '@/lib/trip-queries';
 
 type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
@@ -59,12 +76,6 @@ const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
   { value: 'premium_economy', label: 'Premium' },
   { value: 'business', label: 'Business' },
   { value: 'first', label: 'First' },
-];
-
-type TripType = 'round_trip' | 'one_way';
-const TRIP_TYPE_OPTIONS: SegmentedOption<TripType>[] = [
-  { value: 'round_trip', label: 'Round trip' },
-  { value: 'one_way', label: 'One-way' },
 ];
 
 // 1–9 adults, matching the API bound and web's traveler select.
@@ -81,8 +92,11 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   destination: 'details',
   departDate: 'details',
   returnDate: 'details',
+  legs: 'details',
   tracking: 'flight',
   hotelCity: 'hotel',
+  hotelCheckIn: 'hotel',
+  hotelCheckOut: 'hotel',
 };
 
 export default function NewTripScreen(): React.JSX.Element {
@@ -91,6 +105,7 @@ export default function NewTripScreen(): React.JSX.Element {
   const router = useRouter();
   const api = useApiClient();
   const queryClient = useQueryClient();
+  const features = useFeatures();
 
   // Date pickers are bounded to [today, today + 359 days], like web.
   const today = React.useMemo(() => todayIso(), []);
@@ -103,7 +118,10 @@ export default function NewTripScreen(): React.JSX.Element {
   const [name, setName] = React.useState('');
   const [origin, setOrigin] = React.useState('');
   const [destination, setDestination] = React.useState('');
-  const [isRoundTrip, setIsRoundTrip] = React.useState(true);
+  const [tripType, setTripType] = React.useState<TripType>('round_trip');
+  const isRoundTrip = tripType === 'round_trip';
+  const multiCity = tripType === 'multi_city';
+  const [legs, setLegs] = React.useState<FlightLegRow[]>([]);
   const [departDate, setDepartDate] = React.useState(initialDepart);
   const [returnDate, setReturnDate] = React.useState(initialReturn);
   const [adults, setAdults] = React.useState('1');
@@ -115,6 +133,10 @@ export default function NewTripScreen(): React.JSX.Element {
 
   const [hotelEnabled, setHotelEnabled] = React.useState(true);
   const [hotelCity, setHotelCity] = React.useState('');
+  // Multi-city stay: follows the first and last flight dates until edited.
+  const [hotelCheckIn, setHotelCheckIn] = React.useState('');
+  const [hotelCheckOut, setHotelCheckOut] = React.useState('');
+  const stayTouched = React.useRef(false);
 
   const [threshold, setThreshold] = React.useState('');
 
@@ -125,6 +147,8 @@ export default function NewTripScreen(): React.JSX.Element {
   // Per-field offsets within their card, so a submit scrolls to the invalid
   // *field* (the details card is taller than small screens), not just its card.
   const fieldYs = React.useRef<Partial<Record<keyof TripFormErrors, number>>>({});
+  // Multi-city rows: the section's offset in its card, and each row's in the section.
+  const legRowYs = React.useRef<number[]>([]);
 
   // Last auto-filled values: the prefill only ever overwrites its own output,
   // and once the user has typed in a field themselves it never fires again —
@@ -138,6 +162,31 @@ export default function NewTripScreen(): React.JSX.Element {
 
   function clearError(field: keyof TripFormErrors): void {
     setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+  }
+
+  function clearLegError(index: number): void {
+    setErrors((current) =>
+      current.legs?.[index] ? { ...current, legs: current.legs.map((e, i) => (i === index ? undefined : e)) } : current,
+    );
+  }
+
+  function changeTripType(next: TripType): void {
+    setTripType(next);
+    // Multi-city starts with two rows from the route so far; switching back
+    // and forth keeps the rows already entered.
+    if (next === 'multi_city' && legs.length === 0) setLegs(startLegs(origin, destination, departDate));
+    clearError('returnDate');
+    clearError('legs');
+  }
+
+  function changeLeg(index: number, leg: FlightLegRow): void {
+    setLegs((current) => current.map((row, i) => (i === index ? leg : row)));
+    clearLegError(index);
+  }
+
+  function removeLeg(index: number): void {
+    setLegs((current) => removeLegRow(current, index));
+    setErrors((current) => (current.legs ? { ...current, legs: current.legs.filter((_, i) => i !== index) } : current));
   }
 
   function swap(): void {
@@ -158,10 +207,17 @@ export default function NewTripScreen(): React.JSX.Element {
     clearError('returnDate');
   }
 
+  // Multi-city names the trip after its first flight's destination and spans
+  // the first to the last flight.
+  const nameDestination = multiCity ? (legs[0]?.destination ?? '') : destination;
+  const nameDepart = multiCity ? (legs[0]?.date ?? '') : departDate;
+  const nameReturn = multiCity ? (legs[legs.length - 1]?.date ?? '') : returnDate;
+  const nameRound = multiCity || isRoundTrip;
+
   // Prefill hotel city + trip name from the picked destination. Guarded so a
   // user-typed value is never overwritten — only '' or our own last fill is.
   React.useEffect(() => {
-    const airport = findAirportByCode(destination);
+    const airport = findAirportByCode(nameDestination);
     if (!airport) return;
     const place = airport.city || airport.code;
     if (!cityTouched.current && (hotelCity === '' || hotelCity === autoCity.current)) {
@@ -169,7 +225,7 @@ export default function NewTripScreen(): React.JSX.Element {
       setHotelCity(place);
       clearError('hotelCity');
     }
-    const suggested = suggestTripName(place, departDate, returnDate, isRoundTrip);
+    const suggested = suggestTripName(place, nameDepart, nameReturn, nameRound);
     if (suggested && !nameTouched.current && (name === '' || name === autoName.current)) {
       autoName.current = suggested;
       setName(suggested);
@@ -178,19 +234,38 @@ export default function NewTripScreen(): React.JSX.Element {
     // Reacts to trip-shape changes only; name/hotelCity are read through the
     // guards above and must not retrigger the prefill mid-edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [destination, departDate, returnDate, isRoundTrip]);
+  }, [nameDestination, nameDepart, nameReturn, nameRound]);
+
+  // The Multi-city stay follows the first and last flight dates until edited.
+  const firstLegDate = legs[0]?.date ?? '';
+  const lastLegDate = legs[legs.length - 1]?.date ?? '';
+  React.useEffect(() => {
+    if (!multiCity || stayTouched.current) return;
+    const stay = defaultHotelDates(legs);
+    setHotelCheckIn(stay.checkIn);
+    setHotelCheckOut(stay.checkOut);
+    // Only the first and last dates decide the default stay.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multiCity, firstLegDate, lastLegDate]);
 
   const mutation = useMutation({
     mutationFn: async (): Promise<{ id: string }> => {
       const thresholdValue = Number.parseFloat(threshold);
       const occupancy = hotelOccupancy(adultsCount);
+      // Multi-city sends its flights; the server fills the route from them.
+      const route = multiCity
+        ? routeFromLegs(legs)
+        : {
+            origin_airport: origin.trim().toUpperCase(),
+            destination_code: destination.trim().toUpperCase(),
+            is_round_trip: isRoundTrip,
+            depart_date: departDate,
+            return_date: isRoundTrip ? returnDate : null,
+          };
       const body: TripCreate = {
         name: name.trim(),
-        origin_airport: origin.trim().toUpperCase(),
-        destination_code: destination.trim().toUpperCase(),
-        is_round_trip: isRoundTrip,
-        depart_date: departDate,
-        return_date: isRoundTrip ? returnDate : null,
+        ...route,
+        ...(multiCity ? { legs: legsPayload(legs) } : {}),
         adults: adultsCount,
         track_flights: flightEnabled,
         track_hotels: hotelEnabled,
@@ -203,6 +278,7 @@ export default function NewTripScreen(): React.JSX.Element {
               adults_per_room: occupancy.adultsPerRoom,
               room_selection_mode: 'cheapest',
               city: hotelCity.trim(),
+              ...(multiCity ? { check_in: hotelCheckIn, check_out: hotelCheckOut } : {}),
             }
           : null,
         notification_prefs: {
@@ -223,14 +299,31 @@ export default function NewTripScreen(): React.JSX.Element {
 
   function onSubmit(): void {
     const next = validateTripFormFields(
-      { name, origin, destination, isRoundTrip, departDate, returnDate, flightEnabled, hotelEnabled, hotelCity },
+      {
+        name,
+        origin,
+        destination,
+        isRoundTrip,
+        tripType,
+        legs,
+        departDate,
+        returnDate,
+        flightEnabled,
+        hotelEnabled,
+        hotelCity,
+        hotelCheckIn,
+        hotelCheckOut,
+      },
       today,
     );
     setErrors(next);
     if (!hasNoErrors(next)) {
-      const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => next[key]);
+      const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => firstMessage(next[key]));
       const cardY = firstField ? cardYs.current[ERROR_CARD[firstField]] : undefined;
-      const fieldY = firstField ? fieldYs.current[firstField] : undefined;
+      const firstLeg = next.legs?.findIndex(Boolean) ?? -1;
+      const fieldY = firstField
+        ? (fieldYs.current[firstField] ?? 0) + (firstField === 'legs' ? (legRowYs.current[firstLeg] ?? 0) : 0)
+        : undefined;
       scrollRef.current?.scrollTo({ y: Math.max(0, (cardY ?? 0) + (fieldY ?? 0) - 24), animated: true });
       return;
     }
@@ -247,7 +340,7 @@ export default function NewTripScreen(): React.JSX.Element {
       departDate !== initialDepart ||
       returnDate !== initialReturn ||
       adults !== '1' ||
-      !isRoundTrip ||
+      tripType !== 'round_trip' ||
       !flightEnabled ||
       !hotelEnabled ||
       cabin !== 'economy' ||
@@ -277,7 +370,7 @@ export default function NewTripScreen(): React.JSX.Element {
   // may sit scrolled out of view), else the mutation failure.
   const firstErrorMessage =
     (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[])
-      .map((key) => errors[key])
+      .map((key) => firstMessage(errors[key]))
       .find(Boolean) ?? null;
   const submitError = firstErrorMessage
     ?? (mutation.error instanceof ApiError
@@ -306,15 +399,28 @@ export default function NewTripScreen(): React.JSX.Element {
               <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>Trip details</Text>
               <Text style={[styles.subLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Trip type</Text>
               <SegmentedControl
-                options={TRIP_TYPE_OPTIONS}
-                value={isRoundTrip ? 'round_trip' : 'one_way'}
-                onChange={(v) => {
-                  setIsRoundTrip(v === 'round_trip');
-                  clearError('returnDate');
-                }}
+                options={tripTypeOptions(features.multiCityTrips || multiCity).map((o) => ({ ...o, testID: `create-trip-type-${o.value}` }))}
+                value={tripType}
+                onChange={changeTripType}
                 testID="create-trip-round-trip"
               />
               <View style={{ height: 14 }} />
+              {multiCity ? (
+                <View style={styles.legsWrap} onLayout={(e) => { fieldYs.current.legs = e.nativeEvent.layout.y; }}>
+                  <FlightLegsSection
+                    legs={legs}
+                    errors={errors.legs}
+                    minDate={today}
+                    maxDate={maxDate}
+                    testIDPrefix="create-trip"
+                    onChange={changeLeg}
+                    onAdd={() => setLegs((current) => addLegRow(current))}
+                    onRemove={removeLeg}
+                    onRowLayout={(index, y) => { legRowYs.current[index] = y; }}
+                  />
+                </View>
+              ) : (
+              <>
               <View style={styles.originFieldWrap} onLayout={(e) => { fieldYs.current.origin = e.nativeEvent.layout.y; }}>
                 <AirportField
                   label="From"
@@ -384,6 +490,8 @@ export default function NewTripScreen(): React.JSX.Element {
                   </View>
                 ) : null}
               </View>
+              </>
+              )}
               <SelectField
                 label="Adults"
                 value={adults}
@@ -455,6 +563,54 @@ export default function NewTripScreen(): React.JSX.Element {
                     maxLength={200}
                     error={errors.hotelCity}
                   />
+                  {multiCity ? (
+                    <View
+                      style={styles.dateRow}
+                      onLayout={(e) => {
+                        fieldYs.current.hotelCheckIn = (fieldYs.current.hotelCity ?? 0) + e.nativeEvent.layout.y;
+                        fieldYs.current.hotelCheckOut = fieldYs.current.hotelCheckIn;
+                      }}
+                    >
+                      <View style={styles.dateCol}>
+                        <DateField
+                          label="Check-in"
+                          value={hotelCheckIn}
+                          onChange={(iso) => {
+                            stayTouched.current = true;
+                            setHotelCheckIn(iso);
+                            if (hotelCheckOut && hotelCheckOut <= iso) setHotelCheckOut(addDaysIso(iso, 1));
+                            clearError('hotelCheckIn');
+                            clearError('hotelCheckOut');
+                          }}
+                          minDate={today}
+                          maxDate={maxDate}
+                          initialMonthDate={legs[0]?.date || undefined}
+                          placeholder="Select date"
+                          testID="create-trip-hotel-check-in"
+                          accessibilityLabel="Hotel check-in date"
+                          error={errors.hotelCheckIn}
+                        />
+                      </View>
+                      <View style={styles.dateCol}>
+                        <DateField
+                          label="Check-out"
+                          value={hotelCheckOut}
+                          onChange={(iso) => {
+                            stayTouched.current = true;
+                            setHotelCheckOut(iso);
+                            clearError('hotelCheckOut');
+                          }}
+                          minDate={hotelCheckIn ? addDaysIso(hotelCheckIn, 1) : today}
+                          maxDate={maxDate}
+                          initialMonthDate={hotelCheckIn || undefined}
+                          placeholder="Select date"
+                          testID="create-trip-hotel-check-out"
+                          accessibilityLabel="Hotel check-out date"
+                          error={errors.hotelCheckOut}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </AuroraCard>
@@ -509,6 +665,7 @@ const styles = StyleSheet.create({
   // reset the fields' own zIndex raise to source order).
   originFieldWrap: { zIndex: 6, elevation: 6 },
   destinationFieldWrap: { zIndex: 5, elevation: 5 },
+  legsWrap: { zIndex: 6, elevation: 6 },
   // Centred column, capped like wf.css `.narrow` from medium up.
   scroll: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingTop: 16, paddingBottom: 32 },
   card: { marginBottom: 12 },

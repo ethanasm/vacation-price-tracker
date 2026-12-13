@@ -93,6 +93,8 @@ export interface ApiClient {
   getFeatures(): Promise<{ multi_city_trips: boolean }>;
   pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse>;
   setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse>;
+  /** Start filling a multi-city leg's board in the background (202); poll getTrip for it. */
+  loadLegBoard(tripId: string, legId: string): Promise<void>;
   /** Permanently delete the signed-in account and everything tied to it. */
   deleteAccount(): Promise<void>;
   listFeatureFlags(): Promise<FeatureFlagItem[]>;
@@ -426,6 +428,14 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
 
     async setLegGrouping(tripId, legId, separate) {
       return legPatch(tripId, legId, 'grouping', { separate });
+    },
+
+    async loadLegBoard(tripId, legId) {
+      // 202 with an empty body: the search runs in the background (up to a
+      // minute). 422 for a leg that is not on a multi-city ticket.
+      const path = `/v1/trips/${encodeURIComponent(tripId)}/legs/${encodeURIComponent(legId)}/board`;
+      const res = await request(path, { method: 'POST', headers: buildHeaders() });
+      await ensureOk(res, path);
     },
 
     async deleteAccount() {

@@ -5,6 +5,7 @@
  * is locked by unit tests under the lib/** coverage gate.
  */
 import type { components } from './api/types';
+import { legsPayload, routeFromLegs, tripTypeOfLegs, type FlightLegRow, type TripType } from './trip-form';
 
 type TripDetail = components['schemas']['TripDetail'];
 type TripUpdate = components['schemas']['TripUpdate'];
@@ -16,7 +17,13 @@ export interface TripEditForm {
   destination: string;
   departDate: string;
   isRoundTrip: boolean;
+  tripType: TripType;
   returnDate: string;
+  /** The flight rows, read only for Multi-city. */
+  legs: FlightLegRow[];
+  /** Hotel stay, sent only for Multi-city. */
+  hotelCheckIn?: string;
+  hotelCheckOut?: string;
   adults: string;
   flightEnabled: boolean;
   cabin: CabinClass;
@@ -35,6 +42,39 @@ export function seedThreshold(trip: TripDetail): string {
 }
 
 /**
+ * The trip type the edit form opens with: Multi-city when the saved legs are
+ * not a plain round trip or one-way, else what the legs (or, without legs,
+ * the trip's round-trip flag) say.
+ */
+export function tripTypeForTrip(trip: Pick<TripDetail, 'legs' | 'is_round_trip'>): TripType {
+  const legs = trip.legs ?? [];
+  if (legs.length > 0) return tripTypeOfLegs(legs);
+  return trip.is_round_trip ? 'round_trip' : 'one_way';
+}
+
+/** The saved legs as form rows, in order. */
+export function formLegsFromTrip(trip: Pick<TripDetail, 'legs'>): FlightLegRow[] {
+  return [...(trip.legs ?? [])]
+    .sort((a, b) => a.position - b.position)
+    .map((leg) => ({ origin: leg.origin, destination: leg.destination, date: leg.depart_date }));
+}
+
+/** The flights the form describes, as rows: the Multi-city rows, or the round trip's or one-way's. */
+function formRows(form: TripEditForm, isRoundTrip: boolean): FlightLegRow[] {
+  if (form.tripType === 'multi_city') return form.legs;
+  const out = { origin: form.origin, destination: form.destination, date: form.departDate };
+  if (!isRoundTrip) return [out];
+  return [out, { origin: form.destination, destination: form.origin, date: form.returnDate }];
+}
+
+function sameLegs(a: { origin: string; destination: string; depart_date: string }[], b: typeof a): boolean {
+  return (
+    a.length === b.length &&
+    a.every((leg, i) => leg.origin === b[i].origin && leg.destination === b[i].destination && leg.depart_date === b[i].depart_date)
+  );
+}
+
+/**
  * Build the PATCH body from the form. The mobile form edits a subset of each
  * prefs object — untouched fields start from the trip's saved prefs so they
  * round-trip unchanged, and a disabled section omits its prefs object entirely
@@ -42,20 +82,35 @@ export function seedThreshold(trip: TripDetail): string {
  * survive a re-enable.
  */
 export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdate {
-  // The toggle drives round-trip; the return-date guard is defensive, since
+  // The switch drives the trip type; the return-date guard is defensive, since
   // validation already rejects a round trip without a return date.
-  const isRoundTrip = form.isRoundTrip && form.returnDate.trim().length > 0;
+  const multiCity = form.tripType === 'multi_city';
+  const isRoundTrip = form.tripType === 'round_trip' && form.isRoundTrip && form.returnDate.trim().length > 0;
   const thresholdValue = Number.parseFloat(form.threshold);
   const hasThreshold = Number.isFinite(thresholdValue) && thresholdValue > 0;
   const existingNotify = trip.notification_prefs;
 
+  // Every edit sends its flights as legs, so a route change never reaches the
+  // server's old-build refusal. Unchanged Multi-city legs are the exception:
+  // they and the route stay out, so renaming still works while Multi-city is
+  // turned off (any multi-city legs are refused then).
+  const rows = formRows(form, isRoundTrip);
+  const legs = legsPayload(rows);
+  const savedLegs = legsPayload(formLegsFromTrip(trip));
+  const route = multiCity
+    ? routeFromLegs(rows)
+    : {
+        origin_airport: form.origin.trim().toUpperCase(),
+        destination_code: form.destination.trim().toUpperCase(),
+        is_round_trip: isRoundTrip,
+        depart_date: form.departDate.trim(),
+        return_date: isRoundTrip ? form.returnDate.trim() : null,
+      };
+  const keepRoute = multiCity && sameLegs(legs, savedLegs);
+
   const body: TripUpdate = {
     name: form.name.trim(),
-    origin_airport: form.origin.trim().toUpperCase(),
-    destination_code: form.destination.trim().toUpperCase(),
-    is_round_trip: isRoundTrip,
-    depart_date: form.departDate.trim(),
-    return_date: isRoundTrip ? form.returnDate.trim() : null,
+    ...(keepRoute ? {} : { ...route, legs }),
     // API bounds: 1–9 adults.
     adults: Math.min(9, Math.max(1, Number.parseInt(form.adults, 10) || 1)),
     track_flights: form.flightEnabled,
@@ -92,6 +147,9 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
       preferred_room_types: existing?.preferred_room_types ?? [],
       preferred_views: existing?.preferred_views ?? [],
       min_star_rating: existing?.min_star_rating ?? null,
+      // Multi-city sets its own stay; otherwise the server uses the flight dates.
+      check_in: multiCity ? (form.hotelCheckIn ?? '').trim() || null : null,
+      check_out: multiCity ? (form.hotelCheckOut ?? '').trim() || null : null,
     };
   }
   return body;
@@ -124,4 +182,21 @@ export function pickNoteFields(
   if (departurePicked && changed('departDate')) fields.push('departDate');
   if (returnPicked && changed('returnDate')) fields.push('returnDate');
   return fields;
+}
+
+/**
+ * Per Multi-city row: true when the row changed and its saved flight has a
+ * pick, which the change clears. Rows past the saved legs have no pick.
+ */
+export function legPickNotes(trip: Pick<TripDetail, 'legs'>, rows: FlightLegRow[]): boolean[] {
+  const saved = [...(trip.legs ?? [])].sort((a, b) => a.position - b.position);
+  return rows.map((row, i) => {
+    const leg = saved[i];
+    if (!leg?.picked_key) return false;
+    return (
+      row.origin.trim().toUpperCase() !== leg.origin ||
+      row.destination.trim().toUpperCase() !== leg.destination ||
+      row.date.trim() !== leg.depart_date
+    );
+  });
 }

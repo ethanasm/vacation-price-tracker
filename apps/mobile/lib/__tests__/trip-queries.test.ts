@@ -9,6 +9,7 @@ import {
   invalidateTripLists,
   purchaseChanged,
   refetchInsights,
+  refreshTripDetail,
 } from '../trip-queries';
 
 function seeded(): QueryClient {
@@ -52,6 +53,17 @@ describe('purchaseChanged', () => {
     assert.equal(invalidated(qc, ['insights', 'summary']), false);
     assert.equal(invalidated(qc, ['trip', 't2']), true);
     assert.equal(invalidated(qc, ['trip', 't1']), false);
+  });
+});
+
+describe('refreshTripDetail', () => {
+  it('invalidates that trip only, for a poll that should not reload the lists', async () => {
+    const qc = seeded();
+    await refreshTripDetail(qc, 't1');
+    assert.equal(invalidated(qc, ['trip', 't1']), true);
+    assert.equal(invalidated(qc, ['trip', 't2']), false);
+    assert.equal(invalidated(qc, ['trips']), false);
+    assert.equal(invalidated(qc, ['insights']), false);
   });
 });
 
