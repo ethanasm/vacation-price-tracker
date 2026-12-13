@@ -10,7 +10,7 @@ import {
   Pause,
   TrendingDown,
   type LucideIcon,
-} from 'lucide-react-native';
+} from '@/lib/icons';
 import { useTheme, type Tokens } from '@/lib/theme';
 import { useOnSign } from './sign-band';
 

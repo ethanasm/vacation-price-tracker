@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { EyeOff } from 'lucide-react-native';
+import { EyeOff } from '@/lib/icons';
 import type { ExcludedOfferKind } from '@/lib/api/client';
 import { Button } from './button';
 

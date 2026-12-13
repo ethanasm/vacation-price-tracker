@@ -11,7 +11,7 @@ import React from 'react';
 import { View, Text, ScrollView, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Mail, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react-native';
+import { Mail, ShieldCheck, Wrench, type LucideIcon } from '@/lib/icons';
 
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';

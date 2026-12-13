@@ -353,21 +353,37 @@ jobs:
           echo "version=$NEW" >> "$GITHUB_OUTPUT"
           echo "### Version: ${NEW} (${BUMP} bump, tagged mobile-v${NEW})" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build Android AAB (preview-store profile)
-        id: build-android
-        if: >-
-          github.event_name == 'workflow_run'
-          || inputs.platform == 'android' || inputs.platform == 'all'
+      # Both store binaries build in ONE `eas build` call so EAS runs the
+      # Android and iOS builds side by side; the job waits once, for the
+      # slower of the two (Android, ~21 min), instead of Android then iOS
+      # back to back (~28 min). The submits stay separate steps after it,
+      # so a missing store secret fails its own step without hiding the
+      # build result, and `eas submit --latest` picks up each platform's
+      # build. Prereq (one-time, interactive): the App Store distribution
+      # cert + provisioning profile must already be in EAS credentials —
+      # run `eas build --profile preview-store --platform ios` once locally
+      # so EAS generates them; CI can't answer the prompts.
+      - name: Build store binaries (preview-store profile)
+        id: build
+        # workflow_run releases build both platforms; dispatch respects the
+        # platform input.
         working-directory: apps/mobile
+        env:
+          PLATFORM: ${{ github.event_name == 'workflow_run' && 'all' || inputs.platform }}
         run: |
           pnpm dlx eas-cli build \
             --profile preview-store \
-            --platform android \
+            --platform "$PLATFORM" \
             --non-interactive \
             --wait 2>&1 | tee -a "$GITHUB_WORKSPACE/eas-output.log"
 
       - name: Submit Android AAB to Play internal track
-        if: steps.build-android.outcome == 'success'
+        # Gate on the build succeeding and on Android being one of the
+        # platforms built.
+        if: >-
+          steps.build.outcome == 'success'
+          && (github.event_name == 'workflow_run'
+              || inputs.platform == 'android' || inputs.platform == 'all')
         working-directory: apps/mobile
         env:
           PLAY_SA_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -389,25 +405,12 @@ jobs:
             --non-interactive 2>&1 | tee -a "$GITHUB_WORKSPACE/eas-output.log"
           rm -f "$SA"
 
-      # iOS mirrors Android. Prereq (one-time, interactive): the App Store
-      # distribution cert + provisioning profile must already be in EAS
-      # credentials — run `eas build --profile preview-store --platform ios`
-      # once locally so EAS generates them; CI can't answer the prompts.
-      - name: Build iOS IPA (preview-store profile)
-        id: build-ios
-        if: >-
-          github.event_name == 'workflow_run'
-          || inputs.platform == 'ios' || inputs.platform == 'all'
-        working-directory: apps/mobile
-        run: |
-          pnpm dlx eas-cli build \
-            --profile preview-store \
-            --platform ios \
-            --non-interactive \
-            --wait 2>&1 | tee -a "$GITHUB_WORKSPACE/eas-output.log"
-
       - name: Submit iOS IPA to TestFlight internal testing
-        if: steps.build-ios.outcome == 'success'
+        # Same gating as the Android submit step.
+        if: >-
+          steps.build.outcome == 'success'
+          && (github.event_name == 'workflow_run'
+              || inputs.platform == 'ios' || inputs.platform == 'all')
         working-directory: apps/mobile
         env:
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}

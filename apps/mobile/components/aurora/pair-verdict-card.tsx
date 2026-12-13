@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { ArrowDown, ArrowUp, Clock, type LucideIcon } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, Clock, type LucideIcon } from '@/lib/icons';
 import type { components } from '@/lib/api/types';
 import { useTheme, formatUsd, type Tokens } from '@/lib/theme';
 import { formatShortDate, routeLevelWord, verdictCopy, type PairVerdict } from '@/lib/pair-verdict';

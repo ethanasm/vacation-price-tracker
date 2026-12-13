@@ -43,7 +43,7 @@ import {
   validateTripFormFields,
   type TripFormErrors,
 } from '@/lib/trip-form';
-import { ArrowLeftRight, X } from 'lucide-react-native';
+import { ArrowLeftRight, X } from '@/lib/icons';
 import { AuroraCard, Button, SegmentedControl, SignBand, type SegmentedOption } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';

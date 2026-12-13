@@ -1,4 +1,14 @@
 # Next.js Frontend Dockerfile
+#
+# Two build contexts:
+#   - `development` builds with context apps/web (docker-compose.yml, source
+#     bind-mounted, deps installed at container start).
+#   - `builder` / `production` build with the REPO ROOT as context
+#     (build-prod-images.yml), so the install uses the workspace
+#     pnpm-lock.yaml and the root package.json `pnpm.overrides`. With
+#     context apps/web there was no lockfile to copy, so prod resolved
+#     dependencies fresh (different React / sharp / Playwright versions
+#     from the ones CI tests, and none of the security overrides).
 FROM node:26-alpine AS base
 
 WORKDIR /app
@@ -23,13 +33,18 @@ ENV NODE_ENV=development
 # Run with HTTPS if certificates exist, otherwise HTTP
 CMD ["sh", "-c", "if [ -f /app/certs/localhost-key.pem ]; then node server.js; else pnpm run dev:http; fi"]
 
-# Builder stage
+# Builder stage (repo-root context)
 FROM base AS builder
 
-COPY package.json pnpm-lock.yaml* ./
-RUN pnpm install
+# Workspace manifests first so the install layer only rebuilds when they
+# change. --filter scopes the install to the web app; the other workspace
+# packages' package.json files aren't needed for a filtered frozen install.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile --filter vacation-price-tracker-web
 
-COPY . .
+COPY apps/web apps/web
+WORKDIR /app/apps/web
 
 # NEXT_PUBLIC_* values are inlined into the client bundle at build time, so the
 # API base URL must be set here — a runtime env var would not reach the browser.
@@ -54,13 +69,15 @@ ENV NODE_ENV=production \
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
-# Next standalone output: server.js + minimal node_modules, plus static assets.
-COPY --from=builder /app/public ./public
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Next standalone output: server.js + the node_modules files it imports,
+# laid out from the workspace root (outputFileTracingRoot), so the server
+# lives at apps/web/server.js. Static assets and public/ sit next to it.
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder /app/apps/web/public ./apps/web/public
 
 USER nextjs
 
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+CMD ["node", "apps/web/server.js"]

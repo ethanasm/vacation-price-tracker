@@ -1,6 +1,6 @@
 import React, { type ReactNode } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { ArrowDown, ArrowUp, BedDouble, Plane } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, BedDouble, Plane } from '@/lib/icons';
 import { useTheme, formatUsd } from '@/lib/theme';
 import { Pictogram } from './pictogram';
 

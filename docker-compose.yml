@@ -119,6 +119,9 @@ services:
     build:
       context: apps/web
       dockerfile: Dockerfile
+      # Only the development stage builds from apps/web; the production
+      # stages need the repo root as context (see apps/web/Dockerfile).
+      target: development
     container_name: web
     restart: unless-stopped
     environment:

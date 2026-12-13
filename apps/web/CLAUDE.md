@@ -96,6 +96,15 @@ The web app is hosted on **Vercel** (preview deploys, global CDN). Set
 `NEXT_PUBLIC_API_URL` in Vercel to the FastAPI backend URL. The self-hosted prod
 stack (`infra/docker-compose.prod.yml`) also builds a `web` image for parity.
 
+The prod image (`build-prod-images.yml`) builds from the **repo root** so its
+install is `pnpm install --frozen-lockfile` against the root lockfile and
+overrides; dev compose still builds the `development` target from `apps/web`.
+It ships Next's standalone output, traced from the workspace root (inside the
+image the generated server is `/app/apps/web/server.js`, not the repo's HTTPS
+dev `server.js`). `images.unoptimized` is on and sharp is excluded from the
+trace: the only `next/image` is an unoptimized SVG. If you ever need the image
+optimizer, remove both settings in `next.config.mjs`.
+
 ## Debugging the running UI
 
 Use the **debug-web** skill (`.claude/skills/debug-web/`) to screenshot a route and

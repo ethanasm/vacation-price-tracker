@@ -74,15 +74,6 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Cache Nx
-        uses: actions/cache@v6
-        with:
-          path: .nx/cache
-          key: ${{ runner.os }}-nx-mobile-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-nx-mobile-
-            ${{ runner.os }}-nx-
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -226,10 +217,12 @@ jobs:
         with:
           version: 9.12.1
 
+      # No `cache: pnpm` here: on this self-hosted runner pnpm's store
+      # already persists on disk, and restoring the ~480 MB actions cache
+      # over the box's link took 3-4 min per run.
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -366,9 +359,17 @@ jobs:
           # re-run so the current env is inlined.
           rm -rf "${TMPDIR:-/tmp}"/metro-* "${TMPDIR:-/tmp}"/haste-map-* node_modules/.cache 2>/dev/null || true
           cd android
+          # -PreactNativeArchitectures=x86_64: the APK only runs on the
+          # x86_64 emulator (ANDROID_AVD_SYSTEM_IMAGE), so skip the other
+          # three ABIs' C++ builds. Command-line -P overrides the
+          # prebuild-generated gradle.properties. COUPLING: if the AVD image
+          # is ever switched to arm64, change this too or `adb install`
+          # fails with INSTALL_FAILED_NO_MATCHING_ABIS.
           ./gradlew :app:createBundleReleaseJsAndAssets \
+            -PreactNativeArchitectures=x86_64 \
             --rerun-tasks --no-daemon --console=plain
           ./gradlew :app:assembleRelease \
+            -PreactNativeArchitectures=x86_64 \
             -x lintVitalAnalyzeRelease -x lintVitalRelease \
             --no-daemon --console=plain \
             --build-cache

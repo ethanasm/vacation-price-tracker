@@ -22,7 +22,7 @@ import {
   RefreshCw,
   RotateCw,
   TriangleAlert,
-} from 'lucide-react-native';
+} from '@/lib/icons';
 import { useApiClient } from '@/lib/api/provider';
 import { useTheme, formatUsd } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';

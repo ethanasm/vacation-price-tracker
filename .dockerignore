@@ -1,11 +1,14 @@
-# Dependencies
+# Dependencies (at any depth: the web image builds from the repo root and
+# copies apps/web, which may have a local node_modules)
 node_modules/
+**/node_modules/
 .venv/
 __pycache__/
 *.pyc
 
 # Build outputs
 .next/
+**/.next/
 dist/
 build/
 *.egg-info/
@@ -29,3 +32,8 @@ coverage/
 *.log
 .env.local
 .env.*.local
+**/.env.local
+**/.env.*.local
+**/coverage/
+**/.swc/
+**/*.tsbuildinfo

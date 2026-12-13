@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, View, Text, StyleSheet } from 'react-native';
-import { Star } from 'lucide-react-native';
+import { Star } from '@/lib/icons';
 import { HotelPhoto } from './hotel-photo';
 import { RemoveOfferButton } from './remove-offer-button';
 import { DetailsCue, OfferRadio, PickTag, useOfferFrame } from './offer-row-parts';

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, Text, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RefreshCw, Pause, Play, Pencil, Trash2, type LucideIcon } from 'lucide-react-native';
+import { RefreshCw, Pause, Play, Pencil, Trash2, type LucideIcon } from '@/lib/icons';
 import { Button } from './button';
 import { GlassSurface } from './glass-surface';
 import { useTheme } from '@/lib/theme';

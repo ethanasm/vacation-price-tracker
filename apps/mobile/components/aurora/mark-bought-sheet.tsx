@@ -5,7 +5,7 @@ import { useTheme } from '@/lib/theme';
 import type { PurchaseKind } from '@/lib/api/client';
 import { MARK_COPY, PURCHASE_MIN_DATE, validatePurchaseForm, type PurchaseForm } from '@/lib/purchases';
 import { sanitizeDecimal } from '@/lib/trip-form';
-import { Check } from 'lucide-react-native';
+import { Check } from '@/lib/icons';
 import { Button } from './button';
 import { GlassSurface } from './glass-surface';
 import { FormField } from './form-field';

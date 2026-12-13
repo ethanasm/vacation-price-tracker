@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plane, MessageCircle, type LucideIcon } from 'lucide-react-native';
+import { Plane, MessageCircle, type LucideIcon } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { pictogramColors } from '@/components/aurora/pictogram';
 import { TAB_ITEM_MAX_WIDTH, tabBarSidePadding } from '@/lib/layout/trips-layout';

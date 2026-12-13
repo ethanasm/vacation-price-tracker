@@ -59,17 +59,6 @@ jobs:
           node-version: "20"
           cache: pnpm
 
-      # Drop github.sha from the key so it isn't busted every commit; rely on
-      # restore-keys to warm from the most recent cache.
-      - name: Cache Nx
-        uses: actions/cache@v6
-        with:
-          path: .nx/cache
-          key: ${{ runner.os }}-nx-web-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-nx-web-
-            ${{ runner.os }}-nx-
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

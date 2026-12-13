@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
-import { Hotel, Plane, Undo2 } from 'lucide-react-native';
+import { Hotel, Plane, Undo2 } from '@/lib/icons';
 import { AuroraCard } from './aurora-card';
 import { Button } from './button';
 import { useTheme } from '@/lib/theme';

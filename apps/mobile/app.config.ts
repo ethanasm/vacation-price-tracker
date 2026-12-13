@@ -3,6 +3,8 @@ import {
 	AndroidConfig,
 	type ConfigPlugin,
 	withAndroidManifest,
+	withGradleProperties,
+	withProjectBuildGradle,
 } from "expo/config-plugins";
 // Expo's config loader transpiles only this file, so it cannot import sibling
 // TS modules — this mirrors lib/auth/google-redirect.ts (keep the two in sync).
@@ -159,6 +161,58 @@ const config: ExpoConfig = {
 	},
 };
 
-export default withAndroidOAuthRedirectScheme(
+// ── Store-build trims (Android) ──────────────────────────────────────────
+// EAS store builds spent ~20 of their ~21 min in Gradle, mostly compiling the
+// native modules' C++ for four ABIs. Two trims, applied only when the EAS
+// profile sets VPT_ANDROID_STORE_BUILD=1 (preview-store and production in
+// eas.json):
+//
+// - ARM ABIs only. Play serves each phone a single ABI and phones are ARM;
+//   x86 / x86_64 are for emulators and x86 ChromeOS devices (many of which
+//   can still run ARM apps through translation; check Play Console's
+//   "devices no longer supported" count after an upload). The
+//   emulator-facing profiles and the mobile.yml e2e build (x86_64 via -P)
+//   don't set the flag.
+// - Skip lintVital*. Store builds were the only place Android lint ran (the
+//   e2e build already passes `-x lintVital*`), so this is a deliberate trade:
+//   CI's ESLint + tsc gate the code, and after native dependency bumps run
+//   `./gradlew :app:lintRelease` locally from a prebuilt android/ dir.
+const IS_STORE_BUILD = process.env.VPT_ANDROID_STORE_BUILD === "1";
+const STORE_ABIS = "armeabi-v7a,arm64-v8a";
+const LINT_VITAL_MARKER = "// vpt: skip lintVital on store builds";
+
+const withStoreAbis: ConfigPlugin = (cfg) =>
+	withGradleProperties(cfg, (gradleCfg) => {
+		const props = gradleCfg.modResults;
+		const existing = props.find(
+			(item) => item.type === "property" && item.key === "reactNativeArchitectures",
+		);
+		if (existing && existing.type === "property") {
+			existing.value = STORE_ABIS;
+		} else {
+			props.push({ type: "property", key: "reactNativeArchitectures", value: STORE_ABIS });
+		}
+		return gradleCfg;
+	});
+
+const withoutLintVital: ConfigPlugin = (cfg) =>
+	withProjectBuildGradle(cfg, (gradleCfg) => {
+		// The block below is Groovy; skip (and keep lint) if a future template
+		// switches the root build file to Kotlin DSL.
+		if (gradleCfg.modResults.language !== "groovy") return gradleCfg;
+		if (!gradleCfg.modResults.contents.includes(LINT_VITAL_MARKER)) {
+			gradleCfg.modResults.contents += `
+${LINT_VITAL_MARKER}
+subprojects {
+  tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
+`;
+		}
+		return gradleCfg;
+	});
+
+const withMods = withAndroidOAuthRedirectScheme(
 	IS_E2E_BUILD ? withE2EAndroidCleartext(config) : config,
 );
+
+export default IS_STORE_BUILD ? withoutLintVital(withStoreAbis(withMods)) : withMods;
