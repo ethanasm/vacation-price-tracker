@@ -1,0 +1,235 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type React from "react";
+import { Suspense } from "react";
+
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("@/lib/sse-provider", () => ({ useSSEContextOptional: () => null }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("recharts", () => ({
+  LineChart: ({ children, data }: { children: React.ReactNode; data: { day: string }[] }) => (
+    <div data-testid="line-chart" data-days={data.map((row) => row.day).join(",")}>
+      {children}
+    </div>
+  ),
+  Line: () => null,
+  XAxis: () => null,
+  YAxis: () => null,
+  CartesianGrid: () => null,
+  ReferenceArea: () => null,
+  ReferenceLine: () => null,
+}));
+jest.mock("@/components/ui/chart", () => ({
+  ChartContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ChartTooltip: () => null,
+  ChartTooltipContent: () => null,
+}));
+
+const mockFeatures = { multiCityTrips: true, ready: true, refresh: jest.fn().mockResolvedValue(undefined) };
+jest.mock("@/context/FeaturesContext", () => ({ useFeatures: () => mockFeatures }));
+
+jest.mock("@/lib/api", () => {
+  class ApiError extends Error {
+    status: number;
+    detail: string;
+    type?: string;
+    constructor(status: number, message: string, detail?: string, type?: string) {
+      super(message);
+      this.status = status;
+      this.detail = detail ?? message;
+      this.type = type;
+    }
+  }
+  return {
+    ApiError,
+    api: { trips: { getDetails: jest.fn(), pickFlight: jest.fn(), setLegGrouping: jest.fn() } },
+  };
+});
+
+import TripDetailPage from "@/app/trips/[tripId]/page";
+import { ApiError, api } from "@/lib/api";
+import { toast } from "sonner";
+
+const getDetails = api.trips.getDetails as jest.Mock;
+const pickFlight = api.trips.pickFlight as jest.Mock;
+
+const opt = (n: string, day: string, price: string) => ({
+  key: `${day}:${n}`,
+  label: n,
+  price,
+  price_kind: "from",
+  departure_time: `${day}T11:45:00`,
+  arrival_time: `${day}T15:00:00`,
+  duration_minutes: 615,
+  stops: 0,
+  segments: [],
+});
+
+const OLD_OFFER = {
+  id: "o1",
+  airline_code: "UA",
+  price: "1446",
+  stops: 0,
+  stable_key: "f1:2027-05-04:UA837|rt",
+  round_trip_total: true,
+  itineraries: [
+    {
+      direction: "outbound",
+      stops: 0,
+      segments: [
+        {
+          carrier_code: "UA",
+          flight_number: "UA837",
+          departure_airport: "SFO",
+          arrival_airport: "NRT",
+          departure_time: "2027-05-04T11:45:00",
+          arrival_time: "2027-05-05T15:00:00",
+          duration_minutes: 615,
+        },
+      ],
+    },
+  ],
+};
+
+function snap(day: string, key: string | null, flight: string) {
+  return {
+    id: `s-${day}`,
+    created_at: `2027-05-${day}T06:00:00Z`,
+    flight_price: flight,
+    hotel_price: null,
+    total_price: flight,
+    flight_basis_key: key,
+    flight_offers: day === "07" ? [OLD_OFFER] : [],
+    hotel_offers: [],
+  };
+}
+
+const TRIP = {
+  id: "t1",
+  name: "Tokyo",
+  origin_airport: "SFO",
+  destination_code: "NRT",
+  depart_date: "2027-05-04",
+  return_date: "2027-05-18",
+  status: "active",
+  is_round_trip: true,
+  adults: 1,
+  current_flight_price: "1446",
+  current_hotel_price: null,
+  total_price: "1446",
+  track_flights: true,
+  track_hotels: false,
+  purchases: [],
+  flight_basis_key: "k2",
+  flight_series_since: "2027-05-06",
+  separated_from_price: null,
+  legs: [
+    {
+      id: "leg-0",
+      position: 0,
+      origin: "SFO",
+      destination: "NRT",
+      depart_date: "2027-05-04",
+      ticket_id: "t-0",
+      picked_key: null,
+      picked_label: null,
+      board: { created_at: "2027-05-07T06:00:00Z", stale: false, options: [opt("UA837", "2027-05-04", "1446.00"), opt("NH7", "2027-05-04", "1510.00")] },
+    },
+    {
+      id: "leg-1",
+      position: 1,
+      origin: "NRT",
+      destination: "SFO",
+      depart_date: "2027-05-18",
+      ticket_id: "t-0",
+      picked_key: null,
+      picked_label: null,
+      board: { created_at: "2027-05-07T06:00:00Z", stale: false, options: [opt("UA838", "2027-05-18", "1446.00")] },
+    },
+  ],
+  tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "ok", price: "1446.00" }],
+};
+
+const HISTORY = [snap("07", "k2", "1446"), snap("06", "k2", "1500"), snap("05", "k1", "900"), snap("04", "k1", "950")];
+
+async function renderPage() {
+  await act(async () => {
+    render(
+      <Suspense fallback={<div>Loading…</div>}>
+        <TripDetailPage params={Promise.resolve({ tripId: "t1" })} />
+      </Suspense>,
+    );
+  });
+  await waitFor(() => expect(screen.getByText("Tokyo")).toBeInTheDocument());
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFeatures.multiCityTrips = true;
+  getDetails.mockResolvedValue({ data: { trip: TRIP, price_history: HISTORY } });
+});
+
+test("flag on: renders leg rows, not the combinations list", async () => {
+  await renderPage();
+  expect(screen.getByTestId("leg-rows")).toBeInTheDocument();
+  expect(screen.queryByRole("radiogroup", { name: "Flights" })).not.toBeInTheDocument();
+  expect(screen.getByTestId("pair-hero")).toHaveTextContent("Cheapest right now, flights");
+  expect(screen.getByTestId("route-chain")).toHaveTextContent("SFO to NRT to SFO");
+});
+
+test("flag off: renders the combinations list", async () => {
+  mockFeatures.multiCityTrips = false;
+  await renderPage();
+  expect(screen.queryByTestId("leg-rows")).not.toBeInTheDocument();
+  expect(screen.getByRole("radiogroup", { name: "Flights" })).toBeInTheDocument();
+});
+
+test("a pick replaces the trip with the response", async () => {
+  const picked = JSON.parse(JSON.stringify(TRIP));
+  picked.legs[0].picked_key = "2027-05-04:NH7";
+  picked.legs[0].picked_label = "NH7";
+  pickFlight.mockResolvedValue({ trip: picked, price_history: HISTORY });
+  await renderPage();
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId("leg-option-0-1"));
+  });
+  expect(pickFlight).toHaveBeenCalledWith("t1", "leg-0", "2027-05-04:NH7");
+  await waitFor(() => expect(screen.getByTestId("leg-row-0")).toHaveTextContent("NH7"));
+});
+
+test("shows the server message when a pick is refused", async () => {
+  pickFlight.mockRejectedValue(new ApiError(409, "Conflict", "Picking flights is turned off right now."));
+  await renderPage();
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId("leg-option-0-1"));
+  });
+  expect(toast.error).toHaveBeenCalledWith("Picking flights is turned off right now.");
+  expect(mockFeatures.refresh).toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Flights" })).toBeInTheDocument());
+});
+
+test("verdict and chart use the current series only", async () => {
+  await renderPage();
+  expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2027-05-06,2027-05-07");
+  expect(screen.getByText("Tracking these flights since May 6")).toBeInTheDocument();
+});
+
+test("a split shows the comparison with an undo", async () => {
+  const split = JSON.parse(JSON.stringify(TRIP));
+  split.separated_from_price = "1200.00";
+  split.legs[1].ticket_id = "t-1";
+  split.tickets = [
+    { id: "t-0", position: 0, kind: "one_way", leg_ids: ["leg-0"], status: "ok", price: "800.00" },
+    { id: "t-1", position: 1, kind: "one_way", leg_ids: ["leg-1"], status: "ok", price: "646.00" },
+  ];
+  getDetails.mockResolvedValue({ data: { trip: split, price_history: HISTORY } });
+  (api.trips.setLegGrouping as jest.Mock).mockResolvedValue({ trip: TRIP, price_history: HISTORY });
+  await renderPage();
+  expect(screen.getByTestId("split-note")).toHaveTextContent("Booked separately: $1,446. Together it was $1,200.");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  });
+  expect(api.trips.setLegGrouping).toHaveBeenCalledWith("t1", "leg-1", false);
+});

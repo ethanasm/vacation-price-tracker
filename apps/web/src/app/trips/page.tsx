@@ -25,6 +25,7 @@ import { nothingLeftToTrack } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
 import { TripRowActions, TripRowContextMenu } from "@/components/trip-row-actions";
 import { TripRow, type TripStatus, type TripSummary } from "@/components/trips/trip-row";
+import { useFeatures } from "@/context/FeaturesContext";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ChatProvider, useChatContext } from "@/lib/chat-provider";
 import type { ToolResult } from "@/lib/chat-types";
@@ -65,6 +66,7 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
     updated_at: trip.last_refreshed || null,
     purchases,
     all_booked: nothingLeftToTrack(trip),
+    legs: (trip.legs ?? []).map(({ origin, destination }) => ({ origin, destination })),
   };
 }
 
@@ -251,6 +253,7 @@ function ChatPanelWithElicitation({
 }
 
 export default function DashboardPage() {
+  const { multiCityTrips } = useFeatures();
   const [trips, setTrips] = useState<DisplayTrip[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -689,7 +692,10 @@ export default function DashboardPage() {
               };
               return (
                 <TripRowContextMenu key={trip.id} {...rowActions}>
-                  <TripRow trip={trip} actions={<TripRowActions {...rowActions} />} />
+                  <TripRow
+                    trip={multiCityTrips ? trip : { ...trip, legs: undefined }}
+                    actions={<TripRowActions {...rowActions} />}
+                  />
                 </TripRowContextMenu>
               );
             })}
