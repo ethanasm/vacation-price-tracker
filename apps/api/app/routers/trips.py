@@ -15,7 +15,6 @@ from temporalio import exceptions as temporal_exceptions
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import NotificationStatus, ThresholdType, TripStatus
-from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.errors import (
     AlreadyBought,
     ConflictError,
@@ -35,6 +34,7 @@ from app.core.errors import (
     TripLimitExceeded,
     TripNotFound,
 )
+from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.deps import get_db
 from app.db.redis import redis_client
 from app.models.notification_outbox import NotificationOutbox
@@ -77,6 +77,7 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
+from app.services.leg_boards import load_ticket_view
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
     _coerce_positive_price,
@@ -90,7 +91,6 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
     parse_snapshot_offers,
 )
 from app.services.purchases import effective_alert, has_side_to_track
-from app.services.leg_boards import load_ticket_view
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,

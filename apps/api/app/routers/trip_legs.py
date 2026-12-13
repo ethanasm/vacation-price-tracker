@@ -33,9 +33,9 @@ from app.routers.auth import UserResponse, get_current_user
 from app.routers.trips import clear_alert_marker, trip_detail_response
 from app.schemas.base import APIResponse
 from app.schemas.trip import LegGroupingUpdate, LegPickUpdate, TripDetailResponse
+from app.services.leg_boards import label_from_key
 from app.services.temporal import trigger_price_check_workflow
 from app.services.trip_legs import ensure_trip_legs, set_separate
-from app.services.leg_boards import label_from_key
 
 logger = logging.getLogger(__name__)
 
