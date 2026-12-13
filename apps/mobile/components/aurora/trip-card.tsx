@@ -89,10 +89,11 @@ export function TripCard({
 
   const codes = (
     <Text
-      numberOfLines={1}
+      numberOfLines={2}
       style={[styles.codes, line ? styles.codesLine : null, { color: c.ink, fontFamily: tokens.font[900] }]}
     >
-      {routeLine(trip, multiCity)}
+      {/* A no-break space ties each arrow to the code after it, so a long chain wraps between stops. */}
+      {routeLine(trip, multiCity).replaceAll(' → ', ' →\u00a0')}
     </Text>
   );
   const nameAndChips = (
@@ -211,7 +212,8 @@ const styles = StyleSheet.create({
     columnGap: 12,
   },
   codes: { fontSize: 24, lineHeight: 27, letterSpacing: -0.24 },
-  codesLine: { minWidth: 150 },
+  // Shrinks (and wraps) so a long multi-city chain can't push the name or total off the card.
+  codesLine: { flexShrink: 1, minWidth: 150 },
   main: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, rowGap: 6 },
   mainLine: { flex: 1, minWidth: 0, gap: 4 },
   name: { flexShrink: 1, fontSize: 16, lineHeight: 21 },

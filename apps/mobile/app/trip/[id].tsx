@@ -1216,6 +1216,7 @@ const styles = StyleSheet.create({
     columnGap: 24,
     rowGap: 14,
   },
+  // The wrap on `codes` keeps a long chain inside the band on native; maxWidth is the web guard.
   bandTitle: { flexShrink: 1, minWidth: 0, maxWidth: '100%' },
   tripName: { fontSize: 19, lineHeight: 24, marginBottom: 2 },
   codes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
