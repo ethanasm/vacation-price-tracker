@@ -10,6 +10,33 @@ Vacation Price Tracker is a full-stack web application designed for travelers to
 - **Smart Notifications**: Price-drop alerts via daily email digest and mobile push.
 - **Flexible Date Optimizer** (Phase 4): Survey date ranges to find cheaper travel windows.
 
+## Screenshots
+
+Screens from a demo account (`pnpm screenshots:readme` regenerates them; the assistant's reply is scripted because the run has no Groq key).
+
+**See which trips to book now.** Every trip shows its cheapest flight and hotel against their own history, with a buy-or-wait verdict.
+
+![Trips with price insights](docs/screenshots/web-trips-dark.webp)
+
+**Know when a price is good.** Trip detail compares today's pair with its tracked low and Google's typical route fares, and charts the history.
+
+![Trip detail with verdict and price history](docs/screenshots/web-trip-detail-dark.webp)
+
+![Hotel options for a family trip](docs/screenshots/web-trip-hotels-light.webp)
+
+**Ask the assistant.** It answers from your tracked prices.
+
+![Assistant answering which trips to book](docs/screenshots/web-chat-dark.webp)
+
+**Take it with you.** The iOS and Android app has the same screens.
+
+<p>
+  <img src="docs/screenshots/mobile-trips.webp" width="200" alt="Mobile trip list with buy-now verdicts">
+  <img src="docs/screenshots/mobile-trip-detail.webp" width="200" alt="Mobile trip detail at its lowest price">
+  <img src="docs/screenshots/mobile-trip-history.webp" width="200" alt="Mobile price history and flight offers">
+  <img src="docs/screenshots/mobile-chat.webp" width="200" alt="Mobile assistant chat">
+</p>
+
 ## Tech Stack
 - **Frontend**: Next.js 14, Tailwind, shadcn/ui, assistant-ui.
 - **Backend**: FastAPI (Python 3.12), SQLModel/PostgreSQL.

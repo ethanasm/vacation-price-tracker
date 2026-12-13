@@ -8,6 +8,7 @@
   },
   "scripts": {
     "verify": "./scripts/verify.sh",
+    "screenshots:readme": "./scripts/readme-screenshots.sh",
     "verify:deps": "pnpm install --frozen-lockfile && uv sync --extra dev",
     "verify:audit": "pnpm audit --prod --ignore-registry-errors && uv run pip-audit --skip-editable",
     "build": "nx run-many -t build --all",
