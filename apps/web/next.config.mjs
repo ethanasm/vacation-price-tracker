@@ -1,4 +1,11 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+// The workspace root, when there is one. The dev container mounts only
+// apps/web at /app, where "../.." would be "/", so fall back to Next's
+// default there.
+const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
+const hasWorkspace = existsSync(`${workspaceRoot}/pnpm-workspace.yaml`);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -8,7 +15,7 @@ const nextConfig = {
   // starts at the workspace root because pnpm keeps dependencies in the
   // root node_modules/.pnpm store.
   output: "standalone",
-  outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
+  ...(hasWorkspace ? { outputFileTracingRoot: workspaceRoot } : {}),
   // The app's only next/image is an `unoptimized` SVG, so the image
   // optimizer never runs. Turning it off app-wide lets the standalone output
   // drop sharp and its libvips binaries (~38 MB, glibc and musl copies).

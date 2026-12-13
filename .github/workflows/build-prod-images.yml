@@ -33,10 +33,6 @@ jobs:
             # NEXT_PUBLIC_* must be baked at build time (inlined into the client
             # bundle); a runtime env var can't reach the browser.
             build_args: NEXT_PUBLIC_API_URL=https://vacation-price-tracker.ethanasm.me
-            # Cache only the final stage's layers: restoring the cached
-            # install layer took longer (29.5 s) than a fresh install
-            # (13.4 s), and exporting the builder stage cost 20-85 s a run.
-            cache_mode: min
           - app: api
             context: .
             dockerfile: apps/api/Dockerfile
@@ -83,4 +79,4 @@ jobs:
           provenance: false
           sbom: false
           cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=${{ matrix.cache_mode || 'max' }},scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}

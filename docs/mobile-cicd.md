@@ -34,8 +34,10 @@ EXPO_TOKEN=… pnpm dlx eas-cli config --profile preview-store --platform ios
 `preview-store` and `production` set `VPT_ANDROID_STORE_BUILD=1`, so their
 Android binaries build for ARM ABIs only and skip the release lint pass (see
 "Store-build trims" in `apps/mobile/app.config.ts`). The CI release job builds
-both platforms in one `eas build --platform all` call, so a release waits for
-the slower build (Android) rather than Android plus iOS back to back.
+in one `eas build` call (`--platform all` for automatic releases, the chosen
+platform for a manual dispatch), so a two-platform release waits for the
+slower build (Android) rather than Android plus iOS back to back. Because it's
+one call, a failed iOS build also holds back the Android submit.
 
 **c) iOS credentials (one-time, interactive — CI can't answer the prompts):**
 

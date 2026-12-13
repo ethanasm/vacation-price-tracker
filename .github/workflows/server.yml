@@ -91,15 +91,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Cache Nx
-        uses: actions/cache@v6
-        with:
-          path: .nx/cache
-          key: ${{ runner.os }}-nx-python-${{ hashFiles('uv.lock', 'pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-nx-python-
-            ${{ runner.os }}-nx-
-
       - name: Install Node dependencies (for Nx)
         run: pnpm install --frozen-lockfile
 

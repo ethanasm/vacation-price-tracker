@@ -59,8 +59,6 @@ jobs:
           node-version: "20"
           cache: pnpm
 
-      # Drop github.sha from the key so it isn't busted every commit; rely on
-      # restore-keys to warm from the most recent cache.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

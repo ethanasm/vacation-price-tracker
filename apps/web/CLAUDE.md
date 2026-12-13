@@ -99,8 +99,9 @@ stack (`infra/docker-compose.prod.yml`) also builds a `web` image for parity.
 The prod image (`build-prod-images.yml`) builds from the **repo root** so its
 install is `pnpm install --frozen-lockfile` against the root lockfile and
 overrides; dev compose still builds the `development` target from `apps/web`.
-It ships Next's standalone output (server at `apps/web/server.js`, traced from
-the workspace root). `images.unoptimized` is on and sharp is excluded from the
+It ships Next's standalone output, traced from the workspace root (inside the
+image the generated server is `/app/apps/web/server.js`, not the repo's HTTPS
+dev `server.js`). `images.unoptimized` is on and sharp is excluded from the
 trace: the only `next/image` is an unoptimized SVG. If you ever need the image
 optimizer, remove both settings in `next.config.mjs`.
 

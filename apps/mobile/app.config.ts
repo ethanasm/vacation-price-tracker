@@ -197,6 +197,9 @@ const withStoreAbis: ConfigPlugin = (cfg) =>
 
 const withoutLintVital: ConfigPlugin = (cfg) =>
 	withProjectBuildGradle(cfg, (gradleCfg) => {
+		// The block below is Groovy; skip (and keep lint) if a future template
+		// switches the root build file to Kotlin DSL.
+		if (gradleCfg.modResults.language !== "groovy") return gradleCfg;
 		if (!gradleCfg.modResults.contents.includes(LINT_VITAL_MARKER)) {
 			gradleCfg.modResults.contents += `
 ${LINT_VITAL_MARKER}
