@@ -51,7 +51,7 @@ import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
 import { LegRows } from "@/components/trip/leg-rows";
-import { flightSeries, heroLabel, isPricing, routeChain } from "@/lib/leg-board";
+import { flightSeries, heroLabel, isPricing, routeChain, separatedLeg as findSeparatedLeg } from "@/lib/leg-board";
 import {
   PROVIDER_META,
   aggregateDailyPriceHistory,
@@ -1462,8 +1462,12 @@ export default function TripDetailPage({
     flightLabel: selectedFlightLabel,
     hotelLabel: selectedHotelLabel,
   });
-  const effectiveTotalPrice =
-    effectiveFlightPrice != null && effectiveHotelPrice != null
+  // A tracked flight side with no price (a failed ticket, an unlisted pick)
+  // has no total: the hotel alone is not the trip's price.
+  const ticketPriceMissing = onTicketPath && trackFlights && effectiveFlightPrice == null;
+  const effectiveTotalPrice = ticketPriceMissing
+    ? null
+    : effectiveFlightPrice != null && effectiveHotelPrice != null
       ? effectiveFlightPrice + effectiveHotelPrice
       : effectiveFlightPrice ?? effectiveHotelPrice;
 
@@ -1599,10 +1603,7 @@ export default function TripDetailPage({
   );
 
   // After "Book this flight separately": the new price beside the old, with the way back.
-  const separatedLeg = (trip.legs ?? []).find((leg) => {
-    const ticket = (trip.tickets ?? []).find((t) => t.id === leg.ticket_id);
-    return ticket !== undefined && (ticket.leg_ids ?? []).length === 1 && (trip.tickets ?? []).length > 1 && leg.position > 0;
-  });
+  const separatedLeg = findSeparatedLeg(trip.legs ?? [], trip.tickets ?? []);
   const splitNote =
     onTicketPath && trip.separated_from_price != null && flightPriceValue != null && separatedLeg ? (
       <p className={styles.pickNote} data-testid="split-note">

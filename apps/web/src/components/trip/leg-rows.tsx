@@ -5,6 +5,7 @@ import { ArrowRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDuration, formatFlightTime, formatPrice, formatShortDate } from "@/lib/format";
 import {
+  groupingAction,
   legRowState,
   priceColumnLabel,
   providerTag,
@@ -88,7 +89,6 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === "flight");
-  const multiLeg = legs.length > 1;
 
   return (
     <div className="grid gap-2.5" data-testid="leg-rows">
@@ -105,7 +105,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
         const busy = busyLegId === leg.id;
-        const alone = ticketLegs.length === 1 && tickets.length > 1;
+        const grouping = groupingAction(ticket);
 
         return (
           <div
@@ -148,7 +148,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                 )}
               />
             </button>
-            {state === "failed" && ticketLegs[0] === leg.id && (
+            {(state === "failed" || state === "pending") && ticketLegs[0] === leg.id && (
               <div className="flex justify-end border-t-2 border-[var(--wf-line)] bg-[var(--wf-surface)] px-4 py-2">
                 <LinkButton onClick={onRetry}>Try again</LinkButton>
               </div>
@@ -217,7 +217,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                     );
                   })}
                 </div>
-                {(leg.picked_key || multiLeg) && (
+                {(leg.picked_key || grouping) && (
                   <div className="flex flex-wrap justify-between gap-x-4 gap-y-2 border-t-2 border-[var(--wf-line)] pt-2.5">
                     {leg.picked_key ? (
                       <LinkButton
@@ -230,13 +230,13 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                     ) : (
                       <span />
                     )}
-                    {multiLeg && (
+                    {grouping && (
                       <LinkButton
                         testId={`leg-book-separately-${leg.position}`}
                         disabled={busy}
-                        onClick={() => onGrouping(leg.id, !alone)}
+                        onClick={() => onGrouping(leg.id, grouping === "split")}
                       >
-                        {alone ? "Book with the other flights" : "Book this flight separately"}
+                        {grouping === "join" ? "Book with the other flights" : "Book this flight separately"}
                       </LinkButton>
                     )}
                   </div>

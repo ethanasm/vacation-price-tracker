@@ -233,3 +233,33 @@ test("a split shows the comparison with an undo", async () => {
   });
   expect(api.trips.setLegGrouping).toHaveBeenCalledWith("t1", "leg-1", false);
 });
+
+test("undo after splitting the departure rejoins the departure", async () => {
+  const split = JSON.parse(JSON.stringify(TRIP));
+  split.separated_from_price = "1200.00";
+  split.legs[0].ticket_id = "t-1";
+  split.legs[1].ticket_id = "t-0";
+  split.tickets = [
+    { id: "t-0", position: 0, kind: "one_way", leg_ids: ["leg-1"], status: "ok", price: "646.00" },
+    { id: "t-1", position: 1, kind: "one_way", leg_ids: ["leg-0"], status: "ok", price: "800.00" },
+  ];
+  getDetails.mockResolvedValue({ data: { trip: split, price_history: HISTORY } });
+  (api.trips.setLegGrouping as jest.Mock).mockResolvedValue({ trip: TRIP, price_history: HISTORY });
+  await renderPage();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  });
+  expect(api.trips.setLegGrouping).toHaveBeenCalledWith("t1", "leg-0", false);
+});
+
+test("a ticket with no price leaves the total blank, not the hotel price", async () => {
+  const failed = JSON.parse(JSON.stringify(TRIP));
+  failed.track_hotels = true;
+  failed.current_flight_price = null;
+  failed.current_hotel_price = "900";
+  failed.total_price = "900";
+  failed.tickets = [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "failed" }];
+  getDetails.mockResolvedValue({ data: { trip: failed, price_history: HISTORY } });
+  await renderPage();
+  expect(screen.getByTestId("trip-total")).toHaveTextContent("—");
+});
