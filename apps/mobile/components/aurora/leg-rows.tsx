@@ -2,21 +2,28 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArrowRight, ChevronDown } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
-import { clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
+import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
 import { formatShortDate } from '@/lib/pair-verdict';
 import {
   BOARD_LOAD_FAILED,
   FINDING_FLIGHTS,
+  carrierNames,
   groupingAction,
   legRowState,
+  optionCarriers,
   priceColumnLabel,
+  priceOnRow,
   providerTag,
   rowSummary,
+  shownOption,
+  ticketHeading,
+  ticketPriceShown,
   type LegOption,
   type LegRowState,
   type TripLegDetail,
   type TripTicketOut,
 } from '@/lib/leg-board';
+import { AirlineChip, AirlineChipPair } from './airline-chip';
 import { OfferRadio, PickTag } from './offer-row-parts';
 
 export interface LegRowsTrip {
@@ -57,20 +64,42 @@ function timesText(option: Pick<LegOption, 'departure_time' | 'arrival_time'>): 
   return `${clockLabel(option.departure_time)} to ${clockLabel(option.arrival_time)}`;
 }
 
-/** The row's second line: the shown flight's times and stops. */
-function detailText(leg: TripLegDetail, state: LegRowState): string | null {
-  if (state === 'pending' || state === 'no_price' || state === 'failed' || state === 'pick_not_listed') return null;
-  const options = leg.board?.options ?? [];
-  const shown = leg.picked_key ? options.find((o) => o.key === leg.picked_key) : options[0];
-  if (!shown) return null;
-  return [timesText(shown), stopsText(shown.stops, shown.stop_airports ?? [])].filter(Boolean).join(', ');
+/** Keeps a piece of the flight line whole: the line wraps between pieces, never inside a time. */
+const keepWhole = (text: string): string => text.replaceAll(' ', '\u00A0');
+
+/** The shown flight's times and stops, after its name on the row's one line. */
+/**
+ * The row's logos come from the flight it describes. A stale return's summary
+ * names the outbound it is updating for, and a bought row with no pick names no
+ * flight, so neither shows a flight's logos or details.
+ */
+function showsFlight(leg: TripLegDetail, state: LegRowState): boolean {
+  if (state === 'bought') return Boolean(leg.picked_key);
+  return !['pending', 'no_price', 'failed', 'pick_not_listed', 'stale_return'].includes(state);
 }
 
-/** The row's price: the leg's ticket price, or a status word where it goes. */
-function rowPrice(ticket: TripTicketOut | undefined, state: LegRowState): string | null {
-  if (state === 'pricing') return 'Pricing';
-  if (state !== 'picked' && state !== 'cheapest' && state !== 'stale_return') return null;
-  return ticket?.price != null ? formatMoneyString(ticket.price) : null;
+function detailParts(leg: TripLegDetail, state: LegRowState): string[] {
+  if (!showsFlight(leg, state) || state === 'bought') return [];
+  const shown = shownOption(leg);
+  if (!shown) return [];
+  return [timesText(shown), stopsText(shown.stops, shown.stop_airports ?? [])].filter((part): part is string => Boolean(part));
+}
+
+/** The carriers' logos: one tile, or two overlapped (smaller) for a mixed itinerary. */
+function Carriers({ codes, size }: Readonly<{ codes: string[]; size: number }>): React.JSX.Element | null {
+  if (codes.length === 0) return null;
+  return codes.length > 1 ? (
+    <AirlineChipPair codes={codes} size={Math.round(size * 0.8)} />
+  ) : (
+    <AirlineChip code={codes[0]} size={size} />
+  );
+}
+
+/** A price, or "Pricing" in its place while the ticket is being priced. */
+function priceText(shown: 'price' | 'pricing' | null, price: string | null | undefined): string | null {
+  if (shown === 'pricing') return 'Pricing';
+  if (shown !== 'price' || price == null) return null;
+  return formatMoneyString(price);
 }
 
 function LinkButton({
@@ -114,19 +143,56 @@ export function LegRows({
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === 'flight');
   const muted = { color: c.muted, fontFamily: tokens.font[500] };
   const strong = { color: c.ink, fontFamily: tokens.font[800] };
+  const stateOf = (leg: TripLegDetail) =>
+    legRowState(
+      leg,
+      tickets.find((t) => t.id === leg.ticket_id),
+      flightsBought,
+    );
+  // A ticket for several flights is one price: it is shown once, over the rows.
+  // The heading stays without a price, so the legs still read as booked together.
+  const shared = flightsBought
+    ? []
+    : tickets
+        .filter((ticket) => !priceOnRow(ticket))
+        .map((ticket) => {
+          const ticketLegs = legs.filter((leg) => leg.ticket_id === ticket.id);
+          return { ticket, price: priceText(ticketPriceShown(ticket, ticketLegs.map(stateOf)), ticket.price) };
+        });
 
   return (
     <View testID="leg-rows" style={styles.list}>
+      {shared.map(({ ticket, price }) => {
+        const heading = ticketHeading(ticket, legs);
+        const tag = price && price !== 'Pricing' ? providerTag(ticket) : null;
+        return (
+          <View
+            key={ticket.id}
+            testID={`ticket-price-${ticket.position}`}
+            accessible
+            accessibilityLabel={[heading, price, tag].filter(Boolean).join(', ')}
+            style={styles.ticket}
+          >
+            <Text style={[styles.small, styles.flex, muted]}>{heading}</Text>
+            {price ? (
+              <View style={styles.ticketPrice}>
+                <Text style={[styles.amount, price === 'Pricing' ? muted : strong]}>{price}</Text>
+                {tag ? <Text style={[styles.small, muted]}>{tag}</Text> : null}
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
-        const state = legRowState(leg, ticket, flightsBought);
+        const state = stateOf(leg);
         const ticketLegs = ticket?.leg_ids ?? [];
         const outbound =
           ticketLegs.length === 2 && ticketLegs[1] === leg.id ? legs.find((l) => l.id === ticketLegs[0]) : undefined;
-        const summary = rowSummary(leg, state, outbound?.picked_label);
-        const detail = detailText(leg, state);
-        const price = rowPrice(ticket, state);
-        const tag = ticket && state !== 'bought' ? providerTag(ticket) : null;
+        const carriers = showsFlight(leg, state) ? optionCarriers(shownOption(leg)) : [];
+        const summary = rowSummary(leg, state, outbound?.picked_label, carrierNames(carriers, airlineName));
+        const detail = detailParts(leg, state);
+        const price = !flightsBought && priceOnRow(ticket) ? priceText(ticketPriceShown(ticket, [state]), ticket?.price) : null;
         const canOpen = state !== 'bought';
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -146,7 +212,7 @@ export function LegRows({
             <Pressable
               testID={`leg-row-${leg.position}`}
               accessibilityRole="button"
-              accessibilityLabel={`${weekday(leg.depart_date)} ${date}, ${leg.origin} to ${leg.destination}. ${summary}${price ? `, ${price}` : ''}`}
+              accessibilityLabel={`${weekday(leg.depart_date)} ${date}, ${leg.origin} to ${leg.destination}. ${[summary, ...detail].join(', ')}${price ? `. ${price}` : ''}`}
               accessibilityState={{ expanded: open, disabled: !canOpen }}
               onPress={() => {
                 if (!canOpen) return;
@@ -155,27 +221,24 @@ export function LegRows({
               }}
               style={styles.row}
             >
-              <View style={styles.when}>
-                <Text style={[styles.small, muted]}>{weekday(leg.depart_date)}</Text>
-                <Text style={[styles.body, strong]}>{date}</Text>
-              </View>
               <View style={styles.main}>
+                <View style={styles.when}>
+                  <Carriers codes={carriers} size={20} />
+                  <Text style={[styles.small, muted]}>
+                    {weekday(leg.depart_date)}, <Text style={strong}>{date}</Text>
+                  </Text>
+                </View>
                 <View style={styles.codes}>
                   <Text style={[styles.code, { color: c.ink, fontFamily: tokens.font[900] }]}>{leg.origin}</Text>
                   <ArrowRight size={16} strokeWidth={3} color={c.ink} />
                   <Text style={[styles.code, { color: c.ink, fontFamily: tokens.font[900] }]}>{leg.destination}</Text>
                 </View>
-                <View style={styles.line}>
-                  <Text style={[styles.body, styles.flex, strong]}>{summary}</Text>
-                  {price ? <Text style={[styles.body, strong]}>{price}</Text> : null}
-                </View>
-                {detail || tag ? (
-                  <View style={styles.line}>
-                    <Text style={[styles.small, styles.flex, muted]}>{detail ?? ''}</Text>
-                    {tag ? <Text style={[styles.small, muted]}>{tag}</Text> : null}
-                  </View>
-                ) : null}
+                <Text testID={`leg-flight-${leg.position}`} style={[styles.small, muted]}>
+                  <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{summary}</Text>
+                  {detail.map((part) => `, ${keepWhole(part)}`).join('')}
+                </Text>
               </View>
+              {price ? <Text style={[styles.body, price === 'Pricing' ? muted : strong]}>{price}</Text> : null}
               {canOpen ? (
                 <View style={open ? styles.flip : null}>
                   <ChevronDown size={20} color={open ? c.ink : c.muted} />
@@ -226,19 +289,22 @@ export function LegRows({
                   ) : null}
                   {options.map((option, index) => {
                     const picked = option.key === leg.picked_key;
+                    const codes = optionCarriers(option);
+                    const airline = carrierNames(codes, airlineName);
                     const meta = [
                       option.label,
                       stopsText(option.stops, option.stop_airports ?? []),
                       option.duration_minutes ? durationLabel(option.duration_minutes) : null,
                     ]
-                      .filter(Boolean)
+                      .filter((part): part is string => Boolean(part))
+                      .map(keepWhole)
                       .join(', ');
                     return (
                       <Pressable
                         key={option.key}
                         testID={`leg-option-${leg.position}-${index}`}
                         accessibilityRole="radio"
-                        accessibilityLabel={`${timesText(option) ?? option.label}, ${meta}, ${formatMoneyString(option.price)}`}
+                        accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}`}
                         accessibilityState={{ checked: picked, disabled: busy }}
                         onPress={() => {
                           if (!busy && !picked) onPick(leg.id, option.key);
@@ -250,12 +316,22 @@ export function LegRows({
                         ]}
                       >
                         <OfferRadio selected={picked} />
+                        <View style={styles.optionLogo}>
+                          <Carriers codes={codes} size={32} />
+                        </View>
                         <View style={styles.flex}>
                           <View style={styles.optionTop}>
-                            <Text style={[styles.body, strong]}>{timesText(option) ?? option.label}</Text>
+                            <Text style={[styles.body, strong]}>
+                              {option.departure_time && option.arrival_time
+                                ? `${keepWhole(clockLabel(option.departure_time))} to ${keepWhole(clockLabel(option.arrival_time))}`
+                                : option.label}
+                            </Text>
                             {picked ? <PickTag /> : null}
                           </View>
-                          <Text style={[styles.small, muted]}>{meta}</Text>
+                          <Text testID={`leg-option-meta-${leg.position}-${index}`} style={[styles.small, muted]}>
+                            {airline ? <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{`${airline} `}</Text> : null}
+                            {meta}
+                          </Text>
                         </View>
                         <Text style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}>
                           {formatMoneyString(option.price)}
@@ -299,11 +375,13 @@ const styles = StyleSheet.create({
   list: { gap: 10 },
   frame: { borderWidth: 2, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
-  when: { width: 52 },
   main: { flex: 1, gap: 2 },
   codes: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  code: { fontSize: 22, letterSpacing: -0.2 },
-  line: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
+  code: { fontSize: 22, lineHeight: 27, letterSpacing: -0.2 },
+  when: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  optionLogo: { width: 52 },
+  ticket: { flexDirection: 'row', alignItems: 'baseline', gap: 16, paddingHorizontal: 2 },
+  ticketPrice: { alignItems: 'flex-end' },
   flex: { flex: 1 },
   body: { fontSize: 15, lineHeight: 20 },
   small: { fontSize: 13.5, lineHeight: 18 },
@@ -314,7 +392,7 @@ const styles = StyleSheet.create({
   boardHead: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8, paddingBottom: 2 },
   empty: { paddingVertical: 12 },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, minHeight: 48 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, minHeight: 48 },
   optionTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   footer: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 2, paddingHorizontal: 14, paddingVertical: 10 },
   boardFooter: {
