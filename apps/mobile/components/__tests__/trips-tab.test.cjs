@@ -101,8 +101,22 @@ describe('TripCard', () => {
       onPress: () => {},
     });
     const t = texts(r);
-    assert.ok(t.includes('SFO → KOA'));
+    // A no-break space ties the arrow to the code after it.
+    assert.ok(t.includes('SFO →\u00a0KOA'));
     assert.ok(t.includes('Paused'));
+  });
+
+  it('gives a multi-city chain two lines that break between stops', () => {
+    const legs = [
+      { origin: 'SFO', destination: 'BER' },
+      { origin: 'BER', destination: 'MUC' },
+      { origin: 'MUC', destination: 'SFO' },
+    ];
+    const r = render(TripCard, { trip: { ...trip, legs }, onPress: () => {}, multiCity: true });
+    const chain = 'SFO →\u00a0BER →\u00a0MUC →\u00a0SFO';
+    assert.ok(texts(r).includes(chain));
+    const node = r.root.findAll((n) => n.type === 'rn-text' && n.props.numberOfLines === 2 && [].concat(n.props.children).join('') === chain);
+    assert.equal(node.length, 1);
   });
 });
 
