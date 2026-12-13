@@ -301,10 +301,10 @@ function minutesText(minutes: number): string {
   return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
-/** "1h 15m layover in MUC", or "2h 30m to change from LHR to LGW" when the next flight leaves another airport. */
+/** "1h 15m in MUC", or "2h 30m, change to LGW" when the next flight leaves from another airport. */
 export function layoverText(step: Extract<ItineraryStep, { kind: "layover" }>): string {
   const wait = minutesText(step.minutes);
-  return step.changeTo ? `${wait} to change from ${step.airport} to ${step.changeTo}` : `${wait} layover in ${step.airport}`;
+  return step.changeTo ? `${wait}, change to ${step.changeTo}` : `${wait} in ${step.airport}`;
 }
 
 const SHORT_WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });

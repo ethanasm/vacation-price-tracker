@@ -287,28 +287,68 @@ describe('LegRows', () => {
     ],
     tickets: [{ id: 't-b', position: 0, kind: 'multi_city', leg_ids: ['leg-b'], status: 'ok', price: '860.00' }],
   });
-  const details = (r) => r.root.findAll((n) => n.props && n.props.testID === 'leg-option-details-0-0' && n.type === 'rn-view');
+  const lufthansa = {
+    ...sas,
+    key: '2027-08-20:LH459,LH1952',
+    label: 'LH459 + LH1952',
+    price: '1297.00',
+    carriers: ['LH'],
+    stop_airports: ['MUC'],
+    segments: [
+      { ...sas.segments[0], carrier_code: 'LH', flight_number: 'LH459', arrival_airport: 'MUC' },
+      { ...sas.segments[1], carrier_code: 'LH', flight_number: 'LH1952', departure_airport: 'MUC' },
+    ],
+  };
+  const flights = (r, i = 0) =>
+    r.root.findAll((n) => n.props && n.props.testID === `leg-option-flights-0-${i}` && n.type === 'rn-view');
+  const toggle = (r, i = 0) => byTestID(r, `leg-option-flights-toggle-0-${i}`)[0];
 
-  it("lists an option's flights with their times and the layover, without picking it", () => {
+  it("shows an option's flights on request, one line each with the layover between, without picking it", () => {
     const { r, calls } = render({ trip: berTrip(null) });
     press(r, 'leg-row-0');
-    assert.equal(details(r).length, 0);
-    assert.equal(byTestID(r, 'leg-option-details-toggle-0-0')[0].props.accessibilityState.expanded, false);
-    press(r, 'leg-option-details-toggle-0-0');
+    assert.equal(flights(r).length, 0);
+    assert.equal(toggle(r).props.accessibilityState.expanded, false);
+    assert.equal(toggle(r).props.accessibilityLabel, 'Show flights of SK936 + SK1677');
+    press(r, 'leg-option-flights-toggle-0-0');
     assert.deepEqual(calls.pick, []);
-    assert.equal(byTestID(r, 'leg-option-details-toggle-0-0')[0].props.accessibilityState.expanded, true);
-    const text = textOf(details(r)[0]);
-    assert.match(text, /SK936 SAS10h 15mSFO\u00A04:35p → CPH\u00A011:50a\u00A0Sat/);
-    assert.match(text, /1h 10m layover in CPH/);
-    assert.match(text, /SK1677 SAS1hCPH\u00A01:00p\u00A0Sat → BER\u00A02:00p\u00A0Sat/);
-    press(r, 'leg-option-details-toggle-0-0');
-    assert.equal(details(r).length, 0);
+    assert.equal(toggle(r).props.accessibilityState.expanded, true);
+    assert.equal(toggle(r).props.accessibilityLabel, 'Hide flights of SK936 + SK1677');
+    const text = textOf(flights(r)[0]);
+    assert.equal(
+      text,
+      'SK936SFO\u00A04:35p → CPH\u00A011:50a\u00A0Sat1h 10m in CPHSK1677CPH\u00A01:00p\u00A0Sat → BER\u00A02:00p\u00A0Sat',
+    );
+    // Each flight is read as one item, with "to" for the arrow.
+    const spoken = flights(r)[0].findAll((n) => n.props && n.props.accessible && n.type === 'rn-view');
+    assert.deepEqual(
+      spoken.map((n) => n.props.accessibilityLabel),
+      ['SK936, SFO 4:35p to CPH 11:50a Sat', 'SK1677, CPH 1:00p Sat to BER 2:00p Sat'],
+    );
+    press(r, 'leg-option-flights-toggle-0-0');
+    assert.equal(flights(r).length, 0);
   });
 
-  it("opens a row with its pick's flights showing", () => {
-    const { r } = render({ trip: berTrip(sas.key) });
+  it('starts every option collapsed, the pick included, and shows one at a time', () => {
+    const { r } = render({ trip: berTrip(sas.key, [sas, lufthansa]) });
     press(r, 'leg-row-0');
-    assert.match(textOf(details(r)[0]), /1h 10m layover in CPH/);
+    assert.equal(flights(r).length, 0);
+    press(r, 'leg-option-flights-toggle-0-0');
+    press(r, 'leg-option-flights-toggle-0-1');
+    assert.equal(flights(r, 0).length, 0);
+    assert.equal(toggle(r, 0).props.accessibilityState.expanded, false);
+    assert.match(textOf(flights(r, 1)[0]), /^LH459SFO/);
+  });
+
+  it('repeats neither the airline nor the price in the flights, and the price still picks', () => {
+    const { r, calls } = render({ trip: berTrip(null) });
+    press(r, 'leg-row-0');
+    press(r, 'leg-option-flights-toggle-0-0');
+    const text = textOf(flights(r)[0]);
+    assert.doesNotMatch(text, /SAS|\$/);
+    const price = r.root.findAll((n) => n.type === 'rn-text' && n.props.onPress && textOf(n) === '$860');
+    assert.equal(price[0].props.accessible, false);
+    TestRenderer.act(() => price[0].props.onPress());
+    assert.deepEqual(calls.pick, [['leg-b', sas.key]]);
   });
 
   it('leaves out a time or layover the source did not list', () => {
@@ -324,18 +364,21 @@ describe('LegRows', () => {
     };
     const { r } = render({ trip: berTrip(null, [partial]) });
     press(r, 'leg-row-0');
-    press(r, 'leg-option-details-toggle-0-0');
-    const text = textOf(details(r)[0]);
-    assert.doesNotMatch(text, /layover/);
+    press(r, 'leg-option-flights-toggle-0-0');
+    const text = textOf(flights(r)[0]);
+    assert.doesNotMatch(text, / in CPH/);
     assert.match(text, /SFO\u00A04:35p → CPH/);
     assert.match(text, /From\u00A0BER\u00A08:00p/);
     assert.match(text, /To\u00A0OSL/);
-    assert.match(text, /XQ3XQ$/.test(text) ? /XQ3/ : /XQ3/);
+    assert.match(text, /XQ3$/);
   });
 
-  it('offers no flight details for an option without segments', () => {
-    const { r } = render({ trip: berTrip(null, [{ ...sas, segments: [] }]) });
+  it('has nothing to open for a nonstop or an option without segments', () => {
+    const nonstop = { ...sas, stops: 0, stop_airports: [], segments: [sas.segments[0]] };
+    const { r } = render({ trip: berTrip(null, [nonstop, { ...lufthansa, segments: [] }]) });
     press(r, 'leg-row-0');
-    assert.equal(byTestID(r, 'leg-option-details-toggle-0-0').length, 0);
+    assert.equal(byTestID(r, 'leg-option-flights-toggle-0-0').length, 0);
+    assert.equal(byTestID(r, 'leg-option-flights-toggle-0-1').length, 0);
   });
+
 });

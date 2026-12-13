@@ -502,7 +502,6 @@ def test_different_airports_are_different_planes():
     assert len(ret) == 2
 
 
-
 # ---------------------------------------------------------------------------
 # Each flight's airports and times, from Matrix's booking details
 # (recorded SFO-BER search and the details batch from its session)
@@ -510,12 +509,14 @@ def test_different_airports_are_different_planes():
 
 _FIXTURES = Path(__file__).parents[1] / "clients" / "fixtures"
 BER_SOLS = parse_solutions(json.loads((_FIXTURES / "matrix_sfo_ber_search.json").read_text()))
-BER_DETAILS = dict(parse_booking_details(p) for p in split_batch((_FIXTURES / "matrix_sfo_ber_details.txt").read_text()))
+BER_DETAILS = dict(
+    parse_booking_details(p) for p in split_batch((_FIXTURES / "matrix_sfo_ber_details.txt").read_text())
+)
 ONE_LEG = [frozenset()]
 
 
 def test_without_details_a_middle_flight_has_no_times():
-    (board, _), = boards_from_solutions(BER_SOLS, [None], excluded=ONE_LEG)
+    ((board, _),) = boards_from_solutions(BER_SOLS, [None], excluded=ONE_LEG)
     lh = next(o for o in board if o["label"] == "LH459 + LH1952")
     first, second = lh["segments"]
     assert (first["departure_time"], first["arrival_time"]) == ("2027-08-20T20:40:00-07:00", None)
@@ -523,7 +524,7 @@ def test_without_details_a_middle_flight_has_no_times():
 
 
 def test_details_fill_every_flight_of_every_option():
-    (board, _), = boards_from_solutions(attach_segments(BER_SOLS, BER_DETAILS), [None], excluded=ONE_LEG)
+    ((board, _),) = boards_from_solutions(attach_segments(BER_SOLS, BER_DETAILS), [None], excluded=ONE_LEG)
     lh = next(o for o in board if o["label"] == "LH459 + LH1952")
     assert lh["segments"] == [
         {

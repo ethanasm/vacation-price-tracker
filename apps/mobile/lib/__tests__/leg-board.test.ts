@@ -378,7 +378,7 @@ test("steps put each layover between its two flights", () => {
   });
   assert.deepEqual(steps.map((s) => s.kind), ["flight", "layover", "flight"]);
   assert.deepEqual(steps[1], { kind: "layover", minutes: 70, airport: "CPH", changeTo: null });
-  assert.equal(layoverText(steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>), "1h 10m layover in CPH");
+  assert.equal(layoverText(steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>), "1h 10m in CPH");
 });
 
 test("a layover without both times is left out", () => {
@@ -392,9 +392,9 @@ test("a change of airport is named", () => {
   });
   const layover = steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>;
   assert.deepEqual(layover, { kind: "layover", minutes: 150, airport: "LHR", changeTo: "LGW" });
-  assert.equal(layoverText(layover), "2h 30m to change from LHR to LGW");
-  assert.equal(layoverText({ kind: "layover", minutes: 45, airport: "DEN", changeTo: null }), "45m layover in DEN");
-  assert.equal(layoverText({ kind: "layover", minutes: 120, airport: "DEN", changeTo: null }), "2h layover in DEN");
+  assert.equal(layoverText(layover), "2h 30m, change to LGW");
+  assert.equal(layoverText({ kind: "layover", minutes: 45, airport: "DEN", changeTo: null }), "45m in DEN");
+  assert.equal(layoverText({ kind: "layover", minutes: 120, airport: "DEN", changeTo: null }), "2h in DEN");
 });
 
 test("no option or no segments give no steps", () => {

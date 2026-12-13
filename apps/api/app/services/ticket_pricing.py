@@ -468,11 +468,12 @@ def solutions_to_detail(
     *,
     limit: int,
 ) -> list[MatrixSolution]:
-    """The fewest solutions, cheapest first, whose legs cover every option on the boards.
+    """Solutions to ask booking details for, cheapest first, each covering an option not yet covered.
 
     One solution's booking details list all its legs, and a leg's flights on
     its date fly at the same times in every solution, so one solution per
-    option is enough. At most ``limit``, the cheapest options covered first.
+    option is enough. A single cheapest-first pass, not a minimum cover, and at
+    most ``limit``: with more options than that, the dearest ones go without.
     """
     needed = {(index, option["key"]) for index, (board, _) in enumerate(boards) for option in board}
     chosen: list[MatrixSolution] = []

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -39,7 +40,9 @@ class FakeMatrix:
         return self.solutions
 
     async def segment_details(self, slices, solutions, *, adults=1, cabin=None):
-        self.detail_calls.append({"slices": list(slices), "solutions": list(solutions), "adults": adults, "cabin": cabin})
+        self.detail_calls.append(
+            {"slices": list(slices), "solutions": list(solutions), "adults": adults, "cabin": cabin}
+        )
         if self.details_error is not None:
             raise self.details_error
         return self.details
@@ -231,7 +234,9 @@ async def test_the_details_are_billed_to_the_trip_owner(ber):
     assert seen == [spend.Subject(user_id="owner-1", exempt=False)]
 
 
-@pytest.mark.parametrize("error", [MatrixError("timeout"), DailyLimitReached("provider_calls", 60), RuntimeError("bug")])
+@pytest.mark.parametrize(
+    "error", [MatrixError("timeout"), DailyLimitReached("provider_calls", 60), RuntimeError("bug")]
+)
 async def test_failed_details_keep_the_price_and_the_searchs_times(ber, error, caplog):
     ber.details_error = error
     r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ber_ticket()})
@@ -239,6 +244,74 @@ async def test_failed_details_keep_the_price_and_the_searchs_times(ber, error, c
     sas = next(o for o in r["boards"][0]["offers"] if o["label"] == "SK936 + SK1677")
     assert [s["departure_time"] for s in sas["segments"]] == ["2027-08-20T16:35:00-07:00", None]
     assert any(getattr(rec, "event", None) == "activity.matrix_details.failed" for rec in caplog.records)
+
+
+async def test_a_slow_details_call_is_cut_off_and_the_price_kept(ber, monkeypatch, caplog):
+    import asyncio
+
+    monkeypatch.setattr(mp, "DETAILS_MARGIN_SECONDS", 0.0)
+    monkeypatch.setattr(mp, "DETAILS_MIN_SECONDS", 0.0)
+    monkeypatch.setattr(mp, "_seconds_left", lambda: 0.05)
+    original = ber.segment_details
+
+    async def slow(*args, **kwargs):
+        await asyncio.sleep(5)
+        return await original(*args, **kwargs)
+
+    ber.segment_details = slow
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ber_ticket()})
+    assert (r["status"], r["price"]) == ("ok", "474.10")
+    sas = next(o for o in r["boards"][0]["offers"] if o["label"] == "SK936 + SK1677")
+    assert [s["departure_time"] for s in sas["segments"]] == ["2027-08-20T16:35:00-07:00", None]
+    failed = [rec for rec in caplog.records if getattr(rec, "event", None) == "activity.matrix_details.failed"]
+    assert [rec.error_type for rec in failed] == ["TimeoutError"]
+
+
+async def test_no_details_are_asked_with_too_little_time_left(ber, monkeypatch, caplog):
+    caplog.set_level("INFO")
+    monkeypatch.setattr(mp, "_seconds_left", lambda: mp.DETAILS_MARGIN_SECONDS + mp.DETAILS_MIN_SECONDS - 1)
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ber_ticket()})
+    assert r["status"] == "ok" and ber.detail_calls == []
+    assert any(getattr(rec, "event", None) == "activity.matrix_details.skipped" for rec in caplog.records)
+
+
+async def test_seconds_left_counts_down_to_the_activitys_limit():
+    from datetime import UTC, datetime, timedelta
+
+    from temporalio.testing import ActivityEnvironment
+
+    assert mp._seconds_left() is None
+    env = ActivityEnvironment()
+    env.info = replace(
+        env.info,
+        started_time=datetime.now(UTC) - timedelta(seconds=30),
+        start_to_close_timeout=timedelta(seconds=100),
+    )
+    left = await env.run(_left_now)
+    assert 69 < left <= 70
+    env.info = replace(env.info, start_to_close_timeout=None)
+    assert await env.run(_left_now) is None
+
+
+async def _left_now():
+    return mp._seconds_left()
+
+
+async def test_options_past_the_details_cap_are_counted(ber, monkeypatch, caplog):
+    caplog.set_level("INFO")
+    monkeypatch.setattr(mp, "MATRIX_DETAILS_MAX", 1)
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ber_ticket()})
+    (call,) = ber.detail_calls
+    assert len(call["solutions"]) == 1
+    (partial,) = [rec for rec in caplog.records if getattr(rec, "event", None) == "activity.matrix_details.partial"]
+    assert partial.option_count == len(r["boards"][0]["offers"])
+    assert partial.uncovered_count == partial.option_count - 1
+
+
+async def test_nothing_is_counted_when_every_option_is_covered(ber, caplog):
+    caplog.set_level("INFO")
+    await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ber_ticket()})
+    assert not any(getattr(rec, "event", None) == "activity.matrix_details.partial" for rec in caplog.records)
 
 
 async def test_no_details_are_asked_for_a_failed_search(ber):
@@ -493,8 +566,8 @@ async def _split_onto_one_way_tickets(factory, trip_id: str) -> None:
     async with factory() as session:
         legs = (await session.execute(select(TripLeg).where(TripLeg.trip_id == uuid.UUID(trip_id)))).scalars().all()
         tickets = (
-            await session.execute(select(TripTicket).where(TripTicket.trip_id == uuid.UUID(trip_id)))
-        ).scalars().all()
+            (await session.execute(select(TripTicket).where(TripTicket.trip_id == uuid.UUID(trip_id)))).scalars().all()
+        )
         tickets[0].kind = "one_way"
         second = TripTicket(trip_id=uuid.UUID(trip_id), position=1, kind="one_way")
         session.add(second)

@@ -317,7 +317,7 @@ describe("itinerary steps", () => {
     });
     expect(steps.map((s) => s.kind)).toEqual(["flight", "layover", "flight"]);
     expect(steps[1]).toEqual({ kind: "layover", minutes: 70, airport: "CPH", changeTo: null });
-    expect(layoverText(steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>)).toBe("1h 10m layover in CPH");
+    expect(layoverText(steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>)).toBe("1h 10m in CPH");
   });
 
   test("a layover without both times is left out", () => {
@@ -331,9 +331,9 @@ describe("itinerary steps", () => {
     });
     const layover = steps[1] as Extract<(typeof steps)[number], { kind: "layover" }>;
     expect(layover).toEqual({ kind: "layover", minutes: 150, airport: "LHR", changeTo: "LGW" });
-    expect(layoverText(layover)).toBe("2h 30m to change from LHR to LGW");
-    expect(layoverText({ kind: "layover", minutes: 45, airport: "DEN", changeTo: null })).toBe("45m layover in DEN");
-    expect(layoverText({ kind: "layover", minutes: 120, airport: "DEN", changeTo: null })).toBe("2h layover in DEN");
+    expect(layoverText(layover)).toBe("2h 30m, change to LGW");
+    expect(layoverText({ kind: "layover", minutes: 45, airport: "DEN", changeTo: null })).toBe("45m in DEN");
+    expect(layoverText({ kind: "layover", minutes: 120, airport: "DEN", changeTo: null })).toBe("2h in DEN");
   });
 
   test("no option or no segments give no steps", () => {

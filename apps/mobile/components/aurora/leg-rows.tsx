@@ -133,51 +133,50 @@ function segmentEnd(airport: string | null | undefined, time: string | null | un
   return [airport, time ? clockLabel(time) : null, otherDay(time, legDate)].filter(Boolean).join(' ');
 }
 
-/** The route line of one flight, or null when neither end is known. */
-function segmentRoute(segment: FlightSegment, legDate: string): string | null {
+/** The route of one flight, shown and spoken, or null when neither end is known. */
+function segmentRoute(segment: FlightSegment, legDate: string): { shown: string; spoken: string } | null {
   const from = segmentEnd(segment.departure_airport, segment.departure_time, legDate);
   const to = segmentEnd(segment.arrival_airport, segment.arrival_time, legDate);
-  if (from && to) return `${keepWhole(from)} → ${keepWhole(to)}`;
-  if (from) return keepWhole(`From ${from}`);
-  return to ? keepWhole(`To ${to}`) : null;
+  if (from && to) return { shown: `${keepWhole(from)} → ${keepWhole(to)}`, spoken: `${from} to ${to}` };
+  const one = from ? `From ${from}` : to ? `To ${to}` : null;
+  return one ? { shown: keepWhole(one), spoken: one } : null;
 }
 
-/** Every flight of an option, with the layovers between them. */
-function OptionDetails({
+/**
+ * An option's flights, one quiet line each, with the layover between them. The flight
+ * numbers keep one column and the layover sits under the route.
+ */
+function OptionFlights({
   option,
   legDate,
   testID,
 }: Readonly<{ option: LegOption; legDate: string; testID: string }>): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
-  const muted = { color: c.muted, fontFamily: tokens.font[500] };
   return (
-    <View testID={testID} style={styles.details}>
+    <View testID={testID} style={styles.flights}>
       {itinerarySteps(option).map((step, i) => {
         if (step.kind === 'layover') {
           return (
-            <View
-              key={`layover-${i}`}
-              style={[styles.layover, { backgroundColor: c.soft, borderRadius: tokens.radius.chip }]}
-            >
-              <Text style={[styles.layoverText, { color: c.ink, fontFamily: tokens.font[700] }]}>{layoverText(step)}</Text>
-            </View>
+            <Text key={`layover-${i}`} style={[styles.small, styles.layover, { color: c.muted, fontFamily: tokens.font[500] }]}>
+              {layoverText(step)}
+            </Text>
           );
         }
         const seg = step.segment;
-        const airline = seg.carrier_code ? airlineName(seg.carrier_code) : null;
+        const flight = seg.flight_number ?? seg.carrier_code ?? '';
         const route = segmentRoute(seg, legDate);
-        const duration = seg.duration_minutes ? durationLabel(seg.duration_minutes) : '';
         return (
-          <View key={`flight-${i}`} accessible style={styles.segment}>
-            <View style={styles.segmentTop}>
-              <Text style={[styles.small, styles.flex, muted]}>
-                <Text style={{ color: c.ink, fontFamily: tokens.font[700] }}>{seg.flight_number ?? seg.carrier_code}</Text>
-                {airline && airline !== seg.carrier_code ? ` ${airline}` : ''}
-              </Text>
-              {duration ? <Text style={[styles.small, muted]}>{duration}</Text> : null}
-            </View>
-            {route ? <Text style={[styles.small, { color: c.ink, fontFamily: tokens.font[500] }]}>{route}</Text> : null}
+          <View
+            key={`flight-${i}`}
+            accessible
+            accessibilityLabel={route ? `${flight}, ${route.spoken}` : flight}
+            style={styles.flight}
+          >
+            <Text style={[styles.small, styles.flightNumber, { color: c.ink, fontFamily: tokens.font[700] }]}>{flight}</Text>
+            {route ? (
+              <Text style={[styles.small, styles.flex, { color: c.ink, fontFamily: tokens.font[500] }]}>{route.shown}</Text>
+            ) : null}
           </View>
         );
       })}
@@ -199,15 +198,8 @@ export function LegRows({
   const { tokens } = useTheme();
   const c = tokens.color;
   const [openLegId, setOpenLegId] = React.useState<string | null>(null);
-  // Options showing their flights, by "<leg id>:<option key>". Opening a row shows its pick's.
-  const [detailed, setDetailed] = React.useState<ReadonlySet<string>>(new Set());
-  const toggleDetails = (id: string) =>
-    setDetailed((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  // The one option showing its flights, as "<leg id>:<option key>". Options start collapsed.
+  const [flightsOf, setFlightsOf] = React.useState<string | null>(null);
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === 'flight');
@@ -287,10 +279,7 @@ export function LegRows({
               onPress={() => {
                 if (!canOpen) return;
                 setOpenLegId(open ? null : leg.id);
-                if (!open) {
-                  if (leg.picked_key) setDetailed((current) => new Set(current).add(`${leg.id}:${leg.picked_key}`));
-                  onOpenLeg?.(leg.id);
-                }
+                if (!open) onOpenLeg?.(leg.id);
               }}
               style={styles.row}
             >
@@ -372,20 +361,23 @@ export function LegRows({
                       .filter((part): part is string => Boolean(part))
                       .map(keepWhole)
                       .join(', ');
-                    const detailKey = `${leg.id}:${option.key}`;
-                    const showDetails = detailed.has(detailKey);
-                    const hasSegments = (option.segments ?? []).length > 0;
+                    const flightsKey = `${leg.id}:${option.key}`;
+                    // A nonstop's one flight is already the option itself, so only connections open.
+                    const hasFlights = (option.segments ?? []).length > 1;
+                    const showFlights = hasFlights && flightsOf === flightsKey;
+                    const pick = () => {
+                      if (!busy && !picked) onPick(leg.id, option.key);
+                    };
                     return (
                       <View key={option.key} style={index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
+                      <View style={[styles.optionRow, busy ? styles.dim : null]}>
                       <Pressable
                         testID={`leg-option-${leg.position}-${index}`}
                         accessibilityRole="radio"
                         accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}`}
                         accessibilityState={{ checked: picked, disabled: busy }}
-                        onPress={() => {
-                          if (!busy && !picked) onPick(leg.id, option.key);
-                        }}
-                        style={[styles.option, hasSegments ? styles.optionWithDetails : null, busy ? styles.dim : null]}
+                        onPress={pick}
+                        style={styles.option}
                       >
                         <OfferRadio selected={picked} />
                         <View style={styles.optionLogo}>
@@ -405,35 +397,40 @@ export function LegRows({
                             {meta}
                           </Text>
                         </View>
-                        <Text style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}>
+                      </Pressable>
+                      <View style={styles.optionEnd}>
+                        {/* The radio already says the price; this copy is a wider target for a tap. */}
+                        <Text
+                          accessible={false}
+                          importantForAccessibility="no"
+                          onPress={pick}
+                          style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}
+                        >
                           {formatMoneyString(option.price)}
                         </Text>
-                      </Pressable>
-                      {hasSegments ? (
-                        <View style={styles.detailsBlock}>
+                        {hasFlights ? (
                           <Pressable
-                            testID={`leg-option-details-toggle-${leg.position}-${index}`}
+                            testID={`leg-option-flights-toggle-${leg.position}-${index}`}
                             accessibilityRole="button"
-                            accessibilityState={{ expanded: showDetails }}
-                            onPress={() => toggleDetails(detailKey)}
-                            hitSlop={8}
-                            style={styles.detailsToggle}
+                            accessibilityLabel={`${showFlights ? 'Hide' : 'Show'} flights of ${option.label}`}
+                            accessibilityState={{ expanded: showFlights }}
+                            onPress={() => setFlightsOf(showFlights ? null : flightsKey)}
+                            hitSlop={10}
+                            style={styles.flightsToggle}
                           >
-                            <Text style={[styles.detailsLabel, { color: c.ink, fontFamily: tokens.font[800] }]}>
-                              {showDetails ? 'Hide flight details' : 'Flight details'}
-                            </Text>
-                            <View style={showDetails ? styles.flip : null}>
-                              <ChevronDown size={16} color={c.ink} />
+                            <View style={showFlights ? styles.flip : null}>
+                              <ChevronDown size={18} color={c.muted} />
                             </View>
                           </Pressable>
-                          {showDetails ? (
-                            <OptionDetails
-                              option={option}
-                              legDate={leg.depart_date}
-                              testID={`leg-option-details-${leg.position}-${index}`}
-                            />
-                          ) : null}
-                        </View>
+                        ) : null}
+                      </View>
+                      </View>
+                      {showFlights ? (
+                        <OptionFlights
+                          option={option}
+                          legDate={leg.depart_date}
+                          testID={`leg-option-flights-${leg.position}-${index}`}
+                        />
                       ) : null}
                       </View>
                     );
@@ -491,18 +488,16 @@ const styles = StyleSheet.create({
   boardHead: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8, paddingBottom: 2 },
   empty: { paddingVertical: 12 },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, minHeight: 48 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  option: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, minHeight: 48 },
+  optionEnd: { alignItems: 'flex-end' },
+  flightsToggle: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center', marginRight: -5 },
   optionTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  optionWithDetails: { paddingBottom: 4 },
-  // Under the option's text: past the radio (22), the logo column (52) and their gaps (10 each).
-  detailsBlock: { paddingLeft: 94, paddingBottom: 12 },
-  detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, alignSelf: 'flex-start' },
-  detailsLabel: { fontSize: 13.5, textDecorationLine: 'underline' },
-  details: { gap: 6, paddingTop: 2 },
-  segment: { gap: 1 },
-  segmentTop: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  layover: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 2 },
-  layoverText: { fontSize: 12.5, lineHeight: 17 },
+  // Under the logo: past the radio (22) and its gap (10). The flight numbers keep one column.
+  flights: { gap: 4, paddingLeft: 32, paddingBottom: 12 },
+  flight: { flexDirection: 'row', gap: 10 },
+  flightNumber: { width: 58 },
+  layover: { paddingLeft: 68 },
   footer: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 2, paddingHorizontal: 14, paddingVertical: 10 },
   boardFooter: {
     paddingHorizontal: 0,

@@ -255,9 +255,7 @@ def parse_booking_details(payload: dict) -> tuple[str, tuple[tuple[MatrixSegment
     """A solution's id and, per slice, its flights from ``bookingDetails``."""
     try:
         details = payload["bookingDetails"]
-        slices = tuple(
-            tuple(_parse_segment(seg) for seg in raw["segments"]) for raw in details["itinerary"]["slices"]
-        )
+        slices = tuple(tuple(_parse_segment(seg) for seg in raw["segments"]) for raw in details["itinerary"]["slices"])
         return str(details["id"]), slices
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise MatrixError(f"malformed booking details: {exc!r}") from exc
@@ -286,7 +284,12 @@ def _batch_parts(boundary: str, key: str, parts: Sequence[tuple[str, dict]]) -> 
 
 
 def split_batch(text: str) -> list[dict]:
-    """The JSON body of each part of a batch response, in order; a part with none is skipped."""
+    """The JSON body of each part of a batch response, in order.
+
+    A part with no JSON body, or one that does not parse, is skipped and logged,
+    so one bad part costs only its own answer. Each details answer names its own
+    solution, so a skipped part shifts nothing.
+    """
     first = text.lstrip().split("\n", 1)[0].strip()
     if not first.startswith("--"):
         return [_unwrap(text)]
@@ -297,8 +300,8 @@ def split_batch(text: str) -> list[dict]:
             continue
         try:
             out.append(json.loads(part[start : end + 1]))
-        except json.JSONDecodeError as exc:
-            raise MatrixError("batch part JSON is unreadable") from exc
+        except json.JSONDecodeError:
+            logger.warning("Matrix batch part is unreadable", extra={"event": "matrix.batch.part_unreadable"})
     return out
 
 

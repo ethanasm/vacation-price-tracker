@@ -20,11 +20,12 @@ ticket's price, which came from the search, stands.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from app.clients.ita_matrix import MATRIX_DETAILS_MAX, ItaMatrixClient, MatrixError, MatrixLeg, MatrixSolution
@@ -109,6 +110,23 @@ async def _search(trip: TripDetails, legs: Sequence[LegData], picks: Sequence[st
     return _preferred(solutions, trip)
 
 
+# The details call gets what is left of the search's activity, less this margin for
+# writing the board, and is not made at all with less than DETAILS_MIN_SECONDS left.
+DETAILS_MARGIN_SECONDS = 8.0
+DETAILS_MIN_SECONDS = 10.0
+
+
+def _seconds_left() -> float | None:
+    """Seconds until this activity's start-to-close limit, or None outside an activity or without one."""
+    if not activity.in_activity():
+        return None
+    info = activity.info()
+    if info.start_to_close_timeout is None:
+        return None
+    deadline = info.started_time + info.start_to_close_timeout
+    return (deadline - datetime.now(UTC)).total_seconds()
+
+
 async def _with_segments(
     trip: TripDetails,
     legs: Sequence[LegData],
@@ -119,20 +137,50 @@ async def _with_segments(
     """The solutions with each board option's flights filled from Matrix's booking details.
 
     Best effort: any failure, a refused call included, leaves the solutions
-    as the search listed them. Nothing is asked in mock mode.
+    as the search listed them. Nothing is asked in mock mode. The call shares
+    the search's activity, so it is cut off before that activity's limit: a
+    slow details call must not cost the price the search already found.
     """
     if settings.mock_skiplagged_api or not solutions:
         return list(solutions)
-    targets = solutions_to_detail(solutions, _boards(solutions, picks, trip, keep), limit=MATRIX_DETAILS_MAX)
+    boards = _boards(solutions, picks, trip, keep)
+    targets = solutions_to_detail(solutions, boards, limit=MATRIX_DETAILS_MAX)
     if not targets:
         return list(solutions)
+    options = {(index, option["key"]) for index, (board, _) in enumerate(boards) for option in board}
+    covered = {(index, leg.key) for solution in targets for index, leg in enumerate(solution.legs)}
+    if uncovered := len(options - covered):
+        logger.info(
+            "Some options go without booking details",
+            extra={
+                "event": "activity.matrix_details.partial",
+                "trip_id": trip["trip_id"],
+                "option_count": len(options),
+                "uncovered_count": uncovered,
+            },
+        )
     slices = matrix_slices(
         [(leg["origin"], leg["destination"], leg["depart_date"], pick) for leg, pick in zip(legs, picks, strict=True)]
     )
+    left = _seconds_left()
+    budget = None if left is None else left - DETAILS_MARGIN_SECONDS
+    if budget is not None and budget < DETAILS_MIN_SECONDS:
+        logger.info(
+            "No time left for Matrix booking details",
+            extra={
+                "event": "activity.matrix_details.skipped",
+                "trip_id": trip["trip_id"],
+                "seconds_left": round(left, 1),
+            },
+        )
+        return list(solutions)
     try:
         with spend.bill_to(await _owner_subject(trip)):
-            details = await _matrix_client().segment_details(
-                slices, targets, adults=trip["adults"], cabin=trip["flight_prefs"].get("cabin")
+            details = await asyncio.wait_for(
+                _matrix_client().segment_details(
+                    slices, targets, adults=trip["adults"], cabin=trip["flight_prefs"].get("cabin")
+                ),
+                timeout=budget,
             )
     except Exception as exc:  # noqa: BLE001 - details only add times; the price stands without them
         logger.warning(

@@ -73,7 +73,12 @@ async def _check_details(
     complete = sum(1 for sol in filled if all(leg.segments for leg in sol.legs))
     print(f"(e) details: {len(details)} of {len(asked)} returned, {complete} solutions fully filled")
     for leg in filled[0].legs if filled else []:
-        print("    " + "; ".join(f"{s.flight} {s.origin} {s.departure:%H:%M} {s.destination} {s.arrival:%H:%M}" for s in leg.segments))
+        print(
+            "    "
+            + "; ".join(
+                f"{s.flight} {s.origin} {s.departure:%H:%M} {s.destination} {s.arrival:%H:%M}" for s in leg.segments
+            )
+        )
     if not asked or len(details) != len(asked) or complete != len(asked):
         return ["(e) details missing or not matching"]
     return []

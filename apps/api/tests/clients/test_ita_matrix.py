@@ -377,10 +377,10 @@ def test_malformed_booking_details_raise(payload):
         parse_booking_details(payload)
 
 
-def test_split_batch_reads_a_plain_body_and_rejects_an_unreadable_part():
+def test_split_batch_reads_a_plain_body_and_skips_an_unreadable_part(caplog):
     assert split_batch('{"a": 1}') == [{"a": 1}]
-    with pytest.raises(MatrixError):
-        split_batch("--b\r\n\r\n{not json}\r\n--b--")
+    assert split_batch('--b\r\n\r\n{not json}\r\n--b\r\n\r\n{"a": 2}\r\n--b--') == [{"a": 2}]
+    assert any(getattr(rec, "event", None) == "matrix.batch.part_unreadable" for rec in caplog.records)
 
 
 def test_details_body_is_the_search_plus_the_solution():
@@ -513,7 +513,9 @@ async def test_a_details_timeout_or_server_error_is_a_matrix_error():
 
 
 async def test_an_empty_batch_response_is_a_matrix_error():
-    client = ItaMatrixClient(transport=httpx.MockTransport(DetailsRecorder(text="--b\r\nnothing\r\n--b--")), redis=FakeRedis(KEY))
+    client = ItaMatrixClient(
+        transport=httpx.MockTransport(DetailsRecorder(text="--b\r\nnothing\r\n--b--")), redis=FakeRedis(KEY)
+    )
     with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
         with pytest.raises(MatrixError):
             await client.segment_details(BER_SLICES, _ber_solutions())
