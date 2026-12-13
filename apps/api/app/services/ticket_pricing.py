@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, TypedDict
 
 from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage
+from app.clients.ita_matrix import MatrixLeg, MatrixSlice, MatrixSolution, route_code
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment
 from app.services.offers import _keyed_flight_offer, _leg_key
 
@@ -26,6 +27,7 @@ BOARD_MAX_OPTIONS = 40
 PriceKind = Literal["one_way", "from", "total"]
 Basis = Literal["picked", "cheapest"]
 Status = Literal["ok", "pick_not_found", "failed"]
+MATRIX_PROVIDER = "ita_matrix"
 
 
 class LegOption(TypedDict):
@@ -304,3 +306,90 @@ def excluded_leg_keys(exclusions: frozenset[str], position: int, assumed_outboun
         elif position == 1 and assumed_outbound == first:
             keys.add(second)
     return frozenset(keys)
+
+
+# ---------------------------------------------------------------------------
+# Multi-city tickets (ITA Matrix)
+# ---------------------------------------------------------------------------
+
+
+def matrix_slices(legs: Sequence[tuple[str, str, str, str | None]]) -> list[MatrixSlice]:
+    """One Matrix slice per leg ``(origin, destination, date, picked_key)``; a pick pins its flights."""
+    return [
+        MatrixSlice(origin, destination, date, route_code(pick) if pick else None)
+        for origin, destination, date, pick in legs
+    ]
+
+
+def _honors(solution: MatrixSolution, picks: Sequence[str | None]) -> bool:
+    """Every picked leg is exactly the solution's leg: Matrix's pin is checked, not trusted."""
+    return len(solution.legs) == len(picks) and all(
+        pick is None or leg.key == pick for leg, pick in zip(solution.legs, picks, strict=True)
+    )
+
+
+def price_multi_city(solutions: Sequence[MatrixSolution], picks: Sequence[str | None]) -> TicketPrice:
+    """The cheapest whole-trip fare whose legs match every pick."""
+    picks_key = _picks_key(*picks)
+    basis: Basis = "picked" if picks and all(picks) else "cheapest"
+    counted = [s.total for s in solutions if _honors(s, picks)]
+    if not counted:
+        if any(picks):
+            return TicketPrice(None, basis, picks_key, None, MATRIX_PROVIDER if solutions else None, "pick_not_found")
+        return failed_price(picks_key)
+    price = min(counted)
+    cheapest = price if not any(picks) else None
+    return TicketPrice(price, basis, picks_key, cheapest, MATRIX_PROVIDER, "ok")
+
+
+def _matrix_option(leg: MatrixLeg, total: Decimal, assumes: dict[str, str]) -> LegOption:
+    airports = [leg.origin, *leg.stop_airports, leg.destination]
+    segments = [
+        FlightSegment(
+            carrier_code=_carrier(flight),
+            flight_number=flight,
+            departure_airport=airports[i] if i < len(airports) - 1 else None,
+            arrival_airport=airports[i + 1] if i + 1 < len(airports) else None,
+            departure_time=leg.departure.isoformat() if i == 0 else None,
+            arrival_time=leg.arrival.isoformat() if i == len(leg.flights) - 1 else None,
+        )
+        for i, flight in enumerate(leg.flights)
+    ]
+    return LegOption(
+        key=leg.key,
+        label=" + ".join(leg.flights),
+        price=str(total),
+        price_kind="total",
+        assumes=dict(assumes),
+        departure_time=leg.departure.isoformat(),
+        arrival_time=leg.arrival.isoformat(),
+        duration_minutes=leg.duration_minutes,
+        stops=len(leg.flights) - 1,
+        stop_airports=list(leg.stop_airports),
+        carriers=list(leg.carriers),
+        segments=[seg.model_dump() for seg in segments],
+    )
+
+
+def _carrier(flight: str) -> str | None:
+    code = flight.rstrip("0123456789")
+    return code or None
+
+
+def boards_from_solutions(
+    solutions: Sequence[MatrixSolution], picks: Sequence[str | None], *, excluded: Sequence[frozenset[str]]
+) -> list[tuple[list[LegOption], bool]]:
+    """One board per leg, ``(options, partial)``, from the solutions that honor every pick.
+
+    Each option is priced at the cheapest total containing it and assumes the
+    other legs' picks. A picked leg's board holds only the pick and is
+    partial: the search pinned it, so its alternatives were never listed.
+    """
+    counted = [s for s in solutions if _honors(s, picks)]
+    boards: list[tuple[list[LegOption], bool]] = []
+    for index, pick in enumerate(picks):
+        assumes = {str(other): key for other, key in enumerate(picks) if other != index and key}
+        options = [_matrix_option(s.legs[index], s.total, assumes) for s in counted]
+        board = build_board(options, keep=pick, excluded=excluded[index])
+        boards.append((board, pick is not None))
+    return boards

@@ -1,20 +1,26 @@
 """Ticket pricing from leg boards (pure)."""
 
+import json
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 
 from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage, ParsedSegment
+from app.clients.ita_matrix import MatrixSlice, parse_solutions
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment
 from app.services.ticket_pricing import (
     BOARD_MAX_OPTIONS,
     boards_from_combinations,
+    boards_from_solutions,
     build_board,
     choose_outbound,
     excluded_leg_keys,
     failed_price,
+    matrix_slices,
     option_from_flight,
     option_from_itinerary,
     option_label,
+    price_multi_city,
     price_one_way,
     price_round_trip,
 )
@@ -320,3 +326,83 @@ def test_option_from_flight_without_an_outbound_is_dropped():
         option_from_flight({"provider": "kiwi", "price": 10, "outbound": {"segments": []}}, price_kind="one_way")
         is None
     )
+
+
+# ---------------------------------------------------------------------------
+# Multi-city: priced from ITA Matrix solutions (recorded SFO-NRT, return open)
+# ---------------------------------------------------------------------------
+
+_MATRIX_FIXTURE = Path(__file__).parents[1] / "clients" / "fixtures" / "matrix_open_return.json"
+SOLS = parse_solutions(json.loads(_MATRIX_FIXTURE.read_text()))
+NO_EXCLUSIONS = [frozenset(), frozenset()]
+
+
+def test_matrix_slices_pin_only_the_picked_legs():
+    slices = matrix_slices([("SFO", "NRT", "2027-05-04", "2027-05-04:UA837"), ("NRT", "SFO", "2027-05-18", None)])
+    assert slices == [
+        MatrixSlice("SFO", "NRT", "2027-05-04", "UA837"),
+        MatrixSlice("NRT", "SFO", "2027-05-18", None),
+    ]
+    assert matrix_slices([("NRT", "SFO", "2027-05-18", "2027-05-18:UA802,UA1945")])[0].route == "UA802 UA1945"
+
+
+def test_cheapest_ticket_with_the_return_open():
+    p = price_multi_city(SOLS, ["2027-05-04:UA837", None])
+    assert (p.price, p.basis, p.status, p.provider) == (Decimal("1476.59"), "cheapest", "ok", "ita_matrix")
+    assert p.picks_key == "2027-05-04:UA837|-" and p.cheapest_price is None
+
+
+def test_both_legs_picked():
+    p = price_multi_city(SOLS, ["2027-05-04:UA837", "2027-05-18:UA802,UA1945"])
+    assert (p.price, p.basis, p.status) == (Decimal("1486.69"), "picked", "ok")
+
+
+def test_nothing_picked_reports_the_cheapest_as_the_price():
+    p = price_multi_city(SOLS, [None, None])
+    assert (p.price, p.cheapest_price, p.basis, p.picks_key) == (
+        Decimal("1476.59"),
+        Decimal("1476.59"),
+        "cheapest",
+        "",
+    )
+
+
+def test_a_solution_that_ignores_the_pin_is_never_priced():
+    p = price_multi_city(SOLS, ["2027-05-04:UA837", "2027-05-18:ZZ1"])
+    assert (p.status, p.price, p.basis) == ("pick_not_found", None, "picked")
+
+
+def test_no_solutions_is_failed():
+    p = price_multi_city([], [None, None])
+    assert (p.status, p.price, p.provider) == ("failed", None, None)
+    assert price_multi_city([], ["2027-05-04:UA837", None]).status == "pick_not_found"
+
+
+def test_boards():
+    (out, out_partial), (ret, ret_partial) = boards_from_solutions(
+        SOLS, ["2027-05-04:UA837", None], excluded=NO_EXCLUSIONS
+    )
+    assert out_partial and len(out) == 1 and not ret_partial
+    assert out[0]["key"] == "2027-05-04:UA837" and out[0]["price"] == "1476.59"
+    assert [(o["label"], o["price"]) for o in ret[:2]] == [("UA34", "1476.59"), ("UA802 + UA1945", "1486.69")]
+    assert ret[0]["assumes"] == {"0": "2027-05-04:UA837"} and ret[1]["stop_airports"] == ["LAX"]
+    assert {o["price_kind"] for o in ret} == {"total"} and len(ret) == 6
+    first = ret[1]
+    assert (first["stops"], first["carriers"]) == (1, ["UA"])
+    assert [s["flight_number"] for s in first["segments"]] == ["UA802", "UA1945"]
+    assert [(s["departure_airport"], s["arrival_airport"]) for s in first["segments"]] == [
+        ("KIX", "LAX"),
+        ("LAX", "SFO"),
+    ]
+
+
+def test_boards_drop_removed_flights_but_keep_the_pick():
+    removed = [frozenset({"2027-05-04:UA837"}), frozenset({"2027-05-18:UA34"})]
+    (out, _), (ret, _) = boards_from_solutions(SOLS, ["2027-05-04:UA837", None], excluded=removed)
+    assert [o["key"] for o in out] == ["2027-05-04:UA837"]
+    assert "2027-05-18:UA34" not in [o["key"] for o in ret] and ret[0]["price"] == "1486.69"
+
+
+def test_boards_only_list_solutions_that_honor_the_picks():
+    boards = boards_from_solutions(SOLS, ["2027-05-04:UA837", "2027-05-18:ZZ1"], excluded=NO_EXCLUSIONS)
+    assert boards == [([], True), ([], True)]
