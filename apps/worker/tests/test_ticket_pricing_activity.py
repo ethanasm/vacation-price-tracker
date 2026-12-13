@@ -212,6 +212,25 @@ async def test_round_trip_falls_back_when_return_fetch_fails(google, searches):
 
 
 @pytest.mark.asyncio
+async def test_a_return_page_listing_outbound_flights_falls_back(google, monkeypatch, searches):
+    # Google ignored the selected outbound and served the outbound list again.
+    monkeypatch.setattr(google, "returns", google.outbound)
+    searches["skiplagged"] = _result([_sk_flight("UA837", "UA838", "3087")], "skiplagged")
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert (r["provider"], r["price"]) == ("skiplagged", "3087.00")
+    assert searches["_calls"] == [("skiplagged", "2027-05-18", False)]
+
+
+@pytest.mark.asyncio
+async def test_a_return_page_keeps_only_flights_on_the_return_leg(google, monkeypatch, searches):
+    mixed = ParsedPage(itineraries=[_itin("SFO", "NRT", "837", 4, 1300), _itin("NRT", "SFO", "838", 18, 1446)])
+    monkeypatch.setattr(google, "returns", mixed)
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert [o["key"] for o in r["boards"][1]["offers"]] == ["2027-05-18:UA838"]
+    assert (r["provider"], r["price"]) == ("fast_flights", "1446.00")
+
+
+@pytest.mark.asyncio
 async def test_fallback_moves_to_kiwi_when_skiplagged_fails(google, searches):
     google.outbound = ParsedPage()
     # Skiplagged-shaped rows, answered under Kiwi's name: the parser is not under test here.

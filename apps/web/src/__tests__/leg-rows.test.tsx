@@ -127,6 +127,9 @@ test("book separately and book together", () => {
   expect(together).toHaveTextContent("Book with the other flights");
   fireEvent.click(together);
   expect(h.onGrouping).toHaveBeenCalledWith("leg-1", false);
+  // Leg 0 is on the shared ticket: it has nothing to rejoin.
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  expect(screen.queryByTestId("leg-book-separately-0")).not.toBeInTheDocument();
 });
 
 test("a failed ticket offers a retry; a busy leg locks its options", () => {
@@ -153,4 +156,14 @@ test("bought flights show no board", () => {
   );
   fireEvent.click(screen.getByTestId("leg-row-0"));
   expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+});
+
+test("a never-priced ticket offers a check without polling copy", () => {
+  const h = handlers();
+  const pending = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "pending" }],
+  } as Partial<LegRowsTrip>);
+  render(<LegRows trip={pending} busyLegId={null} {...h} />);
+  expect(screen.getByTestId("leg-row-0")).toHaveTextContent("Not priced yet");
+  expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
 });

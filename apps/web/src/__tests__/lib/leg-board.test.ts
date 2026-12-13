@@ -2,6 +2,8 @@ import {
   flightSeries,
   heroLabel,
   isPricing,
+  groupingAction,
+  separatedLeg,
   legRowState,
   priceColumnLabel,
   providerTag,
@@ -72,7 +74,7 @@ test("row summaries use the design's copy", () => {
   expect(rowSummary(leg(), "pricing")).toBe("Pricing");
   expect(rowSummary(leg(), "failed")).toBe("Couldn't price this. Try again");
   expect(rowSummary(leg(), "no_price")).toBe("No price today");
-  expect(rowSummary(leg(), "pending")).toBe("Checking prices");
+  expect(rowSummary(leg(), "pending")).toBe("Not priced yet");
   expect(rowSummary(leg({ board: board([], { stale: true, assumes_label: "UA837" }) }), "stale_return", "NH7")).toBe(
     "Updating for NH7",
   );
@@ -138,6 +140,20 @@ test("flightSeries keeps the newest unbroken run with the trip's key", () => {
 
 test("isPricing", () => {
   expect(isPricing([ticket(), ticket({ status: "pricing" })])).toBe(true);
-  expect(isPricing([ticket({ status: "pending" })])).toBe(true);
+  expect(isPricing([ticket({ status: "pending" })])).toBe(false);
   expect(isPricing([ticket()])).toBe(false);
+});
+
+test("groupingAction: split a shared ticket, join a separate one, nothing for a lone shared leg", () => {
+  expect(groupingAction(ticket({ position: 0, leg_ids: ["a", "b"] }))).toBe("split");
+  expect(groupingAction(ticket({ position: 1, leg_ids: ["b"] }))).toBe("join");
+  expect(groupingAction(ticket({ position: 0, leg_ids: ["a"] }))).toBeNull();
+  expect(groupingAction(undefined)).toBeNull();
+});
+
+test("separatedLeg is the first leg off the shared ticket", () => {
+  const tickets = [ticket({ id: "t-0", position: 0, leg_ids: ["b"] }), ticket({ id: "t-1", position: 1, leg_ids: ["a"] })];
+  const legs = [{ id: "a", ticket_id: "t-1" }, { id: "b", ticket_id: "t-0" }];
+  expect(separatedLeg(legs, tickets)?.id).toBe("a");
+  expect(separatedLeg([{ id: "b", ticket_id: "t-0" }], tickets)).toBeUndefined();
 });

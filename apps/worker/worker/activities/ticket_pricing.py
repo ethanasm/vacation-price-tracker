@@ -194,13 +194,13 @@ async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDa
         raise _GoogleUnavailable("outbound lacks flight identity")
     return_page = await client.fetch_return_page(*args, selected, **kwargs)
     assumes = {"0": chosen["key"]}
-    return_options = [
-        o
-        for o in (
-            option_from_itinerary(i, return_page, price_kind="total", assumes=assumes) for i in return_page.itineraries
-        )
-        if o is not None
-    ]
+    built = (
+        option_from_itinerary(i, return_page, price_kind="total", assumes=assumes) for i in return_page.itineraries
+    )
+    return_options = [o for o in built if o is not None and _is_return(o, chosen, ret_leg)]
+    if return_page.itineraries and not return_options:
+        # Google ignored the selected outbound (it served outbound flights again).
+        raise _GoogleUnavailable("return page listed no return flights")
     ret_board = build_board(
         _airline_filter(return_options, trip),
         keep=ret_leg["picked_key"],
@@ -208,6 +208,19 @@ async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDa
     )
     price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], "fast_flights")
     return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)]
+
+
+def _is_return(option: LegOption, outbound: LegOption, ret_leg: LegData) -> bool:
+    """An option leaves on the return date, and not from where the outbound left.
+
+    Airports, not codes on the leg, are compared: a leg may carry a city code
+    (TYO) that matches none of its airports.
+    """
+    if not option["key"].startswith(f"{ret_leg['depart_date']}:"):
+        return False
+    first = (option["segments"] or [{}])[0].get("departure_airport")
+    out_first = (outbound["segments"] or [{}])[0].get("departure_airport")
+    return first is None or first != out_first
 
 
 async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> tuple[TicketPrice, Boards]:

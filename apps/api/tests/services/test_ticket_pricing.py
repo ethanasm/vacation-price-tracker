@@ -275,7 +275,9 @@ def test_option_from_flight_reads_a_worker_offer():
 
 
 def test_failed_price():
-    assert failed_price("A|-") == failed_price("A|-")
+    partial = failed_price("A|-")
+    assert (partial.basis, partial.picks_key, partial.status) == ("cheapest", "A|-", "failed")
+    assert failed_price("A|B").basis == "picked"
     p = failed_price("")
     assert (p.price, p.status, p.picks_key, p.provider) == (None, "failed", "", None)
 

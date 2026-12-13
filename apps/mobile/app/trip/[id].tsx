@@ -55,7 +55,14 @@ import {
   type PriceSnapshot,
 } from '@/lib/aurora';
 import { computePairVerdict, formatShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
-import { flightSeries, heroLabel, isPricing, routeChain } from '@/lib/leg-board';
+import {
+  flightSeries,
+  heroLabel,
+  isPricing,
+  routeChain,
+  separatedLeg as findSeparatedLeg,
+  ticketTripTotal,
+} from '@/lib/leg-board';
 import { FEATURES_KEY } from '@/lib/features';
 import { useFeatures } from '@/components/use-features';
 import { LegRows } from '@/components/aurora/leg-rows';
@@ -435,8 +442,11 @@ function TripDetailBody({
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);
   // Only tracked sides count, so the total always matches the hero's breakdown.
+  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelTotal, { trackFlights, trackHotels }) : null;
+  // No total on the ticket path while the flight side has no price.
+  const totalMissing = onTicketPath && ticketTotal === null;
   const tripTotal = onTicketPath
-    ? Math.round(flightPrice + (trackHotels ? hotelTotal : 0))
+    ? (ticketTotal ?? 0)
     : computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);
   // The combinations selection does not apply to tickets: legs carry their picks.
   const selectedFlightKey = !onTicketPath && selectedFlight ? flightStableKey(selectedFlight) : null;
@@ -520,10 +530,7 @@ function TripDetailBody({
   const noPrices = flights.length === 0 && hotels.length === 0;
 
   // After "Book this flight separately": the new price beside the old, with the way back.
-  const separatedLeg = (trip.legs ?? []).find((leg) => {
-    const ticket = (trip.tickets ?? []).find((t) => t.id === leg.ticket_id);
-    return ticket !== undefined && (ticket.leg_ids ?? []).length === 1 && (trip.tickets ?? []).length > 1 && leg.position > 0;
-  });
+  const separatedLeg = findSeparatedLeg(trip.legs ?? [], trip.tickets ?? []);
   const splitNote =
     onTicketPath && trip.separated_from_price != null && ticketFlightPrice != null && separatedLeg ? (
       <View testID="split-note" style={styles.splitNote}>
@@ -568,7 +575,7 @@ function TripDetailBody({
   ) : (
     <Panel>
       <PairTotalHero
-        total={noPrices ? null : tripTotal}
+        total={noPrices || totalMissing ? null : tripTotal}
         label={onTicketPath ? heroLabel(trip.legs ?? [], trackHotels) : pickLabel(trackFlights, trackHotels)}
         waiting={awaitingInitialFetch && noPrices}
         trend={pairTrend(history, {
@@ -604,7 +611,17 @@ function TripDetailBody({
       <PairSide
         key={kind}
         kind={kind}
-        price={(kind === 'flight' ? selectedFlight || onTicketPath : selectedHotel) ? (kind === 'flight' ? flightPrice : hotelTotal) : null}
+        price={
+          kind === 'flight'
+            ? onTicketPath
+              ? ticketFlightPrice
+              : selectedFlight
+                ? flightPrice
+                : null
+            : selectedHotel
+              ? hotelTotal
+              : null
+        }
         label={label}
         action={
           markable.includes(kind) ? (
@@ -863,7 +880,7 @@ function TripDetailBody({
       <CollapsedBar
         trip={trip}
         top={insets.top}
-        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : noPrices ? '—' : formatUsd(tripTotal)}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : noPrices || totalMissing ? '—' : formatUsd(tripTotal)}
         opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
         shown={barShown}
         onBack={() => router.back()}
