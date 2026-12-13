@@ -7,8 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TripStatus
+from app.db.redis import redis_client
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services import guards
 from app.services.excluded_offers import load_trip_exclusions
 from app.services.purchases import has_side_to_track
 from app.services.temporal import trigger_price_check_workflow
@@ -153,17 +155,17 @@ class ResumeTripTool(BaseTool):
                 }
             )
 
-        # Trigger immediate price check
-        workflow_started = True
-        try:
-            await trigger_price_check_workflow(trip.id)
-        except Exception:
-            workflow_started = False
-
+        # Trigger an immediate price check, unless the trip is inside its
+        # refresh cooldown (pause, resume, pause, resume would otherwise start a
+        # check each time); the next scheduled check covers it.
         message = f"Resumed tracking for '{trip.name}'"
-        if workflow_started:
-            message += ". Fetching latest prices..."
-        else:
+        try:
+            if await guards.claim_trip_cooldown(redis_client, trip.id) is None:
+                await trigger_price_check_workflow(trip.id)
+                message += ". Fetching latest prices..."
+            else:
+                message += ". Prices were checked recently, so the next check is the daily one."
+        except Exception:
             message += ", but price refresh failed to start."
 
         return self.success(

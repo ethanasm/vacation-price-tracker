@@ -82,8 +82,23 @@ class CacheKeys:
 
     @staticmethod
     def global_budget(metric: str, day: str) -> str:
-        """Global per-UTC-day spend counter. metric in {'groq_tokens', 'skiplagged_calls', 'kiwi_calls'}."""
+        """Global per-UTC-day spend counter. metric in {'paid_usd', 'skiplagged_calls', 'kiwi_calls', 'fast_flights_calls'}."""
         return f"global_budget:{metric}:{day}"
+
+    @staticmethod
+    def route_insights(query_digest: str) -> str:
+        """Google's route price insights for one flight query (route, dates, party, filters)."""
+        return f"insights:route:{query_digest}"
+
+    @staticmethod
+    def spend_ledger(day: str) -> str:
+        """Sorted set of user id to paid spend (USD millionths) for one UTC day. Reporting only."""
+        return f"spend:ledger:{day}"
+
+    @staticmethod
+    def spend_capped(day: str) -> str:
+        """Set of user ids refused at their daily dollar cap on one UTC day."""
+        return f"spend:capped:{day}"
 
     # Home page insights
     @staticmethod
@@ -119,6 +134,8 @@ class CacheTTL:
     # so the longer window does not extend a dead session's life.
     REFRESH_TOKEN_GRACE = 3600  # 1 hour
     RATE_LIMIT = 60  # 1 minute window (for per-minute rate limiting)
-    REFRESH_LOCK = 1800  # 30 minutes
+    REFRESH_LOCK = 1800  # 30 minutes; also the per-trip manual refresh cooldown
+    ROUTE_INSIGHTS = 86400  # 24 hours: Google's insights for a query change daily at most
+    SPEND_LEDGER = 86400 * 3  # yesterday's spend must outlive the next morning's summary
     AUDIT_LOG_RETENTION = 86400 * 90  # 90 days
     DAILY_QUOTA_MIN_TTL = 60  # floor for the seconds-to-midnight day-bucket TTL

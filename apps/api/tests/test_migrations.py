@@ -307,3 +307,35 @@ def test_trip_legs_migration_creates_and_drops_tables_and_column() -> None:
             assert not new_tables & set(inspector.get_table_names())
             assert "flight_basis_key" not in {c["name"] for c in inspector.get_columns("price_snapshots")}
             assert "check_in" not in {c["name"] for c in inspector.get_columns("trip_hotel_prefs")}
+
+
+def test_user_approved_migration_adds_and_drops_column() -> None:
+    """Run 019's upgrade/downgrade against a throwaway SQLite table."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261213_000000_user_approved.py"
+    spec = importlib.util.spec_from_file_location("user_approved", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "019_user_approved"
+    assert module.down_revision == "018_trip_legs_tickets"
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)"))
+        conn.execute(sa.text("INSERT INTO users (id, email) VALUES (1, 'existing@example.com')"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            columns = {c["name"]: c for c in sa.inspect(conn).get_columns("users")}
+            assert columns["approved"]["nullable"] is False
+            # Existing accounts, and rows inserted without the column, are approved.
+            conn.execute(sa.text("INSERT INTO users (id, email) VALUES (2, 'new@example.com')"))
+            assert [row[0] for row in conn.execute(sa.text("SELECT approved FROM users ORDER BY id"))] == [1, 1]
+            module.downgrade()
+            assert "approved" not in {c["name"] for c in sa.inspect(conn).get_columns("users")}
+

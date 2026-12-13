@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.admins import is_admin_email
-from app.core.auth_allowlist import is_email_allowed, parse_allowlist, should_allow_sign_in
+from app.core.admission import has_free_seat, is_admitted
+from app.core.auth_allowlist import parse_allowlist, should_allow_sign_in
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims, TokenType
@@ -102,15 +103,25 @@ def _is_still_allowed(email: str | None) -> bool:
     client stays signed in indefinitely. The allowlist is this app's only
     membership concept, so that made "remove access" a no-op.
 
+    The block list (``AUTH_BLOCKED_EMAILS``) is checked here too, so it works
+    the same way under open sign-up. Callers pair this with ``user.approved``
+    (see ``_may_continue``), the switch an admin flips from the Settings page.
+
     Only the allowlist is re-evaluated, not ``email_verified`` — that is a
     property of the Google assertion at sign-in time and isn't available here.
     Mirrors showbook's ``resolveTrpcSession``, which re-checks on every decode.
     """
-    return is_email_allowed(
-        email,
-        emails=parse_allowlist(settings.auth_allowed_emails),
-        domains=parse_allowlist(settings.auth_allowed_domains),
-    )
+    return is_admitted(email)
+
+
+def _may_continue(user: User) -> bool:
+    """Whether an existing account may keep using the app: approved and still allowed."""
+    return bool(user.approved) and _is_still_allowed(user.email)
+
+
+def _new_user(*, google_sub: str, email: str) -> User:
+    """A new account, approved unless sign-ups wait for an admin."""
+    return User(google_sub=google_sub, email=email, approved=not settings.signup_requires_approval)
 
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
@@ -247,16 +258,34 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
             "Sign-in denied by allowlist: email=%s", email, extra={"event": "auth.google.denied"}
         )
         return RedirectResponse(url=f"{settings.frontend_url}/access-denied")
+    if not is_admitted(email):
+        logger.warning("Sign-in denied by block list", extra={"event": "auth.google.blocked"})
+        return RedirectResponse(url=f"{settings.frontend_url}/access-denied")
 
     # Find existing user or create a new one
     result = await db.execute(select(User).where(User.google_sub == google_sub))
     user = result.scalars().first()
 
     if not user:
-        user = User(google_sub=google_sub, email=email)
+        # A new account needs a free seat (MAX_USERS). Existing accounts keep theirs.
+        if not await has_free_seat(db):
+            logger.warning(
+                "Sign-up refused: all seats are taken",
+                extra={"event": "auth.signup.full", "max_users": settings.max_users},
+            )
+            return RedirectResponse(url=f"{settings.frontend_url}/access-denied?reason=full")
+        user = _new_user(google_sub=google_sub, email=email)
         db.add(user)
         await db.commit()
         await db.refresh(user)
+
+    if not user.approved:
+        # Turned off by an admin, or a new account waiting for approval.
+        logger.warning(
+            "Sign-in denied: account is not approved",
+            extra={"event": "auth.google.not_approved", "user_id": str(user.id)},
+        )
+        return RedirectResponse(url=f"{settings.frontend_url}/access-denied?reason=approval")
 
     # Create access and refresh tokens
     jwt_data = _build_jwt_data(user.id)
@@ -319,14 +348,31 @@ async def mobile_token(
             extra={"event": "auth.mobile.denied"},
         )
         raise AccessDenied("access_denied")
+    if not is_admitted(identity.email):
+        logger.warning("Mobile sign-in denied by block list", extra={"event": "auth.mobile.blocked"})
+        raise AccessDenied("access_denied")
 
     result = await db.execute(select(User).where(User.google_sub == identity.sub))
     user = result.scalars().first()
     if not user:
-        user = User(google_sub=identity.sub, email=identity.email)
+        # A new account needs a free seat (MAX_USERS). Existing accounts keep theirs.
+        if not await has_free_seat(db):
+            logger.warning(
+                "Mobile sign-up refused: all seats are taken",
+                extra={"event": "auth.signup.full", "max_users": settings.max_users},
+            )
+            raise AccessDenied("signups_full")
+        user = _new_user(google_sub=identity.sub, email=identity.email)
         db.add(user)
         await db.commit()
         await db.refresh(user)
+
+    if not user.approved:
+        logger.warning(
+            "Mobile sign-in denied: account is not approved",
+            extra={"event": "auth.mobile.not_approved", "user_id": str(user.id)},
+        )
+        raise AccessDenied("not_approved")
 
     jwt_data = _build_jwt_data(user.id)
     access_token = create_access_token(data=jwt_data)
@@ -426,7 +472,7 @@ async def refresh_token(
     # hop that would otherwise let a removed user stay signed in forever. Reject
     # before handing out new credentials, and drop the stored session so the
     # rotation we just performed can't be reused either.
-    if user is None or not _is_still_allowed(user.email):
+    if user is None or not _may_continue(user):
         await redis_client.delete(
             _refresh_token_key(user_id, payload),
             _grace_key(user_id, payload),
@@ -665,9 +711,9 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
 
     # Deauthorization takes effect on the next request, not when the token
     # happens to expire. See _is_still_allowed.
-    if not _is_still_allowed(user.email):
+    if not _may_continue(user):
         logger.warning(
-            "Access denied by allowlist for an existing session",
+            "Access denied for an existing session: unapproved or no longer allowed",
             extra={"event": "auth.session.deallowlisted", "user_id": str(user.id)},
         )
         raise AuthenticationRequired("Not authenticated")

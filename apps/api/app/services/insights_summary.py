@@ -29,8 +29,9 @@ from redis.exceptions import RedisError
 from app.clients.groq import Message, groq_client
 from app.core.cache_keys import CacheKeys
 from app.core.config import settings
+from app.core.errors import DailyLimitReached
 from app.core.prompts import INSIGHTS_SUMMARY_PROMPT
-from app.core.quota import check_and_incr_daily_quota, is_global_budget_tripped, release_daily_quota
+from app.core.quota import check_and_incr_daily_quota, release_daily_quota
 from app.db.redis import redis_client
 from app.schemas.insights import InsightsResponse, InsightsSummary, SideInsight, TripInsight
 from app.services.insights import (
@@ -347,13 +348,11 @@ def _log_fallback(reason: str, error: BaseException | None = None) -> None:
 async def _generate(user_id: uuid.UUID, facts: dict) -> tuple[str | None, str | None]:
     """``(text with refs, None)`` on success, else ``(None, fallback reason)``.
 
-    Order: the global breaker, then one unit of the user's chat quota, then the
-    call. A failed call refunds the unit; a rejected reply does not (its tokens
-    were spent).
+    Order: one unit of the user's chat quota, then the call, which reserves its
+    worst-case cost against the user's daily dollar cap (``app.core.spend``)
+    and is refused when that does not fit. A failed or refused call refunds the
+    quota unit; a rejected reply does not (its tokens were spent).
     """
-    if await is_global_budget_tripped("groq_tokens", settings.global_daily_groq_token_budget):
-        _log_fallback("budget")
-        return None, "budget"
     identifier = f"user:{user_id}"
     allowed, _, _ = await check_and_incr_daily_quota(identifier, "chat", settings.chat_daily_quota_per_user)
     if not allowed:
@@ -370,9 +369,14 @@ async def _generate(user_id: uuid.UUID, facts: dict) -> tuple[str | None, str | 
         await release_daily_quota(identifier, "chat")
         _log_fallback("timeout", exc)
         return None, "timeout"
+    except DailyLimitReached:
+        await release_daily_quota(identifier, "chat")
+        _log_fallback("user_budget")
+        return None, "user_budget"
     except Exception as exc:
-        # GroqClientError (GroqAuthError when no key is set), GlobalBudgetExceeded, or anything
-        # else the call raises: the summary is a garnish, never a 5xx.
+        # GroqClientError (GroqAuthError when no key is set), GlobalBudgetExceeded,
+        # MeterUnavailable, or anything else the call raises: the summary is a
+        # garnish, never a 5xx.
         await release_daily_quota(identifier, "chat")
         _log_fallback("error", exc)
         return None, "error"
@@ -387,7 +391,11 @@ async def _generate(user_id: uuid.UUID, facts: dict) -> tuple[str | None, str | 
 
 
 async def get_summary(
-    user_id: uuid.UUID, insights: InsightsResponse, *, now: datetime | None = None
+    user_id: uuid.UUID,
+    insights: InsightsResponse,
+    *,
+    now: datetime | None = None,
+    ai_enabled: bool = True,
 ) -> InsightsSummary:
     """The user's summary: cached, else written by the model, else the fallback.
 
@@ -395,7 +403,9 @@ async def get_summary(
     feature, the summary is a garnish.
     """
     now = as_utc(now) if now is not None else datetime.now(UTC)
-    if not insights.trips:
+    if not insights.trips or not ai_enabled:
+        # No trips, or the operator has switched the assistant off: the plain
+        # text, with no cache entry (so switching it back on takes effect at once).
         return InsightsSummary(text=fallback_summary(insights), source="fallback", generated_at=now)
 
     facts, names = summary_facts(insights, now.date())

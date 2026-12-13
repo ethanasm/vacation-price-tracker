@@ -264,6 +264,45 @@ class GlobalBudgetExceeded(ServiceUnavailableError):
         return payload
 
 
+class DailyLimitReached(RateLimitExceeded):
+    """The user has used up their own daily allowance of ``limit``.
+
+    ``limit`` is ``"assistant"`` (the dollar cap on paid APIs) or
+    ``"price_checks"`` (calls to the free flight and hotel providers). Clients
+    key their "daily limit reached" state on the problem ``type`` and ``limit``.
+    """
+
+    type = problem_type("daily-limit-reached")
+    detail = "You've reached today's limit. It resets at midnight UTC."
+    #: The internal counter that refused, when a caller needs to tell them apart.
+    counter: str | None = None
+
+    def __init__(self, limit: str, retry_after: int, detail: str | None = None) -> None:
+        super().__init__(retry_after, detail, extra={"limit": limit})
+        self.limit = limit
+
+
+class RefreshCooldown(RateLimitExceeded):
+    """This trip's prices were checked too recently to check again."""
+
+    type = problem_type("refresh-cooldown")
+    detail = "This trip was refreshed recently. Try again later."
+
+
+class MeterUnavailable(ServiceUnavailableError):
+    """The usage meter (Redis) cannot be reached, so metered work is refused."""
+
+    type = problem_type("meter-unavailable")
+    detail = "Usage metering is unavailable. Try again shortly."
+
+
+class FeatureDisabled(ServiceUnavailableError):
+    """An operator kill switch (a ``feature_flags`` row) is off."""
+
+    type = problem_type("feature-disabled")
+    detail = "This feature is turned off right now."
+
+
 def problem_details_response(exc: AppError, request: Request) -> JSONResponse:
     headers = {}
     if isinstance(exc, RateLimitExceeded):

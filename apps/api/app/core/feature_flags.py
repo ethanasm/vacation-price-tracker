@@ -21,6 +21,10 @@ class FeatureFlags:
     EMAIL_NOTIFICATIONS = "email_notifications"
     PUSH_NOTIFICATIONS = "push_notifications"
     BETA_OPTIMIZER = "beta_optimizer"
+    # Kill switches: on by default, turned off to stop a cost or abuse problem
+    # without a deploy.
+    CHAT = "chat"
+    MANUAL_REFRESH = "manual_refresh"
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,16 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
         FeatureFlags.BETA_OPTIMIZER,
         "Enable the flexible-date optimizer (beta).",
         False,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.CHAT,
+        "Kill switch: the assistant and the AI insights summary. Off stops all Groq calls.",
+        True,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.MANUAL_REFRESH,
+        "Kill switch: user-triggered price refreshes. The daily check still runs.",
+        True,
     ),
 )
 

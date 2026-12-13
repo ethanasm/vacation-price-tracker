@@ -20,7 +20,20 @@ from app.clients.groq import (
     ToolCallFunction,
 )
 from app.core import config as config_module
+from app.core import spend
 from groq import APIError, RateLimitError
+
+
+@pytest.fixture(autouse=True)
+def _price_test_models(monkeypatch):
+    """Price the model names these tests use; an unpriced model is refused."""
+    for model in ("test-model", "custom-model"):
+        monkeypatch.setitem(
+            spend.MODEL_PRICES,
+            model,
+            spend.ModelSpec(input_per_mtok=1.0, output_per_mtok=2.0, context_window=100_000),
+        )
+
 
 # --- Message Tests ---
 
@@ -841,64 +854,184 @@ def _usage_mock(total: int = 15):
     return usage
 
 
-@pytest.mark.asyncio
-async def test_chat_meters_token_usage(monkeypatch):
-    """A completed streaming chat increments the global Groq token budget."""
-    import app.clients.groq as groq_module
+def _stream_of(*chunks):
+    async def _gen():
+        for chunk in chunks:
+            yield chunk
 
-    recorded = {}
+    return _gen()
 
-    async def fake_incr(metric, amount, limit, **kwargs):
-        recorded["metric"] = metric
-        recorded["amount"] = amount
-        return True, amount
 
-    async def not_tripped(metric, limit, **kwargs):
-        return False
+def _content_chunk(text: str = "Hi", finish_reason: str | None = "stop"):
+    delta = MagicMock()
+    delta.content = text
+    delta.tool_calls = None
+    return MockChunk(choices=[MockChoice(delta=delta, finish_reason=finish_reason)])
 
-    monkeypatch.setattr(groq_module, "incr_and_check_global_budget", fake_incr)
-    monkeypatch.setattr(groq_module, "is_global_budget_tripped", not_tripped)
 
-    client = GroqClient(api_key="test-key", model="test-model")
-
-    async def mock_stream():
-        delta = MagicMock()
-        delta.content = "Hi"
-        delta.tool_calls = None
-        yield MockChunk(choices=[MockChoice(delta=delta, finish_reason="stop")])
-        # Terminal usage-only chunk (empty choices) as emitted with include_usage.
-        yield MockChunk(choices=[], usage=_usage_mock(42))
-
+def _groq_returning(*streams):
     mock_async_groq = MagicMock()
-    mock_async_groq.chat.completions.create = AsyncMock(return_value=mock_stream())
+    mock_async_groq.chat.completions.create = AsyncMock(side_effect=list(streams))
+    return mock_async_groq
 
-    with patch.object(client, "_get_client", return_value=mock_async_groq):
+
+_BILLED = spend.Subject(user_id="test-billing-user")
+
+
+@pytest.mark.asyncio
+async def test_chat_charges_the_user_the_reported_usage():
+    """A completed chat settles the reservation to the tokens Groq reported."""
+    client = GroqClient(api_key="test-key", model="test-model")
+    groq = _groq_returning(_stream_of(_content_chunk(), MockChunk(choices=[], usage=_usage_mock(42))))
+
+    with patch.object(client, "_get_client", return_value=groq):
         async for _ in client.chat([Message(role="user", content="hi")], stream=True):
             pass
 
-    assert recorded["metric"] == "groq_tokens"
-    assert recorded["amount"] == 42
+    # 10 prompt tokens at $1/M + 32 completion tokens at $2/M = 74 millionths.
+    assert await spend.paid_spend_today(_BILLED) == 74
+    assert await spend.global_paid_spend_today() == 74
 
 
 @pytest.mark.asyncio
-async def test_chat_raises_when_budget_tripped(monkeypatch):
-    """When the breaker is already tripped, chat fails fast before calling Groq."""
-    import app.clients.groq as groq_module
+async def test_chat_without_reported_usage_keeps_the_worst_case_charged():
+    """No usage block means the cost is unknown, so the reserved ceiling stands."""
+    client = GroqClient(api_key="test-key", model="test-model")
+    groq = _groq_returning(_stream_of(_content_chunk()))
+    messages = [Message(role="user", content="hi")]
+    kwargs = client._build_chat_kwargs(messages, None, True, 0.7, 100)
+    worst_case = spend.model_worst_case_micros(
+        "test-model", request_bytes=client._request_bytes(kwargs), max_tokens=100
+    )
+
+    with patch.object(client, "_get_client", return_value=groq):
+        async for _ in client.chat(messages, stream=True, max_tokens=100):
+            pass
+
+    assert await spend.paid_spend_today(_BILLED) == worst_case
+
+
+@pytest.mark.asyncio
+async def test_chat_that_fails_before_any_output_is_not_charged():
+    client = GroqClient(api_key="test-key", model="test-model")
+    groq = MagicMock()
+    groq.chat.completions.create = AsyncMock(side_effect=RuntimeError("connection reset"))
+
+    with patch.object(client, "_get_client", return_value=groq):  # noqa: SIM117
+        with pytest.raises(GroqRequestError):
+            async for _ in client.chat([Message(role="user", content="hi")], stream=True):
+                pass
+
+    assert await spend.paid_spend_today(_BILLED) == 0
+    assert await spend.global_paid_spend_today() == 0
+
+
+@pytest.mark.asyncio
+async def test_chat_that_dies_mid_stream_stays_charged():
+    """Groq may bill tokens already generated, so the reservation is kept."""
+    client = GroqClient(api_key="test-key", model="test-model")
+
+    async def _dies():
+        yield _content_chunk(finish_reason=None)
+        raise RuntimeError("stream dropped")
+
+    groq = _groq_returning(_dies())
+
+    with patch.object(client, "_get_client", return_value=groq):  # noqa: SIM117
+        with pytest.raises(GroqRequestError):
+            async for _ in client.chat([Message(role="user", content="hi")], stream=True):
+                pass
+
+    assert await spend.paid_spend_today(_BILLED) > 0
+
+
+@pytest.mark.asyncio
+async def test_chat_is_refused_before_calling_groq_when_the_user_is_at_the_cap(monkeypatch):
+    from app.core.errors import DailyLimitReached
+
+    monkeypatch.setattr(config_module.settings, "user_daily_usd_cap", 0.000001)
+    client = GroqClient(api_key="test-key", model="test-model")
+    groq = _groq_returning()
+
+    with patch.object(client, "_get_client", return_value=groq):  # noqa: SIM117
+        with pytest.raises(DailyLimitReached) as refused:
+            async for _ in client.chat([Message(role="user", content="hi")], stream=True):
+                pass
+
+    assert refused.value.extra["limit"] == "assistant"
+    groq.chat.completions.create.assert_not_called()
+    # The refused reservation left nothing behind on either counter.
+    assert await spend.paid_spend_today(_BILLED) == 0
+    assert await spend.global_paid_spend_today() == 0
+
+
+@pytest.mark.asyncio
+async def test_chat_is_refused_when_the_global_backstop_is_used_up(monkeypatch):
     from app.core.errors import GlobalBudgetExceeded
 
-    async def tripped(metric, limit, **kwargs):
-        return True
-
-    monkeypatch.setattr(groq_module, "is_global_budget_tripped", tripped)
-
+    monkeypatch.setattr(config_module.settings, "max_users", 0)
     client = GroqClient(api_key="test-key", model="test-model")
-    create = AsyncMock()
-    mock_async_groq = MagicMock()
-    mock_async_groq.chat.completions.create = create
+    groq = _groq_returning()
 
-    with patch.object(client, "_get_client", return_value=mock_async_groq):  # noqa: SIM117
+    with patch.object(client, "_get_client", return_value=groq):  # noqa: SIM117
         with pytest.raises(GlobalBudgetExceeded):
             async for _ in client.chat([Message(role="user", content="hi")], stream=True):
                 pass
 
-    create.assert_not_called()
+    groq.chat.completions.create.assert_not_called()
+    # The user's own reservation was given back when the backstop refused.
+    assert await spend.paid_spend_today(_BILLED) == 0
+
+
+@pytest.mark.asyncio
+async def test_chat_with_no_user_to_bill_is_refused(monkeypatch):
+    from contextvars import ContextVar
+
+    monkeypatch.setattr(spend, "_subject", ContextVar("unbound", default=None))
+    client = GroqClient(api_key="test-key", model="test-model")
+    groq = _groq_returning()
+
+    with patch.object(client, "_get_client", return_value=groq):  # noqa: SIM117
+        with pytest.raises(spend.UnattributedSpend):
+            async for _ in client.chat([Message(role="user", content="hi")], stream=True):
+                pass
+
+    groq.chat.completions.create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_chat_with_an_unpriced_model_is_refused():
+    client = GroqClient(api_key="test-key", model="no-such-model")
+    groq = _groq_returning()
+
+    with patch.object(client, "_get_client", return_value=groq):  # noqa: SIM117
+        with pytest.raises(spend.UnpricedCall):
+            async for _ in client.chat([Message(role="user", content="hi")], stream=True):
+                pass
+
+    groq.chat.completions.create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_chat_always_sends_an_output_ceiling(monkeypatch):
+    """`max_tokens` defaults to CHAT_MAX_TOKENS, so every call's cost is bounded."""
+    monkeypatch.setattr(config_module.settings, "chat_max_tokens", 1234)
+    client = GroqClient(api_key="test-key", model="test-model")
+    groq = _groq_returning(_stream_of(_content_chunk()), _stream_of(_content_chunk()))
+
+    with patch.object(client, "_get_client", return_value=groq):
+        async for _ in client.chat([Message(role="user", content="hi")], stream=True):
+            pass
+        async for _ in client.chat([Message(role="user", content="hi")], stream=True, max_tokens=99):
+            pass
+
+    sent = [call.kwargs["max_tokens"] for call in groq.chat.completions.create.call_args_list]
+    assert sent == [1234, 99]
+
+
+def test_worst_case_bounds_the_prompt_by_bytes_and_by_the_context_window():
+    small = spend.model_worst_case_micros("test-model", request_bytes=1000, max_tokens=10)
+    # (1000 bytes + 512 template tokens) at $1/M + 10 output tokens at $2/M.
+    assert small == 1512 + 20
+    huge = spend.model_worst_case_micros("test-model", request_bytes=10_000_000, max_tokens=10)
+    assert huge == 100_000 + 20

@@ -12,7 +12,7 @@ from app.clients.skiplagged import (
     SkiplaggedMCPError,
     skiplagged_client,
 )
-from app.core.errors import GlobalBudgetExceeded
+from app.core.spend import BUDGET_STOP_ERRORS
 from app.schemas.hotel_search import HotelSearchResult
 from app.schemas.mcp import ToolResult
 from app.tools.base import BaseTool
@@ -88,7 +88,7 @@ class SearchHotelsSkiplaggedTool(BaseTool):
                 },
             )
             return self.error(f"Hotel search failed: {e}")
-        except GlobalBudgetExceeded as e:
+        except BUDGET_STOP_ERRORS as e:
             logger.warning(
                 "Skiplagged hotel search hit the daily budget: %s",
                 e,

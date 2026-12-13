@@ -141,9 +141,10 @@ the SQLite test DB.
 On top of the per-minute limiter, two Redis-backed daily defenses guard against
 unbounded spend (a user parked at the per-minute cap for hours, or a leaked
 session). All counters carry a UTC day bucket in their key and a
-seconds-to-midnight TTL, so they **auto-reset at UTC midnight — no cron**. Every
-helper **fails open** on a Redis error. Always on (like the per-minute limiter);
-there is no on/off flag — set a limit very high to effectively disable it.
+seconds-to-midnight TTL, so they **auto-reset at UTC midnight — no cron**. The
+helpers in this module **fail open** on a Redis error; the spend meter in the
+next section does not. Always on (like the per-minute limiter); there is no
+on/off flag — set a limit very high to effectively disable it.
 
 **This module is an adapter over the `mcp-budget-governor` library** — the
 design was extracted from here into that package and adopted back. The Lua, the
@@ -184,27 +185,105 @@ production counters on deploy.
   ran. The **per-minute** counter is deliberately not refunded: it is the
   backpressure that stops a retry loop, and it clears within the minute anyway.
   If you add a ceiling, add it to the `charged` list too.
-- **Global daily budget guard / circuit breaker** — a per-UTC-day counter per
-  metric, incremented at the two shared provider chokepoints so the worker's
-  scheduled refreshes are covered too:
-  - `groq.chat()` adds `total_tokens` after each completion
-    (`GLOBAL_DAILY_GROQ_TOKEN_BUDGET`, default 50,000,000). Requires
-    `stream_options={"include_usage": True}` on streaming calls.
-  - `skiplagged._call_mcp()` adds 1 per MCP call
-    (`GLOBAL_DAILY_SKIPLAGGED_CALL_BUDGET`, default 50,000).
-  When a metric's day total crosses its ceiling the breaker trips: the chat
-  middleware / manual-refresh trigger reject new work (503 `GlobalBudgetExceeded`)
-  and the provider clients raise `GlobalBudgetExceeded` so in-flight chat (SSE
-  error chunk) and worker activities (non-retriable Temporal error) fail
-  gracefully. Keys: `global_budget:{metric}:{day}`. The trip is logged at WARNING as
-  `budget.breaker_tripped` (stdout + Axiom).
-- **Residual risk:** all three limiters are Redis-backed and fail open, so a
-  Redis outage disables the per-minute limiter, the per-user daily quota, and the
-  global breaker simultaneously. Defense-in-depth (process-local fallback, or a
-  hard provider-side spend cap) is intentionally out of scope.
+- **Global backstops** — per-UTC-day counters per metric (`paid_usd`,
+  `skiplagged_calls`, `kiwi_calls`, `fast_flights_calls`), counted at the
+  provider chokepoints so the worker's scheduled refreshes are covered too.
+  They are **derived, not configured**: `MAX_USERS` x `USER_DAILY_USD_CAP`
+  dollars and `MAX_USERS` x `PROVIDER_DAILY_CALLS_PER_USER` calls per provider.
+  They cannot bind before the per-user limits do unless accounting is wrong
+  somewhere, which is what they are for. When one trips, the chat middleware
+  rejects new work (503 `GlobalBudgetExceeded`) and the clients raise
+  `GlobalBudgetExceeded` so in-flight chat (SSE error chunk) and worker
+  activities (non-retriable Temporal error) stop. Logged at WARNING as
+  `budget.breaker_tripped`.
+- **Residual risk:** the per-minute limiter and the request-count quotas still
+  fail open on a Redis error. Spending does not: see the next section.
 
-The four numeric ceilings are plain env-overridable `Settings` fields, all
-surfaced in `.env.example` (they're the only knobs).
+### Per-user spend meter (`app/core/spend.py`)
+
+The rule this implements: **one user may cost at most `USER_DAILY_USD_CAP`
+(default $0.50) per UTC day, summed over every paid API, and no user draws on a
+budget shared with other users.** Groq is the only paid API today.
+
+- **Reserve, then settle.** `groq.chat()` reserves the call's worst case before
+  sending: `min(request_bytes + 512, context_window)` input tokens plus
+  `max_tokens` output, priced from `MODEL_PRICES`. A user without that much left
+  gets `DailyLimitReached` and nothing is sent. After the call the reservation
+  is settled down to Groq's reported usage. No usage reported, a cancelled
+  stream, or a failure after output started: the reservation stays charged. A
+  request that failed before producing anything is released. Because the
+  reservation is taken atomically before the call, concurrent requests cannot
+  pass the cap together.
+- **`max_tokens` is always set** (`CHAT_MAX_TOKENS`, default 4096). An unset
+  value would make the worst case the model's 65,536-token output limit.
+  Tool results are trimmed to `CHAT_TOOL_RESULT_MAX_CHARS` (6000) by
+  `trim_tool_result` before they go back to the model, because every later tool
+  round re-sends them (up to 10 rounds).
+- **Attribution is mandatory.** A metered call runs inside
+  `with spend.bill_to(subject)`; the subject comes from the session (routes) or
+  the trip's owner (worker activities, via `_billed_to_owner`). A call with no
+  subject raises `UnattributedSpend`. An unpriced model raises `UnpricedCall`.
+- **Exempt list.** `COST_CAP_EXEMPT_EMAILS` (comma-separated, case-insensitive)
+  marks subjects the per-user limits skip. They are still stopped by the global
+  backstops and by an unreachable meter. Real addresses live in the deployment
+  env only; this repo is public.
+- **Free but bannable providers** (Skiplagged, Kiwi, Google via fast-flights)
+  are counted, not priced: `spend.charge_provider_call(provider)` at each
+  client's `_enforce_global_budget`, before anything is sent (for Skiplagged,
+  before the session handshake too). `PROVIDER_DAILY_CALLS_PER_USER` (600; one
+  price check is about `PRICE_CHECK_CALLS` = 30) covers all three, and Google
+  calls also draw on `GOOGLE_DAILY_CALLS_PER_USER` (40) because they leave from
+  the server's own IP. Route insights are cached per query for 24 hours
+  (`CacheKeys.route_insights`).
+- **Fail closed.** The meter is built with `FailMode.CLOSED` and no local
+  fallback: if Redis cannot answer, chat, the insights summary, manual refresh
+  and provider calls are refused (`MeterUnavailable`, 503
+  `meter-unavailable`). The insights summary degrades to its template text.
+- **Route gates** (`app/services/guards.py`): `require_chat` and
+  `require_manual_refresh` check the kill switch (`chat` / `manual_refresh`
+  feature flags, default on) and the caller's allowance before any work, so a
+  refused request costs nothing. Client contract: 429
+  `problems/daily-limit-reached` with `limit` = `assistant` | `price_checks`
+  and `retry_after`; mid-stream, an SSE error chunk with
+  `code: "daily_limit_reached"`.
+- **Manual refresh** also has a per-trip 30-minute cooldown
+  (`claim_trip_cooldown`, 429 `problems/refresh-cooldown`), shared by
+  `POST /v1/trips/{id}/refresh`, the chat `trigger_refresh` / `resume_trip`
+  tools, trip create (which starts the first check) and undo-purchase (which
+  skips its re-check inside the cooldown). The refresh-all lock is released
+  only by the run that holds it (`release_refresh_lock_if_owner`, compare and
+  delete in Lua).
+- **Admission** (`app/core/admission.py`): `MAX_USERS` caps accounts (sign-up
+  past it is refused: web `/access-denied?reason=full`, mobile 403
+  `signups_full`) and `AUTH_BLOCKED_EMAILS` removes individual ones. Both are
+  env. `users.approved` is the runtime switch: an admin turns one account off
+  or back on, and with `SIGNUP_REQUIRES_APPROVAL=true` a new account starts
+  unapproved (web `/access-denied?reason=approval`, mobile 403 `not_approved`).
+  `may_use_app` (approved and admitted) is re-checked on every request, on
+  refresh, and by the worker's cron, so turning an account off ends its session
+  on the next request and stops its scheduled price checks.
+- **Admin user list** (`app/routers/user_access.py`, Settings-page admin
+  routes like `/v1/app-settings`: session + CSRF, `ADMIN_EMAILS`-gated):
+  `GET /v1/user-access` lists every account with today's paid spend, the cap,
+  seats used, and who hit the cap; `PATCH /v1/user-access/{id}`
+  `{"approved": bool}` flips the switch. An admin cannot turn off their own
+  account (400), and approving past `MAX_USERS` is refused (409).
+- **Spend ledger and the owner's alert.** `SpendLedger` in `spend.py` mirrors
+  every reserve, settle and release into a per-day Redis sorted set
+  (`spend:ledger:{YYYYMMDD}`, kept 3 days, exempt users included) and records
+  who was refused at the cap (`spend:capped:{YYYYMMDD}`). It is reporting only:
+  a failed ledger write is logged (`spend.ledger_failed`) and the call goes on.
+  The first refusal per user per day logs **`cost.cap.reached`** (WARNING, with
+  `user_id` and `cap_micros`), which is the event to alert on. The worker's
+  daily health email reads yesterday's ledger (`spend_yesterday` check: total,
+  top 5 users, who hit the cap).
+- **Adding a paid API.** Give it a price in `FLAT_CALL_PRICES` (or
+  `MODEL_PRICES`) and call it only inside `async with spend.paid_call("<api>")`.
+  It then counts against the same per-user dollar cap. `tests/test_spend.py`
+  fails if a paid key (`groq_api_key`, `searchapi_key`) is read outside the
+  metered client.
+
+The env knobs are all in `.env.example`.
 
 ## Skiplagged MCP client
 
@@ -271,8 +350,8 @@ parameter; the MCP had exposed `fareClass` from the start, and the consequence
 was that every tracked trip took the API's `economy` default no matter what
 cabin the user picked. Check the provider's own `tools/list` schema before
 declaring something unsupported.
-Kiwi calls meter into the `kiwi_calls` global daily budget metric, sharing the
-`GLOBAL_DAILY_SKIPLAGGED_CALL_BUDGET` ceiling.
+Kiwi calls are charged to the current user's daily provider-call budget, then
+counted under the `kiwi_calls` global backstop.
 
 ## fast-flights client (third flight provider)
 
@@ -300,8 +379,9 @@ structure — every read is guarded so drift degrades to missing fields, not a
 crash.
 
 Interface-compatible with the other clients (`search_flights` /
-`search_flights_all`, provider="fast_flights", `fast_flights_calls` budget
-metric sharing the same ceiling). Round-trip quirk, normalized at the source:
+`search_flights_all`, provider="fast_flights"; each query is charged to the
+user's provider-call budget and Google share, then to the `fast_flights_calls`
+backstop). Round-trip quirk, normalized at the source:
 Google's ranked page lists **outbound** options priced at the round-trip
 total, and the query protobuf has no selected-flight token, so the exact
 paired return can't be fetched. The tracking path

@@ -20,6 +20,7 @@ from app.clients.skiplagged_parser import parse_flight_segments
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
+from app.core.spend import BUDGET_STOP_ERRORS, charge_provider_call
 from app.core.telemetry import langfuse_context, observe
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
@@ -165,14 +166,18 @@ class SkiplaggedClient:
 
     @staticmethod
     async def _enforce_global_budget() -> None:
-        """Meter this MCP call against the global daily Skiplagged call budget.
+        """Charge this MCP call to the current user, then to the Skiplagged backstop.
 
-        One increment per logical `_call_mcp` (the internal transient-retry loop is
-        not separately counted). Raises GlobalBudgetExceeded once the day's total
-        crosses the ceiling so the worker activity / chat tool fails gracefully.
+        One charge per logical `_call_mcp` (the internal transient-retry loop is
+        not separately counted). The user's daily provider-call budget is the
+        limit that binds (``app.core.spend``, raises DailyLimitReached); the
+        global ``skiplagged_calls`` counter is a backstop sized at ``MAX_USERS``
+        x that budget (raises GlobalBudgetExceeded). Either way the worker
+        activity / chat tool fails gracefully.
         """
+        await charge_provider_call("skiplagged")
         within, _ = await incr_and_check_global_budget(
-            "skiplagged_calls", 1, settings.global_daily_skiplagged_call_budget
+            "skiplagged_calls", 1, settings.global_daily_provider_call_budget
         )
         if not within:
             raise GlobalBudgetExceeded(
@@ -196,8 +201,10 @@ class SkiplaggedClient:
             input={"tool": tool_name, "arguments": params},
             metadata={"provider": "skiplagged", "mcp_url": self._mcp_url, "tool_name": tool_name},
         )
-        await self._ensure_initialized()
+        # Budget first: a refused call must send nothing, not even the session
+        # handshake below.
         await self._enforce_global_budget()
+        await self._ensure_initialized()
 
         payload = {
             "jsonrpc": "2.0",
@@ -569,7 +576,7 @@ class SkiplaggedClient:
 
         try:
             response = await self._call_mcp("sk_flights_search", params)
-        except SkiplaggedMCPError:
+        except (SkiplaggedMCPError, *BUDGET_STOP_ERRORS):
             raise
         except Exception as e:
             logger.exception(
@@ -766,7 +773,7 @@ class SkiplaggedClient:
 
         try:
             response = await self._call_mcp("sk_hotels_search", params)
-        except (SkiplaggedMCPError, GlobalBudgetExceeded):
+        except (SkiplaggedMCPError, *BUDGET_STOP_ERRORS):
             raise
         except Exception as e:
             logger.exception(

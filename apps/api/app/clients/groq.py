@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
 from dataclasses import dataclass, field
@@ -11,9 +12,8 @@ from typing import TYPE_CHECKING, Any
 import tiktoken
 from groq import APIError, AsyncGroq, RateLimitError
 
+from app.core import spend
 from app.core.config import settings
-from app.core.errors import GlobalBudgetExceeded
-from app.core.quota import incr_and_check_global_budget, is_global_budget_tripped
 from app.core.telemetry import langfuse_context, observe
 
 if TYPE_CHECKING:
@@ -476,25 +476,50 @@ class GroqClient:
             GroqRateLimitError: If rate limited after all retries.
             GroqRequestError: If the request fails.
         """
-        # Global daily spend breaker: reject before spending if a prior call has
-        # already pushed the day over budget. The crossing call is allowed to
-        # finish; this gates the next one (e.g. the next tool round / request).
-        await self._enforce_global_budget()
+        # Every completion has an output ceiling, so its worst-case cost is known
+        # before it runs.
+        max_tokens = max_tokens or settings.chat_max_tokens
+        kwargs = self._build_chat_kwargs(messages, tools, stream, temperature, max_tokens)
+
+        # Hold the worst case against the user's daily dollar cap (and the global
+        # backstop) before spending. Raises when it does not fit, when no user is
+        # bound to bill, or when the meter is down.
+        reservation = await spend.reserve_paid(
+            "groq",
+            spend.model_worst_case_micros(
+                self._model, request_bytes=self._request_bytes(kwargs), max_tokens=max_tokens
+            ),
+        )
 
         self._record_generation_input(messages, tools, stream, temperature, max_tokens)
+        # "produced" is set once the model has returned anything. A request that
+        # fails before that was not billed and gives its reservation back; one
+        # that dies mid-stream may have been, so its reservation stays charged.
+        accumulator: dict[str, Any] = {"content": [], "tool_calls": [], "usage": None, "produced": False}
+        try:
+            async for chunk in self._chat_with_retries(kwargs, stream, accumulator):
+                yield chunk
+        except GroqClientError:
+            if not accumulator["produced"]:
+                await spend.release_paid(reservation)
+            raise
+        self._record_generation_output(accumulator)
+        await self._settle(reservation, accumulator)
+
+    async def _chat_with_retries(
+        self, kwargs: dict[str, Any], stream: bool, accumulator: dict[str, Any]
+    ) -> AsyncGenerator[ChatChunk, None]:
+        """Run the completion, retrying rate limits and malformed tool calls."""
         client = self._get_client()
-        kwargs = self._build_chat_kwargs(messages, tools, stream, temperature, max_tokens)
         attempt = 0
         max_attempts = self._max_retries + 1
-        accumulator: dict[str, Any] = {"content": [], "tool_calls": [], "usage": None}
-
         while attempt <= self._max_retries:
             try:
                 async for chunk in self._execute_chat(client, kwargs, stream):
+                    if not chunk.rate_limit_status:
+                        accumulator["produced"] = True
                     self._accumulate_for_trace(chunk, accumulator)
                     yield chunk
-                self._record_generation_output(accumulator)
-                await self._meter_token_usage(accumulator)
                 return
             except RateLimitError as e:
                 delay, chunk = await self._handle_rate_limit_in_chat(e, attempt, max_attempts)
@@ -514,26 +539,29 @@ class GroqClient:
                 raise GroqRequestError(f"Groq request failed: {e}") from e
 
     @staticmethod
-    async def _enforce_global_budget() -> None:
-        """Raise GlobalBudgetExceeded if the daily Groq token budget is tripped."""
-        if await is_global_budget_tripped(
-            "groq_tokens", settings.global_daily_groq_token_budget
-        ):
-            raise GlobalBudgetExceeded(
-                "The AI service has reached its daily usage ceiling. Please try again tomorrow."
-            )
+    def _request_bytes(kwargs: dict[str, Any]) -> int:
+        """UTF-8 size of the messages and tool schemas sent to the model."""
+        payload = {"messages": kwargs["messages"], "tools": kwargs.get("tools", [])}
+        return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
 
-    @staticmethod
-    async def _meter_token_usage(accumulator: dict[str, Any]) -> None:
-        """Add this completion's token usage to the global daily Groq budget."""
+    async def _settle(self, reservation: spend.PaidReservation, accumulator: dict[str, Any]) -> None:
+        """Reconcile the reservation to the completion's reported token usage.
+
+        With no usage reported the reservation stays charged in full.
+        """
         usage = accumulator.get("usage")
-        if not usage or not usage.get("total_tokens"):
+        if not usage:
+            logger.warning(
+                "Groq reported no token usage; charging the reserved worst case",
+                extra={"event": "groq.usage_missing", "reserved_micros": reservation.amount},
+            )
             return
-        await incr_and_check_global_budget(
-            "groq_tokens",
-            int(usage["total_tokens"]),
-            settings.global_daily_groq_token_budget,
+        cost = spend.model_cost_micros(
+            self._model,
+            input_tokens=int(usage.get("prompt_tokens") or 0),
+            output_tokens=int(usage.get("completion_tokens") or 0),
         )
+        await spend.settle_paid(reservation, cost)
 
     def _record_generation_input(
         self,
