@@ -1,22 +1,28 @@
 /**
  * Settings — mobile twin of the web settings page (apps/web/src/app/trips/settings).
- * Notification preferences for every user, plus the operator feature-flag card
- * for admins. Fresh user state (email toggle + is_admin) comes from
+ * Notification preferences for every user, the legal pages (opened in the
+ * browser), account deletion, plus the operator feature-flag card for admins.
+ * Fresh user state (email toggle + is_admin) comes from
  * GET /v1/auth/me rather than the cached sign-in session, so an admin promoted
  * after sign-in still sees the Admin card. Dev builds also get a "Preview
  * price-drop" card that fires a local notification, so the lock-screen /
  * heads-up rendering can be checked without waiting on a real drop.
  */
 import React from 'react';
-import { View, Text, ScrollView, ActivityIndicator, Alert, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, Alert, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as Linking from 'expo-linking';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Mail, ShieldCheck, Wrench, type LucideIcon } from '@/lib/icons';
+import { ExternalLink, FileText, Mail, ShieldCheck, Trash2, Wrench, type LucideIcon } from '@/lib/icons';
 
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
+import { useAuth } from '@/lib/auth';
+import { WEB_URL } from '@/lib/env';
+import { DELETE_CONFIRMATION, isDeleteConfirmed, legalLinks } from '@/lib/legal';
 import { AuroraCard, Button, Pictogram, SegmentedControl, SignBand, StatusChip } from '@/components/aurora';
+import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
@@ -265,6 +271,119 @@ function DevNotificationPreviewCard(): React.JSX.Element {
   );
 }
 
+/** Privacy, terms and the account-deletion explainer. They live on the web app, so each opens in the browser. */
+function LegalCard(): React.JSX.Element {
+  const { tokens } = useTheme();
+  const c = tokens.color;
+  const links = React.useMemo(() => legalLinks(WEB_URL), []);
+  const open = React.useCallback((url: string) => {
+    Linking.openURL(url).catch(() => {
+      Alert.alert('Could not open the page', url);
+    });
+  }, []);
+
+  return (
+    <AuroraCard style={styles.card} testID="settings-legal-card">
+      <SectionTitle icon={FileText}>Legal</SectionTitle>
+      <View style={styles.linkList}>
+        {links.map((link, index) => (
+          <Pressable
+            key={link.page}
+            accessibilityRole="link"
+            accessibilityLabel={link.label}
+            accessibilityHint="Opens in your browser"
+            onPress={() => open(link.url)}
+            testID={`settings-legal-${link.page}`}
+            style={({ pressed }) => [
+              styles.linkRow,
+              index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null,
+              { opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Text style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5, flexShrink: 1 }}>
+              {link.label}
+            </Text>
+            <ExternalLink size={18} color={c.muted} strokeWidth={2.5} />
+          </Pressable>
+        ))}
+      </View>
+    </AuroraCard>
+  );
+}
+
+/**
+ * Delete account. The first tap only reveals the confirmation field; the
+ * delete button arms once the user has typed the confirmation word. On success
+ * the cached data is dropped and the session cleared, so the auth gate routes
+ * to the sign-in screen.
+ */
+function DeleteAccountCard(): React.JSX.Element {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  const { signOut } = useAuth();
+  const [confirming, setConfirming] = React.useState(false);
+  const [typed, setTyped] = React.useState('');
+
+  const mutation = useMutation({
+    mutationFn: () => api.deleteAccount(),
+    onSuccess: async () => {
+      queryClient.clear();
+      await signOut();
+    },
+    onError: () => {
+      Alert.alert('Failed to delete account', 'Nothing was deleted. Please try again.');
+    },
+  });
+
+  const cancel = (): void => {
+    setConfirming(false);
+    setTyped('');
+  };
+
+  return (
+    <AuroraCard style={styles.card} testID="settings-delete-account-card">
+      <SectionTitle icon={Trash2}>Delete account</SectionTitle>
+      <SectionCaption>
+        Permanently delete your account, your trips and their price history, and your chat
+        conversations. This signs you out on every device and cannot be undone.
+      </SectionCaption>
+      {confirming ? (
+        <View style={styles.confirmStack}>
+          <FormField
+            label={`Type ${DELETE_CONFIRMATION} to confirm`}
+            value={typed}
+            onChangeText={setTyped}
+            autoCapitalize="characters"
+            testID="settings-delete-account-input"
+          />
+          <Button
+            label="Delete account permanently"
+            variant="danger"
+            disabled={!isDeleteConfirmed(typed)}
+            loading={mutation.isPending}
+            onPress={() => mutation.mutate()}
+            testID="settings-delete-account-confirm"
+          />
+          <Button
+            label="Cancel"
+            variant="quiet"
+            disabled={mutation.isPending}
+            onPress={cancel}
+            testID="settings-delete-account-cancel"
+          />
+        </View>
+      ) : (
+        <Button
+          label="Delete account"
+          variant="danger"
+          onPress={() => setConfirming(true)}
+          testID="settings-delete-account"
+        />
+      )}
+    </AuroraCard>
+  );
+}
+
 export default function SettingsScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
@@ -321,6 +440,10 @@ export default function SettingsScreen(): React.JSX.Element {
         {meQuery.data?.is_admin ? <AdminFlagsCard /> : null}
 
         {__DEV__ ? <DevNotificationPreviewCard /> : null}
+
+        <LegalCard />
+
+        <DeleteAccountCard />
         </View>
       </ScrollView>
     </View>
@@ -336,4 +459,14 @@ const styles = StyleSheet.create({
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   rowDivider: { borderTopWidth: 2, marginTop: 12, paddingTop: 12 },
   segmentGap: { marginTop: 10 },
+  linkList: { marginTop: 8 },
+  linkRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 8,
+  },
+  confirmStack: { gap: 10 },
 });

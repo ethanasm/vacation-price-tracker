@@ -87,6 +87,8 @@ export interface ApiClient {
   sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
+  /** Permanently delete the signed-in account and everything tied to it. */
+  deleteAccount(): Promise<void>;
   listFeatureFlags(): Promise<FeatureFlagItem[]>;
   setFeatureFlag(name: string, enabled: boolean): Promise<FeatureFlagItem>;
   listAppSettings(): Promise<AppSettingItem[]>;
@@ -369,6 +371,14 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         headers: buildHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify(prefs),
       });
+    },
+
+    async deleteAccount() {
+      // 204 No Content on success. The caller signs out afterwards: the
+      // server has already revoked every refresh token for this account.
+      const path = '/v1/users/me';
+      const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
+      await ensureOk(res, path);
     },
 
     async listFeatureFlags() {
