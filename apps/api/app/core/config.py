@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -87,6 +89,11 @@ class Settings(BaseSettings):
     temporal_address: str = "temporal:7233"
     temporal_namespace: str = "default"
     temporal_task_queue: str = "vacation-price-tracker-tasks"
+    # Which task queues this worker process serves: "all" (dev, tests, the e2e
+    # stack), "main" (every workflow and activity except ITA Matrix) or "matrix"
+    # (the Matrix queue only). Production runs a "main" worker and a "matrix"
+    # worker, the second on the host's network (infra/docker-compose.prod.yml).
+    worker_role: Literal["all", "main", "matrix"] = "all"
     daily_refresh_cron: str = "0 6 * * *"  # 06:00 UTC daily
     daily_health_cron: str = "0 7 * * *"  # 07:00 UTC daily — system health digest
 

@@ -475,6 +475,58 @@ describe("EditTripPage", () => {
       errorSpy.mockRestore();
     });
 
+    it("shows the server's message when multi-city trips are turned off", async () => {
+      const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+      mockUpdateTrip.mockRejectedValue(
+        Object.assign(new ApiError(409, "Conflict", "Multi-city trips are turned off right now."), {
+          type: "https://vpt.example/problems/multi-city-disabled",
+        })
+      );
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      await waitFor(() => {
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      });
+
+      await waitFor(() => {
+        expect(mockToastError).toHaveBeenCalledWith("Multi-city trips are turned off right now.");
+      });
+      errorSpy.mockRestore();
+    });
+
+    it("a rename of a multi-city trip sends no legs", async () => {
+      const base = await mockGetDetails("test-trip");
+      const legs = [
+        { id: "l0", position: 0, origin: "SFO", destination: "LAX", depart_date: futureDateStr(30), ticket_id: "t" },
+        { id: "l1", position: 1, origin: "LAX", destination: "SEA", depart_date: futureDateStr(33), ticket_id: "t" },
+        { id: "l2", position: 2, origin: "SEA", destination: "SFO", depart_date: futureDateStr(37), ticket_id: "t" },
+      ];
+      mockGetDetails.mockResolvedValue({ data: { ...base.data, trip: { ...base.data.trip, legs } } });
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      await waitFor(() => {
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByTestId("name-input"), { target: { value: "Renamed" } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      });
+
+      await waitFor(() => expect(mockUpdateTrip).toHaveBeenCalled());
+      const payload = mockUpdateTrip.mock.calls[0][1];
+      expect(payload.name).toBe("Renamed");
+      expect(payload.legs).toBeUndefined();
+      expect(payload.origin_airport).toBe("SFO");
+      expect(payload.destination_code).toBe("LAX");
+    });
+
     it("handles API 404 error and navigates to trips list", async () => {
       const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
       mockUpdateTrip.mockRejectedValue(new ApiError(404, "Not Found", "Trip not found"));

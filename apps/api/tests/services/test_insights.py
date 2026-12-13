@@ -140,7 +140,9 @@ def test_a_round_trip_snapshot_with_unparsed_itineraries_does_not_cut_the_run():
 
 def test_snapshot_signature_with_no_flights_reads_dates_from_the_hotel_url():
     raw = {"flights": {"data": []}, "hotels": {"searchUrl": "https://skiplagged.com/hotels/la/2027-03-01/2027-03-08"}}
-    assert snapshot_signature(raw, []) == Signature(None, None, date(2027, 3, 1), date(2027, 3, 8))
+    assert snapshot_signature(raw, []) == Signature(
+        None, None, date(2027, 3, 1), date(2027, 3, 8), check_in=date(2027, 3, 1), check_out=date(2027, 3, 8)
+    )
 
 
 def test_snapshot_signature_falls_back_to_search_urls():
@@ -148,7 +150,9 @@ def test_snapshot_signature_falls_back_to_search_urls():
         "flights": {"searchUrl": "https://skiplagged.com/flights/sfo/lax/2027-03-01"},
         "hotels": {"searchUrl": "https://skiplagged.com/hotels/los-angeles/2027-03-01/2027-03-08"},
     }
-    assert snapshot_signature(raw, []) == Signature("SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8))
+    assert snapshot_signature(raw, []) == Signature(
+        "SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8), check_in=date(2027, 3, 1), check_out=date(2027, 3, 8)
+    )
 
 
 def test_snapshot_signature_itineraries_win_over_urls_per_field():
@@ -621,3 +625,38 @@ def test_basis_key_must_match_when_either_side_has_one():
 def test_snapshot_signature_carries_the_basis_key():
     assert snapshot_signature({}, [], basis_key="k9").basis_key == "k9"
     assert snapshot_signature({}, []).basis_key is None
+
+
+# --- Hotel stay dates (multi-city) -------------------------------------------
+
+MAY4, MAY5, MAY10, MAY18 = date(2027, 5, 4), date(2027, 5, 5), date(2027, 5, 10), date(2027, 5, 18)
+
+
+def test_a_snapshot_reads_its_stay_from_the_hotel_search_url():
+    raw = {"hotels": {"searchUrl": "https://skiplagged.com/hotels/tokyo/2027-05-05/2027-05-10"}}
+
+    sig = snapshot_signature(raw, [])
+
+    assert (sig.check_in, sig.check_out) == (MAY5, MAY10)
+
+
+def test_a_trip_signature_carries_the_stay_it_is_given():
+    sig = trip_signature(_Trip(), stay=(MAY5, MAY10))
+
+    assert (sig.check_in, sig.check_out) == (MAY5, MAY10)
+
+
+def test_hotels_match_on_the_stay_not_the_flight_dates():
+    trip = Signature("SFO", "NRT", MAY4, MAY18, check_in=MAY5, check_out=MAY10)
+    same_stay = Signature("SFO", "NRT", MAY4, MAY18, check_in=MAY5, check_out=MAY10)
+    other_stay = Signature("SFO", "NRT", MAY4, MAY18, check_in=MAY4, check_out=MAY18)
+
+    assert matches(same_stay, trip, "hotel")
+    assert not matches(other_stay, trip, "hotel")
+
+
+def test_a_snapshot_without_a_stay_falls_back_to_its_dates():
+    trip = Signature("SFO", "HNL", MAY4, MAY18, check_in=MAY4, check_out=MAY18)
+
+    assert matches(Signature("SFO", "HNL", MAY4, MAY18), trip, "hotel")
+    assert not matches(Signature("SFO", "HNL", MAY5, MAY18), trip, "hotel")

@@ -91,7 +91,9 @@ def _result(ticket: TicketData, price: TicketPrice, boards: Boards) -> PriceTick
         "cheapest_price": _cents(price.cheapest_price),
         "provider": price.provider,
         "status": price.status,
-        "boards": [{"leg_id": leg_id, "offers": [dict(o) for o in offers]} for leg_id, offers in boards],
+        "boards": [
+            {"leg_id": leg_id, "offers": [dict(o) for o in offers], "partial": False} for leg_id, offers in boards
+        ],
     }
 
 

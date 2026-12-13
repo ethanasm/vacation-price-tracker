@@ -816,6 +816,37 @@ test('pickFlight and setLegGrouping PATCH the leg and unwrap trip detail', async
   ]);
 });
 
+test('loadLegBoard POSTs to the leg board and tolerates a 202 empty body', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      return new Response(null, { status: 202 });
+    },
+  });
+  await client.loadLegBoard('t 1', 'leg-1');
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t%201/legs/leg-1/board');
+  assert.equal(seenMethod, 'POST');
+});
+
+test('loadLegBoard surfaces a 422 as ApiError', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Unprocessable', detail: 'Not a multi-city flight' }, 422),
+  });
+  await assert.rejects(
+    () => client.loadLegBoard('t1', 'leg-0'),
+    (err: unknown) => err instanceof ApiError && (err as ApiError).status === 422,
+  );
+});
+
 const PROBLEMS = 'https://vacation-price-tracker.dev/problems';
 
 const ACCESS_USER = {

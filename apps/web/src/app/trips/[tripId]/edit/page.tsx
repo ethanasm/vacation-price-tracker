@@ -13,6 +13,8 @@ import {
   RemovedOffersSection,
 } from "../../../../components/trip-form";
 import { useRevealHotelCity } from "../../../../components/trip-form/hotel-prefs-section";
+import { stayDates } from "../../../../components/trip-form/validation";
+import { useFeatures } from "../../../../context/FeaturesContext";
 import { Panel } from "../../../../components/ui/panel";
 import { EmptyState } from "../../../../components/ui/empty-state";
 import { useTripForm, tripDetailToFormData } from "../../../../lib/hooks/use-trip-form";
@@ -40,6 +42,8 @@ export default function EditTripPage({
 
   // Initialize form with empty state; will be populated after loading trip
   const { formData, setters, errors, isValid, validate, getPayload } = useTripForm();
+  const features = useFeatures();
+  const stay = stayDates(formData);
   useRevealHotelCity({
     trackHotels: formData.trackHotels && !isLoading,
     city: formData.hotelPrefs.city,
@@ -68,9 +72,10 @@ export default function EditTripPage({
         setters.setName(formInitialData.name);
         setters.setOriginAirport(formInitialData.originAirport);
         setters.setDestinationCode(formInitialData.destinationCode);
-        setters.setIsRoundTrip(formInitialData.isRoundTrip);
         setters.setDepartDate(formInitialData.departDate);
         setters.setReturnDate(formInitialData.returnDate);
+        setters.setLegs(formInitialData.legs);
+        setters.setTripType(formInitialData.tripType);
         setters.setAdults(formInitialData.adults);
         setters.setTrackFlights(formInitialData.trackFlights);
         setters.setTrackHotels(formInitialData.trackHotels);
@@ -83,6 +88,8 @@ export default function EditTripPage({
         setters.setRoomSelectionMode(formInitialData.hotelPrefs.roomSelectionMode);
         setters.setRoomTypes(formInitialData.hotelPrefs.roomTypes);
         setters.setViews(formInitialData.hotelPrefs.views);
+        setters.setCheckIn(formInitialData.hotelPrefs.checkIn);
+        setters.setCheckOut(formInitialData.hotelPrefs.checkOut);
         setters.setThresholdType(formInitialData.notificationPrefs.thresholdType);
         setters.setThresholdValue(formInitialData.notificationPrefs.thresholdValue);
         setters.setEmailEnabled(formInitialData.notificationPrefs.emailEnabled);
@@ -171,7 +178,15 @@ export default function EditTripPage({
 
     setIsSubmitting(true);
 
-    const payload = getPayload();
+    // Legs go only when the flights changed, so a rename never resends them
+    // (with the flag off, multi-city legs would be refused).
+    const savedLegs = [...(trip?.legs ?? [])].sort((a, b) => a.position - b.position);
+    const originalLegs = savedLegs.map((leg) => ({
+      origin: leg.origin,
+      destination: leg.destination,
+      depart_date: leg.depart_date,
+    }));
+    const payload = getPayload(originalLegs.length > 0 ? { originalLegs } : {});
 
     try {
       await api.trips.update(tripId, payload);
@@ -189,6 +204,10 @@ export default function EditTripPage({
           // Bought elsewhere since this page loaded: show it, switch off.
           toast.error(error.detail);
           await reloadTrip();
+        } else if (error.status === 409 && error.type?.endsWith("/multi-city-disabled")) {
+          // The flag went off since this page loaded: say so, and drop the option.
+          toast.error(error.detail);
+          await features.refresh();
         } else if (error.status === 409) {
           toast.error("A trip with this name already exists.");
         } else if (error.status === 404) {
@@ -276,6 +295,14 @@ export default function EditTripPage({
               departure: Boolean(trip.legs?.[0]?.picked_key),
               return: Boolean(trip.legs?.[1]?.picked_key),
             }}
+            allowMultiCity={features.multiCityTrips}
+            tripType={formData.tripType}
+            onTripTypeChange={setters.setTripType}
+            legs={formData.legs}
+            onLegChange={setters.setLeg}
+            onAddLeg={setters.addLeg}
+            onRemoveLeg={setters.removeLeg}
+            pickedPositions={(trip.legs ?? []).filter((leg) => leg.picked_key).map((leg) => leg.position)}
           />
 
           <FlightPrefsSection
@@ -317,6 +344,17 @@ export default function EditTripPage({
             onRoomTypesChange={setters.setRoomTypes}
             onViewsChange={setters.setViews}
             onMinStarRatingChange={setters.setMinStarRating}
+            stay={
+              formData.tripType === "multi_city"
+                ? {
+                    checkIn: stay.checkIn,
+                    checkOut: stay.checkOut,
+                    error: errors.hotelDates,
+                    onCheckInChange: setters.setCheckIn,
+                    onCheckOutChange: setters.setCheckOut,
+                  }
+                : undefined
+            }
           />
 
           <NotificationSection

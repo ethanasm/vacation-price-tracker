@@ -125,6 +125,24 @@ off, removed or blocked stops costing calls. Steps:
 
 Auto-expires trips past their travel dates (`expire_past_trips`).
 
+### ITA Matrix queue and LegBoardWorkflow
+Multi-city tickets are priced by ITA Matrix (see `apps/api/CLAUDE.md`). Its
+activities run on their own task queue, `{TEMPORAL_TASK_QUEUE}-matrix`
+(`worker/queues.py`), served by one worker with one activity slot, so the
+server sends Matrix one search at a time. `WORKER_ROLE` picks what a worker
+process serves: `all` (dev and tests), `main` (everything but Matrix) or
+`matrix` (the Matrix queue only). Production runs both: `worker` with `main`,
+and `worker-matrix` with `matrix` on the **host network**, reaching Postgres,
+Redis and Temporal on their loopback ports (5436, 6381, 7235). Matrix sends
+nothing for up to a minute while it searches, and the WSL host's Docker bridge
+drops a connection idle that long.
+`MATRIX_WORKER_DATABASE_URL` overrides its database URL. On the ticket path a
+`multi_city` ticket's `price_ticket_activity` call goes to that queue (behind
+`workflow.patched("matrix-tickets-v1")`). `LegBoardWorkflow`
+(`workflows/leg_board.py`, id `leg-board-{leg_id}`, started by
+`POST /v1/trips/{id}/legs/{leg}/board`) runs one Matrix search with that leg
+open and the others pinned to their picks, and writes the leg's board.
+
 ### RunOptimizerWorkflow (Phase 4)
 Surveys date ranges via the Skiplagged flexible calendar: generate up to 90 date
 combinations, fetch in parallel with rate limiting, rank by total price, verify the

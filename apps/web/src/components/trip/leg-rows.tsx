@@ -29,6 +29,12 @@ export interface LegRowsProps {
   onPick: (legId: string, key: string | null) => void;
   onGrouping: (legId: string, separate: boolean) => void;
   onRetry: () => void;
+  /** Multi-city boards loading on request, by leg id: still searching, or given up. */
+  boardLoads?: Readonly<Record<string, "loading" | "failed">>;
+  /** A row was opened (the page loads a multi-city leg's board then). */
+  onOpen?: (legId: string) => void;
+  /** Ask again for a board that did not load. */
+  onRetryBoard?: (legId: string) => void;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
@@ -60,7 +66,7 @@ function detailText(leg: TripLegDetail, state: LegRowState): string | null {
 /** The row's price: the leg's ticket price, or a status word where it goes. */
 function rowPrice(ticket: TripTicketOut | undefined, state: LegRowState): string | null {
   if (state === "pricing") return "Pricing";
-  if (state !== "picked" && state !== "cheapest" && state !== "stale_return") return null;
+  if (state !== "picked" && state !== "cheapest" && state !== "stale_return" && state !== "loading_board") return null;
   return ticket?.price != null ? formatPrice(ticket.price) : null;
 }
 
@@ -84,7 +90,16 @@ function LinkButton({
 }
 
 /** One row per flight; opening a row shows its options to pick from. */
-export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readonly<LegRowsProps>) {
+export function LegRows({
+  trip,
+  busyLegId,
+  onPick,
+  onGrouping,
+  onRetry,
+  boardLoads = {},
+  onOpen,
+  onRetryBoard,
+}: Readonly<LegRowsProps>) {
   const [openLegId, setOpenLegId] = useState<string | null>(null);
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
@@ -94,7 +109,8 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
     <div className="grid gap-2.5" data-testid="leg-rows">
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
-        const state = legRowState(leg, ticket, flightsBought);
+        const boardLoad = boardLoads[leg.id];
+        const state = legRowState(leg, ticket, flightsBought, { loadingBoard: boardLoad === "loading" });
         const ticketLegs = ticket?.leg_ids ?? [];
         const outbound = ticketLegs.length === 2 && ticketLegs[1] === leg.id ? legs.find((l) => l.id === ticketLegs[0]) : undefined;
         const summary = rowSummary(leg, state, outbound?.picked_label);
@@ -119,7 +135,11 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
               type="button"
               data-testid={`leg-row-${leg.position}`}
               aria-expanded={open}
-              onClick={() => canOpen && setOpenLegId(open ? null : leg.id)}
+              onClick={() => {
+                if (!canOpen) return;
+                setOpenLegId(open ? null : leg.id);
+                if (!open) onOpen?.(leg.id);
+              }}
               className="grid w-full grid-cols-[58px_minmax(0,1fr)_20px] items-center gap-x-3 gap-y-1 bg-[var(--wf-surface)] p-3 text-left sm:grid-cols-[74px_minmax(0,150px)_minmax(0,1fr)_24px] sm:gap-4 sm:px-4 sm:py-3.5 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-[color:var(--wf-blue)]"
             >
               <span>
@@ -165,7 +185,20 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                     </span>
                     {ticket && <span>{priceColumnLabel(ticket, leg, leg.board ?? null)}</span>}
                   </div>
-                  {options.length === 0 && <p className="py-3 text-sm text-[var(--wf-muted)]">Checking prices</p>}
+                  {boardLoad === "loading" && (
+                    <p role="status" className="py-3 text-sm font-bold">
+                      Finding flights. This takes up to a minute
+                    </p>
+                  )}
+                  {boardLoad === "failed" && (
+                    <p className="py-3 text-sm" data-testid={`leg-board-failed-${leg.position}`}>
+                      Couldn't load flights.{" "}
+                      <LinkButton onClick={() => onRetryBoard?.(leg.id)}>Try again</LinkButton>
+                    </p>
+                  )}
+                  {options.length === 0 && !boardLoad && (
+                    <p className="py-3 text-sm text-[var(--wf-muted)]">Checking prices</p>
+                  )}
                   {options.map((option, index) => {
                     const picked = option.key === leg.picked_key;
                     const times = timesText(option);

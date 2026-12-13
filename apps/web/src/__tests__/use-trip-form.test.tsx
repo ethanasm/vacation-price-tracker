@@ -611,3 +611,250 @@ describe("useTripForm purchases", () => {
     await waitFor(() => expect(hookRef.current?.isValid).toBe(true));
   });
 });
+
+describe("useTripForm multi-city", () => {
+  const day = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  };
+  const iso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  function renderMultiCity(initialData: Partial<TripFormData> = {}) {
+    const hookRef: HookRef = { current: null };
+    render(
+      <HookHarness
+        hookRef={hookRef}
+        initialData={{
+          name: "Japan",
+          originAirport: "SFO",
+          destinationCode: "NRT",
+          departDate: day(10),
+          returnDate: day(20),
+          ...initialData,
+        }}
+      />
+    );
+    act(() => hookRef.current?.setters.setTripType("multi_city"));
+    return hookRef;
+  }
+
+  it("starts with two rows seeded from the route: the second leaves from the first's arrival", () => {
+    const hookRef = renderMultiCity();
+    const form = hookRef.current?.formData;
+    expect(form?.tripType).toBe("multi_city");
+    expect(form?.isRoundTrip).toBe(false);
+    expect(form?.legs).toEqual([
+      { origin: "SFO", destination: "NRT", date: day(10) },
+      { origin: "NRT", destination: "", date: day(10) },
+    ]);
+  });
+
+  it("adds a flight from the row above, up to six, and removes any but the first down to two", () => {
+    const hookRef = renderMultiCity();
+    act(() => hookRef.current?.setters.setLeg(1, { origin: "NRT", destination: "KIX", date: day(14) }));
+    act(() => hookRef.current?.setters.addLeg());
+    expect(hookRef.current?.formData.legs[2]).toEqual({ origin: "KIX", destination: "", date: day(14) });
+
+    for (let i = 0; i < 5; i++) act(() => hookRef.current?.setters.addLeg());
+    expect(hookRef.current?.formData.legs).toHaveLength(6);
+
+    act(() => hookRef.current?.setters.removeLeg(0));
+    expect(hookRef.current?.formData.legs).toHaveLength(6);
+    for (let i = 0; i < 5; i++) act(() => hookRef.current?.setters.removeLeg(1));
+    expect(hookRef.current?.formData.legs).toHaveLength(2);
+  });
+
+  it("sends the flights in order, the route fields from them, and the hotel stay", () => {
+    const hookRef = renderMultiCity();
+    act(() => {
+      hookRef.current?.setters.setLeg(1, { origin: "NRT", destination: "KIX", date: day(14) });
+      hookRef.current?.setters.addLeg();
+    });
+    act(() => hookRef.current?.setters.setLeg(2, { origin: "KIX", destination: "SFO", date: day(18) }));
+    act(() => hookRef.current?.setters.setCity("Tokyo"));
+
+    const payload = hookRef.current?.getPayload();
+    expect(payload?.legs).toEqual([
+      { origin: "SFO", destination: "NRT", depart_date: iso(day(10)) },
+      { origin: "NRT", destination: "KIX", depart_date: iso(day(14)) },
+      { origin: "KIX", destination: "SFO", depart_date: iso(day(18)) },
+    ]);
+    expect(payload?.origin_airport).toBe("SFO");
+    expect(payload?.destination_code).toBe("NRT");
+    expect(payload?.depart_date).toBe(iso(day(10)));
+    expect(payload?.return_date).toBe(iso(day(18)));
+    expect(payload?.is_round_trip).toBe(true);
+    expect(payload?.hotel_prefs?.check_in).toBe(iso(day(10)));
+    expect(payload?.hotel_prefs?.check_out).toBe(iso(day(18)));
+
+    act(() => {
+      hookRef.current?.setters.setCheckIn(day(11));
+      hookRef.current?.setters.setCheckOut(day(17));
+    });
+    expect(hookRef.current?.getPayload().hotel_prefs?.check_in).toBe(iso(day(11)));
+    expect(hookRef.current?.getPayload().hotel_prefs?.check_out).toBe(iso(day(17)));
+  });
+
+  it("checks out the day after when every flight is on one day", () => {
+    const hookRef = renderMultiCity();
+    act(() => hookRef.current?.setters.setLeg(1, { origin: "NRT", destination: "KIX", date: day(10) }));
+    act(() => hookRef.current?.setters.setCity("Tokyo"));
+    const payload = hookRef.current?.getPayload();
+    expect(payload?.hotel_prefs?.check_in).toBe(iso(day(10)));
+    expect(payload?.hotel_prefs?.check_out).toBe(iso(day(11)));
+    expect(payload?.is_round_trip).toBe(false);
+  });
+
+  it("shows a row's error once that row is edited", async () => {
+    const hookRef = renderMultiCity();
+    act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "SFO", date: day(10) }));
+    await waitFor(() => expect(hookRef.current?.errors.legs?.[0]).toBe("Pick two different airports"));
+    // The untouched second row (no To yet) stays quiet until submit.
+    expect(hookRef.current?.errors.legs?.[1]).toBeUndefined();
+    expect(hookRef.current?.isValid).toBe(false);
+    act(() => {
+      hookRef.current?.validate();
+    });
+    await waitFor(() => expect(hookRef.current?.errors.legs?.[1]).toBe("Enter a valid 3-letter airport code"));
+  });
+
+  it("round trip and one-way send no legs on create and clear the hotel stay", () => {
+    const hookRef = renderMultiCity();
+    act(() => hookRef.current?.setters.setCity("Tokyo"));
+    act(() => hookRef.current?.setters.setTripType("round_trip"));
+    const payload = hookRef.current?.getPayload();
+    expect(payload?.legs).toBeUndefined();
+    expect(payload?.is_round_trip).toBe(true);
+    expect(payload?.hotel_prefs?.check_in).toBeNull();
+    expect(payload?.hotel_prefs?.check_out).toBeNull();
+  });
+
+  it("switching back to round trip takes the route from the flights", () => {
+    const hookRef = renderMultiCity();
+    act(() => {
+      hookRef.current?.setters.setLeg(0, { origin: "OAK", destination: "HND", date: day(12) });
+      hookRef.current?.setters.setLeg(1, { origin: "HND", destination: "OAK", date: day(19) });
+    });
+    act(() => hookRef.current?.setters.setTripType("round_trip"));
+    const form = hookRef.current?.formData;
+    expect(form?.isRoundTrip).toBe(true);
+    expect(form?.originAirport).toBe("OAK");
+    expect(form?.destinationCode).toBe("HND");
+    expect(form?.departDate).toEqual(day(12));
+    expect(form?.returnDate).toEqual(day(19));
+  });
+
+  it("when editing, sends legs for every trip type only when the flights changed", () => {
+    const hookRef: HookRef = { current: null };
+    render(
+      <HookHarness
+        hookRef={hookRef}
+        initialData={{ originAirport: "SFO", destinationCode: "NRT", departDate: day(10), returnDate: day(20) }}
+      />
+    );
+    const original = [
+      { origin: "SFO", destination: "NRT", depart_date: iso(day(10)) },
+      { origin: "NRT", destination: "SFO", depart_date: iso(day(20)) },
+    ];
+    expect(hookRef.current?.getPayload({ originalLegs: original }).legs).toBeUndefined();
+
+    act(() => hookRef.current?.setters.setReturnDate(day(21)));
+    expect(hookRef.current?.getPayload({ originalLegs: original }).legs).toEqual([
+      { origin: "SFO", destination: "NRT", depart_date: iso(day(10)) },
+      { origin: "NRT", destination: "SFO", depart_date: iso(day(21)) },
+    ]);
+
+    act(() => hookRef.current?.setters.setTripType("one_way"));
+    expect(hookRef.current?.getPayload({ originalLegs: original }).legs).toEqual([
+      { origin: "SFO", destination: "NRT", depart_date: iso(day(10)) },
+    ]);
+  });
+});
+
+describe("tripDetailToFormData legs", () => {
+  const trip = (legs: { origin: string; destination: string; depart_date: string }[], extra: Partial<TripDetail> = {}) =>
+    ({
+      id: "t1",
+      name: "Japan",
+      origin_airport: legs[0]?.origin ?? "SFO",
+      destination_code: legs[0]?.destination ?? "NRT",
+      depart_date: legs[0]?.depart_date ?? "2027-05-04",
+      return_date: legs.length > 1 ? legs[legs.length - 1].depart_date : null,
+      is_round_trip: legs.length > 1 && legs[legs.length - 1].destination === legs[0].origin,
+      adults: 1,
+      track_flights: true,
+      track_hotels: true,
+      status: "active",
+      created_at: "2027-01-01T00:00:00Z",
+      updated_at: "2027-01-01T00:00:00Z",
+      flights_paused: false,
+      legs: legs.map((leg, position) => ({ id: `leg-${position}`, position, ticket_id: "t-0", ...leg })),
+      ...extra,
+    }) as TripDetail;
+
+  it("opens a trip whose flights are not a plain round trip as Multi-city", () => {
+    const form = tripDetailToFormData(
+      trip([
+        { origin: "SFO", destination: "NRT", depart_date: "2027-05-04" },
+        { origin: "NRT", destination: "KIX", depart_date: "2027-05-10" },
+        { origin: "KIX", destination: "SFO", depart_date: "2027-05-18" },
+      ])
+    );
+    expect(form.tripType).toBe("multi_city");
+    expect(form.isRoundTrip).toBe(false);
+    expect(form.legs.map((l) => `${l.origin}${l.destination}`)).toEqual(["SFONRT", "NRTKIX", "KIXSFO"]);
+    expect(form.legs[2].date?.getDate()).toBe(18);
+  });
+
+  it("an open jaw of two flights is Multi-city too", () => {
+    const form = tripDetailToFormData(
+      trip([
+        { origin: "SFO", destination: "NRT", depart_date: "2027-05-04" },
+        { origin: "KIX", destination: "SFO", depart_date: "2027-05-18" },
+      ])
+    );
+    expect(form.tripType).toBe("multi_city");
+  });
+
+  it("a reversed pair is a round trip and a single flight is one-way", () => {
+    expect(
+      tripDetailToFormData(
+        trip([
+          { origin: "SFO", destination: "NRT", depart_date: "2027-05-04" },
+          { origin: "NRT", destination: "SFO", depart_date: "2027-05-18" },
+        ])
+      ).tripType
+    ).toBe("round_trip");
+    expect(tripDetailToFormData(trip([{ origin: "SFO", destination: "NRT", depart_date: "2027-05-04" }])).tripType).toBe(
+      "one_way"
+    );
+  });
+
+  it("keeps hotel dates only when they differ from the flights", () => {
+    const legs = [
+      { origin: "SFO", destination: "NRT", depart_date: "2027-05-04" },
+      { origin: "NRT", destination: "KIX", depart_date: "2027-05-10" },
+      { origin: "KIX", destination: "SFO", depart_date: "2027-05-18" },
+    ];
+    const hotel = (check_in: string, check_out: string) =>
+      tripDetailToFormData(
+        trip(legs, {
+          hotel_prefs: {
+            rooms: 1,
+            adults_per_room: 2,
+            city: "Tokyo",
+            room_selection_mode: "cheapest",
+            check_in,
+            check_out,
+          },
+        })
+      ).hotelPrefs;
+    expect(hotel("2027-05-04", "2027-05-18").checkIn).toBeUndefined();
+    expect(hotel("2027-05-04", "2027-05-18").checkOut).toBeUndefined();
+    expect(hotel("2027-05-05", "2027-05-10").checkIn?.getDate()).toBe(5);
+    expect(hotel("2027-05-05", "2027-05-10").checkOut?.getDate()).toBe(10);
+  });
+});

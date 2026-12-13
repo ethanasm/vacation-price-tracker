@@ -52,7 +52,15 @@ import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
 import { LegRows } from "@/components/trip/leg-rows";
-import { flightSeries, heroLabel, isPricing, routeChain, separatedLeg as findSeparatedLeg } from "@/lib/leg-board";
+import {
+  boardComplete,
+  flightSeries,
+  heroLabel,
+  isPricing,
+  needsBoardLoad,
+  routeChain,
+  separatedLeg as findSeparatedLeg,
+} from "@/lib/leg-board";
 import {
   PROVIDER_META,
   aggregateDailyPriceHistory,
@@ -971,6 +979,18 @@ function HotelsList({
 
 const TRIP_BAND_FALLBACK = <SignBand title="Trip" back={{ href: "/trips", label: "Trips" }} />;
 
+/** A multi-city trip's flights while the flag is off: the last price, no live prices. */
+function FlightsPaused({ price, at }: Readonly<{ price: string | null; at: string | null }>) {
+  let last: string | null = null;
+  if (price != null) last = at ? `Last price ${formatPrice(price)} on ${formatShortDate(at)}` : `Last price ${formatPrice(price)}`;
+  return (
+    <div className="grid gap-1 py-3" data-testid="flights-paused">
+      <p className="font-extrabold">Flight prices for this trip are paused</p>
+      {last && <p className="text-sm text-[var(--wf-muted)]">{last}</p>}
+    </div>
+  );
+}
+
 function ErrorState({
   error,
   onBack,
@@ -999,6 +1019,10 @@ function ErrorState({
     </>
   );
 }
+
+/** How often trip detail is read while a multi-city board loads, and when to give up. */
+const BOARD_POLL_MS = 3000;
+const BOARD_LOAD_TIMEOUT_MS = 90_000;
 
 export default function TripDetailPage({
   params,
@@ -1107,6 +1131,70 @@ export default function TripDetailPage({
     (legId: string, separate: boolean) =>
       legRequest(legId, () => api.trips.setLegGrouping(tripId, legId, separate)),
     [legRequest, tripId],
+  );
+
+  // Multi-city boards load on request: opening a row whose board is
+  // partial or stale asks once, then trip detail is read every 3 seconds until
+  // the board is complete, giving up after 90 seconds.
+  const [boardLoads, setBoardLoads] = useState<Record<string, { startedAt: number; failed: boolean }>>({});
+  const [boardTick, setBoardTick] = useState(0);
+  const startBoardLoad = useCallback(
+    async (legId: string) => {
+      setBoardLoads((current) => ({ ...current, [legId]: { startedAt: Date.now(), failed: false } }));
+      try {
+        await api.trips.loadLegBoard(tripId, legId);
+      } catch (err) {
+        setBoardLoads((current) => ({ ...current, [legId]: { startedAt: 0, failed: true } }));
+        if (err instanceof ApiError && err.status === 409) await features.refresh();
+      }
+    },
+    [tripId, features],
+  );
+  const handleOpenLeg = useCallback(
+    (legId: string) => {
+      if (boardLoads[legId]) return;
+      const leg = trip?.legs?.find((l) => l.id === legId);
+      const ticket = trip?.tickets?.find((t) => t.id === leg?.ticket_id);
+      if (leg && needsBoardLoad(leg, ticket)) void startBoardLoad(legId);
+    },
+    [boardLoads, trip, startBoardLoad],
+  );
+  // A board that came back complete is done loading.
+  useEffect(() => {
+    setBoardLoads((current) => {
+      const done = Object.keys(current).filter((legId) => {
+        const leg = trip?.legs?.find((l) => l.id === legId);
+        return !leg || boardComplete(leg);
+      });
+      if (done.length === 0) return current;
+      const next = { ...current };
+      for (const legId of done) delete next[legId];
+      return next;
+    });
+  }, [trip]);
+  const boardsLoading = Object.values(boardLoads).some((load) => !load.failed);
+  useEffect(() => {
+    if (!boardsLoading) return;
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setBoardLoads((current) => {
+        const next = { ...current };
+        for (const [legId, load] of Object.entries(current)) {
+          if (!load.failed && now - load.startedAt >= BOARD_LOAD_TIMEOUT_MS) next[legId] = { ...load, failed: true };
+        }
+        return next;
+      });
+      setBoardTick((tick) => tick + 1);
+      void fetchTripDetails(false);
+    }, BOARD_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [boardsLoading, boardTick, fetchTripDetails]);
+  const boardLoadStates = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(boardLoads).map(([legId, load]) => [legId, load.failed ? "failed" : "loading"] as const),
+      ),
+    [boardLoads],
   );
 
   // Listen for SSE price updates for this trip
@@ -1430,13 +1518,18 @@ export default function TripDetailPage({
     return <ErrorState error="Trip not found" onBack={handleBack} />;
   }
 
-  // Calculate nights from trip dates
+  // Nights: the hotel's own stay when set, else the trip's dates.
   const nights = (() => {
-    if (!trip.depart_date || !trip.return_date) return 0;
-    const d = new Date(trip.depart_date);
-    const r = new Date(trip.return_date);
+    const checkIn = trip.hotel_prefs?.check_in ?? trip.depart_date;
+    const checkOut = trip.hotel_prefs?.check_in ? trip.hotel_prefs?.check_out : trip.return_date;
+    if (!checkIn || !checkOut) return 0;
+    const d = new Date(checkIn);
+    const r = new Date(checkOut);
     return Math.max(0, Math.round((r.getTime() - d.getTime()) / 86400000));
   })();
+  const isMultiCity = (trip.tickets ?? []).some((ticket) => ticket.kind === "multi_city");
+  // Flag off with a multi-city ticket: no flight prices, the hotel alone.
+  const flightsPaused = Boolean(trip.flights_paused);
 
   const flightPriceValue = parsePrice(trip.current_flight_price);
   const hotelPriceValue = parsePrice(trip.current_hotel_price);
@@ -1469,11 +1562,12 @@ export default function TripDetailPage({
   // A tracked flight side with no price (a failed ticket, an unlisted pick)
   // has no total: the hotel alone is not the trip's price.
   const ticketPriceMissing = onTicketPath && trackFlights && effectiveFlightPrice == null;
-  const effectiveTotalPrice = ticketPriceMissing
-    ? null
-    : effectiveFlightPrice != null && effectiveHotelPrice != null
-      ? effectiveFlightPrice + effectiveHotelPrice
-      : effectiveFlightPrice ?? effectiveHotelPrice;
+  let effectiveTotalPrice: number | null;
+  if (flightsPaused) effectiveTotalPrice = effectiveHotelPrice;
+  else if (ticketPriceMissing) effectiveTotalPrice = null;
+  else if (effectiveFlightPrice != null && effectiveHotelPrice != null)
+    effectiveTotalPrice = effectiveFlightPrice + effectiveHotelPrice;
+  else effectiveTotalPrice = effectiveFlightPrice ?? effectiveHotelPrice;
 
   const isActive = trip.status.toLowerCase() === "active";
 
@@ -1541,6 +1635,8 @@ export default function TripDetailPage({
     );
   });
   const pickLabel = trackFlights && trackHotels ? "flights and hotel" : trackFlights ? "flights" : "hotel";
+  let heroText = onTicketPath ? heroLabel(trip.legs ?? [], trackHotels) : `Your pick, ${pickLabel}`;
+  if (flightsPaused && trackHotels) heroText = "Hotel only";
 
   const trackingLabel = isActive ? "Tracking on" : trip.status.toLowerCase() === "paused" ? "Tracking paused" : "Tracking off";
   const statusWord = trip.status.toLowerCase();
@@ -1636,7 +1732,7 @@ export default function TripDetailPage({
         title={
           <>
             <span className={styles.tripName}>{trip.name}</span>
-            {onTicketPath && (trip.legs ?? []).length > 0 ? (
+            {(onTicketPath || isMultiCity) && (trip.legs ?? []).length > 0 ? (
               <span className={styles.od} data-testid="route-chain">
                 {routeChain(trip.legs ?? []).map((code, index) => (
                   <React.Fragment key={`${code}-${index}`}>
@@ -1663,7 +1759,11 @@ export default function TripDetailPage({
         subtitle={
           <span className={styles.facts}>
             <span>{dates}</span>
-            {nights > 0 && <span>{nights} nights</span>}
+            {isMultiCity ? (
+              <span>{(trip.legs ?? []).length} flights</span>
+            ) : (
+              nights > 0 && <span>{nights} nights</span>
+            )}
             <span>
               {adults} {adults === 1 ? "adult" : "adults"}
             </span>
@@ -1698,7 +1798,7 @@ export default function TripDetailPage({
             {/* The picked pair's total leads the page. */}
             <section className={`${styles.panel} ${styles.pick}`} data-testid="pair-hero" aria-labelledby="pair-hero-label">
               <span id="pair-hero-label" className={styles.pickLabel}>
-                {onTicketPath ? heroLabel(trip.legs ?? [], trackHotels) : `Your pick, ${pickLabel}`}
+                {heroText}
               </span>
               <span className={styles.price} data-testid="trip-total">
                 {formatPrice(effectiveTotalPrice)}
@@ -1785,13 +1885,18 @@ export default function TripDetailPage({
               ) : (
                 <h2 className={styles.offersTitle}>{trackFlights ? "Flights" : "Hotels"}</h2>
               )}
-              {trackFlights && (!trackHotels || offersTab === "flights") && onTicketPath ? (
+              {trackFlights && (!trackHotels || offersTab === "flights") && flightsPaused ? (
+                <FlightsPaused price={trip.last_flight_price ?? null} at={trip.last_flight_price_at ?? null} />
+              ) : trackFlights && (!trackHotels || offersTab === "flights") && onTicketPath ? (
                 <LegRows
                   trip={trip}
                   busyLegId={busyLegId}
                   onPick={handlePick}
                   onGrouping={handleGrouping}
                   onRetry={() => void handleRefresh()}
+                  boardLoads={boardLoadStates}
+                  onOpen={handleOpenLeg}
+                  onRetryBoard={(legId) => void startBoardLoad(legId)}
                 />
               ) : trackFlights && (!trackHotels || offersTab === "flights") ? (
                 <FlightsList

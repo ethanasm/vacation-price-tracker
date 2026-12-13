@@ -56,11 +56,17 @@ import {
 } from '@/lib/aurora';
 import { computePairVerdict, formatShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import {
+  BOARD_POLL_MS,
+  BOARD_LOAD_TIMEOUT_MS,
+  boardLoadState,
   flightSeries,
   heroLabel,
   isPricing,
+  pausedFlightsLine,
+  pruneBoardStarts,
   routeChain,
   separatedLeg as findSeparatedLeg,
+  shouldRequestBoard,
   ticketTripTotal,
 } from '@/lib/leg-board';
 import { FEATURES_KEY } from '@/lib/features';
@@ -92,10 +98,10 @@ import {
   type PurchaseForm,
 } from '@/lib/purchases';
 import { todayIso } from '@/lib/trip-form';
-import { pickLabel, sideRowCount, tripFacts, tripLayout, tripNights, type TripPanel } from '@/lib/trip-layout';
+import { pickLabel, sideRowCount, stayNights, tripFacts, tripLayout, type TripPanel } from '@/lib/trip-layout';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
-import { invalidateTrip, purchaseChanged } from '@/lib/trip-queries';
+import { invalidateTrip, purchaseChanged, refreshTripDetail } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
@@ -303,8 +309,9 @@ function TripDetailBody({
   // The bar takes touches only once it shows, so it never blocks the band's buttons.
   const [barShown, setBarShown] = React.useState(false);
 
-  // Hotel prices divide by the stay; a one-way trip counts one night as before.
-  const nights = tripNights(trip.depart_date, trip.return_date) ?? 1;
+  // Hotel prices divide by the stay (the hotel's own dates when set); a
+  // one-way trip counts one night as before.
+  const nights = stayNights(trip) ?? 1;
 
   const [sel, dispatch] = React.useReducer(offerSelectionReducer, undefined, () =>
     initialSelection(flights, hotels),
@@ -431,6 +438,51 @@ function TripDetailBody({
   });
   const busyLegId = legChange.isPending ? (legChange.variables?.legId ?? null) : null;
 
+  // A multi-city leg's board fills in the background on request: opening a
+  // row whose board is partial or stale asks once, then the trip is
+  // re-read every 3 seconds until the board is whole, for up to 90 seconds.
+  const [boardStarts, setBoardStarts] = React.useState<Readonly<Record<string, number>>>({});
+  const [boardNow, setBoardNow] = React.useState(() => Date.now());
+  const ticketFor = (legId: string) => {
+    const leg = (trip.legs ?? []).find((l) => l.id === legId);
+    return { leg, ticket: (trip.tickets ?? []).find((t) => t.id === leg?.ticket_id) };
+  };
+  const requestBoard = (legId: string) => {
+    const startedAt = Date.now();
+    setBoardStarts((prev) => ({ ...prev, [legId]: startedAt }));
+    setBoardNow(startedAt);
+    api.loadLegBoard(trip.id, legId).catch(() => {
+      // Refused (Multi-city turned off, or not a multi-city leg): show the
+      // timed-out line at once, with its Try again.
+      setBoardStarts((prev) => ({ ...prev, [legId]: startedAt - BOARD_LOAD_TIMEOUT_MS }));
+    });
+  };
+  const onOpenLeg = (legId: string) => {
+    const { leg, ticket } = ticketFor(legId);
+    if (shouldRequestBoard(leg, ticket, boardStarts[legId] ?? null, Date.now())) requestBoard(legId);
+  };
+  // A board that came back complete is done loading: forget it, so a later
+  // check that leaves it partial again is asked for on the next open.
+  // Adjusted during render; pruneBoardStarts returns the same object once
+  // nothing is left to forget.
+  const prunedStarts = pruneBoardStarts(boardStarts, trip.legs ?? [], trip.tickets ?? []);
+  if (prunedStarts !== boardStarts) setBoardStarts(prunedStarts);
+  const boardLoads: Record<string, 'loading' | 'timed_out'> = {};
+  for (const [legId, startedAt] of Object.entries(boardStarts)) {
+    const { leg, ticket } = ticketFor(legId);
+    const state = leg ? boardLoadState(leg, ticket, startedAt, boardNow) : 'idle';
+    if (state !== 'idle') boardLoads[legId] = state;
+  }
+  const boardsLoading = Object.values(boardLoads).includes('loading');
+  React.useEffect(() => {
+    if (!boardsLoading) return;
+    const timer = setInterval(() => {
+      setBoardNow(Date.now());
+      void refreshTripDetail(queryClient, trip.id);
+    }, BOARD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [boardsLoading, queryClient, trip.id]);
+
   const flightPrice = onTicketPath
     ? (ticketFlightPrice ?? 0)
     : selectedFlight
@@ -533,6 +585,18 @@ function TripDetailBody({
   // total is unknown, not $0.
   const noPrices = flights.length === 0 && hotels.length === 0;
 
+  // Flight prices paused (Multi-city turned off): the hero is the hotel alone
+  // and the Flights section says so, whichever flight UI would show.
+  const flightsPaused = trip.flights_paused === true && trackFlights && !nothingLeft;
+  const heroTotal = flightsPaused
+    ? trackHotels && selectedHotel
+      ? hotelTotal
+      : null
+    : noPrices || totalMissing
+      ? null
+      : tripTotal;
+  const pausedLine = pausedFlightsLine(trip);
+
   // After "Book this flight separately": the new price beside the old, with the way back.
   const separatedLeg = findSeparatedLeg(trip.legs ?? [], trip.tickets ?? []);
   const splitNote =
@@ -579,8 +643,12 @@ function TripDetailBody({
   ) : (
     <Panel>
       <PairTotalHero
-        total={noPrices || totalMissing ? null : tripTotal}
-        label={onTicketPath ? heroLabel(trip.legs ?? [], trackHotels) : pickLabel(trackFlights, trackHotels)}
+        total={heroTotal}
+        label={
+          onTicketPath || flightsPaused
+            ? heroLabel(trip.legs ?? [], trackHotels, flightsPaused)
+            : pickLabel(trackFlights, trackHotels)
+        }
         waiting={awaitingInitialFetch && noPrices}
         trend={pairTrend(history, {
           selectedFlightKey,
@@ -723,7 +791,20 @@ function TripDetailBody({
   // no-prices line while neither has offers.
   const offersPanel = (
     <Panel>
-      {showLegs ? (
+      {flightsPaused ? (
+        <View style={styles.section} testID="flights-paused">
+          <View style={styles.sectionHead}>
+            <Text accessibilityRole="header" style={[styles.h2, { color: c.ink, fontFamily: tokens.font[800] }]}>
+              Flights
+            </Text>
+          </View>
+          <Text style={[styles.pausedTitle, { color: c.ink, fontFamily: tokens.font[700] }]}>{pausedLine.title}</Text>
+          {pausedLine.detail ? (
+            <Text style={[styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>{pausedLine.detail}</Text>
+          ) : null}
+        </View>
+      ) : null}
+      {showLegs && !flightsPaused ? (
         <View style={styles.section}>
           <View style={styles.sectionHead}>
             <Text accessibilityRole="header" style={[styles.h2, { color: c.ink, fontFamily: tokens.font[800] }]}>
@@ -736,10 +817,13 @@ function TripDetailBody({
             onPick={(legId, key) => legChange.mutate({ legId, key })}
             onGrouping={(legId, separate) => legChange.mutate({ legId, separate })}
             onRetry={onRefresh}
+            boardLoads={boardLoads}
+            onOpenLeg={onOpenLeg}
+            onRetryBoard={requestBoard}
           />
         </View>
       ) : null}
-      {listedFlights.length > 0 ? (
+      {listedFlights.length > 0 && !flightsPaused ? (
         <View style={styles.section}>
           {sectionHead('Flights', listedFlights.length)}
           {visibleFlights.map((fl) => (
@@ -762,7 +846,7 @@ function TripDetailBody({
       ) : null}
 
       {listedHotels.length > 0 ? (
-        <View style={[styles.section, listedFlights.length > 0 || showLegs ? styles.sectionNext : null]}>
+        <View style={[styles.section, listedFlights.length > 0 || showLegs || flightsPaused ? styles.sectionNext : null]}>
           {sectionHead('Hotels', listedHotels.length)}
           {visibleHotels.map((ho) => (
             <HotelRow
@@ -783,7 +867,7 @@ function TripDetailBody({
         </View>
       ) : null}
 
-      {listedFlights.length === 0 && listedHotels.length === 0 && !showLegs ? (
+      {listedFlights.length === 0 && listedHotels.length === 0 && !showLegs && !flightsPaused ? (
         awaitingInitialFetch ? (
           <View style={styles.emptyBox} testID="initial-fetch-indicator">
             <ActivityIndicator color={c.ink} />
@@ -884,7 +968,7 @@ function TripDetailBody({
       <CollapsedBar
         trip={trip}
         top={insets.top}
-        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : noPrices || totalMissing ? '—' : formatUsd(tripTotal)}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : heroTotal === null ? '—' : formatUsd(heroTotal)}
         opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
         shown={barShown}
         onBack={() => router.back()}
@@ -1108,6 +1192,7 @@ function Skeleton({ width, height = 16 }: { width: `${number}%`; height?: number
 
 const styles = StyleSheet.create({
   seriesNote: { fontSize: 13.5, lineHeight: 19, marginBottom: 6 },
+  pausedTitle: { fontSize: 15, lineHeight: 20, marginBottom: 4 },
   splitNote: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 10 },
   undoLink: { fontSize: 14, textDecorationLine: 'underline' },
   fill: { flex: 1 },

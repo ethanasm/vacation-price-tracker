@@ -4,6 +4,8 @@ export type {
   TripFormErrors,
   TripFormSetters,
   TripPayload,
+  TripFormLeg,
+  TripType,
   FlightPrefsData,
   HotelPrefsData,
   NotificationPrefsData,
@@ -39,6 +41,9 @@ export type { TagInputProps } from "./tag-input";
 
 export { CollapsibleSection } from "./collapsible-section";
 export type { CollapsibleSectionProps } from "./collapsible-section";
+
+export { FlightLegsSection } from "./flight-legs-section";
+export type { FlightLegsSectionProps } from "./flight-legs-section";
 
 export { TripDetailsSection } from "./trip-details-section";
 export type { TripDetailsSectionProps } from "./trip-details-section";

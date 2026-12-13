@@ -87,6 +87,44 @@ def ticket_kind(legs: Sequence[_HasRoute]) -> TicketKind:
     return "multi_city"
 
 
+def is_plain(legs: Sequence[_HasRoute]) -> bool:
+    """A round trip or a one-way: the shapes the summary columns can describe."""
+    return ticket_kind(legs) != "multi_city"
+
+
+def write_summary_columns(trip: Trip, specs: Sequence[LegSpec]) -> None:
+    """Describe ``specs`` in the trip's route and date columns.
+
+    Origin, destination and departure are the first leg's; ``return_date`` is
+    the last leg's date (none for one leg); a round trip is one whose last leg
+    lands where the first left.
+    """
+    first, last = specs[0], specs[-1]
+    trip.origin_airport = first.origin
+    trip.destination_code = first.destination
+    trip.depart_date = first.depart_date
+    trip.return_date = last.depart_date if len(specs) > 1 else None
+    trip.is_round_trip = len(specs) > 1 and last.destination == first.origin
+
+
+class _HasStay(Protocol):
+    check_in: date | None
+    check_out: date | None
+
+
+def stay_dates(trip: Trip, hotel_prefs: _HasStay | None) -> tuple[date, date | None]:
+    """The hotel stay: the prefs' own dates, else the trip's first and last dates."""
+    check_in = hotel_prefs.check_in if hotel_prefs is not None else None
+    check_out = hotel_prefs.check_out if hotel_prefs is not None else None
+    return check_in or trip.depart_date, check_out or trip.return_date
+
+
+def leg_facts(trip: Trip, shape: TripShape | None) -> list[dict[str, str]]:
+    """The trip's flights for the assistant: live legs, else what the summary describes."""
+    legs: Sequence[_HasRoute] = shape.legs if shape is not None and shape.legs else summary_leg_specs(trip)
+    return [{"origin": leg.origin, "destination": leg.destination, "date": str(leg.depart_date)} for leg in legs]
+
+
 def summary_leg_specs(trip: Trip) -> list[LegSpec]:
     """The legs a trip's summary columns describe (a round trip or a one-way)."""
     specs = [LegSpec(trip.origin_airport, trip.destination_code, trip.depart_date)]

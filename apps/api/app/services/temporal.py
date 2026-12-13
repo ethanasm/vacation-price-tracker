@@ -7,7 +7,7 @@ from temporalio import common as temporal_common
 from temporalio import exceptions as temporal_exceptions
 
 from app.core.config import settings
-from app.core.errors import PriceCheckWorkflowStartFailed
+from app.core.errors import LegBoardWorkflowStartFailed, PriceCheckWorkflowStartFailed
 from app.db.temporal import get_temporal_client
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,33 @@ async def trigger_price_check_workflow(trip_id: uuid.UUID) -> None:
             },
         )
         raise PriceCheckWorkflowStartFailed(extra={"trip_id": str(trip_id)}) from exc
+
+
+LEG_BOARD_WORKFLOW = "LegBoardWorkflow"
+
+
+async def trigger_leg_board_workflow(trip_id: uuid.UUID, leg_id: uuid.UUID) -> None:
+    """List a multi-city leg's alternatives; one run per leg at a time."""
+    try:
+        client = get_temporal_client()
+        await client.start_workflow(
+            LEG_BOARD_WORKFLOW,
+            {"trip_id": str(trip_id), "leg_id": str(leg_id)},
+            id=f"leg-board-{leg_id}",
+            task_queue=settings.temporal_task_queue,
+        )
+    except temporal_exceptions.WorkflowAlreadyStartedError:
+        logger.info(
+            "LegBoardWorkflow already running",
+            extra={"event": "temporal.leg_board.already_started", "trip_id": str(trip_id), "leg_id": str(leg_id)},
+        )
+    except Exception as exc:
+        logger.exception(
+            "Failed to start LegBoardWorkflow",
+            exc_info=exc,
+            extra={"event": "temporal.leg_board.start_failed", "trip_id": str(trip_id), "leg_id": str(leg_id)},
+        )
+        raise LegBoardWorkflowStartFailed(extra={"trip_id": str(trip_id), "leg_id": str(leg_id)}) from exc
 
 
 async def start_refresh_all_workflow(user_id: uuid.UUID, refresh_group_id: str) -> None:

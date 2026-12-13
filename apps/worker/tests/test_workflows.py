@@ -962,3 +962,124 @@ async def test_price_check_gate_is_not_scheduled_when_replaying_a_pre_gate_histo
 
     assert result["success"] is True
     assert admit_price_check_activity not in called
+
+
+# ---------------------------------------------------------------------------
+# Multi-city tickets on the Matrix queue; the paused path; leg boards
+# ---------------------------------------------------------------------------
+
+
+def _multi_city_activities(trips, captured, multi_city_status="ok"):
+    from worker.activities.matrix_pricing import price_multi_city_ticket_activity
+
+    base = _ticket_activities(trips, captured)
+    captured.setdefault("matrix", [])
+    captured.setdefault("insights", 0)
+
+    def matrix(payload, **kwargs):
+        captured["matrix"].append((payload["ticket"]["ticket_id"], kwargs))
+        if multi_city_status == "raise":
+            raise ApplicationError("budget", non_retryable=True)
+        return _ticket_result(payload["ticket"]["ticket_id"], multi_city_status, provider="ita_matrix")
+
+    def insights(*_args, **_kwargs):
+        captured["insights"] += 1
+
+    base.handlers[price_multi_city_ticket_activity] = matrix
+    base.handlers[fetch_route_insights_activity] = insights
+    return base
+
+
+@pytest.mark.asyncio
+async def test_workflow_routes_multi_city_to_the_matrix_queue(monkeypatch, patch_ids):
+    import worker.workflows.price_check as price_check_module
+    from worker.queues import MATRIX_TASK_QUEUE
+
+    captured: dict = {}
+    trip = _ticket_trip(tickets=[_ticket("t-1", "multi_city"), _ticket("t-2")])
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _multi_city_activities([trip, trip], captured))
+
+    result = await PriceCheckWorkflow().run("trip-tickets")
+
+    assert result["snapshot_id"] == "snap-1"
+    ((ticket_id, kwargs),) = captured["matrix"]
+    assert ticket_id == "t-1" and kwargs["task_queue"] == MATRIX_TASK_QUEUE
+    assert MATRIX_TASK_QUEUE.endswith("-matrix")
+    assert kwargs["start_to_close_timeout"].total_seconds() == 100
+    assert kwargs["retry_policy"].maximum_attempts == 1 and "schedule_to_start_timeout" not in kwargs
+    # A Matrix queue nobody polls must fail the ticket, not hold the refresh forever.
+    assert kwargs["schedule_to_close_timeout"].total_seconds() == 45 * 60
+    assert captured["tickets"] == [("a", "t-2")]
+    assert captured["insights"] == 0, "route insights are skipped for a multi-city trip"
+    assert "matrix-tickets-v1" in patch_ids
+
+
+@pytest.mark.asyncio
+async def test_a_matrix_failure_leaves_other_tickets_and_the_hotel_alone(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trip = _ticket_trip(tickets=[_ticket("t-1", "multi_city"), _ticket("t-2")])
+    monkeypatch.setattr(
+        price_check_module.workflow,
+        "execute_activity",
+        _multi_city_activities([trip, trip], captured, multi_city_status="failed"),
+    )
+
+    result = await PriceCheckWorkflow().run("trip-tickets")
+
+    assert result["snapshot_id"] == "snap-1" and result["hotel_error"] is None
+    save = captured["saves"][0]
+    assert [(r["ticket_id"], r["status"]) for r in save["ticket_results"]] == [("t-1", "failed"), ("t-2", "ok")]
+    assert save["hotels"] == [{"price": "200"}]
+
+
+@pytest.mark.asyncio
+async def test_paused_trip_fetches_hotels_only(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    trip = _route_insights_trip(pricing_path="paused", track_flights=False)
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _multi_city_activities([trip], captured))
+
+    result = await PriceCheckWorkflow().run("trip-tickets")
+
+    assert result["snapshot_id"] == "snap-1"
+    assert captured["hotels"] == 1 and captured["tickets"] == [] and captured["matrix"] == []
+    assert captured["insights"] == 0
+    assert captured["filters"][0]["flight_result"]["offers"] == []
+
+
+@pytest.mark.asyncio
+async def test_leg_board_workflow_runs_the_activity_on_the_matrix_queue(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from worker.activities.matrix_pricing import load_leg_board_activity
+    from worker.queues import MATRIX_TASK_QUEUE
+    from worker.workflows.leg_board import LegBoardWorkflow, leg_board_workflow_id
+
+    calls = []
+
+    async def fake(activity, payload, **kwargs):
+        calls.append((activity, payload, kwargs))
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    await LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l"})
+    ((activity, payload, kwargs),) = calls
+    assert activity is load_leg_board_activity and payload == {"trip_id": "t", "leg_id": "l"}
+    assert kwargs["task_queue"] == MATRIX_TASK_QUEUE and kwargs["retry_policy"].maximum_attempts == 1
+    assert kwargs["schedule_to_close_timeout"].total_seconds() == 10 * 60
+    assert leg_board_workflow_id("l") == "leg-board-l"
+
+
+@pytest.mark.asyncio
+async def test_route_insights_are_skipped_for_a_trip_the_summary_cannot_describe(monkeypatch, patch_ids):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    # Multi-city legs split onto one-way tickets: no multi_city ticket, still not a plain trip.
+    trip = _ticket_trip(tickets=[_ticket("t-1"), _ticket("t-2")], plain=False)
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _multi_city_activities([trip, trip], captured))
+
+    await PriceCheckWorkflow().run("trip-tickets")
+
+    assert captured["insights"] == 0

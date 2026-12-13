@@ -9,6 +9,7 @@ import {
   tripFacts,
   tripLayout,
   tripNights,
+  stayNights,
   type TripLayoutInput,
 } from '../trip-layout';
 import type { WidthClass } from '../layout/width-class';
@@ -135,6 +136,32 @@ describe('trip band facts', () => {
       '1 night',
       '1 adult',
     ]);
+  });
+
+  it('counts the stay from the hotel check-in and check-out when set', () => {
+    const trip = { depart_date: '2027-05-04', return_date: '2027-05-18' };
+    assert.equal(stayNights(trip), 14);
+    assert.equal(stayNights({ ...trip, hotel_prefs: { check_in: '2027-05-05', check_out: '2027-05-10' } }), 5);
+    assert.equal(stayNights({ ...trip, hotel_prefs: { check_in: '2027-05-05', check_out: null } }), 14);
+    assert.equal(stayNights({ depart_date: '2027-05-04', return_date: null }), null);
+  });
+
+  it('reads "<n> flights" in place of nights on a multi-city trip', () => {
+    const legs = [
+      { origin: 'SFO', destination: 'NRT' },
+      { origin: 'NRT', destination: 'KIX' },
+      { origin: 'KIX', destination: 'SFO' },
+    ];
+    assert.deepEqual(tripFacts({ depart_date: '2027-05-04', return_date: '2027-05-18', adults: 1, legs }), [
+      'May 4 to 18',
+      '3 flights',
+      '1 adult',
+    ]);
+    // A plain round trip keeps its nights.
+    assert.deepEqual(
+      tripFacts({ depart_date: '2027-05-04', return_date: '2027-05-18', adults: 1, legs: [legs[0], { origin: 'NRT', destination: 'SFO' }] }),
+      ['May 4 to 18', '14 nights', '1 adult'],
+    );
   });
 
   it('names the tracked sides in the pick label', () => {

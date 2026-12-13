@@ -91,6 +91,13 @@ jest.mock("../app/trips/new/page.module.css", () => new Proxy({}, {
 
 const createTripFormSetters = (): TripFormSetters => ({
   setName: jest.fn(),
+  setTripType: jest.fn(),
+  setLeg: jest.fn(),
+  addLeg: jest.fn(),
+  removeLeg: jest.fn(),
+  setLegs: jest.fn(),
+  setCheckIn: jest.fn(),
+  setCheckOut: jest.fn(),
   setOriginAirport: jest.fn(),
   setDestinationCode: jest.fn(),
   blurOriginAirport: jest.fn(),

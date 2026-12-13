@@ -164,6 +164,23 @@ class FlightsBought(ConflictError):
     detail = "These flights are marked as bought."
 
 
+class MultiCityDisabled(ConflictError):
+    type = problem_type("multi-city-disabled")
+    detail = "Multi-city trips are turned off right now."
+
+
+class FlightsNeedNewerApp(UnprocessableEntityError):
+    """An edit of a multi-city trip's route from a build that predates legs."""
+
+    type = problem_type("flights-need-newer-app")
+    detail = "Update the app to edit this trip's flights."
+
+
+class NotMultiCityLeg(UnprocessableEntityError):
+    type = problem_type("not-multi-city-leg")
+    detail = "This flight's list loads with the trip's daily check."
+
+
 class OneFlightTrip(UnprocessableEntityError):
     type = problem_type("one-flight-trip")
     detail = "This trip has one flight."
@@ -207,6 +224,11 @@ class RefreshGroupNotFound(NotFoundError):
 class RefreshWorkflowStartFailed(UpstreamServiceError):
     type = problem_type("refresh-workflow-start-failed")
     detail = "Failed to start refresh workflow."
+
+
+class LegBoardWorkflowStartFailed(UpstreamServiceError):
+    type = problem_type("leg-board-start-failed")
+    detail = "This flight's list could not be loaded. Try again."
 
 
 class PriceCheckWorkflowStartFailed(UpstreamServiceError):

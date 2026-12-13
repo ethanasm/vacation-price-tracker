@@ -19,6 +19,7 @@ with workflow.unsafe.imports_passed_through():
     # workflow sandbox doesn't re-import those modules under its restriction
     # checker. Re-importing worker.activities.price_check here unguarded was
     # the source of the workflow_sandbox._restrictions warning flood in prod.
+    from worker.activities.matrix_pricing import price_multi_city_ticket_activity
     from worker.activities.notifications import (
         evaluate_notifications_activity,
         send_push_notification_activity,
@@ -33,6 +34,7 @@ with workflow.unsafe.imports_passed_through():
         save_snapshot_activity,
     )
     from worker.activities.ticket_pricing import price_ticket_activity
+    from worker.queues import MATRIX_TASK_QUEUE, MATRIX_TICKET_DEADLINE
 
 # Route insights go through FastFlightsClient._fetch_page: up to 3 Google
 # fetches, each capped by FETCH_TIMEOUT_SECONDS (10s), with 1s + 2s backoff
@@ -42,12 +44,22 @@ ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
 
 # One ticket: Google's two pages (45s bounded) then up to two fallback sweeps.
 PRICE_TICKET_TIMEOUT = timedelta(seconds=90)
+# One Matrix search (90 s client timeout). No schedule-to-start limit: a sweep
+# queues multi-city tickets behind one another on the Matrix queue.
+PRICE_MULTI_CITY_TIMEOUT = timedelta(seconds=100)
 # Picks changed while a run was pricing: price the new picks this many more times.
 MAX_REPRICE_PASSES = 2
 
 
 def _on_ticket_path(trip: TripDetails) -> bool:
     return bool(trip["track_flights"] and trip.get("pricing_path") == "legs" and trip.get("tickets"))
+
+
+def _has_multi_city(trip: TripDetails) -> bool:
+    """Legs the summary route cannot describe: Google's insights would be for another trip."""
+    if not trip.get("plain", True):
+        return True
+    return any(ticket["kind"] == "multi_city" for ticket in trip.get("tickets") or [])
 
 
 @workflow.defn
@@ -77,7 +89,8 @@ class PriceCheckWorkflow:
         # insights empty. Patched so runs started before this existed replay
         # without scheduling it.
         insights: Awaitable[dict[str, Any] | None] | None = None
-        if trip["track_flights"] and workflow.patched("route-insights-v1"):
+        # A multi-city trip has no single route to ask Google about.
+        if trip["track_flights"] and not _has_multi_city(trip) and workflow.patched("route-insights-v1"):
             insights = workflow.execute_activity(
                 fetch_route_insights_activity,
                 trip,
@@ -274,16 +287,11 @@ class PriceCheckWorkflow:
         failed; the per-ticket results land on ``self._ticket_results``.
         """
         tickets = trip.get("tickets") or []
+        # Patched: asked only when a multi-city ticket is present, so runs of
+        # other trips record no marker.
+        on_matrix = _has_multi_city(trip) and workflow.patched("matrix-tickets-v1")
         outcomes = await asyncio.gather(
-            *(
-                workflow.execute_activity(
-                    price_ticket_activity,
-                    {"trip": trip, "ticket": ticket},
-                    start_to_close_timeout=PRICE_TICKET_TIMEOUT,
-                    retry_policy=RetryPolicy(maximum_attempts=1),
-                )
-                for ticket in tickets
-            ),
+            *(self._price_ticket(trip, ticket, on_matrix) for ticket in tickets),
             return_exceptions=True,
         )
         results: list[PriceTicketResult] = [
@@ -302,6 +310,23 @@ class PriceCheckWorkflow:
             },
             "error": None,
         }
+
+    def _price_ticket(self, trip: TripDetails, ticket: TicketData, on_matrix: bool) -> Awaitable[PriceTicketResult]:
+        if on_matrix and ticket["kind"] == "multi_city":
+            return workflow.execute_activity(
+                price_multi_city_ticket_activity,
+                {"trip": trip, "ticket": ticket},
+                task_queue=MATRIX_TASK_QUEUE,
+                start_to_close_timeout=PRICE_MULTI_CITY_TIMEOUT,
+                schedule_to_close_timeout=MATRIX_TICKET_DEADLINE,
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+        return workflow.execute_activity(
+            price_ticket_activity,
+            {"trip": trip, "ticket": ticket},
+            start_to_close_timeout=PRICE_TICKET_TIMEOUT,
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )
 
     async def _reprice_changed_picks(
         self,

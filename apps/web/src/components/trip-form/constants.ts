@@ -41,3 +41,7 @@ export const TRAVELER_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export const ROOM_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 export const ADULTS_PER_ROOM_COUNTS = [1, 2, 3, 4] as const;
+
+/** A Multi-city trip has 2 to 6 flights (the server's MAX_LEGS_PER_TRIP). */
+export const MIN_MULTI_CITY_LEGS = 2;
+export const MAX_FLIGHT_LEGS = 6;

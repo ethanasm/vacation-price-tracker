@@ -85,6 +85,23 @@ switch — no redeploy):
   attaches same-airline return options per offer (2 calls per round-trip
   refresh). Optional `FAST_FLIGHTS_PROXY` env for its outbound requests.
 
+**Multi-city tickets** come from **ITA Matrix** (`apps/api/app/clients/ita_matrix.py`),
+the only free source that prices several slices as one ticket, the way a
+multi-city trip is booked. It is **unofficial**: the client calls the batch
+endpoint the `matrix.itasoftware.com` page itself calls, with the public
+browser key from the page's script bundle. No cookies and no bot-check token
+are sent; if Matrix starts asking for one, the answer is to stop, not to forge
+it. A Matrix failure marks the ticket failed. It is never priced from another
+provider, because no other free source sells the same ticket. One-way and
+round-trip tickets keep the `flight_provider` chain above. The
+`multi_city_trips` feature flag (default on) gates both the Matrix provider and
+the multi-city screens; with it off a multi-city trip's flights are paused and
+its hotel keeps updating. Matrix calls draw on the same per-user
+`PROVIDER_DAILY_CALLS_PER_USER` budget and their own `matrix_calls` global
+backstop. A manual live check, not run in CI:
+`PYTHONPATH=apps/api uv run python apps/api/scripts/check_matrix.py`
+(it charges no one and needs no Redis).
+
 Every `price_snapshots` row carries a `provider` marker naming the flight
 provider it was fetched from, exposed on `/v1/trips/{id}` snapshots. The web
 and mobile price charts plot plain day dots and name a day's provider only in

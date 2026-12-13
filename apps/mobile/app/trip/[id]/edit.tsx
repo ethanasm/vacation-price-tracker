@@ -11,6 +11,12 @@
  * A bought side shows its purchase record with Undo in place of its tracking
  * switch; Undo also acts at once and turns that switch back on, and a purchase
  * that appears on reload turns it off, so Save never fights the purchase.
+ *
+ * A trip whose legs are not a plain round trip or one-way opens as
+ * Multi-city: its flights show as FlightLegsSection rows, a changed row with
+ * a saved pick says the change clears it, and the hotel card shows the stay's
+ * Check-in and Check-out. Every save sends the flights as `legs`
+ * (lib/trip-edit's buildTripUpdate).
  */
 import React from 'react';
 import {
@@ -33,7 +39,14 @@ import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import type { ExcludedOffer, Purchase, PurchaseKind, TripDetail } from '@/lib/api/client';
 import { ApiError, isProblem } from '@/lib/api/errors';
-import { buildTripUpdate, pickNoteFields, seedThreshold } from '@/lib/trip-edit';
+import {
+  buildTripUpdate,
+  formLegsFromTrip,
+  legPickNotes,
+  pickNoteFields,
+  seedThreshold,
+  tripTypeForTrip,
+} from '@/lib/trip-edit';
 import { REMOVED_NOTICE_MS, isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
 import {
   UNDO_FAILED_TITLE,
@@ -47,12 +60,21 @@ import {
 import {
   MAX_DATE_DAYS_OUT,
   addDaysIso,
+  addLegRow,
   adjustReturnDate,
+  defaultHotelDates,
+  firstMessage,
   hasNoErrors,
+  isCustomStay,
+  removeLegRow,
   sanitizeDecimal,
+  startLegs,
   todayIso,
+  tripTypeOptions,
   validateTripFormFields,
+  type FlightLegRow,
   type TripFormErrors,
+  type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
 import { AuroraCard, Button, SegmentedControl, SignBand, type SegmentedOption } from '@/components/aurora';
@@ -64,6 +86,8 @@ import { DateField } from '@/components/aurora/date-field';
 import { SelectField } from '@/components/aurora/select-field';
 import { RemovedOffersSection } from '@/components/aurora/removed-offers-section';
 import { PurchaseRecord } from '@/components/aurora/purchase-record';
+import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
+import { useFeatures } from '@/components/use-features';
 import { invalidateTrip } from '@/lib/trip-queries';
 
 type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
@@ -72,12 +96,6 @@ const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
   { value: 'premium_economy', label: 'Premium' },
   { value: 'business', label: 'Business' },
   { value: 'first', label: 'First' },
-];
-
-type TripType = 'round_trip' | 'one_way';
-const TRIP_TYPE_OPTIONS: SegmentedOption<TripType>[] = [
-  { value: 'round_trip', label: 'Round trip' },
-  { value: 'one_way', label: 'One-way' },
 ];
 
 // 1–9 adults, matching the API bound and web's traveler select.
@@ -94,8 +112,11 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   destination: 'details',
   departDate: 'details',
   returnDate: 'details',
+  legs: 'details',
   tracking: 'flight',
   hotelCity: 'hotel',
+  hotelCheckIn: 'hotel',
+  hotelCheckOut: 'hotel',
 };
 
 export default function EditTripScreen(): React.JSX.Element {
@@ -139,18 +160,25 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   const router = useRouter();
   const api = useApiClient();
   const queryClient = useQueryClient();
+  const features = useFeatures();
 
   // Bound the pickers like web (today … today+359), but let a trip that
   // already departed keep its saved date: the floor drops to that date so
   // renaming an expired trip doesn't force a date change.
   const today = React.useMemo(() => todayIso(), []);
-  const minDepart = trip.depart_date && trip.depart_date < today ? trip.depart_date : today;
+  const savedLegs = React.useMemo(() => formLegsFromTrip(trip), [trip]);
+  const savedFirstDate = savedLegs[0]?.date ?? trip.depart_date;
+  const minDepart = savedFirstDate && savedFirstDate < today ? savedFirstDate : today;
   const maxDate = React.useMemo(() => addDaysIso(today, MAX_DATE_DAYS_OUT), [today]);
 
   const [name, setName] = React.useState(trip.name);
   const [origin, setOrigin] = React.useState(trip.origin_airport);
   const [destination, setDestination] = React.useState(trip.destination_code);
-  const [isRoundTrip, setIsRoundTrip] = React.useState(trip.is_round_trip);
+  const [tripType, setTripType] = React.useState<TripType>(() => tripTypeForTrip(trip));
+  const isRoundTrip = tripType === 'round_trip';
+  const multiCity = tripType === 'multi_city';
+  // Multi-city rows: the saved legs when the trip opens as Multi-city.
+  const [legs, setLegs] = React.useState<FlightLegRow[]>(() => (tripTypeForTrip(trip) === 'multi_city' ? savedLegs : []));
   const [departDate, setDepartDate] = React.useState(trip.depart_date);
   const [returnDate, setReturnDate] = React.useState(trip.return_date ?? '');
   const [adults, setAdults] = React.useState(String(Math.min(9, Math.max(1, trip.adults))));
@@ -183,6 +211,25 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     setHotelEnabled(next.hotel);
   }
   const [hotelCity, setHotelCity] = React.useState(trip.hotel_prefs?.city ?? '');
+  // Multi-city stay: the saved one, else the first and last flight dates.
+  // It follows the flight dates until edited, and a saved stay equal to them
+  // (trip creation always saves one) still follows them.
+  const savedStay = trip.hotel_prefs?.check_in && trip.hotel_prefs.check_out
+    ? { checkIn: trip.hotel_prefs.check_in, checkOut: trip.hotel_prefs.check_out }
+    : null;
+  const [hotelCheckIn, setHotelCheckIn] = React.useState(() => savedStay?.checkIn ?? defaultHotelDates(legs).checkIn);
+  const [hotelCheckOut, setHotelCheckOut] = React.useState(() => savedStay?.checkOut ?? defaultHotelDates(legs).checkOut);
+  const stayTouched = React.useRef(isCustomStay(savedStay, savedLegs));
+  const firstLegDate = legs[0]?.date ?? '';
+  const lastLegDate = legs[legs.length - 1]?.date ?? '';
+  React.useEffect(() => {
+    if (!multiCity || stayTouched.current) return;
+    const stay = defaultHotelDates(legs);
+    setHotelCheckIn(stay.checkIn);
+    setHotelCheckOut(stay.checkOut);
+    // Only the first and last dates decide the default stay.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multiCity, firstLegDate, lastLegDate]);
 
   const [threshold, setThreshold] = React.useState(() => seedThreshold(trip));
 
@@ -201,6 +248,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
       { origin, destination, departDate, returnDate },
     ),
   );
+  const legNotes = multiCity ? legPickNotes(trip, legs) : [];
   const pickNote = (field: 'origin' | 'destination' | 'departDate' | 'returnDate') =>
     pickNotes.has(field) ? (
       <Text style={[styles.pickNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
@@ -213,9 +261,35 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   // Per-field offsets within their card, so a submit scrolls to the invalid
   // *field* (the details card is taller than small screens), not just its card.
   const fieldYs = React.useRef<Partial<Record<keyof TripFormErrors, number>>>({});
+  const legRowYs = React.useRef<number[]>([]);
 
   function clearError(field: keyof TripFormErrors): void {
     setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+  }
+
+  function clearLegError(index: number): void {
+    setErrors((current) =>
+      current.legs?.[index] ? { ...current, legs: current.legs.map((e, i) => (i === index ? undefined : e)) } : current,
+    );
+  }
+
+  function changeTripType(next: TripType): void {
+    setTripType(next);
+    // Multi-city starts with two rows from the route; switching back and
+    // forth keeps the rows already there.
+    if (next === 'multi_city' && legs.length === 0) setLegs(startLegs(origin, destination, departDate));
+    clearError('returnDate');
+    clearError('legs');
+  }
+
+  function changeLeg(index: number, leg: FlightLegRow): void {
+    setLegs((current) => current.map((row, i) => (i === index ? leg : row)));
+    clearLegError(index);
+  }
+
+  function removeLeg(index: number): void {
+    setLegs((current) => removeLegRow(current, index));
+    setErrors((current) => (current.legs ? { ...current, legs: current.legs.filter((_, i) => i !== index) } : current));
   }
 
   function swap(): void {
@@ -246,7 +320,11 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
           destination,
           departDate,
           isRoundTrip,
+          tripType,
           returnDate,
+          legs,
+          hotelCheckIn,
+          hotelCheckOut,
           adults,
           flightEnabled,
           cabin,
@@ -344,11 +422,15 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
         origin,
         destination,
         isRoundTrip,
+        tripType,
+        legs,
         departDate,
         returnDate,
         flightEnabled,
         hotelEnabled,
         hotelCity,
+        hotelCheckIn,
+        hotelCheckOut,
         // A bought side counts as covered, so a booked trip can still be saved.
         flightBought: bought.flight,
         hotelBought: bought.hotel,
@@ -357,9 +439,12 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     );
     setErrors(next);
     if (!hasNoErrors(next)) {
-      const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => next[key]);
+      const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => firstMessage(next[key]));
       const cardY = firstField ? cardYs.current[ERROR_CARD[firstField]] : undefined;
-      const fieldY = firstField ? fieldYs.current[firstField] : undefined;
+      const firstLeg = next.legs?.findIndex(Boolean) ?? -1;
+      const fieldY = firstField
+        ? (fieldYs.current[firstField] ?? 0) + (firstField === 'legs' ? (legRowYs.current[firstLeg] ?? 0) : 0)
+        : undefined;
       scrollRef.current?.scrollTo({ y: Math.max(0, (cardY ?? 0) + (fieldY ?? 0) - 24), animated: true });
       return;
     }
@@ -370,7 +455,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   // may sit scrolled out of view), else the mutation failure.
   const firstErrorMessage =
     (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[])
-      .map((key) => errors[key])
+      .map((key) => firstMessage(errors[key]))
       .find(Boolean) ?? null;
   const submitError = firstErrorMessage
     ?? (mutation.error instanceof ApiError
@@ -396,15 +481,30 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
               <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>Trip details</Text>
               <Text style={[styles.subLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Trip type</Text>
               <SegmentedControl
-                options={TRIP_TYPE_OPTIONS}
-                value={isRoundTrip ? 'round_trip' : 'one_way'}
-                onChange={(v) => {
-                  setIsRoundTrip(v === 'round_trip');
-                  clearError('returnDate');
-                }}
+                // A trip saved as Multi-city keeps the option while the flag is off.
+                options={tripTypeOptions(features.multiCityTrips || tripTypeForTrip(trip) === 'multi_city' || multiCity).map((o) => ({ ...o, testID: `edit-trip-type-${o.value}` }))}
+                value={tripType}
+                onChange={changeTripType}
                 testID="edit-trip-round-trip"
               />
               <View style={{ height: 14 }} />
+              {multiCity ? (
+                <View style={styles.legsWrap} onLayout={(e) => { fieldYs.current.legs = e.nativeEvent.layout.y; }}>
+                  <FlightLegsSection
+                    legs={legs}
+                    errors={errors.legs}
+                    pickNotes={legNotes}
+                    minDate={minDepart}
+                    maxDate={maxDate}
+                    testIDPrefix="edit-trip"
+                    onChange={changeLeg}
+                    onAdd={() => setLegs((current) => addLegRow(current))}
+                    onRemove={removeLeg}
+                    onRowLayout={(index, y) => { legRowYs.current[index] = y; }}
+                  />
+                </View>
+              ) : (
+              <>
               <View style={styles.originFieldWrap} onLayout={(e) => { fieldYs.current.origin = e.nativeEvent.layout.y; }}>
                 <AirportField
                   label="From"
@@ -478,6 +578,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   </View>
                 ) : null}
               </View>
+              </>
+              )}
               <SelectField
                 label="Adults"
                 value={adults}
@@ -573,6 +675,54 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                     maxLength={200}
                     error={errors.hotelCity}
                   />
+                  {multiCity ? (
+                    <View
+                      style={styles.dateRow}
+                      onLayout={(e) => {
+                        fieldYs.current.hotelCheckIn = (fieldYs.current.hotelCity ?? 0) + e.nativeEvent.layout.y;
+                        fieldYs.current.hotelCheckOut = fieldYs.current.hotelCheckIn;
+                      }}
+                    >
+                      <View style={styles.dateCol}>
+                        <DateField
+                          label="Check-in"
+                          value={hotelCheckIn}
+                          onChange={(iso) => {
+                            stayTouched.current = true;
+                            setHotelCheckIn(iso);
+                            if (hotelCheckOut && hotelCheckOut <= iso) setHotelCheckOut(addDaysIso(iso, 1));
+                            clearError('hotelCheckIn');
+                            clearError('hotelCheckOut');
+                          }}
+                          minDate={minDepart}
+                          maxDate={maxDate}
+                          initialMonthDate={legs[0]?.date || undefined}
+                          placeholder="Select date"
+                          testID="edit-trip-hotel-check-in"
+                          accessibilityLabel="Hotel check-in date"
+                          error={errors.hotelCheckIn}
+                        />
+                      </View>
+                      <View style={styles.dateCol}>
+                        <DateField
+                          label="Check-out"
+                          value={hotelCheckOut}
+                          onChange={(iso) => {
+                            stayTouched.current = true;
+                            setHotelCheckOut(iso);
+                            clearError('hotelCheckOut');
+                          }}
+                          minDate={hotelCheckIn ? addDaysIso(hotelCheckIn, 1) : minDepart}
+                          maxDate={maxDate}
+                          initialMonthDate={hotelCheckIn || undefined}
+                          placeholder="Select date"
+                          testID="edit-trip-hotel-check-out"
+                          accessibilityLabel="Hotel check-out date"
+                          error={errors.hotelCheckOut}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </AuroraCard>
@@ -646,6 +796,7 @@ const styles = StyleSheet.create({
   // reset the fields' own zIndex raise to source order).
   originFieldWrap: { zIndex: 6, elevation: 6 },
   destinationFieldWrap: { zIndex: 5, elevation: 5 },
+  legsWrap: { zIndex: 6, elevation: 6 },
   center: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
   retryWrap: { minWidth: 160 },
   // Centred column, capped like wf.css `.narrow` from medium up.

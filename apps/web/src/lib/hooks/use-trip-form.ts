@@ -5,14 +5,30 @@ import { addDays, parseISO } from "date-fns";
 import type {
   TripFormData,
   TripFormErrors,
+  TripFormLeg,
   TripFormSetters,
   TripFormTouched,
   TripPayload,
+  TripPayloadLeg,
+  TripType,
 } from "../../components/trip-form/types";
-import { validateTripForm, hasErrors, tracksNothing } from "../../components/trip-form/validation";
-import { MIN_STAR_RATING_ANY } from "../../components/trip-form/constants";
+import { validateTripForm, hasErrors, tracksNothing, stayDates } from "../../components/trip-form/validation";
+import {
+  MAX_FLIGHT_LEGS,
+  MIN_MULTI_CITY_LEGS,
+  MIN_STAR_RATING_ANY,
+} from "../../components/trip-form/constants";
 import type { TripDetail, CabinClass, StopsMode, RoomSelectionMode, ThresholdType } from "../api";
 import { boughtSides, syncFormPurchases } from "../purchases";
+
+export interface GetPayloadOptions {
+  /**
+   * The trip's flights as saved (edit page). When given, the payload carries
+   * `legs` for any trip type whenever the flights differ from these, so a
+   * multi-city trip can become a round trip or one-way.
+   */
+  originalLegs?: TripPayloadLeg[];
+}
 
 interface UseTripFormReturn {
   formData: TripFormData;
@@ -21,7 +37,38 @@ interface UseTripFormReturn {
   isValid: boolean;
   validate: () => boolean;
   reset: () => void;
-  getPayload: () => TripPayload;
+  getPayload: (options?: GetPayloadOptions) => TripPayload;
+}
+
+/** A new row leaves from where the row above lands, on the same day. */
+export function nextLeg(previous: TripFormLeg | undefined): TripFormLeg {
+  return { origin: previous?.destination ?? "", destination: "", date: previous?.date };
+}
+
+/** Multi-city's first two rows, from the round-trip or one-way fields. */
+function seedLegs(data: TripFormData): TripFormLeg[] {
+  const first = { origin: data.originAirport, destination: data.destinationCode, date: data.departDate };
+  return [first, nextLeg(first)];
+}
+
+/** Two flights where the second reverses the first. */
+function isPlainRoundTrip(legs: { origin: string; destination: string }[]): boolean {
+  return legs.length === 2 && legs[1].origin === legs[0].destination && legs[1].destination === legs[0].origin;
+}
+
+/** Whether a trip's saved flights need Multi-city: not one flight, and not a plain round trip. */
+export function isMultiCityShape(legs: { origin: string; destination: string }[]): boolean {
+  return legs.length > 1 && !isPlainRoundTrip(legs);
+}
+
+function sameLegs(a: TripPayloadLeg[], b: TripPayloadLeg[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (leg, i) =>
+        leg.origin === b[i].origin && leg.destination === b[i].destination && leg.depart_date === b[i].depart_date
+    )
+  );
 }
 
 const getDefaultFormData = (): TripFormData => ({
@@ -29,9 +76,11 @@ const getDefaultFormData = (): TripFormData => ({
   name: "",
   originAirport: "",
   destinationCode: "",
+  tripType: "round_trip",
   isRoundTrip: true,
   departDate: addDays(new Date(), 1),
   returnDate: addDays(new Date(), 8),
+  legs: [],
   adults: "1",
 
   // Tracking
@@ -76,14 +125,34 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
   const hasFlightPrefs = trip.flight_prefs !== null && trip.flight_prefs !== undefined;
   const hasHotelPrefs = trip.hotel_prefs !== null && trip.hotel_prefs !== undefined;
   const bought = boughtSides(trip.purchases);
+  const savedLegs = [...(trip.legs ?? [])].sort((a, b) => a.position - b.position);
+  const multiCity = isMultiCityShape(savedLegs);
+  let tripType: TripType = trip.is_round_trip ? "round_trip" : "one_way";
+  if (multiCity) tripType = "multi_city";
+  else if (savedLegs.length > 0) tripType = savedLegs.length === 2 ? "round_trip" : "one_way";
+  // Hotel dates are kept only when the user moved them off the flight dates;
+  // otherwise they follow the flights as those are edited.
+  const firstDate = savedLegs[0]?.depart_date;
+  const lastDate = savedLegs[savedLegs.length - 1]?.depart_date;
+  const checkIn = trip.hotel_prefs?.check_in;
+  const checkOut = trip.hotel_prefs?.check_out;
+  const customStay = multiCity && checkIn && checkOut && (checkIn !== firstDate || checkOut !== lastDate);
 
   return {
     name: trip.name,
     originAirport: trip.origin_airport,
     destinationCode: trip.destination_code,
-    isRoundTrip: trip.is_round_trip,
+    tripType,
+    isRoundTrip: tripType === "round_trip",
     departDate: trip.depart_date ? parseISO(trip.depart_date) : undefined,
     returnDate: trip.return_date ? parseISO(trip.return_date) : undefined,
+    legs: multiCity
+      ? savedLegs.map((leg) => ({
+          origin: leg.origin,
+          destination: leg.destination,
+          date: parseISO(leg.depart_date),
+        }))
+      : [],
     adults: String(trip.adults),
 
     // A bought side is off whatever its stored flag says; Undo turns it back on.
@@ -108,6 +177,8 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
       minStarRating: trip.hotel_prefs?.min_star_rating != null
         ? String(trip.hotel_prefs.min_star_rating)
         : MIN_STAR_RATING_ANY,
+      checkIn: customStay && checkIn ? parseISO(checkIn) : undefined,
+      checkOut: customStay && checkOut ? parseISO(checkOut) : undefined,
     },
 
     notificationPrefs: {
@@ -146,6 +217,9 @@ export function useTripForm(
   const [errors, setErrors] = useState<TripFormErrors>({});
   const [touched, setTouched] = useState<TripFormTouched>({});
   const allTouchedRef = useRef(false);
+  // The latest form, for setters that read it without being recreated.
+  const formDataRef = useRef(formData);
+  formDataRef.current = formData;
 
   const touch = useCallback((field: keyof TripFormTouched) => {
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
@@ -174,13 +248,82 @@ export function useTripForm(
     () => touch("destinationCode"),
     [touch]
   );
+  const setTripType = useCallback(
+    (value: TripType) =>
+      setFormData((prev) => {
+        if (value === prev.tripType) return prev;
+        if (value === "multi_city") {
+          return {
+            ...prev,
+            tripType: value,
+            isRoundTrip: false,
+            legs: prev.legs.length >= MIN_MULTI_CITY_LEGS ? prev.legs : seedLegs(prev),
+          };
+        }
+        const roundTrip = value === "round_trip";
+        // Leaving Multi-city: the route comes from the rows.
+        const fromLegs =
+          prev.tripType === "multi_city" && prev.legs.length > 0
+            ? {
+                originAirport: prev.legs[0].origin,
+                destinationCode: prev.legs[0].destination,
+                departDate: prev.legs[0].date,
+                returnDate: prev.legs[prev.legs.length - 1].date,
+              }
+            : {};
+        const next = { ...prev, ...fromLegs, tripType: value, isRoundTrip: roundTrip };
+        return roundTrip ? next : { ...next, returnDate: undefined };
+      }),
+    []
+  );
   const setIsRoundTrip = useCallback(
-    (value: boolean) =>
-      setFormData((prev) => ({
-        ...prev,
-        isRoundTrip: value,
-        returnDate: value ? prev.returnDate : undefined,
-      })),
+    (value: boolean) => setTripType(value ? "round_trip" : "one_way"),
+    [setTripType]
+  );
+  // A row's error shows once it is edited; a date change also checks the row below.
+  const [touchedLegs, setTouchedLegs] = useState<ReadonlySet<number>>(new Set());
+  const setLeg = useCallback((index: number, leg: TripFormLeg) => {
+    const legs = formDataRef.current.legs;
+    const dateChanged = legs[index]?.date?.getTime() !== leg.date?.getTime();
+    setTouchedLegs((current) => {
+      const next = new Set(current).add(index);
+      if (dateChanged && index + 1 < legs.length) next.add(index + 1);
+      return next;
+    });
+    setFormData((prev) => ({ ...prev, legs: prev.legs.map((current, i) => (i === index ? leg : current)) }));
+  }, []);
+  const addLeg = useCallback(
+    () =>
+      setFormData((prev) =>
+        prev.legs.length >= MAX_FLIGHT_LEGS
+          ? prev
+          : { ...prev, legs: [...prev.legs, nextLeg(prev.legs[prev.legs.length - 1])] }
+      ),
+    []
+  );
+  const removeLeg = useCallback((index: number) => {
+    setFormData((prev) => {
+      if (index === 0 || prev.legs.length <= MIN_MULTI_CITY_LEGS || index >= prev.legs.length) return prev;
+      return { ...prev, legs: prev.legs.filter((_, i) => i !== index) };
+    });
+    setTouchedLegs((current) => {
+      const next = new Set<number>();
+      for (const i of current) {
+        if (i < index) next.add(i);
+        else if (i > index) next.add(i - 1);
+      }
+      return next;
+    });
+  }, []);
+  const setLegs = useCallback((legs: TripFormLeg[]) => setFormData((prev) => ({ ...prev, legs })), []);
+  const setCheckIn = useCallback(
+    (value: Date | undefined) =>
+      setFormData((prev) => ({ ...prev, hotelPrefs: { ...prev.hotelPrefs, checkIn: value } })),
+    []
+  );
+  const setCheckOut = useCallback(
+    (value: Date | undefined) =>
+      setFormData((prev) => ({ ...prev, hotelPrefs: { ...prev.hotelPrefs, checkOut: value } })),
     []
   );
   const setDepartDate = useCallback(
@@ -346,6 +489,13 @@ export function useTripForm(
       blurOriginAirport,
       blurDestinationCode,
       setIsRoundTrip,
+      setTripType,
+      setLeg,
+      addLeg,
+      removeLeg,
+      setLegs,
+      setCheckIn,
+      setCheckOut,
       setDepartDate,
       setReturnDate,
       setAdults,
@@ -375,6 +525,13 @@ export function useTripForm(
       blurOriginAirport,
       blurDestinationCode,
       setIsRoundTrip,
+      setTripType,
+      setLeg,
+      addLeg,
+      removeLeg,
+      setLegs,
+      setCheckIn,
+      setCheckOut,
       setDepartDate,
       setReturnDate,
       setAdults,
@@ -409,13 +566,15 @@ export function useTripForm(
       // Only show errors for touched fields
       const visibleErrors: TripFormErrors = {};
       for (const key of Object.keys(touched) as (keyof TripFormTouched)[]) {
-        if (touched[key] && allErrors[key]) {
+        if (key !== "legs" && touched[key] && allErrors[key]) {
           visibleErrors[key] = allErrors[key];
         }
       }
+      const legErrors = allErrors.legs?.map((error, i) => (touchedLegs.has(i) ? error : undefined));
+      if (legErrors?.some(Boolean)) visibleErrors.legs = legErrors;
       setErrors(visibleErrors);
     }
-  }, [allErrors, touched]);
+  }, [allErrors, touched, touchedLegs]);
 
   // TODO(task-10): move into validateTripForm
   const trackingError = tracksNothing(formData);
@@ -432,10 +591,11 @@ export function useTripForm(
     setFormData(getDefaultFormData());
     setErrors({});
     setTouched({});
+    setTouchedLegs(new Set());
     allTouchedRef.current = false;
   }, []);
 
-  const getPayload = useCallback((): TripPayload => {
+  const getPayload = useCallback((options: GetPayloadOptions = {}): TripPayload => {
     const {
       flightPrefs,
       hotelPrefs,
@@ -446,16 +606,58 @@ export function useTripForm(
     const thresholdValue = notificationPrefs.emailEnabled
       ? Number.parseFloat(notificationPrefs.thresholdValue)
       : 0;
+    const multiCity = formData.tripType === "multi_city";
+    const code = (value: string) => value.trim().toUpperCase();
+    const origin = code(formData.originAirport);
+    const destination = code(formData.destinationCode);
+
+    // The flights in order, whatever the trip type.
+    let legs: TripPayloadLeg[];
+    if (multiCity) {
+      legs = formData.legs.map((leg) => ({
+        origin: code(leg.origin),
+        destination: code(leg.destination),
+        depart_date: formatDateForApi(leg.date),
+      }));
+    } else {
+      legs = [{ origin, destination, depart_date: formatDateForApi(formData.departDate) }];
+      if (formData.isRoundTrip) {
+        legs.push({ origin: destination, destination: origin, depart_date: formatDateForApi(formData.returnDate) });
+      }
+    }
+    // Create: only Multi-city sends legs. Edit: any type, when the flights changed.
+    let sendLegs = multiCity;
+    if (options.originalLegs) sendLegs = !sameLegs(legs, options.originalLegs);
+
+    const first = legs[0];
+    const last = legs[legs.length - 1];
+    const route = multiCity
+      ? {
+          origin_airport: first.origin,
+          destination_code: first.destination,
+          is_round_trip: last.destination === first.origin,
+          depart_date: first.depart_date,
+          return_date: last.depart_date,
+        }
+      : {
+          origin_airport: origin,
+          destination_code: destination,
+          is_round_trip: formData.isRoundTrip,
+          depart_date: formatDateForApi(formData.departDate),
+          return_date: formData.isRoundTrip ? formatDateForApi(formData.returnDate) : null,
+        };
+    const stay = stayDates(formData);
+    const stayFields = multiCity
+      ? {
+          check_in: stay.checkIn ? formatDateForApi(stay.checkIn) : null,
+          check_out: stay.checkOut ? formatDateForApi(stay.checkOut) : null,
+        }
+      : { check_in: null, check_out: null };
 
     return {
       name: formData.name.trim(),
-      origin_airport: formData.originAirport.trim().toUpperCase(),
-      destination_code: formData.destinationCode.trim().toUpperCase(),
-      is_round_trip: formData.isRoundTrip,
-      depart_date: formatDateForApi(formData.departDate),
-      return_date: formData.isRoundTrip
-        ? formatDateForApi(formData.returnDate)
-        : null,
+      ...route,
+      ...(sendLegs ? { legs } : {}),
       adults: parseNumber(formData.adults, 1),
       track_flights: trackFlights,
       track_hotels: trackHotels,
@@ -479,6 +681,7 @@ export function useTripForm(
               hotelPrefs.minStarRating && hotelPrefs.minStarRating !== MIN_STAR_RATING_ANY
                 ? parseNumber(hotelPrefs.minStarRating, 0) || null
                 : null,
+            ...stayFields,
           }
         : null,
       notification_prefs: {

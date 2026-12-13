@@ -119,6 +119,35 @@ services:
       TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:-temporal:7233}
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-vacation-price-tracker-tasks}
+      WORKER_ROLE: main
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    logging: *default-logging
+
+  # The ITA Matrix queue (multi-city fares), one search at a time. It runs on
+  # the host's network, not the compose bridge: Matrix sends nothing for up to
+  # a minute while it searches, and on this WSL host the Docker bridge drops a
+  # connection that sits idle that long (the same search succeeds from the host
+  # and times out from a bridged container). So it reaches db, redis and
+  # temporal through their loopback ports above, not by service name.
+  worker-matrix:
+    image: ghcr.io/ethanasm/vpt-worker:${IMAGE_TAG:-latest}
+    container_name: vpt-prod-worker-matrix
+    restart: unless-stopped
+    network_mode: host
+    env_file: ../.env.prod
+    environment:
+      DATABASE_URL: ${MATRIX_WORKER_DATABASE_URL:-postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@127.0.0.1:5436/vacation_tracker}
+      REDIS_URL: redis://127.0.0.1:6381/0
+      TEMPORAL_ADDRESS: 127.0.0.1:7235
+      TEMPORAL_NAMESPACE: default
+      TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-vacation-price-tracker-tasks}
+      WORKER_ROLE: matrix
     depends_on:
       db:
         condition: service_healthy

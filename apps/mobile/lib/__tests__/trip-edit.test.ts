@@ -1,6 +1,14 @@
 import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTripUpdate, pickNoteFields, seedThreshold, type TripEditForm } from '../trip-edit';
+import {
+  buildTripUpdate,
+  formLegsFromTrip,
+  legPickNotes,
+  pickNoteFields,
+  seedThreshold,
+  tripTypeForTrip,
+  type TripEditForm,
+} from '../trip-edit';
 import type { components } from '../api/types';
 
 type TripDetail = components['schemas']['TripDetail'];
@@ -18,6 +26,7 @@ function makeTrip(overrides: Partial<TripDetail> = {}): TripDetail {
     track_flights: true,
     track_hotels: true,
     is_round_trip: true,
+    flights_paused: false,
     adults: 2,
     flight_prefs: {
       airlines: ['UA', 'AS'],
@@ -54,7 +63,9 @@ function seededForm(overrides: Partial<TripEditForm> = {}): TripEditForm {
     destination: 'OGG',
     departDate: '2026-09-10',
     isRoundTrip: true,
+    tripType: 'round_trip',
     returnDate: '2026-09-17',
+    legs: [],
     adults: '2',
     flightEnabled: true,
     cabin: 'economy',
@@ -83,6 +94,8 @@ test('a rename-only edit preserves every pref field the form does not expose', (
     preferred_room_types: ['Suite'],
     preferred_views: ['Ocean'],
     min_star_rating: 4,
+    check_in: null,
+    check_out: null,
   });
   assert.deepEqual(body.notification_prefs, {
     threshold_type: 'flight_total',
@@ -122,6 +135,8 @@ test('a trip without saved prefs gets the create-form defaults', () => {
     preferred_room_types: [],
     preferred_views: [],
     min_star_rating: null,
+    check_in: null,
+    check_out: null,
   });
   assert.deepEqual(body.notification_prefs, {
     threshold_type: 'trip_total',
@@ -156,7 +171,10 @@ test('normalization: trims + uppercases codes, clamps adults to 1–9, blank ret
 });
 
 test('the round-trip toggle wins over a lingering return date', () => {
-  const body = buildTripUpdate(makeTrip(), seededForm({ isRoundTrip: false, returnDate: '2026-09-17' }));
+  const body = buildTripUpdate(
+    makeTrip(),
+    seededForm({ isRoundTrip: false, tripType: 'one_way', returnDate: '2026-09-17' }),
+  );
   assert.equal(body.is_round_trip, false);
   assert.equal(body.return_date, null);
 });
@@ -198,5 +216,101 @@ describe('pickNoteFields', () => {
 
   it('a trip without legs never warns', () => {
     assert.deepEqual(pickNoteFields({} as TripDetail, saved, { ...saved, origin: 'OAK' }), []);
+  });
+});
+
+describe('legs on edit', () => {
+  const tripLeg = (position: number, origin: string, destination: string, depart_date: string, picked_key: string | null = null) => ({
+    id: `leg-${position}`,
+    position,
+    origin,
+    destination,
+    depart_date,
+    ticket_id: 't-0',
+    picked_key,
+    picked_label: null,
+    board: null,
+  });
+  const multiCityTrip = makeTrip({
+    origin_airport: 'SFO',
+    destination_code: 'NRT',
+    depart_date: '2027-05-04',
+    return_date: '2027-05-18',
+    legs: [
+      tripLeg(0, 'SFO', 'NRT', '2027-05-04', 'k0'),
+      tripLeg(1, 'NRT', 'KIX', '2027-05-10'),
+      tripLeg(2, 'KIX', 'SFO', '2027-05-18'),
+    ],
+  });
+  const savedRows = [
+    { origin: 'SFO', destination: 'NRT', date: '2027-05-04' },
+    { origin: 'NRT', destination: 'KIX', date: '2027-05-10' },
+    { origin: 'KIX', destination: 'SFO', date: '2027-05-18' },
+  ];
+  const multiForm = (legs = savedRows) =>
+    seededForm({ tripType: 'multi_city', isRoundTrip: false, legs, hotelCheckIn: '2027-05-05', hotelCheckOut: '2027-05-18' });
+
+  it('opens a trip as Multi-city only when its legs are not a plain round trip or one-way', () => {
+    assert.equal(tripTypeForTrip(multiCityTrip), 'multi_city');
+    assert.equal(
+      tripTypeForTrip(makeTrip({ legs: [tripLeg(0, 'SFO', 'OGG', '2026-09-10'), tripLeg(1, 'OGG', 'SFO', '2026-09-17')] })),
+      'round_trip',
+    );
+    assert.equal(tripTypeForTrip(makeTrip({ legs: [tripLeg(0, 'SFO', 'OGG', '2026-09-10')] })), 'one_way');
+    assert.equal(tripTypeForTrip(makeTrip({ legs: [] })), 'round_trip');
+    assert.equal(tripTypeForTrip(makeTrip({ legs: undefined, is_round_trip: false })), 'one_way');
+  });
+
+  it('seeds the flight rows from the legs in order', () => {
+    assert.deepEqual(formLegsFromTrip(multiCityTrip), savedRows);
+    assert.deepEqual(formLegsFromTrip(makeTrip({ legs: [] })), []);
+  });
+
+  it('sends changed Multi-city legs, the route they describe, and the hotel stay', () => {
+    const edited = savedRows.map((row, i) => (i === 1 ? { ...row, destination: 'kix ', date: '2027-05-11' } : row));
+    const body = buildTripUpdate(multiCityTrip, multiForm(edited));
+    assert.deepEqual(body.legs, [
+      { origin: 'SFO', destination: 'NRT', depart_date: '2027-05-04' },
+      { origin: 'NRT', destination: 'KIX', depart_date: '2027-05-11' },
+      { origin: 'KIX', destination: 'SFO', depart_date: '2027-05-18' },
+    ]);
+    assert.equal(body.origin_airport, 'SFO');
+    assert.equal(body.destination_code, 'NRT');
+    assert.equal(body.depart_date, '2027-05-04');
+    assert.equal(body.return_date, '2027-05-18');
+    assert.equal(body.is_round_trip, true);
+    assert.equal(body.hotel_prefs?.check_in, '2027-05-05');
+    assert.equal(body.hotel_prefs?.check_out, '2027-05-18');
+  });
+
+  it('leaves unchanged Multi-city legs and the route out, so a rename works with the flag off', () => {
+    const body = buildTripUpdate(multiCityTrip, multiForm());
+    assert.ok(!('legs' in body));
+    assert.ok(!('origin_airport' in body));
+    assert.ok(!('depart_date' in body));
+    assert.ok(!('return_date' in body));
+    assert.ok(!('is_round_trip' in body));
+  });
+
+  it('sends two reversed legs for a round trip and one for a one-way', () => {
+    const round = buildTripUpdate(multiCityTrip, seededForm({ origin: 'SFO', destination: 'NRT', departDate: '2027-05-04', returnDate: '2027-05-18' }));
+    assert.deepEqual(round.legs, [
+      { origin: 'SFO', destination: 'NRT', depart_date: '2027-05-04' },
+      { origin: 'NRT', destination: 'SFO', depart_date: '2027-05-18' },
+    ]);
+    const oneWay = buildTripUpdate(
+      multiCityTrip,
+      seededForm({ tripType: 'one_way', isRoundTrip: false, origin: 'SFO', destination: 'NRT', departDate: '2027-05-04' }),
+    );
+    assert.deepEqual(oneWay.legs, [{ origin: 'SFO', destination: 'NRT', depart_date: '2027-05-04' }]);
+    assert.equal(oneWay.return_date, null);
+  });
+
+  it('notes a changed row only when its flight has a pick', () => {
+    const edited = savedRows.map((row) => ({ ...row, date: '2027-05-19' }));
+    assert.deepEqual(legPickNotes(multiCityTrip, savedRows), [false, false, false]);
+    assert.deepEqual(legPickNotes(multiCityTrip, edited), [true, false, false]);
+    // A row added past the saved legs has no pick to clear.
+    assert.deepEqual(legPickNotes(multiCityTrip, [...savedRows, savedRows[0]]), [false, false, false, false]);
   });
 });

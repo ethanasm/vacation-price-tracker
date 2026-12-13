@@ -1,8 +1,10 @@
-"""Pick a flight for a leg, and book a leg on its own ticket.
+"""Pick a flight for a leg, book a leg on its own ticket, load a leg's list.
 
-Both write at once and start the trip's normal price check, so the new price
-arrives as an ordinary snapshot. Both answer with the trip detail body, the
-same one ``GET /v1/trips/{trip_id}`` returns. Gated by the ``multi_city_trips``
+Pick and grouping write at once and start the trip's normal price check, so
+the new price arrives as an ordinary snapshot. Both answer with the trip
+detail body, the same one ``GET /v1/trips/{trip_id}`` returns. Loading a
+multi-city leg's list starts a search in the background and answers 202; the
+list appears on the leg's board. All are gated by the ``multi_city_trips``
 flag: with it off the server refuses, whatever a client believes.
 """
 
@@ -11,12 +13,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.errors import (
     FlightsBought,
+    MultiCityDisabled,
+    NotMultiCityLeg,
     OfferNotFound,
     OneFlightTrip,
     PicksDisabled,
@@ -34,7 +38,7 @@ from app.routers.trips import clear_alert_marker, trip_detail_response
 from app.schemas.base import APIResponse
 from app.schemas.trip import LegGroupingUpdate, LegPickUpdate, TripDetailResponse
 from app.services.leg_boards import label_from_key
-from app.services.temporal import trigger_price_check_workflow
+from app.services.temporal import trigger_leg_board_workflow, trigger_price_check_workflow
 from app.services.trip_legs import ensure_trip_legs, set_separate
 
 logger = logging.getLogger(__name__)
@@ -127,10 +131,11 @@ async def pick_flight(
     leg.picked_label = str(option.get("label") or label_from_key(payload.key))[:200]
     leg.picked_at = now
 
+    # ``assumes`` names the other legs of this leg's ticket by their index on it.
     assumes = option.get("assumes") if isinstance(option.get("assumes"), dict) else {}
-    by_position = {str(item.position): item for item in shape.legs}
-    for position, key in assumes.items():
-        other = by_position.get(str(position))
+    by_index = {str(index): item for index, item in enumerate(shape.legs_of(leg.ticket_id))}
+    for index, key in assumes.items():
+        other = by_index.get(str(index))
         if other is None or other.id == leg.id or other.picked_key or not isinstance(key, str):
             continue
         named = _find(await _newest_board(db, other.id), key)
@@ -164,3 +169,33 @@ async def set_leg_grouping(
         data, _ = await trip_detail_response(db, trip)
         return APIResponse(data=data)
     return await _respond(db, trip)
+
+
+@router.post(
+    "/v1/trips/{trip_id}/legs/{leg_id}/board",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_class=Response,
+)
+async def load_leg_board(
+    trip_id: uuid.UUID,
+    leg_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+) -> Response:
+    """List a multi-city leg's alternatives (its board lists only the pick until then).
+
+    The search runs in the background; the board on trip detail fills in when
+    it is done. A search already running for the leg still answers 202.
+    """
+    trip = await _owned_trip(db, trip_id, current_user)
+    if not await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS):
+        raise MultiCityDisabled()
+    shape = await ensure_trip_legs(db, trip)
+    leg = next((item for item in shape.legs if item.id == leg_id), None)
+    if leg is None:
+        raise TripNotFound()
+    ticket = next((item for item in shape.tickets if item.id == leg.ticket_id), None)
+    if ticket is None or ticket.kind != "multi_city":
+        raise NotMultiCityLeg()
+    await trigger_leg_board_workflow(trip.id, leg.id)
+    return Response(status_code=status.HTTP_202_ACCEPTED)

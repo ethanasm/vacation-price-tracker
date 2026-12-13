@@ -26,6 +26,11 @@ class CacheKeys:
         """Key for hotel search results."""
         return f"hotel:{location}:{checkin}:{checkout}"
 
+    @staticmethod
+    def matrix_api_key() -> str:
+        """Key for the ITA Matrix browser key read from its script bundle (24h TTL)."""
+        return "matrix:api_key"
+
     # User session management
     @staticmethod
     def user_session(user_id: str) -> str:

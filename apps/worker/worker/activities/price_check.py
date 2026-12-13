@@ -38,7 +38,7 @@ from app.services.flight_provider import (
     get_flight_provider_name,
 )
 from app.services.flight_provider import search_flights as run_flight_search
-from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
 from sqlalchemy import delete, func, tuple_
 from sqlmodel import select
 from temporalio import activity
@@ -190,6 +190,8 @@ async def load_trip_details(trip_id: str) -> TripDetails:
 
         track_flights = trip.track_flights and "flight" not in bought_kinds
         ticket_fields = await _ticket_fields(session, trip, track_flights)
+        if ticket_fields["pricing_path"] == "paused":
+            track_flights = False
         owner_email = (await session.execute(select(User.email).where(User.id == trip.user_id))).scalars().first()
 
         logger.info(
@@ -223,6 +225,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
                 "preferred_room_types": hotel_prefs.preferred_room_types,
                 "preferred_views": hotel_prefs.preferred_views,
                 "min_star_rating": hotel_prefs.min_star_rating,
+                **_stay(trip, hotel_prefs),
             }
             if hotel_prefs
             else None,
@@ -235,10 +238,17 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
 
     ``legs`` (one activity per ticket) when the ``multi_city_trips`` flag is on
     and flights are still tracked; ``legacy`` (the trip-level fetch) otherwise.
+    With the flag off, a trip with a multi-city ticket is ``paused``: the
+    trip-level fetch cannot price it, so its flights are not fetched at all.
     Creates the trip's legs on first touch, like the API's readers.
     """
-    if not track_flights or not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
+    if not track_flights:
         return {"pricing_path": "legacy"}
+    if not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
+        # The legs decide, not the tickets: multi-city legs split onto one-way
+        # tickets still cannot be priced from the summary route.
+        live = (await load_live(session, [trip.id])).get(trip.id)
+        return {"pricing_path": "legacy" if live is None or not live.legs or is_plain(live.legs) else "paused"}
     shape = await ensure_trip_legs(session, trip)
     await session.commit()
     excluded = (
@@ -272,6 +282,7 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
     ]
     return {
         "pricing_path": "legs",
+        "plain": not shape.legs or is_plain(shape.legs),
         "tickets": tickets,
         "flight_basis_key": flight_basis_key(shape),
         "excluded_flight_keys": sorted(excluded),
@@ -564,6 +575,18 @@ def _extract_skiplagged_flight_offers(response: dict[str, Any]) -> list[dict[str
     return [f for f in flights_raw if isinstance(f, dict)]
 
 
+def _stay(trip: Trip, hotel_prefs: TripHotelPrefs) -> dict[str, str | None]:
+    """The hotel stay for the payload, as ISO dates."""
+    check_in, check_out = stay_dates(trip, hotel_prefs)
+    return {"check_in": check_in.isoformat(), "check_out": check_out.isoformat() if check_out else None}
+
+
+def _stay_of(trip: TripDetails) -> tuple[str, str | None]:
+    """Check-in and check-out for a payload; ones recorded before stay dates use the trip's."""
+    prefs = trip.get("hotel_prefs") or {}
+    return prefs.get("check_in") or trip["depart_date"], prefs.get("check_out", trip.get("return_date"))
+
+
 @activity.defn
 @observe(name="worker.fetch_hotels")
 @_billed_to_owner
@@ -571,7 +594,8 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
     """Fetch hotel offers from Skiplagged MCP or mock data."""
     _set_trip_trace_context(trip, "fetch_hotels")
     hotel_prefs = trip.get("hotel_prefs")
-    if not hotel_prefs or not trip.get("return_date"):
+    checkin, checkout = _stay_of(trip)
+    if not hotel_prefs or not checkout:
         logger.info(
             "Skipping hotel fetch for trip_id=%s (hotel_prefs=%s, return_date=%s)",
             trip["trip_id"],
@@ -600,8 +624,8 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
         city_query = (hotel_prefs.get("city") or "").strip() or trip["destination_code"]
         response = mock_hotel_search(
             city=city_query,
-            checkin=trip["depart_date"],
-            checkout=trip["return_date"],
+            checkin=checkin,
+            checkout=checkout,
             adults=adults,
             rooms=hotel_prefs["rooms"],
         )
@@ -624,8 +648,8 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
         client = SkiplaggedClient()
         hotel_result = await client.search_hotels_all(
             city=city_query,
-            checkin=trip["depart_date"],
-            checkout=trip["return_date"],
+            checkin=checkin,
+            checkout=checkout,
             adults=adults,
             rooms=hotel_prefs["rooms"],
             max_pages=4,
@@ -1071,6 +1095,7 @@ def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[PriceT
                     trip_id=snapshot.trip_id,
                     created_at=snapshot.created_at,
                     offers=board["offers"],
+                    partial=bool(board.get("partial", False)),
                 )
             )
 

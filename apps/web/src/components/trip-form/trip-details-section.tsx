@@ -15,7 +15,8 @@ import {
 } from "../ui/select";
 import { TRAVELER_COUNTS } from "./constants";
 import { AirportAutocomplete, type Location } from "./airport-autocomplete";
-import type { TripFormErrors } from "./types";
+import { FlightLegsSection } from "./flight-legs-section";
+import type { TripFormErrors, TripFormLeg, TripType } from "./types";
 import styles from "./form-section.module.css";
 
 export interface TripDetailsSectionProps {
@@ -39,7 +40,22 @@ export interface TripDetailsSectionProps {
   searchLocations: (query: string) => Location[];
   /** Which of the trip's flights have a pick (edit page): changing one clears it. */
   pickedLegs?: { departure: boolean; return: boolean };
+  /** Offer Multi-city as a third trip type (the multi_city_trips flag; never in chat). */
+  allowMultiCity: boolean;
+  /** The trip type; without it the switch follows isRoundTrip. */
+  tripType?: TripType;
+  /** Called with the chosen type; without it the switch calls onIsRoundTripChange. */
+  onTripTypeChange?: (value: TripType) => void;
+  /** The Multi-city rows and their handlers. */
+  legs?: TripFormLeg[];
+  /** Positions of saved Multi-city flights that have a pick (edit page). */
+  pickedPositions?: number[];
+  onLegChange?: (index: number, leg: TripFormLeg) => void;
+  onAddLeg?: () => void;
+  onRemoveLeg?: (index: number) => void;
 }
+
+const noop = () => {};
 
 type EditedField = "origin" | "destination" | "depart" | "return";
 
@@ -65,7 +81,27 @@ export function TripDetailsSection({
   onAdultsChange,
   searchLocations,
   pickedLegs,
+  allowMultiCity,
+  tripType,
+  onTripTypeChange,
+  legs = [],
+  pickedPositions = [],
+  onLegChange = noop,
+  onAddLeg = noop,
+  onRemoveLeg = noop,
 }: TripDetailsSectionProps) {
+  const type: TripType = tripType ?? (isRoundTrip ? "round_trip" : "one_way");
+  const multiCity = type === "multi_city";
+  const typeOptions: { value: TripType; label: string }[] = [
+    { value: "round_trip", label: "Round trip" },
+    { value: "one_way", label: "One-way" },
+  ];
+  // A trip already Multi-city keeps the option, so the switch shows what it is.
+  if (allowMultiCity || multiCity) typeOptions.push({ value: "multi_city", label: "Multi-city" });
+  const changeType = (value: TripType) => {
+    if (onTripTypeChange) onTripTypeChange(value);
+    else onIsRoundTripChange(value === "round_trip");
+  };
   const today = new Date();
   const maxDate = addDays(today, 359);
   const [edited, setEdited] = useState<ReadonlySet<EditedField>>(new Set());
@@ -105,98 +141,112 @@ export function TripDetailsSection({
           )}
         </div>
 
-        {/* Airports */}
-        <div className={styles.gridTwo}>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel} htmlFor="origin">
-              From (Airport)
-            </Label>
-            <AirportAutocomplete
-              id="origin"
-              value={originAirport}
-              onChange={(value) => {
-                markEdited("origin");
-                onOriginAirportChange(value);
-              }}
-              onBlur={onOriginAirportBlur}
-              placeholder="Search airports..."
-              icon="departure"
-              searchLocations={searchLocations}
-            />
-            <span
-              className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
-              data-empty={!errors.originAirport}
-            >
-              {errors.originAirport ?? "\u00a0"}
-            </span>
-            {pickNote("origin")}
-          </div>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel} htmlFor="destination">
-              To (Airport)
-            </Label>
-            <AirportAutocomplete
-              id="destination"
-              value={destinationCode}
-              onChange={(value) => {
-                markEdited("destination");
-                onDestinationCodeChange(value);
-              }}
-              onBlur={onDestinationCodeBlur}
-              placeholder="Search airports..."
-              icon="arrival"
-              searchLocations={searchLocations}
-            />
-            <span
-              className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
-              data-empty={!errors.destinationCode}
-            >
-              {errors.destinationCode ?? "\u00a0"}
-            </span>
-            {pickNote("destination")}
-          </div>
-        </div>
-
-        {/* Dates */}
-        <div className={styles.gridTwo}>
-          <div className={styles.field}>
-            <Label className={styles.fieldLabel}>Departure Date</Label>
-            <DatePicker
-              date={departDate}
-              onSelect={(value) => {
-                markEdited("depart");
-                onDepartDateChange(value);
-              }}
-              placeholder="Select departure"
-              fromDate={today}
-              toDate={maxDate}
-            />
-            {errors.departDate && (
-              <span className={styles.fieldError}>{errors.departDate}</span>
-            )}
-            {pickNote("depart")}
-          </div>
-          {isRoundTrip && (
+        {multiCity ? (
+          <FlightLegsSection
+            legs={legs}
+            errors={errors.legs}
+            pickedPositions={pickedPositions}
+            onChange={onLegChange}
+            onAdd={onAddLeg}
+            onRemove={onRemoveLeg}
+            searchLocations={searchLocations}
+          />
+        ) : (
+          <>
+          {/* Airports */}
+          <div className={styles.gridTwo}>
             <div className={styles.field}>
-              <Label className={styles.fieldLabel}>Return Date</Label>
-              <DatePicker
-                date={returnDate}
-                onSelect={(value) => {
-                  markEdited("return");
-                  onReturnDateChange(value);
+              <Label className={styles.fieldLabel} htmlFor="origin">
+                From (Airport)
+              </Label>
+              <AirportAutocomplete
+                id="origin"
+                value={originAirport}
+                onChange={(value) => {
+                  markEdited("origin");
+                  onOriginAirportChange(value);
                 }}
-                placeholder="Select return"
-                fromDate={departDate || today}
-                toDate={maxDate}
-                defaultMonth={departDate}
+                onBlur={onOriginAirportBlur}
+                placeholder="Search airports..."
+                icon="departure"
+                searchLocations={searchLocations}
               />
-              {errors.returnDate && (
-                <span className={styles.fieldError}>{errors.returnDate}</span>
-              )}
-              {pickNote("return")}
+              <span
+                className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
+                data-empty={!errors.originAirport}
+              >
+                {errors.originAirport ?? "\u00a0"}
+              </span>
+              {pickNote("origin")}
             </div>
-          )}
-        </div>
+            <div className={styles.field}>
+              <Label className={styles.fieldLabel} htmlFor="destination">
+                To (Airport)
+              </Label>
+              <AirportAutocomplete
+                id="destination"
+                value={destinationCode}
+                onChange={(value) => {
+                  markEdited("destination");
+                  onDestinationCodeChange(value);
+                }}
+                onBlur={onDestinationCodeBlur}
+                placeholder="Search airports..."
+                icon="arrival"
+                searchLocations={searchLocations}
+              />
+              <span
+                className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
+                data-empty={!errors.destinationCode}
+              >
+                {errors.destinationCode ?? "\u00a0"}
+              </span>
+              {pickNote("destination")}
+            </div>
+          </div>
+
+          {/* Dates */}
+          <div className={styles.gridTwo}>
+            <div className={styles.field}>
+              <Label className={styles.fieldLabel}>Departure Date</Label>
+              <DatePicker
+                date={departDate}
+                onSelect={(value) => {
+                  markEdited("depart");
+                  onDepartDateChange(value);
+                }}
+                placeholder="Select departure"
+                fromDate={today}
+                toDate={maxDate}
+              />
+              {errors.departDate && (
+                <span className={styles.fieldError}>{errors.departDate}</span>
+              )}
+              {pickNote("depart")}
+            </div>
+            {isRoundTrip && (
+              <div className={styles.field}>
+                <Label className={styles.fieldLabel}>Return Date</Label>
+                <DatePicker
+                  date={returnDate}
+                  onSelect={(value) => {
+                    markEdited("return");
+                    onReturnDateChange(value);
+                  }}
+                  placeholder="Select return"
+                  fromDate={departDate || today}
+                  toDate={maxDate}
+                  defaultMonth={departDate}
+                />
+                {errors.returnDate && (
+                  <span className={styles.fieldError}>{errors.returnDate}</span>
+                )}
+                {pickNote("return")}
+              </div>
+            )}
+          </div>
+          </>
+        )}
 
         {/* Travelers and Round Trip */}
         <div className={styles.gridTwo}>
@@ -217,15 +267,7 @@ export function TripDetailsSection({
           </div>
           <div className={styles.field}>
             <Label className={styles.fieldLabel}>Trip Type</Label>
-            <Segmented
-              label="Trip type"
-              value={isRoundTrip ? "round_trip" : "one_way"}
-              options={[
-                { value: "round_trip", label: "Round trip" },
-                { value: "one_way", label: "One-way" },
-              ]}
-              onChange={(value) => onIsRoundTripChange(value === "round_trip")}
-            />
+            <Segmented label="Trip type" value={type} options={typeOptions} onChange={changeType} />
           </div>
         </div>
       </div>

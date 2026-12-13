@@ -37,6 +37,7 @@ from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.redis import redis_client
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.trip_prefs import TripHotelPrefs
 from app.schemas.insights import InsightsResponse, SideInsight, SparkPoint, TripInsight
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, BoughtSide, Exclusions, OfferKind, load_exclusions
 from app.services.insights import (
@@ -57,7 +58,7 @@ from app.services.insights import (
 from app.services.offers import parse_snapshot_offers
 from app.services.purchases import format_money, has_side_to_track
 from app.services.snapshot_prices import snapshot_prices
-from app.services.trip_legs import flight_basis_key, load_live
+from app.services.trip_legs import flight_basis_key, load_live, stay_dates
 
 logger = logging.getLogger(__name__)
 
@@ -105,8 +106,12 @@ def _part(value: Decimal | date | str | None) -> str:
 
 
 def _encode(flight: Decimal | None, hotel: Decimal | None, sig: Signature) -> str:
-    """``{flight}|{hotel}|{origin},{destination},{depart},{return}|{basis}``; empty is None or unknown."""
-    fields = ",".join(_part(v) for v in (sig.origin, sig.destination, sig.depart, sig.return_))
+    """``{flight}|{hotel}|{origin},{destination},{depart},{return},{check_in},{check_out}|{basis}``.
+
+    Empty is None or unknown. Memos written before stay dates have four fields.
+    """
+    parts = (sig.origin, sig.destination, sig.depart, sig.return_, sig.check_in, sig.check_out)
+    fields = ",".join(_part(v) for v in parts)
     return f"{_part(flight)}|{_part(hotel)}|{fields}|{_part(sig.basis_key)}"
 
 
@@ -116,7 +121,10 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
         return None
     try:
         flight, hotel, fields, basis = value.split("|")
-        origin, destination, depart, return_ = fields.split(",")
+        dates = fields.split(",")
+        if len(dates) == 4:
+            dates += ["", ""]
+        origin, destination, depart, return_, check_in, check_out = dates
         return (
             Decimal(flight) if flight else None,
             Decimal(hotel) if hotel else None,
@@ -126,6 +134,8 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
                 date.fromisoformat(depart) if depart else None,
                 date.fromisoformat(return_) if return_ else None,
                 basis or None,
+                date.fromisoformat(check_in) if check_in else None,
+                date.fromisoformat(check_out) if check_out else None,
             ),
         )
     except (ValueError, InvalidOperation):
@@ -218,6 +228,7 @@ def card_fingerprint(
     *,
     now: datetime,
     basis_key: str | None = None,
+    stay: tuple[date, date | None] | None = None,
 ) -> str:
     """A hash of everything a trip's card depends on, today."""
     latest_id, latest_at = latest if latest is not None else (None, None)
@@ -238,6 +249,7 @@ def card_fingerprint(
                 "depart_date": trip.depart_date.isoformat(),
                 "return_date": trip.return_date.isoformat() if trip.return_date else None,
                 "is_round_trip": trip.is_round_trip,
+                "stay": [_part(day) for day in stay] if stay else None,
             },
             "latest": {
                 "id": str(latest_id) if latest_id else None,
@@ -295,6 +307,7 @@ def _side(
     *,
     now: datetime,
     basis_key: str | None = None,
+    stay: tuple[date, date | None] | None = None,
 ) -> SideInsight:
     """One side's read from the trip's rows (newest first), cut at a search change."""
     newest_at = rows[0][0] if rows else None
@@ -302,7 +315,8 @@ def _side(
     route = None
     if bought is None:
         price_at = 1 if kind == "flight" else 2
-        run = current_run([(row[0], row[price_at], row[3]) for row in rows], trip_signature(trip, basis_key), kind)
+        signature = trip_signature(trip, basis_key, stay if kind == "hotel" else None)
+        run = current_run([(row[0], row[price_at], row[3]) for row in rows], signature, kind)
         if kind == "flight" and run and newest_at is not None:
             # The run is the newest len(run) rows: Google's band is read from those only.
             route = latest_route_band([(row[0], row[4]) for row in rows[: len(run)]], newest_at)
@@ -319,6 +333,7 @@ def _build_card(
     *,
     now: datetime,
     basis_key: str | None = None,
+    stay: tuple[date, date | None] | None = None,
 ) -> TripInsight:
     rows = sorted(rows, key=lambda row: as_utc(row[0]), reverse=True)
     bought = exclusions.bought
@@ -337,7 +352,7 @@ def _build_card(
         if trip.track_flights or flight_bought:
             flights = _side("flight", rows, trip, flight_bought, now=now, basis_key=basis_key)
         if trip.track_hotels or hotel_bought:
-            hotels = _side("hotel", rows, trip, hotel_bought, now=now)
+            hotels = _side("hotel", rows, trip, hotel_bought, now=now, stay=stay)
 
     if all_booked and paid_total is not None:
         headline = f"Everything's booked · {format_money(paid_total)} paid"
@@ -374,6 +389,24 @@ async def _current_basis_keys(session: AsyncSession, trips: Sequence[Trip]) -> d
     return {trip_id: flight_basis_key(shape) for trip_id, shape in shapes.items()}
 
 
+async def _stays(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, tuple[date, date | None]]:
+    """Each trip's hotel stay (``stay_dates``), for trips that track hotels."""
+    tracked = [trip for trip in trips if trip.track_hotels]
+    if not tracked:
+        return {}
+    prefs = {
+        row.trip_id: row
+        for row in (
+            await session.execute(
+                select(TripHotelPrefs).where(TripHotelPrefs.trip_id.in_([trip.id for trip in tracked]))  # type: ignore[attr-defined]
+            )
+        )
+        .scalars()
+        .all()
+    }
+    return {trip.id: stay_dates(trip, prefs.get(trip.id)) for trip in tracked}
+
+
 async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: datetime | None = None) -> InsightsResponse:
     """The user's insight cards: active trips departing today (UTC) or later, soonest first."""
     now = as_utc(now) if now is not None else datetime.now(UTC)
@@ -396,11 +429,17 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
     latest = await _latest_snapshots(session, trip_ids)
     exclusions = await load_exclusions(session, trip_ids)
     basis = await _current_basis_keys(session, trips)
+    stays = await _stays(session, trips)
     keys = {
         trip.id: CacheKeys.insights_card(
             str(trip.id),
             card_fingerprint(
-                trip, latest.get(trip.id), exclusions.get(trip.id, EMPTY_EXCLUSIONS), now=now, basis_key=basis.get(trip.id)
+                trip,
+                latest.get(trip.id),
+                exclusions.get(trip.id, EMPTY_EXCLUSIONS),
+                now=now,
+                basis_key=basis.get(trip.id),
+                stay=stays.get(trip.id),
             ),
         )
         for trip in trips
@@ -422,6 +461,7 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
                 exclusions.get(trip.id, EMPTY_EXCLUSIONS),
                 now=now,
                 basis_key=basis.get(trip.id),
+                stay=stays.get(trip.id),
             )
             cards[trip.id] = card
             await cache.call("set", keys[trip.id], card.model_dump_json(), ex=int(CARD_TTL.total_seconds()))

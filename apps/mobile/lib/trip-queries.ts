@@ -37,6 +37,14 @@ export function invalidateTrip(queryClient: QueryClient, tripId: string): Promis
 }
 
 /**
+ * Re-reads one trip's detail and nothing else: the trip screen's poll while a
+ * multi-city leg's board loads, which changes no list or insight.
+ */
+export function refreshTripDetail(queryClient: QueryClient, tripId: string): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: ['trip', tripId], exact: true });
+}
+
+/**
  * After a mark-bought or undo on the trip screen: the bought side leaves the
  * insight card and the list total changes, so everything is refetched. Settles
  * when the trip itself has.

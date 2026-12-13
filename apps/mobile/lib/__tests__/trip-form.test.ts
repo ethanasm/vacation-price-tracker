@@ -21,6 +21,19 @@ import {
   todayIso,
   validateTripForm,
   validateTripFormFields,
+  MAX_FLIGHT_LEGS,
+  addLegRow,
+  canAddLeg,
+  canRemoveLeg,
+  defaultHotelDates,
+  isCustomStay,
+  legsPayload,
+  nextLegRow,
+  removeLegRow,
+  startLegs,
+  tripTypeOfLegs,
+  tripTypeOptions,
+  type FlightLegRow,
   type TripFormValues,
 } from '../trip-form';
 
@@ -341,5 +354,158 @@ describe('suggestTripName', () => {
     assert.equal(suggestTripName(longPlace, '2026-08-20', '2026-08-27', true).length, 100);
     assert.equal(suggestTripName(longPlace, '2026-08-20', '', true).length, 100);
     assert.equal(suggestTripName(longPlace, '', '', true).length, 100);
+  });
+});
+
+describe('multi-city form rows', () => {
+  const row = (origin: string, destination: string, date: string): FlightLegRow => ({ origin, destination, date });
+
+  it('offers Multi-city as a third trip type only when the flag is on', () => {
+    assert.deepEqual(tripTypeOptions(false).map((o) => o.value), ['round_trip', 'one_way']);
+    assert.deepEqual(tripTypeOptions(true), [
+      { value: 'round_trip', label: 'Round trip' },
+      { value: 'one_way', label: 'One-way' },
+      { value: 'multi_city', label: 'Multi-city' },
+    ]);
+  });
+
+  it('a new row starts where the row above lands, on its date', () => {
+    assert.deepEqual(nextLegRow(row('SFO', 'NRT', '2027-05-04')), row('NRT', '', '2027-05-04'));
+  });
+
+  it('starts Multi-city with two rows from the current route', () => {
+    assert.deepEqual(startLegs('SFO', 'NRT', '2027-05-04'), [
+      row('SFO', 'NRT', '2027-05-04'),
+      row('NRT', '', '2027-05-04'),
+    ]);
+  });
+
+  it('Add flight appends a prefilled row, up to six', () => {
+    const two = [row('SFO', 'NRT', '2027-05-04'), row('NRT', 'KIX', '2027-05-10')];
+    const three = addLegRow(two);
+    assert.equal(three.length, 3);
+    assert.deepEqual(three[2], row('KIX', '', '2027-05-10'));
+    let legs = three;
+    while (legs.length < MAX_FLIGHT_LEGS) legs = addLegRow(legs);
+    assert.equal(legs.length, 6);
+    assert.equal(canAddLeg(legs), false);
+    assert.equal(canAddLeg(three), true);
+    assert.equal(addLegRow(legs), legs);
+  });
+
+  it('removes any row after the first, never below two', () => {
+    const three = [row('SFO', 'NRT', '2027-05-04'), row('NRT', 'KIX', '2027-05-10'), row('KIX', 'SFO', '2027-05-18')];
+    assert.deepEqual(removeLegRow(three, 1), [three[0], three[2]]);
+    assert.equal(removeLegRow(three, 0), three);
+    assert.equal(removeLegRow(three.slice(0, 2), 1).length, 2);
+    assert.equal(canRemoveLeg(three, 0), false);
+    assert.equal(canRemoveLeg(three, 2), true);
+    assert.equal(canRemoveLeg(three.slice(0, 2), 1), false);
+  });
+
+  it('names the shape of a list of legs like the server does', () => {
+    assert.equal(tripTypeOfLegs([row('SFO', 'NRT', '')]), 'one_way');
+    assert.equal(tripTypeOfLegs([row('SFO', 'NRT', ''), row('NRT', 'SFO', '')]), 'round_trip');
+    assert.equal(tripTypeOfLegs([row('SFO', 'NRT', ''), row('KIX', 'SFO', '')]), 'multi_city');
+    assert.equal(tripTypeOfLegs([row('SFO', 'NRT', ''), row('NRT', 'KIX', ''), row('KIX', 'SFO', '')]), 'multi_city');
+  });
+
+  it('sends legs trimmed and uppercased, in order', () => {
+    assert.deepEqual(legsPayload([row(' sfo', 'nrt ', '2027-05-04'), row('KIX', 'SFO', '2027-05-18')]), [
+      { origin: 'SFO', destination: 'NRT', depart_date: '2027-05-04' },
+      { origin: 'KIX', destination: 'SFO', depart_date: '2027-05-18' },
+    ]);
+  });
+
+  it('prefills hotel dates from the first and last flight dates', () => {
+    const legs = [row('SFO', 'NRT', '2027-05-04'), row('KIX', 'SFO', '2027-05-18')];
+    assert.deepEqual(defaultHotelDates(legs), { checkIn: '2027-05-04', checkOut: '2027-05-18' });
+    // Same-day flights still give a one-night stay.
+    assert.deepEqual(defaultHotelDates([row('SFO', 'LAX', '2027-05-04'), row('LAX', 'SFO', '2027-05-04')]), {
+      checkIn: '2027-05-04',
+      checkOut: '2027-05-05',
+    });
+    assert.deepEqual(defaultHotelDates([row('SFO', 'LAX', ''), row('LAX', 'SFO', '')]), { checkIn: '', checkOut: '' });
+  });
+
+  it('treats a saved stay as custom only when it differs from the flight dates', () => {
+    const legs = [row('SFO', 'NRT', '2027-05-04'), row('KIX', 'SFO', '2027-05-18')];
+    // Trip creation always saves a stay: one matching the flights still follows them.
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-18' }, legs), false);
+    assert.equal(isCustomStay({ checkIn: '2027-05-05', checkOut: '2027-05-18' }, legs), true);
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-17' }, legs), true);
+    assert.equal(isCustomStay(null, legs), false);
+    // Same-day flights give a one-night stay, which still follows them.
+    const sameDay = [row('SFO', 'LAX', '2027-05-04'), row('LAX', 'SFO', '2027-05-04')];
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-05' }, sameDay), false);
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-04' }, sameDay), true);
+  });
+});
+
+describe('validateTripFormFields for Multi-city', () => {
+  const today = todayIso();
+  const d = (days: number) => addDaysIso(today, days);
+  const base: TripFormValues = {
+    name: 'Japan in May',
+    origin: '',
+    destination: '',
+    isRoundTrip: false,
+    tripType: 'multi_city',
+    departDate: '',
+    returnDate: '',
+    legs: [
+      { origin: 'SFO', destination: 'NRT', date: d(10) },
+      { origin: 'NRT', destination: 'KIX', date: d(16) },
+      { origin: 'KIX', destination: 'SFO', date: d(24) },
+    ],
+    flightEnabled: true,
+    hotelEnabled: true,
+    hotelCity: 'Tokyo',
+    hotelCheckIn: d(10),
+    hotelCheckOut: d(24),
+  };
+  const withRow = (index: number, patch: Partial<FlightLegRow>): TripFormValues => ({
+    ...base,
+    legs: (base.legs ?? []).map((leg, i) => (i === index ? { ...leg, ...patch } : leg)),
+  });
+
+  it('accepts valid rows and ignores the round-trip fields', () => {
+    assert.deepEqual(validateTripFormFields(base, today), {});
+  });
+
+  it('puts each row error under its row', () => {
+    const errors = validateTripFormFields(withRow(1, { destination: 'NRT' }), today);
+    assert.deepEqual(errors.legs, [undefined, 'Pick two different airports', undefined]);
+    assert.equal(hasNoErrors(errors), false);
+    assert.equal(validateTripForm(withRow(1, { destination: 'NRT' }), today), 'Pick two different airports');
+  });
+
+  it('flags a flight dated before the one above it', () => {
+    const errors = validateTripFormFields(withRow(2, { date: d(12) }), today);
+    assert.deepEqual(errors.legs, [undefined, undefined, 'This flight is before the one above it']);
+  });
+
+  it('allows two flights on the same day', () => {
+    assert.deepEqual(validateTripFormFields(withRow(1, { date: d(10) }), today), {});
+  });
+
+  it('flags a past date, a missing date and unchosen airports', () => {
+    assert.deepEqual(validateTripFormFields(withRow(0, { date: d(-1) }), today).legs?.[0], 'Departure date cannot be in the past.');
+    assert.deepEqual(validateTripFormFields(withRow(0, { date: '' }), today).legs?.[0], 'Departure date is required.');
+    assert.deepEqual(validateTripFormFields(withRow(0, { origin: '' }), today).legs?.[0], 'Choose an origin airport from the list.');
+    assert.deepEqual(validateTripFormFields(withRow(0, { destination: 'X' }), today).legs?.[0], 'Choose a destination airport from the list.');
+    assert.match(
+      validateTripFormFields(withRow(2, { date: d(MAX_DATE_DAYS_OUT + 1) }), today).legs?.[2] ?? '',
+      /more than 359 days/,
+    );
+  });
+
+  it('checks the hotel stay only when tracking hotels', () => {
+    assert.equal(
+      validateTripFormFields({ ...base, hotelCheckOut: d(10) }, today).hotelCheckOut,
+      'Check-out must be after check-in.',
+    );
+    assert.equal(validateTripFormFields({ ...base, hotelCheckIn: '' }, today).hotelCheckIn, 'Check-in date is required.');
+    assert.deepEqual(validateTripFormFields({ ...base, hotelEnabled: false, hotelCity: '', hotelCheckIn: '' }, today), {});
   });
 });

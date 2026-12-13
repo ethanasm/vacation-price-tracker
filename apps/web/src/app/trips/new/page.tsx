@@ -11,6 +11,8 @@ import {
   NotificationSection,
 } from "../../../components/trip-form";
 import { useRevealHotelCity } from "../../../components/trip-form/hotel-prefs-section";
+import { stayDates } from "../../../components/trip-form/validation";
+import { useFeatures } from "../../../context/FeaturesContext";
 import { useTripForm } from "../../../lib/hooks/use-trip-form";
 import { api, ApiError } from "../../../lib/api";
 import type { Location } from "../../../components/trip-form";
@@ -30,6 +32,8 @@ export default function CreateTripPage() {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { formData, setters, errors, isValid, validate, getPayload } = useTripForm();
+  const features = useFeatures();
+  const stay = stayDates(formData);
   useRevealHotelCity({
     trackHotels: formData.trackHotels,
     city: formData.hotelPrefs.city,
@@ -110,6 +114,13 @@ export default function CreateTripPage() {
             onReturnDateChange={setters.setReturnDate}
             onAdultsChange={setters.setAdults}
             searchLocations={searchLocations}
+            allowMultiCity={features.multiCityTrips}
+            tripType={formData.tripType}
+            onTripTypeChange={setters.setTripType}
+            legs={formData.legs}
+            onLegChange={setters.setLeg}
+            onAddLeg={setters.addLeg}
+            onRemoveLeg={setters.removeLeg}
           />
 
           <FlightPrefsSection
@@ -145,6 +156,17 @@ export default function CreateTripPage() {
             onRoomTypesChange={setters.setRoomTypes}
             onViewsChange={setters.setViews}
             onMinStarRatingChange={setters.setMinStarRating}
+            stay={
+              formData.tripType === "multi_city"
+                ? {
+                    checkIn: stay.checkIn,
+                    checkOut: stay.checkOut,
+                    error: errors.hotelDates,
+                    onCheckInChange: setters.setCheckIn,
+                    onCheckOutChange: setters.setCheckOut,
+                  }
+                : undefined
+            }
           />
 
           <NotificationSection

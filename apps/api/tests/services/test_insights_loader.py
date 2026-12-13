@@ -293,7 +293,8 @@ async def test_cold_load_reads_every_raw_data_once_in_one_query(test_session, re
     key = CacheKeys.insights_memo(str(maui.id), removed_digest(await _excl(test_session, maui)))
     assert len(redis.hashes[key]) == 3
     assert redis.ttls[key] == int(MEMO_TTL.total_seconds())
-    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()}|") for v in redis.hashes[key].values())
+    # origin, destination, depart, return, check-in, check-out (no hotel search URL here)
+    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()},,|") for v in redis.hashes[key].values())
 
 
 async def _excl(session, trip):
@@ -411,7 +412,7 @@ async def test_memo_round_trips_unpriced_sides_and_a_full_signature(test_session
     cold = await side_points(test_session, [trip], {})
     warm = await side_points(test_session, [trip], {})
 
-    expected = Signature("SFO", "HNL", DEPART, RETURN)
+    expected = Signature("SFO", "HNL", DEPART, RETURN, check_in=DEPART, check_out=RETURN)
     assert cold[trip.id][0][1:4] == (None, None, expected)
     assert warm == cold
 
@@ -927,3 +928,34 @@ async def test_a_pick_change_rebuilds_the_cached_card(test_session, redis):
     await test_session.commit()
     await build(test_session, me)
     assert len(redis.card_sets()) == sets + 1
+
+
+async def test_a_memo_written_before_stay_dates_still_reads(test_session, redis):
+    from app.services.insights_loader import _decode
+
+    flight, hotel, sig = _decode("300|200|SFO,HNL,2027-03-01,2027-03-08|")
+
+    assert (sig.check_in, sig.check_out) == (None, None)
+    assert sig.depart == DEPART
+
+
+async def test_a_stay_edit_starts_the_hotel_side_at_the_new_stay(test_session, redis):
+    from app.models.trip_prefs import TripHotelPrefs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    test_session.add(TripHotelPrefs(trip_id=trip.id, city="Honolulu", check_in=date(2027, 3, 2), check_out=RETURN))
+    await test_session.commit()
+
+    def stay_url(check_in: str) -> dict:
+        return {"data": [], "searchUrl": f"https://example.test/hotels/honolulu/{check_in}/2027-03-08"}
+
+    for days_ago, price, check_in in ((5, 50, "2027-03-01"), (4, 60, "2027-03-01"), (1, 300, "2027-03-02"), (0, 310, "2027-03-02")):
+        snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago, hours=1), hotel=price)
+        snapshot.raw_data = {**snapshot.raw_data, "hotels": {**snapshot.raw_data["hotels"], **stay_url(check_in)}}
+    await test_session.commit()
+
+    c = card(await build(test_session, me), trip)
+
+    assert c.hotels.counted_days == 2
+    assert c.flights.counted_days == 4

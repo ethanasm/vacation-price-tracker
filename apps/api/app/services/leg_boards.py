@@ -61,12 +61,12 @@ def parse_board(raw: Any) -> list[LegOptionOut]:
     return options
 
 
-def _assumed_key(raw: Any, position: int) -> str | None:
-    """The leg ``position`` key a stored board's options were priced with, if they agree."""
+def _assumed_key(raw: Any, index: int) -> str | None:
+    """The key a stored board's options assumed for the ticket's leg ``index``, if they agree."""
     if not isinstance(raw, list):
         return None
     keys = {
-        item["assumes"].get(str(position))
+        item["assumes"].get(str(index))
         for item in raw
         if isinstance(item, dict) and isinstance(item.get("assumes"), dict)
     }
@@ -226,7 +226,7 @@ def _board(
     ticket_legs = shape.legs_of(leg.ticket_id)
     if ticket is not None and ticket.kind == "round_trip" and len(ticket_legs) == 2 and ticket_legs[1].id == leg.id:
         outbound = ticket_legs[0]
-        assumed = _assumed_key(row.offers, outbound.position)
+        assumed = _assumed_key(row.offers, 0)
         if assumed is not None:
             named = next(
                 (o.label for o in parse_board(getattr(boards.get(outbound.id), "offers", None)) if o.key == assumed),
@@ -234,7 +234,13 @@ def _board(
             )
             assumes_label = named or label_from_key(assumed)
             stale = outbound.picked_key is not None and outbound.picked_key != assumed
-    return LegBoard(created_at=row.created_at, stale=stale, assumes_label=assumes_label, options=parse_board(row.offers))
+    return LegBoard(
+        created_at=row.created_at,
+        stale=stale,
+        assumes_label=assumes_label,
+        partial=bool(row.partial),
+        options=parse_board(row.offers),
+    )
 
 
 async def _separated_from_price(
