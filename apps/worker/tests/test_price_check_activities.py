@@ -2051,6 +2051,19 @@ async def test_save_writes_ticket_rows_boards_and_the_basis_key(worker_db):
 
 
 @pytest.mark.asyncio
+async def test_save_marks_a_board_that_lists_only_the_pick_as_partial(worker_db):
+    from app.models.snapshot_ticket import SnapshotLegOffers
+
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids)
+    payload["ticket_results"][0]["boards"][0]["partial"] = True
+    snapshot_id = await pc.save_snapshot_activity(payload)
+    rows = await _rows(worker_db, SnapshotLegOffers, snapshot_id=uuid.UUID(snapshot_id))
+    partial = {str(row.leg_id): row.partial for row in rows}
+    assert partial == {leg_ids[0]: True, leg_ids[1]: False}
+
+
+@pytest.mark.asyncio
 async def test_a_ticket_without_a_price_leaves_the_trip_without_a_flight_price(worker_db):
     trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
     snapshot_id = await pc.save_snapshot_activity(

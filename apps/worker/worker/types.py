@@ -46,7 +46,9 @@ class TripDetails(TypedDict):
     flight_prefs: FlightPrefsData
     hotel_prefs: HotelPrefsData | None
     # Per-ticket pricing (absent on payloads scheduled before it existed).
-    pricing_path: NotRequired[Literal["legs", "legacy"]]
+    # "paused": the flag is off and the trip has a multi-city ticket, so no
+    # flight fetch runs at all (track_flights is false on the payload).
+    pricing_path: NotRequired[Literal["legs", "legacy", "paused"]]
     tickets: NotRequired[list[TicketData]]
     flight_basis_key: NotRequired[str | None]
     excluded_flight_keys: NotRequired[list[str]]
@@ -64,6 +66,13 @@ class PriceTicketInput(TypedDict):
 class LegBoardData(TypedDict):
     leg_id: str
     offers: list[dict[str, Any]]
+    # True when the board lists only the pick (Matrix searched with it pinned).
+    partial: bool
+
+
+class LoadLegBoardInput(TypedDict):
+    trip_id: str
+    leg_id: str
 
 
 class PriceTicketResult(TypedDict):

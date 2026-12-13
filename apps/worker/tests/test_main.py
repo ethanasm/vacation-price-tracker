@@ -99,3 +99,82 @@ async def test_main_uses_signal_fallback(monkeypatch):
     await worker_main.main()
 
     assert captured
+
+
+class RecordingWorkers:
+    """A ``Worker`` stand-in that records each worker's queue and options."""
+
+    def __init__(self) -> None:
+        self.made: list[dict] = []
+
+    def __call__(self, _client, **kwargs):
+        self.made.append(kwargs)
+        return DummyWorker(run_immediate=True)
+
+
+async def _run_role(monkeypatch, role: str):
+    from worker.queues import MATRIX_TASK_QUEUE
+
+    workers = RecordingWorkers()
+    schedules: list[str] = []
+
+    async def refresh(_client):
+        schedules.append("refresh")
+
+    async def health(_client):
+        schedules.append("health")
+
+    monkeypatch.setattr(worker_main.settings, "worker_role", role)
+    monkeypatch.setattr(worker_main, "Worker", workers)
+    monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
+    monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", refresh)
+    monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", health)
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "add_signal_handler", lambda *_a, **_k: None)
+    await worker_main.main()
+    queues = [w["task_queue"] for w in workers.made]
+    matrix = next((w for w in workers.made if w["task_queue"] == MATRIX_TASK_QUEUE), None)
+    return queues, matrix, schedules
+
+
+@pytest.mark.asyncio
+async def test_the_default_role_serves_both_queues(monkeypatch):
+    from worker.activities.matrix_pricing import load_leg_board_activity, price_multi_city_ticket_activity
+    from worker.queues import MATRIX_TASK_QUEUE
+
+    queues, matrix, schedules = await _run_role(monkeypatch, "all")
+    assert queues == [worker_main.settings.temporal_task_queue, MATRIX_TASK_QUEUE]
+    assert matrix["max_concurrent_activities"] == 1
+    assert matrix["activities"] == [price_multi_city_ticket_activity, load_leg_board_activity]
+    assert "workflows" not in matrix and schedules == ["refresh", "health"]
+
+
+@pytest.mark.asyncio
+async def test_the_main_role_leaves_the_matrix_queue_alone(monkeypatch):
+    queues, matrix, schedules = await _run_role(monkeypatch, "main")
+    assert queues == [worker_main.settings.temporal_task_queue] and matrix is None
+    assert schedules == ["refresh", "health"]
+
+
+@pytest.mark.asyncio
+async def test_the_matrix_role_serves_only_matrix_and_creates_no_schedules(monkeypatch):
+    from worker.queues import MATRIX_TASK_QUEUE
+
+    queues, matrix, schedules = await _run_role(monkeypatch, "matrix")
+    assert queues == [MATRIX_TASK_QUEUE] and matrix["max_concurrent_activities"] == 1
+    assert schedules == []
+
+
+@pytest.mark.asyncio
+async def test_main_workflows_include_the_leg_board(monkeypatch):
+    from worker.workflows.leg_board import LegBoardWorkflow
+
+    workers = RecordingWorkers()
+    monkeypatch.setattr(worker_main.settings, "worker_role", "main")
+    monkeypatch.setattr(worker_main, "Worker", workers)
+    monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
+    monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(asyncio.get_running_loop(), "add_signal_handler", lambda *_a, **_k: None)
+    await worker_main.main()
+    assert LegBoardWorkflow in workers.made[0]["workflows"]

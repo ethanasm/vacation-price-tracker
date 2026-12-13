@@ -1,0 +1,350 @@
+"""Multi-city tickets priced by ITA Matrix, and a leg's full board on open."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from app.clients.ita_matrix import MatrixError, parse_solutions
+from app.core.errors import DailyLimitReached
+from temporalio.exceptions import ApplicationError
+from worker.activities import matrix_pricing as mp
+
+FIXTURE = Path(__file__).parents[2] / "api" / "tests" / "clients" / "fixtures" / "matrix_open_return.json"
+SOLS = parse_solutions(json.loads(FIXTURE.read_text()))
+OUT_PICK = "2027-05-04:UA837"
+
+
+class FakeMatrix:
+    def __init__(self, solutions=SOLS, error: Exception | None = None) -> None:
+        self.solutions = solutions
+        self.error = error
+        self.calls: list[dict] = []
+
+    async def search(self, slices, *, adults=1, cabin=None):
+        self.calls.append({"slices": list(slices), "adults": adults, "cabin": cabin})
+        if self.error is not None:
+            raise self.error
+        return self.solutions
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    client = FakeMatrix()
+    monkeypatch.setattr(mp, "_matrix_client", lambda: client)
+    monkeypatch.setattr(mp.settings, "mock_skiplagged_api", False)
+    return client
+
+
+def _trip(**overrides) -> dict:
+    trip = {
+        "trip_id": "trip-1",
+        "user_id": "owner-1",
+        "owner_exempt": False,
+        "origin_airport": "SFO",
+        "destination_code": "NRT",
+        "is_round_trip": False,
+        "depart_date": "2027-05-04",
+        "return_date": None,
+        "adults": 2,
+        "track_flights": True,
+        "track_hotels": False,
+        "flight_prefs": {"airlines": [], "stops_mode": "any", "max_stops": None, "cabin": "business"},
+        "hotel_prefs": None,
+        "excluded_flight_keys": [],
+    }
+    trip.update(overrides)
+    return trip
+
+
+def _ticket(out_pick=OUT_PICK, ret_pick=None) -> dict:
+    return {
+        "ticket_id": "t-mc",
+        "kind": "multi_city",
+        "legs": [
+            {
+                "leg_id": "leg-1",
+                "position": 1,
+                "origin": "KIX",
+                "destination": "SFO",
+                "depart_date": "2027-05-18",
+                "picked_key": ret_pick,
+            },
+            {
+                "leg_id": "leg-0",
+                "position": 0,
+                "origin": "SFO",
+                "destination": "NRT",
+                "depart_date": "2027-05-04",
+                "picked_key": out_pick,
+            },
+        ],
+    }
+
+
+async def test_multi_city_ticket_prices_from_one_matrix_search(fake):
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket()})
+    assert (r["price"], r["provider"], r["status"], r["basis"]) == ("1476.59", "ita_matrix", "ok", "cheapest")
+    assert [b["leg_id"] for b in r["boards"]] == ["leg-0", "leg-1"]
+    assert [b["partial"] for b in r["boards"]] == [True, False] and len(fake.calls) == 1
+    call = fake.calls[0]
+    assert [(s.origin, s.destination, s.date, s.route) for s in call["slices"]] == [
+        ("SFO", "NRT", "2027-05-04", "UA837"),
+        ("KIX", "SFO", "2027-05-18", None),
+    ]
+    assert (call["adults"], call["cabin"]) == (2, "business")
+
+
+async def test_the_search_is_billed_to_the_trip_owner(monkeypatch):
+    import app.core.spend as spend
+
+    seen: list = []
+
+    class Spy(FakeMatrix):
+        async def search(self, slices, *, adults=1, cabin=None):
+            seen.append(spend.current_subject())
+            return SOLS
+
+    monkeypatch.setattr(mp, "_matrix_client", lambda: Spy())
+    monkeypatch.setattr(mp.settings, "mock_skiplagged_api", False)
+    await mp.price_multi_city_ticket_activity({"trip": _trip(owner_exempt=True), "ticket": _ticket()})
+    assert seen == [spend.Subject(user_id="owner-1", exempt=True)]
+
+
+async def test_matrix_error_is_failed_and_does_not_raise(fake):
+    fake.error = MatrixError("timeout")
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket()})
+    assert (r["status"], r["price"], r["boards"], r["picks_key"]) == ("failed", None, [], f"{OUT_PICK}|-")
+
+
+async def test_an_unexpected_error_is_failed(fake):
+    fake.error = RuntimeError("bug")
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket()})
+    assert r["status"] == "failed"
+
+
+async def test_an_owner_out_of_budget_stops_the_ticket(fake):
+    fake.error = DailyLimitReached("provider_calls", 60)
+    with pytest.raises(ApplicationError) as err:
+        await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket()})
+    assert err.value.non_retryable
+
+
+async def test_a_pick_matrix_did_not_honor_is_not_found(fake):
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket(ret_pick="2027-05-18:ZZ1")})
+    assert (r["status"], r["price"]) == ("pick_not_found", None)
+
+
+async def test_removed_flights_leave_the_boards(fake):
+    trip = _trip(excluded_flight_keys=["f1:2027-05-18:UA34"])
+    r = await mp.price_multi_city_ticket_activity({"trip": trip, "ticket": _ticket()})
+    keys = [o["key"] for o in r["boards"][1]["offers"]]
+    assert "2027-05-18:UA34" not in keys and len(keys) == 5
+
+
+async def test_the_airline_preference_limits_the_fares(fake):
+    trip = _trip(flight_prefs={"airlines": ["UA"], "stops_mode": "any", "max_stops": None, "cabin": "economy"})
+    r = await mp.price_multi_city_ticket_activity({"trip": trip, "ticket": _ticket()})
+    labels = [o["label"] for o in r["boards"][1]["offers"]]
+    assert labels == ["UA34", "UA802 + UA1945"] and r["price"] == "1476.59"
+
+
+async def test_mock_mode_prices_without_the_network(monkeypatch):
+    def boom():
+        raise AssertionError("no network in mock mode")
+
+    monkeypatch.setattr(mp, "_matrix_client", boom)
+    monkeypatch.setattr(mp.settings, "mock_skiplagged_api", True)
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket(out_pick=None)})
+    assert r["status"] == "ok" and r["provider"] == "matrix_mock"
+    assert all(b["offers"] for b in r["boards"]) and [b["partial"] for b in r["boards"]] == [False, False]
+    picked = r["boards"][0]["offers"][0]["key"]
+    again = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket(out_pick=picked)})
+    assert again["status"] == "ok" and again["boards"][0]["offers"][0]["key"] == picked
+
+
+# ---------------------------------------------------------------------------
+# load_leg_board_activity
+# ---------------------------------------------------------------------------
+
+
+async def _multi_city_trip(factory, *, snapshot: bool = True, retired: bool = False):
+    from app.models.price_snapshot import PriceSnapshot
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from app.models.trip import Trip
+    from app.models.trip_leg import TripLeg, TripTicket
+    from app.models.user import User
+
+    async with factory() as session:
+        user = User(google_sub=str(uuid.uuid4()), email="mc@example.com")
+        session.add(user)
+        await session.flush()
+        trip = Trip(
+            user_id=user.id,
+            name="Japan",
+            origin_airport="SFO",
+            destination_code="NRT",
+            is_round_trip=False,
+            depart_date=date(2027, 5, 4),
+            track_hotels=False,
+        )
+        session.add(trip)
+        await session.flush()
+        ticket = TripTicket(trip_id=trip.id, position=0, kind="multi_city")
+        session.add(ticket)
+        await session.flush()
+        out = TripLeg(
+            trip_id=trip.id,
+            ticket_id=ticket.id,
+            position=0,
+            origin="SFO",
+            destination="NRT",
+            depart_date=date(2027, 5, 4),
+            picked_key=OUT_PICK,
+        )
+        ret = TripLeg(
+            trip_id=trip.id,
+            ticket_id=ticket.id,
+            position=1,
+            origin="KIX",
+            destination="SFO",
+            depart_date=date(2027, 5, 18),
+            retired_at=datetime.now(UTC) if retired else None,
+        )
+        session.add_all([out, ret])
+        await session.flush()
+        if snapshot:
+            snap = PriceSnapshot(trip_id=trip.id, flight_price=Decimal("1476.59"), total_price=Decimal("1476.59"))
+            session.add(snap)
+            await session.flush()
+            session.add(
+                SnapshotLegOffers(
+                    snapshot_id=snap.id,
+                    leg_id=out.id,
+                    trip_id=trip.id,
+                    created_at=snap.created_at,
+                    offers=[{"key": OUT_PICK, "price": "1476.59"}],
+                    partial=True,
+                )
+            )
+        await session.commit()
+        return str(trip.id), str(out.id), str(ret.id)
+
+
+@pytest.fixture
+def board_db(worker_db, monkeypatch, fake):
+    monkeypatch.setattr(mp, "AsyncSessionLocal", worker_db)
+    return worker_db
+
+
+async def _board_row(factory, leg_id):
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from sqlalchemy import select
+
+    async with factory() as session:
+        return (
+            (await session.execute(select(SnapshotLegOffers).where(SnapshotLegOffers.leg_id == uuid.UUID(leg_id))))
+            .scalars()
+            .all()
+        )
+
+
+async def test_load_leg_board_overwrites_the_partial_board(board_db, fake):
+    fake.solutions = [s for s in SOLS]  # the open-outbound search returns the same six fares here
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
+    (row,) = await _board_row(board_db, out_id)
+    assert row.partial is False and len(fake.calls) == 1
+    assert [(s.route) for s in fake.calls[0]["slices"]] == [None, None]
+    assert [o["key"] for o in row.offers] == [OUT_PICK]
+    assert row.offers[0]["price"] == "1476.59" and row.offers[0]["assumes"] == {}
+
+
+async def test_load_leg_board_pins_the_other_legs_picks(board_db, fake):
+    trip_id, out_id, ret_id = await _multi_city_trip(board_db)
+    from app.models.price_snapshot import PriceSnapshot
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from sqlalchemy import select
+
+    async with board_db() as session:
+        snap = (await session.execute(select(PriceSnapshot))).scalars().one()
+        session.add(
+            SnapshotLegOffers(
+                snapshot_id=snap.id,
+                leg_id=uuid.UUID(ret_id),
+                trip_id=snap.trip_id,
+                created_at=snap.created_at,
+                offers=[],
+                partial=True,
+            )
+        )
+        await session.commit()
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": ret_id})
+    (row,) = await _board_row(board_db, ret_id)
+    assert row.partial is False and len(row.offers) == 6
+    assert row.offers[0]["assumes"] == {"0": OUT_PICK}
+    assert [s.route for s in fake.calls[0]["slices"]] == ["UA837", None]
+
+
+async def test_load_leg_board_is_a_no_op_without_a_snapshot(board_db, fake):
+    trip_id, out_id, _ = await _multi_city_trip(board_db, snapshot=False)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
+    assert await _board_row(board_db, out_id) == [] and fake.calls == []
+
+
+async def test_load_leg_board_skips_a_retired_leg(board_db, fake):
+    trip_id, _, ret_id = await _multi_city_trip(board_db, retired=True)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": ret_id})
+    assert fake.calls == []
+
+
+async def test_load_leg_board_skips_a_leg_of_another_trip(board_db, fake):
+    _, out_id, _ = await _multi_city_trip(board_db)
+    await mp.load_leg_board_activity({"trip_id": str(uuid.uuid4()), "leg_id": out_id})
+    assert fake.calls == []
+
+
+async def test_load_leg_board_leaves_the_board_on_a_matrix_error(board_db, fake):
+    fake.error = MatrixError("timeout")
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
+    (row,) = await _board_row(board_db, out_id)
+    assert row.partial is True and row.offers == [{"key": OUT_PICK, "price": "1476.59"}]
+
+
+# ---------------------------------------------------------------------------
+# load_trip_details for a multi-city trip
+# ---------------------------------------------------------------------------
+
+
+async def _set_flag(factory, enabled: bool) -> None:
+    from app.core.feature_flags import FeatureFlags
+    from app.models.feature_flag import FeatureFlag
+
+    async with factory() as session:
+        session.add(FeatureFlag(name=FeatureFlags.MULTI_CITY_TRIPS, description="", enabled=enabled))
+        await session.commit()
+
+
+async def test_flag_on_prices_a_multi_city_trip_on_the_ticket_path(worker_db):
+    from worker.activities import price_check as pc
+
+    trip_id, _, _ = await _multi_city_trip(worker_db)
+    details = await pc.load_trip_details(trip_id)
+    assert details["pricing_path"] == "legs" and details["track_flights"] is True
+    [ticket] = details["tickets"]
+    assert ticket["kind"] == "multi_city" and [leg["origin"] for leg in ticket["legs"]] == ["SFO", "KIX"]
+
+
+async def test_flag_off_pauses_a_multi_city_trip(worker_db):
+    from worker.activities import price_check as pc
+
+    trip_id, _, _ = await _multi_city_trip(worker_db)
+    await _set_flag(worker_db, False)
+    details = await pc.load_trip_details(trip_id)
+    assert details["pricing_path"] == "paused" and details["track_flights"] is False
+    assert "tickets" not in details

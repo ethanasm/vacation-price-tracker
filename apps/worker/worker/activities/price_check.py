@@ -27,7 +27,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
-from app.models.trip_leg import TripLeg
+from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
@@ -190,6 +190,8 @@ async def load_trip_details(trip_id: str) -> TripDetails:
 
         track_flights = trip.track_flights and "flight" not in bought_kinds
         ticket_fields = await _ticket_fields(session, trip, track_flights)
+        if ticket_fields["pricing_path"] == "paused":
+            track_flights = False
         owner_email = (await session.execute(select(User.email).where(User.id == trip.user_id))).scalars().first()
 
         logger.info(
@@ -235,10 +237,25 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
 
     ``legs`` (one activity per ticket) when the ``multi_city_trips`` flag is on
     and flights are still tracked; ``legacy`` (the trip-level fetch) otherwise.
+    With the flag off, a trip with a multi-city ticket is ``paused``: the
+    trip-level fetch cannot price it, so its flights are not fetched at all.
     Creates the trip's legs on first touch, like the API's readers.
     """
-    if not track_flights or not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
+    if not track_flights:
         return {"pricing_path": "legacy"}
+    if not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
+        multi_city = (
+            await session.execute(
+                select(TripTicket.id)
+                .where(
+                    TripTicket.trip_id == trip.id,
+                    TripTicket.kind == "multi_city",
+                    TripTicket.retired_at.is_(None),  # type: ignore[union-attr]
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        return {"pricing_path": "paused" if multi_city is not None else "legacy"}
     shape = await ensure_trip_legs(session, trip)
     await session.commit()
     excluded = (
@@ -1071,6 +1088,7 @@ def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[PriceT
                     trip_id=snapshot.trip_id,
                     created_at=snapshot.created_at,
                     offers=board["offers"],
+                    partial=bool(board.get("partial", False)),
                 )
             )
 
