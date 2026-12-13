@@ -13,8 +13,10 @@ import { AUDIT_ROUTES } from "./audit-routes";
 /**
  * Responsive audit for the Wayfinding redesign.
  *
- * Every route in AUDIT_ROUTES is loaded at 390 / 820 / 1180 / 1440 in light and
- * dark and checked for horizontal overflow, touch targets under 44px high and
+ * Every route in AUDIT_ROUTES is loaded at 390 / 700 / 820 / 1100 / 1180 / 1440
+ * in light and dark and checked for horizontal overflow (the page's, and a
+ * trip row's past its own list, which scrolls by itself from 1100), the trip
+ * flights column's height against the panels on its left, touch targets under 44px high and
  * bare icon buttons, and visible controls whose text is under 4.5:1 against its
  * effective background; one extra pass at 390 with 200% zoom checks overflow only.
  * Any finding fails the run. `redesign-fixmes.json` held the known failures
@@ -39,10 +41,11 @@ import { AUDIT_ROUTES } from "./audit-routes";
  * its own tokens with the same secret (AUDIT_SECRET_KEY overrides the default).
  */
 
-const WIDTHS = [390, 820, 1180, 1440] as const;
+// 700 and 1100 are where the trip list is narrowest (the 1100 frame adds side columns).
+const WIDTHS = [390, 700, 820, 1100, 1180, 1440] as const;
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
-type Kind = "overflow" | "target" | "bare-icon" | "contrast";
+type Kind = "overflow" | "layout" | "target" | "bare-icon" | "contrast";
 
 const API_ORIGIN = process.env.AUDIT_API_ORIGIN ?? "http://audit-api.localhost:8999";
 const SECRET = process.env.AUDIT_SECRET_KEY ?? "audit-throwaway-secret";
@@ -189,6 +192,44 @@ function collectFindings(checks: { overflow: boolean; controls: boolean }): RawF
         kind: "overflow",
         detail: `scrollWidth ${root.scrollWidth} > clientWidth ${root.clientWidth}`,
       });
+    }
+    // A list that scrolls inside its own box hides a row wider than the list
+    // from the page check above. The sr-only header rowgroup is 1px wide.
+    for (const list of Array.from(document.querySelectorAll('[role="rowgroup"]'))) {
+      const box = list.getBoundingClientRect();
+      if (box.width <= 2) continue;
+      for (const row of Array.from(list.querySelectorAll('[role="row"]'))) {
+        const rect = row.getBoundingClientRect();
+        if (rect.right > box.right + 1 || rect.left < box.left - 1) {
+          const id = row.getAttribute("data-testid") ?? "row";
+          findings.push({
+            kind: "overflow",
+            detail: `${id} spans ${Math.round(rect.left)}-${Math.round(rect.right)}, past its list's ${Math.round(box.left)}-${Math.round(box.right)}`,
+          });
+        }
+      }
+    }
+  }
+
+  // From 1100 the trip flights column ends where the panels on its left end,
+  // or at the page's visible height when they are taller.
+  const offers = document.querySelector('section[aria-label="Offers"]');
+  if (offers && window.innerWidth >= 1100 && offers.parentElement) {
+    const rect = offers.getBoundingClientRect();
+    const left = Array.from(offers.parentElement.children).filter((el) => el !== offers);
+    const leftBottom = Math.max(...left.map((el) => el.getBoundingClientRect().bottom));
+    let page: Element | null = offers.parentElement;
+    while (page && getComputedStyle(page).overflowY !== "auto") page = page.parentElement;
+    if (page && left.length > 0) {
+      const style = getComputedStyle(page);
+      const cap = page.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+      const expected = Math.min(leftBottom - rect.top, cap);
+      if (Math.abs(rect.height - expected) > 1) {
+        findings.push({
+          kind: "layout",
+          detail: `flights column is ${Math.round(rect.height)}px tall, expected ${Math.round(expected)}px (left panels end at ${Math.round(leftBottom)}, cap ${Math.round(cap)})`,
+        });
+      }
     }
   }
   if (!checks.controls) {

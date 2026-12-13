@@ -103,17 +103,17 @@
 
 @media (min-width: 700px) {
   /* The list owns the columns and every row is a subgrid of it, so routes,
-     names, totals and actions line up down the list. The route and the name
-     share the free width 4:3, so the name starts at one place on every
-     row, clear of the route, and the space is spread between the columns
-     instead of pooling before the total. Their minimums are their own
-     content (one code, one word), so the row never overflows the list; a
-     chain wider than its column wraps. */
+     names, totals and actions line up down the list. The route column is as
+     wide as the longest route (up to 45%; a longer chain wraps) and the name
+     starts 56px after it on every row: the 28px column gap plus the route
+     cell's 28px end padding. The name takes the rest. Every column's minimum
+     is its own content (a code, a character of the name, a chip), so a row
+     never overflows the list. */
   .list {
     display: grid;
     /* A subgrid row's 14px side padding comes out of the edge tracks, so the
        44px pictogram's track is 58px. */
-    grid-template-columns: 58px minmax(min-content, 4fr) minmax(min-content, 3fr) auto auto;
+    grid-template-columns: 58px fit-content(45%) minmax(min-content, 1fr) auto auto;
     column-gap: 28px;
   }
 
@@ -134,5 +134,6 @@
 
   .codes {
     grid-row: 1 / 3;
+    padding-right: 28px;
   }
 }
