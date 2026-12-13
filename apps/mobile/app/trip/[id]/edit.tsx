@@ -67,6 +67,7 @@ import {
   hasNoErrors,
   isCustomStay,
   removeLegRow,
+  setLegRow,
   sanitizeDecimal,
   startLegs,
   todayIso,
@@ -283,7 +284,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   }
 
   function changeLeg(index: number, leg: FlightLegRow): void {
-    setLegs((current) => current.map((row, i) => (i === index ? leg : row)));
+    setLegs((current) => setLegRow(current, index, leg));
     clearLegError(index);
   }
 
