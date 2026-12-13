@@ -720,14 +720,23 @@
 
 /* ---------- expanded and wide: the offers column scrolls on its own ---------- */
 
-/* Flights can run to 300 rows. The offers column is exactly as tall as the
-   panels on its left: size containment keeps its rows out of the grid's row
-   sizing, stretch fills the three rows it spans, and it scrolls inside. */
+/* Flights can run to 300 rows. The offers column is as tall as the panels on
+   its left: size containment keeps its rows out of the grid's row sizing,
+   and stretch fills the three rows it spans. When those panels are taller
+   than the page's visible height it stops at that height and stays in view
+   while they scroll. .page has a definite height from 1100 (the trips frame
+   is pinned there), so it can be a size container. */
 @media (min-width: 1100px) {
+  .page {
+    container-type: size;
+  }
+
   .offersPanel {
+    position: sticky;
+    top: 0;
     align-self: stretch;
     contain: size;
-    min-height: 360px;
+    max-height: 100cqh;
     overflow-y: auto;
     overscroll-behavior: contain;
   }

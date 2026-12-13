@@ -104,20 +104,24 @@
 @media (min-width: 700px) {
   /* The list owns the columns and every row is a subgrid of it, so routes,
      names, totals and actions line up down the list. The route and the name
-     share the free width 3:2, so the name starts at one place on every row,
-     clear of the longest route, and the space is spread between the columns
-     instead of pooling before the total. A chain wider than its column wraps. */
+     share the free width 4:3, so the name starts at one place on every
+     row, clear of the route, and the space is spread between the columns
+     instead of pooling before the total. Their minimums are their own
+     content (one code, one word), so the row never overflows the list; a
+     chain wider than its column wraps. */
   .list {
     display: grid;
-    /* A subgrid row's side padding comes out of the edge tracks, so the
+    /* A subgrid row's 14px side padding comes out of the edge tracks, so the
        44px pictogram's track is 58px. */
-    grid-template-columns: 58px minmax(150px, 3fr) minmax(140px, 2fr) minmax(88px, auto) auto;
+    grid-template-columns: 58px minmax(min-content, 4fr) minmax(min-content, 3fr) auto auto;
     column-gap: 28px;
   }
 
   .row {
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
+    /* A subgrid's own gap wins over the list's: take the list's. */
+    column-gap: normal;
     grid-template-areas:
       "pict codes main total act"
       "pict codes dates total act";
