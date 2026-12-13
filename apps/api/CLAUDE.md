@@ -435,6 +435,34 @@ matches upstream's apart from the timeout, so a fast-flights bump that changes
 the request fails CI. Optional `FAST_FLIGHTS_PROXY` env
 routes its requests through a proxy.
 
+## ITA Matrix client (multi-city tickets)
+
+`app/clients/ita_matrix.py` prices a `multi_city` ticket as one fare. It is
+unofficial: it posts to the Google batch endpoint
+(`content-alkalimatrix-pa.googleapis.com/batch`) that wraps Matrix's
+`POST /v1/search`, keyed by the public browser key read from the
+`matrix.itasoftware.com` script bundle (cached in Redis 24 hours; a 403 refetches
+it once). A picked leg is pinned with Matrix's routing language (its flight
+numbers); an open leg is left unpinned so the search lists that leg's options.
+Every Matrix failure raises `MatrixError` and the ticket is marked failed, never
+priced elsewhere. Each search is charged with `charge_provider_call("matrix")`
+before it is sent (per-user `PROVIDER_DAILY_CALLS_PER_USER`, then the global
+`matrix_calls` backstop); a refusal raises the spend error, not `MatrixError`.
+`scripts/check_matrix.py` is the manual live check: pinned, open, connecting
+and per-cabin searches, five seconds apart. Last run 2026-12-12 from a laptop:
+UA837 plus UA34, SFO-NRT and KIX-SFO in May 2027, $1,476.59.
+
+Multi-city trips are written as legs: `POST`/`PATCH /v1/trips` take `legs`
+(1 to 6, in date order) and fill the summary columns from them. One leg is a
+one-way and two reversed legs are a round trip; anything else is a
+`multi_city` ticket, refused while the `multi_city_trips` flag is off. A
+`PATCH` without `legs` that changes a multi-city trip's route gets 422 "Update
+the app to edit this trip's flights.". `POST /v1/trips/{id}/legs/{leg}/board`
+(202) starts the `LegBoardWorkflow` that fills one leg's list of options.
+Hotel prefs carry `check_in`/`check_out` (default: first and last flight dates,
+`stay_dates` in `services/trip_legs.py`), and insights match a hotel series on
+that stay.
+
 **Flight numbers are not structured** — they are encoded in the Skiplagged `id`
 field (e.g. `SFO-CDG-2026-06-15-2026-06-22-trip=AC744-LH6825,TS251-AC401-AC741`)
 and parsed by `parse_flight_segments()` in `clients/skiplagged_parser.py` (split on
