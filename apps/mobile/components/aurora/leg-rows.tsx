@@ -5,6 +5,7 @@ import { useTheme } from '@/lib/theme';
 import { clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
 import { formatShortDate } from '@/lib/pair-verdict';
 import {
+  groupingAction,
   legRowState,
   priceColumnLabel,
   providerTag,
@@ -94,7 +95,6 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === 'flight');
-  const multiLeg = legs.length > 1;
   const muted = { color: c.muted, fontFamily: tokens.font[500] };
   const strong = { color: c.ink, fontFamily: tokens.font[800] };
 
@@ -114,7 +114,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
         const busy = busyLegId === leg.id;
-        const alone = ticketLegs.length === 1 && tickets.length > 1;
+        const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
 
         return (
@@ -165,7 +165,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
               )}
             </Pressable>
 
-            {state === 'failed' && ticketLegs[0] === leg.id ? (
+            {(state === 'failed' || state === 'pending') && ticketLegs[0] === leg.id ? (
               <View style={[styles.footer, { borderTopColor: c.line }]}>
                 <View style={styles.flex} />
                 <LinkButton label="Try again" onPress={onRetry} />
@@ -225,7 +225,7 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                     );
                   })}
                 </View>
-                {leg.picked_key || multiLeg ? (
+                {leg.picked_key || grouping ? (
                   <View style={[styles.footer, styles.boardFooter, { borderTopColor: c.line }]}>
                     {leg.picked_key ? (
                       <LinkButton
@@ -237,12 +237,12 @@ export function LegRows({ trip, busyLegId, onPick, onGrouping, onRetry }: Readon
                     ) : (
                       <View />
                     )}
-                    {multiLeg ? (
+                    {grouping ? (
                       <LinkButton
                         testID={`leg-book-separately-${leg.position}`}
-                        label={alone ? 'Book with the other flights' : 'Book this flight separately'}
+                        label={grouping === 'join' ? 'Book with the other flights' : 'Book this flight separately'}
                         disabled={busy}
-                        onPress={() => onGrouping(leg.id, !alone)}
+                        onPress={() => onGrouping(leg.id, grouping === 'split')}
                       />
                     ) : null}
                   </View>

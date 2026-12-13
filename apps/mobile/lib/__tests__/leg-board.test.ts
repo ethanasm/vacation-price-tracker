@@ -4,6 +4,9 @@ import {
   flightSeries,
   heroLabel,
   isPricing,
+  groupingAction,
+  ticketTripTotal,
+  separatedLeg,
   legRowState,
   priceColumnLabel,
   providerTag,
@@ -80,7 +83,7 @@ test("row summaries use the design's copy", () => {
   assert.equal(rowSummary(leg(), "pricing"), "Pricing");
   assert.equal(rowSummary(leg(), "failed"), "Couldn't price this. Try again");
   assert.equal(rowSummary(leg(), "no_price"), "No price today");
-  assert.equal(rowSummary(leg(), "pending"), "Checking prices");
+  assert.equal(rowSummary(leg(), "pending"), "Not priced yet");
   assert.equal(rowSummary(leg({ board: board([], { stale: true, assumes_label: "UA837" }) }), "stale_return", "NH7"), 
     "Updating for NH7",
   );
@@ -146,7 +149,7 @@ test("flightSeries keeps the newest unbroken run with the trip's key", () => {
 
 test("isPricing", () => {
   assert.equal(isPricing([ticket(), ticket({ status: "pricing" })]), true);
-  assert.equal(isPricing([ticket({ status: "pending" })]), true);
+  assert.equal(isPricing([ticket({ status: "pending" })]), false);
   assert.equal(isPricing([ticket()]), false);
 });
 
@@ -160,4 +163,26 @@ test("routeLine: the legs' chain when on, else origin and destination with the t
   assert.equal(routeLine(round, false), 'SFO ↔ NRT');
   assert.equal(routeLine({ ...round, return_date: null }, false), 'SFO → NRT');
   assert.equal(routeLine({ ...round, legs: [] }, true), 'SFO ↔ NRT');
+});
+
+test("groupingAction: split a shared ticket, join a separate one, nothing for a lone shared leg", () => {
+  assert.equal(groupingAction(ticket({ position: 0, leg_ids: ["a", "b"] })), "split");
+  assert.equal(groupingAction(ticket({ position: 1, leg_ids: ["b"] })), "join");
+  assert.equal(groupingAction(ticket({ position: 0, leg_ids: ["a"] })), null);
+  assert.equal(groupingAction(undefined), null);
+});
+
+test("separatedLeg is the first leg off the shared ticket", () => {
+  const tickets = [ticket({ id: "t-0", position: 0, leg_ids: ["b"] }), ticket({ id: "t-1", position: 1, leg_ids: ["a"] })];
+  const legs = [{ id: "a", ticket_id: "t-1" }, { id: "b", ticket_id: "t-0" }];
+  assert.equal(separatedLeg(legs, tickets)?.id, "a");
+  assert.equal(separatedLeg([{ id: "b", ticket_id: "t-0" }], tickets), undefined);
+});
+
+test("ticketTripTotal: no flight price means no total", () => {
+  assert.equal(ticketTripTotal(1446, 900, { trackFlights: true, trackHotels: true }), 2346);
+  assert.equal(ticketTripTotal(1446, 900, { trackFlights: true, trackHotels: false }), 1446);
+  assert.equal(ticketTripTotal(null, 900, { trackFlights: true, trackHotels: true }), null);
+  assert.equal(ticketTripTotal(null, 0, { trackFlights: true, trackHotels: false }), null);
+  assert.equal(ticketTripTotal(null, 900, { trackFlights: false, trackHotels: true }), 900);
 });

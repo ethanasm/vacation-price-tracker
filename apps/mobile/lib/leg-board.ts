@@ -65,7 +65,7 @@ export function rowSummary(leg: TripLegDetail, state: LegRowState, outboundLabel
     case "no_price":
       return "No price today";
     case "pending":
-      return "Checking prices";
+      return "Not priced yet";
     case "stale_return":
       return `Updating for ${outboundLabel ?? leg.board?.assumes_label ?? ""}`.trim();
     case "bought":
@@ -119,9 +119,31 @@ export function flightSeries<T extends { flight_basis_key?: string | null; creat
   return history.filter((snapshot) => run.has(snapshot));
 }
 
-/** Any ticket still being priced: the page polls until none is. */
+/**
+ * Any ticket being priced after a change: the page polls until none is. A
+ * "pending" ticket has never been priced and may wait for the daily run, so it
+ * is not polled; "pricing" ends when the server's grace period does.
+ */
 export function isPricing(tickets: TripTicketOut[]): boolean {
-  return tickets.some((ticket) => ticket.status === "pricing" || ticket.status === "pending");
+  return tickets.some((ticket) => ticket.status === "pricing");
+}
+
+/** The ticket every leg is on unless booked on its own (the server's SHARED_TICKET_POSITION). */
+const SHARED_TICKET_POSITION = 0;
+
+/** What a leg's grouping link does: split it off a shared ticket, join it back, or nothing. */
+export function groupingAction(ticket: TripTicketOut | undefined): "split" | "join" | null {
+  if (!ticket) return null;
+  if (ticket.position !== SHARED_TICKET_POSITION) return "join";
+  return (ticket.leg_ids ?? []).length > 1 ? "split" : null;
+}
+
+/** The first leg booked on its own ticket: the one the split note's Undo puts back. */
+export function separatedLeg<L extends { ticket_id?: string | null }>(
+  legs: L[],
+  tickets: TripTicketOut[],
+): L | undefined {
+  return legs.find((leg) => groupingAction(tickets.find((t) => t.id === leg.ticket_id)) === "join");
 }
 
 /**
@@ -141,4 +163,19 @@ export function routeLine(
   const legs = trip.legs ?? [];
   if (chainOn && legs.length > 0) return routeChain(legs).join(' → ');
   return `${trip.origin_airport} ${trip.return_date ? '↔' : '→'} ${trip.destination_code}`;
+}
+
+/**
+ * Mobile only: the trip total on the ticket path. A tracked flight side with
+ * no price (a failed ticket, an unlisted pick) has no total, so the hero shows
+ * none rather than $0 or the hotel price alone. The web page computes the same
+ * rule inline.
+ */
+export function ticketTripTotal(
+  flight: number | null,
+  hotel: number,
+  sides: { trackFlights: boolean; trackHotels: boolean },
+): number | null {
+  if (sides.trackFlights && flight === null) return null;
+  return Math.round((sides.trackFlights ? (flight ?? 0) : 0) + (sides.trackHotels ? hotel : 0));
 }
