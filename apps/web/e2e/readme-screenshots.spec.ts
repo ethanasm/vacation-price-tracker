@@ -1,0 +1,239 @@
+import { createHmac } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
+
+/**
+ * README gallery capture, web and mobile. Opt-in: the `readme` project is only
+ * registered when README_SCREENSHOTS_DIR is set, so CI and normal e2e runs
+ * never see this file. Run it through `pnpm screenshots:readme`
+ * (scripts/readme-screenshots.sh), which:
+ *
+ *   - seeds a throwaway `vpt_readme` database with a made-up traveler
+ *     (scripts/readme-screenshots/seed.py) and starts a real API on it,
+ *   - starts `next dev` against that API, and serves an Expo web export of the
+ *     mobile app built with the e2e sign-in bypass and a token for that user,
+ *   - runs this spec, then converts the PNGs to WebP in docs/screenshots/.
+ *
+ * Every screen reads the real API, so insights, verdicts and charts are what
+ * the app computes from the seeded history. The one exception is the
+ * assistant's reply in the chat shots: the run has no Groq key, so
+ * `/v1/chat/messages` is answered with a scripted stream in the API's chunk
+ * format. Its figures match the seeded data.
+ */
+
+const OUT_DIR = process.env.README_SCREENSHOTS_DIR ?? "";
+const WEB_URL = process.env.README_WEB_URL ?? "http://localhost:3211";
+const MOBILE_URL = process.env.README_MOBILE_URL ?? "http://localhost:3212";
+const API_URL = process.env.README_API_URL ?? "http://localhost:8011";
+const SECRET = process.env.README_SECRET_KEY ?? "";
+const SEED = OUT_DIR
+  ? (JSON.parse(readFileSync(process.env.README_SEED_FILE ?? "", "utf8")) as {
+      ids: Record<string, string>;
+    })
+  : { ids: {} as Record<string, string> };
+
+const QUESTION = "Which of my trips should I book this week?";
+const ANSWER = [
+  "Lisbon & Porto. The TAP nonstop pair is $1,324 for two, the lowest in the 21 days you've tracked it, and Casa do Príncipe is at its low too.",
+  "Maui with the family: book the hotel, it's $95 above its low. The flights can wait.",
+  "Tokyo in the spring: wait. Flights are $388 and the hotel $324 above their lows.",
+  "Chicago to see family: $809 and climbing, with route fares running high. Book it if the dates are fixed.",
+].join("\n\n");
+
+/** Hides dev-only chrome: the Next.js dev badge and scrollbars. */
+const HIDE_CHROME = `
+  nextjs-portal { display: none !important; }
+  ::-webkit-scrollbar { display: none !important; }
+  * { scrollbar-width: none !important; caret-color: transparent !important; }
+`;
+
+function b64url(value: string): string {
+  return Buffer.from(value).toString("base64url");
+}
+
+function mintJwt(type: "access" | "refresh"): string {
+  const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60;
+  const payload = b64url(JSON.stringify({ sub: SEED.ids.user, type, exp }));
+  const signature = createHmac("sha256", SECRET).update(`${header}.${payload}`).digest("base64url");
+  return `${header}.${payload}.${signature}`;
+}
+
+/** The scripted assistant reply, streamed in the API's `ChatChunk` format. */
+function chatStream(): string {
+  const threadId = "8d3f6a2e-1c4b-4f7e-9a0d-5b2c7e1f4a90";
+  const words = ANSWER.split(/(?<= )/);
+  const chunks = [];
+  for (let i = 0; i < words.length; i += 6) {
+    chunks.push({ type: "content", content: words.slice(i, i + 6).join(""), thread_id: threadId });
+  }
+  chunks.push({ type: "done", thread_id: threadId });
+  return chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("");
+}
+
+async function stubChat(target: Page | BrowserContext) {
+  await target.route(`${API_URL}/v1/chat/messages`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.continue();
+    return route.fulfill({
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream",
+        "access-control-allow-origin": new URL(route.request().headers().origin ?? WEB_URL).origin,
+        "access-control-allow-credentials": "true",
+      },
+      body: chatStream(),
+    });
+  });
+}
+
+async function webContext(browser: Browser, theme: "light" | "dark", height = 900) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height },
+    deviceScaleFactor: 2,
+    colorScheme: theme,
+  });
+  await context.addInitScript((mode) => localStorage.setItem("theme-mode", mode), theme);
+  const base = { domain: "localhost", path: "/", httpOnly: false, secure: false, sameSite: "Lax" as const };
+  await context.addCookies([
+    { ...base, name: "access_token_cookie", value: mintJwt("access") },
+    { ...base, name: "refresh_token_cookie", value: mintJwt("refresh") },
+    { ...base, name: "csrf_token", value: "readme-csrf" },
+  ]);
+  // Live price pushes aren't needed for a still, and they keep the network busy.
+  await context.route(`${API_URL}/v1/sse/updates**`, (route) => route.abort());
+  await stubChat(context);
+  return context;
+}
+
+async function mobileContext(browser: Browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 3,
+    colorScheme: "dark",
+    isMobile: true,
+    hasTouch: true,
+  });
+  await context.route(`${API_URL}/v1/sse/updates**`, (route) => route.abort());
+  await stubChat(context);
+  return context;
+}
+
+/** Waits for every visible image to finish, and fails on any that broke. */
+async function settle(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.addStyleTag({ content: HIDE_CHROME });
+  await page.evaluate(() =>
+    Promise.all(
+      Array.from(document.images)
+        .filter((img) => !img.complete)
+        .map(
+          (img) =>
+            new Promise<void>((resolve) => {
+              img.addEventListener("load", () => resolve(), { once: true });
+              img.addEventListener("error", () => resolve(), { once: true });
+            }),
+        ),
+    ),
+  );
+  const broken = await page.evaluate(() =>
+    Array.from(document.images)
+      .filter((img) => img.getBoundingClientRect().width > 0 && img.naturalWidth === 0)
+      .map((img) => img.currentSrc || img.src),
+  );
+  expect(broken, "broken images").toEqual([]);
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(600);
+}
+
+async function shoot(page: Page, name: string) {
+  await settle(page);
+  await page.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: "disabled" });
+}
+
+async function sendQuestion(page: Page, input: Locator, send: () => Promise<void>) {
+  await input.fill(QUESTION);
+  await send();
+  await expect(page.getByText("Chicago to see family: $809 and climbing")).toBeVisible({ timeout: 20_000 });
+}
+
+test.describe("README screenshots", () => {
+  test.skip(!OUT_DIR, "Run through pnpm screenshots:readme");
+  test.describe.configure({ mode: "serial" });
+  test.setTimeout(180_000);
+
+  test.beforeAll(() => mkdirSync(OUT_DIR, { recursive: true }));
+
+  test("web: trips", async ({ browser }) => {
+    const context = await webContext(browser, "dark");
+    const page = await context.newPage();
+    await page.goto(`${WEB_URL}/trips`);
+    await expect(page.getByText("Lisbon & Porto", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("Good prices now")).toBeVisible();
+    await shoot(page, "web-trips-dark");
+    await context.close();
+  });
+
+  test("web: trip detail", async ({ browser }) => {
+    const context = await webContext(browser, "dark", 1100);
+    const page = await context.newPage();
+    await page.goto(`${WEB_URL}/trips/${SEED.ids.lisbon}`);
+    await expect(page.getByText("Price history")).toBeVisible({ timeout: 90_000 });
+    await shoot(page, "web-trip-detail-dark");
+    await context.close();
+  });
+
+  test("web: hotels", async ({ browser }) => {
+    const context = await webContext(browser, "light", 1100);
+    const page = await context.newPage();
+    await page.goto(`${WEB_URL}/trips/${SEED.ids.maui}`);
+    await expect(page.getByText("Price history")).toBeVisible({ timeout: 90_000 });
+    await page.getByRole("button", { name: "Hotels", exact: true }).click();
+    await expect(page.getByText("Kaanapali Beach Hotel").first()).toBeVisible();
+    await shoot(page, "web-trip-hotels-light");
+    await context.close();
+  });
+
+  test("web: chat", async ({ browser }) => {
+    const context = await webContext(browser, "dark");
+    const page = await context.newPage();
+    await page.goto(`${WEB_URL}/trips`);
+    await expect(page.getByText("Lisbon & Porto", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
+    await page.getByRole("button", { name: "Show chat" }).click();
+    const input = page.getByPlaceholder("Ask me to track a trip...");
+    await sendQuestion(page, input, () => page.getByRole("button", { name: "Send message" }).click());
+    await shoot(page, "web-chat-dark");
+    await context.close();
+  });
+
+  test("mobile", async ({ browser }) => {
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    await page.goto(MOBILE_URL);
+    // The e2e build signs in with the baked session instead of Google.
+    await page.getByTestId("sign-in-google-button").click();
+    await expect(page.getByText("5 tracked")).toBeVisible({ timeout: 30_000 });
+    await shoot(page, "mobile-trips");
+
+    await page.getByText("SFO ↔ LIS").first().click();
+    await expect(page.getByText("Your pick, flights and hotel")).toBeVisible({ timeout: 30_000 });
+    await shoot(page, "mobile-trip-detail");
+
+    // Bring the chart to the top, then back off so the sticky header doesn't
+    // cover its title.
+    await page.getByRole("heading", { name: "Price history" }).evaluate((el) => {
+      el.scrollIntoView({ block: "start" });
+      let node = el.parentElement;
+      while (node && node.scrollHeight <= node.clientHeight) node = node.parentElement;
+      node?.scrollBy(0, -110);
+    });
+    await shoot(page, "mobile-trip-history");
+
+    await page.goBack();
+    await page.getByText("Chat", { exact: true }).last().click();
+    const input = page.getByTestId("chat-input");
+    await sendQuestion(page, input, () => page.getByTestId("chat-send").click());
+    await shoot(page, "mobile-chat");
+    await context.close();
+  });
+});

@@ -14,13 +14,13 @@ export default defineConfig({
     { name: "setup", testMatch: /auth\.setup\.ts/ },
     {
       name: "light",
-      testIgnore: /responsive-audit\.spec\.ts/,
+      testIgnore: /(responsive-audit|readme-screenshots)\.spec\.ts/,
       use: { colorScheme: "light", storageState: "./playwright/.auth/user.json" },
       dependencies: ["setup"],
     },
     {
       name: "dark",
-      testIgnore: /responsive-audit\.spec\.ts/,
+      testIgnore: /(responsive-audit|readme-screenshots)\.spec\.ts/,
       use: { colorScheme: "dark", storageState: "./playwright/.auth/user.json" },
       dependencies: ["setup"],
     },
@@ -36,10 +36,16 @@ export default defineConfig({
           },
         ]
       : []),
+    // README gallery: registered only by scripts/readme-screenshots.sh, which
+    // starts its own API, web and mobile servers.
+    ...(process.env.README_SCREENSHOTS_DIR
+      ? [{ name: "readme", testMatch: /readme-screenshots\.spec\.ts/, retries: 0 }]
+      : []),
   ],
   // The audit (AUDIT_BASE_URL set) targets its own dev server and never touches
   // the Docker stack, so the stack probe below is skipped for it.
-  webServer: process.env.AUDIT_BASE_URL
+  webServer:
+    process.env.AUDIT_BASE_URL || process.env.README_SCREENSHOTS_DIR
     ? undefined
     : {
         command: "echo 'Assumes Docker stack is running'",
