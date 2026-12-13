@@ -26,6 +26,7 @@ import {
   canAddLeg,
   canRemoveLeg,
   defaultHotelDates,
+  isCustomStay,
   legsPayload,
   nextLegRow,
   removeLegRow,
@@ -425,6 +426,19 @@ describe('multi-city form rows', () => {
       checkOut: '2027-05-05',
     });
     assert.deepEqual(defaultHotelDates([row('SFO', 'LAX', ''), row('LAX', 'SFO', '')]), { checkIn: '', checkOut: '' });
+  });
+
+  it('treats a saved stay as custom only when it differs from the flight dates', () => {
+    const legs = [row('SFO', 'NRT', '2027-05-04'), row('KIX', 'SFO', '2027-05-18')];
+    // Trip creation always saves a stay: one matching the flights still follows them.
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-18' }, legs), false);
+    assert.equal(isCustomStay({ checkIn: '2027-05-05', checkOut: '2027-05-18' }, legs), true);
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-17' }, legs), true);
+    assert.equal(isCustomStay(null, legs), false);
+    // Same-day flights give a one-night stay, which still follows them.
+    const sameDay = [row('SFO', 'LAX', '2027-05-04'), row('LAX', 'SFO', '2027-05-04')];
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-05' }, sameDay), false);
+    assert.equal(isCustomStay({ checkIn: '2027-05-04', checkOut: '2027-05-04' }, sameDay), true);
   });
 });
 

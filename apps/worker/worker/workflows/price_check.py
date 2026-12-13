@@ -34,7 +34,7 @@ with workflow.unsafe.imports_passed_through():
         save_snapshot_activity,
     )
     from worker.activities.ticket_pricing import price_ticket_activity
-    from worker.queues import MATRIX_TASK_QUEUE
+    from worker.queues import MATRIX_TASK_QUEUE, MATRIX_TICKET_DEADLINE
 
 # Route insights go through FastFlightsClient._fetch_page: up to 3 Google
 # fetches, each capped by FETCH_TIMEOUT_SECONDS (10s), with 1s + 2s backoff
@@ -56,6 +56,9 @@ def _on_ticket_path(trip: TripDetails) -> bool:
 
 
 def _has_multi_city(trip: TripDetails) -> bool:
+    """Legs the summary route cannot describe: Google's insights would be for another trip."""
+    if not trip.get("plain", True):
+        return True
     return any(ticket["kind"] == "multi_city" for ticket in trip.get("tickets") or [])
 
 
@@ -315,6 +318,7 @@ class PriceCheckWorkflow:
                 {"trip": trip, "ticket": ticket},
                 task_queue=MATRIX_TASK_QUEUE,
                 start_to_close_timeout=PRICE_MULTI_CITY_TIMEOUT,
+                schedule_to_close_timeout=MATRIX_TICKET_DEADLINE,
                 retry_policy=RetryPolicy(maximum_attempts=1),
             )
         return workflow.execute_activity(

@@ -265,6 +265,27 @@ async def test_paused_when_flag_off(api, test_session):
 
 
 @pytest.mark.asyncio
+async def test_paused_when_flag_off_even_with_the_flights_on_separate_tickets(api, test_session):
+    from app.models.trip_leg import TripLeg, TripTicket
+    from sqlmodel import select
+
+    trip = await _create(api, test_session)
+    trip_id = uuid.UUID(trip["id"])
+    legs = (await test_session.execute(select(TripLeg).where(TripLeg.trip_id == trip_id))).scalars().all()
+    for position, leg in enumerate(sorted(legs, key=lambda leg: leg.position)):
+        ticket = TripTicket(trip_id=trip_id, position=position + 10, kind="one_way")
+        test_session.add(ticket)
+        await test_session.flush()
+        leg.ticket_id = ticket.id
+    for old in (await test_session.execute(select(TripTicket).where(TripTicket.kind == "multi_city"))).scalars():
+        old.retired_at = datetime.now(UTC)
+    await test_session.commit()
+    await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
+
+    assert _detail(api, trip)["trip"]["flights_paused"] is True
+
+
+@pytest.mark.asyncio
 async def test_not_paused_with_the_flag_on(api, test_session):
     trip = await _create(api, test_session)
 

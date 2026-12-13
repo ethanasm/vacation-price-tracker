@@ -9,7 +9,7 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from worker.activities.matrix_pricing import load_leg_board_activity
-    from worker.queues import MATRIX_TASK_QUEUE
+    from worker.queues import MATRIX_BOARD_DEADLINE, MATRIX_TASK_QUEUE
     from worker.types import LoadLegBoardInput
 
 # One Matrix search (90 s client timeout) plus the reads and the write.
@@ -30,5 +30,6 @@ class LegBoardWorkflow:
             payload,
             task_queue=MATRIX_TASK_QUEUE,
             start_to_close_timeout=LOAD_LEG_BOARD_TIMEOUT,
+            schedule_to_close_timeout=MATRIX_BOARD_DEADLINE,
             retry_policy=RetryPolicy(maximum_attempts=1),
         )

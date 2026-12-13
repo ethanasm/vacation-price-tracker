@@ -95,10 +95,13 @@ export function boardComplete(leg: TripLegDetail): boolean {
 
 /**
  * A multi-city leg's board is filled on request (a search takes up to a
- * minute): opening the row asks for it when it is missing, partial or stale.
+ * minute): opening the row asks for it when it is partial or stale. A leg not
+ * priced yet (no board, or its ticket pending) has no snapshot to load from, so
+ * its row shows "Checking prices" instead.
  */
 export function needsBoardLoad(leg: TripLegDetail, ticket: TripTicketOut | undefined): boolean {
-  return ticket?.kind === "multi_city" && !boardComplete(leg);
+  if (ticket?.kind !== "multi_city" || ticket.status === "pending" || !leg.board) return false;
+  return !boardComplete(leg);
 }
 
 /** What an option's price means on this leg. */

@@ -27,7 +27,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
-from app.models.trip_leg import TripLeg, TripTicket
+from app.models.trip_leg import TripLeg
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
@@ -38,7 +38,7 @@ from app.services.flight_provider import (
     get_flight_provider_name,
 )
 from app.services.flight_provider import search_flights as run_flight_search
-from app.services.trip_legs import ensure_trip_legs, flight_basis_key, stay_dates
+from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
 from sqlalchemy import delete, func, tuple_
 from sqlmodel import select
 from temporalio import activity
@@ -245,18 +245,10 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
     if not track_flights:
         return {"pricing_path": "legacy"}
     if not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
-        multi_city = (
-            await session.execute(
-                select(TripTicket.id)
-                .where(
-                    TripTicket.trip_id == trip.id,
-                    TripTicket.kind == "multi_city",
-                    TripTicket.retired_at.is_(None),  # type: ignore[union-attr]
-                )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        return {"pricing_path": "paused" if multi_city is not None else "legacy"}
+        # The legs decide, not the tickets: multi-city legs split onto one-way
+        # tickets still cannot be priced from the summary route.
+        live = (await load_live(session, [trip.id])).get(trip.id)
+        return {"pricing_path": "legacy" if live is None or not live.legs or is_plain(live.legs) else "paused"}
     shape = await ensure_trip_legs(session, trip)
     await session.commit()
     excluded = (
@@ -290,6 +282,7 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
     ]
     return {
         "pricing_path": "legs",
+        "plain": not shape.legs or is_plain(shape.legs),
         "tickets": tickets,
         "flight_basis_key": flight_basis_key(shape),
         "excluded_flight_keys": sorted(excluded),

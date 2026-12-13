@@ -217,6 +217,20 @@ export function defaultHotelDates(legs: FlightLegRow[]): { checkIn: string; chec
   return { checkIn, checkOut };
 }
 
+/**
+ * A saved Multi-city stay the user moved off the flight dates. Trip creation
+ * always saves a stay, so one equal to `defaultHotelDates` still follows the
+ * flights when they are edited.
+ */
+export function isCustomStay(
+  saved: { checkIn: string; checkOut: string } | null,
+  legs: FlightLegRow[],
+): boolean {
+  if (!saved) return false;
+  const stay = defaultHotelDates(legs);
+  return saved.checkIn !== stay.checkIn || saved.checkOut !== stay.checkOut;
+}
+
 export interface TripFormValues {
   name: string;
   origin: string;

@@ -190,13 +190,15 @@ export const FINDING_FLIGHTS = "Finding flights. This takes up to a minute";
 export const BOARD_LOAD_FAILED = "Couldn't load flights. Try again";
 
 /**
- * A multi-city leg's board is filled on request: when it is missing, lists
- * only the picked flight (`partial`), or assumes other picks (`stale`).
- * Round-trip and one-way boards come with the daily check.
+ * A multi-city leg's board is filled on request when it lists only the picked
+ * flight (`partial`) or assumes other picks (`stale`). A board missing because
+ * the trip has had no price check yet (no board, or a pending ticket) waits
+ * for that check: the row says "Checking prices". Round-trip and one-way
+ * boards come with the daily check.
  */
 export function needsBoardLoad(leg: TripLegDetail, ticket: TripTicketOut | undefined): boolean {
-  if (ticket?.kind !== "multi_city") return false;
-  return !leg.board || leg.board.partial || leg.board.stale;
+  if (ticket?.kind !== "multi_city" || ticket.status === "pending" || !leg.board) return false;
+  return leg.board.partial || leg.board.stale;
 }
 
 /**
@@ -212,6 +214,38 @@ export function boardLoadState(
 ): "idle" | "loading" | "timed_out" {
   if (startedAt === null || !needsBoardLoad(leg, ticket)) return "idle";
   return now - startedAt >= BOARD_LOAD_TIMEOUT_MS ? "timed_out" : "loading";
+}
+
+/**
+ * Opening a row asks for its board when the board needs loading and no load
+ * is under way. A load that timed out (or was refused) asks again.
+ */
+export function shouldRequestBoard(
+  leg: TripLegDetail | undefined,
+  ticket: TripTicketOut | undefined,
+  startedAt: number | null,
+  now: number,
+): boolean {
+  if (!leg || !needsBoardLoad(leg, ticket)) return false;
+  return boardLoadState(leg, ticket, startedAt, now) !== "loading";
+}
+
+/**
+ * Board loads still worth remembering after the trip is re-read: a leg whose
+ * board no longer needs loading (complete, or the leg is gone) is forgotten,
+ * so a later partial board is asked for again. Returns `starts` itself when
+ * nothing is forgotten.
+ */
+export function pruneBoardStarts(
+  starts: Readonly<Record<string, number>>,
+  legs: TripLegDetail[],
+  tickets: TripTicketOut[],
+): Readonly<Record<string, number>> {
+  const kept = Object.entries(starts).filter(([legId]) => {
+    const leg = legs.find((l) => l.id === legId);
+    return leg !== undefined && needsBoardLoad(leg, tickets.find((t) => t.id === leg.ticket_id));
+  });
+  return kept.length === Object.keys(starts).length ? starts : Object.fromEntries(kept);
 }
 
 /** The Flights section while the trip's flight prices are paused: the last price and its date. */

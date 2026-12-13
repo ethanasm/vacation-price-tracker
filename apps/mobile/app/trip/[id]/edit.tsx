@@ -65,6 +65,7 @@ import {
   defaultHotelDates,
   firstMessage,
   hasNoErrors,
+  isCustomStay,
   removeLegRow,
   sanitizeDecimal,
   startLegs,
@@ -210,14 +211,15 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     setHotelEnabled(next.hotel);
   }
   const [hotelCity, setHotelCity] = React.useState(trip.hotel_prefs?.city ?? '');
-  // Multi-city stay: the saved one, else the first and last flight dates,
-  // which it follows until edited.
+  // Multi-city stay: the saved one, else the first and last flight dates.
+  // It follows the flight dates until edited, and a saved stay equal to them
+  // (trip creation always saves one) still follows them.
   const savedStay = trip.hotel_prefs?.check_in && trip.hotel_prefs.check_out
     ? { checkIn: trip.hotel_prefs.check_in, checkOut: trip.hotel_prefs.check_out }
     : null;
   const [hotelCheckIn, setHotelCheckIn] = React.useState(() => savedStay?.checkIn ?? defaultHotelDates(legs).checkIn);
   const [hotelCheckOut, setHotelCheckOut] = React.useState(() => savedStay?.checkOut ?? defaultHotelDates(legs).checkOut);
-  const stayTouched = React.useRef(savedStay !== null);
+  const stayTouched = React.useRef(isCustomStay(savedStay, savedLegs));
   const firstLegDate = legs[0]?.date ?? '';
   const lastLegDate = legs[legs.length - 1]?.date ?? '';
   React.useEffect(() => {

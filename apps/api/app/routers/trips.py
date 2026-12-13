@@ -917,7 +917,8 @@ async def trip_detail_response(
     detail.flight_basis_key = view.flight_basis_key
     detail.flight_series_since = view.flight_series_since
     detail.separated_from_price = view.separated_from_price
-    multi_city = any(ticket.kind == "multi_city" for ticket in shape.tickets)
+    # The legs decide, not the tickets: multi-city legs on separate tickets are still multi-city.
+    multi_city = bool(shape.legs) and not is_plain(shape.legs)
     detail.flights_paused = multi_city and not flag_on
     detail.last_flight_price, detail.last_flight_price_at = await _last_flight_price(db, trip_id)
     history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]

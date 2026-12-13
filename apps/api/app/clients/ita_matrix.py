@@ -251,6 +251,10 @@ class ItaMatrixClient:
                     payload = await self._post(http, key, body)
                 except _KeyRejected:
                     key = await self._fetch_key(http)
+                    # The retry is a second search: charged like the first, before it is sent.
+                    outcome = "over_budget"
+                    await self._charge()
+                    outcome = "error"
                     try:
                         payload = await self._post(http, key, body)
                     except _KeyRejected as exc:

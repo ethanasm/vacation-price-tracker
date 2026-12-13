@@ -6,6 +6,8 @@ import {
   FINDING_FLIGHTS,
   boardLoadState,
   needsBoardLoad,
+  pruneBoardStarts,
+  shouldRequestBoard,
   pausedFlightsLine,
   flightSeries,
   heroLabel,
@@ -200,12 +202,16 @@ test("priceColumnLabel on a multi-city ticket's leg names the other flights", ()
   assert.equal(priceColumnLabel(multi, leg({ id: "leg-2", position: 2 }), null), "Total with your other flights");
 });
 
-test("a multi-city leg needs its board loaded when it is missing, partial or stale", () => {
+test("a multi-city leg needs its board loaded when it is partial or stale", () => {
   const multi = ticket({ kind: "multi_city" });
-  assert.equal(needsBoardLoad(leg({ board: null }), multi), true);
   assert.equal(needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), multi), true);
   assert.equal(needsBoardLoad(leg({ board: board(["k"], { stale: true }) }), multi), true);
   assert.equal(needsBoardLoad(leg(), multi), false);
+  // No price check yet: the row shows "Checking prices" rather than asking.
+  assert.equal(needsBoardLoad(leg({ board: null }), multi), false);
+  assert.equal(needsBoardLoad(leg({ board: undefined }), multi), false);
+  const pending = ticket({ kind: "multi_city", status: "pending" });
+  assert.equal(needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), pending), false);
   // Round-trip and one-way boards come with the daily check.
   assert.equal(needsBoardLoad(leg({ board: null }), ticket()), false);
   assert.equal(needsBoardLoad(leg({ board: null }), undefined), false);
@@ -220,6 +226,28 @@ test("boardLoadState: loading until the board is whole, timed out after 90 secon
   assert.equal(boardLoadState(leg(), multi, 1000, 1000 + 3000), "idle");
   assert.equal(FINDING_FLIGHTS, "Finding flights. This takes up to a minute");
   assert.equal(BOARD_LOAD_FAILED, "Couldn't load flights. Try again");
+});
+
+test("pruneBoardStarts forgets a leg whose board came back complete, so a later open asks again", () => {
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"] });
+  const partial = leg({ board: board(["k"], { partial: true }) });
+  const whole = leg({ id: "leg-1", position: 1 });
+  const starts = { "leg-0": 1000, "leg-1": 1000, gone: 1000 };
+  assert.deepEqual(pruneBoardStarts(starts, [partial, whole], [multi]), { "leg-0": 1000 });
+  // Nothing to forget: the same object, so React skips the update.
+  const kept = { "leg-0": 1000 };
+  assert.equal(pruneBoardStarts(kept, [partial], [multi]), kept);
+});
+
+test("shouldRequestBoard asks unless a load is under way", () => {
+  const multi = ticket({ kind: "multi_city" });
+  const partial = leg({ board: board(["k"], { partial: true }) });
+  assert.equal(shouldRequestBoard(partial, multi, null, 1000), true);
+  assert.equal(shouldRequestBoard(partial, multi, 1000, 1000 + 3000), false);
+  // A load that timed out (or was refused) asks again on the next open.
+  assert.equal(shouldRequestBoard(partial, multi, 1000, 1000 + BOARD_LOAD_TIMEOUT_MS), true);
+  assert.equal(shouldRequestBoard(leg(), multi, null, 1000), false);
+  assert.equal(shouldRequestBoard(undefined, multi, null, 1000), false);
 });
 
 test("the hero reads Hotel only while flight prices are paused", () => {

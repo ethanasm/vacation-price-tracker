@@ -53,6 +53,8 @@ class TripDetails(TypedDict):
     # "paused": the flag is off and the trip has a multi-city ticket, so no
     # flight fetch runs at all (track_flights is false on the payload).
     pricing_path: NotRequired[Literal["legs", "legacy", "paused"]]
+    # False when the legs are not a round trip or one-way (the summary route cannot describe them).
+    plain: NotRequired[bool]
     tickets: NotRequired[list[TicketData]]
     flight_basis_key: NotRequired[str | None]
     excluded_flight_keys: NotRequired[list[str]]

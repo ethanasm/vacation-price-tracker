@@ -1133,7 +1133,7 @@ export default function TripDetailPage({
     [legRequest, tripId],
   );
 
-  // Multi-city boards load on request: opening a row whose board is missing,
+  // Multi-city boards load on request: opening a row whose board is
   // partial or stale asks once, then trip detail is read every 3 seconds until
   // the board is complete, giving up after 90 seconds.
   const [boardLoads, setBoardLoads] = useState<Record<string, { startedAt: number; failed: boolean }>>({});

@@ -348,3 +348,39 @@ async def test_flag_off_pauses_a_multi_city_trip(worker_db):
     details = await pc.load_trip_details(trip_id)
     assert details["pricing_path"] == "paused" and details["track_flights"] is False
     assert "tickets" not in details
+
+
+async def _split_onto_one_way_tickets(factory, trip_id: str) -> None:
+    from app.models.trip_leg import TripLeg, TripTicket
+    from sqlalchemy import select
+
+    async with factory() as session:
+        legs = (await session.execute(select(TripLeg).where(TripLeg.trip_id == uuid.UUID(trip_id)))).scalars().all()
+        tickets = (
+            await session.execute(select(TripTicket).where(TripTicket.trip_id == uuid.UUID(trip_id)))
+        ).scalars().all()
+        tickets[0].kind = "one_way"
+        second = TripTicket(trip_id=uuid.UUID(trip_id), position=1, kind="one_way")
+        session.add(second)
+        await session.flush()
+        sorted(legs, key=lambda leg: leg.position)[1].ticket_id = second.id
+        await session.commit()
+
+
+async def test_flag_off_pauses_multi_city_legs_split_onto_one_way_tickets(worker_db):
+    from worker.activities import price_check as pc
+
+    trip_id, _, _ = await _multi_city_trip(worker_db)
+    await _split_onto_one_way_tickets(worker_db, trip_id)
+    await _set_flag(worker_db, False)
+    details = await pc.load_trip_details(trip_id)
+    assert details["pricing_path"] == "paused" and details["track_flights"] is False
+
+
+async def test_split_multi_city_legs_are_not_plain_on_the_ticket_path(worker_db):
+    from worker.activities import price_check as pc
+
+    trip_id, _, _ = await _multi_city_trip(worker_db)
+    await _split_onto_one_way_tickets(worker_db, trip_id)
+    details = await pc.load_trip_details(trip_id)
+    assert details["pricing_path"] == "legs" and details["plain"] is False

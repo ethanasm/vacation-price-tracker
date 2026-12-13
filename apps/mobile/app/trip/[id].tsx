@@ -62,10 +62,11 @@ import {
   flightSeries,
   heroLabel,
   isPricing,
-  needsBoardLoad,
   pausedFlightsLine,
+  pruneBoardStarts,
   routeChain,
   separatedLeg as findSeparatedLeg,
+  shouldRequestBoard,
   ticketTripTotal,
 } from '@/lib/leg-board';
 import { FEATURES_KEY } from '@/lib/features';
@@ -438,7 +439,7 @@ function TripDetailBody({
   const busyLegId = legChange.isPending ? (legChange.variables?.legId ?? null) : null;
 
   // A multi-city leg's board fills in the background on request: opening a
-  // row whose board is missing, partial or stale asks once, then the trip is
+  // row whose board is partial or stale asks once, then the trip is
   // re-read every 3 seconds until the board is whole, for up to 90 seconds.
   const [boardStarts, setBoardStarts] = React.useState<Readonly<Record<string, number>>>({});
   const [boardNow, setBoardNow] = React.useState(() => Date.now());
@@ -457,10 +458,15 @@ function TripDetailBody({
     });
   };
   const onOpenLeg = (legId: string) => {
-    if (legId in boardStarts) return;
     const { leg, ticket } = ticketFor(legId);
-    if (leg && needsBoardLoad(leg, ticket)) requestBoard(legId);
+    if (shouldRequestBoard(leg, ticket, boardStarts[legId] ?? null, Date.now())) requestBoard(legId);
   };
+  // A board that came back complete is done loading: forget it, so a later
+  // check that leaves it partial again is asked for on the next open.
+  // Adjusted during render; pruneBoardStarts returns the same object once
+  // nothing is left to forget.
+  const prunedStarts = pruneBoardStarts(boardStarts, trip.legs ?? [], trip.tickets ?? []);
+  if (prunedStarts !== boardStarts) setBoardStarts(prunedStarts);
   const boardLoads: Record<string, 'loading' | 'timed_out'> = {};
   for (const [legId, startedAt] of Object.entries(boardStarts)) {
     const { leg, ticket } = ticketFor(legId);

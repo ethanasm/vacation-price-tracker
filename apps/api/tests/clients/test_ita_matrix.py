@@ -294,3 +294,19 @@ async def test_a_redis_failure_falls_back_to_fetching_the_key():
     client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=BrokenRedis())
     with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
         assert len(await client.search(SLICES)) == 6
+
+
+async def test_the_retry_after_a_403_is_charged_as_a_second_search():
+    rec = Recorder([403, 200], bundle_keys=[KEY, OTHER_KEY])
+    charged: list[str] = []
+
+    async def charge(provider: str) -> None:
+        charged.append(provider)
+
+    client = ItaMatrixClient(transport=httpx.MockTransport(rec), redis=FakeRedis())
+    with (
+        patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()),
+        patch("app.clients.ita_matrix.charge_provider_call", new=charge),
+    ):
+        await client.search(SLICES)
+    assert charged == ["matrix", "matrix"] and rec.count(SEARCH_HOST) == 2

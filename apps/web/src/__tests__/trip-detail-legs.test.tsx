@@ -332,6 +332,25 @@ describe("multi-city trips", () => {
     expect(loadLegBoard).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ["no board", multiCityTrip(null)],
+    [
+      "a pending ticket",
+      multiCityTrip(null, {
+        tickets: [{ id: "t-mc", position: 0, kind: "multi_city", leg_ids: ["leg-0", "leg-1", "leg-2"], status: "pending" }],
+      }),
+    ],
+  ])("a new trip's row with %s says Checking prices and loads nothing", async (_name, trip) => {
+    getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
+    await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-row-1"));
+    });
+    expect(loadLegBoard).not.toHaveBeenCalled();
+    expect(screen.queryByText("Finding flights. This takes up to a minute")).not.toBeInTheDocument();
+    expect(screen.getByText("Checking prices")).toBeInTheDocument();
+  });
+
   test("a complete board loads nothing", async () => {
     getDetails.mockResolvedValue({ data: { trip: multiCityTrip(fullBoard), price_history: HISTORY } });
     await renderPage();

@@ -179,14 +179,27 @@ test("paused and loading_board rows", () => {
   expect(rowSummary(leg(), "loading_board")).toBe("Finding flights");
 });
 
-test("a multi-city leg needs its board loaded when it is missing, partial or stale", () => {
+test("a multi-city leg needs its board loaded when it is partial or stale", () => {
   const multi = ticket({ kind: "multi_city" });
-  expect(needsBoardLoad(leg({ board: null }), multi)).toBe(true);
   expect(needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), multi)).toBe(true);
   expect(needsBoardLoad(leg({ board: board(["k"], { stale: true }) }), multi)).toBe(true);
   expect(needsBoardLoad(leg({ board: board(["k"]) }), multi)).toBe(false);
+  expect(needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), ticket())).toBe(false);
   expect(needsBoardLoad(leg({ board: null }), ticket())).toBe(false);
   expect(needsBoardLoad(leg({ board: null }), undefined)).toBe(false);
+});
+
+test("a multi-city leg not priced yet loads nothing: there is no snapshot to fill a board from", () => {
+  const multi = ticket({ kind: "multi_city" });
+  expect(needsBoardLoad(leg({ board: null }), multi)).toBe(false);
+  expect(needsBoardLoad(leg({ board: undefined }), multi)).toBe(false);
+  expect(needsBoardLoad(leg({ board: null }), ticket({ kind: "multi_city", status: "pending" }))).toBe(false);
+  expect(
+    needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), ticket({ kind: "multi_city", status: "pending" })),
+  ).toBe(false);
+});
+
+test("boardComplete", () => {
   expect(boardComplete(leg({ board: board(["k"]) }))).toBe(true);
   expect(boardComplete(leg({ board: board(["k"], { partial: true }) }))).toBe(false);
   expect(boardComplete(leg({ board: null }))).toBe(false);
