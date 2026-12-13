@@ -1555,6 +1555,45 @@ describe("API Client", () => {
     });
   });
 
+  describe("api.users.deleteAccount", () => {
+    it("issues DELETE /v1/users/me with credentials", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 204 });
+
+      await expect(api.users.deleteAccount()).resolves.toBeUndefined();
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://localhost:8000/v1/users/me",
+        expect.objectContaining({ method: "DELETE", credentials: "include" })
+      );
+    });
+
+    it("throws ApiError with the problem detail on failure", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({ title: "Server Error", detail: "Database error" }),
+      });
+
+      await expect(api.users.deleteAccount()).rejects.toMatchObject({
+        status: 500,
+        message: "Server Error",
+        detail: "Database error",
+      });
+    });
+
+    it("uses a default message when the response has no body", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        json: async () => {
+          throw new Error("not json");
+        },
+      });
+
+      await expect(api.users.deleteAccount()).rejects.toThrow("Failed to delete account");
+    });
+  });
+
   describe("api.trips.refresh", () => {
     it("triggers refresh successfully", async () => {
       const mockResponse = { data: { refresh_group_id: "refresh-trip-123" } };

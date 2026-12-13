@@ -1,0 +1,51 @@
+name: Uptime
+
+# Outside-in check that production answers. It runs on a GitHub-hosted runner on
+# purpose: the self-hosted runner lives on the same box as the app, so a check
+# from there cannot see the outage that matters most (the box, its network or
+# the tunnel being down). A failed run emails the repo's Actions notification
+# recipients; that is the alert.
+#
+# It probes the API's readiness endpoint through the public ingress. /v1/ready
+# returns 200 only when the API can reach Postgres, Redis and Temporal, and 503
+# otherwise. The public tunnel only routes /v1/* to the API, which is why this
+# is /v1/ready and not the bare /ready the compose healthcheck uses.
+#
+# Set the repository variable UPTIME_URL to probe a different URL. Scheduled
+# workflows are paused by GitHub after 60 days without repo activity.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: API readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      UPTIME_URL: ${{ vars.UPTIME_URL || 'https://vacation-price-tracker.ethanasm.me/v1/ready' }}
+    steps:
+      - name: Probe
+        run: |
+          # Up to 4 attempts over about a minute, so one dropped connection or a
+          # container restart during a deploy does not page anyone.
+          for attempt in 1 2 3 4; do
+            status=$(curl -sS -o /tmp/body -w '%{http_code}' --max-time 20 "$UPTIME_URL" || true)
+            if [ "$status" = "200" ]; then
+              echo "attempt $attempt: 200 from $UPTIME_URL"
+              exit 0
+            fi
+            echo "attempt $attempt: got '${status:-no response}' from $UPTIME_URL"
+            head -c 500 /tmp/body 2>/dev/null || true
+            echo
+            [ "$attempt" -lt 4 ] && sleep 20
+          done
+          echo "::error::$UPTIME_URL did not return 200 after 4 attempts (last status: ${status:-no response})"
+          exit 1

@@ -451,6 +451,25 @@ export const api = {
 
       return response.json();
     },
+
+    /**
+     * Permanently delete the signed-in account and everything tied to it.
+     * The API clears the auth cookies on success; the caller signs the user out.
+     */
+    async deleteAccount(): Promise<void> {
+      const response = await fetchWithAuth("/v1/users/me", {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(
+          response.status,
+          error.title || "Failed to delete account",
+          error.detail
+        );
+      }
+    },
   },
 
   featureFlags: {

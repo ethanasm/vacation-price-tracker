@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import HomePage from "./page";
 
@@ -54,6 +54,18 @@ describe("HomePage (sign-in)", () => {
     expect(
       screen.getByText("Google sign-in only. We never store passwords."),
     ).toBeInTheDocument();
+  });
+
+  it("links the legal pages from the footer, signed out", () => {
+    render(<HomePage />);
+
+    const legal = within(screen.getByRole("navigation", { name: "Legal" }));
+    expect(legal.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+    expect(legal.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+    expect(legal.getByRole("link", { name: "Delete account" })).toHaveAttribute(
+      "href",
+      "/account-deletion",
+    );
   });
 
   it("shows Google's mark on a labelled sign-in button", () => {
