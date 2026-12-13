@@ -42,7 +42,7 @@ jest.mock("@/lib/api", () => {
   }
   return {
     ApiError,
-    api: { trips: { getDetails: jest.fn(), pickFlight: jest.fn(), setLegGrouping: jest.fn() } },
+    api: { trips: { getDetails: jest.fn(), pickFlight: jest.fn(), setLegGrouping: jest.fn(), loadLegBoard: jest.fn() } },
   };
 });
 
@@ -262,4 +262,168 @@ test("a ticket with no price leaves the total blank, not the hotel price", async
   getDetails.mockResolvedValue({ data: { trip: failed, price_history: HISTORY } });
   await renderPage();
   expect(screen.getByTestId("trip-total")).toHaveTextContent("—");
+});
+
+describe("multi-city trips", () => {
+  const loadLegBoard = api.trips.loadLegBoard as jest.Mock;
+
+  function multiCityTrip(boardOfLeg1: Record<string, unknown> | null, extra: Record<string, unknown> = {}) {
+    const trip = JSON.parse(JSON.stringify(TRIP));
+    trip.return_date = "2027-05-18";
+    trip.legs = [
+      { ...trip.legs[0], ticket_id: "t-mc", picked_key: "2027-05-04:UA837", picked_label: "UA837" },
+      {
+        id: "leg-1",
+        position: 1,
+        origin: "NRT",
+        destination: "KIX",
+        depart_date: "2027-05-10",
+        ticket_id: "t-mc",
+        picked_key: "2027-05-10:NH21",
+        picked_label: "NH21",
+        board: boardOfLeg1,
+      },
+      { ...trip.legs[1], id: "leg-2", position: 2, origin: "KIX", ticket_id: "t-mc" },
+    ];
+    trip.tickets = [
+      { id: "t-mc", position: 0, kind: "multi_city", leg_ids: ["leg-0", "leg-1", "leg-2"], status: "ok", price: "1476.59" },
+    ];
+    return { ...trip, ...extra };
+  }
+  const partialBoard = {
+    created_at: "2027-05-07T06:00:00Z",
+    stale: false,
+    partial: true,
+    options: [opt("NH21", "2027-05-10", "1476.59")],
+  };
+  const fullBoard = {
+    ...partialBoard,
+    partial: false,
+    options: [opt("NH21", "2027-05-10", "1476.59"), opt("JL123", "2027-05-10", "1502.00")],
+  };
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("the facts line counts the flights", async () => {
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(fullBoard), price_history: HISTORY } });
+    await renderPage();
+    expect(screen.getByText("3 flights")).toBeInTheDocument();
+    expect(screen.queryByText(/nights/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("route-chain")).toHaveTextContent("SFO to NRT to KIX to SFO");
+  });
+
+  test("opening a partial row loads its board once and says so", async () => {
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(partialBoard), price_history: HISTORY } });
+    loadLegBoard.mockResolvedValue(undefined);
+    await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-row-1"));
+    });
+    expect(loadLegBoard).toHaveBeenCalledWith("t1", "leg-1");
+    expect(screen.getByText("Finding flights. This takes up to a minute")).toBeInTheDocument();
+
+    // Closing and opening again while it loads does not ask twice.
+    fireEvent.click(screen.getByTestId("leg-row-1"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-row-1"));
+    });
+    expect(loadLegBoard).toHaveBeenCalledTimes(1);
+  });
+
+  test("a complete board loads nothing", async () => {
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(fullBoard), price_history: HISTORY } });
+    await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-row-1"));
+    });
+    expect(loadLegBoard).not.toHaveBeenCalled();
+    expect(screen.getByText("Total with your other flights")).toBeInTheDocument();
+  });
+
+  test("polls every 3 seconds until the board is complete", async () => {
+    jest.useFakeTimers();
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(partialBoard), price_history: HISTORY } });
+    loadLegBoard.mockResolvedValue(undefined);
+    await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-row-1"));
+    });
+    const before = getDetails.mock.calls.length;
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(fullBoard), price_history: HISTORY } });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(getDetails.mock.calls.length).toBe(before + 1);
+    await waitFor(() =>
+      expect(screen.queryByText("Finding flights. This takes up to a minute")).not.toBeInTheDocument()
+    );
+    expect(screen.getByTestId("leg-option-1-1")).toHaveTextContent("JL123");
+    await act(async () => {
+      jest.advanceTimersByTime(9000);
+    });
+    expect(getDetails.mock.calls.length).toBe(before + 1);
+  });
+
+  test("gives up after 90 seconds with a way to try again", async () => {
+    jest.useFakeTimers();
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(partialBoard), price_history: HISTORY } });
+    loadLegBoard.mockResolvedValue(undefined);
+    await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-row-1"));
+    });
+    for (let i = 0; i < 30; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+    }
+    expect(screen.queryByText("Finding flights. This takes up to a minute")).not.toBeInTheDocument();
+    expect(screen.getByTestId("leg-board-failed-1")).toHaveTextContent("Couldn't load flights. Try again");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(loadLegBoard).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Finding flights. This takes up to a minute")).toBeInTheDocument();
+  });
+
+  test.each([true, false])("paused flights read paused with the last price, flag %s", async (flag) => {
+    mockFeatures.multiCityTrips = flag;
+    const trip = multiCityTrip(fullBoard, {
+      flights_paused: true,
+      last_flight_price: "1476.59",
+      last_flight_price_at: "2027-05-07T06:00:00Z",
+      current_flight_price: null,
+      current_hotel_price: "900",
+      total_price: "900",
+      track_hotels: true,
+      hotel_prefs: { rooms: 1, adults_per_room: 2, city: "Tokyo", room_selection_mode: "cheapest" },
+    });
+    getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
+    await renderPage();
+    expect(screen.getByTestId("pair-hero")).toHaveTextContent("Hotel only");
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("$900");
+    const paused = screen.getByTestId("flights-paused");
+    expect(paused).toHaveTextContent("Flight prices for this trip are paused");
+    expect(paused).toHaveTextContent("Last price $1,477 on May 7");
+    expect(screen.queryByTestId("leg-rows")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Flights" })).not.toBeInTheDocument();
+  });
+
+  test("nights come from the hotel's check-in and check-out", async () => {
+    const trip = JSON.parse(JSON.stringify(TRIP));
+    trip.track_hotels = true;
+    trip.hotel_prefs = {
+      rooms: 1,
+      adults_per_room: 2,
+      city: "Tokyo",
+      room_selection_mode: "cheapest",
+      check_in: "2027-05-05",
+      check_out: "2027-05-10",
+    };
+    getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
+    await renderPage();
+    expect(screen.getByText("5 nights")).toBeInTheDocument();
+  });
 });

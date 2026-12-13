@@ -19,6 +19,9 @@ export interface HotelPrefsData {
   roomTypes: string[];
   views: string[];
   minStarRating: string;
+  /** Multi-city stay dates. Undefined follows the flights (see stayDates). */
+  checkIn?: Date | undefined;
+  checkOut?: Date | undefined;
 }
 
 export interface NotificationPrefsData {
@@ -27,14 +30,34 @@ export interface NotificationPrefsData {
   emailEnabled: boolean;
 }
 
+export type TripType = "round_trip" | "one_way" | "multi_city";
+
+/** One flight of a Multi-city trip as the form holds it. */
+export interface TripFormLeg {
+  origin: string;
+  destination: string;
+  date: Date | undefined;
+}
+
+/** One flight as the API takes it (`LegIn`). */
+export interface TripPayloadLeg {
+  origin: string;
+  destination: string;
+  depart_date: string;
+}
+
 export interface TripFormData {
   // Basic info
   name: string;
   originAirport: string;
   destinationCode: string;
+  tripType: TripType;
+  /** Derived from tripType: true only for a round trip. */
   isRoundTrip: boolean;
   departDate: Date | undefined;
   returnDate: Date | undefined;
+  /** The Multi-city rows (unused for round trip and one-way). */
+  legs: TripFormLeg[];
   adults: string;
 
   // Tracking
@@ -66,7 +89,10 @@ export interface TripFormErrors {
   returnDate?: string;
   thresholdValue?: string;
   hotelCity?: string;
+  hotelDates?: string;
   tracking?: string;
+  /** One message per Multi-city row, under that row. */
+  legs?: (string | undefined)[];
 }
 
 export type TripFormTouched = Partial<Record<keyof TripFormErrors, boolean>>;
@@ -78,6 +104,14 @@ export interface TripFormSetters {
   blurOriginAirport: () => void;
   blurDestinationCode: () => void;
   setIsRoundTrip: (value: boolean) => void;
+  setTripType: (value: TripType) => void;
+  setLeg: (index: number, leg: TripFormLeg) => void;
+  addLeg: () => void;
+  removeLeg: (index: number) => void;
+  /** Replace every row (loading a trip into the edit form). */
+  setLegs: (legs: TripFormLeg[]) => void;
+  setCheckIn: (value: Date | undefined) => void;
+  setCheckOut: (value: Date | undefined) => void;
   setDepartDate: (value: Date | undefined) => void;
   setReturnDate: (value: Date | undefined) => void;
   setAdults: (value: string) => void;
@@ -131,6 +165,8 @@ export interface TripPayload {
     preferred_room_types: string[];
     preferred_views: string[];
     min_star_rating: number | null;
+    check_in?: string | null;
+    check_out?: string | null;
   } | null;
   notification_prefs: {
     threshold_type: ThresholdType;
@@ -138,4 +174,6 @@ export interface TripPayload {
     notify_without_threshold: boolean;
     email_enabled: boolean;
   };
+  /** The flights in order: Multi-city always, and any trip type on edit when they changed. */
+  legs?: TripPayloadLeg[];
 }

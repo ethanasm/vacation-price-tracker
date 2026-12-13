@@ -5,6 +5,8 @@ import {
   groupingAction,
   separatedLeg,
   legRowState,
+  needsBoardLoad,
+  boardComplete,
   priceColumnLabel,
   providerTag,
   routeChain,
@@ -18,6 +20,7 @@ const option = (key: string, label = key) => ({ key, label, price: "1446.00", pr
 const board = (keys: string[], extra: Partial<LegBoard> = {}): LegBoard => ({
   created_at: "2027-05-01T06:00:00Z",
   stale: false,
+  partial: false,
   assumes_label: null,
   options: keys.map((k) => option(k)),
   ...extra,
@@ -156,4 +159,35 @@ test("separatedLeg is the first leg off the shared ticket", () => {
   const legs = [{ id: "a", ticket_id: "t-1" }, { id: "b", ticket_id: "t-0" }];
   expect(separatedLeg(legs, tickets)?.id).toBe("a");
   expect(separatedLeg([{ id: "b", ticket_id: "t-0" }], tickets)).toBeUndefined();
+});
+
+test("a multi-city leg's price is the total with the other flights", () => {
+  const middle = leg({ id: "leg-1", position: 1 });
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1", "leg-2"] });
+  expect(priceColumnLabel(multi, leg(), leg().board ?? null)).toBe("Total with your other flights");
+  expect(priceColumnLabel(multi, middle, null)).toBe("Total with your other flights");
+});
+
+test("paused and loading_board rows", () => {
+  const multi = ticket({ kind: "multi_city" });
+  expect(legRowState(leg({ picked_key: "k" }), multi, false, { paused: true })).toBe("paused");
+  expect(legRowState(leg(), multi, true, { paused: true })).toBe("bought");
+  expect(legRowState(leg(), multi, false, { loadingBoard: true })).toBe("loading_board");
+  expect(legRowState(leg(), multi, false, { paused: true, loadingBoard: true })).toBe("paused");
+  expect(rowSummary(leg(), "paused")).toBe("Flight prices for this trip are paused");
+  expect(rowSummary(leg({ picked_label: "UA837" }), "loading_board")).toBe("UA837");
+  expect(rowSummary(leg(), "loading_board")).toBe("Finding flights");
+});
+
+test("a multi-city leg needs its board loaded when it is missing, partial or stale", () => {
+  const multi = ticket({ kind: "multi_city" });
+  expect(needsBoardLoad(leg({ board: null }), multi)).toBe(true);
+  expect(needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), multi)).toBe(true);
+  expect(needsBoardLoad(leg({ board: board(["k"], { stale: true }) }), multi)).toBe(true);
+  expect(needsBoardLoad(leg({ board: board(["k"]) }), multi)).toBe(false);
+  expect(needsBoardLoad(leg({ board: null }), ticket())).toBe(false);
+  expect(needsBoardLoad(leg({ board: null }), undefined)).toBe(false);
+  expect(boardComplete(leg({ board: board(["k"]) }))).toBe(true);
+  expect(boardComplete(leg({ board: board(["k"], { partial: true }) }))).toBe(false);
+  expect(boardComplete(leg({ board: null }))).toBe(false);
 });

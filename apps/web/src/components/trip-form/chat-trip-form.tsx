@@ -174,6 +174,7 @@ export function ChatTripForm({
         onReturnDateChange={setters.setReturnDate}
         onAdultsChange={setters.setAdults}
         searchLocations={searchLocations}
+        allowMultiCity={false}
       />
 
       <FlightPrefsSection

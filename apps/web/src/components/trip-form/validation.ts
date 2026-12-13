@@ -1,4 +1,5 @@
-import type { TripFormData, TripFormErrors } from "./types";
+import { addDays } from "date-fns";
+import type { TripFormData, TripFormErrors, TripFormLeg } from "./types";
 
 const AIRPORT_CODE_REGEX = /^[A-Z]{3}$/;
 const MAX_DATE_DAYS_OUT = 359;
@@ -81,6 +82,55 @@ export function validateHotelCity(city: string): string | undefined {
   return undefined;
 }
 
+function dayOnly(date: Date): number {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  return copy.getTime();
+}
+
+/** One Multi-city row's first problem, or undefined. */
+export function validateLeg(leg: TripFormLeg, previous?: TripFormLeg): string | undefined {
+  const airportError = validateAirportCode(leg.origin) ?? validateAirportCode(leg.destination);
+  if (airportError) return airportError;
+  if (leg.origin.trim().toUpperCase() === leg.destination.trim().toUpperCase()) {
+    return "Pick two different airports";
+  }
+  const dateError = validateDepartDate(leg.date);
+  if (dateError) return dateError;
+  if (leg.date && previous?.date && dayOnly(leg.date) < dayOnly(previous.date)) {
+    return "This flight is before the one above it";
+  }
+  return undefined;
+}
+
+export function validateLegs(legs: TripFormLeg[]): (string | undefined)[] {
+  return legs.map((leg, index) => validateLeg(leg, legs[index - 1]));
+}
+
+/**
+ * A Multi-city trip's hotel stay: the dates the user set, else the first and
+ * last flight dates. Flights all on one day check out the day after.
+ */
+export function stayDates(
+  data: Pick<TripFormData, "legs" | "hotelPrefs">
+): { checkIn: Date | undefined; checkOut: Date | undefined } {
+  const first = data.legs[0]?.date;
+  const last = data.legs[data.legs.length - 1]?.date;
+  const checkIn = data.hotelPrefs.checkIn ?? first;
+  let checkOut = data.hotelPrefs.checkOut ?? last;
+  if (!data.hotelPrefs.checkOut && checkIn && checkOut && dayOnly(checkOut) <= dayOnly(checkIn)) {
+    checkOut = addDays(checkIn, 1);
+  }
+  return { checkIn, checkOut };
+}
+
+export function validateStayDates(data: Pick<TripFormData, "legs" | "hotelPrefs">): string | undefined {
+  const { checkIn, checkOut } = stayDates(data);
+  if (!checkIn) return "Check-in date is required";
+  if (!checkOut || dayOnly(checkOut) <= dayOnly(checkIn)) return "Check-out must be after check-in";
+  return undefined;
+}
+
 /**
  * Neither side is tracked or bought. A bought side counts: a fully booked trip
  * can still be renamed or have its alert edited.
@@ -97,18 +147,23 @@ export function validateTripForm(data: TripFormData): TripFormErrors {
   const nameError = validateName(data.name);
   if (nameError) errors.name = nameError;
 
-  const originError = validateAirportCode(data.originAirport);
-  if (originError) errors.originAirport = originError;
+  if (data.tripType === "multi_city") {
+    const legErrors = validateLegs(data.legs);
+    if (legErrors.some(Boolean)) errors.legs = legErrors;
+  } else {
+    const originError = validateAirportCode(data.originAirport);
+    if (originError) errors.originAirport = originError;
 
-  const destinationError = validateAirportCode(data.destinationCode);
-  if (destinationError) errors.destinationCode = destinationError;
+    const destinationError = validateAirportCode(data.destinationCode);
+    if (destinationError) errors.destinationCode = destinationError;
 
-  const departError = validateDepartDate(data.departDate);
-  if (departError) errors.departDate = departError;
+    const departError = validateDepartDate(data.departDate);
+    if (departError) errors.departDate = departError;
 
-  if (data.isRoundTrip) {
-    const returnError = validateReturnDate(data.returnDate, data.departDate);
-    if (returnError) errors.returnDate = returnError;
+    if (data.isRoundTrip) {
+      const returnError = validateReturnDate(data.returnDate, data.departDate);
+      if (returnError) errors.returnDate = returnError;
+    }
   }
 
   if (tracksNothing(data)) {
@@ -118,6 +173,10 @@ export function validateTripForm(data: TripFormData): TripFormErrors {
   if (data.trackHotels) {
     const cityError = validateHotelCity(data.hotelPrefs.city);
     if (cityError) errors.hotelCity = cityError;
+    if (data.tripType === "multi_city") {
+      const stayError = validateStayDates(data);
+      if (stayError) errors.hotelDates = stayError;
+    }
   }
 
   if (data.notificationPrefs.emailEnabled) {

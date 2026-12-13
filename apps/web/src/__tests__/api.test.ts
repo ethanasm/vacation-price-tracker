@@ -1399,6 +1399,34 @@ describe("API Client", () => {
     });
   });
 
+  describe("api.trips.loadLegBoard", () => {
+    it("posts to the leg's board and accepts the empty 202", async () => {
+      setCookie("csrf_token", "csrf-abc");
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+
+      await expect(api.trips.loadLegBoard("t1", "leg-1")).resolves.toBeUndefined();
+
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe("https://localhost:8000/v1/trips/t1/legs/leg-1/board");
+      expect(options.method).toBe("POST");
+      expect(new Headers(options.headers).get("X-CSRF-Token")).toBe("csrf-abc");
+    });
+
+    it("surfaces the server's detail on failure", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        json: async () => ({ detail: "This flight is not on a multi-city ticket." }),
+      });
+
+      await expect(api.trips.loadLegBoard("t1", "leg-1")).rejects.toMatchObject({
+        status: 422,
+        message: "Failed to load flights",
+        detail: "This flight is not on a multi-city ticket.",
+      });
+    });
+  });
+
   describe("api.trips.markBought", () => {
     const body = {
       kind: "flight" as const,

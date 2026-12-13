@@ -43,6 +43,7 @@ function renderForm(purchase: Purchase | null = null) {
         onReturnDateChange={noop}
         onAdultsChange={noop}
         searchLocations={() => []}
+        allowMultiCity={false}
       />
       <FlightPrefsSection
         isOpen

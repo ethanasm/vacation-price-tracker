@@ -87,9 +87,11 @@ import type {
  * Extended TripDetail with track_flights/track_hotels flags and hotel city field.
  * The generated OpenAPI type does not yet include these fields (added in Task 9).
  */
-export type TripDetail = Omit<GeneratedTripDetail, "hotel_prefs"> & {
+export type TripDetail = Omit<GeneratedTripDetail, "hotel_prefs" | "flights_paused"> & {
   track_flights?: boolean;
   track_hotels?: boolean;
+  /** The server defaults it to false; optional so older fixtures and payloads still type. */
+  flights_paused?: boolean;
   hotel_prefs?: (Omit<NonNullable<GeneratedTripDetail["hotel_prefs"]>, "city"> & {
     city?: string | null;
   }) | null;
@@ -318,6 +320,8 @@ export interface UpdateTripRequest {
     preferred_room_types: string[];
     preferred_views: string[];
     min_star_rating: number | null;
+    check_in?: string | null;
+    check_out?: string | null;
   } | null;
   notification_prefs?: {
     threshold_type: string;
@@ -325,6 +329,8 @@ export interface UpdateTripRequest {
     notify_without_threshold: boolean;
     email_enabled: boolean;
   };
+  /** The flights in order (1 to 6): sent when they changed. */
+  legs?: { origin: string; destination: string; depart_date: string }[];
 }
 
 function getCookieValue(name: string): string | null {
@@ -1001,6 +1007,18 @@ export const api = {
      */
     async setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse> {
       return legRequest(`/v1/trips/${tripId}/legs/${legId}/grouping`, { separate }, "Failed to change the booking");
+    },
+
+    /**
+     * Start loading a multi-city leg's full board (202, no body). The search
+     * runs in the background; poll trip detail until the board is complete.
+     */
+    async loadLegBoard(tripId: string, legId: string): Promise<void> {
+      const response = await fetchWithAuth(`/v1/trips/${tripId}/legs/${legId}/board`, { method: "POST" });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to load flights", error.detail, error.type);
+      }
     },
 
     /**

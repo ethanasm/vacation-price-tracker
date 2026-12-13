@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { DatePicker } from "../ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -52,6 +53,15 @@ export function useRevealHotelCity({
   }, [needsCity, isOpen, setOpen]);
 }
 
+/** A Multi-city trip's hotel stay, prefilled with the first and last flight dates. */
+export interface HotelStayProps {
+  checkIn: Date | undefined;
+  checkOut: Date | undefined;
+  error?: string;
+  onCheckInChange: (value: Date | undefined) => void;
+  onCheckOutChange: (value: Date | undefined) => void;
+}
+
 export interface HotelPrefsSectionProps {
   isOpen: boolean;
   trackEnabled?: boolean;
@@ -76,6 +86,8 @@ export interface HotelPrefsSectionProps {
   onRoomTypesChange: (value: string[]) => void;
   onViewsChange: (value: string[]) => void;
   onMinStarRatingChange: (value: string) => void;
+  /** Check-in and Check-out, shown for Multi-city only. */
+  stay?: HotelStayProps;
 }
 
 export function HotelPrefsSection({
@@ -101,6 +113,7 @@ export function HotelPrefsSection({
   onRoomTypesChange,
   onViewsChange,
   onMinStarRatingChange,
+  stay,
 }: HotelPrefsSectionProps) {
   const disabled = !trackEnabled;
   return (
@@ -146,6 +159,41 @@ export function HotelPrefsSection({
             Used instead of the destination airport when searching for hotels.
           </span>
         </div>
+        {stay && (
+          <div className={shared.field}>
+            <div className={shared.gridTwo}>
+              <div className={shared.field}>
+                <span className={shared.fieldLabel}>
+                  Check-in
+                </span>
+                <div role="group" aria-label="Check-in">
+                  <DatePicker
+                    date={stay.checkIn}
+                    onSelect={stay.onCheckInChange}
+                    placeholder="Select check-in"
+                    disabled={disabled}
+                  />
+                </div>
+              </div>
+              <div className={shared.field}>
+                <span className={shared.fieldLabel}>
+                  Check-out
+                </span>
+                <div role="group" aria-label="Check-out">
+                  <DatePicker
+                    date={stay.checkOut}
+                    onSelect={stay.onCheckOutChange}
+                    placeholder="Select check-out"
+                    fromDate={stay.checkIn}
+                    defaultMonth={stay.checkOut ?? stay.checkIn}
+                    disabled={disabled}
+                  />
+                </div>
+              </div>
+            </div>
+            {stay.error && <span className={shared.fieldError}>{stay.error}</span>}
+          </div>
+        )}
         <div className={shared.gridThree}>
           <div className={shared.field}>
             <Label className={shared.fieldLabel}>Rooms</Label>

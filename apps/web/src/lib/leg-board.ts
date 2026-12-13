@@ -18,7 +18,15 @@ export type LegRowState =
   | "no_price"
   | "pending"
   | "stale_return"
-  | "bought";
+  | "bought"
+  | "loading_board"
+  | "paused";
+
+/** What the page knows beyond trip detail: flights paused, or a board being loaded on request. */
+export interface LegRowContext {
+  paused?: boolean;
+  loadingBoard?: boolean;
+}
 
 const PROVIDER_NAMES: Record<string, string> = { skiplagged: "Skiplagged", kiwi: "Kiwi", fast_flights: "Google" };
 
@@ -30,8 +38,11 @@ export function legRowState(
   leg: TripLegDetail,
   ticket: TripTicketOut | undefined,
   flightsBought: boolean,
+  context: LegRowContext = {},
 ): LegRowState {
   if (flightsBought) return "bought";
+  if (context.paused) return "paused";
+  if (context.loadingBoard) return "loading_board";
   if (!ticket || ticket.status === "pending") return "pending";
   if (ticket.status === "pricing") return "pricing";
   if (ticket.status === "failed") return hasOptions(leg.board) || leg.picked_key ? "failed" : "no_price";
@@ -70,7 +81,24 @@ export function rowSummary(leg: TripLegDetail, state: LegRowState, outboundLabel
       return `Updating for ${outboundLabel ?? leg.board?.assumes_label ?? ""}`.trim();
     case "bought":
       return leg.picked_label ?? "Bought";
+    case "loading_board":
+      return leg.picked_label ?? "Finding flights";
+    case "paused":
+      return "Flight prices for this trip are paused";
   }
+}
+
+/** A board with every option: present, not cut to the pick, and priced for the current picks. */
+export function boardComplete(leg: TripLegDetail): boolean {
+  return Boolean(leg.board && !leg.board.partial && !leg.board.stale);
+}
+
+/**
+ * A multi-city leg's board is filled on request (a search takes up to a
+ * minute): opening the row asks for it when it is missing, partial or stale.
+ */
+export function needsBoardLoad(leg: TripLegDetail, ticket: TripTicketOut | undefined): boolean {
+  return ticket?.kind === "multi_city" && !boardComplete(leg);
 }
 
 /** What an option's price means on this leg. */

@@ -73,6 +73,7 @@ const renderTripDetails = (
       onReturnDateChange={handlers.onReturnDateChange}
       onAdultsChange={handlers.onAdultsChange}
       searchLocations={mockSearchLocations}
+      allowMultiCity={false}
       {...extra}
     />
   );
@@ -141,6 +142,7 @@ describe("TripDetailsSection", () => {
         originAirport={baseTripFormData.originAirport}
         destinationCode={baseTripFormData.destinationCode}
         isRoundTrip={true}
+        allowMultiCity={false}
         departDate={undefined}
         returnDate={undefined}
         adults={baseTripFormData.adults}
@@ -177,6 +179,7 @@ describe("TripDetailsSection", () => {
         originAirport={baseTripFormData.originAirport}
         destinationCode={baseTripFormData.destinationCode}
         isRoundTrip={false}
+        allowMultiCity={false}
         departDate={baseTripFormData.departDate}
         returnDate={undefined}
         adults={baseTripFormData.adults}
@@ -230,6 +233,7 @@ describe("TripDetailsSection", () => {
           onReturnDateChange={jest.fn()}
           onAdultsChange={jest.fn()}
           searchLocations={mockSearchLocations}
+          allowMultiCity={false}
         />
       );
     }
@@ -256,5 +260,18 @@ describe("TripDetailsSection", () => {
     renderTripDetails(emptyTripFormErrors, { pickedLegs: { departure: false, return: false } });
     fireEvent.change(screen.getByLabelText("From (Airport)"), { target: { value: "OAK" } });
     expect(screen.queryByText("Changing this flight clears your pick")).not.toBeInTheDocument();
+  });
+
+  it("offers Multi-city only when allowed", () => {
+    renderTripDetails(emptyTripFormErrors);
+    expect(screen.queryByRole("radio", { name: "Multi-city" })).not.toBeInTheDocument();
+  });
+
+  it("choosing Multi-city reports the trip type", () => {
+    const onTripTypeChange = jest.fn();
+    const handlers = renderTripDetails(emptyTripFormErrors, { allowMultiCity: true, onTripTypeChange });
+    fireEvent.click(screen.getByRole("radio", { name: "Multi-city" }));
+    expect(onTripTypeChange).toHaveBeenCalledWith("multi_city");
+    expect(handlers.onIsRoundTripChange).not.toHaveBeenCalled();
   });
 });

@@ -19,9 +19,11 @@ function baseFormData(overrides: Partial<TripFormData> = {}): TripFormData {
     name: "Test",
     originAirport: "SFO",
     destinationCode: "MIA",
+    tripType: "round_trip",
     isRoundTrip: true,
     departDate: depart,
     returnDate: ret,
+    legs: [],
     adults: "1",
     trackFlights: true,
     trackHotels: true,
@@ -297,5 +299,72 @@ describe("validateTripForm — track flags and city", () => {
     );
     expect(errors.tracking).toBeUndefined();
     expect(errors.hotelCity).toBeUndefined();
+  });
+});
+
+describe("validateTripForm — multi-city", () => {
+  const day = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  };
+  const multiCity = (legs: TripFormData["legs"], overrides: Partial<TripFormData> = {}) =>
+    baseFormData({ tripType: "multi_city", isRoundTrip: false, originAirport: "", destinationCode: "", legs, ...overrides });
+
+  it("reports each flight's problem under its own row", () => {
+    const errors = validateTripForm(
+      multiCity([
+        { origin: "SFO", destination: "SFO", date: day(10) },
+        { origin: "SFO", destination: "NRT", date: day(5) },
+        { origin: "NRT", destination: "KIX", date: day(-1) },
+        { origin: "KIX", destination: "SF", date: day(30) },
+        { origin: "KIX", destination: "SFO", date: undefined },
+        { origin: "KIX", destination: "SFO", date: day(31) },
+      ])
+    );
+    expect(errors.legs).toEqual([
+      "Pick two different airports",
+      "This flight is before the one above it",
+      "Departure date cannot be in the past",
+      "Enter a valid 3-letter airport code",
+      "Departure date is required",
+      undefined,
+    ]);
+  });
+
+  it("allows two flights on the same day and skips the round-trip fields", () => {
+    const errors = validateTripForm(
+      multiCity([
+        { origin: "SFO", destination: "NRT", date: day(10) },
+        { origin: "nrt", destination: "kix", date: day(10) },
+      ])
+    );
+    expect(hasErrors(errors)).toBe(false);
+  });
+
+  it("checks the hotel stay against the flights", () => {
+    const legs = [
+      { origin: "SFO", destination: "NRT", date: day(10) },
+      { origin: "NRT", destination: "SFO", date: day(18) },
+    ];
+    const hotel = (checkIn?: Date, checkOut?: Date) =>
+      multiCity(legs, { hotelPrefs: { ...baseFormData().hotelPrefs, checkIn, checkOut } });
+    expect(validateTripForm(hotel()).hotelDates).toBeUndefined();
+    expect(validateTripForm(hotel(day(12), day(12))).hotelDates).toBe("Check-out must be after check-in");
+    expect(validateTripForm(hotel(day(12), day(11))).hotelDates).toBe("Check-out must be after check-in");
+    expect(validateTripForm(hotel(day(12), day(14))).hotelDates).toBeUndefined();
+  });
+
+  it("ignores hotel dates when hotels are not tracked", () => {
+    const legs = [
+      { origin: "SFO", destination: "NRT", date: day(10) },
+      { origin: "NRT", destination: "SFO", date: day(18) },
+    ];
+    const data = multiCity(legs, {
+      trackHotels: false,
+      hotelPrefs: { ...baseFormData().hotelPrefs, checkIn: day(12), checkOut: day(11) },
+    });
+    expect(validateTripForm(data).hotelDates).toBeUndefined();
   });
 });
