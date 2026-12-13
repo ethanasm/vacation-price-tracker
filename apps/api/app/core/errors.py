@@ -154,6 +154,21 @@ class PurchaseNotFound(NotFoundError):
     detail = "Purchase not found."
 
 
+class PicksDisabled(ConflictError):
+    type = problem_type("picks-disabled")
+    detail = "Picking flights is turned off right now."
+
+
+class FlightsBought(ConflictError):
+    type = problem_type("flights-bought")
+    detail = "These flights are marked as bought."
+
+
+class OneFlightTrip(UnprocessableEntityError):
+    type = problem_type("one-flight-trip")
+    detail = "This trip has one flight."
+
+
 class AlreadyBought(ConflictError):
     type = problem_type("already-bought")
     detail = "That side of the trip is already marked as bought."

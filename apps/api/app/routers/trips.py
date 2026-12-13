@@ -565,7 +565,7 @@ async def _apply_search_change(
     """
     legs_synced = await sync_legs(db, trip, summary_leg_specs(trip))
     if legs_synced.changed_positions:
-        await _clear_alert_marker(db, trip.id)
+        await clear_alert_marker(db, trip.id)
     cleared_kinds = _search_changed_kinds(trip, hotel_prefs, flight_fields_before, hotel_city_before)
     if "hotel" in cleared_kinds:
         await db.execute(
@@ -724,7 +724,18 @@ async def get_trip_details(
     trip = result.scalars().first()
     if not trip:
         raise TripNotFound()
+    data, total_snapshots = await trip_detail_response(db, trip, page=page, limit=limit)
+    return APIResponse(
+        data=data,
+        meta=_pagination_meta(page, limit, total_snapshots),
+    )
 
+
+async def trip_detail_response(
+    db: AsyncSession, trip: Trip, *, page: int = 1, limit: int = 10
+) -> tuple[TripDetailResponse, int]:
+    """The trip detail body (trip plus one page of price history) and the snapshot count."""
+    trip_id = trip.id
     flight_prefs = (
         await db.execute(select(TripFlightPrefs).where(TripFlightPrefs.trip_id == trip_id))
     ).scalars().first()
@@ -754,7 +765,7 @@ async def get_trip_details(
     purchase_rows = await _purchase_rows(db, trip_id)
     exclusions = exclusions_from_rows(excluded_rows, purchase_rows)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
-    shape = (await _load_shapes(db, [trip]))[trip.id]
+    shape = (await _load_shapes(db, [trip]))[trip_id]
     detail = _build_trip_detail(
         trip,
         latest_snapshot,
@@ -765,15 +776,11 @@ async def get_trip_details(
         excluded_offers=_excluded_offers(excluded_rows),
         legs=shape.legs,
     )
-
     data = TripDetailResponse(
         trip=detail,
         price_history=[_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots],
     )
-    return APIResponse(
-        data=data,
-        meta=_pagination_meta(page, limit, total_snapshots),
-    )
+    return data, total_snapshots
 
 
 @router.delete("/v1/trips/{trip_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1051,7 +1058,7 @@ async def _drain_pending_alerts(db: AsyncSession, trip_id: uuid.UUID, kind: Offe
     )
 
 
-async def _clear_alert_marker(db: AsyncSession, trip_id: uuid.UUID) -> None:
+async def clear_alert_marker(db: AsyncSession, trip_id: uuid.UUID) -> None:
     """Re-arm the trip's alert against its new number (the price-drop dedup marker)."""
     rule = (
         await db.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
@@ -1091,7 +1098,7 @@ async def mark_bought(
 
     # Cleared before the row is added, so the rule's query can't autoflush the
     # insert outside the IntegrityError handling below.
-    await _clear_alert_marker(db, trip_uuid)
+    await clear_alert_marker(db, trip_uuid)
     await _drain_pending_alerts(db, trip_uuid, payload.kind)
     setattr(trip, track_field, False)
     row = TripPurchase(
@@ -1145,7 +1152,7 @@ async def undo_purchase(
     kind = row.kind
     await db.delete(row)
     setattr(trip, _TRACK_FIELD[kind], True)  # type: ignore[index]
-    await _clear_alert_marker(db, trip_uuid)
+    await clear_alert_marker(db, trip_uuid)
     await db.commit()
     logger.info(
         "Undid a purchase; the side is tracked again",

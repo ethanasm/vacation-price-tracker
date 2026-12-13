@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictBool, StringConstraints, field_validator, model_validator
 
 from app.core.constants import (
     CabinClass,
@@ -291,6 +291,18 @@ class TripLegOut(BaseModel):
     picked_label: str | None = None
 
     model_config = {"from_attributes": True}
+
+
+class LegPickUpdate(BaseModel):
+    """The flight picked for a leg, by its pick key; null tracks the cheapest again."""
+
+    key: str | None = Field(default=None, max_length=128)
+
+
+class LegGroupingUpdate(BaseModel):
+    """Book this leg on its own ticket (true) or with the trip's other flights (false)."""
+
+    separate: StrictBool
 
 
 class TripResponse(BaseModel):

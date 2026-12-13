@@ -47,6 +47,7 @@ from app.routers import (
     notifications,
     sse,
     telemetry,
+    trip_legs,
     trips,
     users,
 )
@@ -163,6 +164,7 @@ app.include_router(auth.router, tags=["auth"])
 app.include_router(chat.router, tags=["chat"])
 app.include_router(sse.router, tags=["sse"])
 app.include_router(trips.router, tags=["trips"])
+app.include_router(trip_legs.router)
 app.include_router(insights.router, tags=["insights"])
 app.include_router(notifications.router)
 app.include_router(device_tokens.router)
