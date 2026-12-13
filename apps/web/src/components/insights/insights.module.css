@@ -138,6 +138,12 @@
   gap: 8px;
 }
 
+/* On a narrow card (200% zoom) the chip drops under its label instead of
+   running past the card. */
+.sideHead {
+  flex-wrap: wrap;
+}
+
 .sideBody {
   margin-top: 4px;
 }
