@@ -50,8 +50,8 @@ export function AirlineChip({ code, size = SIZE }: { code?: string | null; size?
   );
 }
 
-/** Two overlapping chips for a multi-carrier itinerary (−10 overlap, 2px surface ring). */
-export function AirlineChipPair({ codes }: { codes: [string, string] | string[] }): React.JSX.Element {
+/** Two overlapping chips for a multi-carrier itinerary (2px surface ring; 32 tiles overlap by 12). */
+export function AirlineChipPair({ codes, size = 32 }: { codes: [string, string] | string[]; size?: number }): React.JSX.Element {
   const { tokens } = useTheme();
   return (
     <View style={styles.pairRow}>
@@ -60,10 +60,10 @@ export function AirlineChipPair({ codes }: { codes: [string, string] | string[] 
           key={`${code}-${i}`}
           style={[
             { borderRadius: tokens.radius.chip + 2, borderWidth: 2, borderColor: tokens.color.surface },
-            i > 0 ? styles.overlap : null,
+            i > 0 ? { marginLeft: -Math.round(size * 0.375) } : null,
           ]}
         >
-          <AirlineChip code={code} size={32} />
+          <AirlineChip code={code} size={size} />
         </View>
       ))}
     </View>
@@ -73,5 +73,4 @@ export function AirlineChipPair({ codes }: { codes: [string, string] | string[] 
 const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   pairRow: { flexDirection: 'row', alignItems: 'center' },
-  overlap: { marginLeft: -12 },
 });

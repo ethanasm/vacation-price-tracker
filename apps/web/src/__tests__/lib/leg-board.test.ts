@@ -7,8 +7,14 @@ import {
   legRowState,
   needsBoardLoad,
   boardComplete,
+  carrierNames,
+  optionCarriers,
+  shownOption,
   priceColumnLabel,
+  priceOnRow,
   providerTag,
+  ticketHeading,
+  ticketPriceShown,
   routeChain,
   rowSummary,
   type LegBoard,
@@ -71,10 +77,11 @@ test("a leg with no ticket yet is pending", () => {
 test("row summaries use the design's copy", () => {
   expect(rowSummary(leg({ picked_label: "UA837" }), "picked")).toBe("UA837");
   expect(rowSummary(leg({ board: board(["2027-05-04:NH7"]) }), "cheapest")).toBe("Cheapest today: 2027-05-04:NH7");
-  expect(rowSummary(leg({ board: null }), "cheapest")).toBe("Cheapest today:");
+  expect(rowSummary(leg({ board: null }), "cheapest")).toBe("Checking prices");
   expect(rowSummary(leg({ picked_label: "UA34" }), "pick_not_listed")).toBe("UA34 was not listed today");
   expect(rowSummary(leg({ picked_label: "UA34" }), "pricing")).toBe("UA34");
-  expect(rowSummary(leg(), "pricing")).toBe("Pricing");
+  expect(rowSummary(leg({ board: board(["NH7"]) }), "pricing")).toBe("Cheapest today: NH7");
+  expect(rowSummary(leg({ board: null }), "pricing")).toBe("Checking prices");
   expect(rowSummary(leg(), "failed")).toBe("Couldn't price this. Try again");
   expect(rowSummary(leg(), "no_price")).toBe("No price today");
   expect(rowSummary(leg(), "pending")).toBe("Not priced yet");
@@ -176,7 +183,8 @@ test("paused and loading_board rows", () => {
   expect(legRowState(leg(), multi, false, { paused: true, loadingBoard: true })).toBe("paused");
   expect(rowSummary(leg(), "paused")).toBe("Flight prices for this trip are paused");
   expect(rowSummary(leg({ picked_label: "UA837" }), "loading_board")).toBe("UA837");
-  expect(rowSummary(leg(), "loading_board")).toBe("Finding flights");
+  expect(rowSummary(leg({ board: board(["NH7"]) }), "loading_board")).toBe("Cheapest today: NH7");
+  expect(rowSummary(leg({ board: null }), "loading_board")).toBe("Finding flights");
 });
 
 test("a multi-city leg needs its board loaded when it is partial or stale", () => {
@@ -203,4 +211,66 @@ test("boardComplete", () => {
   expect(boardComplete(leg({ board: board(["k"]) }))).toBe(true);
   expect(boardComplete(leg({ board: board(["k"], { partial: true }) }))).toBe(false);
   expect(boardComplete(leg({ board: null }))).toBe(false);
+});
+
+test("only a flight on its own ticket carries the price on its row", () => {
+  expect(priceOnRow(ticket({ kind: "one_way", leg_ids: ["leg-0"] }))).toBe(true);
+  expect(priceOnRow(ticket())).toBe(false);
+  expect(priceOnRow(ticket({ kind: "multi_city", leg_ids: ["a", "b", "c"] }))).toBe(false);
+});
+
+test("a ticket's price shows when every flight on it is priced", () => {
+  const priced = ticket({ price: "860.00" });
+  expect(ticketPriceShown(priced, ["cheapest", "picked"])).toBe("price");
+  expect(ticketPriceShown(priced, ["picked", "loading_board", "stale_return"])).toBe("price");
+  expect(ticketPriceShown(priced, ["picked", "pricing"])).toBe("pricing");
+  expect(ticketPriceShown(priced, ["picked", "pick_not_listed"])).toBeNull();
+  expect(ticketPriceShown(priced, ["failed", "failed"])).toBeNull();
+  expect(ticketPriceShown(ticket({ price: null }), ["cheapest"])).toBeNull();
+  expect(ticketPriceShown(undefined, ["cheapest"])).toBeNull();
+  expect(ticketPriceShown(priced, [])).toBeNull();
+});
+
+test("a shared ticket's heading names the flights it covers", () => {
+  const legs = [
+    { id: "a", origin: "SFO", destination: "NRT" },
+    { id: "b", origin: "NRT", destination: "KIX" },
+    { id: "c", origin: "KIX", destination: "SFO" },
+  ];
+  expect(ticketHeading(ticket({ leg_ids: ["a", "b"] }), legs.slice(0, 2))).toBe("One ticket for both flights");
+  expect(ticketHeading(ticket({ leg_ids: ["a", "b", "c"] }), legs)).toBe("One ticket for all 3 flights");
+  expect(ticketHeading(ticket({ leg_ids: ["a", "c"] }), legs)).toBe("One ticket for SFO to NRT and KIX to SFO");
+  expect(
+    ticketHeading(ticket({ leg_ids: ["a", "b", "c"] }), [...legs, { id: "d", origin: "SFO", destination: "LAX" }]),
+  ).toBe("One ticket for SFO to NRT, NRT to KIX and KIX to SFO");
+});
+
+test("rowSummary puts the airline before the flight numbers", () => {
+  expect(rowSummary(leg({ picked_label: "UA837" }), "picked", null, "United")).toBe("United UA837");
+  expect(rowSummary(leg({ board: board(["NH7"]) }), "cheapest", null, "ANA")).toBe("Cheapest today: ANA NH7");
+  expect(rowSummary(leg({ board: board(["NH7"]) }), "pricing", null, "ANA")).toBe("Cheapest today: ANA NH7");
+  expect(rowSummary(leg({ picked_label: "UA837" }), "loading_board", null, "United")).toBe("United UA837");
+  expect(rowSummary(leg({ picked_label: "UA837" }), "bought", null, "United")).toBe("United UA837");
+  expect(rowSummary(leg(), "failed", null, "United")).toBe("Couldn't price this. Try again");
+});
+
+test("the shown option is the pick, or the cheapest without one", () => {
+  expect(shownOption(leg({ picked_key: "j" }))?.key).toBe("j");
+  expect(shownOption(leg())?.key).toBe("k");
+  expect(shownOption(leg({ picked_key: "gone" }))).toBeUndefined();
+  expect(shownOption(leg({ board: null }))).toBeUndefined();
+});
+
+test("an option's carriers come from its list, else its segments, each once", () => {
+  expect(optionCarriers({ carriers: ["sk", "LH", "SK"] })).toEqual(["SK", "LH"]);
+  expect(optionCarriers({ carriers: [], segments: [{ carrier_code: "UA" }, { carrier_code: null }, { carrier_code: "UA" }] })).toEqual(["UA"]);
+  expect(optionCarriers(undefined)).toEqual([]);
+});
+
+test("carrier names join with an ampersand", () => {
+  const nameOf = (code: string) => ({ SK: "SAS", LH: "Lufthansa", UA: "United" })[code] ?? code;
+  expect(carrierNames([], nameOf)).toBeNull();
+  expect(carrierNames(["SK"], nameOf)).toBe("SAS");
+  expect(carrierNames(["SK", "LH"], nameOf)).toBe("SAS & Lufthansa");
+  expect(carrierNames(["SK", "LH", "UA"], nameOf)).toBe("SAS, Lufthansa & United");
 });

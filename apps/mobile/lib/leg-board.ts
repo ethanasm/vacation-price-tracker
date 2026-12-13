@@ -49,19 +49,29 @@ export function legRowState(
   return leg.picked_key ? "picked" : "cheapest";
 }
 
-/** The row's main line. ``outboundLabel`` is the round trip's current outbound pick, for a stale return. */
-export function rowSummary(leg: TripLegDetail, state: LegRowState, outboundLabel?: string | null): string {
+/**
+ * The row's main line. ``outboundLabel`` is the round trip's current outbound
+ * pick, for a stale return. ``airline`` names the shown flight's carriers
+ * ("SAS"), put before its flight numbers.
+ */
+export function rowSummary(
+  leg: TripLegDetail,
+  state: LegRowState,
+  outboundLabel?: string | null,
+  airline?: string | null,
+): string {
+  const named = (label: string) => (airline ? `${airline} ${label}` : label);
   switch (state) {
     case "picked":
-      return leg.picked_label ?? leg.picked_key ?? "";
+      return named(leg.picked_label ?? leg.picked_key ?? "");
     case "cheapest": {
       const cheapest = leg.board?.options?.[0];
-      return cheapest ? `Cheapest today: ${cheapest.label}` : "Cheapest today:";
+      return cheapest ? `Cheapest today: ${named(cheapest.label)}` : "Checking prices";
     }
     case "pick_not_listed":
       return `${leg.picked_label ?? leg.picked_key} was not listed today`;
     case "pricing":
-      return leg.picked_label ?? "Pricing";
+      return leg.picked_label ? named(leg.picked_label) : rowSummary(leg, "cheapest", null, airline);
     case "failed":
       return "Couldn't price this. Try again";
     case "no_price":
@@ -71,7 +81,7 @@ export function rowSummary(leg: TripLegDetail, state: LegRowState, outboundLabel
     case "stale_return":
       return `Updating for ${outboundLabel ?? leg.board?.assumes_label ?? ""}`.trim();
     case "bought":
-      return leg.picked_label ?? "Bought";
+      return leg.picked_label ? named(leg.picked_label) : "Bought";
   }
 }
 
@@ -258,4 +268,62 @@ export function pausedFlightsLine(trip: {
   const price = `Last price ${formatMoneyString(trip.last_flight_price)}`;
   const when = trip.last_flight_price_at ? formatShortDate(trip.last_flight_price_at) : null;
   return { title, detail: when && when !== "—" ? `${price} on ${when}` : price };
+}
+
+/** States whose row shows its ticket's price: a flight is listed and priced. */
+const PRICED_STATES: ReadonlySet<LegRowState> = new Set<LegRowState>(["picked", "cheapest", "stale_return"]);
+
+/**
+ * Whether a row carries its ticket's price: only a flight booked on its own
+ * ticket does. A ticket for several flights is one price, shown once over the
+ * rows, never repeated on each.
+ */
+export function priceOnRow(ticket: TripTicketOut | undefined): boolean {
+  return (ticket?.leg_ids ?? []).length <= 1;
+}
+
+/** What goes where a ticket's price is shown: the price, "Pricing", or nothing. */
+export function ticketPriceShown(
+  ticket: TripTicketOut | undefined,
+  states: LegRowState[],
+): "price" | "pricing" | null {
+  if (!ticket || states.length === 0) return null;
+  if (states.includes("pricing")) return "pricing";
+  if (ticket.price == null || !states.every((state) => PRICED_STATES.has(state))) return null;
+  return "price";
+}
+
+/** The line over the rows for a ticket with several flights: the flights it covers. */
+export function ticketHeading(
+  ticket: TripTicketOut,
+  legs: readonly { id: string; origin: string; destination: string }[],
+): string {
+  const ids = ticket.leg_ids ?? [];
+  if (ids.length === legs.length) {
+    return ids.length === 2 ? "One ticket for both flights" : `One ticket for all ${ids.length} flights`;
+  }
+  const routes = legs.filter((leg) => ids.includes(leg.id)).map((leg) => `${leg.origin} to ${leg.destination}`);
+  const last = routes.pop();
+  return `One ticket for ${routes.length > 0 ? `${routes.join(", ")} and ${last}` : last}`;
+}
+
+/** The flight a row describes: the pick, or the cheapest when nothing is picked. */
+export function shownOption(leg: TripLegDetail): LegOption | undefined {
+  const options = leg.board?.options ?? [];
+  return leg.picked_key ? options.find((option) => option.key === leg.picked_key) : options[0];
+}
+
+/** The carriers flying an option, in order and each once: its own list, else its segments'. */
+export function optionCarriers(option: Pick<LegOption, "carriers" | "segments"> | undefined): string[] {
+  if (!option) return [];
+  const listed = (option.carriers ?? []).length > 0 ? (option.carriers ?? []) : (option.segments ?? []).map((s) => s.carrier_code);
+  return [...new Set(listed.filter((code): code is string => Boolean(code)).map((code) => code.toUpperCase()))];
+}
+
+/** The carriers' names for a row or option: "SAS", "SAS & Lufthansa", "SAS, Lufthansa & United". */
+export function carrierNames(codes: string[], nameOf: (code: string) => string): string | null {
+  const names = [...new Set(codes.map(nameOf))];
+  if (names.length === 0) return null;
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }

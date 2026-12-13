@@ -119,4 +119,66 @@ describe('LegRows', () => {
     press(r, 'leg-option-0-1');
     assert.deepEqual(calls.pick, []);
   });
+
+  // The rendered text in reading order, nested Text included.
+  const textOf = (node) =>
+    node.children.map((child) => (typeof child === 'string' ? child : textOf(child))).join('');
+  const viewByTestID = (r, id) => r.root.findAll((n) => n.props && n.props.testID === id)[0];
+
+  it("shows a shared ticket's price once, over the rows", () => {
+    const { r } = render();
+    const ticket = viewByTestID(r, 'ticket-price-0');
+    assert.match(textOf(ticket), /One ticket for both flights/);
+    assert.match(textOf(ticket), /\$1,446/);
+    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-0')[0]), /\$/);
+    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-1')[0]), /\$/);
+  });
+
+  it('keeps a price on the row of a flight booked on its own', () => {
+    const split = trip({
+      tickets: [
+        { id: 't-0', position: 0, kind: 'one_way', leg_ids: ['leg-0'], status: 'ok', price: '900.00' },
+        { id: 't-1', position: 1, kind: 'one_way', leg_ids: ['leg-1'], status: 'pricing', price: '600.00' },
+      ],
+    });
+    split.legs[1].ticket_id = 't-1';
+    const { r } = render({ trip: split });
+    assert.equal(viewByTestID(r, 'ticket-price-0'), undefined);
+    assert.match(textOf(byTestID(r, 'leg-row-0')[0]), /\$900/);
+    assert.match(textOf(byTestID(r, 'leg-row-1')[0]), /Pricing/);
+    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-1')[0]), /\$600/);
+  });
+
+  it('keeps each time on the flight line whole', () => {
+    const { r } = render();
+    const line = textOf(viewByTestID(r, 'leg-flight-0'));
+    assert.match(line, /UA837/);
+    assert.ok(line.includes(', 11:45a\u00A0to\u00A03:00p, nonstop'), line);
+  });
+
+  it('shows no ticket price once the flights are bought', () => {
+    const { r } = render({ trip: trip({ purchases: [{ kind: 'flight' }] }) });
+    assert.equal(viewByTestID(r, 'ticket-price-0'), undefined);
+  });
+
+  it('names the airline on a row and on an option, with its logo', () => {
+    const named = trip();
+    named.legs[0].board.options = named.legs[0].board.options.map((o) => ({ ...o, carriers: [o.label.slice(0, 2)] }));
+    const { r } = render({ trip: named });
+    assert.match(textOf(viewByTestID(r, 'leg-flight-0')), /United UA837/);
+    const logo = (node) => node.findAll((n) => n.props && n.props.source && /\/UA\.png$/.test(n.props.source.uri || ''));
+    assert.ok(logo(byTestID(r, 'leg-row-0')[0]).length > 0);
+    press(r, 'leg-row-0');
+    assert.match(textOf(viewByTestID(r, 'leg-option-meta-0-0')), /United UA837/);
+    assert.match(textOf(viewByTestID(r, 'leg-option-meta-0-1')), /ANA NH7/);
+  });
+
+  it('names both airlines of a mixed itinerary', () => {
+    const mixed = trip();
+    mixed.legs[1].board.options = [{ ...mixed.legs[1].board.options[0], label: 'NH96 + UA876', carriers: ['NH', 'UA'] }];
+    const { r } = render({ trip: mixed });
+    assert.match(textOf(viewByTestID(r, 'leg-flight-1')), /Cheapest today: ANA & United NH96 \+ UA876/);
+    press(r, 'leg-row-1');
+    assert.match(textOf(viewByTestID(r, 'leg-option-meta-1-0')), /ANA & United/);
+  });
 });

@@ -44,6 +44,65 @@ export function airlineLogoUrl(code?: string | null): string | null {
   return `https://images.kiwi.com/airlines/64x64/${key}.png`;
 }
 
+/** Carrier display names by IATA code: a copy of web's table (apps/web/src/lib/format.ts). */
+const AIRLINE_NAMES: Record<string, string> = {
+  UA: 'United',
+  AA: 'American',
+  DL: 'Delta',
+  WN: 'Southwest',
+  B6: 'JetBlue',
+  AS: 'Alaska',
+  NK: 'Spirit',
+  F9: 'Frontier',
+  HA: 'Hawaiian',
+  SY: 'Sun Country',
+  BA: 'British Airways',
+  LH: 'Lufthansa',
+  AF: 'Air France',
+  KL: 'KLM',
+  EK: 'Emirates',
+  QR: 'Qatar Airways',
+  SQ: 'Singapore',
+  CX: 'Cathay Pacific',
+  NH: 'ANA',
+  JL: 'JAL',
+  KE: 'Korean Air',
+  AC: 'Air Canada',
+  WS: 'WestJet',
+  QF: 'Qantas',
+  VS: 'Virgin Atlantic',
+  VA: 'Virgin Australia',
+  FI: 'Icelandair',
+  DY: 'Norwegian',
+  FR: 'Ryanair',
+  U2: 'easyJet',
+  VY: 'Vueling',
+  IB: 'Iberia',
+  TP: 'TAP Portugal',
+  LX: 'Swiss',
+  OS: 'Austrian',
+  SN: 'Brussels',
+  EI: 'Aer Lingus',
+  AY: 'Finnair',
+  SK: 'SAS',
+  TK: 'Turkish',
+  EY: 'Etihad',
+  RJ: 'Royal Jordanian',
+  LY: 'El Al',
+  MS: 'EgyptAir',
+  SA: 'South African',
+  CM: 'Copa',
+  AV: 'Avianca',
+  LA: 'LATAM',
+  AM: 'Aeromexico',
+};
+
+/** A carrier's display name ("SAS"), or its code when the table has none. */
+export function airlineName(code?: string | null): string {
+  const key = (code ?? '').trim().toUpperCase();
+  return AIRLINE_NAMES[key] ?? key;
+}
+
 /** The monogram chip: the carrier code's first two letters. */
 export function airlineChip(code?: string | null): { label: string } {
   return { label: (code ?? '').toUpperCase().slice(0, 2) || '··' };

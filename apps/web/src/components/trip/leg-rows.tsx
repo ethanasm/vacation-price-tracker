@@ -1,15 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDuration, formatFlightTime, formatPrice, formatShortDate } from "@/lib/format";
+import { AirlineChip } from "@/components/aurora/airline-chip";
+import { formatDuration, formatFlightTime, formatPrice, formatShortDate, getAirlineName } from "@/lib/format";
 import {
+  carrierNames,
   groupingAction,
   legRowState,
+  optionCarriers,
   priceColumnLabel,
+  priceOnRow,
   providerTag,
   rowSummary,
+  shownOption,
+  ticketHeading,
+  ticketPriceShown,
   type LegOption,
   type LegRowState,
   type TripLegDetail,
@@ -54,20 +61,47 @@ function timesText(option: Pick<LegOption, "departure_time" | "arrival_time">): 
   return `${formatFlightTime(option.departure_time)} to ${formatFlightTime(option.arrival_time)}`;
 }
 
-/** The row's second line: the shown flight's times and stops. */
-function detailText(leg: TripLegDetail, state: LegRowState): string | null {
-  if (state === "pending" || state === "no_price" || state === "failed" || state === "pick_not_listed") return null;
-  const options = leg.board?.options ?? [];
-  const shown = leg.picked_key ? options.find((o) => o.key === leg.picked_key) : options[0];
-  if (!shown) return null;
-  return [timesText(shown), stopsText(shown.stops, shown.stop_airports ?? [])].filter(Boolean).join(", ");
+/**
+ * The shown flight's times and stops, after its name on the row's one line.
+ * Each piece stays whole: the line wraps between pieces, never inside a time.
+ */
+function showsFlight(state: LegRowState): boolean {
+  return !["pending", "no_price", "failed", "pick_not_listed", "paused"].includes(state);
 }
 
-/** The row's price: the leg's ticket price, or a status word where it goes. */
-function rowPrice(ticket: TripTicketOut | undefined, state: LegRowState): string | null {
-  if (state === "pricing") return "Pricing";
-  if (state !== "picked" && state !== "cheapest" && state !== "stale_return" && state !== "loading_board") return null;
-  return ticket?.price != null ? formatPrice(ticket.price) : null;
+function detailParts(leg: TripLegDetail, state: LegRowState): string[] {
+  if (!showsFlight(state) || state === "bought") return [];
+  const shown = shownOption(leg);
+  if (!shown) return [];
+  return [timesText(shown), stopsText(shown.stops, shown.stop_airports ?? [])].filter((part): part is string => Boolean(part));
+}
+
+/**
+ * The carriers' logos: one tile, or two overlapped for a mixed itinerary.
+ * ``size`` is the single tile; a pair uses smaller tiles in about the same width.
+ */
+function Carriers({ codes, size = 40, className }: Readonly<{ codes: string[]; size?: number; className?: string }>) {
+  if (codes.length === 0) return <span aria-hidden="true" className={className} />;
+  return (
+    <span aria-hidden="true" className={cn("flex", className)}>
+      <AirlineChip
+        carrierCode={codes[0]}
+        secondaryCode={codes[1] ?? null}
+        size={codes.length > 1 ? Math.round(size * 0.8) : size === 40 ? undefined : size}
+      />
+    </span>
+  );
+}
+
+/** A price, or "Pricing" in its place while the ticket is being priced. */
+function PriceText({
+  shown,
+  price,
+  className,
+}: Readonly<{ shown: "price" | "pricing" | null; price: string | null | undefined; className?: string }>) {
+  if (shown === "pricing") return <span className={cn("font-bold text-[var(--wf-muted)]", className)}>Pricing</span>;
+  if (shown !== "price" || price == null) return null;
+  return <span className={cn("font-extrabold", className)}>{formatPrice(price)}</span>;
 }
 
 function LinkButton({
@@ -104,19 +138,50 @@ export function LegRows({
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === "flight");
+  const stateOf = (leg: TripLegDetail) =>
+    legRowState(
+      leg,
+      tickets.find((t) => t.id === leg.ticket_id),
+      flightsBought,
+      { loadingBoard: boardLoads[leg.id] === "loading" },
+    );
+  // A ticket for several flights is one price: it is shown once, over the rows.
+  const shared = flightsBought
+    ? []
+    : tickets
+        .filter((ticket) => !priceOnRow(ticket))
+        .map((ticket) => {
+          const ticketLegs = legs.filter((leg) => leg.ticket_id === ticket.id);
+          return { ticket, shown: ticketPriceShown(ticket, ticketLegs.map(stateOf)) };
+        })
+        .filter(({ shown }) => shown !== null);
 
   return (
-    <div className="grid gap-2.5" data-testid="leg-rows">
+    <div className="@container grid gap-2.5" data-testid="leg-rows">
+      {shared.map(({ ticket, shown }) => {
+        const tag = providerTag(ticket);
+        return (
+          <div
+            key={ticket.id}
+            data-testid={`ticket-price-${ticket.position}`}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-0.5"
+          >
+            <span className="text-sm text-[var(--wf-muted)]">{ticketHeading(ticket, legs)}</span>
+            <PriceText shown={shown} price={ticket.price} className="text-right text-lg" />
+            {tag && <span className="col-start-2 text-right text-[13px] text-[var(--wf-muted)]">{tag}</span>}
+          </div>
+        );
+      })}
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
         const boardLoad = boardLoads[leg.id];
-        const state = legRowState(leg, ticket, flightsBought, { loadingBoard: boardLoad === "loading" });
+        const state = stateOf(leg);
         const ticketLegs = ticket?.leg_ids ?? [];
         const outbound = ticketLegs.length === 2 && ticketLegs[1] === leg.id ? legs.find((l) => l.id === ticketLegs[0]) : undefined;
-        const summary = rowSummary(leg, state, outbound?.picked_label);
-        const detail = detailText(leg, state);
-        const price = rowPrice(ticket, state);
-        const tag = ticket && state !== "bought" ? providerTag(ticket) : null;
+        const carriers = showsFlight(state) ? optionCarriers(shownOption(leg)) : [];
+        const summary = rowSummary(leg, state, outbound?.picked_label, carrierNames(carriers, getAirlineName));
+        const detail = detailParts(leg, state);
+        const rowPriceShown = !flightsBought && priceOnRow(ticket) ? ticketPriceShown(ticket, [state]) : null;
         const canOpen = state !== "bought";
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -140,33 +205,48 @@ export function LegRows({
                 setOpenLegId(open ? null : leg.id);
                 if (!open) onOpen?.(leg.id);
               }}
-              className="grid w-full grid-cols-[58px_minmax(0,1fr)_20px] items-center gap-x-3 gap-y-1 bg-[var(--wf-surface)] p-3 text-left sm:grid-cols-[74px_minmax(0,150px)_minmax(0,1fr)_24px] sm:gap-4 sm:px-4 sm:py-3.5 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-[color:var(--wf-blue)]"
+              className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 bg-[var(--wf-surface)] p-3 text-left @md:grid-cols-[52px_58px_minmax(0,1fr)_auto] @2xl:grid-cols-[52px_74px_150px_minmax(0,1fr)_auto] @2xl:gap-x-4 @2xl:px-4 @2xl:py-3.5 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-[color:var(--wf-blue)]"
             >
-              <span>
-                <span className="text-[13px] font-semibold text-[var(--wf-muted)]">{weekday(leg.depart_date)}</span>
-                <br />
-                <span className="font-extrabold">{formatShortDate(leg.depart_date)}</span>
+              <Carriers codes={carriers} className="hidden @md:col-start-1 @md:row-start-1 @md:flex" />
+              {/* A narrow panel puts the date, with small logos, on its own line, so the flight line gets the row's width. */}
+              <span className="col-start-1 row-start-1 flex items-center gap-2 whitespace-nowrap text-[13px] @md:col-start-2 @md:block @md:text-base">
+                <Carriers codes={carriers} size={20} className="@md:hidden" />
+                <span>
+                  <span className="font-semibold text-[var(--wf-muted)] @md:block @md:text-[13px]">
+                    {weekday(leg.depart_date)}
+                    <span className="@md:hidden">,</span>
+                  </span>{" "}
+                  <span className="font-extrabold">{formatShortDate(leg.depart_date)}</span>
+                </span>
               </span>
-              <span className="flex items-center gap-2 text-[22px] font-black tracking-[-0.01em] sm:text-2xl">
-                {leg.origin}
-                <ArrowRight className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
-                <span className="sr-only"> to </span>
-                {leg.destination}
+              <span className="col-start-1 row-start-2 min-w-0 @md:col-start-3 @md:row-start-1 @2xl:contents">
+                <span className="flex items-center gap-2 text-[22px] font-black leading-tight tracking-[-0.01em] @2xl:text-2xl">
+                  {leg.origin}
+                  <ArrowRight className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
+                  <span className="sr-only"> to </span>
+                  {leg.destination}
+                </span>
+                <span className="mt-0.5 block text-sm text-[var(--wf-muted)] @2xl:mt-0" data-testid={`leg-flight-${leg.position}`}>
+                  <span className="font-semibold text-[var(--wf-ink)]">{summary}</span>
+                  {detail.map((part) => (
+                    <React.Fragment key={part}>
+                      {", "}
+                      <span className="whitespace-nowrap">{part}</span>
+                    </React.Fragment>
+                  ))}
+                </span>
               </span>
-              <span className="col-start-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 sm:col-start-auto">
-                <span className="font-extrabold">{summary}</span>
-                {price && <span className="text-right font-extrabold">{price}</span>}
-                {detail && <span className="text-sm text-[var(--wf-muted)]">{detail}</span>}
-                {tag && <span className="col-start-2 text-right text-[13px] text-[var(--wf-muted)]">{tag}</span>}
+              <span className="col-start-2 row-span-2 row-start-1 flex items-center gap-3 @md:col-start-4 @md:row-span-1 @2xl:col-start-5">
+                <PriceText shown={rowPriceShown} price={ticket?.price} />
+                <ChevronDown
+                  aria-hidden="true"
+                  className={cn(
+                    "h-5 w-5",
+                    open ? "rotate-180 text-[var(--wf-ink)]" : "text-[var(--wf-muted)]",
+                    !canOpen && "invisible",
+                  )}
+                />
               </span>
-              <ChevronDown
-                aria-hidden="true"
-                className={cn(
-                  "col-start-3 row-start-1 h-5 w-5 sm:col-start-auto sm:row-start-auto",
-                  open ? "rotate-180 text-[var(--wf-ink)]" : "text-[var(--wf-muted)]",
-                  !canOpen && "invisible",
-                )}
-              />
             </button>
             {(state === "failed" || state === "pending") && ticketLegs[0] === leg.id && (
               <div className="flex justify-end border-t-2 border-[var(--wf-line)] bg-[var(--wf-surface)] px-4 py-2">
@@ -201,14 +281,13 @@ export function LegRows({
                   )}
                   {options.map((option, index) => {
                     const picked = option.key === leg.picked_key;
-                    const times = timesText(option);
+                    const codes = optionCarriers(option);
+                    const airline = carrierNames(codes, getAirlineName);
                     const meta = [
                       option.label,
                       stopsText(option.stops, option.stop_airports ?? []),
                       option.duration_minutes ? formatDuration(option.duration_minutes) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(", ");
+                    ].filter((part): part is string => Boolean(part));
                     return (
                       <button
                         key={option.key}
@@ -221,7 +300,7 @@ export function LegRows({
                           if (!busy && !picked) onPick(leg.id, option.key);
                         }}
                         className={cn(
-                          "grid w-full grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3.5 py-3 text-left aria-disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]",
+                          "grid w-full grid-cols-[22px_40px_minmax(0,1fr)_auto] items-center gap-2.5 py-3 @md:grid-cols-[22px_52px_minmax(0,1fr)_auto] @md:gap-3 text-left aria-disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]",
                           index > 0 && "border-t-2 border-[var(--wf-line)]",
                         )}
                       >
@@ -234,16 +313,35 @@ export function LegRows({
                         >
                           {picked && <span className="h-2.5 w-2.5 rounded-full bg-[var(--wf-ink)]" />}
                         </span>
+                        <Carriers codes={codes} size={32} className="@md:hidden" />
+                        <Carriers codes={codes} className="hidden @md:flex" />
                         <span className="min-w-0">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="font-extrabold">{times ?? option.label}</span>
+                            <span className="font-extrabold">
+                              {option.departure_time && option.arrival_time ? (
+                                <>
+                                  <span className="whitespace-nowrap">{formatFlightTime(option.departure_time)}</span> to{" "}
+                                  <span className="whitespace-nowrap">{formatFlightTime(option.arrival_time)}</span>
+                                </>
+                              ) : (
+                                option.label
+                              )}
+                            </span>
                             {picked && (
                               <span className="rounded-[var(--wf-radius-tag)] bg-[var(--wf-sign)] px-1.5 pt-0.5 pb-px text-xs font-extrabold text-[var(--wf-sign-ink)]">
                                 Your pick
                               </span>
                             )}
                           </span>
-                          <span className="block text-sm text-[var(--wf-muted)]">{meta}</span>
+                          <span className="block text-sm text-[var(--wf-muted)]">
+                            {airline && <span className="font-semibold text-[var(--wf-ink)]">{airline} </span>}
+                            {meta.map((part, i) => (
+                              <React.Fragment key={part}>
+                                {i > 0 && ", "}
+                                <span className="whitespace-nowrap">{part}</span>
+                              </React.Fragment>
+                            ))}
+                          </span>
                         </span>
                         <span className="text-lg font-extrabold">{formatPrice(option.price)}</span>
                       </button>
