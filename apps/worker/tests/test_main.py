@@ -156,6 +156,17 @@ async def test_the_main_role_leaves_the_matrix_queue_alone(monkeypatch):
     assert schedules == ["refresh", "health"]
 
 
+def test_a_legs_one_way_search_runs_on_the_main_queue(monkeypatch):
+    """Beside the Matrix search on its own queue, not behind it."""
+    from worker.activities.matrix_pricing import load_leg_board_one_way_activity
+
+    workers = RecordingWorkers()
+    monkeypatch.setattr(worker_main, "Worker", workers)
+    worker_main._main_worker(SimpleNamespace())
+    (main,) = workers.made
+    assert load_leg_board_one_way_activity in main["activities"]
+
+
 @pytest.mark.asyncio
 async def test_the_matrix_role_serves_only_matrix_and_creates_no_schedules(monkeypatch):
     from worker.queues import MATRIX_TASK_QUEUE

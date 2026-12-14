@@ -476,7 +476,10 @@ one-way and two reversed legs are a round trip; anything else is a
 `multi_city` ticket, refused while the `multi_city_trips` flag is off. A
 `PATCH` without `legs` that changes a multi-city trip's route gets 422 "Update
 the app to edit this trip's flights.". `POST /v1/trips/{id}/legs/{leg}/board`
-(202) starts the `LegBoardWorkflow` that fills one leg's list of options.
+(202) starts the `LegBoardWorkflow` that fills one leg's list of options: the
+one-way search's fares first (`price_kind` "one_way", sold separately), then
+Matrix's one-ticket totals ("total"), merged by `merge_leg_board` in
+`services/ticket_pricing.py` (see `apps/worker/CLAUDE.md`).
 Hotel prefs carry `check_in`/`check_out` (default: first and last flight dates,
 `stay_dates` in `services/trip_legs.py`), and insights match a hotel series on
 that stay.

@@ -15,6 +15,7 @@ export type LegRowState =
   | "picked"
   | "cheapest"
   | "pick_not_listed"
+  | "not_on_one_ticket"
   | "pricing"
   | "failed"
   | "no_price"
@@ -38,6 +39,12 @@ export function legRowState(
   if (ticket.status === "pricing") return "pricing";
   if (ticket.status === "failed") return hasOptions(leg.board) || leg.picked_key ? "failed" : "no_price";
   if (ticket.status === "paused") return "no_price";
+  if (ticket.status === "pick_not_found" && ticket.kind === "multi_city" && leg.picked_key) {
+    // Matrix found no one ticket with this pick: a flight sold only on its own
+    // (listed under "sold separately"), or one no longer sold at all.
+    const pick = (leg.board?.options ?? []).find((option) => option.key === leg.picked_key);
+    if (!pick || pick.price_kind === "one_way") return "not_on_one_ticket";
+  }
   if (
     ticket.status === "pick_not_found" &&
     leg.picked_key &&
@@ -70,6 +77,8 @@ export function rowSummary(
     }
     case "pick_not_listed":
       return `${leg.picked_label ?? leg.picked_key} was not listed today`;
+    case "not_on_one_ticket":
+      return `${leg.picked_label ?? leg.picked_key} isn't sold on one ticket with your other flights`;
     case "pricing":
       return leg.picked_label ? named(leg.picked_label) : rowSummary(leg, "cheapest", null, airline);
     case "failed":
@@ -93,6 +102,36 @@ export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, boar
     return board?.assumes_label ? `Round trip total with ${board.assumes_label}` : "Round trip total";
   }
   return "Total with your other flights";
+}
+
+export interface OptionGroup {
+  label: string;
+  priceLabel: string;
+  /** Flights priced only on their own one-way ticket. */
+  separate: boolean;
+  options: LegOption[];
+}
+
+const flights = (n: number) => `${n} ${n === 1 ? "flight" : "flights"}`;
+
+/**
+ * A leg's list as it is shown. A multi-city leg lists Matrix's one-ticket
+ * totals first, then flights priced only on their own one-way ticket; each
+ * kind gets its own heading so a total is never read against a one-way fare.
+ * Any other list, or one with a single kind of price, keeps one plain heading.
+ */
+export function optionGroups(ticket: TripTicketOut, leg: TripLegDetail, board: LegBoard | null): OptionGroup[] {
+  const options = board?.options ?? [];
+  const separate = ticket.kind === "multi_city" ? options.filter((o) => o.price_kind === "one_way") : [];
+  const oneTicket = options.filter((o) => !separate.includes(o));
+  const plain = priceColumnLabel(ticket, leg, board);
+  if (separate.length === 0) return [{ label: flights(options.length), priceLabel: plain, separate: false, options }];
+  const groups: OptionGroup[] = [];
+  if (oneTicket.length > 0) {
+    groups.push({ label: `${flights(oneTicket.length)} on one ticket`, priceLabel: plain, separate: false, options: oneTicket });
+  }
+  groups.push({ label: `${flights(separate.length)} sold separately`, priceLabel: "One way", separate: true, options: separate });
+  return groups;
 }
 
 /** "via Skiplagged today" when a round trip was priced by a fallback source. */
@@ -197,7 +236,17 @@ export function ticketTripTotal(
 export const BOARD_POLL_MS = 3000;
 export const BOARD_LOAD_TIMEOUT_MS = 90_000;
 export const FINDING_FLIGHTS = "Finding flights. This takes up to a minute";
-export const BOARD_LOAD_FAILED = "Couldn't load flights. Try again";
+
+/**
+ * The list's line while a multi-city leg's board loads, or after it failed.
+ * `listed`: the one-way search has listed the leg's flights, so only the
+ * one-ticket prices are still coming (a partial board holding just the pick
+ * is not a list).
+ */
+export function boardLoadText(load: "loading" | "failed", listed: boolean): string {
+  if (load === "loading") return listed ? "Getting prices on one ticket. This takes up to a minute" : FINDING_FLIGHTS;
+  return listed ? "Couldn't get prices on one ticket." : "Couldn't load flights.";
+}
 
 /**
  * A multi-city leg's board is filled on request when it lists only the picked

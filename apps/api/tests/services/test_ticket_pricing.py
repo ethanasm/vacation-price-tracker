@@ -27,6 +27,7 @@ from app.services.ticket_pricing import (
     excluded_leg_keys,
     failed_price,
     matrix_slices,
+    merge_leg_board,
     option_from_flight,
     option_from_itinerary,
     option_label,
@@ -609,3 +610,114 @@ def test_a_picked_legs_one_solution_covers_both_legs():
     boards = boards_from_solutions(SOLS, ["2027-05-04:UA837", "2027-05-18:UA34"], excluded=NO_EXCLUSIONS)
     chosen = solutions_to_detail(SOLS, boards, limit=40)
     assert len(chosen) == 1 and [leg.key for leg in chosen[0].legs] == ["2027-05-04:UA837", "2027-05-18:UA34"]
+
+
+# ---------------------------------------------------------------------------
+# merge_leg_board: a multi-city leg's one-ticket rows and one-way rows
+# ---------------------------------------------------------------------------
+
+SEARCH = "s1"
+
+
+def flight(key, price, kind, *, dep="2027-08-20T20:40", arr="2027-08-21T19:05", search=SEARCH):
+    option = opt(key, price, kind, {"1": "2027-08-30:LH207,LH454"})
+    first = key.split(":")[1].split(",")[0]
+    option["departure_time"], option["arrival_time"] = dep, arr
+    option["segments"] = [{"flight_number": first, "departure_airport": "SFO", "arrival_airport": "BER"}]
+    if search is not None:
+        option["search"] = search
+    return option
+
+
+LH1952 = flight("2027-08-20:LH459,LH1952", "5490.79", "total")
+LH184 = flight("2027-08-20:LH455,LH184", "5510.19", "total", dep="2027-08-20T14:40", arr="2027-08-21T12:55")
+LH1960 = flight("2027-08-20:LH459,LH1960", "4464", "one_way", arr="2027-08-21T21:05")
+AA = flight("2027-08-20:AA6995,AA6888", "4460", "one_way", dep="2027-08-20T16:00", arr="2027-08-21T15:00")
+
+
+def keys(board):
+    return [option["key"] for option in board]
+
+
+def test_one_way_rows_join_the_one_ticket_rows_of_the_same_search():
+    board = merge_leg_board([LH1952, LH184], [LH1960, AA], kind="one_way", search=SEARCH, keep=None)
+    assert keys(board) == [LH1952["key"], LH184["key"], AA["key"], LH1960["key"]]
+    assert all(option["search"] == SEARCH for option in board)
+
+
+def test_one_ticket_rows_join_one_way_rows_already_listed():
+    board = merge_leg_board([LH1960, AA], [LH184, LH1952], kind="total", search=SEARCH, keep=None)
+    assert keys(board) == [LH1952["key"], LH184["key"], AA["key"], LH1960["key"]]
+
+
+def test_a_flight_on_one_ticket_is_listed_once_at_its_ticket_price():
+    one_way = flight(LH1952["key"], "4485", "one_way")
+    board = merge_leg_board([LH1952], [one_way], kind="one_way", search=SEARCH, keep=None)
+    assert [(o["key"], o["price_kind"], o["price"]) for o in board] == [(LH1952["key"], "total", "5490.79")]
+
+
+def test_a_partners_number_on_a_one_ticket_plane_is_dropped():
+    # UA's number on Lufthansa's plane: same airports and times, local clocks to the minute.
+    twin = flight("2027-08-20:UA8841,UA9020", "4400", "one_way", dep="2027-08-20T20:40:00", arr="2027-08-21T19:05:00")
+    board = merge_leg_board([LH1952], [twin], kind="one_way", search=SEARCH, keep=None)
+    assert keys(board) == [LH1952["key"]]
+
+
+def test_rows_of_another_search_are_replaced():
+    old_pick = {"key": LH1952["key"], "price": "1297"}  # a price check's pinned row, no search
+    stale = flight(AA["key"], "4100", "one_way", search="s0")
+    board = merge_leg_board([old_pick, stale], [LH1960], kind="one_way", search=SEARCH, keep=None)
+    assert keys(board) == [LH1960["key"]]
+
+
+def test_a_source_replaces_its_own_rows():
+    board = merge_leg_board([LH1952, LH1960], [AA], kind="one_way", search=SEARCH, keep=None)
+    assert keys(board) == [LH1952["key"], AA["key"]]
+
+
+def test_the_pick_stays_past_the_cap():
+    many = [
+        flight(f"2027-08-20:XX{n}", str(4000 + n), "one_way", dep=f"2027-08-20T{n % 24:02d}:00", arr="2027-08-21T09:00")
+        for n in range(BOARD_MAX_OPTIONS + 5)
+    ]
+    pick = many[-1]["key"]
+    board = merge_leg_board([LH1952], many, kind="one_way", search=SEARCH, keep=pick)
+    assert len(board) == 1 + BOARD_MAX_OPTIONS and board[0]["key"] == LH1952["key"] and pick in keys(board)
+
+
+def test_a_full_list_of_one_ticket_rows_leaves_room_for_the_one_way_rows():
+    # Matrix fills its own BOARD_MAX_OPTIONS on a busy route; the flights only Google lists stay.
+    totals = [
+        flight(f"2027-08-20:LH{n}", str(5000 + n), "total", dep=f"2027-08-20T{n % 24:02d}:10", arr="2027-08-21T08:00")
+        for n in range(BOARD_MAX_OPTIONS)
+    ]
+    board = merge_leg_board([LH1960, AA], totals, kind="total", search=SEARCH, keep=None)
+    assert len(board) == BOARD_MAX_OPTIONS + 2 and keys(board)[-2:] == [AA["key"], LH1960["key"]]
+
+
+def test_an_empty_search_clears_its_own_rows():
+    board = merge_leg_board([LH1952, LH1960, AA], [], kind="one_way", search=SEARCH, keep=None)
+    assert keys(board) == [LH1952["key"]]
+    board = merge_leg_board([LH1952, LH1960], [], kind="total", search=SEARCH, keep=None)
+    assert keys(board) == [LH1960["key"]]
+
+
+def test_a_picked_one_way_row_stays_beside_its_planes_one_ticket_row():
+    # The pick was made under UA's number; Matrix lists the same plane under Lufthansa's.
+    twin = flight("2027-08-20:UA8841,UA9020", "4400", "one_way", dep="2027-08-20T20:40:00", arr="2027-08-21T19:05:00")
+    board = merge_leg_board([twin], [LH1952], kind="total", search=SEARCH, keep=twin["key"])
+    assert keys(board) == [LH1952["key"], twin["key"]]
+    # A picked flight Matrix prices under its own number is listed once, at its total.
+    same = flight(LH1952["key"], "4485", "one_way")
+    board = merge_leg_board([same], [LH1952], kind="total", search=SEARCH, keep=LH1952["key"])
+    assert [(o["key"], o["price_kind"]) for o in board] == [(LH1952["key"], "total")]
+
+
+def test_the_picks_row_is_held_until_a_search_of_this_load_lists_it():
+    # The price check's pinned row for the pick, from before this load.
+    held = flight(LH1952["key"], "5480", "total", search=None)
+    board = merge_leg_board([held], [LH1960, AA], kind="one_way", search=SEARCH, keep=LH1952["key"])
+    assert keys(board) == [LH1952["key"], AA["key"], LH1960["key"]]
+    assert board[0]["price"] == "5480" and "search" not in board[0]
+    relisted = merge_leg_board(board, [LH1952], kind="total", search=SEARCH, keep=LH1952["key"])
+    assert relisted[0]["price"] == "5490.79" and relisted[0]["search"] == SEARCH

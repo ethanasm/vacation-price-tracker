@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1063,12 +1064,89 @@ async def test_leg_board_workflow_runs_the_activity_on_the_matrix_queue(monkeypa
         calls.append((activity, payload, kwargs))
 
     monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    # A run started before the one-way search was added replays the Matrix search alone.
+    monkeypatch.setattr(leg_board_module.workflow, "patched", lambda _id: False)
     await LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l"})
     ((activity, payload, kwargs),) = calls
     assert activity is load_leg_board_activity and payload == {"trip_id": "t", "leg_id": "l"}
     assert kwargs["task_queue"] == MATRIX_TASK_QUEUE and kwargs["retry_policy"].maximum_attempts == 1
     assert kwargs["schedule_to_close_timeout"].total_seconds() == 10 * 60
     assert leg_board_workflow_id("l") == "leg-board-l"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "history_file",
+    ["leg_board_history_pre_one_way.json", "leg_board_history_one_way_v1.json"],
+)
+async def test_leg_board_replays_recorded_history(monkeypatch, history_file):
+    """Real Temporal replay (no server): a run from before the one-way search, and one with it.
+
+    Recorded against a Temporal dev server with stub activities.
+    """
+    import worker.workflows.leg_board as leg_board_module
+    from worker.workflows.leg_board import LegBoardWorkflow
+
+    monkeypatch.setattr(leg_board_module.workflow, "patched", _REAL_PATCHED)
+    history = WorkflowHistory.from_json("leg-board-replay", (FIXTURES / history_file).read_text())
+    runner = SandboxedWorkflowRunner(
+        restrictions=SandboxRestrictions.default.with_passthrough_modules("app", "sqlmodel", "sqlalchemy")
+    )
+    await Replayer(workflows=[LegBoardWorkflow], workflow_runner=runner).replay_workflow(history)
+
+
+@pytest.mark.asyncio
+async def test_leg_board_workflow_lists_one_way_fares_before_the_matrix_search(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from worker.activities.matrix_pricing import load_leg_board_activity, load_leg_board_one_way_activity
+    from worker.queues import MATRIX_TASK_QUEUE
+    from worker.workflows.leg_board import LegBoardWorkflow
+
+    calls = []
+
+    async def fake(activity, payload, **kwargs):
+        calls.append((activity, kwargs))
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    monkeypatch.setattr(leg_board_module.workflow, "patched", lambda patch_id: patch_id == "leg-board-one-way-v1")
+    await LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l"})
+    # Matrix always lands last, so its rows are the ones that complete the board.
+    assert [activity for activity, _ in calls] == [load_leg_board_one_way_activity, load_leg_board_activity]
+    one_way, matrix = (kwargs for _, kwargs in calls)
+    assert "task_queue" not in one_way and one_way["retry_policy"].maximum_attempts == 1
+    assert one_way["start_to_close_timeout"].total_seconds() == 60
+    assert one_way["schedule_to_close_timeout"].total_seconds() == 90
+    assert matrix["task_queue"] == MATRIX_TASK_QUEUE
+
+
+@pytest.mark.asyncio
+async def test_a_failed_one_way_search_does_not_stop_the_matrix_search(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from temporalio.exceptions import ActivityError, RetryState
+    from worker.activities.matrix_pricing import load_leg_board_activity, load_leg_board_one_way_activity
+    from worker.workflows.leg_board import LegBoardWorkflow
+
+    ran = []
+
+    async def fake(activity, payload, **kwargs):
+        if activity is load_leg_board_one_way_activity:
+            raise ActivityError(
+                "timed out",
+                scheduled_event_id=1,
+                started_event_id=2,
+                identity="w",
+                activity_type="load_leg_board_one_way_activity",
+                activity_id="1",
+                retry_state=RetryState.TIMEOUT,
+            )
+        ran.append(activity)
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    monkeypatch.setattr(leg_board_module.workflow, "patched", lambda _id: True)
+    # workflow.logger works only inside a workflow's event loop.
+    monkeypatch.setattr(leg_board_module.workflow, "logger", logging.getLogger("leg-board-test"))
+    await LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l"})
+    assert ran == [load_leg_board_activity]
 
 
 @pytest.mark.asyncio

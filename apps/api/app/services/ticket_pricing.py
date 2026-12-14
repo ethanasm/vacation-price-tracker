@@ -462,6 +462,77 @@ def boards_from_solutions(
     return boards
 
 
+def _plane_minutes(option: Mapping[str, Any]) -> tuple[str, str, str, str]:
+    """A plane across sources: its ends, and its local times to the minute.
+
+    Matrix and Google write the same local time with and without seconds, so
+    a twin sold under a partner's numbers is matched on the minute.
+    """
+    segments = option.get("segments") or []
+    origin = (segments[0].get("departure_airport") or "") if segments else ""
+    destination = (segments[-1].get("arrival_airport") or "") if segments else ""
+    return (origin, destination, str(option.get("departure_time") or "")[:16], str(option.get("arrival_time") or "")[:16])
+
+
+def _capped(rows: list[dict[str, Any]], keep: str | None) -> list[dict[str, Any]]:
+    """At most ``BOARD_MAX_OPTIONS`` rows in their order, the pick kept."""
+    if len(rows) <= BOARD_MAX_OPTIONS:
+        return rows
+    cut = rows[:BOARD_MAX_OPTIONS]
+    picked = next((o for o in rows if o["key"] == keep), None)
+    if picked is not None and picked not in cut:
+        cut = [o for o in rows if o is picked or o in cut[: BOARD_MAX_OPTIONS - 1]]
+    return cut
+
+
+def merge_leg_board(
+    existing: Sequence[Mapping[str, Any]],
+    incoming: Sequence[LegOption],
+    *,
+    kind: PriceKind,
+    search: str,
+    keep: str | None,
+) -> list[dict[str, Any]]:
+    """A multi-city leg's board from one load's two searches, whichever lands first.
+
+    ``incoming`` is one search's rows, all of ``kind``: Matrix's one-ticket
+    totals ("total") or the one-way search's fares ("one_way"). They replace
+    that kind's rows on the board, none at all when the search found none, and
+    join the other kind's rows when those came from the same ``search``; rows
+    from an older search are dropped. A flight Matrix prices is listed once,
+    at its one-ticket total: a one-way row with its key, or on its plane under
+    another number, is left out, unless it is the pick. One-ticket rows come
+    first, then one-way rows, each cheapest first and each at most
+    ``BOARD_MAX_OPTIONS`` with the pick kept, so a full Matrix list never
+    pushes out the flights only the one-way search lists. The pick's row from
+    before this load is held, as it was, until a search of this load lists it.
+    """
+    others = [
+        dict(option)
+        for option in existing
+        if option.get("search") == search and option.get("price_kind") != kind and "price" in option
+    ]
+    rows = [{**option, "search": search} for option in incoming] + others
+    if keep is not None and all(o["key"] != keep for o in rows):
+        held = next((o for o in existing if o.get("key") == keep and "price" in o and "price_kind" in o), None)
+        if held is not None:
+            rows.append(dict(held))
+    totals = sorted((o for o in rows if o["price_kind"] == "total"), key=_price)  # type: ignore[arg-type]
+    keys = {o["key"] for o in totals}
+    planes = {_plane_minutes(o) for o in totals}
+    singles = sorted(
+        (
+            o
+            for o in rows
+            if o["price_kind"] != "total"
+            and o["key"] not in keys
+            and (o["key"] == keep or _plane_minutes(o) not in planes)
+        ),
+        key=_price,  # type: ignore[arg-type]
+    )
+    return _capped(totals, keep) + _capped(singles, keep)
+
+
 def solutions_to_detail(
     solutions: Sequence[MatrixSolution],
     boards: Sequence[tuple[Sequence[LegOption], bool]],

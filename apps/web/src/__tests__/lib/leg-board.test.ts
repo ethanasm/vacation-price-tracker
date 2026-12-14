@@ -11,6 +11,8 @@ import {
   optionCarriers,
   shownOption,
   priceColumnLabel,
+  optionGroups,
+  boardLoadText,
   priceOnRow,
   providerTag,
   ticketHeading,
@@ -347,4 +349,64 @@ describe("itinerary steps", () => {
     expect(otherDay(null, "2027-08-20")).toBeNull();
     expect(otherDay("bad", "2027-08-20")).toBeNull();
   });
+});
+
+describe("a multi-city leg's one-ticket and separate fares", () => {
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"] });
+  const fare = (key: string, price_kind: string) => ({ ...option(key), price_kind });
+  const mixed = (kinds: string[]): LegBoard => ({
+    ...board([]),
+    options: kinds.map((kind, i) => fare(`k${i}`, kind)),
+  });
+
+  test("one-ticket totals first, then the flights sold separately, each with its own price heading", () => {
+    const groups = optionGroups(multi, leg(), mixed(["total", "total", "one_way"]));
+    expect(groups.map((g) => [g.label, g.priceLabel, g.separate, g.options.map((o) => o.key)])).toEqual([
+      ["2 flights on one ticket", "Total with your other flights", false, ["k0", "k1"]],
+      ["1 flight sold separately", "One way", true, ["k2"]],
+    ]);
+  });
+
+  test("before Matrix answers, the list is the separate fares alone", () => {
+    const groups = optionGroups(multi, leg(), mixed(["one_way", "one_way"]));
+    expect(groups.map((g) => [g.label, g.priceLabel])).toEqual([["2 flights sold separately", "One way"]]);
+  });
+
+  test("a list with only one kind of price keeps the plain heading", () => {
+    expect(optionGroups(multi, leg(), mixed(["total"])).map((g) => [g.label, g.priceLabel])).toEqual([
+      ["1 flight", "Total with your other flights"],
+    ]);
+    const oneWay = ticket({ kind: "one_way", leg_ids: ["leg-0"] });
+    expect(optionGroups(oneWay, leg(), mixed(["one_way", "one_way"])).map((g) => [g.label, g.priceLabel])).toEqual([
+      ["2 flights", "Price"],
+    ]);
+  });
+
+  test("an empty list is one empty group", () => {
+    expect(optionGroups(multi, leg(), null)).toEqual([
+      { label: "0 flights", priceLabel: "Total with your other flights", separate: false, options: [] },
+    ]);
+  });
+
+  test("what the list says while the one-ticket prices load, and when they fail", () => {
+    expect(boardLoadText("loading", false)).toBe("Finding flights. This takes up to a minute");
+    expect(boardLoadText("loading", true)).toBe("Getting prices on one ticket. This takes up to a minute");
+    expect(boardLoadText("failed", false)).toBe("Couldn't load flights.");
+    expect(boardLoadText("failed", true)).toBe("Couldn't get prices on one ticket.");
+  });
+});
+
+test("a multi-city pick Matrix can't sell on one ticket says so", () => {
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"], status: "pick_not_found" });
+  const separate = { ...option("k"), price_kind: "one_way" };
+  const listed = leg({ picked_key: "k", picked_label: "F9 1234", board: { ...board([]), options: [separate] } });
+  expect(legRowState(listed, multi, false)).toBe("not_on_one_ticket");
+  expect(legRowState(leg({ picked_key: "k", board: boardWithout("k") }), multi, false)).toBe("not_on_one_ticket");
+  expect(rowSummary(listed, "not_on_one_ticket")).toBe("F9 1234 isn't sold on one ticket with your other flights");
+  // A pick Matrix did price stays a pick; one-way and round-trip tickets keep their own states.
+  const total = leg({ picked_key: "k", board: { ...board([]), options: [{ ...option("k"), price_kind: "total" }] } });
+  expect(legRowState(total, multi, false)).toBe("picked");
+  expect(legRowState(leg({ picked_key: "k", board: boardWithout("k") }), ticket({ status: "pick_not_found" }), false)).toBe(
+    "pick_not_listed",
+  );
 });
