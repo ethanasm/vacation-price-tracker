@@ -2,6 +2,8 @@
  * Shared formatting utilities for displaying prices, dates, and other values.
  */
 
+import { localDayKey } from "@/lib/local-day";
+
 /**
  * Format a price value as USD currency.
  * Handles both number and string inputs.
@@ -22,6 +24,8 @@ export function formatPrice(price: number | string | null): string {
  * Format a date string as short date (e.g., "Jan 15").
  * Handles both date-only (YYYY-MM-DD) and full ISO timestamps.
  * Parses as local date to avoid timezone hydration mismatches.
+ * A timestamp gives its own date part (the UTC day for the API's moments);
+ * show when something happened with `formatLocalShortDate` instead.
  */
 export function formatShortDate(dateString: string): string {
   // Handle full ISO timestamps by extracting just the date part
@@ -35,6 +39,16 @@ export function formatShortDate(dateString: string): string {
     month: "short",
     day: "numeric",
   });
+}
+
+/**
+ * Format a moment (an ISO timestamp, e.g. when a price was checked) as a short
+ * date in the viewer's own day ("Dec 13"). Use `formatShortDate` for plain
+ * dates such as travel dates, which must not shift.
+ */
+export function formatLocalShortDate(iso: string | null | undefined, timeZone?: string): string {
+  const day = localDayKey(iso, timeZone);
+  return day ? formatShortDate(day) : "—";
 }
 
 /**
@@ -247,6 +261,7 @@ const AIRLINE_NAMES: Record<string, string> = {
   VY: "Vueling",
   IB: "Iberia",
   TP: "TAP Portugal",
+  LO: "LOT",
   LX: "Swiss",
   OS: "Austrian",
   SN: "Brussels",

@@ -88,7 +88,7 @@ const HOTEL_BOOKED = {
 function snapshot(flights: unknown[], hotels: unknown[]) {
   return {
     id: "s1",
-    created_at: "2026-08-01T00:00:00Z",
+    created_at: "2026-08-01T12:00:00Z",
     flight_price: flights.length ? "142" : null,
     hotel_price: hotels.length ? "538" : null,
     total_price: "680",

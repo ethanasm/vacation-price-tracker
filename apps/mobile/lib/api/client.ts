@@ -95,6 +95,8 @@ export interface ApiClient {
   setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse>;
   /** Start filling a multi-city leg's board in the background (202); poll getTrip for it. */
   loadLegBoard(tripId: string, legId: string): Promise<void>;
+  /** List the one-way fares of every leg on this multi-city leg's ticket (202, in the background). */
+  loadLegOneWay(tripId: string, legId: string): Promise<void>;
   /** Permanently delete the signed-in account and everything tied to it. */
   deleteAccount(): Promise<void>;
   listFeatureFlags(): Promise<FeatureFlagItem[]>;
@@ -434,6 +436,13 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       // 202 with an empty body: the search runs in the background (up to a
       // minute). 422 for a leg that is not on a multi-city ticket.
       const path = `/v1/trips/${encodeURIComponent(tripId)}/legs/${encodeURIComponent(legId)}/board`;
+      const res = await request(path, { method: 'POST', headers: buildHeaders() });
+      await ensureOk(res, path);
+    },
+
+    async loadLegOneWay(tripId, legId) {
+      // 202 with an empty body: one search per leg without one-way fares, a few seconds each.
+      const path = `/v1/trips/${encodeURIComponent(tripId)}/legs/${encodeURIComponent(legId)}/one-way`;
       const res = await request(path, { method: 'POST', headers: buildHeaders() });
       await ensureOk(res, path);
     },

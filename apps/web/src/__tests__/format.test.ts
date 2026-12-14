@@ -16,6 +16,7 @@ import {
   formatDateRange,
   getAirlineName,
   formatAirlines,
+  formatLocalShortDate,
 } from "../lib/format";
 
 describe("format utilities", () => {
@@ -354,6 +355,18 @@ describe("format utilities", () => {
 
     it("returns dash for undefined", () => {
       expect(getAirlineName(undefined)).toBe("—");
+    });
+  });
+
+  describe("formatLocalShortDate", () => {
+    it("shows a moment in the viewer's day", () => {
+      expect(formatLocalShortDate("2026-12-14T01:20:00Z", "America/Los_Angeles")).toBe("Dec 13");
+      expect(formatLocalShortDate(new Date(2026, 11, 13, 23, 59).toISOString())).toBe("Dec 13");
+    });
+
+    it("gives a dash for junk", () => {
+      expect(formatLocalShortDate("not-a-date")).toBe("—");
+      expect(formatLocalShortDate(null)).toBe("—");
     });
   });
 

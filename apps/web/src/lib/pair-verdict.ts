@@ -1,4 +1,5 @@
 import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot, RouteInsights } from "@/lib/api";
+import { localDayKey } from "@/lib/local-day";
 import { flightStableKey, hotelStableKey, selectedOfferDailyMin } from "@/lib/price-history";
 
 export type VerdictState = "learning" | "lowest" | "near_low" | "above";
@@ -11,7 +12,7 @@ export interface PairVerdict {
   current: number | null;
   low: number | null;
   high: number | null;
-  /** YYYY-MM-DD (UTC, created_at.slice(0, 10)). */
+  /** YYYY-MM-DD: the viewer's day of the first counted check (localDayKey(created_at)). */
   firstDay: string | null;
   /** Inclusive days from firstDay to the latest counted day: the N in "Lowest in N days". */
   daysTracked: number;
@@ -137,7 +138,7 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
   const byDay = new Map<string, PriceSnapshot[]>();
   let lastCheckedAt: string | null = null;
   for (const snapshot of history) {
-    const day = snapshot.created_at.slice(0, 10);
+    const day = localDayKey(snapshot.created_at);
     if (!day) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), snapshot]);
     if (lastCheckedAt === null || Date.parse(snapshot.created_at) > Date.parse(lastCheckedAt)) {

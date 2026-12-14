@@ -749,6 +749,9 @@ async def test_one_way_fares_fill_the_board_while_it_waits_for_matrix(board_db, 
     # Like the Matrix rows they join: the other leg's pick, and this load's search.
     assert {tuple(o["assumes"].items()) for o in row.offers} == {(("0", OUT_PICK),)}
     assert len({o["search"] for o in row.offers}) == 1
+    # Stamped with when they were searched, so a repricing keeps them for a while.
+    stamps = {datetime.fromisoformat(o["searched_at"]) for o in row.offers}
+    assert len(stamps) == 1 and (datetime.now(UTC) - stamps.pop()).total_seconds() < 60
     (leg,) = one_way.calls
     assert (leg["origin"], leg["destination"], leg["depart_date"]) == ("KIX", "SFO", "2027-05-18")
 

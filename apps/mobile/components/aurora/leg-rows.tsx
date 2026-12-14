@@ -13,6 +13,10 @@ import {
   otherDay,
   optionCarriers,
   boardLoadText,
+  compareText,
+  ONE_WAY_LOADING_TEXT,
+  PRICING_LIST_TEXT,
+  separateFare,
   optionGroups,
   priceOnRow,
   providerTag,
@@ -48,6 +52,8 @@ export interface LegRowsProps {
   onOpenLeg?: (legId: string) => void;
   /** "Try again" after a board load timed out. */
   onRetryBoard?: (legId: string) => void;
+  /** Tickets whose legs' one-way fares are being listed, by ticket id. */
+  oneWayLoading?: Readonly<Record<string, boolean>>;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
@@ -193,6 +199,7 @@ export function LegRows({
   boardLoads = {},
   onOpenLeg,
   onRetryBoard,
+  oneWayLoading = {},
 }: Readonly<LegRowsProps>): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -264,6 +271,9 @@ export function LegRows({
         const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
         const boardLoad = boardLoads[leg.id];
+        // A new pick is being priced: this list is the old one until the new prices land.
+        const pricing = ticket?.status === 'pricing';
+        const findingSeparate = Boolean(ticket && oneWayLoading[ticket.id]) && !leg.board?.one_way_listed;
 
         return (
           <View
@@ -342,6 +352,12 @@ export function LegRows({
                       <Text style={[styles.small, styles.flex, muted]}>{boardLoadText('loading', listed)}</Text>
                     </View>
                   ) : null}
+                  {!boardLoad && (pricing || findingSeparate) ? (
+                    <View testID={`leg-board-updating-${leg.position}`} accessibilityLiveRegion="polite" style={styles.loading}>
+                      <ActivityIndicator color={c.ink} />
+                      <Text style={[styles.small, styles.flex, muted]}>{pricing ? PRICING_LIST_TEXT : ONE_WAY_LOADING_TEXT}</Text>
+                    </View>
+                  ) : null}
                   {boardLoad === 'timed_out' ? (
                     <View
                       testID={`leg-board-failed-${leg.position}`}
@@ -359,6 +375,8 @@ export function LegRows({
                       testID={`leg-board-group-${leg.position}-${group.separate ? 'separate' : 'ticket'}`}
                       role="group"
                       accessibilityLabel={group.label}
+                      accessibilityState={{ busy: pricing }}
+                      style={pricing ? styles.dim : null}
                     >
                       <View style={styles.boardHead}>
                         <Text style={[styles.small, muted]}>{group.label}</Text>
@@ -387,13 +405,23 @@ export function LegRows({
                         const pick = () => {
                           if (!busy && !picked) onPick(leg.id, option.key);
                         };
+                        const two = group.separate && ticket ? separateFare(option, ticket) : null;
+                        const shownPrice = formatMoneyString(two ? String(two.total) : option.price);
+                        const twoLine = two
+                          ? `${formatMoneyString(option.price)} plus ${formatMoneyString(String(two.otherFare))} for your other flight${
+                              two.difference != null
+                                ? `. ${compareText(two.difference, formatMoneyString(String(Math.abs(two.difference))))}`
+                                : ''
+                            }`
+                          : null;
+                        const kindText = group.separate ? (two ? ' for both flights on two tickets' : ' one way, sold separately') : '';
                         return (
                           <View key={option.key} style={groupIndex > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
                           <View style={[styles.optionRow, busy ? styles.dim : null]}>
                           <Pressable
                             testID={`leg-option-${leg.position}-${index}`}
                             accessibilityRole="radio"
-                            accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}${group.separate ? ' one way, sold separately' : ''}`}
+                            accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${shownPrice}${kindText}${twoLine ? `. ${twoLine}` : ''}`}
                             accessibilityState={{ checked: picked, disabled: busy }}
                             onPress={pick}
                             style={styles.option}
@@ -415,6 +443,11 @@ export function LegRows({
                                 {airline ? <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{`${airline} `}</Text> : null}
                                 {meta}
                               </Text>
+                              {twoLine ? (
+                                <Text testID={`leg-option-two-tickets-${leg.position}-${index}`} style={[styles.small, muted]}>
+                                  {twoLine}
+                                </Text>
+                              ) : null}
                             </View>
                           </Pressable>
                           <View style={styles.optionEnd}>
@@ -425,7 +458,7 @@ export function LegRows({
                               onPress={pick}
                               style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}
                             >
-                              {formatMoneyString(option.price)}
+                              {shownPrice}
                             </Text>
                             {hasFlights ? (
                               <Pressable

@@ -47,7 +47,7 @@ import {
 import type { TripDetail, PriceSnapshot, ApiFlightOffer, ApiHotelOffer, Purchase, PurchaseKind } from "@/lib/api";
 import { api, ApiError } from "@/lib/api";
 import { refreshErrorCopy } from "@/lib/limits";
-import { formatPrice, formatShortDate, formatDuration, formatFlightTime, renderStars, getAirlineName } from "@/lib/format";
+import { formatPrice, formatShortDate, formatLocalShortDate, formatDuration, formatFlightTime, renderStars, getAirlineName } from "@/lib/format";
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
@@ -58,6 +58,8 @@ import {
   heroLabel,
   isPricing,
   needsBoardLoad,
+  needsOneWayLoad,
+  oneWayLoadKey,
   routeChain,
   separatedLeg as findSeparatedLeg,
 } from "@/lib/leg-board";
@@ -986,7 +988,7 @@ const TRIP_BAND_FALLBACK = <SignBand title="Trip" back={{ href: "/trips", label:
 /** A multi-city trip's flights while the flag is off: the last price, no live prices. */
 function FlightsPaused({ price, at }: Readonly<{ price: string | null; at: string | null }>) {
   let last: string | null = null;
-  if (price != null) last = at ? `Last price ${formatPrice(price)} on ${formatShortDate(at)}` : `Last price ${formatPrice(price)}`;
+  if (price != null) last = at ? `Last price ${formatPrice(price)} on ${formatLocalShortDate(at)}` : `Last price ${formatPrice(price)}`;
   return (
     <div className="grid gap-1 py-3" data-testid="flights-paused">
       <p className="font-extrabold">Flight prices for this trip are paused</p>
@@ -1168,15 +1170,52 @@ export default function TripDetailPage({
     },
     [tripId, features],
   );
+  // Opening a leg of a multi-city ticket also lists every leg's flights sold
+  // separately (a few seconds), asked once per ticket and set of boards.
+  const [oneWayLoads, setOneWayLoads] = useState<Record<string, { key: string; startedAt: number }>>({});
+  const oneWayAsked = useRef(new Set<string>());
+  const startOneWayLoad = useCallback(
+    async (legId: string, ticketId: string, key: string) => {
+      oneWayAsked.current.add(key);
+      setOneWayLoads((current) => ({ ...current, [ticketId]: { key, startedAt: Date.now() } }));
+      try {
+        await api.trips.loadLegOneWay(tripId, legId);
+      } catch {
+        // The one-ticket list stands on its own; the line just goes away.
+        setOneWayLoads(({ [ticketId]: _gone, ...rest }) => rest);
+      }
+    },
+    [tripId],
+  );
   const handleOpenLeg = useCallback(
     (legId: string) => {
-      if (boardLoads[legId]) return;
-      const leg = trip?.legs?.find((l) => l.id === legId);
+      const legs = trip?.legs ?? [];
+      const leg = legs.find((l) => l.id === legId);
       const ticket = trip?.tickets?.find((t) => t.id === leg?.ticket_id);
+      if (leg && ticket && needsOneWayLoad(ticket, legs) && !oneWayAsked.current.has(oneWayLoadKey(ticket, legs))) {
+        void startOneWayLoad(legId, ticket.id, oneWayLoadKey(ticket, legs));
+      }
+      if (boardLoads[legId]) return;
       if (leg && needsBoardLoad(leg, ticket)) void startBoardLoad(legId);
     },
-    [boardLoads, trip, startBoardLoad],
+    [boardLoads, trip, startBoardLoad, startOneWayLoad],
   );
+  // A ticket whose legs all list their one-way fares is done, and so is one past the timeout.
+  useEffect(() => {
+    setOneWayLoads((current) => {
+      const now = Date.now();
+      const done = Object.keys(current).filter((ticketId) => {
+        const ticket = trip?.tickets?.find((t) => t.id === ticketId);
+        return (
+          !ticket || !needsOneWayLoad(ticket, trip?.legs ?? []) || now - current[ticketId].startedAt >= BOARD_LOAD_TIMEOUT_MS
+        );
+      });
+      if (done.length === 0) return current;
+      const next = { ...current };
+      for (const ticketId of done) delete next[ticketId];
+      return next;
+    });
+  }, [trip, boardTick]);
   // A board that came back complete is done loading.
   useEffect(() => {
     setBoardLoads((current) => {
@@ -1190,7 +1229,7 @@ export default function TripDetailPage({
       return next;
     });
   }, [trip]);
-  const boardsLoading = Object.values(boardLoads).some((load) => !load.failed);
+  const boardsLoading = Object.values(boardLoads).some((load) => !load.failed) || Object.keys(oneWayLoads).length > 0;
   useEffect(() => {
     if (!boardsLoading) return;
     const timer = setTimeout(() => {
@@ -1207,6 +1246,10 @@ export default function TripDetailPage({
     }, BOARD_POLL_MS);
     return () => clearTimeout(timer);
   }, [boardsLoading, boardTick, fetchTripDetails]);
+  const oneWayLoading = useMemo(
+    () => Object.fromEntries(Object.keys(oneWayLoads).map((ticketId) => [ticketId, true])),
+    [oneWayLoads],
+  );
   const boardLoadStates = useMemo(
     () =>
       Object.fromEntries(
@@ -1852,7 +1895,7 @@ export default function TripDetailPage({
               </div>
               {onTicketPath && trip.flight_series_since && (
                 <p className={styles.pickNote}>
-                  Tracking these flights since {formatShortDate(trip.flight_series_since)}
+                  Tracking these flights since {formatLocalShortDate(trip.flight_series_since)}
                 </p>
               )}
               {trackedChartData.length > 0 && (
@@ -1915,6 +1958,7 @@ export default function TripDetailPage({
                   boardLoads={boardLoadStates}
                   onOpen={handleOpenLeg}
                   onRetryBoard={(legId) => void startBoardLoad(legId)}
+                  oneWayLoading={oneWayLoading}
                 />
               ) : trackFlights && (!trackHotels || offersTab === "flights") ? (
                 <FlightsList

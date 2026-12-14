@@ -6,6 +6,10 @@ import {
   separatedLeg,
   legRowState,
   needsBoardLoad,
+  needsOneWayLoad,
+  oneWayLoadKey,
+  separateFare,
+  compareText,
   boardComplete,
   carrierNames,
   optionCarriers,
@@ -33,6 +37,7 @@ const board = (keys: string[], extra: Partial<LegBoard> = {}): LegBoard => ({
   created_at: "2027-05-01T06:00:00Z",
   stale: false,
   partial: false,
+  one_way_listed: false,
   assumes_label: null,
   options: keys.map((k) => option(k)),
   ...extra,
@@ -409,4 +414,57 @@ test("a multi-city pick Matrix can't sell on one ticket says so", () => {
   expect(legRowState(leg({ picked_key: "k", board: boardWithout("k") }), ticket({ status: "pick_not_found" }), false)).toBe(
     "pick_not_listed",
   );
+});
+
+
+describe("flights sold separately on a two-flight ticket", () => {
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"], price: "12157.00" });
+  const listed = (yes: boolean): LegBoard => ({ ...board(["k"]), one_way_listed: yes });
+
+  test("opening a leg asks for one-way fares while any leg of the ticket has none", () => {
+    const legs = [leg({ board: listed(true) }), leg({ id: "leg-1", board: listed(false) })];
+    expect(needsOneWayLoad(multi, legs)).toBe(true);
+    expect(needsOneWayLoad(multi, [legs[0], leg({ id: "leg-1", board: listed(true) })])).toBe(false);
+    // A leg not priced yet has no board to list onto; other kinds of ticket have no one-ticket rows.
+    expect(needsOneWayLoad(multi, [legs[0], leg({ id: "leg-1", board: null })])).toBe(false);
+    expect(needsOneWayLoad(ticket(), legs)).toBe(false);
+    expect(needsOneWayLoad(ticket({ kind: "multi_city", status: "pending" }), legs)).toBe(false);
+    expect(needsOneWayLoad(undefined, legs)).toBe(false);
+  });
+
+  test("a new price check's boards are a new ask", () => {
+    const before = [leg({ board: listed(false) })];
+    const after = [leg({ board: { ...listed(false), created_at: "2027-05-02T06:00:00Z" } })];
+    expect(oneWayLoadKey(multi, before)).not.toBe(oneWayLoadKey(multi, after));
+  });
+
+  test("a separate flight's two-ticket total breaks into the other flight's fare and compares with one ticket", () => {
+    const tp = { ...option("tp"), price: "4214.00", price_kind: "one_way", separate_total: "13142.00" };
+    expect(separateFare(tp, multi)).toEqual({ total: 13142, otherFare: 8928, difference: 985 });
+    // No one-ticket price to compare with while it is being priced, or when the pick isn't on one ticket.
+    expect(separateFare(tp, { ...multi, status: "pricing" })?.difference).toBeNull();
+    expect(separateFare(tp, { ...multi, status: "pick_not_found", price: null })?.difference).toBeNull();
+    expect(separateFare({ ...tp, separate_total: null }, multi)).toBeNull();
+    expect(separateFare({ ...tp, price_kind: "total" }, multi)).toBeNull();
+  });
+
+  test("the comparison with one ticket", () => {
+    expect(compareText(985, "$985")).toBe("$985 more than one ticket");
+    expect(compareText(-120, "$120")).toBe("$120 less than one ticket");
+    expect(compareText(0, "$0")).toBe("Same as one ticket");
+  });
+
+  test("the separate group's heading says two tickets once the totals are known", () => {
+    const rows: LegBoard = {
+      ...board([]),
+      options: [
+        { ...option("k0"), price_kind: "total" },
+        { ...option("k1"), price_kind: "one_way", separate_total: "13142.00" },
+      ],
+    };
+    expect(optionGroups(multi, leg(), rows).map((g) => g.priceLabel)).toEqual([
+      "Total with your other flights",
+      "Total on two tickets",
+    ]);
+  });
 });

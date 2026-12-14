@@ -847,6 +847,24 @@ test('loadLegBoard surfaces a 422 as ApiError', async () => {
   );
 });
 
+test('loadLegOneWay POSTs to the leg one-way route and tolerates a 202 empty body', async () => {
+  let seenUrl = '';
+  let seenMethod = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? 'GET';
+      return new Response(null, { status: 202 });
+    },
+  });
+  await client.loadLegOneWay('t 1', 'leg-1');
+  assert.equal(seenUrl, 'https://api.test/v1/trips/t%201/legs/leg-1/one-way');
+  assert.equal(seenMethod, 'POST');
+});
+
 const PROBLEMS = 'https://vacation-price-tracker.dev/problems';
 
 const ACCESS_USER = {

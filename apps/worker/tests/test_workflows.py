@@ -1161,3 +1161,53 @@ async def test_route_insights_are_skipped_for_a_trip_the_summary_cannot_describe
     await PriceCheckWorkflow().run("trip-tickets")
 
     assert captured["insights"] == 0
+
+
+@pytest.mark.asyncio
+async def test_leg_one_way_workflow_lists_every_asked_legs_one_way_fares(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from worker.activities.matrix_pricing import load_leg_board_one_way_activity
+    from worker.workflows.leg_board import LegOneWayWorkflow
+
+    calls = []
+
+    async def fake(activity, payload, **kwargs):
+        calls.append((activity, payload, kwargs))
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    await LegOneWayWorkflow().run({"trip_id": "t", "leg_ids": ["l1", "l2"]})
+    assert [(activity, payload) for activity, payload, _ in calls] == [
+        (load_leg_board_one_way_activity, {"trip_id": "t", "leg_id": "l1"}),
+        (load_leg_board_one_way_activity, {"trip_id": "t", "leg_id": "l2"}),
+    ]
+    for _, _, kwargs in calls:
+        assert "task_queue" not in kwargs and kwargs["retry_policy"].maximum_attempts == 1
+        assert kwargs["start_to_close_timeout"].total_seconds() == 60
+        assert kwargs["schedule_to_close_timeout"].total_seconds() == 90
+
+
+@pytest.mark.asyncio
+async def test_one_legs_failed_one_way_search_does_not_stop_the_others(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from temporalio.exceptions import ActivityError, RetryState
+    from worker.workflows.leg_board import LegOneWayWorkflow
+
+    ran = []
+
+    async def fake(activity, payload, **kwargs):
+        if payload["leg_id"] == "l1":
+            raise ActivityError(
+                "timed out",
+                scheduled_event_id=1,
+                started_event_id=2,
+                identity="w",
+                activity_type="load_leg_board_one_way_activity",
+                activity_id="1",
+                retry_state=RetryState.TIMEOUT,
+            )
+        ran.append(payload["leg_id"])
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    monkeypatch.setattr(leg_board_module.workflow, "logger", logging.getLogger("leg-one-way-test"))
+    await LegOneWayWorkflow().run({"trip_id": "t", "leg_ids": ["l1", "l2"]})
+    assert ran == ["l2"]

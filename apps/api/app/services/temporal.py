@@ -7,7 +7,7 @@ from temporalio import common as temporal_common
 from temporalio import exceptions as temporal_exceptions
 
 from app.core.config import settings
-from app.core.errors import LegBoardWorkflowStartFailed, PriceCheckWorkflowStartFailed
+from app.core.errors import LegBoardWorkflowStartFailed, LegOneWayWorkflowStartFailed, PriceCheckWorkflowStartFailed
 from app.db.temporal import get_temporal_client
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,7 @@ async def trigger_price_check_workflow(trip_id: uuid.UUID) -> None:
 
 
 LEG_BOARD_WORKFLOW = "LegBoardWorkflow"
+LEG_ONE_WAY_WORKFLOW = "LegOneWayWorkflow"
 
 
 async def trigger_leg_board_workflow(trip_id: uuid.UUID, leg_id: uuid.UUID) -> None:
@@ -71,6 +72,30 @@ async def trigger_leg_board_workflow(trip_id: uuid.UUID, leg_id: uuid.UUID) -> N
             extra={"event": "temporal.leg_board.start_failed", "trip_id": str(trip_id), "leg_id": str(leg_id)},
         )
         raise LegBoardWorkflowStartFailed(extra={"trip_id": str(trip_id), "leg_id": str(leg_id)}) from exc
+
+
+async def trigger_leg_one_way_workflow(trip_id: uuid.UUID, ticket_id: uuid.UUID, leg_ids: list[uuid.UUID]) -> None:
+    """List the one-way fares of a multi-city ticket's legs; one run per ticket at a time."""
+    ids = {"trip_id": str(trip_id), "ticket_id": str(ticket_id)}
+    try:
+        client = get_temporal_client()
+        await client.start_workflow(
+            LEG_ONE_WAY_WORKFLOW,
+            {"trip_id": str(trip_id), "leg_ids": [str(leg_id) for leg_id in leg_ids]},
+            id=f"leg-one-way-{ticket_id}",
+            task_queue=settings.temporal_task_queue,
+        )
+    except temporal_exceptions.WorkflowAlreadyStartedError:
+        logger.info(
+            "LegOneWayWorkflow already running", extra={"event": "temporal.leg_one_way.already_started", **ids}
+        )
+    except Exception as exc:
+        logger.exception(
+            "Failed to start LegOneWayWorkflow",
+            exc_info=exc,
+            extra={"event": "temporal.leg_one_way.start_failed", **ids},
+        )
+        raise LegOneWayWorkflowStartFailed(extra=ids) from exc
 
 
 async def start_refresh_all_workflow(user_id: uuid.UUID, refresh_group_id: str) -> None:

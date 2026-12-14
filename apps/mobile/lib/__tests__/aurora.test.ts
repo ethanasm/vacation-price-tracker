@@ -246,9 +246,10 @@ test('computeTripTotal handles null flight or hotel', () => {
 });
 
 test('buildChartSeries appends a Now point at the current total and labels it', () => {
+  // Midday UTC: the same calendar day in the zones the tests run in.
   const history = [
-    { created_at: '2025-08-01T00:00:00Z', flight_price: '200', hotel_price: '650' },
-    { created_at: '2025-08-10T00:00:00Z', flight_price: '180', hotel_price: '620' },
+    { created_at: '2025-08-01T12:00:00Z', flight_price: '200', hotel_price: '650' },
+    { created_at: '2025-08-10T12:00:00Z', flight_price: '180', hotel_price: '620' },
   ] as never[];
   const { points, nowLabel } = buildChartSeries(history, 789, 612);
   assert.equal(points[points.length - 1].total, 789);
@@ -259,9 +260,22 @@ test('buildChartSeries appends a Now point at the current total and labels it', 
   assert.equal(points[1].label, 'Aug 10');
 });
 
+test("buildChartSeries buckets a check by the viewer's day, not the UTC day", () => {
+  // Local clock parts, so this holds in any zone. Pinned to America/Los_Angeles
+  // the late check is stored on the next UTC day (07:59Z Dec 14), the old bug.
+  const history = [
+    { created_at: new Date(2026, 11, 13, 23, 59).toISOString(), flight_price: '300', hotel_price: null },
+    { created_at: new Date(2026, 11, 13, 0, 1).toISOString(), flight_price: '320', hotel_price: null },
+  ] as never[];
+  const { points } = buildChartSeries(history, 300, 0);
+  assert.equal(points.length, 2); // one day + Now
+  assert.equal(points[0].label, 'Dec 13');
+  assert.equal(points[0].total, 300);
+});
+
 test('buildChartSeries deduplicates same-day snapshots, keeping the cheapest', () => {
   const history = [
-    { created_at: '2025-08-01T00:00:00Z', flight_price: '200', hotel_price: '650' },
+    { created_at: '2025-08-01T09:00:00Z', flight_price: '200', hotel_price: '650' },
     { created_at: '2025-08-01T12:00:00Z', flight_price: '150', hotel_price: '600' }, // cheaper
   ] as never[];
   const { points } = buildChartSeries(history, 700, 500);
@@ -287,7 +301,7 @@ test('buildChartSeries carries the plotted snapshot provider onto each day point
 
 test('buildChartSeries provider follows the day-cheapest snapshot', () => {
   const history = [
-    { created_at: '2025-08-01T00:00:00Z', flight_price: '200', hotel_price: '650', provider: 'skiplagged' },
+    { created_at: '2025-08-01T09:00:00Z', flight_price: '200', hotel_price: '650', provider: 'skiplagged' },
     { created_at: '2025-08-01T12:00:00Z', flight_price: '150', hotel_price: '600', provider: 'fast_flights' },
   ] as never[];
   const { points } = buildChartSeries(history, 700, 500);
@@ -418,10 +432,10 @@ function rtSnapshot(createdAt: string, minFlight: string, offers: { price: strin
 test('buildChartSeries tracks the selected flight across days and matches all same-day snapshots', () => {
   const key = flightStableKey(roundTrip);
   const history = [
-    rtSnapshot('2026-07-06T06:00:00Z', '185', [{ price: '263' }]),
+    rtSnapshot('2026-07-06T09:00:00Z', '185', [{ price: '263' }]),
     // Two snapshots on Jul 7: the cheapest-total one does NOT contain the
     // selected pairing; the other quotes it at 262 — the match must be found.
-    { created_at: '2026-07-07T06:00:00Z', flight_price: '175', hotel_price: null, flight_offers: [] } as never,
+    { created_at: '2026-07-07T09:00:00Z', flight_price: '175', hotel_price: null, flight_offers: [] } as never,
     rtSnapshot('2026-07-07T19:30:00Z', '262', [{ price: '262' }]),
   ];
   const { points } = buildChartSeries(history, 262, 0, {
@@ -484,16 +498,13 @@ test('yAxisTicks falls back to the legacy $0–$1000 scale for empty data', () =
   assert.deepEqual(yAxisTicks(Number.NaN), [0, 250, 500, 750, 1000]);
 });
 
-test('buildChartSeries gracefully handles malformed date keys (dayLabel fallback)', () => {
-  // Snapshot where created_at produces a non-parseable date segment — dayLabel falls back to raw string
+test('buildChartSeries skips a snapshot whose created_at is not a time', () => {
+  // No day can be read from it, so it is dropped like a missing created_at; no crash.
   const history = [
     { created_at: 'BADDATE', flight_price: '100', hotel_price: '400' },
   ] as never[];
-  // "BADDATE".slice(0,10) = "BADDATE" — but the key lookup will be an empty string, which is filtered; no crash
   const { points } = buildChartSeries(history, 500, 400);
-  // The BADDATE key's slice(0,10) = 'BADDATE' which has no '-' so mo/dom are undefined → MONTHS[NaN-1] = undefined → dayLabel returns raw 'BADDATE'
-  // expect only the Now point
-  assert.equal(points.length, 2); // BADDATE + Now (dayLabel returns fallback 'BADDATE')
+  assert.equal(points.length, 1); // only Now
 });
 
 test('isAwaitingInitialFetch: fresh active trip with no snapshots → true', () => {

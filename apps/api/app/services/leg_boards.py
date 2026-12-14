@@ -7,7 +7,7 @@ priced the current flights.
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -147,7 +147,7 @@ class TicketView:
     legs: list[TripLegDetail]
     tickets: list[TripTicketOut]
     flight_basis_key: str | None
-    flight_series_since: date | None
+    flight_series_since: datetime | None
     separated_from_price: Decimal | None
     legacy_offers: list[FlightOffer]
 
@@ -169,14 +169,17 @@ async def _newest_boards(session: AsyncSession, leg_ids: list[uuid.UUID]) -> dic
     return {row.leg_id: row for row in rows.scalars().all()}
 
 
-def _series(history: list[Any], key: str) -> tuple[uuid.UUID | None, date | None]:
-    """The newest snapshot that priced ``key``, and the day its unbroken newest run began."""
+def _series(history: list[Any], key: str) -> tuple[uuid.UUID | None, datetime | None]:
+    """The newest snapshot that priced ``key``, and when its unbroken newest run began.
+
+    The instant, not its UTC date: the client shows it in the viewer's own day.
+    """
     current = next((row.id for row in history if row.flight_basis_key == key), None)
     since = None
     for row in history:
         if row.flight_basis_key != key:
             break
-        since = _aware(row.created_at).date()
+        since = _aware(row.created_at)
     return current, since
 
 
@@ -234,13 +237,46 @@ def _board(
             )
             assumes_label = named or label_from_key(assumed)
             stale = outbound.picked_key is not None and outbound.picked_key != assumed
+    options = parse_board(row.offers)
     return LegBoard(
         created_at=row.created_at,
         stale=stale,
         assumes_label=assumes_label,
         partial=bool(row.partial),
-        options=parse_board(row.offers),
+        one_way_listed=any(o.price_kind == "one_way" or o.one_way_price is not None for o in options),
+        options=options,
     )
+
+
+def _own_fare(board: LegBoard | None, key: str | None) -> Decimal | None:
+    """The picked flight on its own: its one-way row's price, or the one-way fare kept on its one-ticket row."""
+    option = next((o for o in (board.options if board else []) if o.key == key), None) if key else None
+    if option is None:
+        return None
+    return option.price if option.price_kind == "one_way" else option.one_way_price
+
+
+def _add_separate_totals(shape: TripShape, legs: list[TripLegDetail]) -> None:
+    """Price each flight sold separately on a two-flight multi-city ticket with the other flight on its own.
+
+    Booking one flight apart leaves the other alone on its ticket, so the two
+    tickets cost this fare plus the other pick's one-way fare. With three or
+    more flights the rest stay on one ticket, which a one-way fare doesn't
+    price, so no total is given there.
+    """
+    by_id = {leg.id: out for leg, out in zip(shape.legs, legs, strict=True)}
+    for ticket in shape.tickets:
+        pair = shape.legs_of(ticket.id)
+        if ticket.kind != "multi_city" or len(pair) != 2:
+            continue
+        for this, other in ((pair[0], pair[1]), (pair[1], pair[0])):
+            board = by_id[this.id].board
+            fare = _own_fare(by_id[other.id].board, other.picked_key)
+            if board is None or fare is None:
+                continue
+            for option in board.options:
+                if option.price_kind == "one_way":
+                    option.separate_total = option.price + fare
 
 
 async def _separated_from_price(
@@ -301,6 +337,7 @@ async def load_ticket_view(
         if out.board is not None:
             boards[leg.id] = out.board.options
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
+    _add_separate_totals(shape, legs)
 
     return TicketView(
         legs=legs,

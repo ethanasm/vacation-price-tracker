@@ -12,6 +12,7 @@ import {
   type HotelOffer,
   type PriceSnapshot,
 } from './aurora';
+import { localDayKey } from './local-day';
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
@@ -25,7 +26,7 @@ export interface PairVerdict {
   current: number | null;
   low: number | null;
   high: number | null;
-  /** YYYY-MM-DD (UTC, created_at.slice(0, 10)). */
+  /** YYYY-MM-DD: the viewer's day of the first counted check (localDayKey(created_at)). */
   firstDay: string | null;
   /** Inclusive days from firstDay to the latest counted day: the N in "Lowest in N days". */
   daysTracked: number;
@@ -151,7 +152,7 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
   const byDay = new Map<string, PriceSnapshot[]>();
   let lastCheckedAt: string | null = null;
   for (const snapshot of history) {
-    const day = snapshot.created_at.slice(0, 10);
+    const day = localDayKey(snapshot.created_at);
     if (!day) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), snapshot]);
     if (lastCheckedAt === null || Date.parse(snapshot.created_at) > Date.parse(lastCheckedAt)) {
@@ -317,10 +318,24 @@ export function routeLevelWord(insights: RouteInsights): 'low' | 'typical' | nul
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "Jan 15" from YYYY-MM-DD or an ISO timestamp; "—" when unparseable. Mirrors web formatShortDate. */
+/**
+ * "Jan 15" from YYYY-MM-DD or an ISO timestamp; "—" when unparseable. Mirrors web formatShortDate.
+ * A timestamp gives its own date part (the UTC day for the API's moments); show when
+ * something happened with `formatLocalShortDate` instead.
+ */
 export function formatShortDate(dateString: string): string {
   const [year, month, day] = dateString.split('T')[0].split('-').map(Number);
   if (!year || !month || !day || month > 12) return '—';
   if (day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return '—';
   return `${SHORT_MONTHS[month - 1]} ${day}`;
+}
+
+/**
+ * A moment (an ISO timestamp, e.g. when a price was checked) as "Dec 13" in the
+ * viewer's own day; "—" when unparseable. Mirrors web formatLocalShortDate. Use
+ * `formatShortDate` for plain dates such as travel dates, which must not shift.
+ */
+export function formatLocalShortDate(iso: string | null | undefined, timeZone?: string): string {
+  const day = localDayKey(iso, timeZone);
+  return day ? formatShortDate(day) : '—';
 }

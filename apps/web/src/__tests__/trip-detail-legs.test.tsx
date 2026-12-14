@@ -42,7 +42,7 @@ jest.mock("@/lib/api", () => {
   }
   return {
     ApiError,
-    api: { trips: { getDetails: jest.fn(), pickFlight: jest.fn(), setLegGrouping: jest.fn(), loadLegBoard: jest.fn() } },
+    api: { trips: { getDetails: jest.fn(), pickFlight: jest.fn(), setLegGrouping: jest.fn(), loadLegBoard: jest.fn(), loadLegOneWay: jest.fn() } },
   };
 });
 
@@ -94,7 +94,7 @@ const OLD_OFFER = {
 function snap(day: string, key: string | null, flight: string) {
   return {
     id: `s-${day}`,
-    created_at: `2027-05-${day}T06:00:00Z`,
+    created_at: `2027-05-${day}T12:00:00Z`,
     flight_price: flight,
     hotel_price: null,
     total_price: flight,
@@ -121,7 +121,8 @@ const TRIP = {
   track_hotels: false,
   purchases: [],
   flight_basis_key: "k2",
-  flight_series_since: "2027-05-06",
+  // Late on May 6 by the viewer's clock: already May 7 in UTC west of Greenwich. Reads "since May 6".
+  flight_series_since: new Date(2027, 4, 6, 23, 59).toISOString(),
   separated_from_price: null,
   legs: [
     {
@@ -463,6 +464,8 @@ describe("multi-city trips", () => {
     jest.useFakeTimers();
     getDetails.mockResolvedValue({ data: { trip: multiCityTrip(partialBoard), price_history: HISTORY } });
     loadLegBoard.mockResolvedValue(undefined);
+    // The ticket's one-way listing polls too; refused here, so only the board load polls.
+    (api.trips.loadLegOneWay as jest.Mock).mockRejectedValueOnce(new Error("refused"));
     await renderPage();
     await act(async () => {
       fireEvent.click(screen.getByTestId("leg-row-1"));
@@ -510,7 +513,7 @@ describe("multi-city trips", () => {
     const trip = multiCityTrip(fullBoard, {
       flights_paused: true,
       last_flight_price: "1476.59",
-      last_flight_price_at: "2027-05-07T06:00:00Z",
+      last_flight_price_at: "2027-05-07T12:00:00Z",
       current_flight_price: null,
       current_hotel_price: "900",
       total_price: "900",
@@ -542,5 +545,83 @@ describe("multi-city trips", () => {
     getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
     await renderPage();
     expect(screen.getByText("5 nights")).toBeInTheDocument();
+  });
+
+  describe("a two-flight ticket", () => {
+    const loadLegOneWay = api.trips.loadLegOneWay as jest.Mock;
+    const out = { ...opt("LH459", "2027-08-20", "12157.00"), price_kind: "total" };
+    const lufthansa = { ...opt("LH458", "2027-09-03", "12157.00"), price_kind: "total" };
+    const tap = { ...opt("TP555", "2027-09-03", "4214.00"), price_kind: "one_way" };
+
+    function berlin(board0: Record<string, unknown>, board1: Record<string, unknown>, status = "ok") {
+      const trip = JSON.parse(JSON.stringify(TRIP));
+      trip.return_date = "2027-09-03";
+      trip.legs = [
+        { ...trip.legs[0], destination: "BER", depart_date: "2027-08-20", ticket_id: "t-mc", picked_key: out.key, picked_label: "LH459", board: board0 },
+        { ...trip.legs[1], origin: "MUC", depart_date: "2027-09-03", ticket_id: "t-mc", picked_key: null, picked_label: null, board: board1 },
+      ];
+      trip.tickets = [{ id: "t-mc", position: 0, kind: "multi_city", leg_ids: ["leg-0", "leg-1"], status, price: "12157.00" }];
+      return trip;
+    }
+    const board = (options: unknown[], one_way_listed: boolean) => ({
+      created_at: "2027-08-01T06:00:00Z",
+      stale: false,
+      partial: false,
+      one_way_listed,
+      options,
+    });
+
+    test("opening a leg lists every leg's flights sold separately, once", async () => {
+      jest.useFakeTimers();
+      const before = berlin(board([out], false), board([lufthansa], false));
+      getDetails.mockResolvedValue({ data: { trip: before, price_history: HISTORY } });
+      loadLegOneWay.mockResolvedValue(undefined);
+      await renderPage();
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("leg-row-1"));
+      });
+      expect(loadLegOneWay).toHaveBeenCalledWith("t1", "leg-1");
+      expect(screen.getByRole("status")).toHaveTextContent("Finding flights sold separately");
+      fireEvent.click(screen.getByTestId("leg-row-0"));
+      expect(loadLegOneWay).toHaveBeenCalledTimes(1);
+
+      // The next read has both legs listed: the line goes.
+      const after = berlin(board([{ ...out, one_way_price: "8928.00" }], true), board([lufthansa, tap], true));
+      getDetails.mockResolvedValue({ data: { trip: after, price_history: HISTORY } });
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(screen.queryByText("Finding flights sold separately")).not.toBeInTheDocument();
+    });
+
+    test("a flight sold separately is priced with the other flight on its own ticket", async () => {
+      const trip = berlin(
+        board([{ ...out, one_way_price: "8928.00" }], true),
+        board([lufthansa, { ...tap, separate_total: "13142.00" }], true),
+      );
+      getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
+      await renderPage();
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("leg-row-1"));
+      });
+      expect(loadLegOneWay).not.toHaveBeenCalled();
+      const separate = screen.getByRole("group", { name: "1 flight sold separately" });
+      expect(within(separate).getByText("Total on two tickets")).toBeInTheDocument();
+      expect(within(separate).getByTestId("leg-option-1-1")).toHaveTextContent("$13,142 for both flights on two tickets");
+      expect(within(separate).getByTestId("leg-option-two-tickets-1-1")).toHaveTextContent(
+        "$4,214 plus $8,928 for your other flight. $985 more than one ticket",
+      );
+    });
+
+    test("while a new pick is priced, an open leg says its list is about to change", async () => {
+      const trip = berlin(board([out], true), board([lufthansa, tap], true), "pricing");
+      getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
+      await renderPage();
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("leg-row-1"));
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("Getting prices with your new pick. This takes up to a minute");
+      expect(screen.getByRole("group", { name: "1 flight on one ticket" })).toHaveAttribute("aria-busy", "true");
+    });
   });
 });

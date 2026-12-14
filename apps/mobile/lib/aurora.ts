@@ -6,6 +6,7 @@
  * but is an independent recreation (mobile never imports apps/web code).
  */
 import type { components } from './api/types';
+import { localDayKey } from './local-day';
 import { nothingLeftToTrack } from './purchases';
 
 export type FlightOffer = components['schemas']['FlightOffer'];
@@ -79,6 +80,7 @@ const AIRLINE_NAMES: Record<string, string> = {
   VY: 'Vueling',
   IB: 'Iberia',
   TP: 'TAP Portugal',
+  LO: 'LOT',
   LX: 'Swiss',
   OS: 'Austrian',
   SN: 'Brussels',
@@ -496,9 +498,9 @@ export function selectedOfferDailyMin<T>(
 }
 
 /**
- * One point per calendar day — total/hotel/minFlight from the day's
- * cheapest-total snapshot; the selected flight/hotel matched across ALL of the
- * day's snapshots by stable key (carried forward across days with no match) —
+ * One point per calendar day (the viewer's day of each check): total/hotel/minFlight from the day's
+ * cheapest-total snapshot, and the selected flight/hotel matched across ALL of the
+ * day's snapshots by stable key (carried forward across days with no match);
  * then a synthetic "Now" point at the live selection so the chart's current
  * dot and the "Now $X" badge track the selection. Mirrors the web
  * price-history chart, including dropping degraded snapshots (no priced
@@ -524,7 +526,7 @@ export function buildChartSeries(
   >();
   const snapshotsByDay = new Map<string, PriceSnapshot[]>();
   for (const snap of history) {
-    const day = (snap.created_at ?? '').slice(0, 10);
+    const day = localDayKey(snap.created_at);
     if (!day) continue;
     const flightPrice = parsePrice(snap.flight_price);
     const hotelPrice = parsePrice(snap.hotel_price);

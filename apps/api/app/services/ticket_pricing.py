@@ -59,6 +59,15 @@ def _price(option: LegOption) -> Decimal:
     return Decimal(option["price"])
 
 
+def _to_amount(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
 def option_label(segments: Sequence[Any]) -> str:
     """``UA837`` or ``NH96 + UA876``: the flights of one leg."""
     return " + ".join(seg.flight_number for seg in segments if seg.flight_number)
@@ -485,6 +494,54 @@ def _capped(rows: list[dict[str, Any]], keep: str | None) -> list[dict[str, Any]
     return cut
 
 
+def _without_one_way_fare(option: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in option.items() if k not in ("one_way_price", "one_way_searched_at")}
+
+
+def _one_way_fares(rows: Iterable[Mapping[str, Any]]) -> dict[Any, dict[str, Any]]:
+    """The cheapest one-way fare per key and per plane, from one-way rows and remembered fares."""
+    fares: dict[Any, dict[str, Any]] = {}
+    for row in rows:
+        if row.get("price_kind") == "one_way":
+            price, at = row.get("price"), row.get("searched_at")
+        else:
+            price, at = row.get("one_way_price"), row.get("one_way_searched_at")
+        amount = _to_amount(price)
+        if amount is None:
+            continue
+        fare = {"one_way_price": str(price)}
+        if at is not None:
+            fare["one_way_searched_at"] = at
+        plane = _plane_minutes(row)
+        for slot in (row.get("key"), plane if any(plane) else None):
+            if slot is None:
+                continue
+            current = fares.get(slot)
+            if current is None or amount < (_to_amount(current["one_way_price"]) or amount):
+                fares[slot] = fare
+    return fares
+
+
+def with_one_way_fares(
+    rows: Sequence[Mapping[str, Any]], previous: Iterable[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """One-ticket rows given the one-way fare ``previous`` holds for the same flight, or its plane.
+
+    For a board the price check writes after a pick: its rows are new, but the
+    one-way search's fares do not depend on the other picks, so a row without
+    one keeps the last one listed for its flight. Rows that have one keep it.
+    """
+    fares = _one_way_fares(previous)
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        fare = None
+        if row.get("price_kind") != "one_way" and row.get("one_way_price") is None:
+            plane = _plane_minutes(row)
+            fare = fares.get(row.get("key")) or (fares.get(plane) if any(plane) else None)
+        out.append({**row, **fare} if fare else dict(row))
+    return out
+
+
 def merge_leg_board(
     existing: Sequence[Mapping[str, Any]],
     incoming: Sequence[LegOption],
@@ -506,17 +563,34 @@ def merge_leg_board(
     ``BOARD_MAX_OPTIONS`` with the pick kept, so a full Matrix list never
     pushes out the flights only the one-way search lists. The pick's row from
     before this load is held, as it was, until a search of this load lists it.
+
+    A one-ticket row keeps its flight's one-way fare as ``one_way_price`` (and
+    ``one_way_searched_at``), from a one-way row with its key or on its plane,
+    so the separate-ticket totals can use it. A relisted one-ticket row keeps
+    the fare of the same search until the next one-way search answers.
     """
     others = [
         dict(option)
         for option in existing
         if option.get("search") == search and option.get("price_kind") != kind and "price" in option
     ]
-    rows = [{**option, "search": search} for option in incoming] + others
+    rows = [{**_without_one_way_fare(option), "search": search} for option in incoming] + others
     if keep is not None and all(o["key"] != keep for o in rows):
         held = next((o for o in existing if o.get("key") == keep and "price" in o and "price_kind" in o), None)
         if held is not None:
             rows.append(dict(held))
+    fares = _one_way_fares(o for o in rows if o["price_kind"] == "one_way")
+    if kind == "total":
+        # The last one-way search's fares, kept on the one-ticket rows this search replaces.
+        fares = {**_one_way_fares(o for o in existing if o.get("search") == search), **fares}
+    for row in rows:
+        if row["price_kind"] != "total":
+            continue
+        plane = _plane_minutes(row)
+        fare = fares.get(row["key"]) or (fares.get(plane) if any(plane) else None)
+        stripped = _without_one_way_fare(row)
+        row.clear()
+        row.update(stripped if fare is None else {**stripped, **fare})
     totals = sorted((o for o in rows if o["price_kind"] == "total"), key=_price)  # type: ignore[arg-type]
     keys = {o["key"] for o in totals}
     planes = {_plane_minutes(o) for o in totals}
@@ -526,7 +600,7 @@ def merge_leg_board(
             for o in rows
             if o["price_kind"] != "total"
             and o["key"] not in keys
-            and (o["key"] == keep or _plane_minutes(o) not in planes)
+            and (o["key"] == keep or not any(_plane_minutes(o)) or _plane_minutes(o) not in planes)
         ),
         key=_price,  # type: ignore[arg-type]
     )

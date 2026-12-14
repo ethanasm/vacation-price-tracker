@@ -1,4 +1,5 @@
 import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot, RouteInsights } from "@/lib/api";
+import { localDayKey } from "@/lib/local-day";
 
 /**
  * Build a stable flight key from carrier, flight number, route, and date.
@@ -70,7 +71,7 @@ export const formatDayLabel = (day: string): string => {
 };
 
 export interface DailyPricePoint {
-  /** ISO calendar day (UTC) used for chronological ordering. */
+  /** The viewer's calendar day (YYYY-MM-DD) of the checks, used for chronological ordering. */
   day: string;
   /** Short, human-readable axis label, e.g. "Jul 15". */
   label: string;
@@ -142,7 +143,7 @@ export function selectedOfferDailyMin<T>(
  * Collapse a list of price snapshots into one point per calendar day so the
  * price-history chart stays readable over long tracking windows.
  *
- * For each UTC day the total/min lines come from the snapshot with the
+ * For each of the viewer's days the total/min lines come from the snapshot with the
  * cheapest total (flight + hotel) — the best price seen that day. The optional
  * selected-flight and selected-hotel lines are matched across ALL of the day's
  * snapshots (cheapest match wins) and carry their last known price forward
@@ -157,11 +158,11 @@ export function aggregateDailyPriceHistory(
 ): DailyPricePoint[] {
   const { selectedFlightKey, selectedHotelKey } = options;
 
-  // Group snapshots by UTC calendar day, tracking the cheapest-total snapshot.
+  // Group snapshots by the viewer's calendar day, tracking the cheapest-total snapshot.
   const cheapestByDay = new Map<string, PriceSnapshot>();
   const snapshotsByDay = new Map<string, PriceSnapshot[]>();
   for (const snapshot of priceHistory) {
-    const day = snapshot.created_at.slice(0, 10);
+    const day = localDayKey(snapshot.created_at);
     if (!day) continue;
     const total = snapshotTotal(snapshot);
     // Skip degraded snapshots (no priced offers) so they neither plot a fake $0

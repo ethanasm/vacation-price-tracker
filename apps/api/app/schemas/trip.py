@@ -463,8 +463,13 @@ class TripDetail(TripResponse):
     tickets: list["TripTicketOut"] = Field(default_factory=list)
     # The flights question checks price now; a snapshot with the same key priced it.
     flight_basis_key: str | None = None
-    # The day the unbroken run of checks for the current flights began.
-    flight_series_since: date | None = None
+    flight_series_since: datetime | None = Field(
+        default=None,
+        description=(
+            "When the unbroken run of checks for the current flights began: the first check's "
+            "time (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date."
+        ),
+    )
     # The last price of the ticket a split replaced, once the new tickets are priced.
     separated_from_price: Decimal | None = None
     # A multi-city trip while the multi_city_trips flag is off: its flights are
@@ -530,6 +535,12 @@ class LegOptionOut(BaseModel):
     "total" (the ticket with the other legs as assumed) or "one_way" (this
     flight alone; on a multi-city leg, a flight sold separately from the
     ticket, listed below the one-ticket totals).
+
+    ``one_way_price`` is a one-ticket row's flight on its own, when the
+    one-way search listed it. ``separate_total`` is a one-way row's on a
+    two-flight multi-city ticket: what both flights cost on two tickets, this
+    fare plus the other flight's pick on its own (its one-way fare). It is
+    absent when the other flight has no pick or no one-way fare.
     """
 
     key: str
@@ -543,6 +554,8 @@ class LegOptionOut(BaseModel):
     stop_airports: list[str] = Field(default_factory=list)
     carriers: list[str] = Field(default_factory=list)
     segments: list[FlightSegment] = Field(default_factory=list)
+    one_way_price: Decimal | None = None
+    separate_total: Decimal | None = None
 
 
 class LegBoard(BaseModel):
@@ -557,6 +570,8 @@ class LegBoard(BaseModel):
     assumes_label: str | None = None
     # The board lists only the picked flight; opening the leg loads the rest.
     partial: bool = False
+    # The one-way search has answered for this board (rows of its own, or fares on one-ticket rows).
+    one_way_listed: bool = False
     options: list[LegOptionOut] = Field(default_factory=list)
 
 

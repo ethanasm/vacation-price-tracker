@@ -231,6 +231,11 @@ class LegBoardWorkflowStartFailed(UpstreamServiceError):
     detail = "This flight's list could not be loaded. Try again."
 
 
+class LegOneWayWorkflowStartFailed(UpstreamServiceError):
+    type = problem_type("leg-one-way-start-failed")
+    detail = "The flights sold separately could not be loaded. Try again."
+
+
 class PriceCheckWorkflowStartFailed(UpstreamServiceError):
     type = problem_type("price-check-start-failed")
     detail = "Trip created, but initial price check failed to start."

@@ -178,7 +178,7 @@ async def test_the_matrix_role_serves_only_matrix_and_creates_no_schedules(monke
 
 @pytest.mark.asyncio
 async def test_main_workflows_include_the_leg_board(monkeypatch):
-    from worker.workflows.leg_board import LegBoardWorkflow
+    from worker.workflows.leg_board import LegBoardWorkflow, LegOneWayWorkflow
 
     workers = RecordingWorkers()
     monkeypatch.setattr(worker_main.settings, "worker_role", "main")
@@ -189,3 +189,4 @@ async def test_main_workflows_include_the_leg_board(monkeypatch):
     monkeypatch.setattr(asyncio.get_running_loop(), "add_signal_handler", lambda *_a, **_k: None)
     await worker_main.main()
     assert LegBoardWorkflow in workers.made[0]["workflows"]
+    assert LegOneWayWorkflow in workers.made[0]["workflows"]

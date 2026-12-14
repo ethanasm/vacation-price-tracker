@@ -81,6 +81,11 @@ class LoadLegBoardInput(TypedDict):
     leg_id: str
 
 
+class LoadLegOneWayInput(TypedDict):
+    trip_id: str
+    leg_ids: list[str]
+
+
 class PriceTicketResult(TypedDict):
     ticket_id: str
     price: str | None

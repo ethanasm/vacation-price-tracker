@@ -4,7 +4,7 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from app.core.errors import LegBoardWorkflowStartFailed, PriceCheckWorkflowStartFailed
+from app.core.errors import LegBoardWorkflowStartFailed, LegOneWayWorkflowStartFailed, PriceCheckWorkflowStartFailed
 from app.services import temporal as temporal_service
 from temporalio import client as temporal_client
 from temporalio import exceptions as temporal_exceptions
@@ -211,3 +211,41 @@ async def test_trigger_leg_board_workflow_failure(monkeypatch):
         await temporal_service.trigger_leg_board_workflow(uuid.uuid4(), leg_id)
 
     assert exc_info.value.extra["leg_id"] == str(leg_id)
+
+
+@pytest.mark.asyncio
+async def test_trigger_leg_one_way_workflow_starts_one_run_per_ticket(monkeypatch):
+    trip_id, ticket_id, leg_ids = uuid.uuid4(), uuid.uuid4(), [uuid.uuid4(), uuid.uuid4()]
+    client = MagicMock()
+    client.start_workflow = AsyncMock()
+    monkeypatch.setattr(temporal_service, "get_temporal_client", lambda: client)
+
+    await temporal_service.trigger_leg_one_way_workflow(trip_id, ticket_id, leg_ids)
+
+    args, kwargs = client.start_workflow.await_args
+    assert args == ("LegOneWayWorkflow", {"trip_id": str(trip_id), "leg_ids": [str(leg) for leg in leg_ids]})
+    assert kwargs["id"] == f"leg-one-way-{ticket_id}"
+
+
+@pytest.mark.asyncio
+async def test_trigger_leg_one_way_workflow_already_running_is_fine(monkeypatch):
+    client = MagicMock()
+    client.start_workflow = AsyncMock(
+        side_effect=temporal_exceptions.WorkflowAlreadyStartedError("leg-one-way-x", "LegOneWayWorkflow")
+    )
+    monkeypatch.setattr(temporal_service, "get_temporal_client", lambda: client)
+
+    await temporal_service.trigger_leg_one_way_workflow(uuid.uuid4(), uuid.uuid4(), [uuid.uuid4()])
+
+
+@pytest.mark.asyncio
+async def test_trigger_leg_one_way_workflow_failure(monkeypatch):
+    ticket_id = uuid.uuid4()
+    client = MagicMock()
+    client.start_workflow = AsyncMock(side_effect=RuntimeError("boom"))
+    monkeypatch.setattr(temporal_service, "get_temporal_client", lambda: client)
+
+    with pytest.raises(LegOneWayWorkflowStartFailed) as exc_info:
+        await temporal_service.trigger_leg_one_way_workflow(uuid.uuid4(), ticket_id, [uuid.uuid4()])
+
+    assert exc_info.value.extra["ticket_id"] == str(ticket_id)

@@ -124,6 +124,55 @@ export function needsBoardLoad(leg: TripLegDetail, ticket: TripTicketOut | undef
   return !boardComplete(leg);
 }
 
+/**
+ * Whether opening a leg of this ticket should ask for its legs' one-way fares:
+ * a multi-city ticket with a leg whose board has none yet. The one-way search
+ * lists the flights sold separately beside the ones on one ticket, on every
+ * leg, so a pick on one leg still shows the other airlines on the next.
+ */
+export function needsOneWayLoad(ticket: TripTicketOut | undefined, legs: TripLegDetail[]): boolean {
+  if (ticket?.kind !== "multi_city" || ticket.status === "pending") return false;
+  return legs.some((leg) => leg.ticket_id === ticket.id && leg.board && !leg.board.one_way_listed);
+}
+
+/**
+ * Names one ask for a ticket's one-way fares: the ticket and its boards. A new
+ * price check writes new boards, so the page may ask again for those.
+ */
+export function oneWayLoadKey(ticket: TripTicketOut, legs: TripLegDetail[]): string {
+  const boards = legs.filter((leg) => leg.ticket_id === ticket.id).map((leg) => leg.board?.created_at ?? "");
+  return [ticket.id, ...boards].join("|");
+}
+
+/** The open list's line while the one-way search runs, and while its ticket is priced for a new pick. */
+export const ONE_WAY_LOADING_TEXT = "Finding flights sold separately";
+export const PRICING_LIST_TEXT = "Getting prices with your new pick. This takes up to a minute";
+
+/**
+ * A flight sold separately on a two-flight ticket, priced as two tickets: the
+ * other flight's own one-way fare, and how the two tickets compare with the
+ * one ticket for the current picks (positive: dearer). Null for any other row.
+ */
+export function separateFare(
+  option: LegOption,
+  ticket: TripTicketOut,
+): { total: number; otherFare: number; difference: number | null } | null {
+  if (option.price_kind !== "one_way" || option.separate_total == null) return null;
+  const total = Number(option.separate_total);
+  const oneTicket = ticket.status === "ok" && ticket.price != null ? Number(ticket.price) : null;
+  return {
+    total,
+    otherFare: total - Number(option.price),
+    difference: oneTicket == null ? null : Math.round(total - oneTicket),
+  };
+}
+
+/** "$985 more than one ticket", from the difference and its formatted size. */
+export function compareText(difference: number, formatted: string): string {
+  if (difference === 0) return "Same as one ticket";
+  return `${formatted} ${difference > 0 ? "more" : "less"} than one ticket`;
+}
+
 /** What an option's price means on this leg. */
 export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, board: LegBoard | null): string {
   if (ticket.kind === "one_way") return "Price";
@@ -160,7 +209,14 @@ export function optionGroups(ticket: TripTicketOut, leg: TripLegDetail, board: L
   if (oneTicket.length > 0) {
     groups.push({ label: `${flights(oneTicket.length)} on one ticket`, priceLabel: plain, separate: false, options: oneTicket });
   }
-  groups.push({ label: `${flights(separate.length)} sold separately`, priceLabel: "One way", separate: true, options: separate });
+  // With the other flight's own fare known, a separate flight is priced as both flights on two tickets.
+  const twoTickets = separate.some((o) => o.separate_total != null);
+  groups.push({
+    label: `${flights(separate.length)} sold separately`,
+    priceLabel: twoTickets ? "Total on two tickets" : "One way",
+    separate: true,
+    options: separate,
+  });
   return groups;
 }
 
