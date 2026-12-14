@@ -358,6 +358,23 @@ describe("multi-city trips", () => {
     expect(pickFlight).toHaveBeenCalledWith("t1", "leg-1", "2027-05-10:MM5");
   });
 
+  test("a pick Matrix can't sell on one ticket offers to book it separately", async () => {
+    const separate = { ...opt("F91234", "2027-05-10", "212.00"), price_kind: "one_way" };
+    const trip = multiCityTrip(
+      { ...fullBoard, options: [...fullBoard.options, separate] },
+      { tickets: [{ id: "t-mc", position: 0, kind: "multi_city", leg_ids: ["leg-0", "leg-1", "leg-2"], status: "pick_not_found" }] },
+    );
+    trip.legs[1] = { ...trip.legs[1], picked_key: separate.key, picked_label: "F91234" };
+    getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
+    (api.trips.setLegGrouping as jest.Mock).mockResolvedValue({ trip, price_history: HISTORY });
+    await renderPage();
+    expect(screen.getByTestId("leg-row-1")).toHaveTextContent("F91234 isn't sold on one ticket with your other flights");
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-book-alone-1"));
+    });
+    expect(api.trips.setLegGrouping).toHaveBeenCalledWith("t1", "leg-1", true);
+  });
+
   test.each([
     ["no board", multiCityTrip(null)],
     [

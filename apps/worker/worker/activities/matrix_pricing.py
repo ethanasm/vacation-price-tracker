@@ -41,6 +41,7 @@ from app.models.snapshot_ticket import SnapshotLegOffers
 from app.models.trip_leg import TripLeg, TripTicket
 from app.services.ticket_pricing import (
     LegOption,
+    PriceKind,
     TicketPrice,
     attach_segments,
     boards_from_solutions,
@@ -56,7 +57,7 @@ from sqlalchemy import select
 from temporalio import activity
 
 from worker.activities.price_check import _budget_application_error, _owner_subject, load_trip_details
-from worker.activities.ticket_pricing import _mock_options, one_way_options
+from worker.activities.ticket_pricing import _mock_options, _provider_setting, one_way_options
 from worker.types import LegBoardData, LegData, LoadLegBoardInput, PriceTicketInput, PriceTicketResult, TripDetails
 
 logger = logging.getLogger(__name__)
@@ -399,7 +400,7 @@ async def _board_target(trip_id: str, leg_id: str) -> _BoardTarget | None:
 
 
 async def _merge_board(
-    target: _BoardTarget, trip: TripDetails, incoming: Sequence[LegOption], *, complete: bool
+    target: _BoardTarget, trip: TripDetails, incoming: Sequence[LegOption], *, kind: PriceKind, complete: bool
 ) -> int:
     """Merge one search's rows into the leg's board under a row lock, and return the board's size.
 
@@ -421,7 +422,7 @@ async def _merge_board(
         if row is None:  # pragma: no cover - pruned between the reads; nothing to write over
             return 0
         existing = [o for o in row.offers if isinstance(o, dict)] if isinstance(row.offers, list) else []
-        board = merge_leg_board(existing, incoming, search=search, keep=target.leg["picked_key"])
+        board = merge_leg_board(existing, incoming, kind=kind, search=search, keep=target.leg["picked_key"])
         row.offers = board
         if complete:
             row.partial = False
@@ -460,7 +461,7 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
     saved = target.saved()
     solutions = await _with_segments(trip, target.legs, picks, solutions, keep=saved)
     board, _ = _boards(solutions, picks, trip, keep=saved)[target.index]
-    count = await _merge_board(target, trip, board, complete=True)
+    count = await _merge_board(target, trip, board, kind="total", complete=True)
     logger.info(
         "Loaded a leg's board",
         extra={
@@ -474,14 +475,15 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
 
 @activity.defn
 async def load_leg_board_one_way_activity(payload: LoadLegBoardInput) -> None:
-    """List one multi-city leg's one-way fares onto its board, while Matrix searches.
+    """List one multi-city leg's one-way fares onto its board, before the Matrix search.
 
     The ``flight_provider`` setting's one-way search for this leg alone
     (Google in production, a few seconds), billed to the trip's owner and
     filtered by the trip's preferences and removed flights. Each row is that
     flight's own one-way fare, a separate ticket, and assumes the other legs'
-    picks like the Matrix rows it joins. A failed search leaves the board as it
-    is: the Matrix rows still come.
+    picks like the Matrix rows it joins. A failed search or a budget stop
+    leaves the board as it is: the Matrix rows still come. It is skipped when
+    the owner has fewer than ``PRICE_CHECK_CALLS`` calls left today.
     """
     trip_id, leg_id = payload["trip_id"], payload["leg_id"]
     target = await _board_target(trip_id, leg_id)
@@ -489,14 +491,35 @@ async def load_leg_board_one_way_activity(payload: LoadLegBoardInput) -> None:
         return
     trip = await load_trip_details(trip_id)
     leg = target.leg
+    provider = await _provider_setting()
+
+    def skipped(reason: str) -> None:
+        logger.info(
+            "Leg board one-way search skipped",
+            extra={
+                "event": "activity.load_leg_board.one_way_skipped",
+                "trip_id": trip_id,
+                "provider": provider,
+                "reason": reason,
+            },
+        )
+
     try:
         if settings.mock_skiplagged_api:
             options = _mock_options(trip, leg)
         else:
-            with spend.bill_to(await _owner_subject(trip)):
-                options, _ = await one_way_options(trip, leg)
+            subject = await _owner_subject(trip)
+            remaining = await spend.provider_calls_remaining(subject)
+            if remaining is not None and remaining < spend.PRICE_CHECK_CALLS:
+                # Opening a leg never spends the calls the owner's daily price check needs.
+                skipped("price_check_reserve")
+                return
+            with spend.bill_to(subject):
+                options, _ = await one_way_options(trip, leg, provider)
     except BUDGET_STOP_ERRORS as exc:
-        raise _budget_application_error(exc) from exc
+        # Not the board load's failure: the Matrix search still runs.
+        skipped(type(exc).__name__)
+        return
     except Exception as exc:  # noqa: BLE001 - the Matrix rows still come
         logger.warning(
             "Leg board one-way search failed",
@@ -504,6 +527,7 @@ async def load_leg_board_one_way_activity(payload: LoadLegBoardInput) -> None:
             extra={
                 "event": "activity.load_leg_board.one_way_failed",
                 "trip_id": trip_id,
+                "provider": provider,
                 "error_type": type(exc).__name__,
             },
         )
@@ -514,7 +538,7 @@ async def load_leg_board_one_way_activity(payload: LoadLegBoardInput) -> None:
         {**option, "assumes": assumes}
         for option in build_board(options, keep=leg["picked_key"], excluded=excluded)
     ]
-    count = await _merge_board(target, trip, rows, complete=False)  # type: ignore[arg-type]
+    count = await _merge_board(target, trip, rows, kind="one_way", complete=False)  # type: ignore[arg-type]
     logger.info(
         "Listed a leg's one-way fares",
         extra={

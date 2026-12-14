@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 
 with workflow.unsafe.imports_passed_through():
     from worker.activities.matrix_pricing import load_leg_board_activity, load_leg_board_one_way_activity
@@ -17,6 +17,8 @@ with workflow.unsafe.imports_passed_through():
 LOAD_LEG_BOARD_TIMEOUT = timedelta(seconds=100)
 # One one-way search with failover, as fetch_flights_activity allows.
 LOAD_ONE_WAY_TIMEOUT = timedelta(seconds=60)
+# Queueing included: past this the Matrix search goes ahead without it.
+LOAD_ONE_WAY_DEADLINE = timedelta(seconds=90)
 
 
 def leg_board_workflow_id(leg_id: str) -> str:
@@ -28,7 +30,22 @@ def leg_board_workflow_id(leg_id: str) -> str:
 class LegBoardWorkflow:
     @workflow.run
     async def run(self, payload: LoadLegBoardInput) -> None:
-        matrix = workflow.execute_activity(
+        # Patched: runs started before the one-way search replay the Matrix search alone.
+        if workflow.patched("leg-board-one-way-v1"):
+            # The leg's one-way fares first (seconds, on this queue), so the
+            # Matrix search (up to a minute, one at a time on its own queue)
+            # always lands last and its rows complete the board.
+            try:
+                await workflow.execute_activity(
+                    load_leg_board_one_way_activity,
+                    payload,
+                    start_to_close_timeout=LOAD_ONE_WAY_TIMEOUT,
+                    schedule_to_close_timeout=LOAD_ONE_WAY_DEADLINE,
+                    retry_policy=RetryPolicy(maximum_attempts=1),
+                )
+            except ActivityError:
+                workflow.logger.warning("Leg board one-way search did not finish", extra={"leg_id": payload["leg_id"]})
+        await workflow.execute_activity(
             load_leg_board_activity,
             payload,
             task_queue=MATRIX_TASK_QUEUE,
@@ -36,19 +53,3 @@ class LegBoardWorkflow:
             schedule_to_close_timeout=MATRIX_BOARD_DEADLINE,
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
-        # Patched: runs started before the one-way search replay the Matrix search alone.
-        if not workflow.patched("leg-board-one-way-v1"):
-            await matrix
-            return
-        # The leg's one-way fares (seconds, on this queue) land while Matrix searches
-        # (up to a minute, one at a time on its own queue). Each merges into the board.
-        one_way = workflow.execute_activity(
-            load_leg_board_one_way_activity,
-            payload,
-            start_to_close_timeout=LOAD_ONE_WAY_TIMEOUT,
-            retry_policy=RetryPolicy(maximum_attempts=1),
-        )
-        outcomes = await asyncio.gather(one_way, matrix, return_exceptions=True)
-        for outcome in (outcomes[1], outcomes[0]):
-            if isinstance(outcome, BaseException):
-                raise outcome

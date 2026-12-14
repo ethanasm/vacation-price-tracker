@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from app.clients.ita_matrix import MatrixError, parse_booking_details, parse_solutions, split_batch
@@ -691,9 +693,10 @@ class FakeOneWay:
         self.calls: list[dict] = []
         self.billed_to: list = []
 
-    async def __call__(self, trip, leg):
+    async def __call__(self, trip, leg, provider):
         from app.core.spend import current_subject
 
+        assert provider == "fast_flights"
         self.calls.append(leg)
         self.billed_to.append(current_subject())
         if self.error is not None:
@@ -705,6 +708,9 @@ class FakeOneWay:
 def one_way(monkeypatch):
     fake_one_way = FakeOneWay()
     monkeypatch.setattr(mp, "one_way_options", fake_one_way)
+    monkeypatch.setattr(mp, "_provider_setting", AsyncMock(return_value="fast_flights"))
+    # The owner has the day's price check covered unless a test says otherwise.
+    monkeypatch.setattr(mp.spend, "provider_calls_remaining", AsyncMock(return_value=None))
     return fake_one_way
 
 
@@ -795,11 +801,34 @@ async def test_a_failed_one_way_search_leaves_the_board(board_db, fake, one_way,
     assert any(r.__dict__.get("event") == "activity.load_leg_board.one_way_failed" for r in caplog.records)
 
 
-async def test_an_owner_out_of_budget_stops_the_one_way_search(board_db, fake, one_way):
+async def _return_board(factory, leg_id: str) -> list[dict]:
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from sqlalchemy import select
+
+    async with factory() as session:
+        query = select(SnapshotLegOffers).where(SnapshotLegOffers.leg_id == uuid.UUID(leg_id))
+        row = (await session.execute(query)).scalars().one()
+        return list(row.offers)
+
+
+async def test_an_owner_out_of_budget_skips_the_one_way_search(board_db, fake, one_way, caplog):
+    # A budget stop here is not the board load's failure: the Matrix search still runs.
     one_way.error = DailyLimitReached("price_checks", 3600)
     trip_id, ret_id = await _open_return(board_db)
-    with pytest.raises(ApplicationError):
+    before = await _return_board(board_db, ret_id)
+    with caplog.at_level(logging.INFO):
         await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    assert await _return_board(board_db, ret_id) == before
+    assert any(r.__dict__.get("event") == "activity.load_leg_board.one_way_skipped" for r in caplog.records)
+
+
+async def test_the_one_way_search_leaves_the_owner_their_daily_price_check(board_db, fake, one_way, monkeypatch):
+    from app.core import spend
+
+    monkeypatch.setattr(mp.spend, "provider_calls_remaining", AsyncMock(return_value=spend.PRICE_CHECK_CALLS - 1))
+    trip_id, ret_id = await _open_return(board_db)
+    await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    assert one_way.calls == []
 
 
 async def test_the_one_way_search_skips_a_leg_with_no_board_to_fill(board_db, fake, one_way):

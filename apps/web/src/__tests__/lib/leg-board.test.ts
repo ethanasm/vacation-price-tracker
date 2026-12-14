@@ -395,3 +395,18 @@ describe("a multi-city leg's one-ticket and separate fares", () => {
     expect(boardLoadText("failed", true)).toBe("Couldn't get prices on one ticket.");
   });
 });
+
+test("a multi-city pick Matrix can't sell on one ticket says so", () => {
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"], status: "pick_not_found" });
+  const separate = { ...option("k"), price_kind: "one_way" };
+  const listed = leg({ picked_key: "k", picked_label: "F9 1234", board: { ...board([]), options: [separate] } });
+  expect(legRowState(listed, multi, false)).toBe("not_on_one_ticket");
+  expect(legRowState(leg({ picked_key: "k", board: boardWithout("k") }), multi, false)).toBe("not_on_one_ticket");
+  expect(rowSummary(listed, "not_on_one_ticket")).toBe("F9 1234 isn't sold on one ticket with your other flights");
+  // A pick Matrix did price stays a pick; one-way and round-trip tickets keep their own states.
+  const total = leg({ picked_key: "k", board: { ...board([]), options: [{ ...option("k"), price_kind: "total" }] } });
+  expect(legRowState(total, multi, false)).toBe("picked");
+  expect(legRowState(leg({ picked_key: "k", board: boardWithout("k") }), ticket({ status: "pick_not_found" }), false)).toBe(
+    "pick_not_listed",
+  );
+});

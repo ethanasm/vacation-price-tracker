@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOARD_LOAD_TIMEOUT_MS,
-  BOARD_LOAD_FAILED,
   FINDING_FLIGHTS,
   boardLoadState,
   needsBoardLoad,
@@ -238,7 +237,6 @@ test("boardLoadState: loading until the board is whole, timed out after 90 secon
   assert.equal(boardLoadState(partial, multi, 1000, 1000 + BOARD_LOAD_TIMEOUT_MS), "timed_out");
   assert.equal(boardLoadState(leg(), multi, 1000, 1000 + 3000), "idle");
   assert.equal(FINDING_FLIGHTS, "Finding flights. This takes up to a minute");
-  assert.equal(BOARD_LOAD_FAILED, "Couldn't load flights. Try again");
 });
 
 test("pruneBoardStarts forgets a leg whose board came back complete, so a later open asks again", () => {
@@ -443,4 +441,20 @@ test("boardLoadText: finding flights until they are listed, then the one-ticket 
   assert.equal(boardLoadText("loading", true), "Getting prices on one ticket. This takes up to a minute");
   assert.equal(boardLoadText("failed", false), "Couldn't load flights.");
   assert.equal(boardLoadText("failed", true), "Couldn't get prices on one ticket.");
+});
+
+test("a multi-city pick Matrix can't sell on one ticket says so", () => {
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"], status: "pick_not_found" });
+  const separate = { ...option("k"), price_kind: "one_way" };
+  const listed = leg({ picked_key: "k", picked_label: "F9 1234", board: { ...board([]), options: [separate] } });
+  assert.equal(legRowState(listed, multi, false), "not_on_one_ticket");
+  assert.equal(legRowState(leg({ picked_key: "k", board: boardWithout("k") }), multi, false), "not_on_one_ticket");
+  assert.equal(rowSummary(listed, "not_on_one_ticket"), "F9 1234 isn't sold on one ticket with your other flights");
+  // A pick Matrix did price stays a pick; one-way and round-trip tickets keep their own states.
+  const total = leg({ picked_key: "k", board: { ...board([]), options: [{ ...option("k"), price_kind: "total" }] } });
+  assert.equal(legRowState(total, multi, false), "picked");
+  assert.equal(
+    legRowState(leg({ picked_key: "k", board: boardWithout("k") }), ticket({ status: "pick_not_found" }), false),
+    "pick_not_listed",
+  );
 });

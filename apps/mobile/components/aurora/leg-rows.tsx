@@ -78,7 +78,7 @@ const keepWhole = (text: string): string => text.replaceAll(' ', '\u00A0');
  */
 function showsFlight(leg: TripLegDetail, state: LegRowState): boolean {
   if (state === 'bought') return Boolean(leg.picked_key);
-  return !['pending', 'no_price', 'failed', 'pick_not_listed', 'stale_return'].includes(state);
+  return !['pending', 'no_price', 'failed', 'pick_not_listed', 'not_on_one_ticket', 'stale_return'].includes(state);
 }
 
 function detailParts(leg: TripLegDetail, state: LegRowState): string[] {
@@ -318,6 +318,17 @@ export function LegRows({
                 <LinkButton label="Try again" onPress={onRetry} />
               </View>
             ) : null}
+            {state === 'not_on_one_ticket' && grouping === 'split' ? (
+              <View style={[styles.footer, { borderTopColor: c.line }]}>
+                <View style={styles.flex} />
+                <LinkButton
+                  testID={`leg-book-alone-${leg.position}`}
+                  label="Book it separately"
+                  disabled={busy}
+                  onPress={() => onGrouping(leg.id, true)}
+                />
+              </View>
+            ) : null}
 
             {open ? (
               <View style={[styles.board, { borderTopColor: c.line }]}>
@@ -343,102 +354,107 @@ export function LegRows({
                     </View>
                   ) : null}
                   {groups.map((group) => (
-                  <View key={group.label} testID={`leg-board-group-${leg.position}-${group.separate ? 'separate' : 'ticket'}`}>
-                  <View style={styles.boardHead}>
-                    <Text style={[styles.small, muted]}>{group.label}</Text>
-                    {ticket ? <Text style={[styles.small, muted]}>{group.priceLabel}</Text> : null}
-                  </View>
-                  {group.options.length === 0 && !boardLoad ? (
-                    <Text style={[styles.small, styles.empty, muted]}>Checking prices</Text>
-                  ) : null}
-                  {group.options.map((option, groupIndex) => {
-                    const index = options.indexOf(option);
-                    const picked = option.key === leg.picked_key;
-                    const codes = optionCarriers(option);
-                    const airline = carrierNames(codes, airlineName);
-                    const meta = [
-                      option.label,
-                      stopsText(option.stops, option.stop_airports ?? []),
-                      option.duration_minutes ? durationLabel(option.duration_minutes) : null,
-                    ]
-                      .filter((part): part is string => Boolean(part))
-                      .map(keepWhole)
-                      .join(', ');
-                    const flightsKey = `${leg.id}:${option.key}`;
-                    // A nonstop's one flight is already the option itself, so only connections open.
-                    const hasFlights = (option.segments ?? []).length > 1;
-                    const showFlights = hasFlights && flightsOf === flightsKey;
-                    const pick = () => {
-                      if (!busy && !picked) onPick(leg.id, option.key);
-                    };
-                    return (
-                      <View key={option.key} style={groupIndex > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
-                      <View style={[styles.optionRow, busy ? styles.dim : null]}>
-                      <Pressable
-                        testID={`leg-option-${leg.position}-${index}`}
-                        accessibilityRole="radio"
-                        accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}${group.separate ? ' one way, sold separately' : ''}`}
-                        accessibilityState={{ checked: picked, disabled: busy }}
-                        onPress={pick}
-                        style={styles.option}
-                      >
-                        <OfferRadio selected={picked} />
-                        <View style={styles.optionLogo}>
-                          <Carriers codes={codes} size={32} />
-                        </View>
-                        <View style={styles.flex}>
-                          <View style={styles.optionTop}>
-                            <Text style={[styles.body, strong]}>
-                              {option.departure_time && option.arrival_time
-                                ? `${keepWhole(clockLabel(option.departure_time))} to ${keepWhole(clockLabel(option.arrival_time))}`
-                                : option.label}
-                            </Text>
-                            {picked ? <PickTag /> : null}
-                          </View>
-                          <Text testID={`leg-option-meta-${leg.position}-${index}`} style={[styles.small, muted]}>
-                            {airline ? <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{`${airline} `}</Text> : null}
-                            {meta}
-                          </Text>
-                        </View>
-                      </Pressable>
-                      <View style={styles.optionEnd}>
-                        {/* The radio already says the price; this copy is a wider target for a tap. */}
-                        <Text
-                          accessible={false}
-                          importantForAccessibility="no"
-                          onPress={pick}
-                          style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}
-                        >
-                          {formatMoneyString(option.price)}
-                        </Text>
-                        {hasFlights ? (
+                    <View
+                      key={group.label}
+                      testID={`leg-board-group-${leg.position}-${group.separate ? 'separate' : 'ticket'}`}
+                      role="group"
+                      accessibilityLabel={group.label}
+                    >
+                      <View style={styles.boardHead}>
+                        <Text style={[styles.small, muted]}>{group.label}</Text>
+                        {ticket ? <Text style={[styles.small, muted]}>{group.priceLabel}</Text> : null}
+                      </View>
+                      {group.options.length === 0 && !boardLoad ? (
+                        <Text style={[styles.small, styles.empty, muted]}>Checking prices</Text>
+                      ) : null}
+                      {group.options.map((option, groupIndex) => {
+                        const index = options.indexOf(option);
+                        const picked = option.key === leg.picked_key;
+                        const codes = optionCarriers(option);
+                        const airline = carrierNames(codes, airlineName);
+                        const meta = [
+                          option.label,
+                          stopsText(option.stops, option.stop_airports ?? []),
+                          option.duration_minutes ? durationLabel(option.duration_minutes) : null,
+                        ]
+                          .filter((part): part is string => Boolean(part))
+                          .map(keepWhole)
+                          .join(', ');
+                        const flightsKey = `${leg.id}:${option.key}`;
+                        // A nonstop's one flight is already the option itself, so only connections open.
+                        const hasFlights = (option.segments ?? []).length > 1;
+                        const showFlights = hasFlights && flightsOf === flightsKey;
+                        const pick = () => {
+                          if (!busy && !picked) onPick(leg.id, option.key);
+                        };
+                        return (
+                          <View key={option.key} style={groupIndex > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
+                          <View style={[styles.optionRow, busy ? styles.dim : null]}>
                           <Pressable
-                            testID={`leg-option-flights-toggle-${leg.position}-${index}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${showFlights ? 'Hide' : 'Show'} flights of ${option.label}`}
-                            accessibilityState={{ expanded: showFlights }}
-                            onPress={() => setFlightsOf(showFlights ? null : flightsKey)}
-                            hitSlop={10}
-                            style={styles.flightsToggle}
+                            testID={`leg-option-${leg.position}-${index}`}
+                            accessibilityRole="radio"
+                            accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}${group.separate ? ' one way, sold separately' : ''}`}
+                            accessibilityState={{ checked: picked, disabled: busy }}
+                            onPress={pick}
+                            style={styles.option}
                           >
-                            <View style={showFlights ? styles.flip : null}>
-                              <ChevronDown size={18} color={c.muted} />
+                            <OfferRadio selected={picked} />
+                            <View style={styles.optionLogo}>
+                              <Carriers codes={codes} size={32} />
+                            </View>
+                            <View style={styles.flex}>
+                              <View style={styles.optionTop}>
+                                <Text style={[styles.body, strong]}>
+                                  {option.departure_time && option.arrival_time
+                                    ? `${keepWhole(clockLabel(option.departure_time))} to ${keepWhole(clockLabel(option.arrival_time))}`
+                                    : option.label}
+                                </Text>
+                                {picked ? <PickTag /> : null}
+                              </View>
+                              <Text testID={`leg-option-meta-${leg.position}-${index}`} style={[styles.small, muted]}>
+                                {airline ? <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{`${airline} `}</Text> : null}
+                                {meta}
+                              </Text>
                             </View>
                           </Pressable>
-                        ) : null}
-                      </View>
-                      </View>
-                      {showFlights ? (
-                        <OptionFlights
-                          option={option}
-                          legDate={leg.depart_date}
-                          testID={`leg-option-flights-${leg.position}-${index}`}
-                        />
-                      ) : null}
-                      </View>
-                    );
-                  })}
-                  </View>
+                          <View style={styles.optionEnd}>
+                            {/* The radio already says the price; this copy is a wider target for a tap. */}
+                            <Text
+                              accessible={false}
+                              importantForAccessibility="no"
+                              onPress={pick}
+                              style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}
+                            >
+                              {formatMoneyString(option.price)}
+                            </Text>
+                            {hasFlights ? (
+                              <Pressable
+                                testID={`leg-option-flights-toggle-${leg.position}-${index}`}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${showFlights ? 'Hide' : 'Show'} flights of ${option.label}`}
+                                accessibilityState={{ expanded: showFlights }}
+                                onPress={() => setFlightsOf(showFlights ? null : flightsKey)}
+                                hitSlop={10}
+                                style={styles.flightsToggle}
+                              >
+                                <View style={showFlights ? styles.flip : null}>
+                                  <ChevronDown size={18} color={c.muted} />
+                                </View>
+                              </Pressable>
+                            ) : null}
+                          </View>
+                          </View>
+                          {showFlights ? (
+                            <OptionFlights
+                              option={option}
+                              legDate={leg.depart_date}
+                              testID={`leg-option-flights-${leg.position}-${index}`}
+                            />
+                          ) : null}
+                          </View>
+                        );
+                      })}
+                    </View>
                   ))}
                 </View>
                 {leg.picked_key || grouping ? (

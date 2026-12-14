@@ -137,28 +137,27 @@ def _excluded(trip: TripDetails) -> frozenset[str]:
 # --------------------------------------------------------------------------
 
 
-async def one_way_options(trip: TripDetails, leg: LegData) -> tuple[list[LegOption], str | None]:
-    """One leg's one-way fares from the ``flight_provider`` setting (with failover), and who answered.
+async def one_way_options(trip: TripDetails, leg: LegData, provider: str) -> tuple[list[LegOption], str | None]:
+    """One leg's one-way fares from ``provider`` (the ``flight_provider`` setting, with failover), and who answered.
 
     Filtered by the trip's preferences; raises the provider's error.
     """
     request = _request(trip, leg["origin"], leg["destination"], leg["depart_date"], None)
-    result = await run_flight_search(
-        await _provider_setting(), request, client_factory=_client_for, all_pages=True, failover=True
-    )
+    result = await run_flight_search(provider, request, client_factory=_client_for, all_pages=True, failover=True)
     offers = _filter_flights([_flight_to_offer_dict(f) for f in result.flights], trip["flight_prefs"])
     options = [o for o in (option_from_flight(offer, price_kind="one_way") for offer in offers) if o is not None]
     return options, result.provider
 
 
 async def _price_one_way(trip: TripDetails, leg: LegData) -> tuple[TicketPrice, Boards]:
+    setting = await _provider_setting()
     try:
-        options, provider = await one_way_options(trip, leg)
+        options, provider = await one_way_options(trip, leg, setting)
     except _PROVIDER_ERRORS as exc:
         logger.warning(
             "One-way ticket search failed",
             exc_info=exc,
-            extra={"event": "activity.price_ticket.one_way_failed", "trip_id": trip["trip_id"]},
+            extra={"event": "activity.price_ticket.one_way_failed", "trip_id": trip["trip_id"], "provider": setting},
         )
         return failed_price(_picks_key([leg])), []
     board = build_board(

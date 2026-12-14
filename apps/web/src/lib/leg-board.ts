@@ -13,6 +13,7 @@ export type LegRowState =
   | "picked"
   | "cheapest"
   | "pick_not_listed"
+  | "not_on_one_ticket"
   | "pricing"
   | "failed"
   | "no_price"
@@ -47,6 +48,12 @@ export function legRowState(
   if (ticket.status === "pricing") return "pricing";
   if (ticket.status === "failed") return hasOptions(leg.board) || leg.picked_key ? "failed" : "no_price";
   if (ticket.status === "paused") return "no_price";
+  if (ticket.status === "pick_not_found" && ticket.kind === "multi_city" && leg.picked_key) {
+    // Matrix found no one ticket with this pick: a flight sold only on its own
+    // (listed under "sold separately"), or one no longer sold at all.
+    const pick = (leg.board?.options ?? []).find((option) => option.key === leg.picked_key);
+    if (!pick || pick.price_kind === "one_way") return "not_on_one_ticket";
+  }
   if (
     ticket.status === "pick_not_found" &&
     leg.picked_key &&
@@ -79,6 +86,8 @@ export function rowSummary(
     }
     case "pick_not_listed":
       return `${leg.picked_label ?? leg.picked_key} was not listed today`;
+    case "not_on_one_ticket":
+      return `${leg.picked_label ?? leg.picked_key} isn't sold on one ticket with your other flights`;
     case "pricing":
       return leg.picked_label ? named(leg.picked_label) : rowSummary(leg, "cheapest", null, airline);
     case "failed":
