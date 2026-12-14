@@ -15,7 +15,11 @@ from temporalio.worker.workflow_sandbox import (
 )
 
 from worker.activities.health_check import run_health_check_activity
-from worker.activities.matrix_pricing import load_leg_board_activity, price_multi_city_ticket_activity
+from worker.activities.matrix_pricing import (
+    load_leg_board_activity,
+    load_leg_board_one_way_activity,
+    price_multi_city_ticket_activity,
+)
 from worker.activities.notifications import (
     evaluate_notifications_activity,
     get_pending_digest_user_ids,
@@ -121,6 +125,7 @@ def _main_worker(client: Client) -> Worker:
             filter_results_activity,
             save_snapshot_activity,
             price_ticket_activity,
+            load_leg_board_one_way_activity,
             evaluate_notifications_activity,
             send_push_notification_activity,
             get_pending_digest_user_ids,

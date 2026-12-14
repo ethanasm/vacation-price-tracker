@@ -13,7 +13,8 @@ import {
   otherDay,
   legRowState,
   optionCarriers,
-  priceColumnLabel,
+  boardLoadText,
+  optionGroups,
   priceOnRow,
   providerTag,
   rowSummary,
@@ -253,6 +254,9 @@ export function LegRows({
         const canOpen = state !== "bought";
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
+        const groups = ticket ? optionGroups(ticket, leg, leg.board ?? null) : [{ label: "", priceLabel: "", separate: false, options }];
+        // The one-way search has listed this leg's flights; only the one-ticket prices are still coming.
+        const listed = groups.some((group) => group.separate);
         const busy = busyLegId === leg.id;
         const grouping = groupingAction(ticket);
 
@@ -327,27 +331,28 @@ export function LegRows({
                   role="radiogroup"
                   aria-label={`Flights from ${leg.origin} to ${leg.destination} on ${formatShortDate(leg.depart_date)}`}
                 >
-                  <div className="flex justify-between pt-2 pb-0.5 text-[13px] font-semibold text-[var(--wf-muted)]">
-                    <span>
-                      {options.length} {options.length === 1 ? "flight" : "flights"}
-                    </span>
-                    {ticket && <span>{priceColumnLabel(ticket, leg, leg.board ?? null)}</span>}
-                  </div>
                   {boardLoad === "loading" && (
-                    <p role="status" className="py-3 text-sm font-bold">
-                      Finding flights. This takes up to a minute
+                    <p role="status" className="pt-3 pb-1 text-sm font-bold">
+                      {boardLoadText("loading", listed)}
                     </p>
                   )}
                   {boardLoad === "failed" && (
-                    <p className="py-3 text-sm" data-testid={`leg-board-failed-${leg.position}`}>
-                      Couldn't load flights.{" "}
+                    <p className="pt-3 pb-1 text-sm" data-testid={`leg-board-failed-${leg.position}`}>
+                      {boardLoadText("failed", listed)}{" "}
                       <LinkButton onClick={() => onRetryBoard?.(leg.id)}>Try again</LinkButton>
                     </p>
                   )}
-                  {options.length === 0 && !boardLoad && (
+                  {groups.map((group) => (
+                  <div key={group.label} role="group" aria-label={group.label}>
+                  <div className="flex justify-between gap-x-4 pt-2 pb-0.5 text-[13px] font-semibold text-[var(--wf-muted)]">
+                    <span>{group.label}</span>
+                    {ticket && <span className="text-right">{group.priceLabel}</span>}
+                  </div>
+                  {group.options.length === 0 && !boardLoad && (
                     <p className="py-3 text-sm text-[var(--wf-muted)]">Checking prices</p>
                   )}
-                  {options.map((option, index) => {
+                  {group.options.map((option, groupIndex) => {
+                    const index = options.indexOf(option);
                     const picked = option.key === leg.picked_key;
                     const codes = optionCarriers(option);
                     const airline = carrierNames(codes, getAirlineName);
@@ -364,8 +369,9 @@ export function LegRows({
                     const pick = () => {
                       if (!busy && !picked) onPick(leg.id, option.key);
                     };
+                    const separately = group.separate;
                     return (
-                      <div key={option.key} className={cn(index > 0 && "border-t-2 border-[var(--wf-line)]")}>
+                      <div key={option.key} className={cn(groupIndex > 0 && "border-t-2 border-[var(--wf-line)]")}>
                       <div className="flex items-center gap-2.5 @md:gap-3">
                       <button
                         type="button"
@@ -415,7 +421,10 @@ export function LegRows({
                             ))}
                           </span>
                         </span>
-                        <span className="sr-only">, {formatPrice(option.price)}</span>
+                        <span className="sr-only">
+                          , {formatPrice(option.price)}
+                          {separately && " one way, sold separately"}
+                        </span>
                       </button>
                       <span className={cn("flex flex-col items-end", busy || picked ? "" : "cursor-pointer")}>
                         {/* The radio says the price to assistive tech; this copy is a wider pointer target. */}
@@ -441,6 +450,8 @@ export function LegRows({
                       </div>
                     );
                   })}
+                  </div>
+                  ))}
                 </div>
                 {(leg.picked_key || grouping) && (
                   <div className="flex flex-wrap justify-between gap-x-4 gap-y-2 border-t-2 border-[var(--wf-line)] pt-2.5">

@@ -26,7 +26,7 @@ import json
 import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -44,9 +44,11 @@ from app.services.ticket_pricing import (
     TicketPrice,
     attach_segments,
     boards_from_solutions,
+    build_board,
     excluded_leg_keys,
     failed_price,
     matrix_slices,
+    merge_leg_board,
     price_multi_city,
     solutions_to_detail,
 )
@@ -54,7 +56,7 @@ from sqlalchemy import select
 from temporalio import activity
 
 from worker.activities.price_check import _budget_application_error, _owner_subject, load_trip_details
-from worker.activities.ticket_pricing import _mock_options
+from worker.activities.ticket_pricing import _mock_options, one_way_options
 from worker.types import LegBoardData, LegData, LoadLegBoardInput, PriceTicketInput, PriceTicketResult, TripDetails
 
 logger = logging.getLogger(__name__)
@@ -330,22 +332,36 @@ async def price_multi_city_ticket_activity(payload: PriceTicketInput) -> PriceTi
     return _result(payload, legs, price, _boards(solutions, picks, trip))
 
 
-@activity.defn
-async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
-    """List one multi-city leg's alternatives onto its board in the trip's newest snapshot.
+@dataclass(frozen=True)
+class _BoardTarget:
+    """The leg being opened: its trip's newest snapshot, its ticket and that ticket's legs in order."""
 
-    One search with the other legs pinned to their picks and this leg open.
-    No snapshot, no board row, a retired leg, a leg of another trip, or a
-    failed search: the board is left as it is.
-    """
-    trip_id, leg_id = payload["trip_id"], payload["leg_id"]
+    snapshot_id: uuid.UUID
+    ticket_id: str
+    legs: list[LegData]
+    index: int
+
+    @property
+    def leg(self) -> LegData:
+        return self.legs[self.index]
+
+    def pins(self) -> list[str | None]:
+        """The other legs' picks, with this leg open."""
+        return [None if i == self.index else item["picked_key"] for i, item in enumerate(self.legs)]
+
+    def saved(self) -> list[str | None]:
+        return [item["picked_key"] for item in self.legs]
+
+
+async def _board_target(trip_id: str, leg_id: str) -> _BoardTarget | None:
+    """The leg's board to fill, or None: no snapshot, no board row, a retired leg, a leg of another trip."""
     async with AsyncSessionLocal() as session:
         leg = await session.get(TripLeg, uuid.UUID(leg_id))
         if leg is None or leg.retired_at is not None or str(leg.trip_id) != trip_id:
-            return
+            return None
         ticket = await session.get(TripTicket, leg.ticket_id)
         if ticket is None or ticket.kind != "multi_city" or ticket.retired_at is not None:
-            return
+            return None
         ticket_legs = (
             (
                 await session.execute(
@@ -366,7 +382,7 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
             )
         ).scalar_one_or_none()
         if snapshot_id is None or await session.get(SnapshotLegOffers, (snapshot_id, leg.id)) is None:
-            return
+            return None
         legs: list[LegData] = [
             {
                 "leg_id": str(item.id),
@@ -379,10 +395,58 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
             for item in ticket_legs
         ]
     index = next(i for i, item in enumerate(legs) if item["leg_id"] == leg_id)
-    picks = [None if i == index else item["picked_key"] for i, item in enumerate(legs)]
+    return _BoardTarget(snapshot_id, str(ticket.id), legs, index)
+
+
+async def _merge_board(
+    target: _BoardTarget, trip: TripDetails, incoming: Sequence[LegOption], *, complete: bool
+) -> int:
+    """Merge one search's rows into the leg's board under a row lock, and return the board's size.
+
+    ``complete`` (the Matrix search) clears ``partial``; the one-way search
+    leaves it, so clients keep waiting for the one-ticket prices.
+    """
+    search = _search_key(target.ticket_id, target.legs, trip, target.index)
+    async with AsyncSessionLocal() as session:
+        row = (
+            await session.execute(
+                select(SnapshotLegOffers)
+                .where(
+                    SnapshotLegOffers.snapshot_id == target.snapshot_id,
+                    SnapshotLegOffers.leg_id == uuid.UUID(target.leg["leg_id"]),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is None:  # pragma: no cover - pruned between the reads; nothing to write over
+            return 0
+        existing = [o for o in row.offers if isinstance(o, dict)] if isinstance(row.offers, list) else []
+        board = merge_leg_board(existing, incoming, search=search, keep=target.leg["picked_key"])
+        row.offers = board
+        if complete:
+            row.partial = False
+        session.add(row)
+        await session.commit()
+    return len(board)
+
+
+@activity.defn
+async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
+    """List one multi-city leg's one-ticket fares onto its board in the trip's newest snapshot.
+
+    One Matrix search with the other legs pinned to their picks and this leg
+    open. Its rows join the one-way search's (``load_leg_board_one_way_activity``,
+    run beside it), and the board is complete. No board to fill, or a failed
+    search: the board is left as it is, still partial, so the user can retry.
+    """
+    trip_id, leg_id = payload["trip_id"], payload["leg_id"]
+    target = await _board_target(trip_id, leg_id)
+    if target is None:
+        return
+    picks = target.pins()
     trip = await load_trip_details(trip_id)
     try:
-        solutions = await _search(trip, legs, picks)
+        solutions = await _search(trip, target.legs, picks)
     except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
     except Exception as exc:  # noqa: BLE001 - the partial board stays; the user can retry
@@ -393,19 +457,70 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
         )
         return
     # The opened leg is searched open, but its saved pick stays on the board.
-    saved = [item["picked_key"] for item in legs]
-    solutions = await _with_segments(trip, legs, picks, solutions, keep=saved)
-    board, _ = _boards(solutions, picks, trip, keep=saved)[index]
-    async with AsyncSessionLocal() as session:
-        row = await session.get(SnapshotLegOffers, (snapshot_id, uuid.UUID(leg_id)))
-        if row is None:  # pragma: no cover - pruned between the reads; nothing to write over
-            return
-        search = _search_key(str(ticket.id), legs, trip, index)
-        row.offers = [{**o, "search": search} for o in board]
-        row.partial = False
-        session.add(row)
-        await session.commit()
+    saved = target.saved()
+    solutions = await _with_segments(trip, target.legs, picks, solutions, keep=saved)
+    board, _ = _boards(solutions, picks, trip, keep=saved)[target.index]
+    count = await _merge_board(target, trip, board, complete=True)
     logger.info(
         "Loaded a leg's board",
-        extra={"event": "activity.load_leg_board.ok", "trip_id": trip_id, "option_count": len(board)},
+        extra={
+            "event": "activity.load_leg_board.ok",
+            "trip_id": trip_id,
+            "option_count": count,
+            "one_ticket_count": len(board),
+        },
+    )
+
+
+@activity.defn
+async def load_leg_board_one_way_activity(payload: LoadLegBoardInput) -> None:
+    """List one multi-city leg's one-way fares onto its board, while Matrix searches.
+
+    The ``flight_provider`` setting's one-way search for this leg alone
+    (Google in production, a few seconds), billed to the trip's owner and
+    filtered by the trip's preferences and removed flights. Each row is that
+    flight's own one-way fare, a separate ticket, and assumes the other legs'
+    picks like the Matrix rows it joins. A failed search leaves the board as it
+    is: the Matrix rows still come.
+    """
+    trip_id, leg_id = payload["trip_id"], payload["leg_id"]
+    target = await _board_target(trip_id, leg_id)
+    if target is None:
+        return
+    trip = await load_trip_details(trip_id)
+    leg = target.leg
+    try:
+        if settings.mock_skiplagged_api:
+            options = _mock_options(trip, leg)
+        else:
+            with spend.bill_to(await _owner_subject(trip)):
+                options, _ = await one_way_options(trip, leg)
+    except BUDGET_STOP_ERRORS as exc:
+        raise _budget_application_error(exc) from exc
+    except Exception as exc:  # noqa: BLE001 - the Matrix rows still come
+        logger.warning(
+            "Leg board one-way search failed",
+            exc_info=exc,
+            extra={
+                "event": "activity.load_leg_board.one_way_failed",
+                "trip_id": trip_id,
+                "error_type": type(exc).__name__,
+            },
+        )
+        return
+    assumes = {str(i): key for i, key in enumerate(target.pins()) if key}
+    excluded = _leg_excluded(trip, target.index)
+    rows = [
+        {**option, "assumes": assumes}
+        for option in build_board(options, keep=leg["picked_key"], excluded=excluded)
+    ]
+    count = await _merge_board(target, trip, rows, complete=False)  # type: ignore[arg-type]
+    logger.info(
+        "Listed a leg's one-way fares",
+        extra={
+            "event": "activity.load_leg_board.one_way_ok",
+            "trip_id": trip_id,
+            "option_count": count,
+            "one_way_count": len(rows),
+        },
     )

@@ -2984,7 +2984,7 @@
           "price"
         ],
         "title": "LegOptionOut",
-        "description": "One flight on a leg's board, priced the way it would be booked.\n\n``price_kind`` is \"from\" (the cheapest ticket that includes this flight),\n\"total\" (the ticket with the other legs as assumed) or \"one_way\"."
+        "description": "One flight on a leg's board, priced the way it would be booked.\n\n``price_kind`` is \"from\" (the cheapest ticket that includes this flight),\n\"total\" (the ticket with the other legs as assumed) or \"one_way\" (this\nflight alone; on a multi-city leg, a flight sold separately from the\nticket, listed below the one-ticket totals)."
       },
       "MobileTokenRequest": {
         "properties": {

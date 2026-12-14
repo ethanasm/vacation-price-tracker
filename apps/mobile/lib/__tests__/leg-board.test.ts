@@ -20,6 +20,8 @@ import {
   optionCarriers,
   shownOption,
   priceColumnLabel,
+  optionGroups,
+  boardLoadText,
   priceOnRow,
   providerTag,
   ticketHeading,
@@ -407,4 +409,38 @@ test("a time on another day than the leg names that day", () => {
   assert.equal(otherDay("2027-08-20T16:35:00-07:00", "2027-08-20"), null);
   assert.equal(otherDay(null, "2027-08-20"), null);
   assert.equal(otherDay("bad", "2027-08-20"), null);
+});
+
+test("a multi-city leg lists one-ticket totals, then flights sold separately, each under its own heading", () => {
+  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"] });
+  const mixed = (kinds: string[]): LegBoard => ({
+    ...board([]),
+    options: kinds.map((kind, i) => ({ ...option(`k${i}`), price_kind: kind })),
+  });
+  assert.deepEqual(
+    optionGroups(multi, leg(), mixed(["total", "total", "one_way"])).map((g) => [g.label, g.priceLabel, g.separate, g.options.map((o) => o.key)]),
+    [
+      ["2 flights on one ticket", "Total with your other flights", false, ["k0", "k1"]],
+      ["1 flight sold separately", "One way", true, ["k2"]],
+    ],
+  );
+  assert.deepEqual(
+    optionGroups(multi, leg(), mixed(["one_way", "one_way"])).map((g) => [g.label, g.priceLabel]),
+    [["2 flights sold separately", "One way"]],
+  );
+  assert.deepEqual(optionGroups(multi, leg(), mixed(["total"])).map((g) => [g.label, g.priceLabel]), [
+    ["1 flight", "Total with your other flights"],
+  ]);
+  const oneWay = ticket({ kind: "one_way", leg_ids: ["leg-0"] });
+  assert.deepEqual(optionGroups(oneWay, leg(), mixed(["one_way"])).map((g) => [g.label, g.priceLabel]), [["1 flight", "Price"]]);
+  assert.deepEqual(optionGroups(multi, leg(), null), [
+    { label: "0 flights", priceLabel: "Total with your other flights", separate: false, options: [] },
+  ]);
+});
+
+test("boardLoadText: finding flights until they are listed, then the one-ticket prices", () => {
+  assert.equal(boardLoadText("loading", false), FINDING_FLIGHTS);
+  assert.equal(boardLoadText("loading", true), "Getting prices on one ticket. This takes up to a minute");
+  assert.equal(boardLoadText("failed", false), "Couldn't load flights.");
+  assert.equal(boardLoadText("failed", true), "Couldn't get prices on one ticket.");
 });

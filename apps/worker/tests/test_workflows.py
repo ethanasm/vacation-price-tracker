@@ -1063,12 +1063,66 @@ async def test_leg_board_workflow_runs_the_activity_on_the_matrix_queue(monkeypa
         calls.append((activity, payload, kwargs))
 
     monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    # A run started before the one-way search was added replays the Matrix search alone.
+    monkeypatch.setattr(leg_board_module.workflow, "patched", lambda _id: False)
     await LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l"})
     ((activity, payload, kwargs),) = calls
     assert activity is load_leg_board_activity and payload == {"trip_id": "t", "leg_id": "l"}
     assert kwargs["task_queue"] == MATRIX_TASK_QUEUE and kwargs["retry_policy"].maximum_attempts == 1
     assert kwargs["schedule_to_close_timeout"].total_seconds() == 10 * 60
     assert leg_board_workflow_id("l") == "leg-board-l"
+
+
+@pytest.mark.asyncio
+async def test_leg_board_workflow_runs_the_one_way_search_beside_matrix(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from worker.activities.matrix_pricing import load_leg_board_activity, load_leg_board_one_way_activity
+    from worker.queues import MATRIX_TASK_QUEUE
+    from worker.workflows.leg_board import LegBoardWorkflow
+
+    started, finished = [], []
+    release = asyncio.Event()
+
+    async def fake(activity, payload, **kwargs):
+        started.append((activity, kwargs))
+        if activity is load_leg_board_activity:
+            await release.wait()  # Matrix is slow; the one-way search must not wait for it
+        finished.append(activity)
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    monkeypatch.setattr(leg_board_module.workflow, "patched", lambda patch_id: patch_id == "leg-board-one-way-v1")
+    run = asyncio.ensure_future(LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l"}))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert finished == [load_leg_board_one_way_activity] and not run.done()
+    release.set()
+    await run
+    kwargs = dict((activity, kw) for activity, kw in started)
+    assert kwargs[load_leg_board_activity]["task_queue"] == MATRIX_TASK_QUEUE
+    one_way = kwargs[load_leg_board_one_way_activity]
+    assert "task_queue" not in one_way and one_way["retry_policy"].maximum_attempts == 1
+    assert one_way["start_to_close_timeout"].total_seconds() == 60
+
+
+@pytest.mark.asyncio
+async def test_a_failed_one_way_search_does_not_stop_the_matrix_search(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from worker.activities.matrix_pricing import load_leg_board_activity, load_leg_board_one_way_activity
+    from worker.workflows.leg_board import LegBoardWorkflow
+
+    finished = []
+
+    async def fake(activity, payload, **kwargs):
+        if activity is load_leg_board_one_way_activity:
+            raise RuntimeError("out of budget")
+        await asyncio.sleep(0)
+        finished.append(activity)
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    monkeypatch.setattr(leg_board_module.workflow, "patched", lambda _id: True)
+    with pytest.raises(RuntimeError):
+        await LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l"})
+    assert finished == [load_leg_board_activity]
 
 
 @pytest.mark.asyncio

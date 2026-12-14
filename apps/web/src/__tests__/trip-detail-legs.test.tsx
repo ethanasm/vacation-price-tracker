@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type React from "react";
 import { Suspense } from "react";
 
@@ -330,6 +330,32 @@ describe("multi-city trips", () => {
       fireEvent.click(screen.getByTestId("leg-row-1"));
     });
     expect(loadLegBoard).toHaveBeenCalledTimes(1);
+  });
+
+  test("separate fares list first, under their own heading, while the one-ticket prices load", async () => {
+    const listing = {
+      ...partialBoard,
+      options: [
+        { ...opt("NH21", "2027-05-10", "1476.59"), price_kind: "total" },
+        { ...opt("JL123", "2027-05-10", "212.00"), price_kind: "one_way" },
+        { ...opt("MM5", "2027-05-10", "89.00"), price_kind: "one_way" },
+      ],
+    };
+    getDetails.mockResolvedValue({ data: { trip: multiCityTrip(listing), price_history: HISTORY } });
+    loadLegBoard.mockResolvedValue(undefined);
+    await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-row-1"));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Getting prices on one ticket. This takes up to a minute");
+    const oneTicket = screen.getByRole("group", { name: "1 flight on one ticket" });
+    expect(within(oneTicket).getByText("Total with your other flights")).toBeInTheDocument();
+    const separate = screen.getByRole("group", { name: "2 flights sold separately" });
+    expect(within(separate).getByText("One way")).toBeInTheDocument();
+    expect(within(separate).getByTestId("leg-option-1-1")).toHaveTextContent("$212 one way, sold separately");
+    // A separate fare is picked like any flight; the price check prices it on one ticket.
+    fireEvent.click(within(separate).getByTestId("leg-option-1-2"));
+    expect(pickFlight).toHaveBeenCalledWith("t1", "leg-1", "2027-05-10:MM5");
   });
 
   test.each([

@@ -651,3 +651,166 @@ async def test_the_price_check_and_an_opened_leg_stamp_the_same_search(board_db,
     await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
     (row,) = await _board_row(board_db, out_id)
     assert {o["search"] for o in row.offers} == {r["boards"][0]["offers"][0]["search"]}
+
+
+# ---------------------------------------------------------------------------
+# load_leg_board_one_way_activity: the leg's one-way fares, beside Matrix
+# ---------------------------------------------------------------------------
+
+
+def _one_way(flights, price, dep, arr):
+    designators = flights.split(",")
+    return {
+        "key": f"2027-05-18:{flights}",
+        "label": " + ".join(designators),
+        "price": price,
+        "price_kind": "one_way",
+        "assumes": {},
+        "departure_time": dep,
+        "arrival_time": arr,
+        "duration_minutes": 600,
+        "stops": len(designators) - 1,
+        "stop_airports": [],
+        "carriers": sorted({d[:2] for d in designators}),
+        "segments": [
+            {"flight_number": d, "carrier_code": d[:2], "departure_airport": "KIX", "arrival_airport": "SFO"}
+            for d in designators
+        ],
+    }
+
+
+# A JAL flight Matrix does not list, and Google's copy of a flight Matrix prices.
+JL = _one_way("JL2", "910", "2027-05-18T17:00", "2027-05-18T10:00")
+UA34_ALONE = _one_way("UA34", "880", "2027-05-18T16:45", "2027-05-18T10:25")
+
+
+class FakeOneWay:
+    def __init__(self, options=None, error: Exception | None = None) -> None:
+        self.options = [JL, UA34_ALONE] if options is None else options
+        self.error = error
+        self.calls: list[dict] = []
+        self.billed_to: list = []
+
+    async def __call__(self, trip, leg):
+        from app.core.spend import current_subject
+
+        self.calls.append(leg)
+        self.billed_to.append(current_subject())
+        if self.error is not None:
+            raise self.error
+        return list(self.options), "fast_flights"
+
+
+@pytest.fixture
+def one_way(monkeypatch):
+    fake_one_way = FakeOneWay()
+    monkeypatch.setattr(mp, "one_way_options", fake_one_way)
+    return fake_one_way
+
+
+async def _open_return(factory) -> tuple[str, str]:
+    """A trip whose return board holds only the price check's pinned row."""
+    from app.models.price_snapshot import PriceSnapshot
+    from app.models.snapshot_ticket import SnapshotLegOffers
+    from sqlalchemy import select
+
+    trip_id, _, ret_id = await _multi_city_trip(factory)
+    async with factory() as session:
+        snap = (await session.execute(select(PriceSnapshot))).scalars().one()
+        session.add(
+            SnapshotLegOffers(
+                snapshot_id=snap.id,
+                leg_id=uuid.UUID(ret_id),
+                trip_id=snap.trip_id,
+                created_at=snap.created_at,
+                offers=[],
+                partial=True,
+            )
+        )
+        await session.commit()
+    return trip_id, ret_id
+
+
+async def test_one_way_fares_fill_the_board_while_it_waits_for_matrix(board_db, fake, one_way):
+    trip_id, ret_id = await _open_return(board_db)
+    await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    (row,) = await _board_row(board_db, ret_id)
+    assert row.partial is True and fake.calls == []
+    assert [(o["key"], o["price_kind"]) for o in row.offers] == [
+        (UA34_ALONE["key"], "one_way"),
+        (JL["key"], "one_way"),
+    ]
+    # Like the Matrix rows they join: the other leg's pick, and this load's search.
+    assert {tuple(o["assumes"].items()) for o in row.offers} == {(("0", OUT_PICK),)}
+    assert len({o["search"] for o in row.offers}) == 1
+    (leg,) = one_way.calls
+    assert (leg["origin"], leg["destination"], leg["depart_date"]) == ("KIX", "SFO", "2027-05-18")
+
+
+async def test_the_one_way_search_is_billed_to_the_trip_owner(board_db, fake, one_way):
+    trip_id, ret_id = await _open_return(board_db)
+    await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    trip = await pc.load_trip_details(trip_id)
+    assert one_way.billed_to == [await mp._owner_subject(trip)]
+
+
+@pytest.mark.parametrize("one_way_first", [True, False])
+async def test_matrix_and_one_way_rows_merge_whichever_lands_first(board_db, fake, one_way, one_way_first):
+    trip_id, ret_id = await _open_return(board_db)
+    payload = {"trip_id": trip_id, "leg_id": ret_id}
+    steps = [mp.load_leg_board_one_way_activity, mp.load_leg_board_activity]
+    for step in steps if one_way_first else reversed(steps):
+        await step(payload)
+    (row,) = await _board_row(board_db, ret_id)
+    kinds = [o["price_kind"] for o in row.offers]
+    keys = [o["key"] for o in row.offers]
+    assert row.partial is False
+    # Matrix's four planes at their one-ticket totals, then the JAL flight alone.
+    assert kinds == ["total"] * 4 + ["one_way"] and keys[-1] == JL["key"]
+    # UA34 is on one ticket, so Google's one-way copy of it is not listed.
+    assert "2027-05-18:UA34" not in keys or kinds[keys.index("2027-05-18:UA34")] == "total"
+    assert keys.count(UA34_ALONE["key"]) <= 1
+
+
+async def test_removed_flights_stay_off_the_one_way_rows(board_db, fake, one_way):
+    from app.models.trip_excluded_offer import TripExcludedOffer
+
+    trip_id, ret_id = await _open_return(board_db)
+    async with board_db() as session:
+        session.add(TripExcludedOffer(trip_id=uuid.UUID(trip_id), kind="flight", offer_key=f"f1:{JL['key']}", label="JL2"))
+        await session.commit()
+    await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    (row,) = await _board_row(board_db, ret_id)
+    assert [o["key"] for o in row.offers] == [UA34_ALONE["key"]]
+
+
+async def test_a_failed_one_way_search_leaves_the_board(board_db, fake, one_way, caplog):
+    from app.clients.fast_flights import FastFlightsTransientError
+
+    one_way.error = FastFlightsTransientError("blocked")
+    trip_id, ret_id = await _open_return(board_db)
+    await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    (row,) = await _board_row(board_db, ret_id)
+    assert row.partial is True and row.offers == []
+    assert any(r.__dict__.get("event") == "activity.load_leg_board.one_way_failed" for r in caplog.records)
+
+
+async def test_an_owner_out_of_budget_stops_the_one_way_search(board_db, fake, one_way):
+    one_way.error = DailyLimitReached("price_checks", 3600)
+    trip_id, ret_id = await _open_return(board_db)
+    with pytest.raises(ApplicationError):
+        await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+
+
+async def test_the_one_way_search_skips_a_leg_with_no_board_to_fill(board_db, fake, one_way):
+    trip_id, _, ret_id = await _multi_city_trip(board_db, retired=True)
+    await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    assert one_way.calls == []
+
+
+async def test_mock_mode_lists_one_way_fares_without_the_network(board_db, fake, one_way, monkeypatch):
+    monkeypatch.setattr(mp.settings, "mock_skiplagged_api", True)
+    trip_id, ret_id = await _open_return(board_db)
+    await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
+    (row,) = await _board_row(board_db, ret_id)
+    assert one_way.calls == [] and row.offers and {o["price_kind"] for o in row.offers} == {"one_way"}

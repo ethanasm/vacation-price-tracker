@@ -5,8 +5,6 @@ import { useTheme } from '@/lib/theme';
 import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
 import { formatShortDate } from '@/lib/pair-verdict';
 import {
-  BOARD_LOAD_FAILED,
-  FINDING_FLIGHTS,
   carrierNames,
   groupingAction,
   itinerarySteps,
@@ -14,7 +12,8 @@ import {
   legRowState,
   otherDay,
   optionCarriers,
-  priceColumnLabel,
+  boardLoadText,
+  optionGroups,
   priceOnRow,
   providerTag,
   rowSummary,
@@ -258,6 +257,9 @@ export function LegRows({
         const canOpen = state !== 'bought';
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
+        const groups = ticket ? optionGroups(ticket, leg, leg.board ?? null) : [{ label: '', priceLabel: '', separate: false, options }];
+        // The one-way search has listed this leg's flights; only the one-ticket prices are still coming.
+        const listed = groups.some((group) => group.separate);
         const busy = busyLegId === leg.id;
         const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
@@ -323,33 +325,34 @@ export function LegRows({
                   accessibilityRole="radiogroup"
                   accessibilityLabel={`Flights from ${leg.origin} to ${leg.destination} on ${date}`}
                 >
-                  <View style={styles.boardHead}>
-                    <Text style={[styles.small, muted]}>
-                      {options.length} {options.length === 1 ? 'flight' : 'flights'}
-                    </Text>
-                    {ticket ? <Text style={[styles.small, muted]}>{priceColumnLabel(ticket, leg, leg.board ?? null)}</Text> : null}
-                  </View>
                   {boardLoad === 'loading' ? (
                     <View testID={`leg-board-loading-${leg.position}`} accessibilityLiveRegion="polite" style={styles.loading}>
                       <ActivityIndicator color={c.ink} />
-                      <Text style={[styles.small, styles.flex, muted]}>{FINDING_FLIGHTS}</Text>
+                      <Text style={[styles.small, styles.flex, muted]}>{boardLoadText('loading', listed)}</Text>
                     </View>
                   ) : null}
                   {boardLoad === 'timed_out' ? (
                     <View
                       testID={`leg-board-failed-${leg.position}`}
                       accessible
-                      accessibilityLabel={BOARD_LOAD_FAILED}
+                      accessibilityLabel={`${boardLoadText('failed', listed)} Try again`}
                       style={styles.loading}
                     >
-                      <Text style={[styles.small, muted]}>{"Couldn't load flights."}</Text>
+                      <Text style={[styles.small, muted]}>{boardLoadText('failed', listed)}</Text>
                       <LinkButton label="Try again" onPress={() => onRetryBoard?.(leg.id)} />
                     </View>
                   ) : null}
-                  {options.length === 0 && !boardLoad ? (
+                  {groups.map((group) => (
+                  <View key={group.label} testID={`leg-board-group-${leg.position}-${group.separate ? 'separate' : 'ticket'}`}>
+                  <View style={styles.boardHead}>
+                    <Text style={[styles.small, muted]}>{group.label}</Text>
+                    {ticket ? <Text style={[styles.small, muted]}>{group.priceLabel}</Text> : null}
+                  </View>
+                  {group.options.length === 0 && !boardLoad ? (
                     <Text style={[styles.small, styles.empty, muted]}>Checking prices</Text>
                   ) : null}
-                  {options.map((option, index) => {
+                  {group.options.map((option, groupIndex) => {
+                    const index = options.indexOf(option);
                     const picked = option.key === leg.picked_key;
                     const codes = optionCarriers(option);
                     const airline = carrierNames(codes, airlineName);
@@ -369,12 +372,12 @@ export function LegRows({
                       if (!busy && !picked) onPick(leg.id, option.key);
                     };
                     return (
-                      <View key={option.key} style={index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
+                      <View key={option.key} style={groupIndex > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
                       <View style={[styles.optionRow, busy ? styles.dim : null]}>
                       <Pressable
                         testID={`leg-option-${leg.position}-${index}`}
                         accessibilityRole="radio"
-                        accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}`}
+                        accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${formatMoneyString(option.price)}${group.separate ? ' one way, sold separately' : ''}`}
                         accessibilityState={{ checked: picked, disabled: busy }}
                         onPress={pick}
                         style={styles.option}
@@ -435,6 +438,8 @@ export function LegRows({
                       </View>
                     );
                   })}
+                  </View>
+                  ))}
                 </View>
                 {leg.picked_key || grouping ? (
                   <View style={[styles.footer, styles.boardFooter, { borderTopColor: c.line }]}>

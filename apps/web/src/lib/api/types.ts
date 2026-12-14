@@ -1444,7 +1444,9 @@ export interface components {
          * @description One flight on a leg's board, priced the way it would be booked.
          *
          *     ``price_kind`` is "from" (the cheapest ticket that includes this flight),
-         *     "total" (the ticket with the other legs as assumed) or "one_way".
+         *     "total" (the ticket with the other legs as assumed) or "one_way" (this
+         *     flight alone; on a multi-city leg, a flight sold separately from the
+         *     ticket, listed below the one-ticket totals).
          */
         LegOptionOut: {
             /** Key */

@@ -95,6 +95,36 @@ export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, boar
   return "Total with your other flights";
 }
 
+export interface OptionGroup {
+  label: string;
+  priceLabel: string;
+  /** Flights priced only on their own one-way ticket. */
+  separate: boolean;
+  options: LegOption[];
+}
+
+const flights = (n: number) => `${n} ${n === 1 ? "flight" : "flights"}`;
+
+/**
+ * A leg's list as it is shown. A multi-city leg lists Matrix's one-ticket
+ * totals first, then flights priced only on their own one-way ticket; each
+ * kind gets its own heading so a total is never read against a one-way fare.
+ * Any other list, or one with a single kind of price, keeps one plain heading.
+ */
+export function optionGroups(ticket: TripTicketOut, leg: TripLegDetail, board: LegBoard | null): OptionGroup[] {
+  const options = board?.options ?? [];
+  const separate = ticket.kind === "multi_city" ? options.filter((o) => o.price_kind === "one_way") : [];
+  const oneTicket = options.filter((o) => !separate.includes(o));
+  const plain = priceColumnLabel(ticket, leg, board);
+  if (separate.length === 0) return [{ label: flights(options.length), priceLabel: plain, separate: false, options }];
+  const groups: OptionGroup[] = [];
+  if (oneTicket.length > 0) {
+    groups.push({ label: `${flights(oneTicket.length)} on one ticket`, priceLabel: plain, separate: false, options: oneTicket });
+  }
+  groups.push({ label: `${flights(separate.length)} sold separately`, priceLabel: "One way", separate: true, options: separate });
+  return groups;
+}
+
 /** "via Skiplagged today" when a round trip was priced by a fallback source. */
 export function providerTag(ticket: TripTicketOut): string | null {
   if (ticket.kind !== "round_trip" || !ticket.provider || ticket.provider === "fast_flights") return null;
@@ -198,6 +228,17 @@ export const BOARD_POLL_MS = 3000;
 export const BOARD_LOAD_TIMEOUT_MS = 90_000;
 export const FINDING_FLIGHTS = "Finding flights. This takes up to a minute";
 export const BOARD_LOAD_FAILED = "Couldn't load flights. Try again";
+
+/**
+ * The list's line while a multi-city leg's board loads, or after it failed.
+ * `listed`: the one-way search has listed the leg's flights, so only the
+ * one-ticket prices are still coming (a partial board holding just the pick
+ * is not a list).
+ */
+export function boardLoadText(load: "loading" | "failed", listed: boolean): string {
+  if (load === "loading") return listed ? "Getting prices on one ticket. This takes up to a minute" : FINDING_FLIGHTS;
+  return listed ? "Couldn't get prices on one ticket." : "Couldn't load flights.";
+}
 
 /**
  * A multi-city leg's board is filled on request when it lists only the picked

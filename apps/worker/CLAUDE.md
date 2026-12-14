@@ -140,8 +140,20 @@ drops a connection idle that long.
 `multi_city` ticket's `price_ticket_activity` call goes to that queue (behind
 `workflow.patched("matrix-tickets-v1")`). `LegBoardWorkflow`
 (`workflows/leg_board.py`, id `leg-board-{leg_id}`, started by
-`POST /v1/trips/{id}/legs/{leg}/board`) runs one Matrix search with that leg
-open and the others pinned to their picks, and writes the leg's board. After
+`POST /v1/trips/{id}/legs/{leg}/board`) runs two searches at once and merges
+each into the leg's board under a row lock (`merge_leg_board`). On the main
+queue, `load_leg_board_one_way_activity` asks the `flight_provider` setting
+(Google in production, a few seconds) for that leg's one-way fares; they land
+first as `one_way` rows, a separate ticket each, and leave the board
+`partial`. On the Matrix queue, `load_leg_board_activity` runs one Matrix
+search with that leg open and the others pinned to their picks; its rows are
+one-ticket `total`s and complete the board. A flight Matrix prices is listed
+once, at its total. Matrix drops a flight with the same fare and first flight
+as one it lists but a later arrival (LH459 + LH1960 behind LH459 + LH1952,
+2026-12-13), so the one-way rows are what list it; picking one pins it in
+the price check's Matrix search, which prices it on one ticket when the fares
+combine. Runs started before this replay the Matrix search alone
+(`workflow.patched("leg-board-one-way-v1")`). After
 either Matrix search the activity makes one more, best-effort call for the
 booking details of the solutions behind the board's options, so each flight
 carries its own airports and times (`_with_segments` in
