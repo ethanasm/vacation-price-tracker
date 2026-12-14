@@ -80,6 +80,7 @@ const AIRLINE_NAMES: Record<string, string> = {
   VY: 'Vueling',
   IB: 'Iberia',
   TP: 'TAP Portugal',
+  LO: 'LOT',
   LX: 'Swiss',
   OS: 'Austrian',
   SN: 'Brussels',
