@@ -482,7 +482,9 @@ Matrix's one-ticket totals ("total"), merged by `merge_leg_board` in
 `services/ticket_pricing.py` (see `apps/worker/CLAUDE.md`).
 `POST /v1/trips/{id}/legs/{leg}/one-way` (202) starts the `LegOneWayWorkflow`
 for the leg's ticket, asking only for the legs whose newest board has no
-one-way fares yet (none: 202 and nothing starts). The clients call it when a
+one-way fares yet (none: 202 and nothing starts). The opened leg is left out
+when its board is partial: the clients load that board, and the load starts
+with the same one-way search. The clients call it when a
 leg of a multi-city ticket opens, so after a pick every other leg lists the
 flights sold separately beside the ones on one ticket. `merge_leg_board` keeps
 a one-way search's fare on a one-ticket row of the same flight (or the same

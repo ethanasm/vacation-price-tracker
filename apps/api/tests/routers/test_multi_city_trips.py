@@ -437,6 +437,28 @@ async def test_one_way_load_asks_for_the_tickets_legs_that_have_no_one_way_fares
 
 
 @pytest.mark.asyncio
+async def test_one_way_load_leaves_out_an_opened_partial_leg_whose_board_load_searches_it(api, test_session, monkeypatch):
+    trigger = AsyncMock()
+    monkeypatch.setattr(trip_legs_module, "trigger_leg_one_way_workflow", trigger)
+    trip = await _create(api, test_session)
+    snapshot = await _snapshot(test_session, trip, "900.00")
+    for position in range(3):
+        await _board(test_session, trip, position, [TOTAL], snapshot)
+    await test_session.commit()
+    from app.models.snapshot_ticket import SnapshotLegOffers as Offers
+
+    opened = await test_session.get(Offers, (snapshot.id, uuid.UUID(trip["legs"][1]["id"])))
+    opened.partial = True
+    await test_session.commit()
+
+    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][1]['id']}/one-way")
+
+    assert response.status_code == 202, response.text
+    legs = [uuid.UUID(trip["legs"][i]["id"]) for i in (0, 2)]
+    trigger.assert_awaited_once_with(uuid.UUID(trip["id"]), uuid.UUID(trip["legs"][0]["ticket_id"]), legs)
+
+
+@pytest.mark.asyncio
 async def test_one_way_load_starts_nothing_when_every_leg_has_its_fares(api, test_session, monkeypatch):
     trigger = AsyncMock()
     monkeypatch.setattr(trip_legs_module, "trigger_leg_one_way_workflow", trigger)

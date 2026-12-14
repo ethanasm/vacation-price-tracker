@@ -1,6 +1,6 @@
 /**
  * The viewer's calendar day of a moment. Mirrors web `localDayKey`
- * (apps/web/src/lib/format.ts). Pure, no React/RN imports.
+ * (apps/web/src/lib/local-day.ts). Pure, no React/RN imports.
  */
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;

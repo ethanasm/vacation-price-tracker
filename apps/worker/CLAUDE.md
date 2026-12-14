@@ -182,7 +182,9 @@ and a pick on one leg still shows the other airlines on the next. Its rows
 carry `searched_at`, and the price check's save keeps a leg's one-way rows of
 the same search (and the one-way fares kept on one-ticket rows as
 `one_way_price`) for up to `KEEP_LIST_SECONDS` (an hour), so a new pick's
-board still lists them.
+board still lists them. On a picked leg's board (the pick alone, kept list
+or not) the pick's new row takes the same fare (`with_one_way_fares`), since
+the other leg's two-ticket totals add it.
 
 ### RunOptimizerWorkflow (Phase 4)
 Surveys date ranges via the Skiplagged flexible calendar: generate up to 90 date

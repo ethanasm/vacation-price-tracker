@@ -4,7 +4,7 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from app.core.errors import LegBoardWorkflowStartFailed, PriceCheckWorkflowStartFailed
+from app.core.errors import LegBoardWorkflowStartFailed, LegOneWayWorkflowStartFailed, PriceCheckWorkflowStartFailed
 from app.services import temporal as temporal_service
 from temporalio import client as temporal_client
 from temporalio import exceptions as temporal_exceptions
@@ -245,7 +245,7 @@ async def test_trigger_leg_one_way_workflow_failure(monkeypatch):
     client.start_workflow = AsyncMock(side_effect=RuntimeError("boom"))
     monkeypatch.setattr(temporal_service, "get_temporal_client", lambda: client)
 
-    with pytest.raises(LegBoardWorkflowStartFailed) as exc_info:
+    with pytest.raises(LegOneWayWorkflowStartFailed) as exc_info:
         await temporal_service.trigger_leg_one_way_workflow(uuid.uuid4(), ticket_id, [uuid.uuid4()])
 
     assert exc_info.value.extra["ticket_id"] == str(ticket_id)

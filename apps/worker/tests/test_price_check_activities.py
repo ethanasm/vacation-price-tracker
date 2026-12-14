@@ -2744,3 +2744,49 @@ async def test_one_way_rows_of_another_search_are_not_kept(worker_db):
     await pc.save_snapshot_activity(_totals_payload(trip_id, ticket_id, leg_ids, key="k2", search="s2"))
     row = await _newest_board(worker_db, leg_ids[0])
     assert [o["key"] for o in row.offers] == ["LH1952", "LH184"]
+
+
+def _lone_pick_payload(trip_id, ticket_id, leg_ids, *, assumes=None, price="5600"):
+    """Leg 0 picked: the price check's board holds the pick alone, at today's one-ticket price."""
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids, key="k2")
+    board = payload["ticket_results"][0]["boards"][0]
+    board["offers"] = [
+        {"key": "LH1952", "price": price, "price_kind": "total", "assumes": assumes or {}, "search": "s1"}
+    ]
+    board["partial"] = True
+    return payload
+
+
+@pytest.mark.asyncio
+async def test_a_picked_legs_kept_list_keeps_the_picks_own_one_way_fare(worker_db):
+    # The other leg's two-ticket totals add this pick's one-way fare, so the pick's new row must keep it.
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_totals_payload(trip_id, ticket_id, leg_ids))
+    await _list_one_way_fares(worker_db, leg_ids[0])
+    await pc.save_snapshot_activity(_lone_pick_payload(trip_id, ticket_id, leg_ids))
+    row = await _newest_board(worker_db, leg_ids[0])
+    by_key = {o["key"]: o for o in row.offers}
+    assert row.partial is False and set(by_key) == {"LH1952", "LH184", "TP555"}
+    assert (by_key["LH1952"]["price"], by_key["LH1952"]["one_way_price"]) == ("5600", "4464")
+
+
+@pytest.mark.asyncio
+async def test_a_picked_legs_lone_pick_keeps_its_one_way_fare_when_the_list_cannot_stand(worker_db):
+    # The other leg was re-picked, so the old list assumed other picks; the pick's one-way fare still holds.
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_totals_payload(trip_id, ticket_id, leg_ids))
+    await _list_one_way_fares(worker_db, leg_ids[0])
+    await pc.save_snapshot_activity(_lone_pick_payload(trip_id, ticket_id, leg_ids, assumes={"1": "NH7"}))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert row.partial is True
+    assert [(o["key"], o["price"], o.get("one_way_price")) for o in row.offers] == [("LH1952", "5600", "4464")]
+
+
+@pytest.mark.asyncio
+async def test_a_picks_one_way_fare_older_than_an_hour_is_not_kept(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    await pc.save_snapshot_activity(_totals_payload(trip_id, ticket_id, leg_ids))
+    await _list_one_way_fares(worker_db, leg_ids[0], seconds_ago=pc.KEEP_LIST_SECONDS + 5)
+    await pc.save_snapshot_activity(_lone_pick_payload(trip_id, ticket_id, leg_ids, assumes={"1": "NH7"}))
+    row = await _newest_board(worker_db, leg_ids[0])
+    assert "one_way_price" not in row.offers[0]

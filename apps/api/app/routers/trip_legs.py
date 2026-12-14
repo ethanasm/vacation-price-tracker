@@ -70,7 +70,17 @@ async def _guard(db: AsyncSession, trip: Trip) -> None:
 
 
 async def _newest_board(db: AsyncSession, leg_id: uuid.UUID) -> list[dict[str, Any]]:
-    row = (
+    return _offers_of(await _newest_board_row(db, leg_id))
+
+
+def _offers_of(row: SnapshotLegOffers | None) -> list[dict[str, Any]]:
+    if row is None or not isinstance(row.offers, list):
+        return []
+    return [option for option in row.offers if isinstance(option, dict)]
+
+
+async def _newest_board_row(db: AsyncSession, leg_id: uuid.UUID) -> SnapshotLegOffers | None:
+    return (
         (
             await db.execute(
                 select(SnapshotLegOffers)
@@ -82,9 +92,6 @@ async def _newest_board(db: AsyncSession, leg_id: uuid.UUID) -> list[dict[str, A
         .scalars()
         .first()
     )
-    if row is None or not isinstance(row.offers, list):
-        return []
-    return [option for option in row.offers if isinstance(option, dict)]
 
 
 def _find(board: list[dict[str, Any]], key: str) -> dict[str, Any] | None:
@@ -220,7 +227,8 @@ async def load_leg_one_way_fares(
     """List the flights sold separately on every leg of this leg's multi-city ticket.
 
     One one-way search per leg whose board has none of its fares yet, in the
-    background; the rows join the legs' boards beside the one-ticket totals.
+    background; the opened leg is left out when its board is partial, since
+    the clients load that board and its load starts with the same search; the rows join the legs' boards beside the one-ticket totals.
     Every leg already listed, or a run already going for the ticket: 202 all
     the same.
     """
@@ -234,7 +242,13 @@ async def load_leg_one_way_fares(
     ticket = next((item for item in shape.tickets if item.id == leg.ticket_id), None)
     if ticket is None or ticket.kind != "multi_city":
         raise NotMultiCityLeg()
-    missing = [item.id for item in shape.legs_of(ticket.id) if not _has_one_way_fares(await _newest_board(db, item.id))]
+    missing = []
+    for item in shape.legs_of(ticket.id):
+        row = await _newest_board_row(db, item.id)
+        # An opened partial leg gets its board load, whose first step is this same one-way search.
+        if _has_one_way_fares(_offers_of(row)) or (item.id == leg_id and row is not None and row.partial):
+            continue
+        missing.append(item.id)
     if missing:
         await trigger_leg_one_way_workflow(trip.id, ticket.id, missing)
     return Response(status_code=status.HTTP_202_ACCEPTED)

@@ -522,6 +522,26 @@ def _one_way_fares(rows: Iterable[Mapping[str, Any]]) -> dict[Any, dict[str, Any
     return fares
 
 
+def with_one_way_fares(
+    rows: Sequence[Mapping[str, Any]], previous: Iterable[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """One-ticket rows given the one-way fare ``previous`` holds for the same flight, or its plane.
+
+    For a board the price check writes after a pick: its rows are new, but the
+    one-way search's fares do not depend on the other picks, so a row without
+    one keeps the last one listed for its flight. Rows that have one keep it.
+    """
+    fares = _one_way_fares(previous)
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        fare = None
+        if row.get("price_kind") != "one_way" and row.get("one_way_price") is None:
+            plane = _plane_minutes(row)
+            fare = fares.get(row.get("key")) or (fares.get(plane) if any(plane) else None)
+        out.append({**row, **fare} if fare else dict(row))
+    return out
+
+
 def merge_leg_board(
     existing: Sequence[Mapping[str, Any]],
     incoming: Sequence[LegOption],

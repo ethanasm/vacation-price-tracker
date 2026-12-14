@@ -7,7 +7,7 @@ from temporalio import common as temporal_common
 from temporalio import exceptions as temporal_exceptions
 
 from app.core.config import settings
-from app.core.errors import LegBoardWorkflowStartFailed, PriceCheckWorkflowStartFailed
+from app.core.errors import LegBoardWorkflowStartFailed, LegOneWayWorkflowStartFailed, PriceCheckWorkflowStartFailed
 from app.db.temporal import get_temporal_client
 
 logger = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ async def trigger_leg_one_way_workflow(trip_id: uuid.UUID, ticket_id: uuid.UUID,
             exc_info=exc,
             extra={"event": "temporal.leg_one_way.start_failed", **ids},
         )
-        raise LegBoardWorkflowStartFailed(extra=ids) from exc
+        raise LegOneWayWorkflowStartFailed(extra=ids) from exc
 
 
 async def start_refresh_all_workflow(user_id: uuid.UUID, refresh_group_id: str) -> None:

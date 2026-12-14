@@ -498,9 +498,9 @@ export function selectedOfferDailyMin<T>(
 }
 
 /**
- * One point per calendar day (the viewer's day of each check) — total/hotel/minFlight from the day's
- * cheapest-total snapshot; the selected flight/hotel matched across ALL of the
- * day's snapshots by stable key (carried forward across days with no match) —
+ * One point per calendar day (the viewer's day of each check): total/hotel/minFlight from the day's
+ * cheapest-total snapshot, and the selected flight/hotel matched across ALL of the
+ * day's snapshots by stable key (carried forward across days with no match);
  * then a synthetic "Now" point at the live selection so the chart's current
  * dot and the "Now $X" badge track the selection. Mirrors the web
  * price-history chart, including dropping degraded snapshots (no priced

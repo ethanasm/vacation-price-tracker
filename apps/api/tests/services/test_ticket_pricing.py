@@ -35,6 +35,7 @@ from app.services.ticket_pricing import (
     price_one_way,
     price_round_trip,
     solutions_to_detail,
+    with_one_way_fares,
 )
 
 
@@ -761,3 +762,17 @@ def test_flights_without_times_are_not_taken_for_the_same_plane():
     bare_single = {"key": "2027-08-20:TP555", "price": "2107", "price_kind": "one_way", "assumes": {}}
     board = merge_leg_board([bare_total], [bare_single], kind="one_way", search=SEARCH, keep=None)
     assert keys(board) == [bare_total["key"], bare_single["key"]] and "one_way_price" not in board[0]
+
+
+def test_a_new_pick_row_takes_the_one_way_fare_listed_for_its_flight_or_plane():
+    one_way = flight(LH1952["key"], "4485", "one_way")
+    twin = flight("2027-08-20:UA8841,UA9020", "4400", "one_way", dep="2027-08-20T20:40:00", arr="2027-08-21T19:05:00")
+    fresh = {**LH1952, "price": "5600"}
+    assert with_one_way_fares([fresh], [one_way])[0]["one_way_price"] == "4485"
+    # Without its own flight listed, the same plane under a partner's number; its own flight comes first.
+    assert with_one_way_fares([fresh], [twin])[0]["one_way_price"] == "4400"
+    assert with_one_way_fares([fresh], [one_way, twin])[0]["one_way_price"] == "4485"
+    # A row with its own fare keeps it; a one-way row is never given one.
+    assert with_one_way_fares([{**fresh, "one_way_price": "4600"}], [one_way])[0]["one_way_price"] == "4600"
+    assert "one_way_price" not in with_one_way_fares([one_way], [twin])[0]
+    assert "one_way_price" not in with_one_way_fares([fresh], [])[0]

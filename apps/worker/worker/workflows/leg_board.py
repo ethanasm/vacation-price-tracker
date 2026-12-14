@@ -61,11 +61,6 @@ class LegBoardWorkflow:
         )
 
 
-def leg_one_way_workflow_id(ticket_id: str) -> str:
-    """One one-way listing per ticket at a time."""
-    return f"leg-one-way-{ticket_id}"
-
-
 @workflow.defn
 class LegOneWayWorkflow:
     @workflow.run
