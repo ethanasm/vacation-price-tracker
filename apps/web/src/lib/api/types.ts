@@ -1414,6 +1414,11 @@ export interface components {
              * @default false
              */
             partial: boolean;
+            /**
+             * One Way Listed
+             * @default false
+             */
+            one_way_listed: boolean;
             /** Options */
             options?: components["schemas"]["LegOptionOut"][];
         };
@@ -1447,6 +1452,12 @@ export interface components {
          *     "total" (the ticket with the other legs as assumed) or "one_way" (this
          *     flight alone; on a multi-city leg, a flight sold separately from the
          *     ticket, listed below the one-ticket totals).
+         *
+         *     ``one_way_price`` is a one-ticket row's flight on its own, when the
+         *     one-way search listed it. ``separate_total`` is a one-way row's on a
+         *     two-flight multi-city ticket: what both flights cost on two tickets, this
+         *     fare plus the other flight's pick on its own (its one-way fare). It is
+         *     absent when the other flight has no pick or no one-way fare.
          */
         LegOptionOut: {
             /** Key */
@@ -1477,6 +1488,10 @@ export interface components {
             carriers?: string[];
             /** Segments */
             segments?: components["schemas"]["FlightSegment"][];
+            /** One Way Price */
+            one_way_price?: string | null;
+            /** Separate Total */
+            separate_total?: string | null;
         };
         /**
          * MobileTokenRequest
@@ -1930,7 +1945,10 @@ export interface components {
             tickets?: components["schemas"]["TripTicketOut"][];
             /** Flight Basis Key */
             flight_basis_key?: string | null;
-            /** Flight Series Since */
+            /**
+             * Flight Series Since
+             * @description When the unbroken run of checks for the current flights began: the first check's time (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date.
+             */
             flight_series_since?: string | null;
             /** Separated From Price */
             separated_from_price?: string | null;

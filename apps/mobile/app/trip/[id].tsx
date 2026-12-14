@@ -54,7 +54,7 @@ import {
   type HotelOffer,
   type PriceSnapshot,
 } from '@/lib/aurora';
-import { computePairVerdict, formatShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
+import { computePairVerdict, formatLocalShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import {
   BOARD_POLL_MS,
   BOARD_LOAD_TIMEOUT_MS,
@@ -67,6 +67,8 @@ import {
   routeChain,
   separatedLeg as findSeparatedLeg,
   shouldRequestBoard,
+  needsOneWayLoad,
+  oneWayLoadKey,
   ticketTripTotal,
 } from '@/lib/leg-board';
 import { FEATURES_KEY } from '@/lib/features';
@@ -457,8 +459,26 @@ function TripDetailBody({
       setBoardStarts((prev) => ({ ...prev, [legId]: startedAt - BOARD_LOAD_TIMEOUT_MS }));
     });
   };
+  // Opening a leg of a multi-city ticket also lists every leg's flights sold
+  // separately (a few seconds), asked once per ticket and set of boards.
+  const [oneWayStarts, setOneWayStarts] = React.useState<Readonly<Record<string, number>>>({});
+  const oneWayAsked = React.useRef(new Set<string>());
+  const requestOneWay = (legId: string, ticketId: string, key: string) => {
+    oneWayAsked.current.add(key);
+    const startedAt = Date.now();
+    setOneWayStarts((prev) => ({ ...prev, [ticketId]: startedAt }));
+    setBoardNow(startedAt);
+    api.loadLegOneWay(trip.id, legId).catch(() => {
+      // The one-ticket list stands on its own; the line just goes away.
+      setOneWayStarts(({ [ticketId]: _gone, ...rest }) => rest);
+    });
+  };
   const onOpenLeg = (legId: string) => {
     const { leg, ticket } = ticketFor(legId);
+    const legs = trip.legs ?? [];
+    if (leg && ticket && needsOneWayLoad(ticket, legs) && !oneWayAsked.current.has(oneWayLoadKey(ticket, legs))) {
+      requestOneWay(legId, ticket.id, oneWayLoadKey(ticket, legs));
+    }
     if (shouldRequestBoard(leg, ticket, boardStarts[legId] ?? null, Date.now())) requestBoard(legId);
   };
   // A board that came back complete is done loading: forget it, so a later
@@ -473,7 +493,15 @@ function TripDetailBody({
     const state = leg ? boardLoadState(leg, ticket, startedAt, boardNow) : 'idle';
     if (state !== 'idle') boardLoads[legId] = state;
   }
-  const boardsLoading = Object.values(boardLoads).includes('loading');
+  // A ticket whose legs all list their one-way fares is done, and so is one past the timeout.
+  const oneWayLoading: Record<string, boolean> = {};
+  for (const [ticketId, startedAt] of Object.entries(oneWayStarts)) {
+    const ticket = (trip.tickets ?? []).find((t) => t.id === ticketId);
+    if (ticket && needsOneWayLoad(ticket, trip.legs ?? []) && boardNow - startedAt < BOARD_LOAD_TIMEOUT_MS) {
+      oneWayLoading[ticketId] = true;
+    }
+  }
+  const boardsLoading = Object.values(boardLoads).includes('loading') || Object.keys(oneWayLoading).length > 0;
   React.useEffect(() => {
     if (!boardsLoading) return;
     const timer = setInterval(() => {
@@ -739,7 +767,7 @@ function TripDetailBody({
       </View>
       {onTicketPath && trip.flight_series_since ? (
         <Text style={[styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
-          {`Tracking these flights since ${formatShortDate(trip.flight_series_since)}`}
+          {`Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`}
         </Text>
       ) : null}
       {chart.points.length > 0 ? (
@@ -820,6 +848,7 @@ function TripDetailBody({
             boardLoads={boardLoads}
             onOpenLeg={onOpenLeg}
             onRetryBoard={requestBoard}
+            oneWayLoading={oneWayLoading}
           />
         </View>
       ) : null}

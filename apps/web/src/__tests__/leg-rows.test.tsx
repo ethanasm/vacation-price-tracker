@@ -351,7 +351,7 @@ function berTrip(picked: string | null, options: object[] = [sas]): LegRowsTrip 
         ticket_id: "t-b",
         picked_key: picked,
         picked_label: picked ? "SK936 + SK1677" : null,
-        board: { created_at: "2027-08-01T06:00:00Z", stale: false, partial: false, options },
+        board: { created_at: "2027-08-01T06:00:00Z", stale: false, partial: false, one_way_listed: false, options },
       },
     ],
     tickets: [{ id: "t-b", position: 0, kind: "multi_city", leg_ids: ["leg-b"], status: "ok", price: "860.00" }],

@@ -534,8 +534,9 @@ async def load_leg_board_one_way_activity(payload: LoadLegBoardInput) -> None:
         return
     assumes = {str(i): key for i, key in enumerate(target.pins()) if key}
     excluded = _leg_excluded(trip, target.index)
+    searched_at = datetime.now(UTC).isoformat()
     rows = [
-        {**option, "assumes": assumes}
+        {**option, "assumes": assumes, "searched_at": searched_at}
         for option in build_board(options, keep=leg["picked_key"], excluded=excluded)
     ]
     count = await _merge_board(target, trip, rows, kind="one_way", complete=False)  # type: ignore[arg-type]

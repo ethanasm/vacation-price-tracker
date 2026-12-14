@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computePairVerdict,
+  formatLocalShortDate,
   formatShortDate,
   latestRouteInsights,
   pairLabels,
@@ -96,8 +97,9 @@ const cases: { name: string; pairs: number[]; expected: Record<string, unknown> 
 
 const dayCases: { name: string; createdAts: string[]; expected: Record<string, unknown> }[] = [
   {
-    name: 'buckets by UTC day, not by 24h windows',
-    createdAts: ['2026-12-01T23:30:00Z', '2026-12-02T00:30:00Z'],
+    // Local clock parts: the viewer's days, whatever zone the tests run in.
+    name: "buckets by the viewer's calendar day, not by 24h windows",
+    createdAts: [new Date(2026, 11, 1, 23, 30).toISOString(), new Date(2026, 11, 2, 0, 30).toISOString()],
     expected: { countedDays: 2, firstDay: '2026-12-01', daysTracked: 2 },
   },
   {
@@ -132,6 +134,16 @@ test('does not count a day where the hotel is missing', () => {
   const v = computePairVerdict(history, both());
   assert.equal(v.countedDays, 4);
   assert.equal(v.state, 'learning');
+});
+
+test("counts days in the viewer's zone, not UTC", () => {
+  // Local clock parts: one local day in any zone, two UTC days anywhere off UTC.
+  const early = new Date(2026, 11, 13, 0, 1).toISOString();
+  const late = new Date(2026, 11, 13, 23, 59).toISOString();
+  const v = computePairVerdict([snap(late, 1000, 300), snap(early, 1000, 320)], both(new Date(2026, 11, 14, 8)));
+  assert.equal(v.countedDays, 1);
+  assert.equal(v.firstDay, '2026-12-13');
+  assert.equal(v.daysTracked, 1);
 });
 
 test('uses the cheaper of two same-day snapshots and counts the day once', () => {
@@ -282,6 +294,13 @@ test('pairLabels falls back to generic names when nothing is selected', () => {
     flightLabel: null,
     hotelLabel: 'Your hotel',
   });
+});
+
+test("formatLocalShortDate shows a moment in the viewer's day", () => {
+  assert.equal(formatLocalShortDate('2026-12-14T01:20:00Z', 'America/Los_Angeles'), 'Dec 13');
+  assert.equal(formatLocalShortDate(new Date(2026, 11, 13, 23, 59).toISOString()), 'Dec 13');
+  assert.equal(formatLocalShortDate('not-a-date'), '—');
+  assert.equal(formatLocalShortDate(null), '—');
 });
 
 test('formatShortDate formats dates and timestamps, and rejects junk', () => {

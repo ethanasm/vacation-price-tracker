@@ -79,6 +79,19 @@ describe("aggregateDailyPriceHistory", () => {
     expect(result[0].total).toBe(430);
   });
 
+  it("buckets a check by the viewer's day, not the UTC day", () => {
+    // Local clock parts, so this holds in any zone. Pinned to America/Los_Angeles
+    // the late check is stored on the next UTC day (07:59Z Dec 14), the old bug.
+    const early = new Date(2026, 11, 13, 0, 1).toISOString();
+    const late = new Date(2026, 11, 13, 23, 59).toISOString();
+    const result = aggregateDailyPriceHistory([
+      snapshot({ created_at: late, flight_price: "300" }),
+      snapshot({ created_at: early, flight_price: "320" }),
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ day: "2026-12-13", label: "Dec 13", total: 300 });
+  });
+
   it("produces one chronological row per day regardless of input order", () => {
     const history = [
       snapshot({ created_at: "2026-07-17T10:00:00Z", flight_price: "200", hotel_price: "100" }),
@@ -176,7 +189,7 @@ describe("aggregateDailyPriceHistory", () => {
         flight_offers: [flightOffer("AS", "AS3361", "SFO", "RDM", "2026-08-22", "200")],
       }),
       snapshot({
-        created_at: "2026-07-07T06:00:00Z",
+        created_at: "2026-07-07T09:00:00Z",
         flight_price: "185",
         flight_offers: [selected],
       }),
@@ -199,7 +212,7 @@ describe("aggregateDailyPriceHistory", () => {
     const key = hotelStableKey(offer);
     const history = [
       snapshot({
-        created_at: "2026-07-15T06:00:00Z",
+        created_at: "2026-07-15T09:00:00Z",
         flight_price: "200",
         hotel_price: "150",
         hotel_offers: [hotelOffer("Grand Plaza", "150")],
@@ -247,7 +260,7 @@ describe("aggregateDailyPriceHistory", () => {
   it("provider follows the day's cheapest snapshot when several exist", () => {
     const result = aggregateDailyPriceHistory([
       snapshot({
-        created_at: "2026-07-15T06:00:00Z",
+        created_at: "2026-07-15T09:00:00Z",
         flight_price: "120",
         provider: "skiplagged",
       }),

@@ -49,7 +49,7 @@ from worker.schedule_bootstrap import (
     ensure_daily_refresh_schedule,
 )
 from worker.workflows.health_check import RunHealthCheckWorkflow
-from worker.workflows.leg_board import LegBoardWorkflow
+from worker.workflows.leg_board import LegBoardWorkflow, LegOneWayWorkflow
 from worker.workflows.price_check import PriceCheckWorkflow
 from worker.workflows.refresh_all_trips import RefreshAllTripsWorkflow
 from worker.workflows.scheduled_refresh import ScheduledRefreshAllUsersWorkflow
@@ -110,6 +110,7 @@ def _main_worker(client: Client) -> Worker:
             SendDailyDigestsWorkflow,
             RunHealthCheckWorkflow,
             LegBoardWorkflow,
+            LegOneWayWorkflow,
         ],
         activities=[
             get_active_trips,

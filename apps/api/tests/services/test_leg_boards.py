@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
 
 import pytest
 from app.models.trip import Trip
@@ -19,6 +20,22 @@ def test_parse_board_and_assumed_key_tolerate_junk():
     assert leg_boards._assumed_key(mixed, 0) is None
     assert leg_boards.label_from_key("2027-05-04:UA1,UA2") == "UA1 + UA2"
     assert leg_boards.label_from_key("nokey") == "nokey"
+
+
+def test_series_since_is_the_first_check_instant_not_its_utc_day():
+    """A 5:20 PM check in California is stored at 01:20 UTC the next day; the client picks the day."""
+    row = SimpleNamespace
+    first = datetime(2026, 12, 14, 1, 20)  # naive, as SQLite returns it; written in UTC
+    history = [
+        row(id="newest", created_at=datetime(2026, 12, 15, 9, 0, tzinfo=UTC), flight_basis_key="k"),
+        row(id="first", created_at=first, flight_basis_key="k"),
+        row(id="older", created_at=datetime(2026, 12, 12, 9, 0, tzinfo=UTC), flight_basis_key="other"),
+    ]
+    current, since = leg_boards._series(history, "k")
+    assert current == "newest"
+    assert since == datetime(2026, 12, 14, 1, 20, tzinfo=UTC)
+    assert since.tzinfo is not None
+    assert leg_boards._series(history, "missing") == (None, None)
 
 
 def test_legacy_offers_of_a_trip_without_legs():

@@ -721,3 +721,43 @@ def test_the_picks_row_is_held_until_a_search_of_this_load_lists_it():
     assert board[0]["price"] == "5480" and "search" not in board[0]
     relisted = merge_leg_board(board, [LH1952], kind="total", search=SEARCH, keep=LH1952["key"])
     assert relisted[0]["price"] == "5490.79" and relisted[0]["search"] == SEARCH
+
+
+def test_a_one_ticket_row_keeps_its_flights_one_way_fare():
+    # Google sells LH459 + LH1952 alone for 4485; Matrix lists it on one ticket. The row is
+    # listed once, at its total, and remembers the one-way fare for the separate-ticket totals.
+    one_way = {**flight(LH1952["key"], "4485", "one_way"), "searched_at": "2026-12-14T03:00:00+00:00"}
+    board = merge_leg_board([LH1952], [one_way], kind="one_way", search=SEARCH, keep=None)
+    assert [(o["key"], o["price_kind"], o["price"]) for o in board] == [(LH1952["key"], "total", "5490.79")]
+    assert board[0]["one_way_price"] == "4485"
+    assert board[0]["one_way_searched_at"] == "2026-12-14T03:00:00+00:00"
+    # Whichever search lands first.
+    board = merge_leg_board([one_way], [LH1952], kind="total", search=SEARCH, keep=None)
+    assert board[0]["one_way_price"] == "4485"
+
+
+def test_a_one_ticket_row_takes_the_fare_of_its_plane_under_a_partners_number():
+    twin = flight("2027-08-20:UA8841,UA9020", "4400", "one_way", dep="2027-08-20T20:40:00", arr="2027-08-21T19:05:00")
+    board = merge_leg_board([LH1952], [twin], kind="one_way", search=SEARCH, keep=None)
+    assert keys(board) == [LH1952["key"]] and board[0]["one_way_price"] == "4400"
+
+
+def test_a_relisted_one_ticket_row_keeps_the_one_way_fare_until_the_next_one_way_search():
+    one_way = flight(LH1952["key"], "4485", "one_way")
+    board = merge_leg_board([LH1952], [one_way], kind="one_way", search=SEARCH, keep=None)
+    fresh = {**LH1952, "price": "5600"}
+    relisted = merge_leg_board(board, [fresh], kind="total", search=SEARCH, keep=None)
+    assert relisted[0]["price"] == "5600" and relisted[0]["one_way_price"] == "4485"
+    # A one-way search that no longer lists it takes the fare away.
+    cleared = merge_leg_board(relisted, [], kind="one_way", search=SEARCH, keep=None)
+    assert "one_way_price" not in cleared[0]
+    # Another search's fare never carries over.
+    other = merge_leg_board(board, [fresh], kind="total", search="s9", keep=None)
+    assert "one_way_price" not in other[0]
+
+
+def test_flights_without_times_are_not_taken_for_the_same_plane():
+    bare_total = {"key": "2027-08-20:LH459,LH1952", "price": "5490", "price_kind": "total", "assumes": {}, "search": SEARCH}
+    bare_single = {"key": "2027-08-20:TP555", "price": "2107", "price_kind": "one_way", "assumes": {}}
+    board = merge_leg_board([bare_total], [bare_single], kind="one_way", search=SEARCH, keep=None)
+    assert keys(board) == [bare_total["key"], bare_single["key"]] and "one_way_price" not in board[0]

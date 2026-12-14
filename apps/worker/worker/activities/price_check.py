@@ -38,6 +38,7 @@ from app.services.flight_provider import (
     get_flight_provider_name,
 )
 from app.services.flight_provider import search_flights as run_flight_search
+from app.services.ticket_pricing import merge_leg_board
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
 from sqlalchemy import delete, func, tuple_
 from sqlmodel import select
@@ -1097,6 +1098,10 @@ async def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[
                 kept = await _kept_list(session, leg_id, offers, _aware(snapshot.created_at))
                 if kept is not None:
                     offers, partial = kept, False
+            else:
+                with_one_way = await _with_one_way_rows(session, leg_id, offers, _aware(snapshot.created_at))
+                if with_one_way is not None:
+                    offers = with_one_way
             session.add(
                 SnapshotLegOffers(
                     snapshot_id=snapshot.id,
@@ -1107,6 +1112,56 @@ async def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[
                     partial=partial,
                 )
             )
+
+
+async def _with_one_way_rows(
+    session: Any, leg_id: uuid.UUID, offers: list[dict[str, Any]], now: datetime
+) -> list[dict[str, Any]] | None:
+    """Matrix's new one-ticket rows with the leg's one-way rows from just before, or None.
+
+    A pick reprices the trip, and the flights the one-way search listed for
+    this leg (``load_leg_board_one_way_activity``) would otherwise be gone
+    from its new board. They stay when they answered the same ``search`` and
+    were searched under ``KEEP_LIST_SECONDS`` ago; so do the one-way fares
+    remembered on one-ticket rows. One-way fares do not depend on the other
+    legs' picks.
+    """
+    totals = [option for option in offers if isinstance(option, dict)]
+    if not totals or any(option.get("price_kind") != "total" for option in totals):
+        return None
+    search = totals[0].get("search")
+    if not search or any(option.get("search") != search for option in totals):
+        return None
+    previous = (
+        (
+            await session.execute(
+                select(SnapshotLegOffers)
+                .where(SnapshotLegOffers.leg_id == leg_id)
+                .order_by(SnapshotLegOffers.created_at.desc())  # type: ignore[attr-defined]
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if previous is None or not isinstance(previous.offers, list):
+        return None
+    fresh: list[dict[str, Any]] = []
+    for option in previous.offers:
+        if not isinstance(option, dict) or option.get("search") != search:
+            continue
+        if option.get("price_kind") == "one_way":
+            stamp = option.get("searched_at")
+        elif option.get("one_way_price") is not None:
+            stamp = option.get("one_way_searched_at")
+        else:
+            continue
+        searched = _searched_at({"searched_at": stamp}, now) if stamp is not None else None
+        if searched is not None and (now - searched).total_seconds() < KEEP_LIST_SECONDS:
+            fresh.append(option)
+    if not fresh:
+        return None
+    return merge_leg_board(fresh, totals, kind="total", search=search, keep=None)  # type: ignore[arg-type]
 
 
 async def _kept_list(

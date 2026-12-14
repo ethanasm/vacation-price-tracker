@@ -1022,6 +1022,19 @@ export const api = {
     },
 
     /**
+     * Start listing the one-way fares of a multi-city leg's ticket (202, no
+     * body): every leg of it gets the flights sold separately. Poll trip
+     * detail until each leg's board says ``one_way_listed``.
+     */
+    async loadLegOneWay(tripId: string, legId: string): Promise<void> {
+      const response = await fetchWithAuth(`/v1/trips/${tripId}/legs/${legId}/one-way`, { method: "POST" });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to load flights", error.detail, error.type);
+      }
+    },
+
+    /**
      * Mark the trip's flights or hotel as bought: that side stops being
      * tracked and is kept as a record.
      */

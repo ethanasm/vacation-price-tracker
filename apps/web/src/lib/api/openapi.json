@@ -2852,6 +2852,11 @@
             "title": "Partial",
             "default": false
           },
+          "one_way_listed": {
+            "type": "boolean",
+            "title": "One Way Listed",
+            "default": false
+          },
           "options": {
             "items": {
               "$ref": "#/components/schemas/LegOptionOut"
@@ -2975,6 +2980,30 @@
             },
             "type": "array",
             "title": "Segments"
+          },
+          "one_way_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One Way Price"
+          },
+          "separate_total": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separate Total"
           }
         },
         "type": "object",
@@ -2984,7 +3013,7 @@
           "price"
         ],
         "title": "LegOptionOut",
-        "description": "One flight on a leg's board, priced the way it would be booked.\n\n``price_kind`` is \"from\" (the cheapest ticket that includes this flight),\n\"total\" (the ticket with the other legs as assumed) or \"one_way\" (this\nflight alone; on a multi-city leg, a flight sold separately from the\nticket, listed below the one-ticket totals)."
+        "description": "One flight on a leg's board, priced the way it would be booked.\n\n``price_kind`` is \"from\" (the cheapest ticket that includes this flight),\n\"total\" (the ticket with the other legs as assumed) or \"one_way\" (this\nflight alone; on a multi-city leg, a flight sold separately from the\nticket, listed below the one-ticket totals).\n\n``one_way_price`` is a one-ticket row's flight on its own, when the\none-way search listed it. ``separate_total`` is a one-way row's on a\ntwo-flight multi-city ticket: what both flights cost on two tickets, this\nfare plus the other flight's pick on its own (its one-way fare). It is\nabsent when the other flight has no pick or no one-way fare."
       },
       "MobileTokenRequest": {
         "properties": {
@@ -4090,13 +4119,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date"
+                "format": "date-time"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Flight Series Since"
+            "title": "Flight Series Since",
+            "description": "When the unbroken run of checks for the current flights began: the first check's time (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date."
           },
           "separated_from_price": {
             "anyOf": [

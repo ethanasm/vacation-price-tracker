@@ -110,7 +110,8 @@ def _detail(api, trip: dict) -> dict:  # noqa: F811
 @pytest.mark.asyncio
 async def test_detail_returns_tickets_and_boards(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session)
-    await _check(test_session, trip)
+    at = datetime(2026, 12, 14, 1, 20, tzinfo=UTC)
+    await _check(test_session, trip, at=at)
 
     body = _detail(api, trip)
 
@@ -120,7 +121,10 @@ async def test_detail_returns_tickets_and_boards(api, test_session):  # noqa: F8
     assert [o["key"] for o in body["trip"]["legs"][0]["board"]["options"]] == [f"{OUT}:UA837", f"{OUT}:NH7"]
     assert body["trip"]["legs"][1]["board"]["stale"] is False
     assert body["price_history"][0]["flight_basis_key"] == body["trip"]["flight_basis_key"]
-    assert body["trip"]["flight_series_since"] == datetime.now(UTC).date().isoformat()
+    # The exact instant with its offset, so a client in California reads Dec 13, not Dec 14.
+    since = datetime.fromisoformat(body["trip"]["flight_series_since"])
+    assert since.tzinfo is not None
+    assert since == at
 
 
 @pytest.mark.asyncio

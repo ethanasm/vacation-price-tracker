@@ -14,7 +14,11 @@ import {
   legRowState,
   optionCarriers,
   boardLoadText,
+  compareText,
+  ONE_WAY_LOADING_TEXT,
   optionGroups,
+  PRICING_LIST_TEXT,
+  separateFare,
   priceOnRow,
   providerTag,
   rowSummary,
@@ -47,6 +51,8 @@ export interface LegRowsProps {
   onOpen?: (legId: string) => void;
   /** Ask again for a board that did not load. */
   onRetryBoard?: (legId: string) => void;
+  /** Tickets whose legs' one-way fares are being listed, by ticket id. */
+  oneWayLoading?: Readonly<Record<string, boolean>>;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
@@ -202,6 +208,7 @@ export function LegRows({
   boardLoads = {},
   onOpen,
   onRetryBoard,
+  oneWayLoading = {},
 }: Readonly<LegRowsProps>) {
   const [openLegId, setOpenLegId] = useState<string | null>(null);
   // The one option showing its flights, as "<leg id>:<option key>". Options start collapsed.
@@ -259,6 +266,9 @@ export function LegRows({
         const groups = ticket ? optionGroups(ticket, leg, leg.board ?? null) : [{ label: "", priceLabel: "", separate: false, options }];
         // The one-way search has listed this leg's flights; only the one-ticket prices are still coming.
         const listed = groups.some((group) => group.separate);
+        // A new pick is being priced: this list is the old one until the new prices land.
+        const pricing = ticket?.status === "pricing";
+        const findingSeparate = Boolean(ticket && oneWayLoading[ticket.id]) && !leg.board?.one_way_listed;
         const busy = busyLegId === leg.id;
         const grouping = groupingAction(ticket);
 
@@ -349,6 +359,11 @@ export function LegRows({
                       {boardLoadText("loading", listed)}
                     </p>
                   )}
+                  {!boardLoad && (pricing || findingSeparate) && (
+                    <p role="status" className="pt-3 pb-1 text-sm font-bold">
+                      {pricing ? PRICING_LIST_TEXT : ONE_WAY_LOADING_TEXT}
+                    </p>
+                  )}
                   {boardLoad === "failed" && (
                     <p className="pt-3 pb-1 text-sm" data-testid={`leg-board-failed-${leg.position}`}>
                       {boardLoadText("failed", listed)}{" "}
@@ -356,7 +371,13 @@ export function LegRows({
                     </p>
                   )}
                   {groups.map((group) => (
-                    <div key={group.label} role="group" aria-label={group.label}>
+                    <div
+                      key={group.label}
+                      role="group"
+                      aria-label={group.label}
+                      aria-busy={pricing || undefined}
+                      className={cn(pricing && "opacity-60")}
+                    >
                       <div className="flex justify-between gap-x-4 pt-2 pb-0.5 text-[13px] font-semibold text-[var(--wf-muted)]">
                         <span>{group.label}</span>
                         {ticket && <span className="text-right">{group.priceLabel}</span>}
@@ -383,6 +404,7 @@ export function LegRows({
                           if (!busy && !picked) onPick(leg.id, option.key);
                         };
                         const separately = group.separate;
+                        const two = separately && ticket ? separateFare(option, ticket) : null;
                         return (
                           <div key={option.key} className={cn(groupIndex > 0 && "border-t-2 border-[var(--wf-line)]")}>
                           <div className="flex items-center gap-2.5 @md:gap-3">
@@ -433,16 +455,23 @@ export function LegRows({
                                   </React.Fragment>
                                 ))}
                               </span>
+                              {two && (
+                                <span className="block text-[13px] text-[var(--wf-muted)]" data-testid={`leg-option-two-tickets-${leg.position}-${index}`}>
+                                  {formatPrice(option.price)} plus {formatPrice(two.otherFare)} for your other flight
+                                  {two.difference != null &&
+                                    `. ${compareText(two.difference, formatPrice(Math.abs(two.difference)))}`}
+                                </span>
+                              )}
                             </span>
                             <span className="sr-only">
-                              , {formatPrice(option.price)}
-                              {separately && " one way, sold separately"}
+                              , {formatPrice(two ? two.total : option.price)}
+                              {separately && (two ? " for both flights on two tickets" : " one way, sold separately")}
                             </span>
                           </button>
                           <span className={cn("flex flex-col items-end", busy || picked ? "" : "cursor-pointer")}>
                             {/* The radio says the price to assistive tech; this copy is a wider pointer target. */}
                             <span aria-hidden="true" className="text-lg font-extrabold" onClick={pick}>
-                              {formatPrice(option.price)}
+                              {formatPrice(two ? two.total : option.price)}
                             </span>
                             {hasFlights && (
                               <button

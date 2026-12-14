@@ -480,6 +480,23 @@ the app to edit this trip's flights.". `POST /v1/trips/{id}/legs/{leg}/board`
 one-way search's fares first (`price_kind` "one_way", sold separately), then
 Matrix's one-ticket totals ("total"), merged by `merge_leg_board` in
 `services/ticket_pricing.py` (see `apps/worker/CLAUDE.md`).
+`POST /v1/trips/{id}/legs/{leg}/one-way` (202) starts the `LegOneWayWorkflow`
+for the leg's ticket, asking only for the legs whose newest board has no
+one-way fares yet (none: 202 and nothing starts). The clients call it when a
+leg of a multi-city ticket opens, so after a pick every other leg lists the
+flights sold separately beside the ones on one ticket. `merge_leg_board` keeps
+a one-way search's fare on a one-ticket row of the same flight (or the same
+plane under a partner's number) as `one_way_price`, and the price check's save
+carries a leg's one-way rows of the same search over for up to an hour
+(`KEEP_LIST_SECONDS`). Trip detail's `LegBoard.one_way_listed` says the
+one-way search has answered for a board. On a two-flight multi-city ticket,
+`ticket_view` sets each one-way row's `separate_total`: its fare plus the
+other flight's pick on its own (that pick's one-way row, or its
+`one_way_price`), what the two flights cost on two tickets. It is absent when
+the other flight has no pick or no one-way fare, and on a ticket of three or
+more flights, whose other flights would still share a ticket that a one-way
+fare doesn't price. All of these are Google's exact fares for the party, no
+estimate.
 Hotel prefs carry `check_in`/`check_out` (default: first and last flight dates,
 `stay_dates` in `services/trip_legs.py`), and insights match a hotel series on
 that stay.

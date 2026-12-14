@@ -173,6 +173,17 @@ holds the one Matrix slot, but for at most `DETAILS_TIMEOUT_SECONDS` (5s; it
 took 0.4s live for 15 solutions after a 43s search). Past that, or with too
 little of the activity left, the board is written with the search's times.
 
+`LegOneWayWorkflow` (same module, id `leg-one-way-{ticket_id}`, started by
+`POST /v1/trips/{id}/legs/{leg}/one-way`) runs `load_leg_board_one_way_activity`
+for each leg it is given, one after the other, with the same 60s and 90s
+limits and one attempt; one leg failing leaves the others. The clients start
+it when a multi-city leg opens, so each leg lists its flights sold separately
+and a pick on one leg still shows the other airlines on the next. Its rows
+carry `searched_at`, and the price check's save keeps a leg's one-way rows of
+the same search (and the one-way fares kept on one-ticket rows as
+`one_way_price`) for up to `KEEP_LIST_SECONDS` (an hour), so a new pick's
+board still lists them.
+
 ### RunOptimizerWorkflow (Phase 4)
 Surveys date ranges via the Skiplagged flexible calendar: generate up to 90 date
 combinations, fetch in parallel with rate limiting, rank by total price, verify the

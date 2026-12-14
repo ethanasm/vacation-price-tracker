@@ -90,8 +90,9 @@ describe("computePairVerdict states", () => {
     expected: Record<string, unknown>;
   }[] = [
     {
-      name: "buckets by UTC day, not by 24h windows",
-      createdAts: ["2026-12-01T23:30:00Z", "2026-12-02T00:30:00Z"],
+      // Local clock parts: the viewer's days, whatever zone the tests run in.
+      name: "buckets by the viewer's calendar day, not by 24h windows",
+      createdAts: [new Date(2026, 11, 1, 23, 30).toISOString(), new Date(2026, 11, 2, 0, 30).toISOString()],
       expected: { countedDays: 2, firstDay: "2026-12-01", daysTracked: 2 },
     },
     {
@@ -116,6 +117,16 @@ describe("computePairVerdict states", () => {
     const v = computePairVerdict(history, both());
     expect(v.countedDays).toBe(4);
     expect(v.state).toBe("learning");
+  });
+
+  it("counts days in the viewer's zone, not UTC", () => {
+    // Local clock parts: one local day in any zone, two UTC days anywhere off UTC.
+    const early = new Date(2026, 11, 13, 0, 1).toISOString();
+    const late = new Date(2026, 11, 13, 23, 59).toISOString();
+    const v = computePairVerdict([snap(late, 1000, 300), snap(early, 1000, 320)], both(new Date(2026, 11, 14, 8)));
+    expect(v.countedDays).toBe(1);
+    expect(v.firstDay).toBe("2026-12-13");
+    expect(v.daysTracked).toBe(1);
   });
 
   it("uses the cheaper of two same-day snapshots and counts the day once", () => {

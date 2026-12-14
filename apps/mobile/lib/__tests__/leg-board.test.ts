@@ -5,6 +5,10 @@ import {
   FINDING_FLIGHTS,
   boardLoadState,
   needsBoardLoad,
+  needsOneWayLoad,
+  oneWayLoadKey,
+  separateFare,
+  compareText,
   pruneBoardStarts,
   shouldRequestBoard,
   pausedFlightsLine,
@@ -42,6 +46,7 @@ const board = (keys: string[], extra: Partial<LegBoard> = {}): LegBoard => ({
   created_at: "2027-05-01T06:00:00Z",
   stale: false,
   partial: false,
+  one_way_listed: false,
   assumes_label: null,
   options: keys.map((k) => option(k)),
   ...extra,
@@ -267,9 +272,11 @@ test("the hero reads Hotel only while flight prices are paused", () => {
   assert.equal(heroLabel([picked, picked], true, false), "Your pick, flights and hotel");
 });
 
-test("pausedFlightsLine gives the last price and its date", () => {
+test("pausedFlightsLine gives the last price and its date, in the viewer's day", () => {
+  // 23:59 on Dec 12 on the viewer's clock, whatever day it is in UTC.
+  const lateOnTheTwelfth = new Date(2026, 11, 12, 23, 59).toISOString();
   assert.deepEqual(
-    pausedFlightsLine({ last_flight_price: "1476.59", last_flight_price_at: "2026-12-12T06:00:00Z" }),
+    pausedFlightsLine({ last_flight_price: "1476.59", last_flight_price_at: lateOnTheTwelfth }),
     { title: "Flight prices for this trip are paused", detail: "Last price $1,477 on Dec 12" },
   );
   assert.deepEqual(pausedFlightsLine({ last_flight_price: null, last_flight_price_at: null }), {
@@ -456,5 +463,51 @@ test("a multi-city pick Matrix can't sell on one ticket says so", () => {
   assert.equal(
     legRowState(leg({ picked_key: "k", board: boardWithout("k") }), ticket({ status: "pick_not_found" }), false),
     "pick_not_listed",
+  );
+});
+
+
+const multi2 = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"], price: "12157.00" });
+const listedBoard = (yes: boolean): LegBoard => ({ ...board(["k"]), one_way_listed: yes });
+
+test("opening a leg asks for one-way fares while any leg of the ticket has none", () => {
+  const legs = [leg({ board: listedBoard(true) }), leg({ id: "leg-1", board: listedBoard(false) })];
+  assert.equal(needsOneWayLoad(multi2, legs), true);
+  assert.equal(needsOneWayLoad(multi2, [legs[0], leg({ id: "leg-1", board: listedBoard(true) })]), false);
+  assert.equal(needsOneWayLoad(multi2, [legs[0], leg({ id: "leg-1", board: null })]), false);
+  assert.equal(needsOneWayLoad(ticket(), legs), false);
+  assert.equal(needsOneWayLoad(ticket({ kind: "multi_city", status: "pending" }), legs), false);
+  assert.equal(needsOneWayLoad(undefined, legs), false);
+});
+
+test("a new price check's boards are a new one-way ask", () => {
+  const before = [leg({ board: listedBoard(false) })];
+  const after = [leg({ board: { ...listedBoard(false), created_at: "2027-05-02T06:00:00Z" } })];
+  assert.notEqual(oneWayLoadKey(multi2, before), oneWayLoadKey(multi2, after));
+});
+
+test("a separate flight's two-ticket total breaks into the other flight's fare and compares with one ticket", () => {
+  const tp = { ...option("tp"), price: "4214.00", price_kind: "one_way", separate_total: "13142.00" };
+  assert.deepEqual(separateFare(tp, multi2), { total: 13142, otherFare: 8928, difference: 985 });
+  assert.equal(separateFare(tp, { ...multi2, status: "pricing" })?.difference, null);
+  assert.equal(separateFare(tp, { ...multi2, status: "pick_not_found", price: null })?.difference, null);
+  assert.equal(separateFare({ ...tp, separate_total: null }, multi2), null);
+  assert.equal(separateFare({ ...tp, price_kind: "total" }, multi2), null);
+  assert.equal(compareText(985, "$985"), "$985 more than one ticket");
+  assert.equal(compareText(-120, "$120"), "$120 less than one ticket");
+  assert.equal(compareText(0, "$0"), "Same as one ticket");
+});
+
+test("the separate group's heading says two tickets once the totals are known", () => {
+  const rows: LegBoard = {
+    ...board([]),
+    options: [
+      { ...option("k0"), price_kind: "total" },
+      { ...option("k1"), price_kind: "one_way", separate_total: "13142.00" },
+    ],
+  };
+  assert.deepEqual(
+    optionGroups(multi2, leg(), rows).map((g) => g.priceLabel),
+    ["Total with your other flights", "Total on two tickets"],
   );
 });

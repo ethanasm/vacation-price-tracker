@@ -3,7 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { ArrowDown, ArrowUp, Clock, type LucideIcon } from '@/lib/icons';
 import type { components } from '@/lib/api/types';
 import { useTheme, formatUsd, type Tokens } from '@/lib/theme';
-import { formatShortDate, routeLevelWord, verdictCopy, type PairVerdict } from '@/lib/pair-verdict';
+import { formatLocalShortDate, formatShortDate, routeLevelWord, verdictCopy, type PairVerdict } from '@/lib/pair-verdict';
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
@@ -122,7 +122,7 @@ export function PairVerdictCard({
 
       {names ? <Text style={[styles.small, text(600, 13)]}>{names}</Text> : null}
       {verdict.stale && verdict.lastCheckedAt ? (
-        <Text style={[styles.small, text(600, 13)]}>{`Last checked ${formatShortDate(verdict.lastCheckedAt)}`}</Text>
+        <Text style={[styles.small, text(600, 13)]}>{`Last checked ${formatLocalShortDate(verdict.lastCheckedAt)}`}</Text>
       ) : null}
 
       {showGauge ? <Gauge verdict={verdict} fg={look.fg} /> : null}

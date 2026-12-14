@@ -123,6 +123,7 @@ jest.mock("@/lib/format", () => ({
     const d = new Date(date);
     return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   },
+  formatLocalShortDate: jest.requireActual("@/lib/format").formatLocalShortDate,
   formatDuration: (minutes: number) => {
     const hours = Math.floor(minutes / 60);
     const mins = minutes % 60;

@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Clock, Plane, type LucideIcon } from "lucide-react";
 import type { RouteInsights } from "@/lib/api";
-import { formatPrice, formatShortDate } from "@/lib/format";
+import { formatLocalShortDate, formatPrice, formatShortDate } from "@/lib/format";
 import { type PairVerdict, routeLevelWord, type VerdictCopy, verdictCopy } from "@/lib/pair-verdict";
 import styles from "./pair-verdict-strip.module.css";
 
@@ -130,7 +130,7 @@ export function PairVerdictStrip({
       <Headline verdict={verdict} copy={copy} />
       {names && <p className={styles.note}>{names}</p>}
       {verdict.stale && verdict.lastCheckedAt && (
-        <p className={styles.note}>Last checked {formatShortDate(verdict.lastCheckedAt)}</p>
+        <p className={styles.note}>Last checked {formatLocalShortDate(verdict.lastCheckedAt)}</p>
       )}
       {showGauge && <Gauge verdict={verdict} />}
       {insights && showRoute && (
