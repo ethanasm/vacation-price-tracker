@@ -38,7 +38,7 @@ dependencies = [
     "axiom-py>=0.12.0",
     # The cost/abuse-ceiling kernel, extracted FROM this codebase and adopted
     # back — app/core/quota.py is now a thin adapter over it.
-    "mcp-budget-governor>=0.1.0,<0.2",
+    "mcp-budget-governor>=0.1.0,<0.3",
     "provider-router>=0.1.0",
 ]
 
