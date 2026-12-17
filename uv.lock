@@ -1004,11 +1004,11 @@ wheels = [
 
 [[package]]
 name = "mcp-budget-governor"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e5/ff/45805d04ac56b1fec78a9377c161a5cffc76b89061a5e6ad7257b7cc217e/mcp_budget_governor-0.1.0.tar.gz", hash = "sha256:faec64842a5ebd4aecd0b1090dfa100cea41829ef1e7d8c011590481ead3d814", size = 184665, upload-time = "2026-08-06T05:07:26.716Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fc/a2/feec660de7c0c9fc39c11a153e2fa874347697d558f590274ecd697b6850/mcp_budget_governor-0.2.0.tar.gz", hash = "sha256:cb14343468619adf93b48e2bf9f37bd353985e49d8b6beadf151f741e14f458a", size = 175100, upload-time = "2026-12-10T05:52:26.539Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/11/e5/2ded45d608b03ed31e46ff41bc06cdea9835dcda3556c9aaba6c37378ffe/mcp_budget_governor-0.1.0-py3-none-any.whl", hash = "sha256:2f702b0d86bee9e97388c8bc032f199aa7b2f9ef413f643bba76821056087286", size = 42644, upload-time = "2026-08-06T05:07:25.494Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/c3/ff8c2c5132a1a2d7a09a2386cfcaffe49aa52e8c4c06f9867ea84d561f47/mcp_budget_governor-0.2.0-py3-none-any.whl", hash = "sha256:8907be08f24926f102777aeb52132ceb9e7da7cad9cb8d119e12dca82325b0d5", size = 40809, upload-time = "2026-12-10T05:52:25.547Z" },
 ]
 
 [[package]]
@@ -2237,7 +2237,7 @@ requires-dist = [
     { name = "jinja2" },
     { name = "langfuse", specifier = ">=4.14.3,<6" },
     { name = "mako", specifier = ">=1.4.2" },
-    { name = "mcp-budget-governor", specifier = ">=0.1.0,<0.2" },
+    { name = "mcp-budget-governor", specifier = ">=0.1.0,<0.3" },
     { name = "msgpack", specifier = ">=1.2.1" },
     { name = "pip", marker = "extra == 'dev'", specifier = ">=26.2.1" },
     { name = "pip-audit", marker = "extra == 'dev'" },
