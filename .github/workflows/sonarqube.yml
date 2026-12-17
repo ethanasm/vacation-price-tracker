@@ -160,7 +160,7 @@ jobs:
       # verdict is in and exit non-zero on failure — this step (and so the PR
       # check) goes red on ANY failing gate condition, security included.
       - name: SonarCloud Scan
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
         with:
           args: -Dsonar.qualitygate.wait=true
         env:
