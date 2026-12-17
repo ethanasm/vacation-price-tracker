@@ -83,7 +83,7 @@
     "@nxlv/python": "^23.6.0",
     "nx": "24.1.1",
     "sonarqube-scanner": "^5.1.0",
-    "vite": "8.4.1"
+    "vite": "8.4.2"
   },
   "pnpm": {
     "auditConfig": {
