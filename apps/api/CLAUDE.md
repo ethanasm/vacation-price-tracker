@@ -426,7 +426,7 @@ in a worker thread, which a cancelled caller (e.g. a timed-out Temporal
 activity) cannot stop. So we don't call the library's `fetch_flights_html`
 (it builds a `primp.Client` with no timeout and takes none): `_fetch_page_html`
 makes the same request with `timeout=FETCH_TIMEOUT_SECONDS` (10s, total, connect
-through body; a mid-body stall surfaces as `primp.DecodeError`). Transient
+through body; a mid-body stall surfaces as `primp.TimeoutError`). Transient
 failures (timeout, blocked/unparseable page) retry briefly then raise
 `FastFlightsTransientError`. The return-leg page gets one attempt, no retries,
 so a round-trip tracking search stays at 33s + 10s = 43s worst case, under
