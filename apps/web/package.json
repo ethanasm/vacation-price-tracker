@@ -41,13 +41,13 @@
     "react-day-picker": "^10.0.1",
     "react-dom": "19.2.0",
     "react-markdown": "^10.1.0",
-    "recharts": "3.10.1",
+    "recharts": "3.11.3",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
     "@testing-library/jest-dom": "^8.0.0",
