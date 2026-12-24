@@ -2277,7 +2277,7 @@ requires-dist = [
     { name = "msgpack", specifier = ">=1.2.1" },
     { name = "pip", marker = "extra == 'dev'", specifier = ">=26.2.1" },
     { name = "pip-audit", marker = "extra == 'dev'" },
-    { name = "primp", specifier = ">=1.2.2" },
+    { name = "primp", specifier = ">=2.0.2" },
     { name = "provider-router", specifier = ">=0.1.0" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pydevd-pycharm", marker = "extra == 'dev'", specifier = ">=262.8665.186,<263.8312.0" },
@@ -2294,7 +2294,7 @@ requires-dist = [
     { name = "temporalio" },
     { name = "tiktoken", specifier = ">=0.13.0" },
     { name = "ujson", specifier = ">=6.0.0" },
-    { name = "urllib3", specifier = ">=2.7.0" },
+    { name = "urllib3", specifier = ">=2.8.1" },
     { name = "uvicorn" },
 ]
 provides-extras = ["dev"]

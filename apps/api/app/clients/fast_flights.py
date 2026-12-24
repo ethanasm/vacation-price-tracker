@@ -72,8 +72,8 @@ MAX_BACKOFF_SECONDS = 4.0
 
 # Total deadline for one Google request (connect through body). The fetch runs
 # in a worker thread that outlives a cancelled activity, so this is what
-# actually frees the thread. A stall before the response raises
-# primp.TimeoutError; a stall mid-body raises primp.DecodeError. Budget for
+# actually frees the thread. A stall raises primp.TimeoutError, whether it is
+# before the response or mid-body. Budget for
 # fetch_flights_activity (60s): a round-trip tracking search is the outbound
 # page (3 x 10s + 3s backoff) plus a single-attempt return-leg page (10s) = 43s.
 FETCH_TIMEOUT_SECONDS = 10.0
