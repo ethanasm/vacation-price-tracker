@@ -368,6 +368,8 @@ async def generate_title(user_message: str, assistant_response: str) -> str:
         )
         # Return a fallback title based on the user message
         return _generate_fallback_title(user_message)
+    finally:
+        await client.close()
 
 
 def _generate_fallback_title(user_message: str) -> str:

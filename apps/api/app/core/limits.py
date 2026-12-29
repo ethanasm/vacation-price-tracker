@@ -13,7 +13,8 @@ Showbook logs the same events with the same field names, so one Axiom dashboard
 
 ``scope`` says how to combine the apps. "account" means the provider reported
 the whole account's use, so take the max. "app" means this app counted its own
-use, so add the apps up.
+use, so add the apps up: ``limit.warning`` on such a limit sees one app's share
+only, and two apps at 45% each both stay silent.
 
 Reporting only: nothing here refuses a call, and a failure is logged and
 swallowed. The limits that refuse are in ``app.core.spend`` and
@@ -72,6 +73,17 @@ def _period(window: str, now: datetime) -> str:
     return now.astimezone(UTC).strftime("%Y-%m" if window == "month" else "%Y-%m-%d")
 
 
+#: Keep the higher of the stored and the given total. One script, so a slow call
+#: carrying an older total cannot overwrite a newer one.
+RAISE_TO_LUA = """
+if tonumber(ARGV[2]) > tonumber(redis.call('HGET', KEYS[1], ARGV[1]) or '0') then
+    redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+end
+redis.call('EXPIRE', KEYS[1], ARGV[3])
+return 1
+"""
+
+
 class UsageStore:
     """Use and cap of each limit per period, and which lines were already logged, in Redis."""
 
@@ -87,10 +99,7 @@ class UsageStore:
 
     async def raise_to(self, period: str, field: str, used: int) -> None:
         """Record a total read elsewhere, keeping the period's highest."""
-        key = CacheKeys.limit_used(period)
-        if used > int(await self._redis.hget(key, field) or 0):
-            await self._redis.hset(key, field, used)
-            await self._redis.expire(key, CacheTTL.LIMIT_USAGE)
+        await self._redis.eval(RAISE_TO_LUA, 1, CacheKeys.limit_used(period), field, used, CacheTTL.LIMIT_USAGE)
 
     async def set_cap(self, period: str, field: str, cap: int) -> None:
         key = CacheKeys.limit_cap(period)
@@ -218,11 +227,13 @@ async def observe(name: str, used: int, cap: int, *, model: str | None = None, n
 
 
 async def observe_groq_headers(headers: Mapping[str, str], model: str) -> None:
-    """Record the account's requests today for ``model``, as Groq reports them.
+    """Record how much of the account's daily requests for ``model`` is used, as Groq reports it.
 
     Groq sends the day's request limit and what is left of it with each answer
     (https://console.groq.com/docs/rate-limits), for the whole organization, so
-    the figure includes Showbook's calls. An answer without them is ignored.
+    the figure includes Showbook's calls. Groq's documented reset times suggest the
+    allowance refills through the day, so the closing figure is the day's peak use,
+    not a request count. An answer without the headers is ignored.
     """
     try:
         cap = int(headers["x-ratelimit-limit-requests"])

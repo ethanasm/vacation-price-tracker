@@ -358,8 +358,9 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "skiplagged.request.f
   much of an outside account limit is used: `limit`, `used`, `cap`, `pct`,
   `window`, `period`, `scope` (`core/limits.py`). Don't rename `spend.paid_call`'s
   fields either.
-- **No email addresses in log lines or error text.** Log `user_id`. Error text
-  counts: it ships as `err.message`.
+- **Don't add email addresses to log lines or error text.** Log `user_id`. Error
+  text counts: it ships as `err.message`. The sign-in and sign-out lines in
+  `routers/auth.py` still carry one, which the privacy page discloses.
 - Clients never write to Axiom directly — the browser
   (`apps/web/src/lib/telemetry.ts`) and the Expo app
   (`apps/mobile/lib/telemetry.ts`) relay best-effort events to

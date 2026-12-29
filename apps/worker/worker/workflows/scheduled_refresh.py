@@ -28,6 +28,7 @@ class ScheduledRefreshResult(TypedDict):
     users_failed: int
     trips_total: int
     trips_priced: int
+    trips_empty: int  # checked, but no source listed a price
     trips_failed: int
     trips_skipped: int  # the owner's daily call budget was used up
 
@@ -51,7 +52,7 @@ class ScheduledRefreshAllUsersWorkflow:
 
         successful = 0
         failed = 0
-        trips = {"trips_total": 0, "trips_priced": 0, "trips_failed": 0, "trips_skipped": 0}
+        trips = {"trips_total": 0, "trips_priced": 0, "trips_empty": 0, "trips_failed": 0, "trips_skipped": 0}
         for start in range(0, len(user_ids), MAX_PARALLEL_USERS):
             batch = user_ids[start : start + MAX_PARALLEL_USERS]
             results = await asyncio.gather(
@@ -63,9 +64,11 @@ class ScheduledRefreshAllUsersWorkflow:
                     failed += 1
                 else:
                     successful += 1
-                    # .get: a child finished by a worker from before these counts lacks some.
+                    # A child finished by a worker from before these counts has only
+                    # the first two; its finished checks count as priced.
                     trips["trips_total"] += result.get("total", 0)
-                    trips["trips_priced"] += result.get("priced", 0)
+                    trips["trips_priced"] += result.get("priced", result.get("successful", 0))
+                    trips["trips_empty"] += result.get("empty", 0)
                     trips["trips_failed"] += result.get("failed", 0)
                     trips["trips_skipped"] += result.get("skipped", 0)
 

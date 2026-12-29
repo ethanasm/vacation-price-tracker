@@ -34,7 +34,7 @@ def _without_addresses(text: str) -> str:
     Send errors are logged, and the logs go to Axiom. Resend quotes addresses in
     some refusals, so leaving our own ``to`` out of the message is not enough.
     """
-    return _EMAIL_ADDRESS.sub("[email]", text[:_MAX_ERROR_BODY_CHARS])
+    return _EMAIL_ADDRESS.sub("[email]", text)[:_MAX_ERROR_BODY_CHARS]
 
 
 class EmailError(Exception):

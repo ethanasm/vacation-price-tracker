@@ -136,3 +136,9 @@ async def test_valid_sender_allowed_in_production_dry_run(monkeypatch):
     assert await client.send(to="x@example.com", subject="Hi", html="<p>hi</p>") == {
         "dry_run": True
     }
+
+
+def test_an_address_across_the_cut_is_still_removed():
+    text = email_module._without_addresses("x " * 245 + "john.smith@example.com")
+    assert "john" not in text
+    assert len(text) <= 500

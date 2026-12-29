@@ -9,7 +9,7 @@ from worker.workflows.scheduled_refresh import (
     ScheduledRefreshAllUsersWorkflow,
 )
 
-NO_TRIPS = {"trips_total": 0, "trips_priced": 0, "trips_failed": 0, "trips_skipped": 0}
+NO_TRIPS = {"trips_total": 0, "trips_priced": 0, "trips_empty": 0, "trips_failed": 0, "trips_skipped": 0}
 
 
 def _patch_workflow(monkeypatch, module, *, run_id, execute_child, start_child):
@@ -45,7 +45,7 @@ async def test_scheduled_refresh_fans_out_then_sends_digest(monkeypatch):
             raise RuntimeError("child boom")
         if args[0] == "user-4":  # finished by a worker from before the priced count
             return {"total": 1, "successful": 1, "failed": 0}
-        return {"total": 3, "successful": 2, "failed": 1, "priced": 1, "skipped": 1}
+        return {"total": 4, "successful": 3, "failed": 1, "priced": 1, "empty": 1, "skipped": 1}
 
     async def fake_start_child_workflow(name, *args, id=None, **_kwargs):
         health_starts.append((name, args[0], id))
@@ -76,8 +76,9 @@ async def test_scheduled_refresh_fans_out_then_sends_digest(monkeypatch):
                 "users_total": 4,
                 "users_successful": 3,
                 "users_failed": 1,
-                "trips_total": 7,
-                "trips_priced": 2,
+                "trips_total": 9,
+                "trips_priced": 3,
+                "trips_empty": 2,
                 "trips_failed": 2,
                 "trips_skipped": 2,
                 "digests": {"users_total": 4, "sent": 3, "skipped": 1},

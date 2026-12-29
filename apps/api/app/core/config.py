@@ -169,7 +169,7 @@ class Settings(BaseSettings):
     # They refuse nothing. Match them to what each console shows; 0 means the
     # account has no such limit. Groq's daily request limit is read from its
     # responses, so it has no setting.
-    groq_monthly_usd_limit: float = 25.0
+    groq_monthly_usd_limit: float = 50.0
     resend_daily_email_limit: int = 100
     resend_monthly_email_limit: int = 3000
 

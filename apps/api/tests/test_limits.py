@@ -38,8 +38,11 @@ class FakeRedis:
         fields[field] = str(int(fields.get(field, 0)) + amount)
         return int(fields[field])
 
-    async def hget(self, key, field):
-        return self.hashes.get(key, {}).get(field)
+    async def eval(self, script, _numkeys, key, field, used, _ttl):
+        assert script == limits.RAISE_TO_LUA
+        fields = self.hashes.setdefault(key, {})
+        fields[field] = str(max(int(used), int(fields.get(field, 0))))
+        self.expiring.add(key)
 
     async def hset(self, key, field, value):
         self.hashes.setdefault(key, {})[field] = str(value)

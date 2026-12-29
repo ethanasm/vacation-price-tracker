@@ -311,12 +311,15 @@ budget shared with other users.** Groq is the only paid API today.
   refuses nothing. It logs `limit.usage` at first use and each new 10% step,
   `limit.warning` once at 80%, and an exact closing line from the daily health
   check. `groq_requests` comes from the rate-limit headers on every Groq answer,
-  so it covers the whole organization, Showbook included (`scope: account`).
+  so it covers the whole organization, Showbook included (`scope: account`). It
+  is the day's peak use, since Groq's allowance appears to refill through the day.
   `groq_spend_usd` (month), `resend_emails_day` and `resend_emails_month` are this
   app's own counts (`scope: app`) against `GROQ_MONTHLY_USD_LIMIT`,
   `RESEND_DAILY_EMAIL_LIMIT` and `RESEND_MONTHLY_EMAIL_LIMIT`. The `*_calls` limits
   are the global backstops above: those providers publish no limit, so 100% is our
-  ceiling, not theirs. Counts live in Redis under `limits:*` for 35 days.
+  ceiling, not theirs. A `scope: app` warning sees this app's share only, so add
+  the apps' `limit.usage` lines up for the account's total. Counts live in Redis
+  under `limits:*` for 35 days.
 - **Adding a paid API.** Give it a price in `FLAT_CALL_PRICES` (or
   `MODEL_PRICES`) and call it only inside `async with spend.paid_call("<api>")`.
   It then counts against the same per-user dollar cap. `tests/test_spend.py`

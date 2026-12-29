@@ -249,9 +249,10 @@ def _priced_nothing(refresh_summary: dict) -> str | None:
     if users and refresh_summary.get("users_failed", 0) >= users:
         return f"no trip was priced: all {users} user refresh(es) failed"
     failed = refresh_summary.get("trips_failed", 0)
+    empty = refresh_summary.get("trips_empty", 0)
     skipped = refresh_summary.get("trips_skipped", 0)
-    if failed + skipped and not refresh_summary.get("trips_priced", 0):
-        return f"no trip was priced ({failed} failed, {skipped} skipped for the daily call budget)"
+    if failed + empty + skipped and not refresh_summary.get("trips_priced", 0):
+        return f"no trip was priced ({failed} failed, {empty} found no price, {skipped} skipped for the daily call budget)"
     return None
 
 

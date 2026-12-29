@@ -8,6 +8,8 @@ async_engine = create_async_engine(
     pool_size=5,
     max_overflow=15,  # Total max connections = pool_size + max_overflow = 20
     echo=not settings.is_production,
+    # Error text is logged, and bound values can hold an email address.
+    hide_parameters=True,
 )
 
 AsyncSessionLocal = async_sessionmaker(

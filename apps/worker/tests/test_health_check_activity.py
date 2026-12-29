@@ -627,7 +627,7 @@ async def test_the_digest_email_names_spenders_and_the_log_does_not(configured, 
 
 def _refresh(**counts) -> dict:
     base = {"users_total": 1, "users_successful": 1, "users_failed": 0}
-    return {**base, "trips_total": 0, "trips_priced": 0, "trips_failed": 0, "trips_skipped": 0, **counts}
+    return {**base, "trips_total": 0, "trips_priced": 0, "trips_empty": 0, "trips_failed": 0, "trips_skipped": 0, **counts}
 
 
 @pytest.mark.parametrize(
@@ -635,6 +635,7 @@ def _refresh(**counts) -> dict:
     [
         (_refresh(trips_total=2, trips_failed=2), "fail"),
         (_refresh(trips_total=2, trips_skipped=2), "fail"),
+        (_refresh(trips_total=2, trips_empty=2), "fail"),
         (_refresh(users_successful=0, users_failed=1), "fail"),
         (_refresh(trips_total=2, trips_priced=1, trips_failed=1), "ok"),
         # Nothing to price is not a failure: every trip bought, or no trips at all.
