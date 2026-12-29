@@ -30,7 +30,7 @@ for specific vacations using AI-powered chat and distributed workflows. Users
 monitor price fluctuations and get notified when costs drop below custom thresholds.
 
 **Architecture:**
-- **Frontend:** Next.js 16 (App Router), Tailwind, shadcn/ui, assistant-ui (`apps/web`)
+- **Frontend:** Next.js 16 (App Router), Tailwind, shadcn/ui (`apps/web`)
 - **Mobile:** Expo SDK 58 + Expo Router (`apps/mobile`) — iOS + Android.
 - **Backend:** FastAPI (Python 3.12), SQLModel/PostgreSQL — owns the DB (`apps/api`)
 - **Orchestration:** Temporal SDK for Python (`apps/worker`)
