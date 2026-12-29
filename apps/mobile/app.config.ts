@@ -86,7 +86,7 @@ const withE2EAndroidCleartext: ConfigPlugin = (cfg) =>
 const withoutGwpAsan: ConfigPlugin = (cfg) =>
 	withAndroidManifest(cfg, (manifestCfg) => {
 		const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifestCfg.modResults);
-		application.$["android:gwpAsanMode"] = "never";
+		application.$["android:gwpAsanMode"] = "always";
 		return manifestCfg;
 	});
 
