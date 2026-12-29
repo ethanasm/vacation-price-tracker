@@ -57,6 +57,8 @@ import {
   flightSeries,
   heroLabel,
   isPricing,
+  shownBasisKey,
+  withPick,
   needsBoardLoad,
   needsOneWayLoad,
   oneWayLoadKey,
@@ -1072,12 +1074,16 @@ export default function TripDetailPage({
   // SSE update) over a page already on screen: a failure is a toast and the
   // current view stays. quiet is a timed poll, which tries again on its next
   // tick, so one failed read says nothing. Returns whether the read landed.
+  // A read that a pick or grouping change overtook would put the old one back: it is dropped.
+  const legChanges = useRef(0);
   const fetchTripDetails = useCallback(async (showLoading = true, quiet = false): Promise<boolean> => {
+    const changesBefore = legChanges.current;
     try {
       if (showLoading) {
         setIsLoading(true);
       }
       const response = await api.trips.getDetails(tripId);
+      if (legChanges.current !== changesBefore) return true;
       setError(null);
       applyDetail(response.data);
       return true;
@@ -1124,12 +1130,30 @@ export default function TripDetailPage({
     if (pricingMisses === MAX_PRICING_MISSES) toast.error(PRICING_STOPPED);
   }, [pricingMisses]);
 
+  // The flights the verdict and chart describe (see shownBasisKey). Adjusted during render.
+  const [settledBasisKey, setSettledBasisKey] = useState<string | null>(null);
+  if (!pricingNow && settledBasisKey !== ticketBasisKey) setSettledBasisKey(ticketBasisKey);
+  const seriesKey = shownBasisKey(priceHistory, ticketBasisKey, settledBasisKey, pricingNow);
+
+  // The page already shows a new pick's price, so its check lands without a toast.
+  const muteTripToasts = useSSEContextOptional()?.muteTripToasts;
+  useEffect(() => {
+    if (!pricingNow || !muteTripToasts) return;
+    return muteTripToasts(tripId);
+  }, [pricingNow, muteTripToasts, tripId]);
+
   const legRequest = useCallback(
     async (legId: string, call: () => Promise<{ trip: TripDetail; price_history: PriceSnapshot[] }>) => {
       setBusyLegId(legId);
+      legChanges.current += 1;
       try {
-        applyDetail(await call());
+        const data = await call();
+        legChanges.current += 1;
+        applyDetail(data);
       } catch (err) {
+        legChanges.current += 1;
+        // Puts back what the server has, a pick shown early included.
+        void fetchTripDetails(false, true);
         if (err instanceof ApiError && err.status === 409) {
           toast.error(err.detail);
           setLegsRefused(true);
@@ -1141,10 +1165,13 @@ export default function TripDetailPage({
         setBusyLegId(null);
       }
     },
-    [applyDetail, features],
+    [applyDetail, features, fetchTripDetails],
   );
   const handlePick = useCallback(
-    (legId: string, key: string | null) => legRequest(legId, () => api.trips.pickFlight(tripId, legId, key)),
+    (legId: string, key: string | null) => {
+      setTrip((current) => current && withPick(current, legId, key));
+      return legRequest(legId, () => api.trips.pickFlight(tripId, legId, key));
+    },
     [legRequest, tripId],
   );
   const handleGrouping = useCallback(
@@ -1518,7 +1545,7 @@ export default function TripDetailPage({
         trackFlights: trackFlights,
         trackHotels: trackHotels,
         now: new Date(),
-        flightBasisKey: ticketBasisKey,
+        flightBasisKey: seriesKey,
       }),
     [
       priceHistory,
@@ -1526,7 +1553,7 @@ export default function TripDetailPage({
       selection.selectedHotelId,
       trackFlights,
       trackHotels,
-      ticketBasisKey,
+      seriesKey,
     ]
   );
   // Hidden once flights aren't tracked (never tracked, or bought).
@@ -1540,15 +1567,15 @@ export default function TripDetailPage({
   const trackedChartData = useMemo(
     () =>
       // On the ticket path the chart starts again with the current flights.
-      ticketBasisKey
-        ? aggregateDailyPriceHistory(flightSeries(priceHistory, ticketBasisKey), {
+      seriesKey
+        ? aggregateDailyPriceHistory(flightSeries(priceHistory, seriesKey), {
             selectedHotelKey: selection.selectedHotelId,
           })
         : aggregateDailyPriceHistory(priceHistory, {
             selectedFlightKey: selection.selectedFlightId,
             selectedHotelKey: selection.selectedHotelId,
           }),
-    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, ticketBasisKey]
+    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, seriesKey]
   );
   const routePoints = useMemo(
     () => routeHistoryPoints(routeInsights, trackedChartData[0]?.day ?? null),
@@ -1623,6 +1650,8 @@ export default function TripDetailPage({
   // A tracked flight side with no price (a failed ticket, an unlisted pick)
   // has no total: the hotel alone is not the trip's price.
   const ticketPriceMissing = onTicketPath && trackFlights && effectiveFlightPrice == null;
+  // A new pick with no fare listed for it yet: the last total stays, muted, until its check lands.
+  const priceUpdating = pricingNow && (trip.tickets ?? []).some((t) => t.status === "pricing" && t.price == null);
   let effectiveTotalPrice: number | null;
   if (flightsPaused) effectiveTotalPrice = effectiveHotelPrice;
   else if (ticketPriceMissing) effectiveTotalPrice = null;
@@ -1861,9 +1890,14 @@ export default function TripDetailPage({
               <span id="pair-hero-label" className={styles.pickLabel}>
                 {heroText}
               </span>
-              <span className={styles.price} data-testid="trip-total">
+              <span className={`${styles.price} ${priceUpdating ? styles.priceUpdating : ""}`} data-testid="trip-total">
                 {formatPrice(effectiveTotalPrice)}
               </span>
+              {priceUpdating && (
+                <p role="status" className={styles.pickNote}>
+                  Updating for your new pick
+                </p>
+              )}
               {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
               {splitNote}
             </section>
@@ -1893,9 +1927,11 @@ export default function TripDetailPage({
                   </span>
                 )}
               </div>
-              {onTicketPath && trip.flight_series_since && (
+              {onTicketPath && (trip.flight_series_since || seriesKey !== ticketBasisKey) && (
                 <p className={styles.pickNote}>
-                  Tracking these flights since {formatLocalShortDate(trip.flight_series_since)}
+                  {trip.flight_series_since
+                    ? `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`
+                    : "Updating for your new pick"}
                 </p>
               )}
               {trackedChartData.length > 0 && (

@@ -45,7 +45,8 @@ export function legRowState(
   if (context.paused) return "paused";
   if (context.loadingBoard) return "loading_board";
   if (!ticket || ticket.status === "pending") return "pending";
-  if (ticket.status === "pricing") return "pricing";
+  // Returns listed for another outbound name no flight until the new ones land.
+  if (ticket.status === "pricing") return leg.board?.stale && !leg.picked_key ? "stale_return" : "pricing";
   if (ticket.status === "failed") return hasOptions(leg.board) || leg.picked_key ? "failed" : "no_price";
   if (ticket.status === "paused") return "no_price";
   if (ticket.status === "pick_not_found" && ticket.kind === "multi_city" && leg.picked_key) {
@@ -147,6 +148,53 @@ export function oneWayLoadKey(ticket: TripTicketOut, legs: TripLegDetail[]): str
 /** The open list's line while the one-way search runs, and while its ticket is priced for a new pick. */
 export const ONE_WAY_LOADING_TEXT = "Finding flights sold separately";
 export const PRICING_LIST_TEXT = "Getting prices with your new pick. This takes up to a minute";
+
+/**
+ * The open list's line while its prices are out of date for a new pick, or null
+ * when they still hold. A multi-city total depends on every other pick. A round
+ * trip's returns depend only on the outbound, and its outbounds and a one-way
+ * ticket's flights on nothing else, so those lists stay as they are.
+ */
+export function pricingListText(
+  leg: TripLegDetail,
+  ticket: TripTicketOut | undefined,
+  outboundLabel?: string | null,
+): string | null {
+  if (ticket?.status !== "pricing") return null;
+  if (ticket.kind === "multi_city") return PRICING_LIST_TEXT;
+  if (!leg.board?.stale) return null;
+  return `Getting return prices for ${outboundLabel ?? "your new pick"}. This takes a few seconds`;
+}
+
+/**
+ * The trip with a pick shown as saved, before the server answers. Only the
+ * leg's own pick changes: its prices come with the answer.
+ */
+export function withPick<T extends { legs?: TripLegDetail[] }>(trip: T, legId: string, key: string | null): T {
+  return {
+    ...trip,
+    legs: (trip.legs ?? []).map((leg) => {
+      if (leg.id !== legId) return leg;
+      const option = (leg.board?.options ?? []).find((o) => o.key === key);
+      return { ...leg, picked_key: key, picked_label: key === null ? null : (option?.label ?? key) };
+    }),
+  };
+}
+
+/**
+ * Which flights the verdict and chart describe. While a new pick is being
+ * checked and has no checks of its own yet, they keep the last flights they
+ * showed (``settled``) instead of going blank and filling in again.
+ */
+export function shownBasisKey(
+  history: { flight_basis_key?: string | null }[],
+  current: string | null,
+  settled: string | null,
+  pricing: boolean,
+): string | null {
+  if (!pricing || !current || !settled) return current;
+  return history.some((snapshot) => snapshot.flight_basis_key === current) ? current : settled;
+}
 
 /**
  * A flight sold separately on a two-flight ticket, priced as two tickets: the
@@ -310,14 +358,18 @@ export function priceOnRow(ticket: TripTicketOut | undefined): boolean {
   return (ticket?.leg_ids ?? []).length <= 1;
 }
 
-/** What goes where a ticket's price is shown: the price, "Pricing", or nothing. */
+/**
+ * What goes where a ticket's price is shown: the price, "Pricing", or nothing.
+ * A new pick whose fare is already listed shows it while the check runs.
+ */
 export function ticketPriceShown(
   ticket: TripTicketOut | undefined,
   states: LegRowState[],
 ): "price" | "pricing" | null {
   if (!ticket || states.length === 0) return null;
   // The ticket's own status first: a row's state can hide it (a board loading on request).
-  if (ticket.status === "pricing" || states.includes("pricing")) return "pricing";
+  if (ticket.status === "pricing") return ticket.price == null ? "pricing" : "price";
+  if (states.includes("pricing")) return "pricing";
   if (ticket.price == null || !states.every((state) => PRICED_STATES.has(state))) return null;
   return "price";
 }

@@ -237,6 +237,19 @@ def _build_trip_detail(
     )
 
 
+def _show_listed_prices(detail: TripDetail) -> None:
+    """While a changed pick is checked, total the fares already listed for it.
+
+    The newest snapshot still holds the previous picks' price. Left alone when
+    any ticket has no listed price.
+    """
+    prices = [ticket.price for ticket in detail.tickets if ticket.price is not None]
+    if len(prices) != len(detail.tickets) or not any(ticket.status == "pricing" for ticket in detail.tickets):
+        return
+    detail.current_flight_price = sum(prices, Decimal(0))
+    detail.total_price = detail.current_flight_price + (detail.current_hotel_price or Decimal(0))
+
+
 async def _get_latest_snapshot(db: AsyncSession, trip_id: uuid.UUID) -> PriceSnapshot | None:
     result = await db.execute(
         select(PriceSnapshot)
@@ -914,6 +927,8 @@ async def trip_detail_response(
     )
     detail.legs = view.legs
     detail.tickets = view.tickets
+    if trip.track_flights and not exclusions.bought_kind("flight"):
+        _show_listed_prices(detail)
     detail.flight_basis_key = view.flight_basis_key
     detail.flight_series_since = view.flight_series_since
     detail.separated_from_price = view.separated_from_price

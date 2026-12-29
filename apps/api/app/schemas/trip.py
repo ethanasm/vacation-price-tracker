@@ -587,7 +587,9 @@ TicketStatus = Literal["ok", "pick_not_found", "failed", "paused", "pricing", "p
 class TripTicketOut(BaseModel):
     """One ticket of a trip and its price today.
 
-    ``pricing``: a change is being priced now. ``pending``: no check has priced
+    ``pricing``: a change is being priced now; ``price`` is then the fare the
+    newest boards already list for the current picks, or absent when they list
+    none. ``pending``: no check has priced
     tickets for this trip yet. Otherwise the status of the newest check that
     priced the current flights, or ``failed`` when none did.
     """

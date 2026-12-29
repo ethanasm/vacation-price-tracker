@@ -17,7 +17,7 @@ import {
   compareText,
   ONE_WAY_LOADING_TEXT,
   optionGroups,
-  PRICING_LIST_TEXT,
+  pricingListText,
   separateFare,
   priceOnRow,
   providerTag,
@@ -266,8 +266,8 @@ export function LegRows({
         const groups = ticket ? optionGroups(ticket, leg, leg.board ?? null) : [{ label: "", priceLabel: "", separate: false, options }];
         // The one-way search has listed this leg's flights; only the one-ticket prices are still coming.
         const listed = groups.some((group) => group.separate);
-        // A new pick is being priced: this list is the old one until the new prices land.
-        const pricing = ticket?.status === "pricing";
+        // This list was priced for another pick: it is the old one until the new prices land.
+        const updating = pricingListText(leg, ticket, outbound?.picked_label);
         const findingSeparate = Boolean(ticket && oneWayLoading[ticket.id]) && !leg.board?.one_way_listed;
         const busy = busyLegId === leg.id;
         const grouping = groupingAction(ticket);
@@ -359,9 +359,9 @@ export function LegRows({
                       {boardLoadText("loading", listed)}
                     </p>
                   )}
-                  {!boardLoad && (pricing || findingSeparate) && (
+                  {!boardLoad && (updating || findingSeparate) && (
                     <p role="status" className="pt-3 pb-1 text-sm font-bold">
-                      {pricing ? PRICING_LIST_TEXT : ONE_WAY_LOADING_TEXT}
+                      {updating ?? ONE_WAY_LOADING_TEXT}
                     </p>
                   )}
                   {boardLoad === "failed" && (
@@ -375,8 +375,8 @@ export function LegRows({
                       key={group.label}
                       role="group"
                       aria-label={group.label}
-                      aria-busy={pricing || undefined}
-                      className={cn(pricing && "opacity-60")}
+                      aria-busy={updating ? true : undefined}
+                      className={cn(updating && "opacity-60")}
                     >
                       <div className="flex justify-between gap-x-4 pt-2 pb-0.5 text-[13px] font-semibold text-[var(--wf-muted)]">
                         <span>{group.label}</span>
@@ -415,7 +415,7 @@ export function LegRows({
                             aria-disabled={busy || undefined}
                             data-testid={`leg-option-${leg.position}-${index}`}
                             onClick={pick}
-                            className="grid min-w-0 flex-1 grid-cols-[22px_44px_minmax(0,1fr)] items-center gap-2.5 py-3 @md:grid-cols-[22px_52px_minmax(0,1fr)] @md:gap-3 text-left aria-disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
+                            className="grid min-w-0 flex-1 grid-cols-[22px_44px_minmax(0,1fr)] items-center gap-2.5 py-3 @md:grid-cols-[22px_52px_minmax(0,1fr)] @md:gap-3 text-left focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
                           >
                             <span
                               aria-hidden="true"

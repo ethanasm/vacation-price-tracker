@@ -5,6 +5,7 @@ import {
   SSEProvider,
   useSSEContext,
   useSSEContextOptional,
+  type SSEContextValue,
   type SSEProviderProps,
 } from "../../lib/sse-provider";
 import type { PriceUpdateEvent, SSEConnectionState } from "../../hooks/use-sse";
@@ -140,6 +141,48 @@ describe("SSEProvider", () => {
           description: "New total: $800.00",
         })
       );
+    });
+
+    it("holds back a muted trip's toast until a while after it is let go", () => {
+      const update: PriceUpdateEvent = {
+        type: "price_update",
+        trip_id: "trip-1",
+        trip_name: "Hawaii Trip",
+        flight_price: "500.00",
+        hotel_price: "300.00",
+        total_price: "800.00",
+        updated_at: "2024-01-01T12:00:00Z",
+      };
+      mockUseSSE.mockImplementation((options) => {
+        capturedCallbacks = { onConnected: options.onConnected, onPriceUpdate: options.onPriceUpdate };
+        return defaultMockReturn;
+      });
+      let context: ReturnType<typeof useSSEContextOptional> = null;
+      const Probe = () => {
+        context = useSSEContextOptional();
+        return null;
+      };
+      render(
+        <SSEProvider showToasts>
+          <Probe />
+        </SSEProvider>
+      );
+      act(() => {
+        capturedCallbacks.onConnected?.();
+        jest.advanceTimersByTime(2100);
+      });
+      const receive = () => act(() => capturedCallbacks.onPriceUpdate?.(update));
+
+      const unmute = (context as unknown as SSEContextValue).muteTripToasts("trip-1");
+      receive();
+      unmute();
+      receive();
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(10_000);
+      });
+      receive();
+      expect(mockToastSuccess).toHaveBeenCalledTimes(1);
     });
 
     it("does not show toast during initial sync period", () => {

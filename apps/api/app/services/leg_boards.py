@@ -6,9 +6,10 @@ priced the current flights.
 """
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pydantic import ValidationError
@@ -248,6 +249,54 @@ def _board(
     )
 
 
+def _amount(option: Mapping[str, Any]) -> Decimal | None:
+    try:
+        amount = Decimal(str(option.get("price")))
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() and amount > 0 else None
+
+
+def _listed_price(
+    ticket: TripTicket,
+    shape: TripShape,
+    stored: Mapping[uuid.UUID, SnapshotLegOffers],
+    newest_snapshot_at: datetime | None,
+) -> Decimal | None:
+    """The fare the newest boards already list for exactly the ticket's current picks.
+
+    A picked option's price is the ticket's price when the option was priced
+    with the other legs' picks as they are now (``assumes``): a round trip's
+    return is the total with its outbound, and an outbound with no return
+    picked is the round trip from it. With nothing picked it is the first
+    leg's cheapest. None when no board lists that fare: it is never estimated.
+    """
+    legs = shape.legs_of(ticket.id)
+    picks = {str(index): leg.picked_key for index, leg in enumerate(legs) if leg.picked_key}
+    prices: list[Decimal] = []
+    for index, leg in enumerate(legs):
+        if picks and leg.picked_key is None:
+            continue
+        if not picks and index > 0:
+            break
+        row = stored.get(leg.id)
+        # A board from before the ticket existed prices the legs grouped another way.
+        since = max(_aware(ticket.created_at), newest_snapshot_at or _aware(ticket.created_at))
+        if row is None or not isinstance(row.offers, list) or _aware(row.created_at) < since:
+            continue
+        others = {other: key for other, key in picks.items() if other != str(index)}
+        for option in row.offers:
+            if not isinstance(option, dict) or (leg.picked_key and option.get("key") != leg.picked_key):
+                continue
+            # On a multi-city ticket a "one_way" row is the flight sold on its own, not this ticket.
+            if ticket.kind == "multi_city" and option.get("price_kind") == "one_way":
+                continue
+            amount = _amount(option)
+            if amount is not None and (option.get("assumes") or {}) == others:
+                prices.append(amount)
+    return min(prices, default=None)
+
+
 def _own_fare(board: LegBoard | None, key: str | None) -> Decimal | None:
     """The picked flight on its own: its one-way row's price, or the one-way fare kept on its one-ticket row."""
     option = next((o for o in (board.options if board else []) if o.key == key), None) if key else None
@@ -330,6 +379,9 @@ async def load_ticket_view(
 
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None
+    for ticket, out in zip(shape.tickets, tickets, strict=True):
+        if out.status == "pricing":
+            out.price = _listed_price(ticket, shape, stored, newest_at)
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
     for leg, out in zip(shape.legs, legs, strict=True):

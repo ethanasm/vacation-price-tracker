@@ -54,7 +54,16 @@ export interface SSEContextValue {
    * Get the latest price update for a specific trip
    */
   getPriceUpdate: (tripId: string) => PriceUpdateEvent | undefined;
+  /**
+   * Hold back a trip's price toasts while its page shows the change itself.
+   * Returns the call that ends it, a few seconds later so the update of a
+   * check the page has already read stays quiet too.
+   */
+  muteTripToasts: (tripId: string) => () => void;
 }
+
+/** How long a trip's toasts stay held back after its page lets go. */
+const UNMUTE_DELAY_MS = 10_000;
 
 const SSEContext = createContext<SSEContextValue | null>(null);
 
@@ -110,6 +119,16 @@ export function SSEProvider({
   const hasConnectedRef = useRef(false);
   const initialSyncCompleteRef = useRef(false);
 
+  // Holds on each trip's toasts, counted: one can start before the last has run out.
+  const mutedTripsRef = useRef(new Map<string, number>());
+  const muteTripToasts = useCallback((tripId: string) => {
+    const muted = mutedTripsRef.current;
+    muted.set(tripId, (muted.get(tripId) ?? 0) + 1);
+    return () => {
+      setTimeout(() => muted.set(tripId, (muted.get(tripId) ?? 1) - 1), UNMUTE_DELAY_MS);
+    };
+  }, []);
+
   const handleConnected = useCallback(() => {
     hasConnectedRef.current = true;
     // Allow a brief window for initial price updates to arrive without toasts
@@ -123,7 +142,8 @@ export function SSEProvider({
     (update: PriceUpdateEvent) => {
       // Only show toasts after initial sync is complete
       // This prevents toast spam on page load when SSE sends current prices
-      if (showToasts && initialSyncCompleteRef.current) {
+      const muted = (mutedTripsRef.current.get(update.trip_id) ?? 0) > 0;
+      if (showToasts && initialSyncCompleteRef.current && !muted) {
         const price = update.total_price || update.flight_price || "N/A";
         toast.success(`Price updated for ${update.trip_name}`, {
           description: `New total: $${price}`,
@@ -203,6 +223,7 @@ export function SSEProvider({
       disconnect,
       clearUpdates,
       getPriceUpdate,
+      muteTripToasts,
     }),
     [
       connectionState,
@@ -213,6 +234,7 @@ export function SSEProvider({
       disconnect,
       clearUpdates,
       getPriceUpdate,
+      muteTripToasts,
     ]
   );
 

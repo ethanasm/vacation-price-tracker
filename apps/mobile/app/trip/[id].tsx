@@ -66,10 +66,12 @@ import {
   pruneBoardStarts,
   routeChain,
   separatedLeg as findSeparatedLeg,
+  shownBasisKey,
   shouldRequestBoard,
   needsOneWayLoad,
   oneWayLoadKey,
   ticketTripTotal,
+  withPick,
 } from '@/lib/leg-board';
 import { FEATURES_KEY } from '@/lib/features';
 import { useFeatures } from '@/components/use-features';
@@ -419,6 +421,13 @@ function TripDetailBody({
   const ticketBasisKey =
     features.multiCityTrips && !legsRefused && trackedSides(trip).trackFlights ? (trip.flight_basis_key ?? null) : null;
   const onTicketPath = ticketBasisKey !== null;
+  // The flights the verdict and chart describe (see shownBasisKey). Adjusted during render.
+  const pricingNow = onTicketPath && isPricing(trip.tickets ?? []);
+  const [settledBasisKey, setSettledBasisKey] = React.useState<string | null>(null);
+  if (!pricingNow && settledBasisKey !== ticketBasisKey) setSettledBasisKey(ticketBasisKey);
+  const seriesKey = shownBasisKey(history, ticketBasisKey, settledBasisKey, pricingNow);
+  // A new pick with no fare listed for it yet: the last total stays, muted, until its check lands.
+  const priceUpdating = pricingNow && (trip.tickets ?? []).some((t) => t.status === 'pricing' && t.price == null);
   // The tickets' prices summed: the flight side the hero, verdict and chart use.
   const ticketFlightPrice = onTicketPath ? parsePrice(trip.current_flight_price) : null;
   const legChange = useMutation({
@@ -426,10 +435,23 @@ function TripDetailBody({
       change.separate === undefined
         ? api.pickFlight(trip.id, change.legId, change.key ?? null)
         : api.setLegGrouping(trip.id, change.legId, change.separate),
-    onSuccess: (data) => {
+    onMutate: async (change) => {
+      const queryKey = ['trip', trip.id];
+      // A read already on its way would put the old pick back.
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      const { legId, key } = change;
+      if (change.separate !== undefined) return;
+      queryClient.setQueryData<TripDetailResponse>(queryKey, (current) =>
+        current ? { ...current, trip: withPick(current.trip, legId, key ?? null) } : current,
+      );
+    },
+    onSuccess: async (data) => {
+      await queryClient.cancelQueries({ queryKey: ['trip', trip.id], exact: true });
       queryClient.setQueryData(['trip', trip.id], data);
     },
     onError: (err) => {
+      // Puts back what the server has, a pick shown early included.
+      void refreshTripDetail(queryClient, trip.id);
       if (err instanceof ApiError && err.status === 409) {
         // Picking was turned off: fall back to the combinations list at once.
         setLegsRefused(true);
@@ -539,7 +561,7 @@ function TripDetailBody({
   const [requestedView, setRequestedView] = React.useState<ChartView>('total');
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
   // On the ticket path the chart starts again with the current flights.
-  const chartHistory = ticketBasisKey ? flightSeries(history, ticketBasisKey) : history;
+  const chartHistory = seriesKey ? flightSeries(history, seriesKey) : history;
   const chart = buildChartSeries(chartHistory, tripTotal, hotelTotal, {
     selectedFlightKey,
     selectedHotelKey,
@@ -554,7 +576,7 @@ function TripDetailBody({
     trackFlights,
     trackHotels,
     now: new Date(),
-    flightBasisKey: ticketBasisKey,
+    flightBasisKey: seriesKey,
   });
   // Google's flight-route band is about flights: hidden once they aren't tracked.
   const routeInsights = latestRouteInsights(history, { trackFlights });
@@ -669,7 +691,7 @@ function TripDetailBody({
       </View>
     </Panel>
   ) : (
-    <Panel>
+    <Panel centered={layout.pickBesideVerdict}>
       <PairTotalHero
         total={heroTotal}
         label={
@@ -678,6 +700,7 @@ function TripDetailBody({
             : pickLabel(trackFlights, trackHotels)
         }
         waiting={awaitingInitialFetch && noPrices}
+        updating={priceUpdating}
         trend={pairTrend(history, {
           selectedFlightKey,
           selectedHotelKey,
@@ -765,9 +788,11 @@ function TripDetailBody({
           <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
         ) : null}
       </View>
-      {onTicketPath && trip.flight_series_since ? (
+      {onTicketPath && (trip.flight_series_since || seriesKey !== ticketBasisKey) ? (
         <Text style={[styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
-          {`Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`}
+          {trip.flight_series_since
+            ? `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`
+            : 'Updating for your new pick'}
         </Text>
       ) : null}
       {chart.points.length > 0 ? (
@@ -1010,10 +1035,17 @@ function TripDetailBody({
 const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expanded: 264, wide: 360 };
 
 /** A flat surface panel (wf.css `.panel`). */
-function Panel({ children }: { children: React.ReactNode }): React.JSX.Element {
+/** A white panel. `centered` fills the row it shares with a taller one, its content in the middle. */
+function Panel({ children, centered = false }: { children: React.ReactNode; centered?: boolean }): React.JSX.Element {
   const { tokens } = useTheme();
   return (
-    <View style={[styles.panel, { backgroundColor: tokens.color.surface, borderRadius: tokens.radius.panel }]}>
+    <View
+      style={[
+        styles.panel,
+        centered ? styles.panelCentered : null,
+        { backgroundColor: tokens.color.surface, borderRadius: tokens.radius.panel },
+      ]}
+    >
       {children}
     </View>
   );
@@ -1232,6 +1264,7 @@ const styles = StyleSheet.create({
   start: { alignItems: 'flex-start' },
   stack: { gap: 16 },
   panel: { padding: 16 },
+  panelCentered: { flexGrow: 1, justifyContent: 'center' },
   overscroll: { position: 'absolute', left: 0, right: 0, top: -600, height: 600 },
   band: { paddingBottom: 18 },
   bandTop: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },

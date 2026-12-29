@@ -15,7 +15,7 @@ import {
   boardLoadText,
   compareText,
   ONE_WAY_LOADING_TEXT,
-  PRICING_LIST_TEXT,
+  pricingListText,
   separateFare,
   optionGroups,
   priceOnRow,
@@ -271,8 +271,8 @@ export function LegRows({
         const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
         const boardLoad = boardLoads[leg.id];
-        // A new pick is being priced: this list is the old one until the new prices land.
-        const pricing = ticket?.status === 'pricing';
+        // This list was priced for another pick: it is the old one until the new prices land.
+        const updating = pricingListText(leg, ticket, outbound?.picked_label);
         const findingSeparate = Boolean(ticket && oneWayLoading[ticket.id]) && !leg.board?.one_way_listed;
 
         return (
@@ -352,10 +352,10 @@ export function LegRows({
                       <Text style={[styles.small, styles.flex, muted]}>{boardLoadText('loading', listed)}</Text>
                     </View>
                   ) : null}
-                  {!boardLoad && (pricing || findingSeparate) ? (
+                  {!boardLoad && (updating || findingSeparate) ? (
                     <View testID={`leg-board-updating-${leg.position}`} accessibilityLiveRegion="polite" style={styles.loading}>
                       <ActivityIndicator color={c.ink} />
-                      <Text style={[styles.small, styles.flex, muted]}>{pricing ? PRICING_LIST_TEXT : ONE_WAY_LOADING_TEXT}</Text>
+                      <Text style={[styles.small, styles.flex, muted]}>{updating ?? ONE_WAY_LOADING_TEXT}</Text>
                     </View>
                   ) : null}
                   {boardLoad === 'timed_out' ? (
@@ -375,8 +375,8 @@ export function LegRows({
                       testID={`leg-board-group-${leg.position}-${group.separate ? 'separate' : 'ticket'}`}
                       role="group"
                       accessibilityLabel={group.label}
-                      accessibilityState={{ busy: pricing }}
-                      style={pricing ? styles.dim : null}
+                      accessibilityState={{ busy: updating !== null }}
+                      style={updating ? styles.dim : null}
                     >
                       <View style={styles.boardHead}>
                         <Text style={[styles.small, muted]}>{group.label}</Text>
@@ -417,7 +417,7 @@ export function LegRows({
                         const kindText = group.separate ? (two ? ' for both flights on two tickets' : ' one way, sold separately') : '';
                         return (
                           <View key={option.key} style={groupIndex > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
-                          <View style={[styles.optionRow, busy ? styles.dim : null]}>
+                          <View style={styles.optionRow}>
                           <Pressable
                             testID={`leg-option-${leg.position}-${index}`}
                             accessibilityRole="radio"
