@@ -954,7 +954,9 @@ async def trip_detail_response(
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
     shape = (await _load_shapes(db, [trip]))[trip_id]
     flag_on = await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS)
-    view = await load_ticket_view(db, trip, shape, flag_on=flag_on, now=datetime.now(UTC))
+    view = await load_ticket_view(
+        db, trip, shape, flag_on=flag_on, now=datetime.now(UTC), removed=exclusions.flights
+    )
     detail = _build_trip_detail(
         trip,
         latest_snapshot,

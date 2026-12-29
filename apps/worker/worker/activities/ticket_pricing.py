@@ -86,8 +86,8 @@ logger = logging.getLogger(__name__)
 
 # The Google phase of a round trip: two page fetches, the return with one retry.
 GOOGLE_PHASE_TIMEOUT_SECONDS = 45
-# The two one-way searches run beside it and must not hold up a price.
-TWO_TICKETS_TIMEOUT_SECONDS = 20
+# The two one-way searches run beside it and must not hold up a price: each source gets this long.
+TWO_TICKETS_TIMEOUT_SECONDS = 10
 FALLBACK_PROVIDERS = (PROVIDER_SKIPLAGGED, PROVIDER_KIWI)
 MOCK_PROVIDER = "skiplagged_mock"
 _PROVIDER_ERRORS = (SkiplaggedMCPError, KiwiMCPError, FastFlightsError)
@@ -335,25 +335,33 @@ async def _price_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDat
     return await _fallback_round_trip(trip, out_leg, ret_leg)
 
 
-async def _one_way_fares_of(trip: TripDetails, leg: LegData, excluded: frozenset[str], provider: str) -> list[dict]:
+async def _one_way_fares_of(trip: TripDetails, leg: LegData, provider: str) -> list[dict]:
     """One leg's one-way fares, on one ticket each, from one page of ``provider``."""
     request = _request(trip, leg["origin"], leg["destination"], leg["depart_date"], None, one_ticket=True)
     result = await run_flight_search(provider, request, client_factory=_client_for)
     offers = _filter_flights([_flight_to_offer_dict(f) for f in result.flights], trip["flight_prefs"])
     options = [o for o in (option_from_flight(offer, price_kind="one_way") for offer in offers) if o is not None]
-    return one_way_list(options, excluded_leg_keys(excluded, leg["position"], None))
+    return one_way_list(options)
+
+
+async def _both_one_ways(trip: TripDetails, legs: Sequence[LegData], provider: str) -> list[list[dict]]:
+    """Both legs' lists; when one search fails the other is stopped, so it spends nothing more."""
+    searches = [asyncio.create_task(_one_way_fares_of(trip, leg, provider)) for leg in legs]
+    try:
+        return await asyncio.gather(*searches)
+    finally:
+        for search in searches:
+            search.cancel()
 
 
 async def _two_tickets(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> dict[str, Any] | None:
     """Both legs' one-way fares from one source, or None. Best effort: the ticket is priced without it."""
-    excluded = _excluded(trip)
     for provider in FALLBACK_PROVIDERS:
         try:
-            outbound, returns = await asyncio.gather(
-                _one_way_fares_of(trip, out_leg, excluded, provider),
-                _one_way_fares_of(trip, ret_leg, excluded, provider),
+            outbound, returns = await asyncio.wait_for(
+                _both_one_ways(trip, (out_leg, ret_leg), provider), timeout=TWO_TICKETS_TIMEOUT_SECONDS
             )
-        except _PROVIDER_ERRORS as exc:
+        except (*_PROVIDER_ERRORS, TimeoutError) as exc:
             logger.warning(
                 "One-way fares for two tickets failed",
                 extra={
@@ -371,9 +379,9 @@ async def _two_tickets(trip: TripDetails, out_leg: LegData, ret_leg: LegData) ->
 
 
 async def _two_tickets_or_none(trip: TripDetails, legs: Sequence[LegData]) -> dict[str, Any] | None:
-    """``_two_tickets`` within its time limit; whatever goes wrong, the one ticket still gets its price."""
+    """``_two_tickets``, but whatever goes wrong, the one ticket still gets its price."""
     try:
-        return await asyncio.wait_for(_two_tickets(trip, legs[0], legs[1]), timeout=TWO_TICKETS_TIMEOUT_SECONDS)
+        return await _two_tickets(trip, legs[0], legs[1])
     except Exception as exc:  # noqa: BLE001 - a spent budget stops the ticket's own search, not this one
         logger.warning(
             "No two-ticket fares for this check",

@@ -209,12 +209,12 @@ A round trip is priced as one ticket. Beside that search, the activity asks for
 its two one-way lists from one source (Skiplagged, then Kiwi, never Google), and
 the check saves them in `price_snapshots.raw_data["two_tickets"][ticket_id]`.
 Trip detail pairs them for the current picks when it is read, so a new pick needs
-no new search. It is best effort: a failure, a spend stop or 20 seconds
-(`TWO_TICKETS_TIMEOUT_SECONDS`) leaves the note out and never costs the ticket
+no new search. It is best effort: a failure, a spend stop or 10 seconds a
+source (`TWO_TICKETS_TIMEOUT_SECONDS`) leaves the note out and never costs the ticket
 its price. Google's price level counts two-ticket fares, so the save drops "low"
 unless the one-ticket price reaches the typical range's low end. The first
-one-ticket check of a trip restates the rule's `last_notified_price` at the new
-price (`_restate_last_alert`), so the switch neither alerts nor hides a drop.
+priced check after an alert about a round trip priced the old way restates the
+rule's `last_notified_price` at the new price (`_restate_last_alert`), so the switch neither alerts nor hides a drop.
 
 ### Fares for every combination (FareSweepWorkflow)
 A check prices the current picks but saves every fare its searches listed, as

@@ -673,13 +673,12 @@ def _legs_one_way(searches, provider="skiplagged"):
 @pytest.mark.asyncio
 async def test_a_round_trip_lists_its_legs_as_two_tickets_without_asking_google(google, searches):
     _legs_one_way(searches)
-    trip = _trip(excluded_flight_keys=["f1:2027-05-04:NH7|rt"])
+    trip = _trip()
     r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip()})
     assert r["price"] == "1446.00"  # still the one ticket
     two = r["two_tickets"]
     assert two["provider"] == "skiplagged" and two["search"] == tp.trip_search(trip, "one_way")
-    # The removed outbound is not offered on two tickets either.
-    assert [(o["key"], o["price"]) for o in two["outbound"]] == [("2027-05-04:UA837", "700")]
+    assert [(o["key"], o["price"]) for o in two["outbound"]] == [("2027-05-04:NH7", "600"), ("2027-05-04:UA837", "700")]
     assert [(o["key"], o["price"]) for o in two["return"]] == [("2027-05-18:UA838", "650")]
     assert "segments" not in two["outbound"][0]
     assert sorted(searches["_beside"]) == [("skiplagged", "NRT"), ("skiplagged", "SFO")]
@@ -708,7 +707,7 @@ async def test_the_one_ticket_price_does_not_depend_on_the_two_ticket_search(goo
         async def never(*args):
             await tp.asyncio.sleep(60)
 
-        monkeypatch.setattr(tp, "_two_tickets", never)
+        monkeypatch.setattr(tp, "_one_way_fares_of", never)
         monkeypatch.setattr(tp, "TWO_TICKETS_TIMEOUT_SECONDS", 0.01)
     else:
         searches[("skiplagged", "SFO")] = GlobalBudgetExceeded("spent")
@@ -752,3 +751,22 @@ async def test_the_fallback_asks_for_one_ticket(google, searches, monkeypatch):
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert r["status"] == "failed" and all(one_ticket for _, _, one_ticket in asked)
     assert {(p, rt) for p, rt, _ in asked} >= {("skiplagged", True), ("kiwi", True)}
+
+
+@pytest.mark.asyncio
+async def test_a_slow_first_source_leaves_time_for_the_second(google, searches, monkeypatch):
+    _legs_one_way(searches, "kiwi")
+    real, stopped = tp._one_way_fares_of, []
+
+    async def slow_skiplagged(trip, leg, provider):
+        if provider == "skiplagged":
+            try:
+                await tp.asyncio.sleep(60)
+            finally:
+                stopped.append(leg["position"])
+        return await real(trip, leg, provider)
+
+    monkeypatch.setattr(tp, "_one_way_fares_of", slow_skiplagged)
+    monkeypatch.setattr(tp, "TWO_TICKETS_TIMEOUT_SECONDS", 0.05)
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["two_tickets"]["provider"] == "kiwi" and sorted(stopped) == [0, 1]

@@ -281,7 +281,12 @@ async def same_search(session: AsyncSession, first: uuid.UUID, second: uuid.UUID
     return all(before[ticket] == after[ticket] for ticket in before.keys() & after.keys())
 
 
-async def first_priced_as_one_ticket(session: AsyncSession, before: uuid.UUID, now: uuid.UUID) -> bool:
-    """Whether ``now`` is the first check to price a round trip as one ticket, after ``before`` did not."""
+async def one_ticket_since(session: AsyncSession, before: uuid.UUID, now: uuid.UUID) -> bool:
+    """Whether ``now`` prices a round trip as one ticket and ``before``, an earlier check, did not.
+
+    A ``before`` without saved fares is older than they are, so older than one-ticket pricing.
+    """
     old, new = await _searches(session, before), await _searches(session, now)
-    return any(new[t] != old[t] and new[t] == f"{old[t]}{ONE_TICKET_MARK}" for t in old.keys() & new.keys())
+    return any(v.endswith(ONE_TICKET_MARK) for v in new.values()) and not any(
+        v.endswith(ONE_TICKET_MARK) for v in old.values()
+    )

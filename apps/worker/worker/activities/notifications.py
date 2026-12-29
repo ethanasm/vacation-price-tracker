@@ -32,7 +32,7 @@ from app.services.excluded_offers import Exclusions, load_trip_exclusions
 from app.services.insights import priced_nights, recorded_stay
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
-from app.services.ticket_fares import current_fares, first_priced_as_one_ticket, same_search
+from app.services.ticket_fares import current_fares, one_ticket_since, same_search
 from app.services.trip_legs import flight_basis_key, load_live
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
@@ -223,20 +223,25 @@ async def _fare_for_same_flights(
 async def _restate_last_alert(
     session, snapshot: PriceSnapshot, rule: NotificationRule, threshold_type: ThresholdType, price: Decimal
 ) -> None:
-    """Restate the last alert at today's price on the first check that prices the round trip as one ticket.
+    """Restate the last alert at today's price when it was about a round trip that could be two tickets.
 
-    The alert before may have named two tickets' lower total. Left alone, no
-    one-ticket price would alert until it beat that; cleared, today's would
-    alert again although nothing moved.
+    The alert may have named two tickets' lower total. Left alone, no one-ticket
+    price would alert until it beat that; cleared, today's would alert again
+    although nothing moved. The check the alert was about decides, not the last
+    one, so a check without a price in between changes nothing.
     """
-    if threshold_type == ThresholdType.HOTEL_TOTAL:
+    if threshold_type == ThresholdType.HOTEL_TOTAL or rule.last_notified_price is None:
         return
-    if rule.last_notified_price is None or price <= rule.last_notified_price:
+    query = select(PriceSnapshot.id).where(
+        PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at
+    )
+    if rule.last_notified_at is not None:
+        query = query.where(PriceSnapshot.created_at <= rule.last_notified_at)
+    alerted = (await session.execute(query.order_by(PriceSnapshot.created_at.desc()).limit(1))).scalar_one_or_none()
+    if alerted is None or not await one_ticket_since(session, alerted, snapshot.id):
         return
-    before = await _last_check(session, snapshot)
-    if before is None or not await first_priced_as_one_ticket(session, before.id, snapshot.id):
-        return
-    rule.last_notified_price = price
+    rule.last_notified_price = max(price, rule.last_notified_price)
+    rule.last_notified_at = snapshot.created_at
     session.add(rule)
     await session.commit()
 

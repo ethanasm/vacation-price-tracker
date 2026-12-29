@@ -380,9 +380,9 @@ async def _separated_from_price(
 
 
 async def load_ticket_view(
-    session: AsyncSession, trip: Trip, shape: TripShape, *, flag_on: bool, now: datetime
+    session: AsyncSession, trip: Trip, shape: TripShape, *, flag_on: bool, now: datetime, removed: frozenset[str] = frozenset()
 ) -> TicketView:
-    """The legs, tickets and series facts trip detail shows for ``trip``."""
+    """The legs, tickets and series facts trip detail shows for ``trip``, whose user removed ``removed`` flights."""
     legs = [TripLegDetail.model_validate(leg) for leg in shape.legs]
     if not flag_on:
         return TicketView(legs, [], None, None, None, [])
@@ -409,7 +409,8 @@ async def load_ticket_view(
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None
     for ticket, out in zip(shape.tickets, tickets, strict=True):
-        if out.status == "pricing":
+        # Lists from another search, or from before one-ticket pricing, are not this ticket's price.
+        if out.status == "pricing" and history and history[0].id not in fares.other_search:
             out.price = _listed_price(ticket, shape, stored, newest_at)
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
@@ -420,10 +421,14 @@ async def load_ticket_view(
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
     _add_separate_totals(shape, legs)
     if history and any(ticket.kind == "round_trip" for ticket in shape.tickets):
-        newest = PriceSnapshot.raw_data["two_tickets"]  # type: ignore[index]
-        found = (await session.execute(select(newest).where(PriceSnapshot.id == history[0].id))).scalar_one_or_none()
+        # From the check that gave the price, so both prices are of one day.
+        saved = PriceSnapshot.raw_data["two_tickets"]  # type: ignore[index]
+        ids = {history[0].id, current_id or history[0].id}
+        found = await session.execute(select(PriceSnapshot.id, saved).where(PriceSnapshot.id.in_(ids)))  # type: ignore[attr-defined]
+        by_check = {sid: value for sid, value in found.all()}
         for ticket, out in zip(shape.tickets, tickets, strict=True):
-            out.two_tickets = two_ticket_fare(found, shape.legs_of(ticket.id), out, fares.search)
+            check = history[0].id if out.status == "pricing" or current_id is None else current_id
+            out.two_tickets = two_ticket_fare(by_check[check], shape.legs_of(ticket.id), out, fares.search, removed)
 
     return TicketView(
         legs=legs,

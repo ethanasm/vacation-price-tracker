@@ -28,10 +28,10 @@ BA285 = _row("2027-06-20:BA285", "599", "2027-06-20T10:45:00+01:00", "2027-06-20
 SAVED = {str(TICKET): {"search": "s", "provider": "skiplagged", "outbound": [BA284, VS20], "return": [BA285]}}
 
 
-def _fare(price="1353", status="ok", out=None, ret=None, saved=SAVED, kind="round_trip", search="s"):
+def _fare(price="1353", status="ok", out=None, ret=None, saved=SAVED, kind="round_trip", search="s", removed=()):
     legs = [SimpleNamespace(id=OUT, picked_key=out), SimpleNamespace(id=RET, picked_key=ret)]
     ticket = TripTicketOut(id=TICKET, position=0, kind=kind, price=price, status=status)
-    return two_ticket_fare(saved, legs, ticket, search)
+    return two_ticket_fare(saved, legs, ticket, search, frozenset(removed))
 
 
 def test_the_cheapest_two_tickets_name_both_flights_and_the_savings():
@@ -46,6 +46,14 @@ def test_the_cheapest_two_tickets_name_both_flights_and_the_savings():
 def test_a_pick_is_priced_as_itself():
     assert _fare(out=VS20["key"]).total == Decimal("1276")
     assert _fare(out="2027-06-10:ZZ1") is None
+
+
+def test_removed_flights_and_pairs_are_not_offered_unless_picked():
+    pair = f"f1:{BA284['key']}|{BA285['key']}"
+    for removed in (pair, f"f1:{BA284['key']}|rt", f"f1:{BA284['key']}"):
+        assert _fare(removed=[removed]).flights[0].label == "VS20"
+    assert _fare(removed=[f"f1:{BA285['key']}"]) is None
+    assert _fare(removed=[pair], out=BA284["key"], ret=BA285["key"]).total == Decimal("1162")
 
 
 def test_only_shown_when_cheaper_or_when_one_ticket_has_no_fare():
@@ -71,9 +79,8 @@ def test_one_way_list_keeps_each_flight_once_cheapest_first():
         {**VS20, "segments": []},
         {**BA284, "price": "700", "segments": []},
         {**BA284, "segments": []},
-        {**BA285, "segments": []},
     ]
-    listed = one_way_list(options, frozenset({BA285["key"]}))
+    listed = one_way_list(options)
     assert [(o["key"], o["price"]) for o in listed] == [(BA284["key"], "563"), (VS20["key"], "677")]
     assert "segments" not in listed[0]
 

@@ -501,6 +501,11 @@ async def test_checks_from_before_one_ticket_pricing_are_history_of_their_own(ap
     await _fares(test_session, trip, old, {"search": search_digest(1, {}), "": "1162"})
     body = _detail(api, trip)
     assert body["trip"]["tickets"][0]["status"] == "pending" and body["trip"]["flight_series_since"] is None
+    # A pick made now is not given the old list's price either.
+    assert _pick(api, trip, 0, f"{OUT}:UA837").status_code == 200
+    [ticket] = _detail(api, trip)["trip"]["tickets"]
+    assert (ticket["status"], ticket["price"], ticket["two_tickets"]) == ("pricing", None, None)
+    assert _pick(api, trip, 0, None).status_code == 200
 
     new = await _check(test_session, trip, at=now, price="1353.00")
     await _fares(test_session, trip, new, {"": "1353"})

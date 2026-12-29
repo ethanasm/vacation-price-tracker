@@ -74,7 +74,7 @@ Flights are priced per ticket. A ticket is a set of legs bought together: `one_w
 
 - **One-way:** asks the source named by the `flight_provider` setting (`skiplagged`, `kiwi` or `fast_flights`; default `skiplagged`). A rate limit or a temporary failure moves on to the other two.
 - **Round trip:** asks Google first, whatever the setting says, because Google prices each return flight for the chosen outbound. If Google fails, or the user's daily Google share is used up, it asks Skiplagged, then Kiwi.
-  Its price is always one ticket. Two one-way searches (Skiplagged, then Kiwi) find what two tickets cost, and trip detail shows that apart when it is cheaper.
+  Its price is one ticket's, except from Kiwi, which does not say, so that price is labeled "may be two tickets". Two one-way searches (Skiplagged, then Kiwi) find what two tickets cost, and trip detail shows that apart when it is cheaper.
 - **Multi-city:** asks ITA Matrix only. No other free source sells the same ticket, so a failure marks the ticket failed. It is never priced from separate fares.
 - **Assistant search:** asks the `flight_provider` source only. The user is there to try again.
 

@@ -2820,7 +2820,7 @@ async def test_a_picks_one_way_fare_older_than_an_hour_is_not_kept(worker_db):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("price", "level"), [("1446.00", None), ("1200.00", "low")])
+@pytest.mark.parametrize(("price", "level"), [("1446.00", None), ("1200.00", "low"), (None, None)])
 async def test_save_keeps_two_tickets_and_checks_googles_low_against_the_one_ticket(worker_db, price, level):
     from app.models.price_snapshot import PriceSnapshot
 
@@ -2834,9 +2834,16 @@ async def test_save_keeps_two_tickets_and_checks_googles_low_against_the_one_tic
     assert row.route_insights["price_level"] == level and row.route_insights["typical_high"] == 1450
 
 
-def test_route_insights_stand_for_a_trip_that_is_not_one_round_trip():
+@pytest.mark.asyncio
+async def test_route_insights_stand_for_a_trip_that_is_not_one_round_trip(worker_db):
+    from app.models.trip_leg import TripTicket
+
+    _, ticket_id, _ = await _trip_with_legs(worker_db)
     low = {"price_level": "low"}
-    matrix = {"boards": [{}, {}], "provider": "ita_matrix", "cheapest_price": None}
-    one_way = {"boards": [{}], "provider": "fast_flights", "cheapest_price": "900"}
-    for results in (None, [matrix], [one_way], [one_way, one_way]):
-        assert pc._route_insights_for(low, results) is low
+    result = {"ticket_id": ticket_id, "cheapest_price": None}
+    async with worker_db() as session:
+        ticket = await session.get(TripTicket, uuid.UUID(ticket_id))
+        assert (await pc._route_insights_for(session, low, [result]))["price_level"] is None
+        ticket.kind = "one_way"
+        for results in (None, [result], [result, result]):
+            assert await pc._route_insights_for(session, low, results) is low
