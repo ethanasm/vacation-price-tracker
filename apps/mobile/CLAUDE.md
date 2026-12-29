@@ -1,6 +1,6 @@
 # Vacation Price Tracker Mobile (`apps/mobile`)
 
-Expo SDK 57 + Expo Router app (iOS + Android). Read the
+Expo SDK 58 + Expo Router app (iOS + Android). Read the
 [repo-root `CLAUDE.md`](../../CLAUDE.md) first for project-wide conventions and
 the **Cross-platform parity** rules; this file covers what's specific to the
 mobile app.
@@ -35,20 +35,9 @@ mobile app.
     it. `scripts/patch-overpass-fonts.py` (repo root) rebuilds them, and the
     web's `src/app/fonts/` copies, from that package. `env.ts` —
     `EXPO_PUBLIC_*` access.
-- `plugins/` — local config plugins. `with-ios-scene-lifecycle.js` adopts the
-  UIScene life cycle at prebuild (wires expo's `ExpoAppSceneDelegate` into the
-  SDK 57 template); without it, iOS 27 SDK builds crash at launch on iOS 27.
-  **Delete it when upgrading to Expo SDK 58+**, whose template does this
-  itself: prebuild fails with a "delete this plugin" error once the template
-  adopts UIScene, and with a mismatch error if the AppDelegate changes shape.
-- `eas.json` pins `build.base.ios.image` to `macos-tahoe-26.6-xcode-27.2`
-  (every profile inherits it). EAS's default `auto` image for SDK 57 is
-  Xcode 26.6 with the iOS 26 SDK, and an iOS 26 SDK build runs on iPhone Duo
-  in compatibility mode instead of using the full display. The pin depends on
-  the scene plugin above: without it, Xcode 27 builds crash at launch on
-  iOS 27. `ios.cocoapods` is pinned to 1.16.2, the version the local Xcode
-  27.2 builds were tested with. On Expo SDK 58, delete the image and
-  CocoaPods pins and the scene plugin, and go back to the `auto` image.
+- `eas.json` sets no iOS image, so EAS picks its `auto` image for the SDK
+  (Xcode 27.x for SDK 58). The SDK 58 template adopts the UIScene life cycle
+  itself, which iOS 27 builds need to launch; don't add a config plugin for it.
 - `e2e/flows/` — Maestro flow YAML. `redesign-shots.yaml` is a no-op unless
   run with `-e SHOTS=true`; drive it with `e2e/scripts/redesign-shots.sh`
   (iOS simulators, both schemes and orientations, large-text pass; output in
@@ -132,6 +121,13 @@ and skip Android `lintVital*` tasks. Emulator-facing builds keep x86_64. No
 automated build runs Android lint any more (the mobile.yml e2e build already
 skipped it), so after bumping a native dependency run
 `./gradlew :app:lintRelease` locally from a prebuilt `android/`.
+
+**R8** shrinks and obfuscates Android release builds by default since SDK 58.
+A library that uses reflection can then crash in release builds only; add its
+keep rules with `expo-build-properties` (`android.extraProguardRules`). The
+e2e APK is a release build, so the Maestro job catches crashes on the screens
+it opens. It does not cover real Google sign-in, notifications or OTA updates;
+check those by hand on a store build.
 
 ## Test coverage
 

@@ -13,10 +13,10 @@ ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/opt/android-sdk}"
 CMDLINE_TOOLS_VERSION="${CMDLINE_TOOLS_VERSION:-13114758}"
 SYSTEM_IMAGE="${SYSTEM_IMAGE:-system-images;android-34;google_apis;x86_64}"
 PLATFORM="${PLATFORM:-platforms;android-34}"
-# Match what Expo SDK 56's prebuild emits (apps/mobile/android/build.gradle ext
-# block). Keep in sync when bumping Expo.
-BUILD_TOOLS="${BUILD_TOOLS:-build-tools;36.0.0}"
-COMPILE_PLATFORM="${COMPILE_PLATFORM:-platforms;android-36}"
+# Match what Expo SDK 58 builds with (React Native's gradle/libs.versions.toml:
+# compileSdk, buildTools, ndkVersion). Keep in sync when bumping Expo.
+BUILD_TOOLS="${BUILD_TOOLS:-build-tools;37.0.0}"
+COMPILE_PLATFORM="${COMPILE_PLATFORM:-platforms;android-37.0}"
 NDK="${NDK:-ndk;27.1.12297006}"
 AVD_NAME="${AVD_NAME:-vpt_e2e}"
 

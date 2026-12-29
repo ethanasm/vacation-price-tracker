@@ -97,7 +97,7 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
 
 ### Prerequisites
 - Python 3.12+
-- Node.js 18+ (for frontend)
+- Node.js 22.13+ (for frontend and mobile)
 - pnpm 9+ (frontend package manager)
 - [uv](https://github.com/astral-sh/uv) (Python package manager)
 - Docker & Docker Compose (for services)
