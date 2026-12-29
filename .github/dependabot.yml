@@ -11,7 +11,9 @@
 # `javascript` and `python` groups. Major versions get their own PRs, and so do
 # the package families that must move together (Radix, Expo). Dependabot raises
 # the majors it left out of a group once that group's PR is merged or closed,
-# so an open bundle can hide a waiting major.
+# so an open bundle can hide a waiting major. A package with a major available
+# gets only the major PR, not its minor or patch updates, until that major is
+# merged or held with an `ignore` rule.
 version: 2
 updates:
   # ---- JS / TS: root pnpm workspace (apps/web, apps/mobile, apps/worker JS) ----
@@ -174,6 +176,10 @@ updates:
       python:
         patterns:
           - "*"
+        # A fast-flights bump needs a manual live check that CI does not run
+        # (apps/api/scripts/check_selected_outbound.py), so it gets its own PR.
+        exclude-patterns:
+          - "fast-flights"
         update-types:
           - "minor"
           - "patch"
