@@ -237,7 +237,10 @@ API today. The one budget users share is the app's daily Groq limit, next.
   template text. It does not log `cost.cap.reached`, which is about one user.
   Refusals log `budget.breaker_rejected` with `metric: groq_usd`. Use is logged as
   `limit.usage` / `limit.warning` (80%) with `limit: groq_spend_usd_day`, and the
-  daily health check reports it as `groq_budget`. It is far below the paid
+  daily health check reports yesterday's as `groq_budget`. Logged use counts
+  finished calls only, so it excludes the holds of calls still running. When only
+  those holds are in the way, the refusal is a 503 "busy, try again in a minute"
+  instead of the pause. It is far below the paid
   backstop, so it is the one that binds. Raise it together with Groq's own
   monthly limit.
 
@@ -329,7 +332,7 @@ API today. The one budget users share is the app's daily Groq limit, next.
   `groq_spend_usd` (month), `resend_emails_day` and `resend_emails_month` are this
   app's own counts (`scope: app`) against `GROQ_MONTHLY_USD_LIMIT`,
   `RESEND_DAILY_EMAIL_LIMIT` and `RESEND_MONTHLY_EMAIL_LIMIT`. `groq_spend_usd_day` is the app's own daily
-  Groq limit, read from its counter. The `*_calls` limits
+  Groq limit, counting finished calls. The `*_calls` limits
   are the global backstops above: those providers publish no limit, so 100% is our
   ceiling, not theirs. A `scope: app` warning sees this app's share only, so add
   the apps' `limit.usage` lines up for the account's total. Counts live in Redis

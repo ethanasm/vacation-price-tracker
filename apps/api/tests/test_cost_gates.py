@@ -134,9 +134,10 @@ def _new_trip(client, name: str) -> str:
     ],
 )
 async def test_chat_is_refused_with_daily_limit_reached_once_the_user_is_at_the_cap(
-    client_with_csrf, test_session, path, body
+    client_with_csrf, test_session, path, body, monkeypatch
 ):
     """429 with the problem type and `limit` both clients key their limit state on."""
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 10.0)  # only the per-user cap is under test
     subject = _sign_in(client_with_csrf, await _user(test_session, "capped@example.com"))
     await _use_up_dollars(subject)
 
@@ -225,7 +226,7 @@ async def test_chat_is_paused_for_everyone_once_the_apps_groq_limit_is_used_up(
     """The clients' existing daily-limit problem, with a sentence that is not about this user."""
     monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.001)
     with spend.bill_to(spend.Subject(user_id="someone-else")):
-        await spend.reserve_paid("groq", 1000)
+        await spend.settle_paid(await spend.reserve_paid("groq", 1000), 1000)
     _sign_in(client_with_csrf, await _user(test_session, "bystander@example.com"))
 
     response = client_with_csrf.post("/v1/chat/messages", json={"message": "hi"})

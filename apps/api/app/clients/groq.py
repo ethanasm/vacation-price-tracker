@@ -523,8 +523,12 @@ class GroqClient:
             if not accumulator["produced"] and not accumulator["uncertain"]:
                 await spend.release_paid(reservation)
             raise
-        self._record_generation_output(accumulator)
-        await self._settle(reservation, accumulator)
+        else:
+            self._record_generation_output(accumulator)
+            await self._settle(reservation, accumulator)
+        finally:
+            # A failed, dropped or usage-less call keeps its worst case charged.
+            await spend.keep_paid(reservation)
 
     async def _chat_with_retries(
         self, kwargs: dict[str, Any], stream: bool, accumulator: dict[str, Any]

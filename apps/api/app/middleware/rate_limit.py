@@ -281,7 +281,7 @@ async def _paid_limits_refusal(request: Request) -> Response | None:
     path = request.url.path
     try:
         tripped = await spend.paid_backstop_tripped()
-        paused = await spend.groq_limit_reached()
+        groq_error = await spend.groq_limit_error()
     except MeterUnavailable:
         logger.warning(
             "Usage meter unavailable; rejecting chat on %s",
@@ -289,7 +289,7 @@ async def _paid_limits_refusal(request: Request) -> Response | None:
             extra={"event": "spend.meter_unavailable", "path": path},
         )
         return _meter_unavailable_response(path)
-    if not tripped and not paused:
+    if not tripped and groq_error is None:
         return None
     metric = spend.GLOBAL_USD if tripped else spend.GROQ_USD
     logger.warning(
@@ -298,9 +298,9 @@ async def _paid_limits_refusal(request: Request) -> Response | None:
         path,
         extra={"event": "budget.breaker_rejected", "metric": metric, "path": path},
     )
-    if tripped:
+    if groq_error is None or tripped:
         return _budget_response(_seconds_to_utc_midnight(), path)
-    return problem_details_response(spend.ai_paused_error(), request)
+    return problem_details_response(groq_error, request)
 
 
 async def _check_daily_ceilings(request: Request, identifier: str) -> Response | None:

@@ -631,7 +631,7 @@ async def process_chat_with_tools(
                 return
 
         except DailyLimitReached as e:
-            # The user's own daily allowance ran out, before this call or between
+            # A daily allowance (the user's own or the app's) ran out, before this call or between
             # tool rounds. Clients show their "daily limit reached" state on the code.
             yield ChatChunk.error_chunk(
                 str(e.detail), code="daily_limit_reached", retry_after=e.retry_after

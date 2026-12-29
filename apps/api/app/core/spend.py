@@ -114,6 +114,9 @@ FLAT_CALL_PRICES: dict[str, float] = {}
 #: The ``api`` name Groq calls are charged under.
 GROQ = "groq"
 
+#: Suggested wait when only calls still running fill the app's daily Groq limit.
+GROQ_BUSY_RETRY_SECONDS = 60
+
 #: Tokens the provider's chat template adds on top of the request we serialize.
 TEMPLATE_TOKEN_ALLOWANCE = 512
 
@@ -326,17 +329,19 @@ def _assistant_limit_error(retry_after: int | None = None) -> DailyLimitReached:
     )
 
 
-def ai_paused_error(retry_after: int | None = None) -> DailyLimitReached:
+def ai_paused_error() -> DailyLimitReached:
     """The whole app's daily Groq limit is used up.
 
     The same error as a user's own limit, with its own sentence: web and mobile
     already show that sentence and the local reset time.
     """
-    return DailyLimitReached(
+    error = DailyLimitReached(
         "assistant",
-        retry_after if retry_after is not None else _seconds_to_utc_midnight(),
+        _seconds_to_utc_midnight(),
         "The assistant is paused for everyone because the app reached today's AI limit.",
     )
+    error.app_wide = True
+    return error
 
 
 def _price_check_limit_error(retry_after: int | None = None) -> DailyLimitReached:
@@ -487,20 +492,39 @@ async def _count_account_spend(api: str, day: str, delta_micros: int) -> None:
         )
 
 
-async def _report_groq_day() -> None:
-    """Log how much of the app's daily Groq limit is used (reporting only). Never raises."""
-    try:
-        report = await _governor(_groq_usd_limit()).status()
-    except Exception as exc:
-        logger.warning(
-            "Could not read the app's daily Groq spend",
-            exc_info=exc,
-            extra={"event": "limit.usage_failed", "limit": limits.GROQ_SPEND_DAY},
+async def _count_groq_day(reservation: PaidReservation, micros: int) -> None:
+    """Add a finished call to the day's logged Groq use (reporting only).
+
+    Counted when a call ends, not when it is held: the limit's own counter also
+    includes the worst case of every call still running.
+    """
+    if reservation.api == GROQ and not reservation.closed:
+        reservation.closed = True
+        await limits.count(
+            limits.GROQ_SPEND_DAY,
+            micros,
+            settings.groq_daily_usd_limit_micros,
+            now=datetime.strptime(reservation.day, "%Y%m%d").replace(tzinfo=UTC),
         )
-        return
-    await limits.observe(
-        limits.GROQ_SPEND_DAY, int(report[GROQ_USD]["total"]), settings.groq_daily_usd_limit_micros
-    )
+
+
+async def keep_paid(reservation: PaidReservation) -> None:
+    """End a call whose real cost is unknown: the worst case stays charged. No-op once settled."""
+    await _count_groq_day(reservation, reservation.amount)
+
+
+async def _groq_refusal(estimate_micros: int) -> AppError:
+    """Why ``estimate_micros`` does not fit under the app's daily Groq limit.
+
+    Paused until midnight UTC when finished calls leave no room for it. When only
+    calls still running are in the way, room comes back in seconds, so: busy.
+    """
+    settled = await limits.used_today(limits.GROQ_SPEND_DAY)
+    if settled is not None and settled + estimate_micros <= settings.groq_daily_usd_limit_micros:
+        return GlobalBudgetExceeded(
+            "The assistant is busy right now. Please try again in a minute.", retry_after=GROQ_BUSY_RETRY_SECONDS
+        )
+    return ai_paused_error()
 
 
 # --- Paid APIs --------------------------------------------------------------------
@@ -519,6 +543,8 @@ class PaidReservation:
     #: The UTC day the reservation was taken on, and what the ledger holds for it.
     day: str = field(default_factory=utc_day)
     recorded: int = 0
+    #: The call has ended and its cost is in the day's logged Groq use.
+    closed: bool = False
 
 
 async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
@@ -529,8 +555,9 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
     Raises:
         UnattributedSpend: no subject is bound.
         DailyLimitReached: the estimate does not fit under the user's cap, or
-            under the app's daily Groq limit.
-        GlobalBudgetExceeded: the estimate does not fit under the backstop.
+            under what the app's daily Groq limit has left.
+        GlobalBudgetExceeded: the estimate does not fit under the backstop, or
+            fits under the Groq limit only once calls still running finish.
         MeterUnavailable: Redis cannot answer.
     """
     subject = _require_subject(api)
@@ -558,8 +585,7 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
             extra={"event": "budget.breaker_rejected", "metric": exc.limit_name, "api": api},
         )
         if exc.limit_name == GROQ_USD:
-            await _report_groq_day()
-            raise ai_paused_error(exc.retry_after) from exc
+            raise await _groq_refusal(estimate_micros) from exc
         raise _breaker_error() from exc
     except LimitExceeded as exc:
         await _note_cap_reached(subject, api)
@@ -600,8 +626,7 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
     await _ledger_add(reservation.subject, reservation.day, delta)
     await _count_account_spend(reservation.api, reservation.day, delta)
     reservation.recorded = actual_micros
-    if reservation.groq is not None:
-        await _report_groq_day()
+    await _count_groq_day(reservation, actual_micros)
     logger.info(
         "Paid call metered",
         extra={
@@ -653,7 +678,7 @@ async def ensure_paid_budget(subject: Subject) -> None:
     if report[GLOBAL_USD]["remaining"] <= 0:
         raise _breaker_error()
     if report[GROQ_USD]["remaining"] <= 0:
-        raise ai_paused_error()
+        raise await _groq_refusal(1)
     if not subject.exempt and report[USER_USD]["remaining"] <= 0:
         await _note_cap_reached(subject, "request")
         raise _assistant_limit_error()
@@ -672,8 +697,8 @@ async def paid_backstop_tripped() -> bool:
     return report[GLOBAL_USD]["remaining"] <= 0
 
 
-async def groq_limit_reached() -> bool:
-    """Whether the app's daily Groq limit is used up (read-only).
+async def groq_limit_error() -> AppError | None:
+    """The refusal to give when the app's daily Groq limit is used up, else None (read-only).
 
     Raises:
         MeterUnavailable: Redis cannot answer.
@@ -682,7 +707,7 @@ async def groq_limit_reached() -> bool:
         report = await _governor(_groq_usd_limit()).status()
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
-    return report[GROQ_USD]["remaining"] <= 0
+    return await _groq_refusal(1) if report[GROQ_USD]["remaining"] <= 0 else None
 
 
 async def paid_spend_today(subject: Subject) -> int:

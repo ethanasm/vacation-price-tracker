@@ -939,15 +939,15 @@ async def test_chat_is_paused_and_refunded_when_the_apps_groq_limit_is_used_up(m
     async def no():
         return False
 
-    async def yes():
-        return True
+    async def paused():
+        return rate_limit_module.spend.ai_paused_error()
 
     async def mock_release(identifier, resource, **kwargs):
         refunded.append(resource)
 
     monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
     monkeypatch.setattr(rate_limit_module.spend, "paid_backstop_tripped", no)
-    monkeypatch.setattr(rate_limit_module.spend, "groq_limit_reached", yes)
+    monkeypatch.setattr(rate_limit_module.spend, "groq_limit_error", paused)
     monkeypatch.setattr(rate_limit_module, "release_daily_quota", mock_release)
 
     result = await _check_daily_ceilings(_make_request(method="POST", path="/v1/chat/messages"), "user:abc")

@@ -99,7 +99,7 @@ Which flight source is asked depends on the ticket. This is the default, with th
 
 - **Switching source.** An admin changes `flight_provider` (`skiplagged`, `kiwi` or `fast_flights`) in Settings, with no redeploy. The assistant's flight search uses it too, without falling back.
 - **Whose price it is.** Each snapshot records its source. "Any drop" alerts skip a check whose source changed, because that difference is not a price drop.
-- **Limits.** Each user has a daily budget of provider calls, and one user's paid API use (today only Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default.
+- **Limits.** Each user has a daily budget of provider calls, and one user's paid API use (today only Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default. The whole app may spend `GROQ_DAILY_USD_LIMIT` on Groq, also $0.50 a day; past that the assistant pauses for everyone until midnight UTC.
 - **Turning multi-city off.** With the `multi_city_trips` flag off, multi-city trips keep updating only their hotel, picking flights is unavailable, and round trips follow the one-way row.
 
 ### What the assistant can do

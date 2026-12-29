@@ -58,7 +58,8 @@ class LimitSpec:
 
 #: Every limit reported. The ``*_calls`` names are the global backstop metrics of
 #: ``app.core.quota``: those providers publish no limit, so ``cap`` is our own ceiling.
-#: ``GROQ_SPEND_DAY`` is our own too: the daily limit ``app.core.spend`` enforces.
+#: ``GROQ_SPEND_DAY`` is our own too: finished calls against the daily limit that
+#: ``app.core.spend`` enforces.
 LIMITS: dict[str, LimitSpec] = {
     GROQ_REQUESTS: LimitSpec(scope="account"),
     GROQ_SPEND: LimitSpec(window="month", divisor=1_000_000),
@@ -227,6 +228,21 @@ async def observe(name: str, used: int, cap: int, *, model: str | None = None, n
         await _report(field, used, cap, period)
     except Exception as exc:
         _log_failure(name, exc)
+
+
+async def used_on(name: str, day: datetime) -> tuple[int, int] | None:
+    """``(used, cap)`` of a limit in the period holding ``day``, or None if it was not used."""
+    return (await _store.totals(_period(LIMITS[name].window, day))).get(name)
+
+
+async def used_today(name: str) -> int | None:
+    """Use of a limit so far in the current period. None when it cannot be read."""
+    try:
+        found = await used_on(name, datetime.now(UTC))
+    except Exception as exc:
+        _log_failure(name, exc)
+        return None
+    return found[0] if found else 0
 
 
 async def observe_groq_headers(headers: Mapping[str, str], model: str) -> None:
