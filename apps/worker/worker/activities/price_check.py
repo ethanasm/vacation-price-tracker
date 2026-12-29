@@ -615,6 +615,9 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
             "error": None,
         }
 
+    # Saved with the snapshot: a hotel price only compares with one for the same nights.
+    stay = {"check_in": checkin, "check_out": checkout}
+
     if settings.mock_skiplagged_api:
         logger.info(
             "Using mock Skiplagged hotels for trip_id=%s",
@@ -633,7 +636,7 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
         offers = _extract_skiplagged_hotel_offers(response)
         return {
             "offers": offers,
-            "raw": _normalize_raw(response, "skiplagged_mock"),
+            "raw": {**_normalize_raw(response, "skiplagged_mock"), **stay},
             "error": None,
         }
 
@@ -691,8 +694,8 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
         try:
             detail = await client.get_hotel_details(
                 hotel_id=hotel.id,
-                checkin=trip["depart_date"],
-                checkout=trip["return_date"],
+                checkin=checkin,
+                checkout=checkout,
                 adults=adults,
                 rooms=hotel_prefs["rooms"],
             )
@@ -722,7 +725,7 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
     )
     return {
         "offers": offers,
-        "raw": {"provider": "skiplagged", "total_results": hotel_result.total_results},
+        "raw": {"provider": "skiplagged", "total_results": hotel_result.total_results, **stay},
         # Set when a later search page failed and only earlier pages came back,
         # so the snapshot is marked degraded and a retry can replace it.
         "error": hotel_result.error,
