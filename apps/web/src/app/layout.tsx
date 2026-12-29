@@ -1,28 +1,15 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
 import { AuthProvider } from "../context/AuthContext";
 import { FeaturesProvider } from "../context/FeaturesContext";
 import { ThemeProvider } from "../context/ThemeContext";
 import { SSEProvider } from "../lib/sse-provider";
 import { Toaster } from "../components/ui/sonner";
+import { body } from "./fonts";
 import "./globals.css";
 import styles from "./layout.module.css";
 
-// Overpass, self-hosted: the upstream font gives the " · " separator no
-// width, so these files are patched (scripts/patch-overpass-fonts.py).
-const body = localFont({
-  src: [
-    { path: "./fonts/overpass-500.woff2", weight: "500", style: "normal" },
-    { path: "./fonts/overpass-600.woff2", weight: "600", style: "normal" },
-    { path: "./fonts/overpass-700.woff2", weight: "700", style: "normal" },
-    { path: "./fonts/overpass-800.woff2", weight: "800", style: "normal" },
-    { path: "./fonts/overpass-900.woff2", weight: "900", style: "normal" },
-  ],
-  variable: "--font-body",
-});
-
 export const metadata: Metadata = {
-  // Link previews need absolute image URLs. Inlined when the image is built.
+  // Link previews need absolute image URLs. Set when the image is built.
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://localhost:3000"),
   title: "Vacation Price Tracker",
   description: "Track flight and hotel prices for your next trip.",

@@ -8,6 +8,10 @@ import { securityHeaders } from "./security-headers.mjs";
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const hasWorkspace = existsSync(`${workspaceRoot}/pnpm-workspace.yaml`);
 
+if (process.argv.includes("build") && !process.env.NEXT_PUBLIC_SITE_URL) {
+  console.warn("NEXT_PUBLIC_SITE_URL is not set: link preview images will point at https://localhost:3000.");
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,

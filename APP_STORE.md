@@ -21,7 +21,9 @@ These can stop a release, so settle them before the rest.
   | ITA Matrix | Multi-city tickets | None. Left out of the App Store version (next section). |
 
   Read both sets of terms, ask Skiplagged and Kiwi.com in writing, and keep the
-  answers. Decide whether the App Store version runs without Google Flights.
+  answers. Decide whether the App Store version runs without Google Flights. That
+  needs code: round trips ask Google first whatever `flight_provider` says, and
+  failover can reach it too.
 - [ ] **Airline logos and hotel photos.** Logos load from Kiwi.com's image server
   and photos from the hotel search results. Guideline 5.2.1 bars protected
   material used without permission. Confirm the rights, or show plain airline
@@ -48,9 +50,10 @@ These can stop a release, so settle them before the rest.
 - [ ] **Permission before AI chat.**
   [Guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/)
   requires explicit permission before personal data goes to third-party AI, and
-  naming who receives it. The assistant sends Groq the message, the account's
-  email address and the trip list, and Langfuse records each request. The home
-  page summary also goes to Groq. Ask before the first use of either, and keep
+  naming who receives it. The assistant sends Groq the message, the recent
+  conversation, the account's email address and creation date, the trips with what
+  was bought, and search results. Langfuse records all of that. The home page
+  summary also goes to Groq. The privacy policy has the full list. Ask before the first use of either, and keep
   both working or hidden when the answer is no. Consider not sending the email
   address at all.
 - [ ] **Reviewer access.** Guideline 2.1(a) asks for a working demo account when
@@ -68,6 +71,10 @@ These can stop a release, so settle them before the rest.
   the contact address and answers to common questions, and link it from Settings.
 - [ ] **Legal links before sign-in.** On mobile they are only in Settings, which
   needs an account. Add Privacy and Terms to the sign-in screen, as the website has.
+
+- [ ] **Price alerts on.** The listing promises them, and the `push_notifications`
+  and `email_notifications` flags start off. Confirm both are on in production and
+  that a real price drop reaches a real iPhone.
 
 ## Privacy and legal
 
@@ -129,9 +136,10 @@ Use the release candidate from TestFlight.
 - [ ] Encryption declaration. The app declares no non-exempt encryption
   (`usesNonExemptEncryption: false`). Recheck it if dependencies change.
 - [ ] App Review contact name, email and phone number.
-- [ ] Set the version to 1.0.0 in `apps/mobile/app.config.ts` in its own PR. The
-  release workflow keeps a version set by hand. See
-  [mobile CI/CD](docs/mobile-cicd.md).
+- [ ] Set the version to 1.0.0 in `apps/mobile/app.config.ts` in its own PR, after
+  the `production` channel work above, because merging it starts a release build.
+  The workflow keeps a hand-set version for that build only, so use `bump: none`
+  for any later 1.0.0 build. See [mobile CI/CD](docs/mobile-cicd.md).
 - [ ] Submit for review separately, after everything above.
 
 ## Store listing draft
