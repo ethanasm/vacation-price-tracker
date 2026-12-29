@@ -339,3 +339,37 @@ def test_user_approved_migration_adds_and_drops_column() -> None:
             module.downgrade()
             assert "approved" not in {c["name"] for c in sa.inspect(conn).get_columns("users")}
 
+
+
+def test_snapshot_ticket_fares_migration_creates_and_drops_table() -> None:
+    """Run 020's upgrade/downgrade against a throwaway SQLite database."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261229_000000_snapshot_ticket_fares.py"
+    spec = importlib.util.spec_from_file_location("snapshot_ticket_fares", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "020_snapshot_ticket_fares"
+    assert module.down_revision == "019_user_approved"
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        for parent in ("trips", "price_snapshots", "trip_tickets"):
+            conn.execute(sa.text(f"CREATE TABLE {parent} (id CHAR(32) PRIMARY KEY)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            inspector = sa.inspect(conn)
+            pk = inspector.get_pk_constraint("snapshot_ticket_fares")["constrained_columns"]
+            assert pk == ["snapshot_id", "ticket_id"]
+            fares = {c["name"]: c for c in inspector.get_columns("snapshot_ticket_fares")}["fares"]
+            assert fares["nullable"] is False
+            assert "ix_snapshot_ticket_fares_ticket_created" in {
+                i["name"] for i in inspector.get_indexes("snapshot_ticket_fares")
+            }
+            module.downgrade()
+            assert "snapshot_ticket_fares" not in sa.inspect(conn).get_table_names()
