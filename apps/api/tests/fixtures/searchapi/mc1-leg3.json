@@ -1,0 +1,289 @@
+{
+ "best_flights": [],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "duration": 100,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1844",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "ATH",
+      "name": "Athens International Airport \"Eleftherios Venizelos\"",
+      "date": "2027-05-22",
+      "time": "10:25"
+     },
+     "arrival_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-22",
+      "time": "12:05"
+     }
+    },
+    {
+     "duration": 820,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 79",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-22",
+      "time": "13:15"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-22",
+      "time": "16:55"
+     }
+    }
+   ],
+   "total_duration": 990,
+   "price": 1406,
+   "booking_token": "mc1-leg3-0"
+  },
+  {
+   "flights": [
+    {
+     "duration": 95,
+     "airline": "Aegean",
+     "flight_number": "A3 990",
+     "travel_class": "Business",
+     "ticket_also_sold_by": [
+      "Turkish Airlines"
+     ],
+     "departure_airport": {
+      "id": "ATH",
+      "name": "Athens International Airport \"Eleftherios Venizelos\"",
+      "date": "2027-05-22",
+      "time": "08:00"
+     },
+     "arrival_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-22",
+      "time": "09:35"
+     }
+    },
+    {
+     "duration": 820,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 79",
+     "travel_class": "Business",
+     "departure_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-22",
+      "time": "13:15"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-22",
+      "time": "16:55"
+     }
+    }
+   ],
+   "total_duration": 1135,
+   "price": 7510,
+   "booking_token": "mc1-leg3-1"
+  }
+ ],
+ "airlines": {
+  "airlines": [
+   {
+    "code": "A3",
+    "name": "Aegean"
+   },
+   {
+    "code": "EI",
+    "name": "Aer Lingus"
+   },
+   {
+    "code": "AC",
+    "name": "Air Canada"
+   },
+   {
+    "code": "CA",
+    "name": "Air China"
+   },
+   {
+    "code": "UX",
+    "name": "Air Europa"
+   },
+   {
+    "code": "AF",
+    "name": "Air France"
+   },
+   {
+    "code": "NZ",
+    "name": "Air New Zealand"
+   },
+   {
+    "code": "JU",
+    "name": "Air Serbia"
+   },
+   {
+    "code": "AS",
+    "name": "Alaska"
+   },
+   {
+    "code": "AA",
+    "name": "American"
+   },
+   {
+    "code": "OS",
+    "name": "Austrian"
+   },
+   {
+    "code": "BA",
+    "name": "British Airways"
+   },
+   {
+    "code": "SN",
+    "name": "Brussels Airlines"
+   },
+   {
+    "code": "MU",
+    "name": "China Eastern"
+   },
+   {
+    "code": "DE",
+    "name": "Condor"
+   },
+   {
+    "code": "DL",
+    "name": "Delta"
+   },
+   {
+    "code": "LY",
+    "name": "El Al"
+   },
+   {
+    "code": "EK",
+    "name": "Emirates"
+   },
+   {
+    "code": "ET",
+    "name": "Ethiopian"
+   },
+   {
+    "code": "AY",
+    "name": "Finnair"
+   },
+   {
+    "code": "GF",
+    "name": "Gulf Air"
+   },
+   {
+    "code": "HU",
+    "name": "Hainan"
+   },
+   {
+    "code": "IB",
+    "name": "Iberia"
+   },
+   {
+    "code": "FI",
+    "name": "Icelandair"
+   },
+   {
+    "code": "AZ",
+    "name": "ITA"
+   },
+   {
+    "code": "B6",
+    "name": "JetBlue"
+   },
+   {
+    "code": "KL",
+    "name": "KLM"
+   },
+   {
+    "code": "LO",
+    "name": "LOT"
+   },
+   {
+    "code": "LH",
+    "name": "Lufthansa"
+   },
+   {
+    "code": "MH",
+    "name": "Malaysia Airlines"
+   },
+   {
+    "code": "PK",
+    "name": "Pakistan International Airlines"
+   },
+   {
+    "code": "QR",
+    "name": "Qatar Airways"
+   },
+   {
+    "code": "RJ",
+    "name": "Royal Jordanian"
+   },
+   {
+    "code": "SV",
+    "name": "Saudia"
+   },
+   {
+    "code": "SK",
+    "name": "Scandinavian Airlines"
+   },
+   {
+    "code": "3U",
+    "name": "Sichuan Airlines"
+   },
+   {
+    "code": "SQ",
+    "name": "Singapore Airlines"
+   },
+   {
+    "code": "GQ",
+    "name": "SKY express"
+   },
+   {
+    "code": "WN",
+    "name": "Southwest"
+   },
+   {
+    "code": "SY",
+    "name": "Sun Country Airlines"
+   },
+   {
+    "code": "LX",
+    "name": "SWISS"
+   },
+   {
+    "code": "TP",
+    "name": "Tap Air Portugal"
+   },
+   {
+    "code": "RO",
+    "name": "TAROM"
+   },
+   {
+    "code": "TK",
+    "name": "Turkish Airlines"
+   },
+   {
+    "code": "UA",
+    "name": "United"
+   },
+   {
+    "code": "VS",
+    "name": "Virgin Atlantic"
+   },
+   {
+    "code": "WS",
+    "name": "WestJet"
+   }
+  ]
+ },
+ "search_metadata": {
+  "request_url": "https://www.google.com/travel/flights/search?tfs=sample"
+ }
+}

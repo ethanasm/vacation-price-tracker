@@ -1,0 +1,314 @@
+{
+ "properties": [
+  {
+   "type": "vacation_rental",
+   "property_token": "hotel-0",
+   "name": "Typical apartment in the center of Lisbon, near the historic center.",
+   "price_per_night": {
+    "price": "$116",
+    "extracted_price": 116
+   },
+   "total_price": {
+    "price": "$1,043",
+    "extracted_price": 1043,
+    "extracted_base_price": 1007.5,
+    "extracted_taxes": 0.0,
+    "extracted_fees": 35.31
+   },
+   "rating": 4.7258615,
+   "reviews": 116,
+   "amenities": [
+    "Balcony",
+    "Kid-friendly",
+    "Heating",
+    "Ironing board",
+    "Kitchen",
+    "Microwave",
+    "Oven stove",
+    "Cable TV",
+    "Free Wi-Fi"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "vacation_rental",
+   "property_token": "hotel-1",
+   "name": "Apartment 'LxFactory Terrace Lisbon Loft' with Terrace & Wi-Fi",
+   "price_per_night": {
+    "price": "$74",
+    "extracted_price": 74
+   },
+   "total_price": {
+    "price": "$666",
+    "extracted_price": 666,
+    "extracted_base_price": 627.03,
+    "extracted_taxes": 0.0,
+    "extracted_fees": 38.84
+   },
+   "rating": 3.5859714,
+   "reviews": 278,
+   "amenities": [
+    "Air conditioning",
+    "Balcony",
+    "Ironing board",
+    "Kitchen",
+    "Microwave",
+    "Oven stove",
+    "Patio",
+    "Smoke-free",
+    "Cable TV",
+    "Free Wi-Fi"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "vacation_rental",
+   "property_token": "hotel-2",
+   "name": "18th Century Loft",
+   "price_per_night": {
+    "price": "$219",
+    "extracted_price": 219,
+    "price_before_taxes": "$215",
+    "extracted_price_before_taxes": 215
+   },
+   "total_price": {
+    "price": "$1,974",
+    "extracted_price": 1974,
+    "price_before_taxes": "$1,935",
+    "extracted_price_before_taxes": 1935,
+    "extracted_base_price": 1788.31,
+    "extracted_taxes": 38.56,
+    "extracted_fees": 146.75
+   },
+   "rating": 4.7736316,
+   "reviews": 391,
+   "amenities": [
+    "Balcony",
+    "Kid-friendly",
+    "Heating",
+    "Hot tub",
+    "Ironing board",
+    "Kitchen",
+    "Microwave",
+    "Oven stove",
+    "Smoke-free",
+    "Cable TV",
+    "Washer",
+    "Free Wi-Fi"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "vacation_rental",
+   "property_token": "hotel-3",
+   "name": "Lisboa Vida Boa 5 charme & terrace",
+   "price_per_night": {
+    "price": "$127",
+    "extracted_price": 127
+   },
+   "total_price": {
+    "price": "$1,147",
+    "extracted_price": 1147,
+    "extracted_base_price": 916.28,
+    "extracted_taxes": 0.0,
+    "extracted_fees": 230.28
+   },
+   "rating": 4.5055246,
+   "reviews": 181,
+   "amenities": [
+    "Air conditioning",
+    "Balcony",
+    "Kid-friendly",
+    "Crib",
+    "Heating",
+    "Ironing board",
+    "Kitchen",
+    "Microwave",
+    "Outdoor grill",
+    "Oven stove",
+    "Pet-friendly",
+    "Smoke-free",
+    "Cable TV",
+    "Washer",
+    "Free Wi-Fi"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "vacation_rental",
+   "property_token": "hotel-4",
+   "name": "Under A Fig Tree Apartment",
+   "price_per_night": {
+    "price": "$81",
+    "extracted_price": 81,
+    "price_before_taxes": "$70",
+    "extracted_price_before_taxes": 70
+   },
+   "total_price": {
+    "price": "$725",
+    "extracted_price": 725,
+    "price_before_taxes": "$630",
+    "extracted_price_before_taxes": 630,
+    "extracted_base_price": 587.01,
+    "extracted_taxes": 94.96,
+    "extracted_fees": 42.68
+   },
+   "rating": 3.0142136,
+   "reviews": 197,
+   "amenities": [
+    "Airport shuttle",
+    "Kid-friendly",
+    "Crib",
+    "Smoke-free",
+    "Free parking",
+    "Free Wi-Fi"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "hotel",
+   "property_token": "hotel-5",
+   "name": "Brown's | Avenue Hotel",
+   "price_per_night": {
+    "price": "$213",
+    "extracted_price": 213,
+    "price_before_taxes": "$201",
+    "extracted_price_before_taxes": 201
+   },
+   "total_price": {
+    "price": "$1,917",
+    "extracted_price": 1917,
+    "price_before_taxes": "$1,812",
+    "extracted_price_before_taxes": 1812,
+    "extracted_base_price": 1752.24,
+    "extracted_taxes": 105.14,
+    "extracted_fees": 59.74
+   },
+   "extracted_hotel_class": 5,
+   "rating": 4.6,
+   "reviews": 299,
+   "amenities": [
+    "Breakfast",
+    "Free Wi‑Fi",
+    "Parking ($)",
+    "Outdoor pool",
+    "Air conditioning",
+    "Restaurant",
+    "Airport shuttle",
+    "Full‑service laundry"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "hotel",
+   "property_token": "hotel-6",
+   "name": "Secret Patio Lisbon",
+   "price_per_night": {
+    "price": "$56",
+    "extracted_price": 56,
+    "price_before_taxes": "$47",
+    "extracted_price_before_taxes": 47
+   },
+   "total_price": {
+    "price": "$502",
+    "extracted_price": 502,
+    "price_before_taxes": "$421",
+    "extracted_price_before_taxes": 421,
+    "extracted_base_price": 416.95,
+    "extracted_taxes": 80.27,
+    "extracted_fees": 4.5
+   },
+   "extracted_hotel_class": 3,
+   "rating": 4,
+   "reviews": 1283,
+   "amenities": [
+    "Free Wi‑Fi",
+    "Outdoor pool",
+    "Air conditioning",
+    "Restaurant",
+    "Airport shuttle",
+    "Smoke-free property"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "hotel",
+   "property_token": "hotel-7",
+   "name": "Ikonik Lisboa",
+   "price_per_night": {
+    "price": "$102",
+    "extracted_price": 102,
+    "price_before_taxes": "$98",
+    "extracted_price_before_taxes": 98
+   },
+   "total_price": {
+    "price": "$921",
+    "extracted_price": 921,
+    "price_before_taxes": "$880",
+    "extracted_price_before_taxes": 880,
+    "extracted_base_price": 820.31,
+    "extracted_taxes": 40.91,
+    "extracted_fees": 59.55
+   },
+   "extracted_hotel_class": 3,
+   "rating": 4.4,
+   "reviews": 2011,
+   "amenities": [
+    "Free Wi‑Fi",
+    "Parking ($)",
+    "Air conditioning",
+    "Restaurant",
+    "Airport shuttle",
+    "Full‑service laundry",
+    "Accessible",
+    "Business center"
+   ],
+   "city": "Lisbon"
+  },
+  {
+   "type": "hotel",
+   "property_token": "hotel-8",
+   "name": "The One Palácio da Anunciada",
+   "price_per_night": {
+    "price": "$364",
+    "extracted_price": 364,
+    "price_before_taxes": "$338",
+    "extracted_price_before_taxes": 338
+   },
+   "total_price": {
+    "price": "$3,280",
+    "extracted_price": 3280,
+    "price_before_taxes": "$3,038",
+    "extracted_price_before_taxes": 3038,
+    "extracted_base_price": 3038.44,
+    "extracted_taxes": 242.02,
+    "extracted_fees": 0.0
+   },
+   "extracted_hotel_class": 5,
+   "rating": 4.8,
+   "reviews": 1251,
+   "amenities": [
+    "Free Wi‑Fi",
+    "Parking ($)",
+    "Pools",
+    "Air conditioning",
+    "Pet-friendly",
+    "Fitness center",
+    "Spa",
+    "Bar",
+    "Restaurant",
+    "Room service",
+    "Airport shuttle",
+    "Full‑service laundry",
+    "Accessible",
+    "Business center",
+    "Kid-friendly",
+    "Smoke-free property"
+   ],
+   "city": "Lisbon"
+  }
+ ],
+ "pagination": {
+  "next_page_token": "page-2"
+ }
+}

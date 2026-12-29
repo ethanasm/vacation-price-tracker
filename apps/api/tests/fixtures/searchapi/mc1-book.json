@@ -1,0 +1,206 @@
+{
+ "selected_flights": [
+  {
+   "flights": [
+    {
+     "duration": 775,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 80",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-10",
+      "time": "19:00"
+     },
+     "arrival_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-11",
+      "time": "17:55"
+     }
+    },
+    {
+     "duration": 160,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1361",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-11",
+      "time": "20:55"
+     },
+     "arrival_airport": {
+      "id": "FCO",
+      "name": "Leonardo da Vinci International Airport",
+      "date": "2027-05-11",
+      "time": "22:35"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 160,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1362",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "FCO",
+      "name": "Leonardo da Vinci International Airport",
+      "date": "2027-05-16",
+      "time": "07:05"
+     },
+     "arrival_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-16",
+      "time": "10:45"
+     }
+    },
+    {
+     "duration": 95,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1849",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-16",
+      "time": "13:20"
+     },
+     "arrival_airport": {
+      "id": "ATH",
+      "name": "Athens International Airport \"Eleftherios Venizelos\"",
+      "date": "2027-05-16",
+      "time": "14:55"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 100,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1844",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "ATH",
+      "name": "Athens International Airport \"Eleftherios Venizelos\"",
+      "date": "2027-05-22",
+      "time": "10:25"
+     },
+     "arrival_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-22",
+      "time": "12:05"
+     }
+    },
+    {
+     "duration": 820,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 79",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-22",
+      "time": "13:15"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-22",
+      "time": "16:55"
+     }
+    }
+   ]
+  }
+ ],
+ "booking_options": [
+  {
+   "book_with": "Turkish Airlines",
+   "flight_numbers": [
+    "TK 80",
+    "TK 1361",
+    "TK 1362",
+    "TK 1849",
+    "TK 1844",
+    "TK 79"
+   ],
+   "price": 1381,
+   "fare_type": "ECOFLY",
+   "option_title": "Ecofly",
+   "extensions": [
+    "No ticket changes",
+    "No refunds",
+    "Standard seat",
+    "Free meal service"
+   ]
+  },
+  {
+   "book_with": "Turkish Airlines",
+   "flight_numbers": [
+    "TK 80",
+    "TK 1361",
+    "TK 1362",
+    "TK 1849",
+    "TK 1844",
+    "TK 79"
+   ],
+   "price": 1477,
+   "fare_type": "EXTRAFLY",
+   "option_title": "Extrafly",
+   "extensions": [
+    "Ticket changes for a fee",
+    "Partial refund",
+    "Standard seat",
+    "Free meal service"
+   ]
+  },
+  {
+   "book_with": "Turkish Airlines",
+   "flight_numbers": [
+    "TK 80",
+    "TK 1361",
+    "TK 1362",
+    "TK 1849",
+    "TK 1844",
+    "TK 79"
+   ],
+   "price": 1625,
+   "fare_type": "FLEXFLY",
+   "option_title": "Flexfly",
+   "extensions": [
+    "Free change, possible fare difference",
+    "Partial refund",
+    "Standard seat",
+    "Free meal service"
+   ]
+  },
+  {
+   "book_with": "Turkish Airlines",
+   "flight_numbers": [
+    "TK 80",
+    "TK 1361",
+    "TK 1362",
+    "TK 1849",
+    "TK 1844",
+    "TK 79"
+   ],
+   "price": 1861,
+   "fare_type": "PRIMEFLY",
+   "option_title": "Primefly",
+   "extensions": [
+    "Free change, possible fare difference",
+    "Full refunds",
+    "Standard seat",
+    "Free meal service"
+   ]
+  }
+ ]
+}

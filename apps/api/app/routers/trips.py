@@ -85,7 +85,7 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
-from app.services.insights import priced_nights
+from app.services.insights import hotel_source, priced_nights
 from app.services.leg_boards import TicketView, load_ticket_view
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
@@ -147,6 +147,8 @@ def _flight_prefs_to_schema(prefs: TripFlightPrefs | None) -> FlightPrefs | None
         stops_mode=prefs.stops_mode,
         max_stops=prefs.max_stops,
         cabin=prefs.cabin,
+        include_basic_fares=prefs.include_basic_fares,
+        include_agency_fares=prefs.include_agency_fares,
     )
 
 
@@ -904,9 +906,13 @@ def _price_for_current_picks(history: list[PriceSnapshotResponse], view: TicketV
 
 
 def _drop_other_nights(
-    history: list[PriceSnapshotResponse], snapshots: Sequence[PriceSnapshot], trip: Trip, stay: tuple
+    history: list[PriceSnapshotResponse],
+    snapshots: Sequence[PriceSnapshot],
+    trip: Trip,
+    stay: tuple,
+    source: str | None,
 ) -> None:
-    """Leave out the hotels of earlier checks that priced other nights.
+    """Leave out the hotels of earlier checks that priced other nights, or asked another source.
 
     The clients follow the chosen hotel through these lists for the verdict and
     the trend, where another stay's price would read as a price move. The
@@ -914,7 +920,7 @@ def _drop_other_nights(
     and ``snapshots`` line up and don't include the newest check.
     """
     for item, snapshot in zip(history, snapshots, strict=True):
-        if priced_nights(snapshot.raw_data, trip) != stay:
+        if priced_nights(snapshot.raw_data, trip) != stay or hotel_source(snapshot.raw_data) != source:
             item.hotel_offers = []
 
 
@@ -981,7 +987,7 @@ async def trip_detail_response(
     history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]
     # Only the first page starts with the newest check.
     earlier = 1 if page == 1 else 0
-    _drop_other_nights(history[earlier:], snapshots[earlier:], trip, stay_dates(trip, hotel_prefs))
+    _drop_other_nights(history[earlier:], snapshots[earlier:], trip, stay_dates(trip, hotel_prefs), shape.source)
     _price_for_current_picks(history, view, flights_bought=exclusions.bought_kind("flight") is not None)
     if multi_city:
         # Builds that predate legs would show these as round-trip fares.

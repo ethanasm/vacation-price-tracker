@@ -56,7 +56,7 @@ async def test_list_app_settings_merges_registry_and_state(test_session):
     provider = by_name[AppSettings.FLIGHT_PROVIDER]
     assert provider["value"] == "kiwi"
     assert provider["description"]
-    assert provider["allowed_values"] == ["skiplagged", "kiwi", "fast_flights"]
+    assert provider["allowed_values"] == ["skiplagged", "kiwi", "fast_flights", "searchapi"]
 
 
 @pytest.mark.asyncio

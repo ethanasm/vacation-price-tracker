@@ -1,0 +1,330 @@
+{
+ "best_flights": [],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "duration": 675,
+     "airline": "Tap Air Portugal",
+     "flight_number": "TP 236",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-10",
+      "time": "19:55"
+     },
+     "arrival_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-06-11",
+      "time": "15:10"
+     }
+    },
+    {
+     "duration": 170,
+     "airline": "Tap Air Portugal",
+     "flight_number": "TP 1358",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-06-11",
+      "time": "19:15"
+     },
+     "arrival_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-11",
+      "time": "22:05"
+     }
+    }
+   ],
+   "total_duration": 1090,
+   "price": 1158,
+   "departure_token": "rt0-0"
+  },
+  {
+   "flights": [
+    {
+     "duration": 605,
+     "airline": "Aer Lingus",
+     "flight_number": "EI 60",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "British Airways"
+     ],
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-10",
+      "time": "17:35"
+     },
+     "arrival_airport": {
+      "id": "DUB",
+      "name": "Dublin Airport",
+      "date": "2027-06-11",
+      "time": "11:40"
+     }
+    },
+    {
+     "duration": 90,
+     "airline": "Aer Lingus",
+     "flight_number": "EI 166",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "British Airways"
+     ],
+     "departure_airport": {
+      "id": "DUB",
+      "name": "Dublin Airport",
+      "date": "2027-06-11",
+      "time": "13:30"
+     },
+     "arrival_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-11",
+      "time": "15:00"
+     }
+    }
+   ],
+   "total_duration": 805,
+   "price": 1328,
+   "departure_token": "rt0-1"
+  },
+  {
+   "flights": [
+    {
+     "duration": 615,
+     "airline": "Virgin Atlantic",
+     "flight_number": "VS 42",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Air France",
+      "KLM",
+      "Delta"
+     ],
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-10",
+      "time": "23:20"
+     },
+     "arrival_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-11",
+      "time": "17:35"
+     }
+    }
+   ],
+   "total_duration": 615,
+   "price": 1336,
+   "departure_token": "rt0-2"
+  },
+  {
+   "flights": [
+    {
+     "duration": 630,
+     "airline": "British Airways",
+     "flight_number": "BA 284",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "American",
+      "Iberia",
+      "Finnair"
+     ],
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-10",
+      "time": "16:35"
+     },
+     "arrival_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-11",
+      "time": "11:05"
+     }
+    }
+   ],
+   "total_duration": 630,
+   "price": 1353,
+   "departure_token": "rt0-3"
+  },
+  {
+   "flights": [
+    {
+     "duration": 630,
+     "airline": "British Airways",
+     "flight_number": "BA 286",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "American",
+      "Iberia",
+      "Finnair"
+     ],
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-10",
+      "time": "18:40"
+     },
+     "arrival_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-11",
+      "time": "13:10"
+     }
+    }
+   ],
+   "total_duration": 630,
+   "price": 1353,
+   "departure_token": "rt0-4"
+  }
+ ],
+ "airlines": {
+  "airlines": [
+   {
+    "code": "EI",
+    "name": "Aer Lingus"
+   },
+   {
+    "code": "AM",
+    "name": "Aeromexico"
+   },
+   {
+    "code": "AC",
+    "name": "Air Canada"
+   },
+   {
+    "code": "AF",
+    "name": "Air France"
+   },
+   {
+    "code": "NZ",
+    "name": "Air New Zealand"
+   },
+   {
+    "code": "TN",
+    "name": "Air Tahiti Nui"
+   },
+   {
+    "code": "AS",
+    "name": "Alaska"
+   },
+   {
+    "code": "AA",
+    "name": "American"
+   },
+   {
+    "code": "OS",
+    "name": "Austrian"
+   },
+   {
+    "code": "BA",
+    "name": "British Airways"
+   },
+   {
+    "code": "SN",
+    "name": "Brussels Airlines"
+   },
+   {
+    "code": "DE",
+    "name": "Condor"
+   },
+   {
+    "code": "DL",
+    "name": "Delta"
+   },
+   {
+    "code": "LY",
+    "name": "El Al"
+   },
+   {
+    "code": "AY",
+    "name": "Finnair"
+   },
+   {
+    "code": "GF",
+    "name": "Gulf Air"
+   },
+   {
+    "code": "IB",
+    "name": "Iberia"
+   },
+   {
+    "code": "FI",
+    "name": "Icelandair"
+   },
+   {
+    "code": "AZ",
+    "name": "ITA"
+   },
+   {
+    "code": "B6",
+    "name": "JetBlue"
+   },
+   {
+    "code": "KL",
+    "name": "KLM"
+   },
+   {
+    "code": "LO",
+    "name": "LOT"
+   },
+   {
+    "code": "LH",
+    "name": "Lufthansa"
+   },
+   {
+    "code": "PK",
+    "name": "Pakistan International Airlines"
+   },
+   {
+    "code": "SV",
+    "name": "Saudia"
+   },
+   {
+    "code": "SK",
+    "name": "Scandinavian Airlines"
+   },
+   {
+    "code": "SQ",
+    "name": "Singapore Airlines"
+   },
+   {
+    "code": "SY",
+    "name": "Sun Country Airlines"
+   },
+   {
+    "code": "LX",
+    "name": "SWISS"
+   },
+   {
+    "code": "TP",
+    "name": "Tap Air Portugal"
+   },
+   {
+    "code": "TK",
+    "name": "Turkish Airlines"
+   },
+   {
+    "code": "UA",
+    "name": "United"
+   },
+   {
+    "code": "VS",
+    "name": "Virgin Atlantic"
+   },
+   {
+    "code": "WS",
+    "name": "WestJet"
+   }
+  ]
+ },
+ "search_metadata": {
+  "request_url": "https://www.google.com/travel/flights/search?tfs=sample"
+ }
+}

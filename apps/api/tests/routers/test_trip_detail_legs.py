@@ -13,7 +13,7 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_purchase import TripPurchase
 from app.services import leg_boards
 from app.services.ticket_fares import search_digest, ticket_search
-from app.services.trip_legs import TripShape, flight_basis_key, load_live
+from app.services.trip_legs import TripShape, _basis_key, flight_basis_key, load_live
 from sqlmodel import select
 
 from tests.routers.test_trip_legs import _group, _pick, _trip, api  # noqa: F401 - api is a fixture
@@ -493,7 +493,7 @@ async def test_checks_from_before_one_ticket_pricing_are_history_of_their_own(ap
     trip = await _trip(api, test_session)
     now = datetime.now(UTC)
     shape = await _shape(test_session, trip)
-    old_key = flight_basis_key(shape, one_ticket=False)
+    old_key = _basis_key(shape, lambda _: "")
     shape.tickets[0].created_at = now - timedelta(days=2)
     test_session.add(shape.tickets[0])
     await test_session.commit()

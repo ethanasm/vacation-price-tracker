@@ -26,7 +26,7 @@ from app.services.offers import _keyed_flight_offer, _leg_key
 BOARD_MAX_OPTIONS = 40
 PriceKind = Literal["one_way", "from", "total"]
 Basis = Literal["picked", "cheapest"]
-Status = Literal["ok", "pick_not_found", "failed"]
+Status = Literal["ok", "pick_not_found", "no_fare", "failed"]
 MATRIX_PROVIDER = "ita_matrix"
 
 

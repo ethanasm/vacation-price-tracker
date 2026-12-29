@@ -37,6 +37,8 @@ class DummySession:
         self.added = None
 
     async def get(self, _model, _id):
+        if _model.__name__ == "AppSetting":
+            return None
         return self._trip
 
     async def execute(self, *_args, **_kwargs):

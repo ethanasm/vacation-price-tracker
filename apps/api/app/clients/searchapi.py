@@ -1,0 +1,661 @@
+"""SearchApi client: Google Flights and Google Hotels results as JSON.
+
+SearchApi (https://www.searchapi.io) is VPT's one price source and is paid per
+search, so every request is metered twice before it is sent: against the
+app's own daily search limit (``SEARCHAPI_DAILY_SEARCHES``, which keeps the
+month inside the plan) and against the user's daily dollar cap
+(``spend.paid_call``).
+
+A ticket is searched one flight at a time. The first search lists the first
+flights; each carries a ``departure_token`` that lists the flights that can
+follow it, and the last flight a ``booking_token`` that lists who sells the
+whole ticket and at which fares. Prices are for the whole party and the whole
+ticket.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal
+
+import httpx
+
+from app.core import spend
+from app.core.config import settings
+from app.core.errors import GlobalBudgetExceeded
+from app.core.quota import incr_and_check_global_budget
+from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
+from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
+
+logger = logging.getLogger(__name__)
+
+PROVIDER_NAME = spend.SEARCHAPI
+BASE_URL = "https://www.searchapi.io/api/v1/search"
+
+# The slowest answer in testing took 43 s.
+REQUEST_TIMEOUT_SECONDS = 60.0
+MAX_TRANSIENT_RETRIES = 2
+RETRY_BACKOFF_SECONDS = 1.5
+
+TicketKind = Literal["one_way", "round_trip", "multi_city"]
+
+CABINS = {
+    "economy": "economy",
+    "premium_economy": "premium_economy",
+    "business": "business",
+    "first": "first_class",
+}
+STOPS = {"none": "nonstop", "one": "one_stop_or_fewer"}
+
+_NO_RESULTS = "didn't return any results"
+_DESIGNATOR = re.compile(r"^([A-Z0-9]{2,3})\s+(\d{1,4}[A-Z]?)$")
+
+
+class SearchApiError(Exception):
+    """SearchApi could not answer."""
+
+
+class SearchApiNotConfigured(SearchApiError):
+    """``SEARCHAPI_KEY`` is not set."""
+
+
+class SearchApiRequestError(SearchApiError):
+    """SearchApi refused the request; asking again gives the same answer."""
+
+
+class SearchApiTransientError(SearchApiError):
+    """A timeout, a dropped connection or a server error."""
+
+
+class SearchApiRateLimitError(SearchApiTransientError):
+    """Too many searches this hour, or none left in the plan."""
+
+
+# --------------------------------------------------------------------------- #
+# What the pricing code reads
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class Slice:
+    origin: str
+    destination: str
+    depart_date: str
+
+
+@dataclass(frozen=True)
+class FlightQuery:
+    """One ticket's search: its flights in order and the trip's preferences."""
+
+    kind: TicketKind
+    slices: tuple[Slice, ...]
+    adults: int = 1
+    cabin: str = "economy"
+    max_stops: str | None = None
+    airlines: tuple[str, ...] = ()
+    #: Google can leave basic economy out of the lists only within the US and Canada; elsewhere it changes nothing.
+    exclude_basic: bool = False
+    #: One ticket only: separate tickets added together are hidden.
+    one_ticket: bool = True
+
+    def params(self) -> dict[str, str]:
+        params = {
+            "engine": "google_flights",
+            "flight_type": self.kind,
+            "currency": "USD",
+            "adults": str(self.adults),
+            "travel_class": CABINS.get(self.cabin, "economy"),
+            "sort_by": "price",
+        }
+        if self.kind == "multi_city":
+            params["multi_city_json"] = json.dumps(
+                [
+                    {"departure_id": s.origin, "arrival_id": s.destination, "outbound_date": s.depart_date}
+                    for s in self.slices
+                ]
+            )
+        else:
+            first = self.slices[0]
+            params |= {"departure_id": first.origin, "arrival_id": first.destination, "outbound_date": first.depart_date}
+            if self.kind == "round_trip":
+                params["return_date"] = self.slices[1].depart_date
+        if self.one_ticket:
+            params["separate_tickets"] = "1"
+        if self.max_stops in STOPS:
+            params["stops"] = STOPS[self.max_stops]
+        if self.airlines:
+            params["included_airlines"] = ",".join(self.airlines)
+        if self.exclude_basic and params["travel_class"] == "economy":
+            params["exclude_basic_economy"] = "true"
+        return params
+
+
+@dataclass(frozen=True)
+class Segment:
+    carrier: str | None
+    designator: str | None
+    airline: str
+    origin: str | None
+    destination: str | None
+    departure: str | None
+    arrival: str | None
+    duration_minutes: int | None
+    sold_by: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Itinerary:
+    """One leg's flights. ``price`` is the whole ticket's; None when Google lists the flight without one."""
+
+    segments: tuple[Segment, ...]
+    price: Decimal | None
+    duration_minutes: int | None
+    token: str | None
+    """Lists the next flights, or, on the last one, who sells the ticket."""
+
+
+@dataclass(frozen=True)
+class FlightList:
+    itineraries: tuple[Itinerary, ...]
+    airline_names: frozenset[str] = frozenset()
+    insights: Mapping[str, Any] | None = None
+    page_url: str | None = None
+
+    @property
+    def lowest(self) -> Decimal | None:
+        return min((i.price for i in self.itineraries if i.price is not None), default=None)
+
+
+@dataclass(frozen=True)
+class SellerFare:
+    """One fare one seller offers for the whole ticket."""
+
+    seller: str
+    price: Decimal
+    name: str | None = None
+    perks: tuple[str, ...] = ()
+    split: bool = False
+    """The seller books it as more than one ticket."""
+
+
+@dataclass(frozen=True)
+class SellerList:
+    segments: tuple[Segment, ...] = ()
+    fares: tuple[SellerFare, ...] = field(default=())
+
+
+# --------------------------------------------------------------------------- #
+# Parsing
+# --------------------------------------------------------------------------- #
+
+
+def _amount(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() and amount > 0 else None
+
+
+def _minutes(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _text(value: Any) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _dicts(value: Any) -> list[dict[str, Any]]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _local_time(end: Mapping[str, Any]) -> str | None:
+    """``2027-06-10T19:55:00`` from an airport's local date and time, or None."""
+    try:
+        return datetime.strptime(f"{end.get('date')} {end.get('time')}", "%Y-%m-%d %H:%M").isoformat()
+    except ValueError:
+        return None
+
+
+def _segment(raw: Mapping[str, Any]) -> Segment:
+    start, end = _dict(raw.get("departure_airport")), _dict(raw.get("arrival_airport"))
+    match = _DESIGNATOR.match((_text(raw.get("flight_number")) or "").upper())
+    also = raw.get("ticket_also_sold_by")
+    return Segment(
+        carrier=match[1] if match else None,
+        designator=f"{match[1]}{match[2]}" if match else None,
+        airline=_text(raw.get("airline")) or "",
+        origin=_text(start.get("id")),
+        destination=_text(end.get("id")),
+        departure=_local_time(start),
+        arrival=_local_time(end),
+        duration_minutes=_minutes(raw.get("duration")),
+        sold_by=tuple(name for name in also if isinstance(name, str)) if isinstance(also, list) else (),
+    )
+
+
+def _itinerary(raw: Mapping[str, Any]) -> Itinerary:
+    return Itinerary(
+        segments=tuple(_segment(s) for s in _dicts(raw.get("flights"))),
+        price=_amount(raw.get("price")),
+        duration_minutes=_minutes(raw.get("total_duration")),
+        token=_text(raw.get("departure_token")) or _text(raw.get("booking_token")),
+    )
+
+
+def parse_flight_list(data: Mapping[str, Any]) -> FlightList:
+    rows = _dicts(data.get("best_flights")) + _dicts(data.get("other_flights"))
+    names = {_text(a.get("name")) for a in _dicts(_dict(data.get("airlines")).get("airlines"))}
+    url = _text(_dict(data.get("search_metadata")).get("request_url"))
+    insights = data.get("price_insights")
+    return FlightList(
+        itineraries=tuple(i for i in (_itinerary(row) for row in rows) if i.segments),
+        airline_names=frozenset(name for name in names if name),
+        insights=insights if isinstance(insights, dict) else None,
+        page_url=url if url and url.startswith("https://www.google.com/travel/") else None,
+    )
+
+
+def parse_sellers(data: Mapping[str, Any]) -> SellerList:
+    segments = [
+        _segment(s) for leg in _dicts(data.get("selected_flights")) for s in _dicts(leg.get("flights"))
+    ]
+    fares = []
+    for option in _dicts(data.get("booking_options")):
+        seller, price = _text(option.get("book_with")), _amount(option.get("price"))
+        if seller is None or price is None:
+            continue
+        perks = option.get("extensions")
+        fares.append(
+            SellerFare(
+                seller=seller,
+                price=price,
+                name=_text(option.get("option_title")) or _text(option.get("fare_type")),
+                perks=tuple(p for p in perks if isinstance(p, str)) if isinstance(perks, list) else (),
+                split=bool(option.get("is_split_booking")),
+            )
+        )
+    return SellerList(segments=tuple(segments), fares=tuple(fares))
+
+
+def insights_json(raw: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Google's price level and usual range as the snapshot stores them (``schemas.RouteInsights``)."""
+    if not raw:
+        return None
+    level = raw.get("price_level")
+    usual = _dict(raw.get("typical_price_range"))
+    found = {
+        "price_level": level if level in ("low", "typical", "high") else None,
+        "price_level_code": None,
+        "lowest_price": _dollars(raw.get("lowest_price")),
+        "typical_low": _dollars(usual.get("low_price")),
+        "typical_high": _dollars(usual.get("high_price")),
+        "history": [],
+    }
+    return found if any(value for value in found.values()) else None
+
+
+def _dollars(value: Any) -> int | None:
+    amount = _amount(value)
+    return None if amount is None else round(amount)
+
+
+def _stars(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 5 else None
+
+
+def _parse_hotel(raw: Mapping[str, Any]) -> HotelSearchHotel | None:
+    """A hotel with a price for the whole stay, taxes and fees in; None for anything else."""
+    token, name = _text(raw.get("property_token")), _text(raw.get("name"))
+    total = _amount(_dict(raw.get("total_price")).get("extracted_price"))
+    if raw.get("type") != "hotel" or token is None or name is None or total is None:
+        return None
+    nightly = _amount(_dict(raw.get("price_per_night")).get("extracted_price"))
+    rating, reviews = raw.get("rating"), raw.get("reviews")
+    amenities = raw.get("amenities")
+    return HotelSearchHotel(
+        id=token,
+        name=name,
+        star_rating=_stars(raw.get("extracted_hotel_class")),
+        review_rating=float(rating) if isinstance(rating, int | float) and not isinstance(rating, bool) else None,
+        review_count=_minutes(reviews),
+        price_per_night=nightly or total,
+        price_total=total,
+        price_currency="USD",
+        address=_text(raw.get("address")) or _text(raw.get("city")),
+        amenities=[a for a in amenities if isinstance(a, str)] if isinstance(amenities, list) else [],
+        booking_link=_text(raw.get("link")),
+        provider=PROVIDER_NAME,
+    )
+
+
+def parse_rooms(data: Mapping[str, Any]) -> list[HotelRoom]:
+    """The named rooms a hotel's sellers list with a price for the whole stay, cheapest first."""
+    rooms: dict[str, HotelRoom] = {}
+    for offer in _dicts(_dict(data.get("property")).get("featured_offers")):
+        for raw in _dicts(offer.get("rooms")):
+            name = _text(raw.get("name"))
+            total = _amount(_dict(raw.get("total_price")).get("extracted_price"))
+            if name is None or total is None:
+                continue
+            title = " ".join(part for part in (name, _text(raw.get("description"))) if part)
+            if title in rooms and rooms[title].price_total <= total:
+                continue
+            free_cancel = bool(raw.get("has_free_cancellation"))
+            rooms[title] = HotelRoom(
+                title=title,
+                occupancy_limit=_minutes(raw.get("num_guests")) or 0,
+                price_per_night=_amount(_dict(raw.get("price_per_night")).get("extracted_price")) or total,
+                price_total=total,
+                taxes_and_fees=Decimal(0),
+                currency="USD",
+                refundable=free_cancel,
+                free_cancellation=free_cancel,
+            )
+    return sorted(rooms.values(), key=lambda room: room.price_total)
+
+
+# --------------------------------------------------------------------------- #
+# The client
+# --------------------------------------------------------------------------- #
+
+
+class SearchApiClient:
+    def __init__(self, api_key: str | None = None, *, timeout: float = REQUEST_TIMEOUT_SECONDS) -> None:
+        self._api_key = api_key
+        self._timeout = timeout
+
+    async def _charge_app(self) -> None:
+        within, _ = await incr_and_check_global_budget(
+            spend.SEARCHAPI_SEARCHES, 1, settings.searchapi_daily_searches
+        )
+        if not within:
+            raise GlobalBudgetExceeded("Price checks reached today's search limit. They start again at midnight UTC.")
+
+    async def _send(self, params: Mapping[str, str]) -> dict[str, Any]:
+        """One metered request. A failed one is given back to the user: SearchApi bills only answers."""
+        key = self._api_key or settings.searchapi_key
+        if not key:
+            raise SearchApiNotConfigured("SEARCHAPI_KEY is not set")
+        await self._charge_app()
+        async with spend.paid_call(PROVIDER_NAME):
+            try:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    response = await client.get(BASE_URL, params=params, headers={"Authorization": f"Bearer {key}"})
+            except httpx.HTTPError as exc:
+                raise SearchApiTransientError(f"SearchApi did not answer ({type(exc).__name__})") from exc
+            return self._read(response)
+
+    @staticmethod
+    def _read(response: httpx.Response) -> dict[str, Any]:
+        status = response.status_code
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if status == 429:
+            raise SearchApiRateLimitError("SearchApi has no searches left for now")
+        if status >= 500:
+            raise SearchApiTransientError(f"SearchApi failed with status {status}")
+        if status in (401, 403):
+            raise SearchApiRequestError(f"SearchApi refused the key (status {status})")
+        if status >= 400:
+            raise SearchApiRequestError(f"SearchApi refused the search (status {status})")
+        if not isinstance(data, dict):
+            raise SearchApiTransientError("SearchApi sent an answer that is not JSON")
+        error = data.get("error")
+        if error and _NO_RESULTS not in str(error):
+            raise SearchApiTransientError("SearchApi could not read the results")
+        return data
+
+    async def _get(self, params: Mapping[str, str]) -> dict[str, Any]:
+        engine = params["engine"]
+        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+            try:
+                return await self._send(params)
+            except SearchApiRateLimitError:
+                self._log_failure(engine, "rate_limited")
+                raise
+            except SearchApiTransientError as exc:
+                if attempt == MAX_TRANSIENT_RETRIES:
+                    self._log_failure(engine, "transient", exc)
+                    raise
+                await asyncio.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
+            except SearchApiRequestError as exc:
+                logger.error(
+                    "SearchApi refused a request",
+                    exc_info=exc,
+                    extra={"event": "searchapi.request.refused", "engine": engine},
+                )
+                raise
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    @staticmethod
+    def _log_failure(engine: str, reason: str, exc: Exception | None = None) -> None:
+        logger.warning(
+            "SearchApi search failed",
+            exc_info=exc,
+            extra={"event": "searchapi.request.failed", "engine": engine, "reason": reason},
+        )
+
+    # -- flights ------------------------------------------------------------
+
+    async def list_flights(self, query: FlightQuery, token: str | None = None) -> FlightList:
+        """The first flights of the ticket, or, with a ``token``, the ones that can follow it."""
+        params = query.params()
+        if token:
+            params["departure_token"] = token
+        return parse_flight_list(await self._get(params))
+
+    async def list_sellers(self, query: FlightQuery, token: str) -> SellerList:
+        """Who sells the chosen flights as a whole, and each fare they list."""
+        return parse_sellers(await self._get({**query.params(), "booking_token": token}))
+
+    async def fetch_insights(self, query: FlightQuery) -> Mapping[str, Any] | None:
+        """Google's price level and usual range for the route.
+
+        Google sends them only when separate tickets are allowed in the list.
+        """
+        return (await self.list_flights(replace(query, one_ticket=False))).insights
+
+    async def search_flights(
+        self,
+        *,
+        origin: str,
+        destination: str,
+        departure_date: str,
+        return_date: str | None = None,
+        adults: int = 1,
+        max_stops: str | None = None,
+        sort: str = "value",
+        limit: int = 75,
+        offset: int = 0,
+        cabin: str | None = None,
+    ) -> FlightSearchResult:
+        """One search in the shape the assistant and the trip-level fetch read.
+
+        A round trip lists departing flights at the round trip's lowest total;
+        the returns are not itemized (``return_stops`` stays unknown).
+        """
+        slices = [Slice(origin, destination, departure_date)]
+        if return_date:
+            slices.append(Slice(destination, origin, return_date))
+        query = FlightQuery(
+            kind="round_trip" if return_date else "one_way",
+            slices=tuple(slices),
+            adults=adults,
+            cabin=cabin or "economy",
+            max_stops=max_stops,
+        )
+        found = await self.list_flights(query)
+        flights = [f for i in found.itineraries if (f := _search_flight(i, bool(return_date), found.page_url)) is not None]
+        if sort == "duration":
+            flights.sort(key=lambda f: f.duration_minutes or 10**6)
+        return FlightSearchResult(
+            flights=flights[offset : offset + limit],
+            origin=origin,
+            destination=destination,
+            departure_date=departure_date,
+            return_date=return_date,
+            is_round_trip=bool(return_date),
+            provider=PROVIDER_NAME,
+            total_results=len(flights),
+        )
+
+    async def search_flights_all(self, **kwargs: Any) -> FlightSearchResult:
+        """Google lists one page, so this is the same search."""
+        return await self.search_flights(**kwargs)
+
+    # -- hotels -------------------------------------------------------------
+
+    async def search_hotels(
+        self,
+        *,
+        city: str,
+        checkin: str,
+        checkout: str,
+        adults: int = 2,
+        rooms: int = 1,
+        min_stars: int | None = None,
+        max_pages: int = 1,
+        sort: str = "value",
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> HotelSearchResult:
+        """Hotels in a city, each at one room's price for the whole stay, taxes and fees in.
+
+        Vacation rentals and places without a price are left out. SearchApi has
+        no rooms setting: ``rooms`` is accepted for the shared interface and
+        the caller says the price is for one room. When a later page fails, the
+        pages before it are returned with ``error`` set.
+        """
+        del rooms
+        params = {
+            "engine": "google_hotels",
+            "q": f"hotels in {city}",
+            "check_in_date": checkin,
+            "check_out_date": checkout,
+            "adults": str(adults),
+            "currency": "USD",
+            "property_type": "hotel",
+        }
+        if min_stars and min_stars >= 2:
+            params["hotel_class"] = ",".join(str(stars) for stars in range(min_stars, 6))
+        hotels: dict[str, HotelSearchHotel] = {}
+        token, error = None, None
+        for page in range(max_pages):
+            try:
+                data = await self._get({**params, "next_page_token": token} if token else params)
+            except SearchApiError as exc:
+                if page == 0:
+                    raise
+                error = str(exc)
+                break
+            for raw in _dicts(data.get("properties")):
+                hotel = _parse_hotel(raw)
+                if hotel is not None:
+                    hotels.setdefault(hotel.id, hotel)
+            token = _text(_dict(data.get("pagination")).get("next_page_token"))
+            if token is None:
+                break
+        found = list(hotels.values())
+        if sort in ("price", "price_low", "cheapest"):
+            found.sort(key=lambda h: h.price_total or h.price_per_night)
+        return HotelSearchResult(
+            hotels=found[offset : None if limit is None else offset + limit],
+            city=city,
+            checkin=checkin,
+            checkout=checkout,
+            provider=PROVIDER_NAME,
+            total_results=len(found),
+            error=error,
+        )
+
+    async def list_rooms(self, *, hotel_id: str, checkin: str, checkout: str, adults: int = 2) -> list[HotelRoom]:
+        """The named rooms of one hotel with their stay totals. Many hotels list none."""
+        params = {
+            "engine": "google_hotels_property",
+            "property_token": hotel_id,
+            "check_in_date": checkin,
+            "check_out_date": checkout,
+            "adults": str(adults),
+            "currency": "USD",
+        }
+        return parse_rooms(await self._get(params))
+
+
+def _search_flight(itinerary: Itinerary, round_trip: bool, page_url: str | None) -> FlightSearchFlight | None:
+    first, last = itinerary.segments[0], itinerary.segments[-1]
+    if itinerary.price is None or not first.origin or not last.destination:
+        return None
+    airlines = list(dict.fromkeys(s.airline for s in itinerary.segments if s.airline))
+    return FlightSearchFlight(
+        departure_airport=first.origin,
+        arrival_airport=last.destination,
+        departure_time=datetime.fromisoformat(first.departure) if first.departure else None,
+        arrival_time=datetime.fromisoformat(last.arrival) if last.arrival else None,
+        airline_name=", ".join(airlines) or None,
+        carrier_code=first.carrier,
+        duration_minutes=itinerary.duration_minutes,
+        **leg_stops(len(itinerary.segments) - 1, None, round_trip=round_trip),
+        price_amount=itinerary.price,
+        price_display=f"${itinerary.price:,}",
+        booking_link=page_url,
+        provider=PROVIDER_NAME,
+        raw_data={
+            "provider": PROVIDER_NAME,
+            "round_trip_total": round_trip,
+            "airline_names": airlines,
+            "carrier_codes": list(dict.fromkeys(s.carrier for s in itinerary.segments if s.carrier)),
+            "segments": [
+                {
+                    "carrier": s.carrier,
+                    "flightNumber": s.designator,
+                    "from": s.origin,
+                    "to": s.destination,
+                    "departureTime": s.departure,
+                    "arrivalTime": s.arrival,
+                    "durationMinutes": s.duration_minutes,
+                }
+                for s in itinerary.segments
+            ],
+        },
+    )
+
+
+def ticket_query(
+    kind: TicketKind,
+    legs: Sequence[tuple[str, str, str | date]],
+    *,
+    adults: int,
+    cabin: str | None,
+    max_stops: str | None,
+    airlines: Sequence[str] = (),
+    exclude_basic: bool = True,
+) -> FlightQuery:
+    """The search for one ticket of a trip."""
+    return FlightQuery(
+        kind=kind,
+        slices=tuple(Slice(origin, destination, str(day)) for origin, destination, day in legs),
+        adults=adults,
+        cabin=cabin or "economy",
+        max_stops=max_stops,
+        airlines=tuple(sorted({code.upper() for code in airlines})),
+        exclude_basic=exclude_basic,
+    )
+
+
+searchapi_client = SearchApiClient()

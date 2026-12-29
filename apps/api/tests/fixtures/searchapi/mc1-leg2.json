@@ -1,0 +1,238 @@
+{
+ "best_flights": [],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "duration": 160,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1362",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "FCO",
+      "name": "Leonardo da Vinci International Airport",
+      "date": "2027-05-16",
+      "time": "07:05"
+     },
+     "arrival_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-16",
+      "time": "10:45"
+     }
+    },
+    {
+     "duration": 95,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1849",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-16",
+      "time": "13:20"
+     },
+     "arrival_airport": {
+      "id": "ATH",
+      "name": "Athens International Airport \"Eleftherios Venizelos\"",
+      "date": "2027-05-16",
+      "time": "14:55"
+     }
+    }
+   ],
+   "total_duration": 410,
+   "price": 1406,
+   "departure_token": "mc1-leg2-0"
+  },
+  {
+   "flights": [
+    {
+     "duration": 155,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1864",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "FCO",
+      "name": "Leonardo da Vinci International Airport",
+      "date": "2027-05-16",
+      "time": "20:00"
+     },
+     "arrival_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-16",
+      "time": "23:35"
+     }
+    },
+    {
+     "duration": 85,
+     "airline": "Turkish Airlines",
+     "flight_number": "TK 1841",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "IST",
+      "name": "Istanbul Airport",
+      "date": "2027-05-17",
+      "time": "01:40"
+     },
+     "arrival_airport": {
+      "id": "ATH",
+      "name": "Athens International Airport \"Eleftherios Venizelos\"",
+      "date": "2027-05-17",
+      "time": "03:05"
+     }
+    }
+   ],
+   "total_duration": 365,
+   "price": 1406,
+   "departure_token": "mc1-leg2-1"
+  }
+ ],
+ "airlines": {
+  "airlines": [
+   {
+    "code": "A3",
+    "name": "Aegean"
+   },
+   {
+    "code": "EI",
+    "name": "Aer Lingus"
+   },
+   {
+    "code": "AC",
+    "name": "Air Canada"
+   },
+   {
+    "code": "AF",
+    "name": "Air France"
+   },
+   {
+    "code": "JU",
+    "name": "Air Serbia"
+   },
+   {
+    "code": "AS",
+    "name": "Alaska"
+   },
+   {
+    "code": "AA",
+    "name": "American"
+   },
+   {
+    "code": "OS",
+    "name": "Austrian"
+   },
+   {
+    "code": "BA",
+    "name": "British Airways"
+   },
+   {
+    "code": "SN",
+    "name": "Brussels Airlines"
+   },
+   {
+    "code": "FB",
+    "name": "Bulgaria Air"
+   },
+   {
+    "code": "MU",
+    "name": "China Eastern"
+   },
+   {
+    "code": "DE",
+    "name": "Condor"
+   },
+   {
+    "code": "OU",
+    "name": "Croatia"
+   },
+   {
+    "code": "DL",
+    "name": "Delta"
+   },
+   {
+    "code": "LY",
+    "name": "El Al"
+   },
+   {
+    "code": "EK",
+    "name": "Emirates"
+   },
+   {
+    "code": "HU",
+    "name": "Hainan"
+   },
+   {
+    "code": "IB",
+    "name": "Iberia"
+   },
+   {
+    "code": "FI",
+    "name": "Icelandair"
+   },
+   {
+    "code": "AZ",
+    "name": "ITA"
+   },
+   {
+    "code": "KL",
+    "name": "KLM"
+   },
+   {
+    "code": "LO",
+    "name": "LOT"
+   },
+   {
+    "code": "LH",
+    "name": "Lufthansa"
+   },
+   {
+    "code": "MH",
+    "name": "Malaysia Airlines"
+   },
+   {
+    "code": "PK",
+    "name": "Pakistan International Airlines"
+   },
+   {
+    "code": "QR",
+    "name": "Qatar Airways"
+   },
+   {
+    "code": "SV",
+    "name": "Saudia"
+   },
+   {
+    "code": "SK",
+    "name": "Scandinavian Airlines"
+   },
+   {
+    "code": "GQ",
+    "name": "SKY express"
+   },
+   {
+    "code": "LX",
+    "name": "SWISS"
+   },
+   {
+    "code": "TP",
+    "name": "Tap Air Portugal"
+   },
+   {
+    "code": "RO",
+    "name": "TAROM"
+   },
+   {
+    "code": "TK",
+    "name": "Turkish Airlines"
+   },
+   {
+    "code": "UA",
+    "name": "United"
+   }
+  ]
+ },
+ "search_metadata": {
+  "request_url": "https://www.google.com/travel/flights/search?tfs=sample"
+ }
+}

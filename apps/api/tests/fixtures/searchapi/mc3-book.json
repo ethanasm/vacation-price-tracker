@@ -1,0 +1,160 @@
+{
+ "selected_flights": [
+  {
+   "flights": [
+    {
+     "duration": 430,
+     "airline": "British Airways",
+     "flight_number": "BA 180",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Iberia"
+     ],
+     "departure_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-05-04",
+      "time": "19:10"
+     },
+     "arrival_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-05-05",
+      "time": "07:20"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 80,
+     "airline": "British Airways",
+     "flight_number": "BA 300",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-05-08",
+      "time": "07:15"
+     },
+     "arrival_airport": {
+      "id": "CDG",
+      "name": "Aéroport de Paris-Charles de Gaulle",
+      "date": "2027-05-08",
+      "time": "09:35"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 115,
+     "airline": "Vueling",
+     "flight_number": "VY 8061",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Iberia"
+     ],
+     "departure_airport": {
+      "id": "CDG",
+      "name": "Aéroport de Paris-Charles de Gaulle",
+      "date": "2027-05-12",
+      "time": "10:10"
+     },
+     "arrival_airport": {
+      "id": "BCN",
+      "name": "Josep Tarradellas Barcelona-El Prat Airport",
+      "date": "2027-05-12",
+      "time": "12:05"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 535,
+     "airline": "Iberia",
+     "flight_number": "IB 2627",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "BCN",
+      "name": "Josep Tarradellas Barcelona-El Prat Airport",
+      "date": "2027-05-18",
+      "time": "19:05"
+     },
+     "arrival_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-05-18",
+      "time": "22:00"
+     }
+    }
+   ]
+  }
+ ],
+ "booking_options": [
+  {
+   "book_with": "AranGrant",
+   "flight_numbers": [
+    "IB 3773",
+    "BA 300",
+    "IB 5161",
+    "IB 2627"
+   ],
+   "price": 1490
+  },
+  {
+   "book_with": "FlightHub",
+   "flight_numbers": [
+    "IB 3773",
+    "BA 300",
+    "IB 5161",
+    "IB 2627"
+   ],
+   "price": 1491
+  },
+  {
+   "book_with": "Justfly.com",
+   "flight_numbers": [
+    "IB 3773",
+    "BA 300",
+    "IB 5161",
+    "IB 2627"
+   ],
+   "price": 1491
+  },
+  {
+   "book_with": "Gotogate",
+   "flight_numbers": [
+    "IB 3773",
+    "BA 300",
+    "IB 5161",
+    "IB 2627"
+   ],
+   "price": 1512
+  },
+  {
+   "book_with": "ScholarTrip",
+   "flight_numbers": [
+    "IB 3773",
+    "BA 300",
+    "IB 5161",
+    "IB 2627"
+   ],
+   "price": 1491
+  },
+  {
+   "book_with": "Ovago",
+   "flight_numbers": [
+    "IB 3773",
+    "BA 300",
+    "IB 5161",
+    "IB 2627"
+   ],
+   "price": 1491
+  }
+ ]
+}

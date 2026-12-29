@@ -29,10 +29,10 @@ from app.models.trip import Trip
 from app.models.user import User
 from app.services.email_render import DigestTrip, render_daily_digest
 from app.services.excluded_offers import Exclusions, load_trip_exclusions
-from app.services.insights import priced_nights, recorded_stay
+from app.services.insights import hotel_source, priced_nights, recorded_stay
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
-from app.services.ticket_fares import current_fares, one_ticket_since, same_search
+from app.services.ticket_fares import current_fares, repriced_since, same_search
 from app.services.trip_legs import flight_basis_key, load_live
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
@@ -163,9 +163,13 @@ def _price_at_fare(
 
 
 def _stay_changed(snapshot: PriceSnapshot, previous: PriceSnapshot, trip: Trip) -> bool:
-    """Whether the two checks priced a hotel for different nights (a check without hotels: no)."""
+    """Whether the two checks priced a hotel for different nights or from different sources (a check without hotels: no)."""
     stay = recorded_stay(snapshot.raw_data)
-    return stay[0] is not None and stay != priced_nights(previous.raw_data, trip)
+    if stay[0] is None:
+        return False
+    return stay != priced_nights(previous.raw_data, trip) or (
+        previous.hotel_price is not None and hotel_source(snapshot.raw_data) != hotel_source(previous.raw_data)
+    )
 
 
 async def _last_check(session, snapshot: PriceSnapshot) -> PriceSnapshot | None:
@@ -223,10 +227,10 @@ async def _fare_for_same_flights(
 async def _restate_last_alert(
     session, snapshot: PriceSnapshot, rule: NotificationRule, threshold_type: ThresholdType, price: Decimal
 ) -> None:
-    """Restate the last alert at today's price when it was about a round trip that could be two tickets.
+    """Restate the last alert at today's price when tickets were priced another way then.
 
-    The alert may have named two tickets' lower total. Left alone, no one-ticket
-    price would alert until it beat that; cleared, today's would alert again
+    The alert may have named two tickets' lower total, or a fare without a seat.
+    Left alone, no price would alert until it beat that; cleared, today's would alert again
     although nothing moved. The check the alert was about decides, not the last
     one, so a check without a price in between changes nothing.
     """
@@ -238,7 +242,7 @@ async def _restate_last_alert(
     if rule.last_notified_at is not None:
         query = query.where(PriceSnapshot.created_at <= rule.last_notified_at)
     alerted = (await session.execute(query.order_by(PriceSnapshot.created_at.desc()).limit(1))).scalar_one_or_none()
-    if alerted is None or not await one_ticket_since(session, alerted, snapshot.id):
+    if alerted is None or not await repriced_since(session, alerted, snapshot.id):
         return
     rule.last_notified_price = max(price, rule.last_notified_price)
     rule.last_notified_at = snapshot.created_at

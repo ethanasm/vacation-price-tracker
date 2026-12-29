@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -12,10 +12,19 @@ from typing import Any
 from app.clients.fast_flights import FastFlightsClient, FastFlightsError
 from app.clients.fast_flights_parser import price_insights_to_json
 from app.clients.kiwi import KiwiClient, KiwiMCPError
+from app.clients.searchapi import (
+    FlightQuery,
+    SearchApiClient,
+    SearchApiError,
+    TicketKind,
+    insights_json,
+    ticket_query,
+)
 from app.clients.skiplagged import SkiplaggedClient, SkiplaggedMCPError
 from app.clients.skiplagged_mock import mock_flight_search, mock_hotel_search
 from app.clients.skiplagged_parser import parse_flight_segments
 from app.core import spend
+from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
@@ -31,6 +40,7 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
+from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.flight_provider import (
     PROVIDER_FAST_FLIGHTS,
     PROVIDER_KIWI,
@@ -38,6 +48,7 @@ from app.services.flight_provider import (
     get_flight_provider_name,
 )
 from app.services.flight_provider import search_flights as run_flight_search
+from app.services.ticket_fares import FARE_SETTINGS
 from app.services.ticket_pricing import merge_leg_board, with_one_way_fares
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
 from app.services.two_tickets import one_ticket_insights
@@ -50,6 +61,7 @@ from worker.types import (
     FetchResult,
     FilterInput,
     FilterOutput,
+    HotelPrefsData,
     PriceCheckAdmission,
     PriceTicketResult,
     SaveSnapshotInput,
@@ -69,6 +81,11 @@ NESTED_PRICE_FIELDS = ("total", "total_price", "amount", "grandTotal", "base")
 
 # Maximum number of hotels to fetch full details for (avoids API abuse)
 MAX_HOTEL_DETAIL_CALLS = 20
+# SearchApi hotel lists: 20 places a page, vacation rentals among them.
+SEARCHAPI_HOTEL_PAGES = 3
+SEARCHAPI_MAX_HOTELS = 40
+# Each is a paid search, made only for a trip that asks for a room type or a view.
+SEARCHAPI_ROOM_LOOKUPS = 8
 
 
 def _budget_application_error(exc: Exception) -> ApplicationError:
@@ -143,8 +160,11 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
     if settings.mock_skiplagged_api:
         return {"admitted": True, "reason": None}
     subject = await _owner_subject(trip)
-    remaining = await spend.provider_calls_remaining(subject)
-    if remaining is not None and remaining < spend.PRICE_CHECK_CALLS:
+    if trip.get("price_source") == SEARCHAPI:
+        remaining, needed = await spend.searches_remaining(subject), spend.PRICE_CHECK_SEARCHES
+    else:
+        remaining, needed = await spend.provider_calls_remaining(subject), spend.PRICE_CHECK_CALLS
+    if remaining is not None and remaining < needed:
         logger.info(
             "Skipping price check: owner is out of provider calls for today",
             extra={
@@ -152,7 +172,7 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
                 "trip_id": trip["trip_id"],
                 "user_id": subject.user_id,
                 "remaining": remaining,
-                "needed": spend.PRICE_CHECK_CALLS,
+                "needed": needed,
             },
         )
         return {"admitted": False, "reason": "provider_budget"}
@@ -208,6 +228,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             "origin_airport": trip.origin_airport,
             "destination_code": trip.destination_code,
             "is_round_trip": trip.is_round_trip,
+            "price_source": await price_source(session),
             "depart_date": trip.depart_date.isoformat(),
             "return_date": trip.return_date.isoformat() if trip.return_date else None,
             "adults": trip.adults,
@@ -218,6 +239,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
                 "stops_mode": (flight_prefs.stops_mode.value if flight_prefs else "any"),
                 "max_stops": flight_prefs.max_stops if flight_prefs else None,
                 "cabin": flight_prefs.cabin.value if flight_prefs else "economy",
+                **{name: bool(flight_prefs and getattr(flight_prefs, name)) for name in FARE_SETTINGS},
             },
             "hotel_prefs": {
                 "rooms": hotel_prefs.rooms,
@@ -380,7 +402,7 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
         result = await run_flight_search(provider, request, client_factory=_client_for, all_pages=True, failover=True)
     except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
-    except (SkiplaggedMCPError, KiwiMCPError, FastFlightsError) as exc:
+    except (SkiplaggedMCPError, KiwiMCPError, FastFlightsError, SearchApiError) as exc:
         logger.warning(
             "Flight fetch failed for trip_id=%s via %s",
             trip["trip_id"],
@@ -415,7 +437,7 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
     }
 
 
-def _client_for(name: str) -> "SkiplaggedClient | KiwiClient | FastFlightsClient":
+def _client_for(name: str) -> "SkiplaggedClient | KiwiClient | FastFlightsClient | SearchApiClient":
     """A fresh client per provider.
 
     An activity must not share the module-level instances across the Temporal
@@ -426,6 +448,8 @@ def _client_for(name: str) -> "SkiplaggedClient | KiwiClient | FastFlightsClient
         return KiwiClient()
     if name == PROVIDER_FAST_FLIGHTS:
         return FastFlightsClient()
+    if name == SEARCHAPI:
+        return SearchApiClient()
     return SkiplaggedClient()
 
 
@@ -451,6 +475,7 @@ def _route_insights_cache_key(trip: TripDetails) -> str:
         "max_stops": _trip_max_stops(trip),
         "cabin": prefs.get("cabin"),
         "airlines": sorted(prefs.get("airlines") or []),
+        **({"source": SEARCHAPI} if trip.get("price_source") == SEARCHAPI else {}),
     }
     digest = hashlib.sha256(json.dumps(query, sort_keys=True).encode()).hexdigest()[:32]
     return CacheKeys.route_insights(digest)
@@ -486,8 +511,8 @@ async def _store_route_insights(key: str, payload: dict[str, Any]) -> None:
 async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | None:
     """Google's route price insights for the trip's flight query, as JSON.
 
-    Always a Google Flights request, whichever provider serves the fares, so
-    it is the one call every check would send to Google from the home IP.
+    Asked of Google itself, whichever provider serves the fares, or of
+    SearchApi (one search) when that is the trip's source.
     The answer is cached for 24 hours per query (route, dates, party,
     filters): Google's history is daily, and a repeat check inside a day
     would fetch the same block. A fetch that does go out draws on the trip
@@ -509,6 +534,11 @@ async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | N
             extra={"event": "activity.route_insights.cached", "trip_id": trip["trip_id"]},
         )
         return cached
+    if trip.get("price_source") == SEARCHAPI:
+        payload = await _searchapi_insights(trip)
+        if payload is not None:
+            await _store_route_insights(cache_key, payload)
+        return payload
     try:
         insights = await FastFlightsClient().fetch_route_insights(
             origin=trip["origin_airport"],
@@ -543,6 +573,37 @@ async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | N
     payload = price_insights_to_json(insights)
     await _store_route_insights(cache_key, payload)
     return payload
+
+
+async def _searchapi_insights(trip: TripDetails) -> dict[str, Any] | None:
+    """Google's price level and usual range through SearchApi, or None. It gives no price history."""
+    legs = [(trip["origin_airport"], trip["destination_code"], trip["depart_date"])]
+    if trip["is_round_trip"] and trip["return_date"]:
+        legs.append((trip["destination_code"], trip["origin_airport"], trip["return_date"]))
+    query = searchapi_query(trip, "round_trip" if len(legs) == 2 else "one_way", legs)
+    try:
+        return insights_json(await SearchApiClient().fetch_insights(query))
+    except Exception as exc:  # noqa: BLE001 - best-effort; never fail the price check
+        logger.warning(
+            "Route insights fetch failed",
+            exc_info=exc,
+            extra={"event": "activity.route_insights.failed", "trip_id": trip["trip_id"]},
+        )
+        return None
+
+
+def searchapi_query(trip: TripDetails, kind: TicketKind, legs: Sequence[tuple[str, str, str]]) -> FlightQuery:
+    """The SearchApi search for these flights with the trip's travelers and flight settings."""
+    prefs = trip["flight_prefs"]
+    return ticket_query(
+        kind,
+        legs,
+        adults=trip["adults"],
+        cabin=prefs.get("cabin"),
+        max_stops=_trip_max_stops(trip),
+        airlines=prefs.get("airlines") or (),
+        exclude_basic=not prefs.get("include_basic_fares"),
+    )
 
 
 def _flight_to_offer_dict(flight: Any) -> dict[str, Any]:
@@ -641,6 +702,9 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
             "error": None,
         }
 
+    if trip.get("price_source") == SEARCHAPI:
+        return await _searchapi_hotels(trip, hotel_prefs, checkin, checkout)
+
     logger.info(
         "Fetching hotels for trip_id=%s via Skiplagged MCP",
         trip["trip_id"],
@@ -731,6 +795,107 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
         # so the snapshot is marked degraded and a retry can replace it.
         "error": hotel_result.error,
     }
+
+
+async def _searchapi_hotels(
+    trip: TripDetails, hotel_prefs: HotelPrefsData, checkin: str, checkout: str
+) -> FetchResult:
+    """The cheapest hotels from SearchApi, priced for the whole stay with taxes and fees.
+
+    It has no rooms setting, so a stay of two or more rooms is one room's price
+    times the rooms, and says so. A hotel's rooms are looked up only when the
+    trip asks for a room type or a view, which the list doesn't name.
+    """
+    client = SearchApiClient()
+    adults = hotel_prefs["adults_per_room"]
+    try:
+        found = await client.search_hotels(
+            city=(hotel_prefs.get("city") or "").strip() or trip["destination_code"],
+            checkin=checkin,
+            checkout=checkout,
+            adults=adults,
+            min_stars=hotel_prefs.get("min_star_rating"),
+            max_pages=SEARCHAPI_HOTEL_PAGES,
+            sort="price",
+        )
+    except BUDGET_STOP_ERRORS as exc:
+        raise _budget_application_error(exc) from exc
+    except SearchApiError as exc:
+        logger.warning(
+            "Hotel search failed",
+            exc_info=exc,
+            extra={"event": "activity.fetch_hotels.failed", "trip_id": trip["trip_id"]},
+        )
+        raise
+    hotels = found.hotels[:SEARCHAPI_MAX_HOTELS]
+    named_rooms: dict[str, list[HotelRoom]] = {}
+    if hotel_prefs.get("preferred_room_types") or hotel_prefs.get("preferred_views"):
+        looked_up = hotels[:SEARCHAPI_ROOM_LOOKUPS]
+
+        async def _rooms(hotel: HotelSearchHotel) -> list[HotelRoom]:
+            try:
+                return await client.list_rooms(hotel_id=hotel.id, checkin=checkin, checkout=checkout, adults=adults)
+            except SearchApiError as exc:
+                logger.warning(
+                    "Hotel room lookup failed",
+                    exc_info=exc,
+                    extra={"event": "activity.fetch_hotels.detail_failed", "trip_id": trip["trip_id"]},
+                )
+                return []
+
+        try:
+            listed = await asyncio.gather(*(_rooms(hotel) for hotel in looked_up))
+        except BUDGET_STOP_ERRORS as exc:
+            raise _budget_application_error(exc) from exc
+        named_rooms = {hotel.id: found_rooms for hotel, found_rooms in zip(looked_up, listed, strict=True)}
+    offers = [_searchapi_hotel_offer(hotel, hotel_prefs, named_rooms.get(hotel.id, [])) for hotel in hotels]
+    logger.info(
+        "Fetched %d hotel offers for trip_id=%s",
+        len(offers),
+        trip["trip_id"],
+        extra={"event": "activity.fetch_hotels.ok", "trip_id": trip["trip_id"], "count": len(offers)},
+    )
+    return {
+        "offers": offers,
+        "raw": {
+            "provider": SEARCHAPI,
+            "total_results": found.total_results,
+            "check_in": checkin,
+            "check_out": checkout,
+        },
+        "error": found.error,
+    }
+
+
+def _searchapi_hotel_offer(
+    hotel: HotelSearchHotel, hotel_prefs: HotelPrefsData, named: list[HotelRoom]
+) -> dict[str, Any]:
+    """A hotel at its cheapest price, or at its cheapest room of the kind the trip asks for."""
+    rooms = max(1, hotel_prefs["rooms"])
+    types = [kind.lower() for kind in hotel_prefs.get("preferred_room_types") or []]
+    views = [view.lower() for view in hotel_prefs.get("preferred_views") or []]
+    wanted = [
+        room.price_total
+        for room in named
+        if (not types or _matches_keywords(room.title, types)) and (not views or _matches_view(room.title, views))
+    ]
+    one_room = min(wanted) if wanted else hotel.price_total or hotel.price_per_night
+    offer: dict[str, Any] = {
+        "id": hotel.id,
+        "name": hotel.name,
+        "star_rating": hotel.star_rating,
+        "review_rating": hotel.review_rating,
+        "review_count": hotel.review_count,
+        "price": str(one_room * rooms),
+        "price_per_night": str(hotel.price_per_night),
+        "amenities": hotel.amenities,
+        "address": hotel.address,
+        "rooms": [{"title": room.title, "price_total": str(room.price_total * rooms)} for room in named],
+        "provider": SEARCHAPI,
+    }
+    if rooms > 1:
+        offer["description"] = f"{rooms} rooms at ${one_room:,.0f} each"
+    return offer
 
 
 def _normalize_hotel_detail(detail: Any, hotel: Any) -> dict[str, Any]:
@@ -1111,6 +1276,7 @@ async def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[
                 cheapest_price=_to_decimal(result.get("cheapest_price")),
                 provider=result.get("provider"),
                 status=result["status"],
+                fare=result.get("fare"),
             )
         )
         # Written even when empty: later searches add to this row.

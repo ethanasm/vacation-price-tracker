@@ -1,0 +1,193 @@
+{
+ "best_flights": [],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "duration": 319,
+     "airline": "JetBlue",
+     "flight_number": "B6 816",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-02-11",
+      "time": "06:00"
+     },
+     "arrival_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-02-11",
+      "time": "14:19"
+     }
+    }
+   ],
+   "total_duration": 319,
+   "price": 139,
+   "booking_token": "ow0-0"
+  },
+  {
+   "flights": [
+    {
+     "duration": 332,
+     "airline": "JetBlue",
+     "flight_number": "B6 416",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-02-11",
+      "time": "10:40"
+     },
+     "arrival_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-02-11",
+      "time": "19:12"
+     }
+    }
+   ],
+   "total_duration": 332,
+   "price": 139,
+   "booking_token": "ow0-1"
+  },
+  {
+   "flights": [
+    {
+     "duration": 331,
+     "airline": "American",
+     "flight_number": "AA 16",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-02-11",
+      "time": "11:28"
+     },
+     "arrival_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-02-11",
+      "time": "19:59"
+     }
+    }
+   ],
+   "total_duration": 331,
+   "price": 139,
+   "booking_token": "ow0-2"
+  },
+  {
+   "flights": [
+    {
+     "duration": 327,
+     "airline": "JetBlue",
+     "flight_number": "B6 1216",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-02-11",
+      "time": "12:10"
+     },
+     "arrival_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-02-11",
+      "time": "20:37"
+     }
+    }
+   ],
+   "total_duration": 327,
+   "price": 139,
+   "booking_token": "ow0-3"
+  },
+  {
+   "flights": [
+    {
+     "duration": 327,
+     "airline": "JetBlue",
+     "flight_number": "B6 16",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-02-11",
+      "time": "15:30"
+     },
+     "arrival_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-02-11",
+      "time": "23:57"
+     }
+    }
+   ],
+   "total_duration": 327,
+   "price": 139,
+   "booking_token": "ow0-4"
+  }
+ ],
+ "airlines": {
+  "airlines": [
+   {
+    "code": "AS",
+    "name": "Alaska"
+   },
+   {
+    "code": "AA",
+    "name": "American"
+   },
+   {
+    "code": "AD",
+    "name": "Azul"
+   },
+   {
+    "code": "MU",
+    "name": "China Eastern"
+   },
+   {
+    "code": "DE",
+    "name": "Condor"
+   },
+   {
+    "code": "DL",
+    "name": "Delta"
+   },
+   {
+    "code": "GF",
+    "name": "Gulf Air"
+   },
+   {
+    "code": "B6",
+    "name": "JetBlue"
+   },
+   {
+    "code": "KQ",
+    "name": "Kenya Airways"
+   },
+   {
+    "code": "PR",
+    "name": "Philippine Airlines"
+   },
+   {
+    "code": "AT",
+    "name": "Royal Air Maroc"
+   },
+   {
+    "code": "SV",
+    "name": "Saudia"
+   },
+   {
+    "code": "SY",
+    "name": "Sun Country Airlines"
+   },
+   {
+    "code": "WS",
+    "name": "WestJet"
+   }
+  ]
+ },
+ "search_metadata": {
+  "request_url": "https://www.google.com/travel/flights/search?tfs=sample"
+ }
+}

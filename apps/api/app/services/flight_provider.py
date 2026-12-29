@@ -42,6 +42,12 @@ from app.clients.kiwi import (
     KiwiTransientError,
     kiwi_client,
 )
+from app.clients.searchapi import (
+    SearchApiClient,
+    SearchApiRateLimitError,
+    SearchApiTransientError,
+    searchapi_client,
+)
 from app.clients.skiplagged import (
     SkiplaggedClient,
     SkiplaggedConnectionError,
@@ -49,7 +55,7 @@ from app.clients.skiplagged import (
     SkiplaggedTransientError,
     skiplagged_client,
 )
-from app.core.app_settings import AppSettings, get_app_setting
+from app.core.app_settings import SEARCHAPI, AppSettings, get_app_setting
 from app.core.spend import BUDGET_STOP_ERRORS, is_google_share_error
 from app.schemas.flight_search import FlightSearchResult
 
@@ -59,20 +65,26 @@ PROVIDER_SKIPLAGGED = "skiplagged"
 PROVIDER_KIWI = "kiwi"
 PROVIDER_FAST_FLIGHTS = "fast_flights"
 
-FLIGHT_PROVIDERS = (PROVIDER_SKIPLAGGED, PROVIDER_KIWI, PROVIDER_FAST_FLIGHTS)
+PROVIDER_SEARCHAPI = SEARCHAPI
 
-FlightClient = FastFlightsClient | KiwiClient | SkiplaggedClient
+# The providers that stand in for one another. SearchApi is never mixed with
+# them: its prices are of another kind, so a trip is priced by it or not at all.
+FAILOVER_PROVIDERS = (PROVIDER_SKIPLAGGED, PROVIDER_KIWI, PROVIDER_FAST_FLIGHTS)
+FLIGHT_PROVIDERS = (*FAILOVER_PROVIDERS, PROVIDER_SEARCHAPI)
+
+FlightClient = FastFlightsClient | KiwiClient | SearchApiClient | SkiplaggedClient
 
 # Each client already distinguishes "throttled" from "blip" from "broken"; the
 # router only needs those three buckets named once. Rate limits are checked
 # first because they subclass the transient errors.
-RATE_LIMIT_ERRORS = (SkiplaggedRateLimitError, KiwiRateLimitError)
+RATE_LIMIT_ERRORS = (SkiplaggedRateLimitError, KiwiRateLimitError, SearchApiRateLimitError)
 TRANSIENT_ERRORS = (
     SkiplaggedTransientError,
     SkiplaggedConnectionError,
     KiwiTransientError,
     KiwiConnectionError,
     FastFlightsTransientError,
+    SearchApiTransientError,
     TimeoutError,
 )
 
@@ -104,6 +116,7 @@ CAPABILITIES: dict[str, ProviderCapabilities] = {
     PROVIDER_SKIPLAGGED: ProviderCapabilities(cabin=True),
     PROVIDER_KIWI: ProviderCapabilities(cabin=True),
     PROVIDER_FAST_FLIGHTS: ProviderCapabilities(cabin=True),
+    PROVIDER_SEARCHAPI: ProviderCapabilities(cabin=True),
 }
 
 
@@ -135,7 +148,7 @@ class FlightSearchRequest:
 
 
 async def get_flight_provider_name(session: AsyncSession) -> str:
-    """Return the active flight provider name ("skiplagged", "kiwi", or "fast_flights")."""
+    """Return the active flight provider name ("skiplagged", "kiwi", "fast_flights" or "searchapi")."""
     value = await get_app_setting(session, AppSettings.FLIGHT_PROVIDER)
     if value in FLIGHT_PROVIDERS:
         return value
@@ -148,6 +161,8 @@ def get_flight_client(provider: str) -> FlightClient:
         return kiwi_client
     if provider == PROVIDER_FAST_FLIGHTS:
         return fast_flights_client
+    if provider == PROVIDER_SEARCHAPI:
+        return searchapi_client
     return skiplagged_client
 
 
@@ -332,9 +347,11 @@ class _FlightProvider:
 
 
 def failover_order(preferred: str) -> tuple[str, ...]:
-    """``preferred`` first, then the rest in their declared order."""
-    rest = tuple(p for p in FLIGHT_PROVIDERS if p != preferred)
-    return (preferred, *rest) if preferred in FLIGHT_PROVIDERS else FLIGHT_PROVIDERS
+    """``preferred`` first, then the rest in their declared order. SearchApi stands alone."""
+    if preferred == PROVIDER_SEARCHAPI:
+        return (PROVIDER_SEARCHAPI,)
+    rest = tuple(p for p in FAILOVER_PROVIDERS if p != preferred)
+    return (preferred, *rest) if preferred in FAILOVER_PROVIDERS else FAILOVER_PROVIDERS
 
 
 async def search_flights(

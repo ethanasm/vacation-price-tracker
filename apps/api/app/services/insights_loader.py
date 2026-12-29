@@ -115,11 +115,11 @@ def _part(value: Decimal | date | str | None) -> str:
 
 
 def _encode(flight: Decimal | None, hotel: Decimal | None, sig: Signature) -> str:
-    """``{flight}|{hotel}|{origin},{destination},{depart},{return},{check_in},{check_out}|{basis}``.
+    """``{flight}|{hotel}|{origin},{destination},{depart},{return},{check_in},{check_out},{hotel source}|{basis}``.
 
-    Empty is None or unknown. Memos written before stay dates have four fields.
+    Empty is None or unknown. Memos written before stay dates have four fields, before hotel sources six.
     """
-    parts = (sig.origin, sig.destination, sig.depart, sig.return_, sig.check_in, sig.check_out)
+    parts = (sig.origin, sig.destination, sig.depart, sig.return_, sig.check_in, sig.check_out, sig.hotel_source)
     fields = ",".join(_part(v) for v in parts)
     return f"{_part(flight)}|{_part(hotel)}|{fields}|{_part(sig.basis_key)}"
 
@@ -131,9 +131,9 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
     try:
         flight, hotel, fields, basis = value.split("|")
         dates = fields.split(",")
-        if len(dates) == 4:
-            dates += ["", ""]
-        origin, destination, depart, return_, check_in, check_out = dates
+        if len(dates) in (4, 6):
+            dates += [""] * (7 - len(dates))
+        origin, destination, depart, return_, check_in, check_out, source = dates
         return (
             Decimal(flight) if flight else None,
             Decimal(hotel) if hotel else None,
@@ -145,6 +145,7 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
                 basis or None,
                 date.fromisoformat(check_in) if check_in else None,
                 date.fromisoformat(check_out) if check_out else None,
+                hotel_source=source or None,
             ),
         )
     except (ValueError, InvalidOperation):

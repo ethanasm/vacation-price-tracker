@@ -1201,7 +1201,7 @@ async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_
     """The last alert named two tickets' $1,162 (and a $100 hotel); one ticket then costs $1,353 with nothing moved."""
     from app.models.snapshot_ticket import SnapshotTicketFares
     from app.services.ticket_fares import ticket_search
-    from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+    from app.services.trip_legs import _basis_key, ensure_trip_legs, flight_basis_key
 
     _, trip_id = await _seed_trip(
         session_factory,
@@ -1218,7 +1218,7 @@ async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_
         rule = (await session.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))).scalar_one()
         rule.last_notified_at = BASE_TIME + timedelta(minutes=1)
         await session.commit()
-        old, new = flight_basis_key(shape, one_ticket=False), flight_basis_key(shape)
+        old, new = _basis_key(shape, lambda _: ""), flight_basis_key(shape)
     assert old != new
     checks = [(1162, old, "one_way"), (1353, new, "round_trip"), (1250, new, "round_trip")]
     if failed_first:

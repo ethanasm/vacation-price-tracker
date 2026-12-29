@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_settings import SEARCHAPI
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip import Trip
@@ -25,18 +26,19 @@ from app.schemas.trip import (
     FlightOffer,
     LegBoard,
     LegOptionOut,
+    TicketFare,
     TripLegDetail,
     TripTicketOut,
 )
 from app.services.offers import flight_offer_key
 from app.services.ticket_fares import CurrentFares, current_fares
-from app.services.trip_legs import TripShape, flight_basis_key
+from app.services.trip_legs import TripShape, earlier_basis_keys, flight_basis_key
 from app.services.two_tickets import two_ticket_fare
 
 # A change this recent is still being priced: its ticket reads "Pricing".
 PRICING_GRACE_SECONDS = 180
 
-_KNOWN_STATUSES = frozenset({"ok", "pick_not_found", "failed", "paused"})
+_KNOWN_STATUSES = frozenset({"ok", "pick_not_found", "no_fare", "failed", "paused"})
 
 
 def label_from_key(key: str) -> str:
@@ -203,6 +205,16 @@ def _being_priced(shape: TripShape, checked_at: datetime | None, now: datetime) 
     return checked_at is None or (bool(picked) and checked_at < max(picked))
 
 
+def _fare(raw: Any) -> TicketFare | None:
+    """A ticket's stored fare; None when there is none or its shape isn't recognised."""
+    if raw is None:
+        return None
+    try:
+        return TicketFare.model_validate(raw)
+    except ValidationError:
+        return None
+
+
 def _status(
     ticket: TripTicket,
     row: SnapshotTicketPrice | None,
@@ -224,6 +236,7 @@ def _status(
             provider=row.provider,
             priced_at=row.created_at,
             status=row.status if row.status in _KNOWN_STATUSES else "failed",  # type: ignore[arg-type]
+            fare=_fare(row.fare),
         )
     return TripTicketOut(**base, status=unpriced)  # type: ignore[arg-type]
 
@@ -231,12 +244,12 @@ def _status(
 def _unpriced_status(shape: TripShape, history: list[Any]) -> str:
     """What a ticket without a price reads as: "pending" until a check asks today's question.
 
-    A trip whose newest check priced its round trip the old way (two tickets
-    mixed in) has not failed; its next check prices it as one ticket.
+    A trip whose newest check priced the same flights another way (two tickets
+    mixed in, or another source) has not failed; its next check prices them
+    the current way.
     """
     keyed = [row.flight_basis_key for row in history if row.flight_basis_key is not None]
-    before = flight_basis_key(shape, one_ticket=False)
-    return "failed" if keyed and (keyed[0] != before or before == flight_basis_key(shape)) else "pending"
+    return "failed" if keyed and keyed[0] not in earlier_basis_keys(shape) else "pending"
 
 
 def _board(
@@ -248,6 +261,8 @@ def _board(
 ) -> LegBoard | None:
     if row is None or (newest_snapshot_at is not None and _aware(row.created_at) < newest_snapshot_at):
         return None
+    if shape.source == SEARCHAPI:
+        return _searchapi_board(row, leg, shape, boards)
     stale, assumes_label = False, None
     ticket = next((t for t in shape.tickets if t.id == leg.ticket_id), None)
     ticket_legs = shape.legs_of(leg.ticket_id)
@@ -269,6 +284,35 @@ def _board(
         partial=bool(row.partial),
         one_way_listed=any(o.price_kind == "one_way" or o.one_way_price is not None for o in options),
         options=options,
+    )
+
+
+def _searchapi_board(
+    row: SnapshotLegOffers, leg: TripLeg, shape: TripShape, boards: dict[uuid.UUID, SnapshotLegOffers]
+) -> LegBoard:
+    """A leg's list from SearchApi: the flights that can follow the earlier ones on its ticket.
+
+    ``stale`` when an earlier flight has been picked since that the list was not
+    made for. Always complete, and flights are not listed on tickets of their own.
+    """
+    ticket_legs = shape.legs_of(leg.ticket_id)
+    earlier = ticket_legs[: next((i for i, item in enumerate(ticket_legs) if item.id == leg.id), 0)]
+    labels: list[str] = []
+    stale = False
+    for index, before in enumerate(earlier):
+        assumed = _assumed_key(row.offers, index)
+        if assumed is None:
+            continue
+        options = parse_board(getattr(boards.get(before.id), "offers", None))
+        labels.append(next((o.label for o in options if o.key == assumed), None) or label_from_key(assumed))
+        stale = stale or (before.picked_key is not None and before.picked_key != assumed)
+    return LegBoard(
+        created_at=row.created_at,
+        stale=stale,
+        assumes_label=", ".join(labels) or None,
+        partial=False,
+        one_way_listed=True,
+        options=parse_board(row.offers),
     )
 
 
@@ -411,7 +455,11 @@ async def load_ticket_view(
     for ticket, out in zip(shape.tickets, tickets, strict=True):
         # Lists from another search, or from before one-ticket pricing, are not this ticket's price.
         if out.status == "pricing" and history and history[0].id not in fares.other_search:
-            out.price = _listed_price(ticket, shape, stored, newest_at)
+            if shape.source == SEARCHAPI:
+                # Its lists show the lowest price from any seller, so only a fare already looked up counts.
+                out.price = fares.found.get(history[0].id) if len(tickets) == 1 else None
+            else:
+                out.price = _listed_price(ticket, shape, stored, newest_at)
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
     for leg, out in zip(shape.legs, legs, strict=True):

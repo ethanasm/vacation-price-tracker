@@ -20,6 +20,7 @@ with workflow.unsafe.imports_passed_through():
     # checker. Re-importing worker.activities.price_check here unguarded was
     # the source of the workflow_sandbox._restrictions warning flood in prod.
     from app.clients.fast_flights import PROVIDER_NAME as GOOGLE_PROVIDER
+    from app.core.app_settings import SEARCHAPI
     from app.services.ticket_pricing import MATRIX_PROVIDER
 
     from worker.activities.matrix_pricing import price_multi_city_ticket_activity
@@ -53,12 +54,20 @@ PRICE_TICKET_TIMEOUT = timedelta(seconds=90)
 # One Matrix search (90 s client timeout). No schedule-to-start limit: a sweep
 # queues multi-city tickets behind one another on the Matrix queue.
 PRICE_MULTI_CITY_TIMEOUT = timedelta(seconds=100)
+# A ticket through SearchApi: one search per flight and up to three seller lookups, one
+# after another. Usually under 40 s; a step can take 43 s, and a walk can start over.
+PRICE_SEARCHAPI_TICKET_TIMEOUT = timedelta(minutes=5)
 # Picks changed while a run was pricing: price the new picks this many more times.
 MAX_REPRICE_PASSES = 2
 
 
 def _on_ticket_path(trip: TripDetails) -> bool:
     return bool(trip["track_flights"] and trip.get("pricing_path") == "legs" and trip.get("tickets"))
+
+
+def _through_searchapi(trip: TripDetails) -> bool:
+    """SearchApi prices every ticket. Set on the loaded trip, so a recorded run replays as it ran."""
+    return trip.get("price_source") == SEARCHAPI
 
 
 def _has_multi_city(trip: TripDetails) -> bool:
@@ -150,7 +159,7 @@ class PriceCheckWorkflow:
         # message, so downstream filter/save still run and the error is persisted
         # alongside whatever data the successful side returned.
         for label in failed_labels:
-            by_label[label] = _failed_fetch_result(label, str(by_label[label]))
+            by_label[label] = _failed_fetch_result(label, str(by_label[label]), trip)
 
         normalized_flight: FetchResult = (
             by_label["flights"]  # type: ignore[assignment]
@@ -304,7 +313,7 @@ class PriceCheckWorkflow:
         tickets = trip.get("tickets") or []
         # Patched: asked only when a multi-city ticket is present, so runs of
         # other trips record no marker.
-        on_matrix = _has_multi_city(trip) and workflow.patched("matrix-tickets-v1")
+        on_matrix = not _through_searchapi(trip) and _has_multi_city(trip) and workflow.patched("matrix-tickets-v1")
         outcomes = await asyncio.gather(
             *(self._price_ticket(trip, ticket, on_matrix) for ticket in tickets),
             return_exceptions=True,
@@ -339,7 +348,7 @@ class PriceCheckWorkflow:
         return workflow.execute_activity(
             price_ticket_activity,
             {"trip": trip, "ticket": ticket},
-            start_to_close_timeout=PRICE_TICKET_TIMEOUT,
+            start_to_close_timeout=PRICE_SEARCHAPI_TICKET_TIMEOUT if _through_searchapi(trip) else PRICE_TICKET_TIMEOUT,
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
 
@@ -414,7 +423,7 @@ class PriceCheckWorkflow:
             try:
                 flight_result = await self._price_tickets(trip)
             except ApplicationError as exc:
-                flight_result = _failed_fetch_result("flights", str(exc))
+                flight_result = _failed_fetch_result("flights", str(exc), trip)
             saved = await self._filter_and_save(trip, flight_result, hotel_result, route_insights, True)
             if saved is None:  # pragma: no cover - flights are tracked on this path
                 break
@@ -424,6 +433,8 @@ class PriceCheckWorkflow:
 
 def _sweep_kind(result: PriceTicketResult) -> str | None:
     """Which sweep finds the ticket's other fares, or None when the check listed them all."""
+    if result["provider"] == SEARCHAPI:
+        return SEARCHAPI if result["boards"] else None
     if len(result["boards"]) != 2:
         return None
     if result["provider"] == GOOGLE_PROVIDER:
@@ -492,9 +503,9 @@ def _skipped_fetch_result(label: str) -> FetchResult:
     }
 
 
-def _failed_fetch_result(label: str, error: str) -> FetchResult:
+def _failed_fetch_result(label: str, error: str, trip: TripDetails) -> FetchResult:
     return {
         "offers": [],
-        "raw": {"status": "error", "label": label, "provider": "skiplagged"},
+        "raw": {"status": "error", "label": label, "provider": trip.get("price_source") or "skiplagged"},
         "error": error,
     }

@@ -666,18 +666,14 @@ async def test_groq_and_a_flat_priced_api_share_one_cap(monkeypatch):
 
 async def test_a_paid_api_with_no_price_cannot_be_called(caplog):
     with caplog.at_level("ERROR", logger="app.core.spend"), pytest.raises(spend.UnpricedCall):
-        async with spend.paid_call("searchapi"):
+        async with spend.paid_call("somethingelse"):
             raise AssertionError("an unpriced API must not run")
 
     assert [getattr(r, "event", None) for r in caplog.records] == ["spend.unpriced"]
 
 
 def test_no_paid_api_key_is_read_outside_the_meter():
-    """Tripwire for the Phase 4 SearchAPI key (and the Groq key).
-
-    A module that reads a paid API's key must also go through the meter. Today
-    only the Groq client reads one; a new reader without `spend` fails here.
-    """
+    """Tripwire: a module that reads a paid API's key must also go through the meter."""
     repo = Path(__file__).resolve().parents[3]
     sources = [*repo.glob("apps/api/app/**/*.py"), *repo.glob("apps/worker/worker/**/*.py")]
     key_read = re.compile(r"settings\.(searchapi_key|groq_api_key)\b")
@@ -686,9 +682,9 @@ def test_no_paid_api_key_is_read_outside_the_meter():
     readers = {path.relative_to(repo).as_posix() for path in sources if key_read.search(path.read_text())}
     unmetered = {name for name in readers if not metered.search((repo / name).read_text())}
 
-    assert readers == {"apps/api/app/clients/groq.py"}
+    assert readers == {"apps/api/app/clients/groq.py", "apps/api/app/clients/searchapi.py"}
     assert unmetered == set()
-    assert spend.FLAT_CALL_PRICES == {}
+    assert set(spend.FLAT_CALL_PRICES) == {"searchapi"}
 
 
 # --- The ledger: who spent what, for the owner's reports ---------------------

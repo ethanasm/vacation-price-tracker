@@ -17,6 +17,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import ValidationError
 
+from app.core.app_settings import SEARCHAPI
 from app.schemas.trip import FlightOffer, RouteInsights
 from app.services.excluded_offers import BoughtSide, OfferKind
 from app.services.purchases import format_money
@@ -96,6 +97,8 @@ class Signature:
     check_out: date | None = None
     # On a trip only: its last flight's date, which ``return_`` hides on a multi-city trip.
     last_date: date | None = None
+    # On a snapshot only: ``SEARCHAPI`` when its hotels came from there, else None.
+    hotel_source: str | None = None
 
 
 class _TripShape(Protocol):
@@ -139,6 +142,16 @@ def recorded_stay(raw_data: object) -> tuple[date | None, date | None]:
         return check_in, _iso_date(hotels.get("check_out"))
     url = _HOTELS_URL.search(_search_url(raw_data, "hotels") or "")
     return (_iso_date(url.group(1)), _iso_date(url.group(2))) if url else (None, None)
+
+
+def hotel_source(raw_data: object) -> str | None:
+    """``SEARCHAPI`` when a snapshot's hotel prices came from it, else None.
+
+    It lists other hotels, at other sellers' prices, than Skiplagged does, so
+    their prices are never compared.
+    """
+    hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
+    return SEARCHAPI if isinstance(hotels, dict) and hotels.get("provider") == SEARCHAPI else None
 
 
 def priced_nights(raw_data: object, trip: _TripShape) -> tuple[date | None, date | None]:
@@ -200,6 +213,7 @@ def snapshot_signature(
         basis_key=basis_key,
         check_in=check_in,
         check_out=check_out,
+        hotel_source=hotel_source(raw_data),
     )
 
 
@@ -275,13 +289,19 @@ def current_run(points: Sequence[SidePoint], trip_sig: Signature, kind: OfferKin
 
     Walks newest first and stops at the first point whose known fields differ.
     A check that recorded no stay and priced no hotel is a gap in the hotel
-    series, not its end.
+    series, not its end. A hotel price from another source is its end.
     """
     run: list[SidePoint] = []
+    source: str | None = None
+    priced = False
     for point in sorted(points, key=lambda p: as_utc(p[0]), reverse=True):
         no_hotels = kind == "hotel" and point[1] is None and point[2].check_in is None
         if not no_hotels and not matches(point[2], trip_sig, kind):
             break
+        if kind == "hotel" and point[1] is not None:
+            if priced and point[2].hotel_source != source:
+                break
+            source, priced = point[2].hotel_source, True
         run.append(point)
     run.reverse()
     return run

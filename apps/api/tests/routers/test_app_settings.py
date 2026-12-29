@@ -57,7 +57,7 @@ async def test_settings_admin_lists(client_with_csrf, test_session, monkeypatch)
     provider = by_name["flight_provider"]
     assert provider["value"] == "skiplagged"
     assert provider["description"]
-    assert provider["allowed_values"] == ["skiplagged", "kiwi", "fast_flights"]
+    assert provider["allowed_values"] == ["skiplagged", "kiwi", "fast_flights", "searchapi"]
 
 
 @pytest.mark.asyncio

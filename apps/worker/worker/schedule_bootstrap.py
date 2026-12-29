@@ -22,6 +22,10 @@ HEALTH_SCHEDULE_ID = "daily-health-check"
 HEALTH_WORKFLOW_NAME = "RunHealthCheckWorkflow"
 HEALTH_WORKFLOW_ID = "daily-health-check-run"
 
+RETRY_SCHEDULE_ID = "retry-failed-checks"
+RETRY_WORKFLOW_NAME = "RetryFailedChecksWorkflow"
+RETRY_WORKFLOW_ID = "retry-failed-checks-run"
+
 logger = logging.getLogger(__name__)
 
 
@@ -103,3 +107,9 @@ async def ensure_daily_health_schedule(client: Client) -> None:
     schedule = _build_schedule(HEALTH_WORKFLOW_NAME, HEALTH_WORKFLOW_ID, settings.daily_health_cron)
     action = await _create_or_update_schedule(client, HEALTH_SCHEDULE_ID, schedule, settings.daily_health_cron)
     langfuse_context.update_current_observation(output={"action": action})
+
+
+async def ensure_retry_schedule(client: Client) -> None:
+    """Create/update the schedule that checks trips again after a failed check (idempotent)."""
+    schedule = _build_schedule(RETRY_WORKFLOW_NAME, RETRY_WORKFLOW_ID, settings.retry_failed_cron)
+    await _create_or_update_schedule(client, RETRY_SCHEDULE_ID, schedule, settings.retry_failed_cron)

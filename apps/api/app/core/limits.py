@@ -70,6 +70,7 @@ LIMITS: dict[str, LimitSpec] = {
     "kiwi_calls": LimitSpec(),
     "fast_flights_calls": LimitSpec(),
     "matrix_calls": LimitSpec(),
+    "searchapi_searches": LimitSpec(),
 }
 
 

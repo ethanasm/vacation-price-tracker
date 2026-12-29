@@ -12,6 +12,9 @@ the check, from ``FareSweepWorkflow``:
 
 Skiplagged and Kiwi list whole pairs, and a one-way list is complete, so the
 check itself saves all of theirs.
+
+With SearchApi as the source, ``price_more_combinations_activity`` replaces
+both, for every kind of ticket.
 """
 
 from __future__ import annotations
@@ -23,7 +26,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.clients.fast_flights import FastFlightsClient, FastFlightsError, selected_from_option
+from app.clients.searchapi import SearchApiClient
 from app.core import spend
+from app.core.app_settings import SEARCHAPI
 from app.core.config import settings
 from app.core.constants import TripStatus
 from app.core.spend import BUDGET_STOP_ERRORS
@@ -31,6 +36,8 @@ from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
+from app.models.trip_leg import TripTicket
+from app.services.searchapi_sweep import Sweep
 from app.services.ticket_fares import OPEN, SEARCH, removed_returns, return_fares, solution_fares
 from app.services.ticket_pricing import LegOption, option_from_itinerary
 from redis.exceptions import RedisError
@@ -40,7 +47,13 @@ from temporalio import activity
 from worker.activities.fare_store import save_fares
 from worker.activities.matrix_pricing import _search
 from worker.activities.price_check import _owner_subject, _trip_max_stops, load_trip_details
-from worker.activities.ticket_pricing import _airline_filter, _is_return, trip_search
+from worker.activities.ticket_pricing import (
+    _airline_filter,
+    _is_return,
+    fare_rule,
+    searchapi_ticket_query,
+    trip_search,
+)
 from worker.types import FareSweepInput, LegData, TripDetails
 
 logger = logging.getLogger(__name__)
@@ -55,6 +68,9 @@ SWEEP_MAX_MISSES = 2
 GOOGLE_CALLS_PER_CHECK = 3
 SWEEP_SPARE_CHECKS = 3
 PICKED_LOOKBACK = timedelta(days=30)
+# A SearchApi sweep: its most searches, and the share of what checks leave that sweeps may use.
+SEARCHAPI_SWEEP_MAX = 60
+SEARCHAPI_SWEEP_SHARE = 0.9
 
 
 def _ticket_legs(trip: TripDetails, ticket_id: str, kind: str) -> list[LegData] | None:
@@ -225,6 +241,86 @@ async def price_more_returns_activity(payload: FareSweepInput) -> None:
         logging.WARNING if outcome["stopped"] in ("google", "redis") else logging.INFO,
         "Priced more round-trip pairs",
         extra={"event": "activity.price_more_returns.done", "trip_id": payload["trip_id"], **outcome},
+    )
+
+
+async def _searchapi_share(subject: spend.Subject) -> int:
+    """How many searches one ticket's sweep may make: an even share of the day's, after a reserve for checks."""
+    async with AsyncSessionLocal() as session:
+        tickets = (
+            await session.execute(
+                select(func.count())
+                .select_from(TripTicket)
+                .join(Trip, Trip.id == TripTicket.trip_id)  # type: ignore[arg-type]
+                .where(
+                    TripTicket.retired_at.is_(None),  # type: ignore[union-attr]
+                    Trip.status == TripStatus.ACTIVE,
+                    Trip.track_flights.is_(True),  # type: ignore[attr-defined]
+                )
+            )
+        ).scalar_one()
+    daily = settings.searchapi_daily_searches
+    share = int((daily - _searchapi_reserve(subject)) * SEARCHAPI_SWEEP_SHARE) // max(1, tickets)
+    return max(0, min(SEARCHAPI_SWEEP_MAX, share))
+
+
+def _searchapi_reserve(subject: spend.Subject) -> int:
+    """Searches a sweep leaves for checks and new picks today; for a capped user, half of what they may spend."""
+    if subject.exempt:
+        return settings.searchapi_check_reserve
+    own = settings.user_daily_usd_cap_micros // spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
+    return min(settings.searchapi_check_reserve, own // 2)
+
+
+@activity.defn
+async def price_more_combinations_activity(payload: FareSweepInput) -> None:
+    """Look up what other flight combinations of a ticket cost, for the check just saved.
+
+    Once a day per ticket and search, cheapest combinations first, within a
+    share of the day's searches. Best effort: each round is saved as it is found.
+    """
+    trip = await load_trip_details(payload["trip_id"])
+    ticket = next((t for t in trip.get("tickets") or [] if t["ticket_id"] == payload["ticket_id"]), None)
+    if ticket is None or trip.get("price_source") != SEARCHAPI or settings.mock_skiplagged_api:
+        return
+    legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
+    search = trip_search(trip, ticket["kind"])
+    once = f"fare-sweep:searchapi:{payload['ticket_id']}:{search}:{_midnight().date().isoformat()}"
+    subject = await _owner_subject(trip)
+    if await redis_client.get(once):
+        return
+    reserve = _searchapi_reserve(subject)
+
+    async def _may_search() -> bool:
+        _heartbeat()
+        return await spend.searches_remaining(subject) > reserve
+
+    sweep = Sweep(
+        client=SearchApiClient(),
+        query=searchapi_ticket_query(trip, ticket["kind"], legs),
+        picks=[leg["picked_key"] for leg in legs],
+        positions=[leg["position"] for leg in legs],
+        excluded=frozenset(trip.get("excluded_flight_keys") or []),
+        rule=fare_rule(trip),
+        limit=await _searchapi_share(subject),
+        may_search=_may_search,
+    )
+    # Before the sweep, so one cut short by a deploy does not spend its searches again.
+    await redis_client.set(once, "1", ex=int(timedelta(days=1).total_seconds()))
+    with spend.bill_to(subject):
+        async for fares in sweep.run():
+            await save_fares(uuid.UUID(payload["snapshot_id"]), uuid.UUID(payload["ticket_id"]), fares, search)
+    logger.log(
+        logging.WARNING if sweep.stopped == "failures" else logging.INFO,
+        "Looked up more flight combinations",
+        extra={
+            "event": "activity.price_more_combinations.done",
+            "trip_id": payload["trip_id"],
+            "searches": sweep.searches,
+            "priced": sweep.priced,
+            "failed": sweep.failed,
+            "stopped": sweep.stopped,
+        },
     )
 
 

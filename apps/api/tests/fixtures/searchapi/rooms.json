@@ -1,0 +1,389 @@
+{
+ "property": {
+  "featured_offers": [
+   {
+    "source": "Expedia.com",
+    "rooms": [
+     {
+      "name": "Deluxe Ocean View King",
+      "description": "1 king bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$375",
+       "extracted_price": 375
+      },
+      "total_price": {
+       "price": "$2,624",
+       "extracted_price": 2624
+      }
+     },
+     {
+      "name": "Deluxe Superior Ocean View Double",
+      "description": "1 double bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$404",
+       "extracted_price": 404
+      },
+      "total_price": {
+       "price": "$2,830",
+       "extracted_price": 2830
+      }
+     },
+     {
+      "name": "Deluxe Superior Ocean View King",
+      "description": "1 king bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$408",
+       "extracted_price": 408
+      },
+      "total_price": {
+       "price": "$2,859",
+       "extracted_price": 2859
+      }
+     },
+     {
+      "name": "Premier Ocean Front Doble",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$416",
+       "extracted_price": 416
+      },
+      "total_price": {
+       "price": "$2,915",
+       "extracted_price": 2915
+      }
+     },
+     {
+      "name": "Premier Superior Ocean Front Double",
+      "description": "1 double bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$427",
+       "extracted_price": 427
+      },
+      "total_price": {
+       "price": "$2,988",
+       "extracted_price": 2988
+      }
+     },
+     {
+      "name": "Villa Deluxe Ocean Front",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$428",
+       "extracted_price": 428
+      },
+      "total_price": {
+       "price": "$2,995",
+       "extracted_price": 2995
+      }
+     },
+     {
+      "name": "Deluxe Swim Up Double Solo adultos",
+      "description": "2 double beds · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$456",
+       "extracted_price": 456
+      },
+      "total_price": {
+       "price": "$3,191",
+       "extracted_price": 3191
+      }
+     },
+     {
+      "name": "Villa Junior Suite Plunge Pool",
+      "description": "Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$457",
+       "extracted_price": 457
+      },
+      "total_price": {
+       "price": "$3,202",
+       "extracted_price": 3202
+      }
+     },
+     {
+      "name": "Royal Suite King Hot Tub adults only +18",
+      "description": "1 king bed · Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$547",
+       "extracted_price": 547
+      },
+      "total_price": {
+       "price": "$3,831",
+       "extracted_price": 3831
+      }
+     },
+     {
+      "name": "Grand Villa Master Suite Ocean Front",
+      "description": "Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$644",
+       "extracted_price": 644
+      },
+      "total_price": {
+       "price": "$4,507",
+       "extracted_price": 4507
+      }
+     },
+     {
+      "name": "Grand Royal Suite Hot Tub adults only +18",
+      "description": "Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$838",
+       "extracted_price": 838
+      },
+      "total_price": {
+       "price": "$5,864",
+       "extracted_price": 5864
+      }
+     }
+    ]
+   },
+   {
+    "source": "Hotels.com",
+    "rooms": [
+     {
+      "name": "Deluxe Ocean View King",
+      "description": "1 king bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$375",
+       "extracted_price": 375
+      },
+      "total_price": {
+       "price": "$2,624",
+       "extracted_price": 2624
+      }
+     },
+     {
+      "name": "Deluxe Superior Ocean View Double",
+      "description": "1 double bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$404",
+       "extracted_price": 404
+      },
+      "total_price": {
+       "price": "$2,830",
+       "extracted_price": 2830
+      }
+     },
+     {
+      "name": "Deluxe Superior Ocean View King",
+      "description": "1 king bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$408",
+       "extracted_price": 408
+      },
+      "total_price": {
+       "price": "$2,859",
+       "extracted_price": 2859
+      }
+     },
+     {
+      "name": "Premier Ocean Front Doble",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$416",
+       "extracted_price": 416
+      },
+      "total_price": {
+       "price": "$2,915",
+       "extracted_price": 2915
+      }
+     },
+     {
+      "name": "Premier Superior Ocean Front Double",
+      "description": "1 double bed · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$427",
+       "extracted_price": 427
+      },
+      "total_price": {
+       "price": "$2,988",
+       "extracted_price": 2988
+      }
+     },
+     {
+      "name": "Villa Deluxe Ocean Front",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$428",
+       "extracted_price": 428
+      },
+      "total_price": {
+       "price": "$2,995",
+       "extracted_price": 2995
+      }
+     },
+     {
+      "name": "Deluxe Swim Up Double Solo adultos",
+      "description": "2 double beds · Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$456",
+       "extracted_price": 456
+      },
+      "total_price": {
+       "price": "$3,191",
+       "extracted_price": 3191
+      }
+     },
+     {
+      "name": "Villa Junior Suite Plunge Pool",
+      "description": "Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$457",
+       "extracted_price": 457
+      },
+      "total_price": {
+       "price": "$3,202",
+       "extracted_price": 3202
+      }
+     },
+     {
+      "name": "Royal Suite King Hot Tub adults only +18",
+      "description": "1 king bed · Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$547",
+       "extracted_price": 547
+      },
+      "total_price": {
+       "price": "$3,831",
+       "extracted_price": 3831
+      }
+     },
+     {
+      "name": "Grand Villa Master Suite Ocean Front",
+      "description": "Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$644",
+       "extracted_price": 644
+      },
+      "total_price": {
+       "price": "$4,507",
+       "extracted_price": 4507
+      }
+     },
+     {
+      "name": "Grand Royal Suite Hot Tub adults only +18",
+      "description": "Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$838",
+       "extracted_price": 838
+      },
+      "total_price": {
+       "price": "$5,864",
+       "extracted_price": 5864
+      }
+     }
+    ]
+   },
+   {
+    "source": "dealbase.com",
+    "rooms": [
+     {
+      "name": "Standard Room",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$301",
+       "extracted_price": 301
+      },
+      "total_price": {
+       "price": "$2,106",
+       "extracted_price": 2106
+      }
+     }
+    ]
+   },
+   {
+    "source": "Agoda",
+    "rooms": [
+     {
+      "name": "Deluxe Ocean View Room",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$294",
+       "extracted_price": 294
+      },
+      "total_price": {
+       "price": "$2,055",
+       "extracted_price": 2055
+      }
+     },
+     {
+      "name": "Premier Room",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$329",
+       "extracted_price": 329
+      },
+      "total_price": {
+       "price": "$2,305",
+       "extracted_price": 2305
+      }
+     },
+     {
+      "name": "Premier Superior Ocean View",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$337",
+       "extracted_price": 337
+      },
+      "total_price": {
+       "price": "$2,362",
+       "extracted_price": 2362
+      }
+     },
+     {
+      "name": "Villa Deluxe ",
+      "description": "Breakfast included",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$338",
+       "extracted_price": 338
+      },
+      "total_price": {
+       "price": "$2,368",
+       "extracted_price": 2368
+      }
+     },
+     {
+      "name": "Villa Junior Suite Plunge Pool",
+      "description": "Breakfast included · Suite",
+      "num_guests": 2,
+      "price_per_night": {
+       "price": "$362",
+       "extracted_price": 362
+      },
+      "total_price": {
+       "price": "$2,531",
+       "extracted_price": 2531
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

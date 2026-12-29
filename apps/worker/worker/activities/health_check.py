@@ -431,6 +431,12 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             _check_groq_yesterday(now),
             _check_spend_yesterday(now),
             _check_budget(
+                "searchapi_budget",
+                spend.SEARCHAPI_SEARCHES,
+                settings.searchapi_daily_searches,
+                "SearchApi searches",
+            ),
+            _check_budget(
                 "skiplagged_budget",
                 "skiplagged_calls",
                 settings.global_daily_provider_call_budget,
