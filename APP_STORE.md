@@ -16,12 +16,13 @@ These can stop a release, so settle them before the rest.
   | Source | Used for | Permission today |
   | --- | --- | --- |
   | Google Flights (`fast-flights`) | Round trips first, and any flight search when it is the chosen provider | None. Google offers no public flight search API. |
-  | Skiplagged | All hotels, and flights | Its [MCP page](https://skiplagged.github.io/mcp) says it is free with no key and points to its terms of service. Those terms have not been read for this use. |
-  | Kiwi.com | Flights | Its [MCP page](https://www.kiwi.com/ag/pages/mcp/) states no terms for apps like this one. Its general terms have not been read. |
+  | Skiplagged | All hotels, and flights | None. Its [terms](https://skiplagged.com/terms) ban public display and automated access without written permission. |
+  | Kiwi.com | Flights | None. Its [terms](https://www.kiwi.com/en/pages/content/terms/) grant no license and ban commercial use. They do not mention its MCP server. |
   | ITA Matrix | Multi-city tickets | None. Left out of the App Store version (next section). |
 
-  Read both sets of terms, ask Skiplagged and Kiwi.com in writing, and keep the
-  answers. Decide whether the App Store version runs without Google Flights. That
+  Both sets of terms were read on December 29, 2026. Get written permission from
+  Skiplagged and Kiwi.com and keep it. Ask Skiplagged first: hotels have no other
+  source. Decide whether the App Store version runs without Google Flights. That
   needs code: round trips ask Google first whatever `flight_provider` says, and
   failover can reach it too.
 - [ ] **Airline logos and hotel photos.** Logos load from Kiwi.com's image server
