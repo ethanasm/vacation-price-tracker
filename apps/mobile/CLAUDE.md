@@ -104,7 +104,9 @@ skipped it), so after bumping a native dependency run
 **R8** shrinks and obfuscates Android release builds by default since SDK 58.
 A library that uses reflection can then crash in release builds only; add its
 keep rules with `expo-build-properties` (`android.extraProguardRules`). The
-e2e APK is a release build, so the Maestro job covers this.
+e2e APK is a release build, so the Maestro job catches crashes on the screens
+it opens. It does not cover real Google sign-in, notifications or OTA updates;
+check those by hand on a store build.
 
 ## Test coverage
 

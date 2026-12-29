@@ -112,6 +112,11 @@ cannot be bypass-listed, so either:
 
 `[skip ci]` in the bump message prevents the push from re-triggering CI.
 
+**Expo SDK upgrades bump `version` by hand, in the same PR.** OTA updates go to
+every install with the same `version`, so new-SDK JavaScript must never ship
+under a version an old-SDK binary uses. Pick one that no waiting release run
+could still compute. The release job keeps a manual bump and does not tag it.
+
 ## 6. Self-hosted Android runner (mobile-e2e)
 
 `mobile.yml` runs on the existing self-hosted `vpt-prod` runner (the one
