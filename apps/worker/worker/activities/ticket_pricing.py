@@ -38,6 +38,16 @@ from app.services.flight_provider import (
 )
 from app.services.flight_provider import search_flights as run_flight_search
 from app.services.offers import _keyed_flight_offer
+from app.services.ticket_fares import (
+    Fares,
+    combination_fares,
+    merge_fares,
+    one_way_fares,
+    outbound_fares,
+    removed_returns,
+    return_fares,
+    with_ticket_price,
+)
 from app.services.ticket_pricing import (
     LegOption,
     TicketPrice,
@@ -72,6 +82,8 @@ MOCK_PROVIDER = "skiplagged_mock"
 _PROVIDER_ERRORS = (SkiplaggedMCPError, KiwiMCPError, FastFlightsError)
 
 Boards = list[tuple[str, list[LegOption]]]
+# A ticket's price, its legs' boards, and every fare the search listed.
+Priced = tuple[TicketPrice, Boards, Fares]
 
 
 class _GoogleUnavailable(Exception):
@@ -82,7 +94,7 @@ def _cents(amount: Decimal | None) -> str | None:
     return str(amount.quantize(Decimal("0.01"))) if amount is not None else None
 
 
-def _result(ticket: TicketData, price: TicketPrice, boards: Boards) -> PriceTicketResult:
+def _result(ticket: TicketData, price: TicketPrice, boards: Boards, fares: Fares) -> PriceTicketResult:
     return {
         "ticket_id": ticket["ticket_id"],
         "price": _cents(price.price),
@@ -94,6 +106,7 @@ def _result(ticket: TicketData, price: TicketPrice, boards: Boards) -> PriceTick
         "boards": [
             {"leg_id": leg_id, "offers": [dict(o) for o in offers], "partial": False} for leg_id, offers in boards
         ],
+        "fares": with_ticket_price(fares, price),
     }
 
 
@@ -149,7 +162,7 @@ async def one_way_options(trip: TripDetails, leg: LegData, provider: str) -> tup
     return options, result.provider
 
 
-async def _price_one_way(trip: TripDetails, leg: LegData) -> tuple[TicketPrice, Boards]:
+async def _price_one_way(trip: TripDetails, leg: LegData) -> Priced:
     setting = await _provider_setting()
     try:
         options, provider = await one_way_options(trip, leg, setting)
@@ -159,11 +172,11 @@ async def _price_one_way(trip: TripDetails, leg: LegData) -> tuple[TicketPrice, 
             exc_info=exc,
             extra={"event": "activity.price_ticket.one_way_failed", "trip_id": trip["trip_id"], "provider": setting},
         )
-        return failed_price(_picks_key([leg])), []
+        return failed_price(_picks_key([leg])), [], {}
     board = build_board(
         options, keep=leg["picked_key"], excluded=excluded_leg_keys(_excluded(trip), leg["position"], None)
     )
-    return price_one_way(board, leg["picked_key"], provider), [(leg["leg_id"], board)]
+    return price_one_way(board, leg["picked_key"], provider), [(leg["leg_id"], board)], one_way_fares(options)
 
 
 # --------------------------------------------------------------------------
@@ -171,7 +184,7 @@ async def _price_one_way(trip: TripDetails, leg: LegData) -> tuple[TicketPrice, 
 # --------------------------------------------------------------------------
 
 
-async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> tuple[TicketPrice, Boards]:
+async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> Priced:
     client = FastFlightsClient()
     kwargs: dict[str, Any] = {
         "adults": trip["adults"],
@@ -191,6 +204,9 @@ async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDa
         if known is None or (itinerary.price or 0) < (known.price or 0):
             itineraries[option["key"]] = itinerary
     excluded = _excluded(trip)
+    removed = removed_returns(excluded)
+    # With an airline preference the "from" price may be another airline's return.
+    fares = {} if trip["flight_prefs"].get("airlines") else outbound_fares(outbound_options, removed)
     out_board = build_board(
         _airline_filter(outbound_options, trip),
         keep=out_leg["picked_key"],
@@ -201,7 +217,7 @@ async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDa
     chosen = choose_outbound(out_board, out_leg["picked_key"])
     if chosen is None:
         price = price_round_trip(out_board, [], out_leg["picked_key"], ret_leg["picked_key"], "fast_flights")
-        return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], [])]
+        return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], [])], fares
     selected = selected_from_segments(itineraries[chosen["key"]].segments)
     if not selected:
         raise _GoogleUnavailable("outbound lacks flight identity")
@@ -214,13 +230,15 @@ async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDa
     if return_page.itineraries and not return_options:
         # Google ignored the selected outbound (it served outbound flights again).
         raise _GoogleUnavailable("return page listed no return flights")
+    return_options = _airline_filter(return_options, trip)
     ret_board = build_board(
-        _airline_filter(return_options, trip),
+        return_options,
         keep=ret_leg["picked_key"],
         excluded=excluded_leg_keys(excluded, ret_leg["position"], chosen["key"]),
     )
     price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], "fast_flights")
-    return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)]
+    fares = merge_fares(fares, return_fares(chosen["key"], return_options, removed))
+    return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
 
 
 def _is_return(option: LegOption, outbound: LegOption, ret_leg: LegData) -> bool:
@@ -236,7 +254,7 @@ def _is_return(option: LegOption, outbound: LegOption, ret_leg: LegData) -> bool
     return first is None or first != out_first
 
 
-async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> tuple[TicketPrice, Boards]:
+async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> Priced:
     request = _request(trip, out_leg["origin"], out_leg["destination"], out_leg["depart_date"], ret_leg["depart_date"])
     excluded = _excluded(trip)
     for provider in FALLBACK_PROVIDERS:
@@ -268,11 +286,12 @@ async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: Leg
             returns, keep=ret_leg["picked_key"], excluded=excluded_leg_keys(excluded, ret_leg["position"], assumed)
         )
         price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], result.provider)
-        return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)]
-    return failed_price(_picks_key([out_leg, ret_leg])), []
+        fares = combination_fares(offers, removed_returns(excluded))
+        return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
+    return failed_price(_picks_key([out_leg, ret_leg])), [], {}
 
 
-async def _price_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> tuple[TicketPrice, Boards]:
+async def _price_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> Priced:
     try:
         return await asyncio.wait_for(_google_round_trip(trip, out_leg, ret_leg), timeout=GOOGLE_PHASE_TIMEOUT_SECONDS)
     except (FastFlightsError, TimeoutError, _GoogleUnavailable) as exc:
@@ -320,15 +339,15 @@ def _priced(option: LegOption, price: Decimal, kind: str, assumes: dict[str, str
     return {**option, "price": str(price), "price_kind": kind, "assumes": assumes}  # type: ignore[typeddict-item]
 
 
-def _price_mock(trip: TripDetails, ticket: TicketData, legs: Sequence[LegData]) -> tuple[TicketPrice, Boards]:
+def _price_mock(trip: TripDetails, ticket: TicketData, legs: Sequence[LegData]) -> Priced:
     if ticket["kind"] != "round_trip":
         leg = legs[0]
         board = build_board(_mock_options(trip, leg), keep=leg["picked_key"], excluded=frozenset())
-        return price_one_way(board, leg["picked_key"], MOCK_PROVIDER), [(leg["leg_id"], board)]
+        return price_one_way(board, leg["picked_key"], MOCK_PROVIDER), [(leg["leg_id"], board)], one_way_fares(board)
     out_leg, ret_leg = legs
     outs, rets = _mock_options(trip, out_leg), _mock_options(trip, ret_leg)
     if not outs or not rets:
-        return failed_price(_picks_key(legs)), []
+        return failed_price(_picks_key(legs)), [], {}
     cheapest_return = min(Decimal(r["price"]) for r in rets)
     out_board = build_board(
         [_priced(o, Decimal(o["price"]) + cheapest_return, "from", {}) for o in outs],
@@ -345,7 +364,12 @@ def _price_mock(trip: TripDetails, ticket: TicketData, legs: Sequence[LegData]) 
             excluded=frozenset(),
         )
     price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], MOCK_PROVIDER)
-    return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)]
+    fares = {}
+    for out in outs:
+        # The mock's fares add up, so every pair is known.
+        totals = [_priced(r, Decimal(out["price"]) + Decimal(r["price"]), "total", {"0": out["key"]}) for r in rets]
+        fares.update(return_fares(out["key"], totals, {}))
+    return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
 
 
 # --------------------------------------------------------------------------
@@ -353,7 +377,7 @@ def _price_mock(trip: TripDetails, ticket: TicketData, legs: Sequence[LegData]) 
 # --------------------------------------------------------------------------
 
 
-async def _price_ticket(trip: TripDetails, ticket: TicketData, legs: list[LegData]) -> tuple[TicketPrice, Boards]:
+async def _price_ticket(trip: TripDetails, ticket: TicketData, legs: list[LegData]) -> Priced:
     if settings.mock_skiplagged_api:
         return _price_mock(trip, ticket, legs)
     if ticket["kind"] == "round_trip" and len(legs) == 2:
@@ -361,7 +385,7 @@ async def _price_ticket(trip: TripDetails, ticket: TicketData, legs: list[LegDat
     if ticket["kind"] == "one_way" and len(legs) == 1:
         return await _price_one_way(trip, legs[0])
     # Multi-city tickets are priced by ITA Matrix (its own queue).
-    return failed_price(_picks_key(legs)), []
+    return failed_price(_picks_key(legs)), [], {}
 
 
 @activity.defn
@@ -376,7 +400,7 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
     legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
     try:
         with spend.bill_to(await _owner_subject(trip)):
-            price, boards = await _price_ticket(trip, ticket, legs)
+            price, boards, fares = await _price_ticket(trip, ticket, legs)
     except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
     except Exception as exc:  # noqa: BLE001 - one ticket's failure must not sink the run
@@ -389,9 +413,9 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
                 "error_type": type(exc).__name__,
             },
         )
-        price, boards = failed_price(_picks_key(legs)), []
+        price, boards, fares = failed_price(_picks_key(legs)), [], {}
     if price.status == "failed":
-        boards = []
+        boards, fares = [], {}
     logger.info(
         "Priced a ticket",
         extra={
@@ -402,4 +426,4 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
             "kind": ticket["kind"],
         },
     )
-    return _result(ticket, price, boards)
+    return _result(ticket, price, boards, fares)

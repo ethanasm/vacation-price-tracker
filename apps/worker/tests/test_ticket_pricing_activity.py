@@ -519,3 +519,41 @@ async def test_load_trip_details_is_legacy_once_flights_are_bought(worker_db):
 
     details = await pc.load_trip_details(await _seed(worker_db, bought_flight=True))
     assert details["pricing_path"] == "legacy" and details["track_flights"] is False
+
+
+@pytest.mark.asyncio
+async def test_google_saves_every_outbound_and_the_picked_ones_returns(google, searches):
+    out, nh = "2027-05-04:UA837", "2027-05-04:NH7"
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["fares"] == {
+        "": "1446",
+        f"{out}|-": "1446",
+        f"{nh}|-": "1512",
+        f"{out}|2027-05-18:UA838": "1446",
+        f"{out}|2027-05-18:UA876": "1481",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_removed_return_leaves_the_open_fares(google, searches):
+    trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|2027-05-18:UA838"])
+    r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip()})
+    assert r["fares"]["2027-05-04:UA837|-"] == "1481"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["skiplagged", "kiwi"])
+async def test_a_fallback_saves_every_pair_it_listed(google, searches, provider):
+    google.outbound = ParsedPage()
+    searches[provider] = _result([_sk_flight("UA837", "UA838", "3087"), _sk_flight("NH7", "NH8", "3300")], provider)
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["provider"] == provider
+    assert r["fares"]["2027-05-04:NH7|2027-05-18:NH8"] == "3300"
+    assert r["fares"]["2027-05-04:NH7|-"] == "3300" and r["fares"][""] == "3087"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_ticket_has_no_fares(google, searches):
+    google.return_error = FastFlightsTransientError("Verifying...")
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["status"] == "failed" and r["fares"] == {}

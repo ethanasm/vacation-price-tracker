@@ -161,6 +161,9 @@ class Settings(BaseSettings):
     # Share of the above that may go to Google (route insights, fast-flights),
     # which is scraped from the home IP.
     google_daily_calls_per_user: int = 40
+    # Outbounds per round-trip ticket whose returns are priced each day, so a new
+    # pick has a price history (0 turns it off). Each is one Google call.
+    pair_sweep_outbounds: int = 20
 
     # Observability
     otel_exporter_otlp_endpoint: str = "http://localhost:4317"

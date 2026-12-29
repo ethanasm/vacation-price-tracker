@@ -69,3 +69,30 @@ class SnapshotLegOffers(SQLModel, table=True):
     )
     offers: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(_JSON, nullable=False))
     partial: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+
+
+class SnapshotTicketFares(SQLModel, table=True):
+    """Every fare one price check found for a ticket, by the flights it is for.
+
+    ``fares`` maps a picks key (the ticket's leg pick keys joined by ``|``,
+    ``-`` for an open leg, "" for no picks) to the fare, as a string. It is
+    what prices an earlier check for flights picked later (see
+    ``services/ticket_fares``). Kept as long as its snapshot.
+    """
+
+    __tablename__ = "snapshot_ticket_fares"
+    __table_args__ = (
+        Index("ix_snapshot_ticket_fares_ticket_created", "ticket_id", "created_at"),
+        Index("ix_snapshot_ticket_fares_trip_id", "trip_id"),
+    )
+
+    snapshot_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("price_snapshots.id", ondelete="CASCADE"), primary_key=True)
+    )
+    ticket_id: uuid.UUID = Field(sa_column=Column(ForeignKey("trip_tickets.id", ondelete="CASCADE"), primary_key=True))
+    trip_id: uuid.UUID = Field(sa_column=Column(ForeignKey("trips.id", ondelete="CASCADE"), nullable=False))
+    created_at: datetime = Field(
+        default_factory=_now,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
+    )
+    fares: dict[str, str] = Field(default_factory=dict, sa_column=Column(_JSON, nullable=False))

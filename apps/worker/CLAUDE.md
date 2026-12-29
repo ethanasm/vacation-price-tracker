@@ -116,10 +116,11 @@ off, removed or blocked stops costing calls. Steps:
    `legs`), step 1 is instead one `price_ticket_activity` per ticket (behind
    `workflow.patched("ticket-pricing-v1")`); the snapshot's `flight_price` is
    the sum of the tickets' prices (none if any ticket has none), and the save
-   adds a `snapshot_ticket_prices` row per ticket, a `snapshot_leg_offers`
-   board per leg and the run's `flight_basis_key`. Boards older than 30 days
+   adds a `snapshot_ticket_prices` and a `snapshot_ticket_fares` row per ticket,
+   a `snapshot_leg_offers` board per leg and the run's `flight_basis_key`. Boards older than 30 days
    are pruned, except each live leg's newest. Step 5 compares a flight price
-   only with snapshots of the same `flight_basis_key`.
+   only with snapshots of the same `flight_basis_key`, or that found a fare for
+   the same flights.
 5. Check `NotificationRule` thresholds, queue notification events.
 6. Push the update to the UI over SSE.
 
@@ -201,6 +202,38 @@ the same search (and the one-way fares kept on one-ticket rows as
 board still lists them. On a picked leg's board (the pick alone, kept list
 or not) the pick's new row takes the same fare (`with_one_way_fares`), since
 the other leg's two-ticket totals add it.
+
+### Fares for every combination (FareSweepWorkflow)
+A check prices the current picks but saves every fare its searches listed, as
+one `snapshot_ticket_fares` row per ticket: a picks key (each leg's pick joined
+by `|`, `-` for an open leg, empty for no picks) to its fare. Trip detail,
+insights and the drop comparison read earlier checks at the current picks' fare
+from there, so a new pick has a history (`app/services/ticket_fares.py`).
+
+What a check lists depends on the source. Skiplagged and Kiwi list whole pairs
+and a one-way list is complete, so nothing is left over. Google lists returns
+for one outbound only, and a Matrix ticket with a pick pinned lists only what
+goes with it. For those two, `PriceCheckWorkflow` starts a `FareSweepWorkflow`
+after the save (`workflows/fare_sweep.py`, id `fare-sweep-{ticket_id}`,
+abandoned, `workflow.patched("fare-sweep-v1")`):
+
+- **Google round trip:** `price_more_returns_activity` asks for the returns of
+  the `PAIR_SWEEP_OUTBOUNDS` (20) cheapest outbounds, plus any picked in the
+  last 30 days. It makes one call every 5 seconds across all trips (a slot in
+  Redis), prices each outbound once a UTC day, and stops after two empty
+  answers in a row, since Google answers a client it turns away with an empty
+  page. It leaves the owner enough Google calls for one check of each active
+  trip and three new picks (`_google_reserve`).
+- **Two-flight Matrix ticket with a pick:** `price_open_ticket_activity` makes
+  one search a day with both flights open, on the Matrix queue behind the
+  searches someone waits for.
+
+A Matrix search with two or more legs open on a trip of three or more can list
+a combination well above its real price ($4,585 against $3,462, 2026-12-29), so
+`solution_fares` keeps only the searched picks' own price from those. Longer
+tickets fill in as their legs are opened or loaded ahead, each with one leg open.
+The provider is not part of the key: a day's fare can come from another source
+than today's, and its snapshot's `provider` marker says which.
 
 ### RunOptimizerWorkflow (Phase 4)
 Surveys date ranges via the Skiplagged flexible calendar: generate up to 90 date

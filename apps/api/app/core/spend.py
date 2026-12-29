@@ -654,6 +654,17 @@ async def provider_calls_remaining(subject: Subject) -> int | None:
     return int(report[USER_PROVIDER_CALLS]["remaining"])
 
 
+async def google_calls_remaining(subject: Subject) -> int | None:
+    """Calls left in the subject's daily Google share; ``None`` if exempt."""
+    if subject.exempt:
+        return None
+    try:
+        report = await _governor(_user_google_limit()).status(_context(subject))
+    except BackendUnavailable as exc:
+        raise _unavailable(exc) from exc
+    return int(report[USER_GOOGLE_CALLS]["remaining"])
+
+
 async def ensure_provider_budget(subject: Subject, calls: int = PRICE_CHECK_CALLS) -> None:
     """Refuse up front when the user cannot afford ``calls`` more provider calls."""
     remaining = await provider_calls_remaining(subject)

@@ -19,6 +19,7 @@ from app.models import (
     NotificationRule,
     PriceSnapshot,
     SnapshotLegOffers,
+    SnapshotTicketFares,
     SnapshotTicketPrice,
     Trip,
     TripExcludedOffer,
@@ -35,6 +36,7 @@ from sqlmodel import SQLModel
 
 USER_OWNED_MODELS = (
     NotificationOutbox,
+    SnapshotTicketFares,
     SnapshotTicketPrice,
     SnapshotLegOffers,
     TripLeg,
@@ -102,6 +104,7 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
                 snapshot_id=snapshot.id, ticket_id=ticket.id, trip_id=trip.id, basis="cheapest", status="ok"
             )
         ),
+        _stamp(SnapshotTicketFares(snapshot_id=snapshot.id, ticket_id=ticket.id, trip_id=trip.id, fares={"": "1"})),
         _stamp(SnapshotLegOffers(snapshot_id=snapshot.id, leg_id=leg.id, trip_id=trip.id, offers=[])),
         _stamp(TripExcludedOffer(trip_id=trip.id, kind="flight", offer_key="AS1", label="AS 1")),
         _stamp(

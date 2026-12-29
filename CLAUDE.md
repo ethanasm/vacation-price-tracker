@@ -168,9 +168,15 @@ legs, tickets and picks stay stored, unused, until it is turned back on.
   flights; a pick that is not listed is `pick_not_found`, never estimated.
 - **Only like is compared with like.** A snapshot carries `flight_basis_key`
   (sha256 over each ticket's picks). Notifications, insights, the verdict and
-  the chart compare a day only with days of the same key, so changing a pick
-  starts the series again (`flight_series_since` on trip detail). Hotel-only
-  thresholds ignore the key.
+  the chart compare a day only with days that priced the same flights.
+  Hotel-only thresholds ignore the key.
+- **Every fare found is kept, for every combination.** Each check saves all the
+  fares its searches listed (`snapshot_ticket_fares`), and a sweep after it adds
+  more pairs for Google round trips and two-flight Matrix tickets
+  (`PAIR_SWEEP_OUTBOUNDS`; see `apps/worker/CLAUDE.md`). A new pick therefore
+  shows its history at once: trip detail returns each earlier check that found
+  those flights at their fare and with the current key. Days that did not find
+  them are gaps, never estimates; `flight_series_since` is the first day found.
 - `apps/api/scripts/check_selected_outbound.py ORIGIN DEST DEPART RETURN` is a
   manual live check (two Google calls, not run in CI) that the return list for
   a selected outbound prices the pair at the outbound's round-trip price. Run it

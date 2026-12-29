@@ -466,8 +466,8 @@ class TripDetail(TripResponse):
     flight_series_since: datetime | None = Field(
         default=None,
         description=(
-            "When the unbroken run of checks for the current flights began: the first check's "
-            "time (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date."
+            "When the first check that found a fare for the current flights ran, whatever was "
+            "picked then (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date."
         ),
     )
     # The last price of the ticket a split replaced, once the new tickets are priced.
@@ -644,7 +644,9 @@ class PriceSnapshotResponse(BaseModel):
     flight_offers: list[FlightOffer] = Field(default_factory=list)
     hotel_offers: list[HotelOffer] = Field(default_factory=list)
     route_insights: RouteInsights | None = None
-    # The flights question this check priced (None before per-ticket pricing).
+    # The flights question this check answers (None before per-ticket pricing). A check
+    # made for other picks that also found the current ones carries the current key
+    # and is priced for them.
     flight_basis_key: str | None = None
 
     model_config = {"from_attributes": True}

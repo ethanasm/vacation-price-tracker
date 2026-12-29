@@ -1,14 +1,15 @@
 """Trip detail's ticket side: legs with their boards, per-ticket prices and status."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from app.core.feature_flags import FeatureFlags, set_feature_flag
 from app.models.price_snapshot import PriceSnapshot
-from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip_leg import TripLeg, TripTicket
+from app.models.trip_purchase import TripPurchase
 from app.services import leg_boards
 from app.services.trip_legs import TripShape, flight_basis_key, load_live
 from sqlmodel import select
@@ -97,7 +98,9 @@ async def _check(
         )
     )
     for leg, offers in zip(shape.legs, boards or (), strict=False):
-        test_session.add(SnapshotLegOffers(snapshot_id=snapshot.id, leg_id=leg.id, trip_id=trip_id, created_at=at, offers=offers))
+        test_session.add(
+            SnapshotLegOffers(snapshot_id=snapshot.id, leg_id=leg.id, trip_id=trip_id, created_at=at, offers=offers)
+        )
     await test_session.commit()
     return snapshot
 
@@ -150,7 +153,9 @@ async def test_status_is_pending_before_the_first_new_path_check(api, test_sessi
     trip = await _trip(api, test_session)
     ticket = (await test_session.execute(select(TripTicket))).scalars().one()
     ticket.created_at = datetime.now(UTC) - timedelta(hours=1)
-    test_session.add(PriceSnapshot(trip_id=uuid.UUID(trip["id"]), created_at=datetime.now(UTC), flight_price=Decimal("900")))
+    test_session.add(
+        PriceSnapshot(trip_id=uuid.UUID(trip["id"]), created_at=datetime.now(UTC), flight_price=Decimal("900"))
+    )
     await test_session.commit()
 
     body = _detail(api, trip)
@@ -232,14 +237,108 @@ async def test_separated_from_price_after_a_split(api, test_session):  # noqa: F
     await test_session.flush()
     for ticket in shape.tickets:
         test_session.add(
-            SnapshotTicketPrice(snapshot_id=snapshot.id, ticket_id=ticket.id, trip_id=trip_id, created_at=snapshot.created_at,
-                                price=Decimal("700"), basis="cheapest", picks_key="", status="ok")
+            SnapshotTicketPrice(
+                snapshot_id=snapshot.id,
+                ticket_id=ticket.id,
+                trip_id=trip_id,
+                created_at=snapshot.created_at,
+                price=Decimal("700"),
+                basis="cheapest",
+                picks_key="",
+                status="ok",
+            )
         )
     await test_session.commit()
 
     body = _detail(api, trip)
     assert [t["kind"] for t in body["trip"]["tickets"]] == ["one_way", "one_way"]
     assert body["trip"]["separated_from_price"] == "1446.00"
+
+
+async def _set_picks(test_session, trip: dict, out: str | None, ret: str | None) -> None:
+    shape = await _shape(test_session, trip)
+    for leg, key in zip(shape.legs, (out, ret), strict=True):
+        leg.picked_key = key
+        test_session.add(leg)
+    await test_session.commit()
+
+
+async def _fares(test_session, trip: dict, snapshot: PriceSnapshot, fares: dict[str, str]) -> None:
+    await test_session.refresh(snapshot)
+    snapshot_id = snapshot.id
+    shape = await _shape(test_session, trip)
+    test_session.add(
+        SnapshotTicketFares(
+            snapshot_id=snapshot_id,
+            ticket_id=shape.tickets[0].id,
+            trip_id=uuid.UUID(trip["id"]),
+            fares=fares,
+        )
+    )
+    await test_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_new_pick_shows_the_prices_earlier_checks_found_for_it(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    now = datetime.now(UTC)
+    out, ret = f"{OUT}:NH7", f"{RET}:UA876"
+    first = await _check(test_session, trip, at=now - timedelta(days=3))
+    first.hotel_price = Decimal("300")
+    await test_session.commit()
+    gap = await _check(test_session, trip, at=now - timedelta(days=2))
+    last = await _check(test_session, trip, at=now - timedelta(days=1))
+    await _fares(test_session, trip, first, {"": "1446", f"{out}|{ret}": "1512"})
+    await _fares(test_session, trip, gap, {"": "1446", f"{out}|-": "1490"})
+    await _fares(test_session, trip, last, {"": "1446", f"{out}|{ret}": "1530.5"})
+
+    ids = []
+    for snapshot in (first, gap, last):
+        await test_session.refresh(snapshot)
+        ids.append(str(snapshot.id))
+    first_id, gap_id, last_id = ids
+
+    await _set_picks(test_session, trip, out, ret)
+    body = _detail(api, trip)
+
+    key = body["trip"]["flight_basis_key"]
+    rows = {row["id"]: row for row in body["price_history"]}
+    assert (rows[first_id]["flight_price"], rows[first_id]["total_price"]) == ("1512.00", "1812.00")
+    assert rows[last_id]["flight_price"] == "1530.50"
+    assert rows[first_id]["flight_basis_key"] == rows[last_id]["flight_basis_key"] == key
+    # That check never listed the pair: it keeps its own price under its own key.
+    assert rows[gap_id]["flight_basis_key"] != key and rows[gap_id]["flight_price"] == "1446.00"
+    assert datetime.fromisoformat(body["trip"]["flight_series_since"]) == now - timedelta(days=3)
+    # The ticket itself still waits for its own check.
+    assert body["trip"]["tickets"][0]["price"] is None
+
+    # An outbound alone has its own history, and dropping the picks goes back to the cheapest.
+    await _set_picks(test_session, trip, out, None)
+    history = {row["id"]: row for row in _detail(api, trip)["price_history"]}
+    assert history[gap_id]["flight_price"] == "1490.00"
+    await _set_picks(test_session, trip, None, None)
+    assert {row["flight_price"] for row in _detail(api, trip)["price_history"]} == {"1446.00"}
+
+
+@pytest.mark.asyncio
+async def test_bought_flights_stay_out_of_a_repriced_check(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    snapshot = await _check(test_session, trip)
+    out, ret = f"{OUT}:NH7", f"{RET}:UA876"
+    await _fares(test_session, trip, snapshot, {f"{out}|{ret}": "1512"})
+    await _set_picks(test_session, trip, out, ret)
+    test_session.add(
+        TripPurchase(
+            trip_id=uuid.UUID(trip["id"]),
+            kind="flight",
+            price=Decimal("1400"),
+            purchased_on=date(2026, 12, 1),
+            label="UA",
+        )
+    )
+    await test_session.commit()
+    (row,) = _detail(api, trip)["price_history"]
+    assert row["flight_price"] is None and row["total_price"] is None
 
 
 @pytest.mark.asyncio

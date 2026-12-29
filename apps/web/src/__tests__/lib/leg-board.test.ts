@@ -150,14 +150,14 @@ test("heroLabel", () => {
   expect(heroLabel([], false)).toBe("Cheapest right now, flights");
 });
 
-test("flightSeries keeps the newest unbroken run with the trip's key", () => {
+test("flightSeries keeps every check with the trip's key, across a gap", () => {
   const history = [
     { id: "4", created_at: "2027-05-04", flight_basis_key: "k2" },
     { id: "3", created_at: "2027-05-03", flight_basis_key: "k2" },
     { id: "2", created_at: "2027-05-02", flight_basis_key: "k1" },
     { id: "1", created_at: "2027-05-01", flight_basis_key: "k2" },
   ];
-  expect(flightSeries(history, "k2").map((s) => s.id)).toEqual(["4", "3"]);
+  expect(flightSeries(history, "k2").map((s) => s.id)).toEqual(["4", "3", "1"]);
   expect(flightSeries(history, "k9")).toEqual([]);
   expect(flightSeries(history, null)).toEqual([]);
 });

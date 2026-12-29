@@ -42,6 +42,7 @@ from app.models import (
     NotificationRule,
     PriceSnapshot,
     SnapshotLegOffers,
+    SnapshotTicketFares,
     SnapshotTicketPrice,
     Trip,
     TripExcludedOffer,
@@ -60,6 +61,7 @@ logger = logging.getLogger(__name__)
 # metadata by tests/services/test_account_deletion.py.
 USER_OWNED_TABLES: tuple[str, ...] = (
     NotificationOutbox.__tablename__,
+    SnapshotTicketFares.__tablename__,
     SnapshotTicketPrice.__tablename__,
     SnapshotLegOffers.__tablename__,
     TripLeg.__tablename__,
@@ -78,6 +80,7 @@ USER_OWNED_TABLES: tuple[str, ...] = (
 )
 
 _TRIP_CHILD_MODELS = (
+    SnapshotTicketFares,
     SnapshotTicketPrice,
     SnapshotLegOffers,
     TripLeg,

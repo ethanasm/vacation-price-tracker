@@ -58,12 +58,21 @@ from app.services.insights import (
 from app.services.offers import parse_snapshot_offers
 from app.services.purchases import format_money, has_side_to_track
 from app.services.snapshot_prices import snapshot_prices
-from app.services.trip_legs import flight_basis_key, load_live, stay_dates
+from app.services.ticket_fares import current_fares
+from app.services.trip_legs import TripShape, flight_basis_key, load_live, stay_dates
 
 logger = logging.getLogger(__name__)
 
 # (created_at, flight, hotel, signature, route_insights), bought sides not nulled.
 HistoryRow = tuple[datetime, Decimal | None, Decimal | None, Signature, dict | None]
+
+
+@dataclasses.dataclass(frozen=True)
+class CurrentFlights:
+    """A trip's current picks: their basis key, and the fare each earlier check found for them."""
+
+    basis_key: str
+    fares: Mapping[uuid.UUID, Decimal]
 
 
 class _Cache:
@@ -152,12 +161,14 @@ async def side_points(
     exclusions: Mapping[uuid.UUID, Exclusions],
     *,
     cache: _Cache | None = None,
+    current: Mapping[uuid.UUID, CurrentFlights] | None = None,
 ) -> dict[uuid.UUID, list[HistoryRow]]:
     """Each trip's newest ``HISTORY_SNAPSHOTS`` snapshots as side prices, newest first.
 
     Prices have removed offers applied; bought sides are **not** nulled (the
     caller does that). A trip with no snapshots is absent. ``raw_data`` is
-    loaded, in one query, only for snapshots the memo doesn't hold.
+    loaded, in one query, only for snapshots the memo doesn't hold. ``current``
+    prices each check for its trip's current picks (see ``_for_current_picks``).
     """
     cache = cache if cache is not None else _Cache()
     if not trips:
@@ -212,10 +223,40 @@ async def side_points(
             await cache.call("hset", keys[trip_id], mapping=mapping)
             await cache.call("expire", keys[trip_id], int(MEMO_TTL.total_seconds()))
 
+    current = current or {}
     return {
-        trip_id: [(row.created_at, *memo[row.id], row.route_insights) for row in rows if row.id in memo]
+        trip_id: [
+            (
+                row.created_at,
+                *_for_current_picks(row.id, memo[row.id], current.get(trip_id), newest=index == 0),
+                row.route_insights,
+            )
+            for index, row in enumerate(rows)
+            if row.id in memo
+        ]
         for trip_id, rows in by_trip.items()
     }
+
+
+def _for_current_picks(
+    snapshot_id: uuid.UUID,
+    memo: tuple[Decimal | None, Decimal | None, Signature],
+    current: CurrentFlights | None,
+    *,
+    newest: bool,
+) -> tuple[Decimal | None, Decimal | None, Signature]:
+    """A check made for other picks, at the fare it found for the current ones.
+
+    One that found none keeps its place in the history with no flight price: a
+    day not priced, not the end of the series. The newest is left as it is, so
+    a pick no check has priced yet has no history and the card no hotel-only total.
+    """
+    flight, hotel, sig = memo
+    if current is None or sig.basis_key is None or sig.basis_key == current.basis_key:
+        return flight, hotel, sig
+    if newest and snapshot_id not in current.fares:
+        return flight, hotel, sig
+    return current.fares.get(snapshot_id), hotel, dataclasses.replace(sig, basis_key=current.basis_key)
 
 
 # --- Cards -----------------------------------------------------------------------
@@ -377,16 +418,15 @@ def _build_card(
     )
 
 
-async def _current_basis_keys(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, str]:
-    """Each trip's current flight basis key, for trips the check prices by ticket.
+async def _current_shapes(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, TripShape]:
+    """Each trip's live legs and tickets, for trips the check prices by ticket.
 
     The same rule as the worker's: the flag on and flights tracked. Other trips
     have no key, so their snapshots (also unkeyed) keep matching.
     """
     if not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
         return {}
-    shapes = await load_live(session, [trip.id for trip in trips if trip.track_flights])
-    return {trip_id: flight_basis_key(shape) for trip_id, shape in shapes.items()}
+    return await load_live(session, [trip.id for trip in trips if trip.track_flights])
 
 
 async def _stays(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, tuple[date, date | None]]:
@@ -428,7 +468,8 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
     trip_ids = [trip.id for trip in trips]
     latest = await _latest_snapshots(session, trip_ids)
     exclusions = await load_exclusions(session, trip_ids)
-    basis = await _current_basis_keys(session, trips)
+    shapes = await _current_shapes(session, trips)
+    basis = {trip_id: flight_basis_key(shape) for trip_id, shape in shapes.items()}
     stays = await _stays(session, trips)
     keys = {
         trip.id: CacheKeys.insights_card(
@@ -453,7 +494,12 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
 
     misses = [trip for trip in trips if trip.id not in cards]
     if misses:
-        points = await side_points(session, misses, exclusions, cache=cache)
+        current = {
+            trip.id: CurrentFlights(basis[trip.id], await current_fares(session, shapes[trip.id]))
+            for trip in misses
+            if trip.id in shapes
+        }
+        points = await side_points(session, misses, exclusions, cache=cache, current=current)
         for trip in misses:
             card = _build_card(
                 trip,

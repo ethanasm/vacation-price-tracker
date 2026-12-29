@@ -139,13 +139,18 @@ async def _run_role(monkeypatch, role: str):
 
 @pytest.mark.asyncio
 async def test_the_default_role_serves_both_queues(monkeypatch):
+    from worker.activities.fare_history import price_open_ticket_activity
     from worker.activities.matrix_pricing import load_leg_board_activity, price_multi_city_ticket_activity
     from worker.queues import MATRIX_TASK_QUEUE
 
     queues, matrix, schedules = await _run_role(monkeypatch, "all")
     assert queues == [worker_main.settings.temporal_task_queue, MATRIX_TASK_QUEUE]
     assert matrix["max_concurrent_activities"] == 4
-    assert matrix["activities"] == [price_multi_city_ticket_activity, load_leg_board_activity]
+    assert matrix["activities"] == [
+        price_multi_city_ticket_activity,
+        load_leg_board_activity,
+        price_open_ticket_activity,
+    ]
     assert "workflows" not in matrix and schedules == ["refresh", "health"]
 
 
@@ -190,3 +195,15 @@ async def test_main_workflows_include_the_leg_board(monkeypatch):
     await worker_main.main()
     assert LegBoardWorkflow in workers.made[0]["workflows"]
     assert LegOneWayWorkflow in workers.made[0]["workflows"]
+
+
+def test_the_fare_sweep_runs_on_the_main_queue(monkeypatch):
+    from worker.activities.fare_history import price_more_returns_activity, price_open_ticket_activity
+    from worker.workflows.fare_sweep import FareSweepWorkflow
+
+    workers = RecordingWorkers()
+    monkeypatch.setattr(worker_main, "Worker", workers)
+    worker_main._main_worker(SimpleNamespace())
+    (main,) = workers.made
+    assert FareSweepWorkflow in main["workflows"] and price_more_returns_activity in main["activities"]
+    assert price_open_ticket_activity not in main["activities"]

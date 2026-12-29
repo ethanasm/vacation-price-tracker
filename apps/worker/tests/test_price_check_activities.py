@@ -2695,14 +2695,23 @@ async def _list_one_way_fares(factory, leg_id, *, search="s1", seconds_ago=60):
     at = (datetime.now(UTC) - timedelta(seconds=seconds_ago)).isoformat()
     async with factory() as session:
         rows = (
-            await session.execute(sql_select(SnapshotLegOffers).where(SnapshotLegOffers.leg_id == uuid.UUID(leg_id)))
-        ).scalars().all()
+            (await session.execute(sql_select(SnapshotLegOffers).where(SnapshotLegOffers.leg_id == uuid.UUID(leg_id))))
+            .scalars()
+            .all()
+        )
         row = max(rows, key=lambda r: r.created_at)
         offers = [
             {**o, "one_way_price": "4464", "one_way_searched_at": at} if o["key"] == "LH1952" else o for o in row.offers
         ]
         offers.append(
-            {"key": "TP555", "price": "2107", "price_kind": "one_way", "assumes": {}, "search": search, "searched_at": at}
+            {
+                "key": "TP555",
+                "price": "2107",
+                "price_kind": "one_way",
+                "assumes": {},
+                "search": search,
+                "searched_at": at,
+            }
         )
         row.offers = offers
         session.add(row)
