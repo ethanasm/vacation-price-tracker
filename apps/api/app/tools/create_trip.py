@@ -91,7 +91,7 @@ class CreateTripTool(BaseTool):
                 "name": trip.name,
                 "origin": trip.origin_airport,
                 "destination": trip.destination_code,
-                "dates": f"{trip.depart_date} to {trip.return_date}",
+                "dates": f"{trip.depart_date} to {trip.return_date}" if trip.return_date else str(trip.depart_date),
                 "message": f"Created trip '{trip.name}'. Call refresh_trip_prices to fetch initial prices.",
             }
         )
@@ -248,7 +248,9 @@ class CreateTripTool(BaseTool):
 
     def _build_flight_prefs(self, args: dict[str, Any]) -> dict[str, Any] | None:
         """Build flight preferences: the trip form's ``flight_prefs``, else the model's flat arguments."""
-        prefs: dict[str, Any] = dict(args.get("flight_prefs") or {})
+        if (form := args.get("flight_prefs")) and not isinstance(form, dict):
+            return form  # TripCreate rejects it with a readable error
+        prefs: dict[str, Any] = dict(form or {})
 
         if "airlines" in args and args["airlines"]:
             prefs["airlines"] = [code.upper() for code in args["airlines"]]
@@ -271,7 +273,9 @@ class CreateTripTool(BaseTool):
 
     def _build_hotel_prefs(self, args: dict[str, Any]) -> dict[str, Any] | None:
         """Build hotel preferences: the trip form's ``hotel_prefs``, else the model's flat arguments."""
-        prefs: dict[str, Any] = dict(args.get("hotel_prefs") or {})
+        if (form := args.get("hotel_prefs")) and not isinstance(form, dict):
+            return form
+        prefs: dict[str, Any] = dict(form or {})
 
         if "hotel_rooms" in args and args["hotel_rooms"]:
             prefs["rooms"] = int(args["hotel_rooms"])
@@ -290,7 +294,7 @@ class CreateTripTool(BaseTool):
     def _build_notification_prefs(self, args: dict[str, Any]) -> dict[str, Any]:
         """Build notification preferences: the trip form's ``notification_prefs``, else the flat arguments."""
         if args.get("notification_prefs"):
-            return dict(args["notification_prefs"])
+            return args["notification_prefs"]
         prefs: dict[str, Any] = {}
 
         threshold = args.get("notification_threshold")

@@ -1540,6 +1540,42 @@ describe("useChat thread management", () => {
       expect(toolMessage?.toolResult?.name).toBe("create_trip");
     });
 
+    it("opens the next form when the assistant asks again", async () => {
+      const onElicitation = jest.fn();
+      const { result } = renderHook(() => useChat({ onElicitation }));
+      const elicitation = {
+        tool_call_id: "call_2",
+        tool_name: "create_trip",
+        component: "create-trip-form",
+        prefilled: { name: "Hawaii 2" },
+      };
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.processElicitationResponse(
+          createMockElicitationResponse([{ type: "elicitation", elicitation }, { type: "done", thread_id: "t" }])
+        );
+      });
+      expect(onElicitation).toHaveBeenCalledWith(elicitation);
+      expect(outcome).toEqual({ tripId: null, asksAgain: true });
+    });
+
+    it("keeps the created trip when the reply about it breaks off", async () => {
+      const { result } = renderHook(() => useChat());
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.processElicitationResponse(
+          createMockElicitationResponse([
+            {
+              type: "tool_result",
+              tool_result: { tool_call_id: "c", name: "create_trip", result: { trip_id: "trip-9" }, success: true },
+            },
+            { type: "error", error: "Server error" },
+          ])
+        );
+      });
+      expect(outcome).toEqual({ tripId: "trip-9", asksAgain: false });
+    });
+
     it("processes content chunks and creates assistant message lazily", async () => {
       const { result } = renderHook(() => useChat());
 

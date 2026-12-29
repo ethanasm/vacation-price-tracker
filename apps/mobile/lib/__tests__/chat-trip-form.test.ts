@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatTripFormSeed, defaultTripFormSeed, getChatTripForm, setChatTripForm } from '../chat-trip-form';
+import type { TripCreate } from '../api/client';
+import { chatTripFormSeed, defaultTripFormSeed, getChatTripForm, refilledForm, setChatTripForm } from '../chat-trip-form';
 
 const TODAY = '2027-05-01';
 
@@ -12,6 +13,10 @@ test('the plain form leaves tomorrow and returns a week later', () => {
     departDate: '2027-05-02',
     returnDate: '2027-05-09',
     adults: '1',
+    roundTrip: true,
+    cabin: 'economy',
+    nonStopOnly: false,
+    hotelCity: '',
   });
   assert.deepEqual(chatTripFormSeed({}, TODAY), defaultTripFormSeed(TODAY));
 });
@@ -26,10 +31,14 @@ test('keeps everything the user already told the assistant', () => {
         depart_date: '2027-06-10',
         return_date: '2027-06-14',
         adults: 2,
+        is_round_trip: false,
+        cabin: 'business',
+        stops_mode: 'nonstop',
+        hotel_city: 'Honolulu',
       },
       TODAY,
     ),
-    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2' },
+    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', nonStopOnly: true, hotelCity: 'Honolulu' },
   );
 });
 
@@ -49,6 +58,9 @@ test('drops values the form could not hold', () => {
       depart_date: '2027-02-30',
       return_date: '2020-01-01',
       adults: 12,
+      cabin: 'steerage',
+      stops_mode: 'any',
+      hotel_city: null,
     },
     TODAY,
   );
@@ -62,4 +74,35 @@ test('hands the chat form to the modal', () => {
   const form = { prefilled: { name: 'Hawaii' }, submit: async () => undefined };
   setChatTripForm(form);
   assert.equal(getChatTripForm(), form);
+});
+
+test('a refused trip refills its form with what the user sent', () => {
+  const request = { toolCallId: 'c1', toolName: 'create_trip', component: 'create-trip-form', prefilled: { name: 'old' } };
+  const again = refilledForm(request, {
+    name: 'Hawaii',
+    origin_airport: 'SFO',
+    destination_code: 'HNL',
+    depart_date: '2027-06-10',
+    return_date: null,
+    is_round_trip: false,
+    adults: 2,
+    track_flights: true,
+    track_hotels: true,
+    flight_prefs: { cabin: 'first', stops_mode: 'nonstop' },
+    hotel_prefs: { city: 'Waikiki' },
+    notification_prefs: { threshold_value: 0 },
+  } as TripCreate);
+  assert.equal(again.toolCallId, 'c1');
+  assert.deepEqual(chatTripFormSeed(again.prefilled, TODAY), {
+    name: 'Hawaii',
+    origin: 'SFO',
+    destination: 'HNL',
+    departDate: '2027-06-10',
+    returnDate: '2027-06-17',
+    adults: '2',
+    roundTrip: false,
+    cabin: 'first',
+    nonStopOnly: true,
+    hotelCity: 'Waikiki',
+  });
 });

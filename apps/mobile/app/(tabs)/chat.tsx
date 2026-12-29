@@ -17,7 +17,7 @@ import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
 import { parseSseChunk, initSseState, type ChatFormRequest, type SseState } from '@/lib/chat-stream';
-import { TRIP_FORM_COMPONENT, setChatTripForm } from '@/lib/chat-trip-form';
+import { TRIP_FORM_COMPONENT, refilledForm, setChatTripForm } from '@/lib/chat-trip-form';
 import { invalidateTripLists } from '@/lib/trip-queries';
 import {
   dailyLimitFromError,
@@ -133,6 +133,9 @@ export default function ChatScreen(): React.JSX.Element {
       let state = initSseState();
       const ingest = (chunk: string): void => {
         state = parseSseChunk(state, chunk);
+        // Persist the backend conversation id so the next turn threads into the
+        // same server-side conversation (multi-turn context).
+        if (state.threadId) threadIdRef.current = state.threadId;
         setMessages((prev) => applyState(prev, assistantId, state, toolCount));
       };
 
@@ -152,19 +155,16 @@ export default function ChatScreen(): React.JSX.Element {
           // Platforms without a streaming body (web/test): read once.
           ingest(await res.text());
         }
-        // Persist the backend conversation id so the next turn threads into the
-        // same server-side conversation (multi-turn context).
-        if (state.threadId) threadIdRef.current = state.threadId;
         // An error chunk: the daily limit ran out mid-conversation (its own
         // notice), or an ordinary failure (the server's sentence, when nothing
         // else was said).
         const streamLimit = state.error ? dailyLimitFromError(errorFromChunk(state.error)) : null;
         if (streamLimit) {
           limitReached(streamLimit);
-        } else if (state.form) {
+        } else if (state.form && threadIdRef.current) {
           // The form is the reply.
           dropEmptyReply();
-        } else if (!state.text && state.toolCalls.length === 0) {
+        } else if (!state.text && (state.form || state.toolCalls.length === 0)) {
           fail(state.error?.error || 'Sorry, I could not generate a reply just now.');
         }
       } catch (err) {
@@ -207,7 +207,13 @@ export default function ChatScreen(): React.JSX.Element {
       void streamReply(nextId(), async () => res).then((state) => {
         void invalidateTripLists(queryClient);
         // Fetch the first prices now, as web does. The trip exists either way.
-        if (state.createdTripId) api.refreshTrip(state.createdTripId).catch(() => undefined);
+        if (state.createdTripId) {
+          api.refreshTrip(state.createdTripId).catch(() => undefined);
+          return;
+        }
+        // Not created: offer the form the assistant asked for next, or the same
+        // one as the user left it. Its button shows under the reply saying why.
+        setForm(state.form?.component === TRIP_FORM_COMPONENT ? state.form : refilledForm(request, trip));
       });
     },
     [api, queryClient, streamReply],
@@ -233,7 +239,8 @@ export default function ChatScreen(): React.JSX.Element {
         api.sendChatMessage({ message, thread_id: threadIdRef.current }),
       );
       if (state.createdTripId) void invalidateTripLists(queryClient);
-      if (state.form?.component === TRIP_FORM_COMPONENT) {
+      // Without a conversation there is nothing to send the form to.
+      if (state.form?.component === TRIP_FORM_COMPONENT && threadIdRef.current) {
         setForm(state.form);
         if (focusedRef.current) openForm(state.form);
       }

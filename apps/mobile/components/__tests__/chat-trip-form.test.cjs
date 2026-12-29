@@ -149,3 +149,51 @@ it('closes an untouched form without asking, and the chat can reopen it', async 
   await press(chat, 'chat-send');
   assert.equal(hosts(chat, 'chat-open-trip-form').length, 0);
 });
+
+it('offers the form again, as the user left it, when the trip was not created', async () => {
+  const chat = await askForATrip();
+  const refused = { type: 'tool_result', tool_result: { name: 'create_trip', result: { error: 'exists' }, success: false } };
+  api.submitChatForm = async () =>
+    sse(refused, { type: 'content', content: 'That name is taken.' }, { type: 'done', thread_id: 't1' });
+  const form = await mount(NewTripScreen);
+  await TestRenderer.act(async () => hosts(form, 'create-trip-name-input')[0].props.onChangeText('Hawaii'));
+  await press(form, 'create-trip-submit');
+  assert.ok(texts(chat).includes('That name is taken.'));
+  assert.deepEqual(refreshed, []);
+
+  await press(chat, 'chat-open-trip-form');
+  const again = await mount(NewTripScreen);
+  assert.equal(hosts(again, 'create-trip-name-input')[0].props.value, 'Hawaii');
+});
+
+it('offers the next form when the reply asks for one', async () => {
+  const chat = await askForATrip();
+  const next = { ...FORM, elicitation: { ...FORM.elicitation, tool_call_id: 'call_2', prefilled: { name: 'Second' } } };
+  api.submitChatForm = async () => sse(next, { type: 'done', thread_id: 't1' });
+  await press(await mount(NewTripScreen), 'create-trip-submit');
+  assert.equal(hosts(chat, 'assistant-message').length, 0);
+  await press(chat, 'chat-open-trip-form');
+  assert.equal(hosts(await mount(NewTripScreen), 'create-trip-name-input')[0].props.value, 'Second');
+});
+
+it('does not go back twice when the form was closed while sending', async () => {
+  await askForATrip();
+  let answer;
+  api.submitChatForm = () => new Promise((resolve) => { answer = resolve; });
+  const form = await mount(NewTripScreen);
+  await press(form, 'create-trip-submit');
+  await TestRenderer.act(async () => form.unmount());
+  await TestRenderer.act(async () => {
+    answer(sse({ type: 'done', thread_id: 't1' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  assert.equal(backs, 0);
+});
+
+it('shows a failure, not a dead form, when the reply broke off before the conversation was known', async () => {
+  api.sendChatMessage = async () => sse(FORM);
+  const chat = await askForATrip();
+  assert.deepEqual(router.pushed, []);
+  assert.equal(hosts(chat, 'chat-open-trip-form').length, 0);
+  assert.equal(hosts(chat, 'assistant-message').length, 1);
+});

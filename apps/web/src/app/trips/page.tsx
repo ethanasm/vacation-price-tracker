@@ -196,7 +196,10 @@ function ChatPanelWithElicitation({
 
       // Process the streaming response through the chat context
       // This updates the chat messages with the assistant's response
-      const { tripId } = await processElicitationResponse(response);
+      const { tripId, asksAgain } = await processElicitationResponse(response);
+
+      // The assistant asked for another form, which is open now.
+      if (!tripId && asksAgain) return;
 
       // No trip id means the server refused the trip; its reply in the chat says why.
       if (!tripId) {

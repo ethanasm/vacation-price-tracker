@@ -444,3 +444,11 @@ def test_build_user_context_names_every_stop_of_a_multi_city_trip(sample_user: U
     assert "SFO → BER → MUC → SFO" in build_user_context(sample_user, trips=[sample_trip], trip_routes=routes)
     sample_trip.status = TripStatus.PAUSED
     assert "SFO → BER → MUC → SFO" in build_user_context(sample_user, trips=[sample_trip], trip_routes=routes)
+
+
+def test_build_user_context_says_a_trip_is_one_way(sample_user: User, sample_trip: Trip):
+    sample_trip.is_round_trip = False
+    sample_trip.return_date = None
+    context = build_user_context(sample_user, trips=[sample_trip])
+    assert "2026-03-15, one-way" in context
+    assert "None" not in context

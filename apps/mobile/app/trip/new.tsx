@@ -38,7 +38,7 @@ import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { makeIdempotencyKey } from '@/lib/aurora';
-import { chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
+import { type Cabin, chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
 import { findAirportByCode } from '@/lib/locations';
 import {
   MAX_DATE_DAYS_OUT,
@@ -76,7 +76,6 @@ import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
 import { useFeatures } from '@/components/use-features';
 import { invalidateTripLists } from '@/lib/trip-queries';
 
-type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
 const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
   { value: 'economy', label: 'Economy' },
   { value: 'premium_economy', label: 'Premium' },
@@ -127,7 +126,7 @@ export default function NewTripScreen(): React.JSX.Element {
   const [name, setName] = React.useState(seed.name);
   const [origin, setOrigin] = React.useState(seed.origin);
   const [destination, setDestination] = React.useState(seed.destination);
-  const [tripType, setTripType] = React.useState<TripType>('round_trip');
+  const [tripType, setTripType] = React.useState<TripType>(seed.roundTrip ? 'round_trip' : 'one_way');
   const isRoundTrip = tripType === 'round_trip';
   const multiCity = tripType === 'multi_city';
   const [legs, setLegs] = React.useState<FlightLegRow[]>([]);
@@ -137,11 +136,11 @@ export default function NewTripScreen(): React.JSX.Element {
 
   const [flightEnabled, setFlightEnabled] = React.useState(true);
   const [flightExpanded, setFlightExpanded] = React.useState(false);
-  const [cabin, setCabin] = React.useState<Cabin>('economy');
-  const [nonStopOnly, setNonStopOnly] = React.useState(false);
+  const [cabin, setCabin] = React.useState<Cabin>(seed.cabin);
+  const [nonStopOnly, setNonStopOnly] = React.useState(seed.nonStopOnly);
 
   const [hotelEnabled, setHotelEnabled] = React.useState(true);
-  const [hotelCity, setHotelCity] = React.useState('');
+  const [hotelCity, setHotelCity] = React.useState(seed.hotelCity);
   // Multi-city stay: follows the first and last flight dates until edited.
   const [hotelCheckIn, setHotelCheckIn] = React.useState('');
   const [hotelCheckOut, setHotelCheckOut] = React.useState('');
@@ -165,7 +164,7 @@ export default function NewTripScreen(): React.JSX.Element {
   const autoName = React.useRef('');
   const autoCity = React.useRef('');
   const nameTouched = React.useRef(seed.name !== '');
-  const cityTouched = React.useRef(false);
+  const cityTouched = React.useRef(seed.hotelCity !== '');
 
   const adultsCount = Math.min(9, Math.max(1, Number.parseInt(adults, 10) || 1));
 
@@ -259,6 +258,12 @@ export default function NewTripScreen(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multiCity, firstLegDate, lastLegDate]);
 
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const mutation = useMutation({
     mutationFn: async (): Promise<{ id: string } | null> => {
       const thresholdValue = Number.parseFloat(threshold);
@@ -308,8 +313,9 @@ export default function NewTripScreen(): React.JSX.Element {
     },
     onSuccess: (created) => {
       if (!created) {
-        // Back to the chat, where the assistant's reply is arriving.
-        router.back();
+        // Back to the chat, where the assistant's reply is arriving, unless the
+        // user closed the form while it was sending.
+        if (mounted.current) router.back();
         return;
       }
       void invalidateTripLists(queryClient);
@@ -356,16 +362,16 @@ export default function NewTripScreen(): React.JSX.Element {
       (name !== seed.name && name !== autoName.current) ||
       origin !== seed.origin ||
       destination !== seed.destination ||
-      hotelCity !== autoCity.current ||
+      (hotelCity !== seed.hotelCity && hotelCity !== autoCity.current) ||
       threshold !== '' ||
       departDate !== seed.departDate ||
       returnDate !== seed.returnDate ||
       adults !== seed.adults ||
-      tripType !== 'round_trip' ||
+      tripType !== (seed.roundTrip ? 'round_trip' : 'one_way') ||
       !flightEnabled ||
       !hotelEnabled ||
-      cabin !== 'economy' ||
-      nonStopOnly
+      cabin !== seed.cabin ||
+      nonStopOnly !== seed.nonStopOnly
     );
   }
 

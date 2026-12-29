@@ -91,6 +91,13 @@ describe("sending the chat trip form", () => {
     expect(api.trips.refresh).toHaveBeenCalledWith("trip-9");
   });
 
+  it("says nothing when the assistant opened another form instead", async () => {
+    mockProcess.mockResolvedValue({ tripId: null, asksAgain: true });
+    await submit();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it("says so when the server did not create the trip", async () => {
     mockProcess.mockResolvedValue({ tripId: null });
     await submit();

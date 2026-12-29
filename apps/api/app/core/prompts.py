@@ -221,10 +221,11 @@ def _format_trip_line(
 ) -> str:
     """Format a single trip as a context line. ``route`` names every stop of a multi-city trip."""
     route = route or f"{trip.origin_airport} → {trip.destination_code}"
+    dates = f"{trip.depart_date} to {trip.return_date}" if trip.return_date else f"{trip.depart_date}, one-way"
     price_str = f" - Current price: ${price:,.2f}" if price else ""
     return (
         f"- **{trip.name}** (ID: `{trip.id}`): {route}, "
-        f"{trip.depart_date} to {trip.return_date}{price_str}{_purchases_suffix(trip, bought)}"
+        f"{dates}{price_str}{_purchases_suffix(trip, bought)}"
     )
 
 

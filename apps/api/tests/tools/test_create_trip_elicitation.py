@@ -12,6 +12,7 @@ import pytest
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
+from app.services.mcp_router import MCPRouter
 from app.tools import CreateTripTool
 from sqlmodel import select
 
@@ -375,6 +376,13 @@ def _form_payload(**overrides):
     return {**payload, **overrides}
 
 
+async def _submit(payload, user, session):
+    """Run the form the way the endpoint does: through the router, which checks the arguments."""
+    router = MCPRouter()
+    router.register("create_trip", CreateTripTool())
+    return await router.execute("create_trip", payload, str(user.id), session)
+
+
 async def _created(result, session) -> Trip:
     assert result.success is True, result.error
     assert "needs_elicitation" not in result.data
@@ -388,7 +396,7 @@ async def _only(model, trip: Trip, session):
 @pytest.mark.asyncio
 async def test_submitted_form_creates_the_trip_with_its_preferences(test_session):
     user = await create_test_user(test_session, "form-full@example.com")
-    trip = await _created(await CreateTripTool().execute(_form_payload(), str(user.id), test_session), test_session)
+    trip = await _created(await _submit(_form_payload(), user, test_session), test_session)
 
     flight = await _only(TripFlightPrefs, trip, test_session)
     assert (flight.cabin, flight.stops_mode, flight.airlines) == ("business", "nonstop", ["UA"])
@@ -401,7 +409,17 @@ async def test_submitted_form_creates_the_trip_with_its_preferences(test_session
 async def test_submitted_one_way_form_needs_no_return_date(test_session):
     user = await create_test_user(test_session, "form-oneway@example.com")
     payload = _form_payload(is_round_trip=False, return_date=None, track_hotels=False, hotel_prefs=None)
-    trip = await _created(await CreateTripTool().execute(payload, str(user.id), test_session), test_session)
+    trip = await _created(await _submit(payload, user, test_session), test_session)
 
     assert trip.is_round_trip is False
     assert trip.return_date is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["flight_prefs", "hotel_prefs", "notification_prefs"])
+async def test_malformed_form_preferences_are_named_in_the_error(test_session, field):
+    user = await create_test_user(test_session, f"form-bad-{field}@example.com")
+    result = await _submit(_form_payload(**{field: "nonsense"}), user, test_session)
+
+    assert result.success is False
+    assert field in result.error

@@ -5,6 +5,7 @@
  * to the chat, which submits it as the tool's answer.
  */
 import type { TripCreate } from './api/client';
+import type { ChatFormRequest } from './chat-stream';
 import { MAX_DATE_DAYS_OUT, addDaysIso, parseIsoDate } from './trip-form';
 
 /** `component` the API sends for the trip form. */
@@ -21,7 +22,14 @@ export interface TripFormSeed {
   departDate: string;
   returnDate: string;
   adults: string;
+  roundTrip: boolean;
+  cabin: Cabin;
+  nonStopOnly: boolean;
+  hotelCity: string;
 }
+
+export type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
+const CABINS: readonly Cabin[] = ['economy', 'premium_economy', 'business', 'first'];
 
 /** The plain form: out tomorrow, back a week later. */
 export function defaultTripFormSeed(today: string): TripFormSeed {
@@ -32,6 +40,10 @@ export function defaultTripFormSeed(today: string): TripFormSeed {
     departDate: addDaysIso(today, 1),
     returnDate: addDaysIso(today, 1 + DEFAULT_NIGHTS),
     adults: '1',
+    roundTrip: true,
+    cabin: 'economy',
+    nonStopOnly: false,
+    hotelCity: '',
   };
 }
 
@@ -67,6 +79,32 @@ export function chatTripFormSeed(prefilled: Record<string, unknown>, today: stri
     returnDate:
       dateWithin(prefilled.return_date, addDaysIso(departDate, 1), max) || (weekLater <= max ? weekLater : ''),
     adults: Number.isInteger(adults) && adults >= 1 && adults <= 9 ? String(adults) : seed.adults,
+    roundTrip: prefilled.is_round_trip !== false,
+    cabin: CABINS.find((cabin) => cabin === prefilled.cabin) ?? seed.cabin,
+    nonStopOnly: prefilled.stops_mode === 'nonstop',
+    hotelCity: text(prefilled.hotel_city).slice(0, 200),
+  };
+}
+
+/**
+ * The same request filled with what the user just sent, so a trip the server
+ * refused (a taken name, the trip limit) can be corrected instead of retyped.
+ */
+export function refilledForm(request: ChatFormRequest, trip: TripCreate): ChatFormRequest {
+  return {
+    ...request,
+    prefilled: {
+      name: trip.name,
+      origin_airport: trip.origin_airport,
+      destination_code: trip.destination_code,
+      depart_date: trip.depart_date,
+      return_date: trip.return_date,
+      is_round_trip: trip.is_round_trip,
+      adults: trip.adults,
+      cabin: trip.flight_prefs?.cabin,
+      stops_mode: trip.flight_prefs?.stops_mode,
+      hotel_city: trip.hotel_prefs?.city,
+    },
   };
 }
 
