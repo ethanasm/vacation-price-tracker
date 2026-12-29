@@ -176,7 +176,9 @@ legs, tickets and picks stay stored, unused, until it is turned back on.
   (`PAIR_SWEEP_OUTBOUNDS`; see `apps/worker/CLAUDE.md`). A new pick therefore
   shows its history at once: trip detail returns each earlier check that found
   those flights at their fare and with the current key. Days that did not find
-  them are gaps, never estimates; `flight_series_since` is the first day found.
+  them are left out, never estimated (the chart line runs over them);
+  `flight_series_since` is the first day found. Only checks of the same search
+  count: the same travelers, cabin, stops and airlines (`search_digest`).
 - `apps/api/scripts/check_selected_outbound.py ORIGIN DEST DEPART RETURN` is a
   manual live check (two Google calls, not run in CI) that the return list for
   a selected outbound prices the pair at the outbound's round-trip price. Run it

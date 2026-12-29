@@ -31,7 +31,7 @@ from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
-from app.services.ticket_fares import OPEN, removed_returns, return_fares, solution_fares
+from app.services.ticket_fares import OPEN, SEARCH, removed_returns, return_fares, solution_fares
 from app.services.ticket_pricing import LegOption, option_from_itinerary
 from redis.exceptions import RedisError
 from sqlalchemy import func, select
@@ -40,7 +40,7 @@ from temporalio import activity
 from worker.activities.fare_store import save_fares
 from worker.activities.matrix_pricing import _search
 from worker.activities.price_check import _owner_subject, _trip_max_stops, load_trip_details
-from worker.activities.ticket_pricing import _airline_filter, _is_return
+from worker.activities.ticket_pricing import _airline_filter, _is_return, trip_search
 from worker.types import FareSweepInput, LegData, TripDetails
 
 logger = logging.getLogger(__name__)
@@ -69,16 +69,19 @@ def _midnight() -> datetime:
     return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-async def _outbounds_to_price(snapshot_id: uuid.UUID, ticket_id: uuid.UUID, out_leg_id: str) -> list[LegOption]:
+async def _outbounds_to_price(
+    snapshot_id: uuid.UUID, ticket_id: uuid.UUID, out_leg_id: str, search: str
+) -> list[LegOption]:
     """The check's outbounds still without their returns today: ones picked before, then the cheapest.
 
     ``pair_sweep_outbounds`` bounds the day, not the run: a second check today
-    only fills in what the first left.
+    only fills in what the first left. None when the trip was edited since the
+    check: its fares answer another ``search``, and the new check sweeps again.
     """
     async with AsyncSessionLocal() as session:
         board = await session.get(SnapshotLegOffers, (snapshot_id, uuid.UUID(out_leg_id)))
         today = await session.execute(
-            select(SnapshotTicketFares.fares).where(
+            select(SnapshotTicketFares.snapshot_id, SnapshotTicketFares.fares).where(
                 SnapshotTicketFares.ticket_id == ticket_id, SnapshotTicketFares.created_at >= _midnight()
             )
         )
@@ -90,14 +93,17 @@ async def _outbounds_to_price(snapshot_id: uuid.UUID, ticket_id: uuid.UUID, out_
             )
             .distinct()
         )
-        pairs = [key.partition("|") for fares in today.scalars().all() for key in fares]
+        same = {row.snapshot_id: row.fares for row in today.all() if row.fares.get(SEARCH) == search}
+        pairs = [key.partition("|") for fares in same.values() for key in fares if key != SEARCH]
         before = {key.partition("|")[0] for key in picked.scalars().all()}
         options: list[LegOption] = list(board.offers) if board is not None else []  # type: ignore[arg-type]
+    if snapshot_id not in same or settings.pair_sweep_outbounds <= 0:
+        return []
     done = {out for out, _, ret in pairs if out not in ("", OPEN) and ret != OPEN}
     # The board is cheapest first and the sort is stable.
     ranked = sorted(options, key=lambda option: option["key"] not in before)
     limit = settings.pair_sweep_outbounds + sum(1 for option in options if option["key"] in before)
-    return [o for o in ranked[:limit] if o["key"] not in done] if settings.pair_sweep_outbounds > 0 else []
+    return [o for o in ranked[:limit] if o["key"] not in done]
 
 
 async def _google_reserve(user_trip_id: str) -> int:
@@ -159,7 +165,8 @@ async def _returns_for(
 async def _sweep_returns(
     trip: TripDetails, legs: list[LegData], snapshot_id: uuid.UUID, ticket_id: uuid.UUID
 ) -> dict[str, Any]:
-    outbounds = await _outbounds_to_price(snapshot_id, ticket_id, legs[0]["leg_id"])
+    search = trip_search(trip)
+    outbounds = await _outbounds_to_price(snapshot_id, ticket_id, legs[0]["leg_id"], search)
     if not outbounds:
         return {"wanted": 0, "priced": 0, "stopped": None}
     subject = await _owner_subject(trip)
@@ -170,10 +177,11 @@ async def _sweep_returns(
     stopped: str | None = None
     for outbound in outbounds:
         try:
+            await _wait_for_slot()
+            # Asked after the wait: checks and new picks may have used calls meanwhile.
             if not await _may_call(subject, reserve):
                 stopped = "budget"
                 break
-            await _wait_for_slot()
             with spend.bill_to(subject):
                 returns = await _returns_for(client, trip, legs, outbound)
         except BUDGET_STOP_ERRORS:
@@ -193,7 +201,8 @@ async def _sweep_returns(
             continue
         misses = 0
         priced += 1
-        await save_fares(snapshot_id, ticket_id, return_fares(outbound["key"], _airline_filter(returns, trip), removed))
+        fares = return_fares(outbound["key"], returns, removed, _airline_filter(returns, trip))
+        await save_fares(snapshot_id, ticket_id, fares, search)
     return {"wanted": len(outbounds), "priced": priced, "stopped": stopped}
 
 
@@ -229,14 +238,17 @@ async def price_open_ticket_activity(payload: FareSweepInput) -> None:
     if legs is None or settings.mock_skiplagged_api:
         return
     extra = {"trip_id": payload["trip_id"]}
-    once = f"fare-sweep:open:{payload['ticket_id']}:{_midnight().date().isoformat()}"
+    search = trip_search(trip)
+    once = f"fare-sweep:open:{payload['ticket_id']}:{search}:{_midnight().date().isoformat()}"
     try:
         remaining = await spend.provider_calls_remaining(await _owner_subject(trip))
         if remaining is not None and remaining <= spend.PRICE_CHECK_CALLS:
             return
-        if not await redis_client.set(once, "1", nx=True, ex=int(timedelta(days=1).total_seconds())):
+        if await redis_client.get(once):
             return
         solutions = await _search(trip, legs, [None, None])
+        # One sweep per ticket runs at a time, so nothing else asks in between.
+        await redis_client.set(once, "1", ex=int(timedelta(days=1).total_seconds()))
     except Exception as exc:  # noqa: BLE001 - the check's own fares stand
         logger.warning(
             "Open ticket search failed",
@@ -245,7 +257,7 @@ async def price_open_ticket_activity(payload: FareSweepInput) -> None:
         )
         return
     fares = solution_fares(solutions, [None, None])
-    await save_fares(uuid.UUID(payload["snapshot_id"]), uuid.UUID(payload["ticket_id"]), fares)
+    await save_fares(uuid.UUID(payload["snapshot_id"]), uuid.UUID(payload["ticket_id"]), fares, search)
     logger.info(
         "Saved a ticket's open fares",
         extra={"event": "activity.price_open_ticket.ok", "fare_count": len(fares), **extra},

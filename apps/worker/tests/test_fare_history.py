@@ -13,7 +13,10 @@ from app.core.errors import DailyLimitReached
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
+from app.models.trip_prefs import TripFlightPrefs
+from app.services.ticket_fares import search_digest
 from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import select
 from test_matrix_pricing import OUT_PICK, FakeMatrix, _multi_city_trip
 from test_price_check_activities import _rows, _ticket_payload, _trip_with_legs
 from test_ticket_pricing_activity import _itin
@@ -22,6 +25,7 @@ from worker.activities import fare_store
 from worker.activities import matrix_pricing as mp
 from worker.activities import price_check as pc
 
+SEARCH = search_digest(1, {})
 OUTBOUNDS = [f"2027-05-04:UA{n}" for n in (1, 2, 3, 4)]
 
 
@@ -41,6 +45,9 @@ class FakeRedis:
             return None
         self.keys[key] = px or ex
         return True
+
+    async def get(self, key):
+        return self.keys.get(key)
 
 
 class ReturnPages:
@@ -96,13 +103,18 @@ def _outbound(key: str) -> dict:
     return {"key": key, "price": "900", "segments": [segment], "assumes": {}}
 
 
-async def _checked_round_trip(db, fares: dict[str, str] | None = None) -> tuple[dict, str]:
+async def _checked_round_trip(db) -> tuple[dict, str]:
     """A round trip whose check just listed four outbounds; the sweep's payload and the outbound leg."""
     trip_id, ticket_id, leg_ids = await _trip_with_legs(db)
     payload = _ticket_payload(trip_id, ticket_id, leg_ids)
     result = payload["ticket_results"][0]
     result["boards"][0]["offers"] = [_outbound(key) for key in OUTBOUNDS]
-    result["fares"] = fares or {"": "900", f"{OUTBOUNDS[0]}|-": "900", f"{OUTBOUNDS[0]}|2027-05-18:UA838": "900"}
+    result["fares"] = {
+        "search": SEARCH,
+        "": "900",
+        f"{OUTBOUNDS[0]}|-": "900",
+        f"{OUTBOUNDS[0]}|2027-05-18:UA838": "900",
+    }
     snapshot_id = await pc.save_snapshot_activity(payload)
     sweep = {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id, "kind": "round_trip"}
     return sweep, leg_ids[0]
@@ -261,7 +273,10 @@ async def _checked_multi_city(db) -> dict:
         (ticket,) = await _rows(db, TripTicket)
         session.add(
             SnapshotTicketFares(
-                snapshot_id=snapshot.id, ticket_id=ticket.id, trip_id=snapshot.trip_id, fares={f"{OUT_PICK}|-": "1"}
+                snapshot_id=snapshot.id,
+                ticket_id=ticket.id,
+                trip_id=snapshot.trip_id,
+                fares={"search": SEARCH, f"{OUT_PICK}|-": "1"},
             )
         )
         await session.commit()
@@ -285,7 +300,11 @@ async def test_a_failed_open_search_leaves_the_checks_fares(db, matrix, redis):
     sweep = await _checked_multi_city(db)
     matrix.error = RuntimeError("down")
     await fh.price_open_ticket_activity(sweep)
-    assert await _fares(db, sweep) == {f"{OUT_PICK}|-": "1"}
+    assert await _fares(db, sweep) == {"search": SEARCH, f"{OUT_PICK}|-": "1"}
+    # A failed search does not use up the day.
+    matrix.error = None
+    await fh.price_open_ticket_activity(sweep)
+    assert "" in await _fares(db, sweep)
 
 
 async def test_no_open_search_when_the_owner_is_low_on_calls(db, matrix, redis, monkeypatch):
@@ -305,8 +324,9 @@ async def test_fares_are_not_saved_without_a_row_to_add_to(db):
     sweep, _ = await _checked_round_trip(db)
     snapshot_id, ticket_id = uuid.UUID(sweep["snapshot_id"]), uuid.UUID(sweep["ticket_id"])
     before = await _fares(db, sweep)
-    await fare_store.save_fares(snapshot_id, ticket_id, {})
-    await fare_store.save_fares(uuid.uuid4(), ticket_id, {"": "1"})
+    await fare_store.save_fares(snapshot_id, ticket_id, {}, SEARCH)
+    await fare_store.save_fares(uuid.uuid4(), ticket_id, {"": "1"}, SEARCH)
+    await fare_store.save_fares(snapshot_id, ticket_id, {"": "1"}, "another search")
     assert await _fares(db, sweep) == before
 
 
@@ -366,3 +386,63 @@ async def test_a_failed_sweep_does_not_fail_its_workflow(monkeypatch):
     monkeypatch.setattr(module.workflow, "execute_activity", fail)
     monkeypatch.setattr(module.workflow, "logger", logging.getLogger("fare-sweep-test"))
     await module.FareSweepWorkflow().run({"trip_id": "t", "snapshot_id": "s", "ticket_id": "k", "kind": "round_trip"})
+
+
+async def test_fares_found_hours_after_a_check_are_not_its_fares(db):
+    sweep, _ = await _checked_round_trip(db)
+    async with db() as session:
+        for row in (await session.execute(select(SnapshotTicketFares))).scalars().all():
+            row.created_at = datetime.now(UTC) - timedelta(hours=7)
+        await session.commit()
+    before = await _fares(db, sweep)
+    await fare_store.save_fares(uuid.UUID(sweep["snapshot_id"]), uuid.UUID(sweep["ticket_id"]), {"": "1"}, SEARCH)
+    assert await _fares(db, sweep) == before
+
+
+@pytest.mark.parametrize("edit", [{"adults": 2}, {"airlines": ["UA"]}])
+async def test_an_edited_trip_is_not_swept_onto_its_old_check(db, google, edit):
+    sweep, _ = await _checked_round_trip(db)
+    trip_id = uuid.UUID(sweep["trip_id"])
+    async with db() as session:
+        if "adults" in edit:
+            (await session.get(Trip, trip_id)).adults = edit["adults"]
+        else:
+            session.add(TripFlightPrefs(trip_id=trip_id, **edit))
+        await session.commit()
+    await fh.price_more_returns_activity(sweep)
+    assert google.asked == []
+
+
+async def test_a_return_the_airline_preference_skips_still_counts_as_asked(db, google):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(db)
+    async with db() as session:
+        session.add(TripFlightPrefs(trip_id=uuid.UUID(trip_id), airlines=["UA"]))
+        await session.commit()
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids)
+    payload["ticket_results"][0]["boards"][0]["offers"] = [_outbound(OUTBOUNDS[0])]
+    payload["ticket_results"][0]["fares"] = {"search": search_digest(1, {"airlines": ["ua"]})}
+    snapshot_id = await pc.save_snapshot_activity(payload)
+    sweep = {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id, "kind": "round_trip"}
+    google.pages = {"1": ParsedPage(itineraries=[_itin("NRT", "SFO", "8", 18, 900, "NH")])}
+    await fh.price_more_returns_activity(sweep)
+    fares = await _fares(db, sweep)
+    assert fares[f"{OUTBOUNDS[0]}|2027-05-18:NH8"] == "900" and f"{OUTBOUNDS[0]}|-" not in fares
+    await fh.price_more_returns_activity(sweep)
+    assert google.asked == ["1"]
+
+
+async def test_the_budget_is_read_after_the_wait_for_a_slot(db, google, monkeypatch):
+    sweep, _ = await _checked_round_trip(db)
+    order: list[str] = []
+
+    async def slot():
+        order.append("slot")
+
+    async def may_call(*_args):
+        order.append("budget")
+        return False
+
+    monkeypatch.setattr(fh, "_wait_for_slot", slot)
+    monkeypatch.setattr(fh, "_may_call", may_call)
+    await fh.price_more_returns_activity(sweep)
+    assert order == ["slot", "budget"] and google.asked == []

@@ -931,7 +931,7 @@ async def test_a_load_ahead_stops_when_the_meter_is_unreadable(board_db, fake, m
 async def test_a_pinned_ticket_saves_the_pairs_with_its_pick(fake):
     r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket()})
     assert r["fares"][f"{OUT_PICK}|-"] == "1476.59" and f"{OUT_PICK}|2027-05-18:UA34" in r["fares"]
-    assert all(key.startswith(OUT_PICK) for key in r["fares"])
+    assert all(key.startswith(OUT_PICK) for key in r["fares"] if key != "search")
 
 
 async def test_a_loaded_board_adds_its_fares_to_the_check(board_db, fake):

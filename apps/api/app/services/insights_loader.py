@@ -69,10 +69,13 @@ HistoryRow = tuple[datetime, Decimal | None, Decimal | None, Signature, dict | N
 
 @dataclasses.dataclass(frozen=True)
 class CurrentFlights:
-    """A trip's current picks: their basis key, and the fare each earlier check found for them."""
+    """A trip's current picks: their basis key, and what each earlier check found for them.
+
+    ``fares`` is ``current_fares``: None for a check that looked and found none.
+    """
 
     basis_key: str
-    fares: Mapping[uuid.UUID, Decimal]
+    fares: Mapping[uuid.UUID, Decimal | None]
 
 
 class _Cache:
@@ -250,13 +253,15 @@ def _for_current_picks(
     One that found none keeps its place in the history with no flight price: a
     day not priced, not the end of the series. The newest is left as it is, so
     a pick no check has priced yet has no history and the card no hotel-only total.
+    So is one that priced other tickets or another search (dates, travelers).
     """
     flight, hotel, sig = memo
     if current is None or sig.basis_key is None or sig.basis_key == current.basis_key:
         return flight, hotel, sig
-    if newest and snapshot_id not in current.fares:
+    fare = current.fares.get(snapshot_id)
+    if snapshot_id not in current.fares or (newest and fare is None):
         return flight, hotel, sig
-    return current.fares.get(snapshot_id), hotel, dataclasses.replace(sig, basis_key=current.basis_key)
+    return fare, hotel, dataclasses.replace(sig, basis_key=current.basis_key)
 
 
 # --- Cards -----------------------------------------------------------------------

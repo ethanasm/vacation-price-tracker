@@ -919,6 +919,9 @@ async def test_a_pick_change_rebuilds_the_cached_card(test_session, redis):
 
     me = await make_user(test_session)
     trip = await make_trip(test_session, me)
+    # Priced before these tickets existed: it ends the series.
+    other = await snap(test_session, trip, NOW - timedelta(days=5, hours=1), flight=100, hotel=300)
+    other.flight_basis_key = "old dates"
     shape = await ensure_trip_legs(test_session, trip)
     await test_session.commit()
     await build(test_session, me)
@@ -968,10 +971,14 @@ async def test_a_stay_edit_starts_the_hotel_side_at_the_new_stay(test_session, r
 
 async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
     from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.ticket_fares import search_digest
     from app.services.trip_legs import ensure_trip_legs
 
     me = await make_user(test_session)
     trip = await make_trip(test_session, me)
+    # Priced before these tickets existed: it ends the series.
+    other = await snap(test_session, trip, NOW - timedelta(days=5, hours=1), flight=100, hotel=300)
+    other.flight_basis_key = "old dates"
     shape = await ensure_trip_legs(test_session, trip)
     shape.legs[0].picked_key = "2027-05-04:UA1"
     fares = {4: {"2027-05-04:UA1|-": "500"}, 3: {"": "400"}, 2: {"2027-05-04:UA1|-": "480"}}
@@ -979,7 +986,12 @@ async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
         snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago, hours=1), flight=400, hotel=300)
         snapshot.flight_basis_key = "cheapest"
         test_session.add(
-            SnapshotTicketFares(snapshot_id=snapshot.id, ticket_id=shape.tickets[0].id, trip_id=trip.id, fares=found)
+            SnapshotTicketFares(
+                snapshot_id=snapshot.id,
+                ticket_id=shape.tickets[0].id,
+                trip_id=trip.id,
+                fares={"search": search_digest(trip.adults, {}), **found},
+            )
         )
     await test_session.commit()
 

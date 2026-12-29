@@ -382,7 +382,7 @@ async def load_ticket_view(
             .order_by(PriceSnapshot.created_at.desc())  # type: ignore[attr-defined]
         )
     ).all()
-    fares = await current_fares(session, shape)
+    fares = {sid: fare for sid, fare in (await current_fares(session, shape)).items() if fare is not None}
     current_id, since = _series(history, key, fares)
     rows: dict[uuid.UUID, SnapshotTicketPrice] = {}
     if current_id is not None:

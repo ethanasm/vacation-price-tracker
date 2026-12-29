@@ -8,9 +8,11 @@ import pytest
 from app.core.feature_flags import FeatureFlags, set_feature_flag
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
+from app.models.trip import Trip
 from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_purchase import TripPurchase
 from app.services import leg_boards
+from app.services.ticket_fares import search_digest
 from app.services.trip_legs import TripShape, flight_basis_key, load_live
 from sqlmodel import select
 
@@ -272,7 +274,7 @@ async def _fares(test_session, trip: dict, snapshot: PriceSnapshot, fares: dict[
             snapshot_id=snapshot_id,
             ticket_id=shape.tickets[0].id,
             trip_id=uuid.UUID(trip["id"]),
-            fares=fares,
+            fares={"search": search_digest(1, {}), **fares},
         )
     )
     await test_session.commit()
@@ -318,6 +320,20 @@ async def test_a_new_pick_shows_the_prices_earlier_checks_found_for_it(api, test
     assert history[gap_id]["flight_price"] == "1490.00"
     await _set_picks(test_session, trip, None, None)
     assert {row["flight_price"] for row in _detail(api, trip)["price_history"]} == {"1446.00"}
+
+
+@pytest.mark.asyncio
+async def test_checks_for_other_travelers_do_not_price_a_new_pick(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    snapshot = await _check(test_session, trip)
+    out = f"{OUT}:NH7"
+    await _fares(test_session, trip, snapshot, {f"{out}|-": "3000"})
+    (await test_session.get(Trip, uuid.UUID(trip["id"]))).adults = 2
+    await test_session.commit()
+    await _set_picks(test_session, trip, out, None)
+    body = _detail(api, trip)
+    assert body["price_history"][0]["flight_price"] == "1446.00"
+    assert body["trip"]["flight_series_since"] is None
 
 
 @pytest.mark.asyncio

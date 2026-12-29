@@ -40,7 +40,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers
 from app.models.trip_leg import TripLeg, TripTicket
-from app.services.ticket_fares import Fares, solution_fares, with_ticket_price
+from app.services.ticket_fares import SEARCH, Fares, solution_fares, with_ticket_price
 from app.services.ticket_pricing import (
     LegOption,
     PriceKind,
@@ -61,7 +61,7 @@ from temporalio import activity
 
 from worker.activities.fare_store import save_fares
 from worker.activities.price_check import _budget_application_error, _owner_subject, load_trip_details
-from worker.activities.ticket_pricing import _mock_options, _provider_setting, one_way_options
+from worker.activities.ticket_pricing import _mock_options, _provider_setting, one_way_options, trip_search
 from worker.types import LegBoardData, LegData, LoadLegBoardInput, PriceTicketInput, PriceTicketResult, TripDetails
 
 logger = logging.getLogger(__name__)
@@ -294,7 +294,7 @@ def _result(
         "provider": price.provider,
         "status": price.status,
         "boards": board_rows,
-        "fares": with_ticket_price(fares or {}, price),
+        "fares": {**with_ticket_price(fares or {}, price), SEARCH: trip_search(payload["trip"])},
     }
 
 
@@ -516,8 +516,9 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
             extra={"event": "activity.load_leg_board.failed", "trip_id": trip_id, "error_type": type(exc).__name__},
         )
         return
-    # Facts about today's fares, kept even if the picks changed during the search.
-    await save_fares(target.snapshot_id, uuid.UUID(target.ticket_id), solution_fares(solutions, picks))
+    # Kept even if the picks changed during the search: each fare names its flights.
+    fares = solution_fares(solutions, picks)
+    await save_fares(target.snapshot_id, uuid.UUID(target.ticket_id), fares, trip_search(trip))
     # The opened leg is searched open, but its saved pick stays on the board.
     saved = target.saved()
     solutions = await _with_segments(trip, target.legs, picks, solutions, keep=saved)

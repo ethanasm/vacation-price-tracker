@@ -208,7 +208,10 @@ A check prices the current picks but saves every fare its searches listed, as
 one `snapshot_ticket_fares` row per ticket: a picks key (each leg's pick joined
 by `|`, `-` for an open leg, empty for no picks) to its fare. Trip detail,
 insights and the drop comparison read earlier checks at the current picks' fare
-from there, so a new pick has a history (`app/services/ticket_fares.py`).
+from there, so a new pick has a history (`app/services/ticket_fares.py`). The
+`search` entry is a digest of the travelers, cabin, stops and airlines: an edit
+to those keeps the ticket and its picks, so rows are read and added to only for
+the same search, and only within six hours of the check (`fare_store.py`).
 
 What a check lists depends on the source. Skiplagged and Kiwi list whole pairs
 and a one-way list is complete, so nothing is left over. Google lists returns

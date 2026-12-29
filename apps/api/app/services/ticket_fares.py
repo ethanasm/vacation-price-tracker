@@ -12,21 +12,28 @@ listed has no entry: nothing is estimated.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.ita_matrix import MatrixSolution
 from app.models.snapshot_ticket import SnapshotTicketFares
+from app.models.trip import Trip
+from app.models.trip_prefs import TripFlightPrefs
 from app.schemas.trip import FlightOffer
-from app.services.ticket_pricing import LegOption, TicketPrice, honors_picks, round_trip_pairs
+from app.services.ticket_pricing import LegOption, TicketPrice, choose_outbound, honors_picks, round_trip_pairs
 from app.services.trip_legs import TripShape, picks_key
 
 Fares = dict[str, str]
 OPEN = "-"
+# The entry that names the search a saved row answers; no picks key looks like it.
+SEARCH = "search"
 _CENTS = Decimal("0.01")
 
 
@@ -48,8 +55,9 @@ def _lowest(pairs: Iterable[tuple[str, Decimal]]) -> Fares:
     return merge_fares(*({key: str(fare)} for key, fare in pairs))
 
 
-def one_way_fares(options: Iterable[LegOption]) -> Fares:
-    return _lowest((o["key"], Decimal(o["price"])) for o in options)
+def one_way_fares(options: Iterable[LegOption], board: Iterable[LegOption]) -> Fares:
+    """Each flight, and the cheapest on the board (removed flights left out) for no pick."""
+    return _lowest([(o["key"], Decimal(o["price"])) for o in options] + [("", Decimal(o["price"])) for o in board])
 
 
 def removed_returns(excluded_flight_keys: Iterable[str]) -> dict[str, set[str]]:
@@ -72,15 +80,23 @@ def outbound_fares(options: Iterable[LegOption], removed: Mapping[str, set[str]]
     return _lowest((f"{o['key']}|{OPEN}", Decimal(o["price"])) for o in options if o["key"] not in removed)
 
 
-def return_fares(outbound: str, returns: Iterable[LegOption], removed: Mapping[str, set[str]]) -> Fares:
-    """One outbound with each return listed for it, and with the return open."""
+def return_fares(
+    outbound: str,
+    returns: Sequence[LegOption],
+    removed: Mapping[str, set[str]],
+    preferred: Sequence[LegOption] | None = None,
+) -> Fares:
+    """One outbound with each return listed for it, and with the return open.
+
+    ``preferred`` are the returns the trip's airline preference allows (all,
+    when not given): only those set the price with the return open.
+    """
     gone = removed.get(outbound, set())
-    pairs: list[tuple[str, Decimal]] = []
-    for option in returns:
-        pairs.append((f"{outbound}|{option['key']}", Decimal(option["price"])))
-        if option["key"] not in gone:
-            pairs.append((f"{outbound}|{OPEN}", Decimal(option["price"])))
-    return _lowest(pairs)
+    allowed = returns if preferred is None else preferred
+    return _lowest(
+        [(f"{outbound}|{o['key']}", Decimal(o["price"])) for o in returns]
+        + [(f"{outbound}|{OPEN}", Decimal(o["price"])) for o in allowed if o["key"] not in gone]
+    )
 
 
 def combination_fares(offers: Sequence[FlightOffer], removed: Mapping[str, set[str]]) -> Fares:
@@ -114,31 +130,92 @@ def solution_fares(solutions: Sequence[MatrixSolution], picks: Sequence[str | No
     return _lowest(pairs)
 
 
+def cheapest_open_fare(board: Sequence[LegOption], fares: Mapping[str, str]) -> Fares:
+    """The no-picks entry of a round trip: its cheapest outbound with the return open, when that is known."""
+    cheapest = choose_outbound(board, None)
+    fare = fares.get(f"{cheapest['key']}|{OPEN}") if cheapest is not None else None
+    return {"": fare} if fare is not None else {}
+
+
 def with_ticket_price(fares: Mapping[str, str], price: TicketPrice) -> Fares:
-    """The fares, with the check's own answer for its picks, and its cheapest price for no picks."""
-    own = dict(fares)
-    if price.cheapest_price is not None:
-        own[""] = str(price.cheapest_price)
-    if price.price is not None:
-        own[price.picks_key] = str(price.price)
-    return own
+    """The fares, with the check's own answer for its picks."""
+    return dict(fares) if price.price is None else {**fares, price.picks_key: str(price.price)}
 
 
-async def current_fares(session: AsyncSession, shape: TripShape) -> dict[uuid.UUID, Decimal]:
-    """What each earlier check found for the trip's current picks: snapshot id -> flight price.
+# --- One row, one search -------------------------------------------------------------
 
-    A snapshot is listed only when it holds a fare for every live ticket.
+
+def search_digest(adults: int, prefs: Mapping[str, Any]) -> str:
+    """What the fares were asked for besides the flights: the party, cabin, stops and airlines.
+
+    An edit to any of them keeps the ticket and its picks, so the fares carry
+    this and are read, and added to, only for the same search.
     """
-    total: dict[uuid.UUID, Decimal] | None = None
+    search = {
+        "adults": adults,
+        "cabin": prefs.get("cabin") or "economy",
+        "stops": [prefs.get("stops_mode") or "any", prefs.get("max_stops")],
+        "airlines": sorted(str(code).upper() for code in prefs.get("airlines") or []),
+    }
+    return hashlib.sha256(json.dumps(search, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def add_fares(row: Mapping[str, str], fares: Mapping[str, str], search: str) -> Fares | None:
+    """A saved row with more fares, or None when the row answers another search."""
+    if row.get(SEARCH, search) != search:
+        return None
+    known = {key: fare for key, fare in row.items() if key != SEARCH}
+    return {**merge_fares(known, fares), SEARCH: search}
+
+
+async def _current_search(session: AsyncSession, trip_id: uuid.UUID) -> str:
+    """The trip's search as it is now, as the worker's ``load_trip_details`` reads it."""
+    adults, prefs = (
+        await session.execute(
+            select(Trip.adults, TripFlightPrefs)
+            .outerjoin(TripFlightPrefs, TripFlightPrefs.trip_id == Trip.id)  # type: ignore[arg-type]
+            .where(Trip.id == trip_id)  # type: ignore[arg-type]
+        )
+    ).one()
+    if prefs is None:
+        return search_digest(adults, {})
+    return search_digest(
+        adults,
+        {
+            "cabin": prefs.cabin.value,
+            "stops_mode": prefs.stops_mode.value,
+            "max_stops": prefs.max_stops,
+            "airlines": prefs.airlines,
+        },
+    )
+
+
+async def current_fares(session: AsyncSession, shape: TripShape) -> dict[uuid.UUID, Decimal | None]:
+    """What each earlier check of today's search found for the trip's current picks: snapshot id -> flight price.
+
+    None for a check that priced these tickets and did not find the picks.
+    Absent for one that priced other tickets, or another search (fewer
+    travelers, another cabin): it says nothing about these flights.
+    """
+    if not shape.tickets:
+        return {}
+    search = await _current_search(session, shape.tickets[0].trip_id)
+    total: dict[uuid.UUID, Decimal | None] | None = None
     for ticket in shape.tickets:
         fare = SnapshotTicketFares.fares[picks_key(shape.legs_of(ticket.id))].as_string()  # type: ignore[index]
         rows = await session.execute(
             select(SnapshotTicketFares.snapshot_id, fare).where(  # type: ignore[call-overload]
-                SnapshotTicketFares.ticket_id == ticket.id, fare.is_not(None)
+                SnapshotTicketFares.ticket_id == ticket.id,
+                SnapshotTicketFares.fares[SEARCH].as_string() == search,  # type: ignore[index]
             )
         )
-        found = {snapshot_id: Decimal(value).quantize(_CENTS) for snapshot_id, value in rows.all()}
-        total = (
-            found if total is None else {sid: total[sid] + price for sid, price in found.items() if sid in total}
-        )
+        found = {sid: None if value is None else Decimal(value).quantize(_CENTS) for sid, value in rows.all()}
+        if total is None:
+            total = found
+        else:
+            total = {sid: _plus(total[sid], price) for sid, price in found.items() if sid in total}
     return total or {}
+
+
+def _plus(a: Decimal | None, b: Decimal | None) -> Decimal | None:
+    return None if a is None or b is None else a + b

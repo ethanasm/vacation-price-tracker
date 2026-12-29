@@ -1052,9 +1052,10 @@ def test_a_new_pick_compares_with_what_the_last_check_found_for_it():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("picks_changed_again", [False, True])
-async def test_any_drop_reads_the_last_check_at_the_new_picks_fare(session_factory, picks_changed_again):
+@pytest.mark.parametrize("changed", [None, "picks", "travelers"])
+async def test_any_drop_reads_the_last_check_at_the_new_picks_fare(session_factory, changed):
     from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.ticket_fares import search_digest
     from app.services.trip_legs import ensure_trip_legs, flight_basis_key, load_live
 
     _, trip_id = await _seed_trip(session_factory, threshold=Decimal("1"), notify_without_threshold=True)
@@ -1063,17 +1064,20 @@ async def test_any_drop_reads_the_last_check_at_the_new_picks_fare(session_facto
         session_factory, trip_id, total=1900, flight=1400, hotel=500, created_at=BASE_TIME + timedelta(hours=1)
     )
     async with session_factory() as session:
-        shape = await ensure_trip_legs(session, await session.get(Trip, trip_id))
+        trip = await session.get(Trip, trip_id)
+        shape = await ensure_trip_legs(session, trip)
+        # The first check priced one traveler.
+        trip.adults = 2 if changed == "travelers" else 1
         session.add(
             SnapshotTicketFares(
-                snapshot_id=first, ticket_id=shape.tickets[0].id, trip_id=trip_id, fares={"": "1200", "A": "1500"}
+                snapshot_id=first, ticket_id=shape.tickets[0].id, trip_id=trip_id, fares={"search": search_digest(1, {}), "": "1200", "A": "1500"}
             )
         )
         shape.legs[0].picked_key = "A"
         await session.commit()
         key = flight_basis_key((await load_live(session, [trip_id]))[trip_id])
         (await session.get(PriceSnapshot, first)).flight_basis_key = "cheapest"
-        (await session.get(PriceSnapshot, second)).flight_basis_key = "older" if picks_changed_again else key
+        (await session.get(PriceSnapshot, second)).flight_basis_key = "older" if changed == "picks" else key
         await session.commit()
     # $1,400 is under the $1,500 the first check found for the new pick, and over the $1,200 it was made for.
-    assert await wn.evaluate_notifications_activity(str(second)) is (not picks_changed_again)
+    assert await wn.evaluate_notifications_activity(str(second)) is (changed is None)
