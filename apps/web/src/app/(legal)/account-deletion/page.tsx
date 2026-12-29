@@ -68,6 +68,9 @@ export default function AccountDeletionPage() {
           devices, and the record of alerts queued or sent.
         </li>
         <li>
+          <strong>Days you used the app.</strong> The list of dates we use to count active users.
+        </li>
+        <li>
           <strong>Sign-in sessions.</strong> You are signed out everywhere, on every device.
         </li>
       </ul>

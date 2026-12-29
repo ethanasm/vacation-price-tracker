@@ -698,6 +698,26 @@ class TestAuthMe:
         assert response.id == str(user.id)
         assert response.email == "me@example.com"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("approved", [True, False])
+    async def test_only_an_accepted_session_counts_as_activity(self, test_session, monkeypatch, approved):
+        user = User(google_sub="sub_active", email="active@example.com", approved=approved)
+        set_test_timestamps(user)
+        test_session.add(user)
+        await test_session.commit()
+        recorded = []
+        monkeypatch.setattr(auth_module.activity_log, "record", recorded.append)
+        token = create_access_token(data={JWTClaims.SUBJECT: str(user.id)})
+        request = _make_request("/v1/auth/me", cookies={CookieNames.ACCESS_TOKEN: token})
+
+        if approved:
+            await auth_module.get_current_user(request, db=test_session)
+        else:
+            with pytest.raises(auth_module.AuthenticationRequired):
+                await auth_module.get_current_user(request, db=test_session)
+
+        assert recorded == ([user.id] if approved else [])
+
     def test_me_returns_401_without_token(self, client):
         """Test unauthenticated request returns 401."""
         client.cookies.clear()

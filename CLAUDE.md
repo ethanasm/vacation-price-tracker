@@ -367,6 +367,15 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "skiplagged.request.f
   much of an outside account limit is used: `limit`, `used`, `cap`, `pct`,
   `window`, `period`, `scope` (`core/limits.py`). Don't rename `spend.paid_call`'s
   fields either.
+- **Metrics events** (`apps/api/app/metrics`, production only; same names in
+  Showbook). `db.stats` (every 5 minutes, API only), `db.slow_query` (hourly, the
+  10 statements that used the most time), `system.stats` (every 5 minutes per
+  process: `vpt-api`, `vpt-worker`, `vpt-worker-matrix`), `system.warning` (warn,
+  once per `kind` and UTC day), `users.stats` and `feature.usage` (hourly).
+  `metrics.failed` (warn, at most hourly) names the reading that failed. Counts
+  only: never put an email, a name or a user id in one. Query times need
+  `pg_stat_statements` preloaded, which the prod `db` command does. On the WSL
+  host "machine" numbers are the Linux VM's, not Windows'.
 - **Don't add email addresses to log lines or error text.** Log `user_id`. Error
   text counts: it ships as `err.message`. The sign-in and sign-out lines in
   `routers/auth.py` still carry one, which the privacy page discloses.

@@ -31,6 +31,7 @@ from app.db.deps import get_db
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal, async_engine
 from app.db.temporal import close_temporal_client, get_temporal_client, init_temporal_client
+from app.metrics.reporter import start_metrics, stop_metrics
 from app.middleware.csrf import csrf_middleware
 from app.middleware.idempotency import idempotency_middleware
 from app.middleware.rate_limit import rate_limit_middleware
@@ -104,9 +105,12 @@ async def lifespan(app: FastAPI):
     # Initialize Temporal client
     await init_temporal_client()
 
+    metrics = start_metrics("vpt-api", database=True)
+
     yield
 
     # Cleanup
+    await stop_metrics(metrics)
     close_temporal_client()
     flush_telemetry()
     flush_observability()

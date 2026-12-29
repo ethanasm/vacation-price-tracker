@@ -52,6 +52,7 @@ from app.models import (
     TripPurchase,
     TripTicket,
     User,
+    UserActivityDay,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,7 @@ USER_OWNED_TABLES: tuple[str, ...] = (
     Message.__tablename__,
     Conversation.__tablename__,
     DeviceToken.__tablename__,
+    UserActivityDay.__tablename__,
     User.__tablename__,
 )
 
@@ -109,6 +111,7 @@ async def delete_user_rows(db: AsyncSession, user_id: uuid.UUID) -> list[uuid.UU
         delete(Message).where(Message.conversation_id.in_(owned_conversations)),
         delete(Conversation).where(Conversation.user_id == user_id),
         delete(DeviceToken).where(DeviceToken.user_id == user_id),
+        delete(UserActivityDay).where(UserActivityDay.user_id == user_id),
         delete(User).where(User.id == user_id),
     ]
     for statement in statements:
