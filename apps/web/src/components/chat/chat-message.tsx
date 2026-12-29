@@ -35,10 +35,14 @@ const MARKDOWN_COMPONENTS: Components = {
   // A wide table scrolls inside the bubble.
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto">
-      <table className="my-0 text-[13.5px]">{children}</table>
+      <table className="!my-0 text-[13.5px]">{children}</table>
     </div>
   ),
   th: ({ children }) => <th className="whitespace-nowrap text-left text-inherit">{children}</th>,
+  // One word stays on one line: a browser would break 2027-08-20 at its hyphens.
+  td: ({ children }) => (
+    <td className={typeof children === "string" && !/\s/.test(children) ? "whitespace-nowrap" : undefined}>{children}</td>
+  ),
 };
 
 /** The hook writes rate-limit progress into the assistant bubble as text. */

@@ -423,3 +423,25 @@ async def test_malformed_form_preferences_are_named_in_the_error(test_session, f
 
     assert result.success is False
     assert field in result.error
+
+
+@pytest.mark.asyncio
+async def test_created_trip_spells_out_what_was_saved(test_session):
+    """The model sees every saved value, since its own call lacks what the form added."""
+    user = await create_test_user(test_session, "elicit-saved@example.com")
+    depart = date.today() + timedelta(days=30)
+    args = {"origin_airport": "SFO", "destination_code": "SEA", "depart_date": depart.isoformat(), "adults": 2}
+
+    round_trip = await CreateTripTool().execute(
+        {**args, "name": "Back again", "return_date": (depart + timedelta(days=7)).isoformat()},
+        str(user.id),
+        test_session,
+    )
+    one_way = await CreateTripTool().execute(
+        {**args, "name": "Gone", "is_round_trip": False}, str(user.id), test_session
+    )
+
+    assert round_trip.data["depart_date"] == depart.isoformat()
+    assert round_trip.data["return_date"] == (depart + timedelta(days=7)).isoformat()
+    assert (round_trip.data["trip_type"], round_trip.data["adults"]) == ("round trip", 2)
+    assert (one_way.data["trip_type"], one_way.data["return_date"]) == ("one-way", None)

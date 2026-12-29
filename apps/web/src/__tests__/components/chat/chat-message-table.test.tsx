@@ -36,3 +36,24 @@ it("draws a wide table in a box that scrolls", () => {
   expect(screen.getByRole("columnheader", { name: "Leg" })).toBeInTheDocument();
   expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
 });
+
+it("keeps a date on one line and lets longer text wrap", () => {
+  render(<ChatMessage message={message} />);
+  const { td: Td } = mockProps.components as Record<string, React.ElementType>;
+  render(
+    <table>
+      <tbody>
+        <tr>
+          <Td>2027-08-20</Td>
+          <Td>San Francisco to Berlin</Td>
+          <Td>
+            <strong>SFO to BER</strong>
+          </Td>
+        </tr>
+      </tbody>
+    </table>
+  );
+  expect(screen.getByRole("cell", { name: "2027-08-20" })).toHaveClass("whitespace-nowrap");
+  expect(screen.getByRole("cell", { name: "San Francisco to Berlin" })).not.toHaveClass("whitespace-nowrap");
+  expect(screen.getByRole("cell", { name: "SFO to BER" })).not.toHaveClass("whitespace-nowrap");
+});

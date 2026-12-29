@@ -84,7 +84,12 @@ class CreateTripTool(BaseTool):
         return self._build_success_response(trip)
 
     def _build_success_response(self, trip: Trip) -> ToolResult:
-        """Build success response after trip creation."""
+        """Build success response after trip creation.
+
+        Every value is spelled out: when the user filled in the form, the
+        model's own call still lacks what they added, and it once told the user
+        that the return date wasn't set.
+        """
         return self.success(
             {
                 "trip_id": str(trip.id),
@@ -92,7 +97,12 @@ class CreateTripTool(BaseTool):
                 "origin": trip.origin_airport,
                 "destination": trip.destination_code,
                 "dates": f"{trip.depart_date} to {trip.return_date}" if trip.return_date else str(trip.depart_date),
-                "message": f"Created trip '{trip.name}'. Call refresh_trip_prices to fetch initial prices.",
+                "depart_date": str(trip.depart_date),
+                "return_date": str(trip.return_date) if trip.return_date else None,
+                "trip_type": "round trip" if trip.is_round_trip else "one-way",
+                "adults": trip.adults,
+                "message": f"Created trip '{trip.name}'. The values here are what was saved; "
+                "they replace the ones in your call. Call refresh_trip_prices to fetch initial prices.",
             }
         )
 
