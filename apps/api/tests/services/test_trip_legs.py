@@ -14,6 +14,7 @@ from app.services.trip_legs import (
     flight_basis_key,
     load_live,
     picks_key,
+    route_text,
     set_separate,
     summary_leg_specs,
     sync_legs,
@@ -65,6 +66,31 @@ def test_ticket_kind():
     assert ticket_kind([OUT, LegSpec("KIX", "SFO", date(2027, 5, 18))]) == "multi_city"
     assert ticket_kind([OUT, LegSpec("NRT", "KIX", date(2027, 5, 10)), BACK]) == "multi_city"
     assert ticket_kind([_leg("SFO", "NRT", date(2027, 5, 4)), _leg("NRT", "SFO", date(2027, 5, 18))]) == "round_trip"
+
+
+async def test_route_text_names_every_stop(test_session):
+    trip = await _trip(test_session)
+    assert route_text(trip, None) == "SFO → NRT → SFO"
+    multi = trip_legs.TripShape(
+        legs=[
+            _leg("SFO", "BER", date(2027, 5, 4)),
+            _leg("BER", "MUC", date(2027, 5, 8), position=1),
+            _leg("MUC", "SFO", date(2027, 5, 18), position=2),
+        ],
+        tickets=[],
+    )
+    assert route_text(trip, multi) == "SFO → BER → MUC → SFO"
+    one_way = await _trip(test_session, round_trip=False)
+    assert route_text(one_way, None) == "SFO → NRT"
+
+
+async def test_route_text_marks_a_gap_between_flights(test_session):
+    trip = await _trip(test_session)
+    open_jaw = trip_legs.TripShape(
+        legs=[_leg("SFO", "NRT", date(2027, 5, 4)), _leg("KIX", "SFO", date(2027, 5, 18), position=1)],
+        tickets=[],
+    )
+    assert route_text(trip, open_jaw) == "SFO → NRT, KIX → SFO"
 
 
 def test_picks_key():

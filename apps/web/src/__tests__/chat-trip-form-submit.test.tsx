@@ -1,0 +1,103 @@
+/** The trip form the chat opens: what it starts from, and what the page says once it is sent. */
+import type React from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
+import { ChatTripForm } from "../components/trip-form/chat-trip-form";
+import type { TripPayload } from "../components/trip-form/types";
+import DashboardPage from "../app/trips/page";
+import { api } from "../lib/api";
+
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("sonner", () => ({
+  toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() },
+}));
+jest.mock("../components/insights/insights-column", () => ({ InsightsColumn: () => null }));
+jest.mock("../components/chat/chat-panel", () => ({ ChatPanel: () => null }));
+jest.mock("../hooks/use-sse", () => ({ useSSE: () => ({ isConnected: true, priceUpdates: [], error: null }) }));
+
+let complete: ((toolCallId: string, data: TripPayload) => Promise<void>) | undefined;
+jest.mock("../components/chat/elicitation-drawer", () => ({
+  ElicitationDrawer: ({ onComplete }: { onComplete: typeof complete }) => {
+    complete = onComplete;
+    return null;
+  },
+}));
+
+const mockProcess = jest.fn();
+jest.mock("../lib/chat-provider", () => ({
+  ChatProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useChatContext: () => ({
+    threadId: "t1",
+    pendingElicitation: { tool_call_id: "call_1", tool_name: "create_trip" },
+    setPendingElicitation: jest.fn(),
+    processElicitationResponse: mockProcess,
+    noteDailyLimit: () => null,
+    pendingRefreshIds: new Set(),
+    addPendingRefresh: jest.fn(),
+    removePendingRefresh: jest.fn(),
+  }),
+}));
+
+const isoIn = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+describe("the chat trip form", () => {
+  it("sends back the dates the assistant prefilled, in any time zone", () => {
+    const onSubmit = jest.fn();
+    const prefilled = {
+      name: "Hawaii",
+      origin_airport: "SFO",
+      destination_code: "HNL",
+      depart_date: isoIn(30),
+      return_date: isoIn(35),
+      hotel_city: "Honolulu",
+    };
+    render(<ChatTripForm prefilled={prefilled} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ depart_date: prefilled.depart_date, return_date: prefilled.return_date })
+    );
+  });
+
+  it("falls back to the default dates when the assistant sent something else", () => {
+    render(<ChatTripForm prefilled={{ depart_date: "in June" }} onSubmit={jest.fn()} onCancel={jest.fn()} />);
+    expect(screen.queryByText(/invalid date/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("sending the chat trip form", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(api.trips, "list").mockResolvedValue({ data: [] } as never);
+    jest.spyOn(api.trips, "refresh").mockResolvedValue({} as never);
+    jest.spyOn(api.chat, "submitElicitation").mockResolvedValue({} as never);
+  });
+
+  const submit = async () => {
+    render(<DashboardPage />);
+    await waitFor(() => expect(complete).toBeDefined());
+    await act(async () => complete?.("call_1", { name: "Hawaii" } as TripPayload));
+  };
+
+  it("says the trip was created and fetches its prices", async () => {
+    mockProcess.mockResolvedValue({ tripId: "trip-9" });
+    await submit();
+    expect(toast.success).toHaveBeenCalledWith('Trip "Hawaii" created', { description: "Fetching initial prices..." });
+    expect(api.trips.refresh).toHaveBeenCalledWith("trip-9");
+  });
+
+  it("says so when the server did not create the trip", async () => {
+    mockProcess.mockResolvedValue({ tripId: null });
+    await submit();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Trip not created", {
+      description: "The assistant's reply in the chat says why.",
+    });
+    expect(api.trips.refresh).not.toHaveBeenCalled();
+  });
+});

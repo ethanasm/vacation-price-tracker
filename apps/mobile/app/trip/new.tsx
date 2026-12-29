@@ -21,11 +21,15 @@
  * route fields give way to FlightLegsSection (2 to 6 flight rows), the body
  * sends `legs`, and the hotel card gains Check-in and Check-out, which follow
  * the first and last flight dates until edited.
+ *
+ * Opened by the chat assistant (`?from=chat`), it starts from what the user
+ * already said and hands the trip back to the chat instead of creating it.
+ * The assistant can't make a multi-city trip, so that type is not offered.
  */
 import React from 'react';
 import { View, Text, ScrollView, type ScrollViewInstance, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/lib/theme';
@@ -34,6 +38,7 @@ import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { makeIdempotencyKey } from '@/lib/aurora';
+import { chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
 import { findAirportByCode } from '@/lib/locations';
 import {
   MAX_DATE_DAYS_OUT,
@@ -112,20 +117,23 @@ export default function NewTripScreen(): React.JSX.Element {
   const today = React.useMemo(() => todayIso(), []);
   const maxDate = React.useMemo(() => addDaysIso(today, MAX_DATE_DAYS_OUT), [today]);
 
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const [chatForm] = React.useState(() => (from === 'chat' ? getChatTripForm() : null));
   // Same defaults as web's create form: out tomorrow, back in a week.
-  const initialDepart = React.useMemo(() => addDaysIso(todayIso(), 1), []);
-  const initialReturn = React.useMemo(() => addDaysIso(todayIso(), 8), []);
+  const [seed] = React.useState(() =>
+    chatForm ? chatTripFormSeed(chatForm.prefilled, todayIso()) : defaultTripFormSeed(todayIso()),
+  );
 
-  const [name, setName] = React.useState('');
-  const [origin, setOrigin] = React.useState('');
-  const [destination, setDestination] = React.useState('');
+  const [name, setName] = React.useState(seed.name);
+  const [origin, setOrigin] = React.useState(seed.origin);
+  const [destination, setDestination] = React.useState(seed.destination);
   const [tripType, setTripType] = React.useState<TripType>('round_trip');
   const isRoundTrip = tripType === 'round_trip';
   const multiCity = tripType === 'multi_city';
   const [legs, setLegs] = React.useState<FlightLegRow[]>([]);
-  const [departDate, setDepartDate] = React.useState(initialDepart);
-  const [returnDate, setReturnDate] = React.useState(initialReturn);
-  const [adults, setAdults] = React.useState('1');
+  const [departDate, setDepartDate] = React.useState(seed.departDate);
+  const [returnDate, setReturnDate] = React.useState(seed.returnDate);
+  const [adults, setAdults] = React.useState(seed.adults);
 
   const [flightEnabled, setFlightEnabled] = React.useState(true);
   const [flightExpanded, setFlightExpanded] = React.useState(false);
@@ -156,7 +164,7 @@ export default function NewTripScreen(): React.JSX.Element {
   // deliberately clearing a prefilled value must not resurrect it.
   const autoName = React.useRef('');
   const autoCity = React.useRef('');
-  const nameTouched = React.useRef(false);
+  const nameTouched = React.useRef(seed.name !== '');
   const cityTouched = React.useRef(false);
 
   const adultsCount = Math.min(9, Math.max(1, Number.parseInt(adults, 10) || 1));
@@ -252,7 +260,7 @@ export default function NewTripScreen(): React.JSX.Element {
   }, [multiCity, firstLegDate, lastLegDate]);
 
   const mutation = useMutation({
-    mutationFn: async (): Promise<{ id: string }> => {
+    mutationFn: async (): Promise<{ id: string } | null> => {
       const thresholdValue = Number.parseFloat(threshold);
       const occupancy = hotelOccupancy(adultsCount);
       // Multi-city sends its flights; the server fills the route from them.
@@ -291,10 +299,19 @@ export default function NewTripScreen(): React.JSX.Element {
           email_enabled: true,
         },
       };
+      if (chatForm) {
+        await chatForm.submit(body);
+        return null;
+      }
       const created = await api.createTrip(body, makeIdempotencyKey());
       return { id: created.id };
     },
     onSuccess: (created) => {
+      if (!created) {
+        // Back to the chat, where the assistant's reply is arriving.
+        router.back();
+        return;
+      }
       void invalidateTripLists(queryClient);
       router.replace(`/trip/${created.id}`);
     },
@@ -335,14 +352,15 @@ export default function NewTripScreen(): React.JSX.Element {
 
   function isDirty(): boolean {
     return (
-      name !== '' ||
-      origin !== '' ||
-      destination !== '' ||
-      hotelCity !== '' ||
+      // Values the form filled in itself from the destination aren't the user's.
+      (name !== seed.name && name !== autoName.current) ||
+      origin !== seed.origin ||
+      destination !== seed.destination ||
+      hotelCity !== autoCity.current ||
       threshold !== '' ||
-      departDate !== initialDepart ||
-      returnDate !== initialReturn ||
-      adults !== '1' ||
+      departDate !== seed.departDate ||
+      returnDate !== seed.returnDate ||
+      adults !== seed.adults ||
       tripType !== 'round_trip' ||
       !flightEnabled ||
       !hotelEnabled ||
@@ -402,7 +420,7 @@ export default function NewTripScreen(): React.JSX.Element {
               <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>Trip details</Text>
               <Text style={[styles.subLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Trip type</Text>
               <SegmentedControl
-                options={tripTypeOptions(features.multiCityTrips || multiCity).map((o) => ({ ...o, testID: `create-trip-type-${o.value}` }))}
+                options={tripTypeOptions(!chatForm && (features.multiCityTrips || multiCity)).map((o) => ({ ...o, testID: `create-trip-type-${o.value}` }))}
                 value={tripType}
                 onChange={changeTripType}
                 testID="create-trip-round-trip"

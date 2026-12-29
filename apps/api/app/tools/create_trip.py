@@ -110,9 +110,10 @@ class CreateTripTool(BaseTool):
             ToolResult with elicitation request if fields are missing,
             None if all required fields are present.
         """
-        # Identify missing required fields
+        # Identify missing required fields. The form sends a one-way trip with no return date.
+        required = [f for f in self.REQUIRED_FIELDS if f != "return_date" or args.get("is_round_trip") is not False]
         missing_fields = [
-            field for field in self.REQUIRED_FIELDS
+            field for field in required
             if not args.get(field) or (isinstance(args.get(field), str) and not args.get(field).strip())
         ]
 
@@ -157,7 +158,7 @@ class CreateTripTool(BaseTool):
         # Parse dates
         try:
             depart_date = self._parse_date(args.get("depart_date"))
-            return_date = self._parse_date(args.get("return_date"))
+            return_date = self._parse_date(args.get("return_date")) if args.get("return_date") else None
         except ValueError as e:
             return self.error(str(e))
 
@@ -246,8 +247,8 @@ class CreateTripTool(BaseTool):
             raise ValueError(f"Invalid date format: {date_str}. Use YYYY-MM-DD") from exc
 
     def _build_flight_prefs(self, args: dict[str, Any]) -> dict[str, Any] | None:
-        """Build flight preferences dict from args."""
-        prefs: dict[str, Any] = {}
+        """Build flight preferences: the trip form's ``flight_prefs``, else the model's flat arguments."""
+        prefs: dict[str, Any] = dict(args.get("flight_prefs") or {})
 
         if "airlines" in args and args["airlines"]:
             prefs["airlines"] = [code.upper() for code in args["airlines"]]
@@ -269,8 +270,8 @@ class CreateTripTool(BaseTool):
         return prefs if prefs else None
 
     def _build_hotel_prefs(self, args: dict[str, Any]) -> dict[str, Any] | None:
-        """Build hotel preferences dict from args."""
-        prefs: dict[str, Any] = {}
+        """Build hotel preferences: the trip form's ``hotel_prefs``, else the model's flat arguments."""
+        prefs: dict[str, Any] = dict(args.get("hotel_prefs") or {})
 
         if "hotel_rooms" in args and args["hotel_rooms"]:
             prefs["rooms"] = int(args["hotel_rooms"])
@@ -287,7 +288,9 @@ class CreateTripTool(BaseTool):
         return prefs if prefs else None
 
     def _build_notification_prefs(self, args: dict[str, Any]) -> dict[str, Any]:
-        """Build notification preferences dict from args."""
+        """Build notification preferences: the trip form's ``notification_prefs``, else the flat arguments."""
+        if args.get("notification_prefs"):
+            return dict(args["notification_prefs"])
         prefs: dict[str, Any] = {}
 
         threshold = args.get("notification_threshold")

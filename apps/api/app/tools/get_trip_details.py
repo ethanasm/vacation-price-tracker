@@ -14,7 +14,7 @@ from app.schemas.mcp import ToolResult
 from app.services.excluded_offers import load_trip_exclusions
 from app.services.purchases import effective_alert, has_side_to_track, purchase_facts
 from app.services.snapshot_prices import snapshot_prices
-from app.services.trip_legs import leg_facts, load_live
+from app.services.trip_legs import leg_facts, load_live, route_text
 from app.tools.base import BaseTool
 
 
@@ -94,6 +94,7 @@ class GetTripDetailsTool(BaseTool):
         )
 
         # Build response
+        shape = (await load_live(db, [trip.id])).get(trip.id)
         data: dict[str, Any] = {
             "id": str(trip.id),
             "name": trip.name,
@@ -105,8 +106,9 @@ class GetTripDetailsTool(BaseTool):
             },
             "adults": trip.adults,
             "is_round_trip": trip.is_round_trip,
+            "route": route_text(trip, shape),
             # Every flight in order: a multi-city trip is not a round trip.
-            "legs": leg_facts(trip, (await load_live(db, [trip.id])).get(trip.id)),
+            "legs": leg_facts(trip, shape),
             "status": trip.status.value,
         }
 

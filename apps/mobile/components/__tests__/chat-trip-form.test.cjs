@@ -1,0 +1,151 @@
+/* eslint-disable no-undef */
+require('./_setup-rn-mocks.cjs');
+
+const Module = require('module');
+const path = require('path');
+const EXPO_ROUTER_STUB = require.resolve('./_expo-router-stub.cjs');
+const prevResolve = Module._resolveFilename;
+Module._resolveFilename = function patched(request, ...rest) {
+  if (request === 'expo-router') return EXPO_ROUTER_STUB;
+  return prevResolve.call(this, request, ...rest);
+};
+
+// The screens read their client from the provider, which needs native modules.
+const api = {};
+const PROVIDER = path.resolve(__dirname, '../../lib/api/provider.tsx');
+require.cache[PROVIDER] = { id: PROVIDER, filename: PROVIDER, loaded: true, exports: { useApiClient: () => api } };
+
+const { it, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const React = require('react');
+const TestRenderer = require('react-test-renderer');
+const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
+
+const { ThemeProvider } = require('../../lib/theme/index.tsx');
+const { ApiError } = require('../../lib/api/errors.ts');
+const { addDaysIso, todayIso } = require('../../lib/trip-form.ts');
+const router = require('./_expo-router-stub.cjs');
+const ChatScreen = require('../../app/(tabs)/chat.tsx').default;
+const NewTripScreen = require('../../app/trip/new.tsx').default;
+
+const DEPART = addDaysIso(todayIso(), 30);
+const RETURN = addDaysIso(todayIso(), 35);
+const sse = (...chunks) => ({ body: null, text: async () => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') });
+const FORM = {
+  type: 'elicitation',
+  elicitation: {
+    tool_call_id: 'call_1',
+    tool_name: 'create_trip',
+    component: 'create-trip-form',
+    prefilled: { origin_airport: 'SFO', destination_code: 'HNL', depart_date: DEPART, return_date: RETURN, adults: 2 },
+    missing_fields: ['name'],
+  },
+};
+
+let sent;
+let submitted;
+let refreshed;
+let backs;
+beforeEach(() => {
+  sent = [];
+  submitted = [];
+  refreshed = [];
+  backs = 0;
+  router.pushed.length = 0;
+  router.params = {};
+  router.useRouter().back = () => { backs += 1; };
+  Object.assign(api, {
+    getFeatures: async () => ({ multi_city_trips: true }),
+    sendChatMessage: async (body) => {
+      sent.push(body);
+      return sse({ type: 'tool_call', tool_call: { name: 'create_trip' } }, FORM, { type: 'done', thread_id: 't1' });
+    },
+    submitChatForm: async (id, body) => {
+      submitted.push([id, body]);
+      return sse(
+        { type: 'tool_result', tool_result: { name: 'create_trip', result: { trip_id: 'trip-9' }, success: true } },
+        { type: 'content', content: 'Your trip is set up.' },
+        { type: 'done', thread_id: 't1' },
+      );
+    },
+    refreshTrip: async (id) => { refreshed.push(id); },
+    createTrip: async () => assert.fail('the chat form must not create the trip itself'),
+  });
+});
+
+async function mount(Screen) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } } });
+  let r;
+  await TestRenderer.act(async () => {
+    r = TestRenderer.create(
+      React.createElement(QueryClientProvider, { client }, React.createElement(ThemeProvider, null, React.createElement(Screen))),
+    );
+  });
+  return r;
+}
+const hosts = (r, testID) => r.root.findAll((n) => typeof n.type === 'string' && n.props.testID === testID);
+const texts = (r) => r.root.findAllByType('rn-text').map((n) => [].concat(n.props.children).join(''));
+async function press(r, testID) {
+  await TestRenderer.act(async () => {
+    hosts(r, testID)[0].props.onPress();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+async function askForATrip() {
+  const chat = await mount(ChatScreen);
+  await TestRenderer.act(async () => hosts(chat, 'chat-input')[0].props.onChangeText('Track Hawaii'));
+  await press(chat, 'chat-send');
+  router.params = { from: 'chat' };
+  return chat;
+}
+
+it('opens the trip form, sends it as the answer and shows the reply', async () => {
+  const chat = await askForATrip();
+  assert.deepEqual(router.pushed, ['/trip/new?from=chat']);
+  assert.equal(hosts(chat, 'assistant-message').length, 0, 'no empty bubble beside the form');
+  assert.equal(hosts(chat, 'chat-open-trip-form').length, 1);
+
+  const form = await mount(NewTripScreen);
+  assert.ok(!texts(form).includes('Multi-city'));
+  assert.ok(hosts(form, 'create-trip-name-input')[0].props.value.length > 0, 'the name is suggested');
+  await press(form, 'create-trip-submit');
+
+  const [[id, body]] = submitted;
+  assert.equal(id, 'call_1');
+  assert.equal(body.thread_id, 't1');
+  assert.equal(body.tool_name, 'create_trip');
+  assert.equal(body.data.origin_airport, 'SFO');
+  assert.equal(body.data.destination_code, 'HNL');
+  assert.deepEqual([body.data.depart_date, body.data.return_date, body.data.adults], [DEPART, RETURN, 2]);
+  assert.equal(body.data.hotel_prefs.city, 'Honolulu, Oahu');
+  assert.equal(backs, 1);
+  assert.ok(texts(chat).includes('Your trip is set up.'));
+  assert.equal(hosts(chat, 'chat-open-trip-form').length, 0);
+  assert.deepEqual(refreshed, ['trip-9']);
+});
+
+it('keeps the form open with the reason when the server refuses it', async () => {
+  const chat = await askForATrip();
+  api.submitChatForm = async () => {
+    throw new ApiError(503, 'Feature disabled', 'The assistant is turned off right now.');
+  };
+  const form = await mount(NewTripScreen);
+  await press(form, 'create-trip-submit');
+  assert.equal(backs, 0);
+  assert.ok(texts(form).includes('The assistant is turned off right now.'));
+  assert.equal(hosts(chat, 'chat-open-trip-form').length, 1);
+});
+
+it('closes an untouched form without asking, and the chat can reopen it', async () => {
+  const chat = await askForATrip();
+  const form = await mount(NewTripScreen);
+  await press(form, 'create-trip-cancel');
+  assert.equal(backs, 1);
+  await press(chat, 'chat-open-trip-form');
+  assert.deepEqual(router.pushed, ['/trip/new?from=chat', '/trip/new?from=chat']);
+  // The next message drops the form.
+  api.sendChatMessage = async () => sse({ type: 'content', content: 'Sure.' }, { type: 'done', thread_id: 't1' });
+  await TestRenderer.act(async () => hosts(chat, 'chat-input')[0].props.onChangeText('Never mind'));
+  await press(chat, 'chat-send');
+  assert.equal(hosts(chat, 'chat-open-trip-form').length, 0);
+});

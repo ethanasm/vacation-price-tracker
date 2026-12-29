@@ -1364,9 +1364,12 @@ async def test_send_message_builds_the_prompt_with_trip_purchases(mock_build, _m
     service = ChatService(conversation_svc=conv_svc, groq_client_instance=groq, mcp_router=MagicMock(spec=MCPRouter))
     user = make_user()
     purchases = {"trip-1": ("bought",)}
+    routes = {"trip-1": "SFO → BER → MUC → SFO"}
 
     await collect_chunks(
-        service.send_message(user=user, message="Hi", db=AsyncMock(), trip_prices={}, trip_purchases=purchases)
+        service.send_message(
+            user=user, message="Hi", db=AsyncMock(), trip_prices={}, trip_purchases=purchases, trip_routes=routes
+        )
     )
 
-    mock_build.assert_called_once_with(user, None, {}, purchases)
+    mock_build.assert_called_once_with(user, None, {}, purchases, routes)

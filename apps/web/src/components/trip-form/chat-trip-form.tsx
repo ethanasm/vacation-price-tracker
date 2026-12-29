@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
+import { isValid as isValidDate, parseISO } from "date-fns";
 import { Button } from "../ui/button";
 import { TripDetailsSection } from "./trip-details-section";
 import { FlightPrefsSection } from "./flight-prefs-section";
@@ -48,6 +49,12 @@ export interface ChatTripFormProps {
   isSubmitting?: boolean;
 }
 
+/** A plain date is a calendar day here, not midnight UTC (the day before, west of Greenwich). */
+function prefilledDate(iso: string | undefined): Date | undefined {
+  const date = iso ? parseISO(iso) : undefined;
+  return date && isValidDate(date) ? date : undefined;
+}
+
 /**
  * Convert prefilled data from the LLM to TripFormData format.
  * Handles conversion from backend snake_case to form camelCase.
@@ -64,11 +71,13 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
   if (prefilled.destination_code) {
     data.destinationCode = prefilled.destination_code.toUpperCase();
   }
-  if (prefilled.depart_date) {
-    data.departDate = new Date(prefilled.depart_date);
+  const departDate = prefilledDate(prefilled.depart_date);
+  if (departDate) {
+    data.departDate = departDate;
   }
-  if (prefilled.return_date) {
-    data.returnDate = new Date(prefilled.return_date);
+  const returnDate = prefilledDate(prefilled.return_date);
+  if (returnDate) {
+    data.returnDate = returnDate;
   }
   if (prefilled.adults !== undefined) {
     data.adults = String(prefilled.adults);

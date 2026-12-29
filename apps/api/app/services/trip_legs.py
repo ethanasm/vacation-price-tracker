@@ -125,6 +125,17 @@ def leg_facts(trip: Trip, shape: TripShape | None) -> list[dict[str, str]]:
     return [{"origin": leg.origin, "destination": leg.destination, "date": str(leg.depart_date)} for leg in legs]
 
 
+def route_text(trip: Trip, shape: TripShape | None) -> str:
+    """Every airport in order, "SFO → BER → MUC → SFO"; a comma where the next flight leaves from elsewhere."""
+    legs = leg_facts(trip, shape)
+    text = legs[0]["origin"]
+    for i, leg in enumerate(legs):
+        if i > 0 and leg["origin"] != legs[i - 1]["destination"]:
+            text += f", {leg['origin']}"
+        text += f" → {leg['destination']}"
+    return text
+
+
 def summary_leg_specs(trip: Trip) -> list[LegSpec]:
     """The legs a trip's summary columns describe (a round trip or a one-way)."""
     specs = [LegSpec(trip.origin_airport, trip.destination_code, trip.depart_date)]

@@ -55,12 +55,13 @@ class ConversationNotFound(NotFoundError):
 async def _get_user_trips_for_context(
     user_id: uuid.UUID,
     db: AsyncSession,
-) -> tuple[list[Trip], dict[str, float], TripPurchases]:
-    """Fetch user's trips, latest prices and purchases for system prompt context.
+) -> tuple[list[Trip], dict[str, float], TripPurchases, dict[str, str]]:
+    """Fetch user's trips, latest prices, purchases and routes for system prompt context.
 
     Returns:
         Tuple of (trips list, price dict mapping trip_id to the total of the
-        sides still tracked, purchases dict mapping trip_id to the sides bought)
+        sides still tracked, purchases dict mapping trip_id to the sides bought,
+        routes dict mapping trip_id to its airports in order)
     """
     from sqlalchemy import func
     from sqlalchemy.orm import aliased
@@ -68,13 +69,14 @@ async def _get_user_trips_for_context(
     from app.models.price_snapshot import PriceSnapshot
     from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
     from app.services.snapshot_prices import snapshot_prices
+    from app.services.trip_legs import load_live, route_text
 
     # Get all user trips
     result = await db.execute(select(Trip).where(Trip.user_id == user_id))
     trips = list(result.scalars().all())
 
     if not trips:
-        return [], {}, {}
+        return [], {}, {}, {}
 
     # Get latest prices for each trip
     latest_snapshot_at = (
@@ -109,7 +111,10 @@ async def _get_user_trips_for_context(
     }
     purchases = {str(trip_id): found.bought for trip_id, found in exclusions.items() if found.bought}
 
-    return trips, prices, purchases
+    shapes = await load_live(db, trip_ids)
+    routes = {str(trip.id): route_text(trip, shapes.get(trip.id)) for trip in trips}
+
+    return trips, prices, purchases, routes
 
 
 @router.post("/v1/chat/messages")
@@ -163,7 +168,7 @@ async def send_message(
         raise ConversationNotFound()
 
     # Get user's trips for context injection
-    trips, trip_prices, trip_purchases = await _get_user_trips_for_context(user_id, db)
+    trips, trip_prices, trip_purchases, trip_routes = await _get_user_trips_for_context(user_id, db)
 
     async def generate() -> AsyncGenerator[str, None]:
         """Generate SSE chunks from the chat service."""
@@ -177,6 +182,7 @@ async def send_message(
                 trips=trips,
                 trip_prices=trip_prices,
                 trip_purchases=trip_purchases,
+                trip_routes=trip_routes,
             ):
                 yield f"data: {chunk.model_dump_json()}\n\n"
 
@@ -418,7 +424,7 @@ async def submit_elicitation(
         raise ConversationNotFound()
 
     # Get user's trips for context in LLM continuation
-    trips, trip_prices, trip_purchases = await _get_user_trips_for_context(user_id, db)
+    trips, trip_prices, trip_purchases, trip_routes = await _get_user_trips_for_context(user_id, db)
 
     async def generate() -> AsyncGenerator[str, None]:
         """Execute the tool and stream results, then continue LLM conversation."""
@@ -456,6 +462,7 @@ async def submit_elicitation(
                 trips=trips,
                 trip_prices=trip_prices,
                 trip_purchases=trip_purchases,
+                trip_routes=trip_routes,
             ):
                 yield f"data: {chunk.model_dump_json()}\n\n"
 

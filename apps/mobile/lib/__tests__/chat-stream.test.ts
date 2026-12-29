@@ -108,3 +108,39 @@ test('a stream without an error chunk leaves error unset', () => {
   state = parseSseChunk(state, 'data: {"type":"content","content":"Hi"}\n\ndata: {"type":"done"}\n\n');
   assert.equal(state.error, undefined);
 });
+
+test('surfaces the form a tool asks for', () => {
+  let state: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  state = parseSseChunk(
+    state,
+    'data: {"type":"elicitation","content":null,"elicitation":{"tool_call_id":"call_1","tool_name":"create_trip","component":"create-trip-form","prefilled":{"destination_code":"HNL"},"missing_fields":["name"]}}\n\n',
+  );
+  assert.deepEqual(state.form, {
+    toolCallId: 'call_1',
+    toolName: 'create_trip',
+    component: 'create-trip-form',
+    prefilled: { destination_code: 'HNL' },
+  });
+  // The terminal chunk keeps it.
+  state = parseSseChunk(state, 'data: {"type":"done","thread_id":"abc"}\n\n');
+  assert.equal(state.form?.toolCallId, 'call_1');
+});
+
+test('ignores a form with no tool call to answer', () => {
+  let state: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  state = parseSseChunk(state, 'data: {"type":"elicitation","elicitation":null}\n\n');
+  state = parseSseChunk(state, 'data: {"type":"elicitation","elicitation":{"tool_name":"create_trip"}}\n\n');
+  assert.equal(state.form, undefined);
+});
+
+test('reports the trip a successful create_trip made, and only that', () => {
+  const result = (name: string, success: boolean, trip: string): string =>
+    `data: {"type":"tool_result","tool_result":{"tool_call_id":"c","name":"${name}","result":{"trip_id":"${trip}"},"success":${success}}}\n\n`;
+  let state: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  state = parseSseChunk(state, result('refresh_trip_prices', true, 't0'));
+  state = parseSseChunk(state, result('create_trip', false, 't1'));
+  assert.equal(state.createdTripId, undefined);
+  state = parseSseChunk(state, result('create_trip', true, 't2'));
+  assert.equal(state.createdTripId, 't2');
+  assert.equal(state.text, '');
+});

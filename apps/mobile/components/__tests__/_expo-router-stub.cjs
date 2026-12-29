@@ -13,6 +13,9 @@ const router = {
 
 module.exports = {
   pushed,
+  useIsFocused: () => true,
+  useLocalSearchParams: () => module.exports.params,
+  params: {},
   useRouter() {
     return router;
   },

@@ -90,6 +90,11 @@ export interface ApiClient {
   getInsights(): Promise<InsightsResponse>;
   getInsightsSummary(): Promise<InsightsSummary>;
   sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
+  /** Answer the form a chat tool asked for; streams the tool's result and the assistant's reply. */
+  submitChatForm(
+    toolCallId: string,
+    body: { thread_id: string; tool_name: string; data: Record<string, unknown> },
+  ): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
   getFeatures(): Promise<{ multi_city_trips: boolean }>;
@@ -408,6 +413,18 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       // daily-limit-reached, 503 feature-disabled / meter-unavailable), so a
       // non-ok response throws ApiError like every other call.
       const path = '/v1/chat/messages';
+      const res = await request(path, {
+        method: 'POST',
+        headers: buildHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify(body),
+      });
+      await ensureOk(res, path);
+      return res;
+    },
+
+    async submitChatForm(toolCallId, body) {
+      // The same raw SSE stream and refusals as sendChatMessage.
+      const path = `/v1/chat/elicitation/${encodeURIComponent(toolCallId)}`;
       const res = await request(path, {
         method: 'POST',
         headers: buildHeaders({ 'content-type': 'application/json' }),

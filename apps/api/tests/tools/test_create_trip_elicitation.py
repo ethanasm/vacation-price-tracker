@@ -5,10 +5,15 @@ detects missing required fields and returns an elicitation request
 instead of failing. This enables conversational trip creation.
 """
 
+import uuid
 from datetime import date, timedelta
 
 import pytest
+from app.models.notification_rule import NotificationRule
+from app.models.trip import Trip
+from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.tools import CreateTripTool
+from sqlmodel import select
 
 from tests.tools.test_trip_tools import create_test_user
 
@@ -334,3 +339,69 @@ async def test_elicitation_result_format_for_chat_service(test_session):
     assert isinstance(data["prefilled"], dict)
     assert "missing_fields" in data
     assert isinstance(data["missing_fields"], list)
+
+
+# =============================================================================
+# The submitted form
+# =============================================================================
+
+
+def _form_payload(**overrides):
+    """What the web and mobile trip form sends: preferences nested, as ``POST /v1/trips`` takes them."""
+    payload = {
+        "name": "Hawaii",
+        "origin_airport": "SFO",
+        "destination_code": "HNL",
+        "is_round_trip": True,
+        "depart_date": (date.today() + timedelta(days=30)).isoformat(),
+        "return_date": (date.today() + timedelta(days=37)).isoformat(),
+        "adults": 2,
+        "track_flights": True,
+        "track_hotels": True,
+        "flight_prefs": {"cabin": "business", "stops_mode": "nonstop", "airlines": ["UA"]},
+        "hotel_prefs": {
+            "city": "Honolulu",
+            "rooms": 1,
+            "adults_per_room": 2,
+            "preferred_room_types": [],
+            "preferred_views": ["ocean"],
+        },
+        "notification_prefs": {
+            "threshold_type": "trip_total",
+            "threshold_value": 1500,
+            "email_enabled": True,
+        },
+    }
+    return {**payload, **overrides}
+
+
+async def _created(result, session) -> Trip:
+    assert result.success is True, result.error
+    assert "needs_elicitation" not in result.data
+    return await session.get(Trip, uuid.UUID(result.data["trip_id"]))
+
+
+async def _only(model, trip: Trip, session):
+    return (await session.execute(select(model).where(model.trip_id == trip.id))).scalars().one()
+
+
+@pytest.mark.asyncio
+async def test_submitted_form_creates_the_trip_with_its_preferences(test_session):
+    user = await create_test_user(test_session, "form-full@example.com")
+    trip = await _created(await CreateTripTool().execute(_form_payload(), str(user.id), test_session), test_session)
+
+    flight = await _only(TripFlightPrefs, trip, test_session)
+    assert (flight.cabin, flight.stops_mode, flight.airlines) == ("business", "nonstop", ["UA"])
+    hotel = await _only(TripHotelPrefs, trip, test_session)
+    assert (hotel.city, hotel.preferred_views) == ("Honolulu", ["ocean"])
+    assert (await _only(NotificationRule, trip, test_session)).threshold_value == 1500
+
+
+@pytest.mark.asyncio
+async def test_submitted_one_way_form_needs_no_return_date(test_session):
+    user = await create_test_user(test_session, "form-oneway@example.com")
+    payload = _form_payload(is_round_trip=False, return_date=None, track_hotels=False, hotel_prefs=None)
+    trip = await _created(await CreateTripTool().execute(payload, str(user.id), test_session), test_session)
+
+    assert trip.is_round_trip is False
+    assert trip.return_date is None

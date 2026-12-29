@@ -6,6 +6,10 @@
  * (apps/api/app/schemas/chat.py):
  *   - text:       {"type":"content","content":"…","thread_id":"…"}
  *   - tool call:  {"type":"tool_call","tool_call":{"id","name","arguments"}}
+ *   - tool result:{"type":"tool_result","tool_result":{"tool_call_id","name","result","success"}}
+ *   - form:       {"type":"elicitation","elicitation":{"tool_call_id","tool_name","component","prefilled","missing_fields"}}
+ *                 (a tool needs more details; the form's answer goes to
+ *                 `/v1/chat/elicitation/{tool_call_id}`, which streams the same events)
  *   - terminal:   {"type":"done","thread_id":"…"}
  *   - error:      {"type":"error","error":"…","code":"daily_limit_reached","retry_after":3600}
  *                 (`code` and `retry_after` are null on ordinary errors)
@@ -46,6 +50,18 @@ export interface SseState {
    * `daily_limit_reached` when the daily assistant limit ran out mid-conversation.
    */
   error?: SseStreamError;
+  /** The form the assistant asked for, when a tool needs more details. */
+  form?: ChatFormRequest;
+  /** The trip a successful `create_trip` made. */
+  createdTripId?: string;
+}
+
+/** An `elicitation` chunk: which tool call to answer, and what the user already said. */
+export interface ChatFormRequest {
+  toolCallId: string;
+  toolName: string;
+  component: string;
+  prefilled: Record<string, unknown>;
 }
 
 export interface SseStreamError {
@@ -72,7 +88,13 @@ type ChunkPayload = {
   error?: unknown;
   code?: unknown;
   retry_after?: unknown;
+  elicitation?: { tool_call_id?: unknown; tool_name?: unknown; component?: unknown; prefilled?: unknown } | null;
+  tool_result?: { name?: unknown; result?: unknown; success?: unknown } | null;
 };
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+}
 
 function asText(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -92,7 +114,7 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
   // terminator) — keep it buffered until its terminator arrives.
   const nextBuffer = parts.pop() ?? '';
 
-  let { text, done, threadId, error } = state;
+  let { text, done, threadId, error, form, createdTripId } = state;
   const toolCalls = [...state.toolCalls];
 
   for (const rawEvent of parts) {
@@ -138,6 +160,28 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
       continue;
     }
 
+    if (payload.type === 'elicitation') {
+      const toolCallId = asText(payload.elicitation?.tool_call_id);
+      const toolName = asText(payload.elicitation?.tool_name);
+      if (toolCallId && toolName) {
+        form = {
+          toolCallId,
+          toolName,
+          component: asText(payload.elicitation?.component),
+          prefilled: asRecord(payload.elicitation?.prefilled),
+        };
+      }
+      continue;
+    }
+
+    if (payload.type === 'tool_result') {
+      const result = payload.tool_result;
+      if (result?.name === 'create_trip' && result.success === true) {
+        createdTripId = asText(asRecord(result.result).trip_id) || createdTripId;
+      }
+      continue;
+    }
+
     // Text delta — accept whichever field the backend used.
     const delta =
       asText(payload.content) || asText(payload.text) || asText(payload.token) || asText(payload.delta);
@@ -149,5 +193,5 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
     }
   }
 
-  return { buffer: nextBuffer, text, toolCalls, done, threadId, error };
+  return { buffer: nextBuffer, text, toolCalls, done, threadId, error, form, createdTripId };
 }

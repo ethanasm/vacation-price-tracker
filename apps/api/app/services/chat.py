@@ -709,6 +709,7 @@ class ChatService:
         trips: list[Trip] | None = None,
         trip_prices: dict[str, float] | None = None,
         trip_purchases: TripPurchases | None = None,
+        trip_routes: dict[str, str] | None = None,
     ) -> AsyncGenerator[ChatChunk, None]:
         """Send a message and stream the response.
 
@@ -720,6 +721,7 @@ class ChatService:
             trips: Optional list of user's trips for context.
             trip_prices: Optional dict of trip_id -> current price.
             trip_purchases: Optional dict of trip_id -> the sides bought.
+            trip_routes: Optional dict of trip_id -> its airports in order.
 
         Yields:
             ChatChunk objects for each piece of the response.
@@ -770,7 +772,7 @@ class ChatService:
         )
 
         # 4. Build system prompt with user context
-        system_prompt = build_system_prompt(user, trips, trip_prices, trip_purchases)
+        system_prompt = build_system_prompt(user, trips, trip_prices, trip_purchases, trip_routes)
 
         # 5. Get message history that fits in context window
         history_messages = await self._conversation_svc.get_messages_for_context(
@@ -988,6 +990,7 @@ class ChatService:
         trips: list[Trip] | None = None,
         trip_prices: dict[str, float] | None = None,
         trip_purchases: TripPurchases | None = None,
+        trip_routes: dict[str, str] | None = None,
     ) -> AsyncGenerator[ChatChunk, None]:
         """Continue a conversation after elicitation tool result is saved.
 
@@ -1003,6 +1006,7 @@ class ChatService:
             trips: Optional list of user's trips for context.
             trip_prices: Optional dict of trip_id -> current price.
             trip_purchases: Optional dict of trip_id -> the sides bought.
+            trip_routes: Optional dict of trip_id -> its airports in order.
 
         Yields:
             ChatChunk objects for each piece of the response.
@@ -1018,7 +1022,7 @@ class ChatService:
         )
 
         # 1. Build system prompt with user context
-        system_prompt = build_system_prompt(user, trips, trip_prices, trip_purchases)
+        system_prompt = build_system_prompt(user, trips, trip_prices, trip_purchases, trip_routes)
 
         # 2. Get message history that fits in context window
         history_messages = await self._conversation_svc.get_messages_for_context(
