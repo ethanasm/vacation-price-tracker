@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.clients.axiom_query import query_count
 from app.clients.email import EmailSendError, ResendClient
-from app.core import spend
+from app.core import limits, spend
 from app.core.config import settings
 from app.core.constants import NotificationStatus, TripStatus
 from app.core.feature_flags import list_feature_flags
@@ -237,6 +237,24 @@ async def _check_spend_yesterday(now: datetime) -> CheckResult:
         return _errored(name, "unknown", f"Spend ledger read failed: {exc}", exc)
 
 
+def _priced_nothing(refresh_summary: dict) -> str | None:
+    """Why a refresh that ran counts as failed: it had trips to price and priced none.
+
+    A run whose every trip failed still completes, with each user "ok", so the
+    user counts alone read as healthy (12 nights in December 2026). Trips with
+    nothing to price (already bought, say) are neither priced nor failed.
+    Summaries recorded before the trip counts existed only have the user counts.
+    """
+    users = refresh_summary.get("users_total", 0)
+    if users and refresh_summary.get("users_failed", 0) >= users:
+        return f"no trip was priced: all {users} user refresh(es) failed"
+    failed = refresh_summary.get("trips_failed", 0)
+    skipped = refresh_summary.get("trips_skipped", 0)
+    if failed + skipped and not refresh_summary.get("trips_priced", 0):
+        return f"no trip was priced ({failed} failed, {skipped} skipped for the daily call budget)"
+    return None
+
+
 def _summarize_chained_refresh(refresh_summary: dict) -> CheckResult:
     """Build the refresh_run check from the run that chained this health check.
 
@@ -253,6 +271,8 @@ def _summarize_chained_refresh(refresh_summary: dict) -> CheckResult:
             f"; digests sent {digests.get('sent', 0)}/{digests.get('users_total', 0)}"
             f" (skipped {digests.get('skipped', 0)})"
         )
+    if nothing := _priced_nothing(refresh_summary):
+        return _result("refresh_run", "fail", f"Today's refresh ran but {nothing}{digest_note}", dict(refresh_summary))
     if failed:
         return _result(
             "refresh_run",
@@ -275,6 +295,21 @@ async def _refresh_run_check(client: Client | None, refresh_summary: dict | None
     return await _check_refresh_run(client)
 
 
+def _summarize_past_refresh(result: dict, detail: dict) -> CheckResult:
+    """Build the refresh_run check from a finished run read out of schedule history."""
+    if nothing := _priced_nothing(result):
+        return _result("refresh_run", "fail", f"Last refresh ran but {nothing}", detail)
+    failed = result.get("users_failed", 0)
+    if failed:
+        return _result("refresh_run", "warn", f"Last refresh completed with {failed} user failure(s)", detail)
+    return _result(
+        "refresh_run",
+        "ok",
+        f"Last refresh OK ({result.get('users_successful', 0)}/{result.get('users_total', 0)} users)",
+        detail,
+    )
+
+
 async def _check_refresh_run(client: Client | None) -> CheckResult:
     if client is None:
         return _result("refresh_run", "unknown", "Temporal unreachable — schedule history unread")
@@ -294,20 +329,7 @@ async def _check_refresh_run(client: Client | None) -> CheckResult:
                 result = await wf.result()
                 if isinstance(result, dict):
                     detail.update(result)
-                    failed = result.get("users_failed", 0)
-                    if failed:
-                        return _result(
-                            "refresh_run",
-                            "warn",
-                            f"Last refresh completed with {failed} user failure(s)",
-                            detail,
-                        )
-                    return _result(
-                        "refresh_run",
-                        "ok",
-                        f"Last refresh OK ({result.get('users_successful', 0)}/{result.get('users_total', 0)} users)",
-                        detail,
-                    )
+                    return _summarize_past_refresh(result, detail)
             except Exception as exc:  # pragma: no cover - result fetch best-effort
                 logger.warning(
                     "Health check refresh_run could not read the workflow result",
@@ -405,6 +427,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
         )
     )
     checks.insert(2, _check_temporal(temporal_client))
+    await limits.report_closing(now)
 
     status = _rollup(checks)
     counts = {s: sum(1 for c in checks if c["status"] == s) for s in ("ok", "warn", "fail", "unknown")}

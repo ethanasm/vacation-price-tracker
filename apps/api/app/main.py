@@ -34,6 +34,7 @@ from app.db.temporal import close_temporal_client, get_temporal_client, init_tem
 from app.middleware.csrf import csrf_middleware
 from app.middleware.idempotency import idempotency_middleware
 from app.middleware.rate_limit import rate_limit_middleware
+from app.middleware.request_log import RequestLogMiddleware
 from app.middleware.security_headers import security_headers_middleware
 from app.routers import (
     admin,
@@ -156,9 +157,13 @@ app.add_middleware(
     https_only=settings.is_production,
 )
 
-# Registered last so it is the outermost layer: baseline security headers land on
-# every response, including CORS preflight and error responses.
+# Registered outside everything above: baseline security headers land on every
+# response, including CORS preflight and error responses.
 app.middleware("http")(security_headers_middleware)
+
+# Registered last so it is the outermost layer: it times the whole request and
+# also sees the ones another middleware refuses.
+app.add_middleware(RequestLogMiddleware)
 
 # Include routers
 app.include_router(auth.router, tags=["auth"])

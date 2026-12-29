@@ -203,6 +203,31 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refresh_all_counts_priced_and_skipped_trips(monkeypatch):
+    """A finished check is not always a priced trip: it may be out of budget or have nothing to price."""
+    import worker.workflows.refresh_all_trips as refresh_module
+
+    results = {
+        "priced": {"success": True, "snapshot_id": "s-1"},
+        "nothing-tracked": {"success": True, "snapshot_id": None},
+        "out-of-budget": {"success": False, "snapshot_id": None, "skipped": "provider_budget"},
+    }
+
+    async def fake_execute_activity(activity, *_args, **_kwargs):
+        return list(results) if activity is refresh_module.get_active_trips else True
+
+    async def fake_execute_child_workflow(_name, trip_id, *, id=None):
+        return results[trip_id]
+
+    monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
+    monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
+    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w"))
+
+    result = await RefreshAllTripsWorkflow().run("user-1")
+    assert result == {"total": 3, "successful": 3, "failed": 0, "priced": 1, "skipped": 1}
+
+
+@pytest.mark.asyncio
 async def test_refresh_all_trips_returns_empty(monkeypatch):
     import worker.workflows.refresh_all_trips as refresh_module
 
@@ -220,7 +245,7 @@ async def test_refresh_all_trips_returns_empty(monkeypatch):
     workflow = RefreshAllTripsWorkflow()
     result = await workflow.run("user-2")
 
-    assert result == {"total": 0, "successful": 0, "failed": 0}
+    assert result == {"total": 0, "successful": 0, "failed": 0, "priced": 0, "skipped": 0}
     assert cleared == ["user-2"]
 
 

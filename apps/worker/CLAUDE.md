@@ -72,7 +72,8 @@ freshness, errored trips, notification-outbox failures, daily backstop usage
 (paid APIs in dollars, plus Skiplagged, Kiwi and Google call counts),
 yesterday's paid spend (`spend_yesterday`: total, top 5 users, who hit the
 daily cap; always `ok`, and its logged summary carries counts instead of the
-addresses the email shows), last refresh-run outcome (Temporal history), and Axiom error volume
+addresses the email shows), last refresh-run outcome (`fail` when there were
+trips to price and none was, even though every user's refresh "completed"), and Axiom error volume
 (`unknown` when `AXIOM_QUERY_TOKEN` unset). Subject: `[VPT health] OK|FAIL|WARN|UNKNOWN`.
 
 ### PriceCheckWorkflow

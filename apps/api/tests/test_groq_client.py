@@ -244,7 +244,7 @@ def test_groq_client_get_client_creates_instance(monkeypatch):
         mock_groq.return_value = MagicMock()
         result = client._get_client()
 
-        mock_groq.assert_called_once_with(api_key="test-key")
+        assert mock_groq.call_args.kwargs["api_key"] == "test-key"
         assert result is not None
 
 

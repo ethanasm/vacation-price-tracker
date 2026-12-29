@@ -26,6 +26,10 @@ class ScheduledRefreshResult(TypedDict):
     users_total: int
     users_successful: int
     users_failed: int
+    trips_total: int
+    trips_priced: int
+    trips_failed: int
+    trips_skipped: int  # the owner's daily call budget was used up
 
 
 @workflow.defn
@@ -47,6 +51,7 @@ class ScheduledRefreshAllUsersWorkflow:
 
         successful = 0
         failed = 0
+        trips = {"trips_total": 0, "trips_priced": 0, "trips_failed": 0, "trips_skipped": 0}
         for start in range(0, len(user_ids), MAX_PARALLEL_USERS):
             batch = user_ids[start : start + MAX_PARALLEL_USERS]
             results = await asyncio.gather(
@@ -54,10 +59,15 @@ class ScheduledRefreshAllUsersWorkflow:
                 return_exceptions=True,
             )
             for result in results:
-                if isinstance(result, Exception):
+                if isinstance(result, BaseException):
                     failed += 1
                 else:
                     successful += 1
+                    # .get: a child finished by a worker from before these counts lacks some.
+                    trips["trips_total"] += result.get("total", 0)
+                    trips["trips_priced"] += result.get("priced", 0)
+                    trips["trips_failed"] += result.get("failed", 0)
+                    trips["trips_skipped"] += result.get("skipped", 0)
 
         # Send the daily digest only after every per-user refresh (and thus every
         # snapshot + outbox enqueue) has completed, so digests are never partial.
@@ -72,12 +82,14 @@ class ScheduledRefreshAllUsersWorkflow:
                 "users_total": len(user_ids),
                 "users_successful": successful,
                 "users_failed": failed,
+                **trips,
             },
         )
         summary: ScheduledRefreshResult = {
             "users_total": len(user_ids),
             "users_successful": successful,
             "users_failed": failed,
+            **trips,
         }
         # Chain the health check so it runs after (and reports on) THIS run,
         # regardless of how long the refresh took. The 07:00 UTC cron schedule
@@ -119,10 +131,10 @@ class ScheduledRefreshAllUsersWorkflow:
                 extra={"event": "workflow.scheduled_refresh.health_dispatch_failed"},
             )
 
-    async def _run_child(self, user_id: str) -> None:
+    async def _run_child(self, user_id: str) -> dict:
         run_id = workflow.info().run_id
         try:
-            await workflow.execute_child_workflow(
+            return await workflow.execute_child_workflow(
                 REFRESH_ALL_TRIPS_WORKFLOW_NAME,
                 user_id,
                 id=f"scheduled-refresh-{user_id}-{run_id}",
