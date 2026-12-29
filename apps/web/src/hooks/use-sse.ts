@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { refreshAccessToken } from "../lib/api";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000";
 
@@ -270,6 +271,9 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
         credentials: "include",
       });
       if (response.status === 401) {
+        // EventSource can't renew an expired access token the way fetchWithAuth
+        // does, so renew it here; the caller then reconnects.
+        if (await refreshAccessToken()) return true;
         handleAuthError();
         return false;
       }

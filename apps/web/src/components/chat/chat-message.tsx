@@ -1,7 +1,8 @@
 "use client";
 
 import { Clock, Ellipsis, MessageSquare } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { cn } from "../../lib/utils";
 import type { ChatMessage as ChatMessageType, ToolResult } from "../../lib/chat-types";
 import { EmptyState } from "../ui/empty-state";
@@ -26,6 +27,19 @@ function formatTime(date: Date): string {
     hour12: true,
   }).format(date);
 }
+
+// One tilde stays text: replies write "~$500 to ~$700" for "about".
+const REMARK_PLUGINS: Options["remarkPlugins"] = [[remarkGfm, { singleTilde: false }]];
+
+const MARKDOWN_COMPONENTS: Components = {
+  // A wide table scrolls inside the bubble.
+  table: ({ children }) => (
+    <div className="my-2 overflow-x-auto">
+      <table className="my-0 text-[13.5px]">{children}</table>
+    </div>
+  ),
+  th: ({ children }) => <th className="whitespace-nowrap text-left text-inherit">{children}</th>,
+};
 
 /** The hook writes rate-limit progress into the assistant bubble as text. */
 const RATE_LIMIT_PREFIX = /^\u23f3\s*(Rate limited[\s\S]*)$/u;
@@ -81,7 +95,9 @@ export function ChatMessage({ message, toolResults = [], pendingUpdateIds, class
               </p>
             ) : (
               <div className="prose prose-sm max-w-none break-words text-[14.5px] text-inherit dark:prose-invert prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-headings:my-2 prose-headings:text-inherit prose-strong:font-extrabold prose-strong:text-inherit prose-a:text-[var(--wf-blue)] prose-code:text-inherit">
-                <ReactMarkdown>{message.content}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+                  {message.content}
+                </ReactMarkdown>
               </div>
             )
           ) : (

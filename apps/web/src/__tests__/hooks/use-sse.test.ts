@@ -884,6 +884,38 @@ describe("useSSE", () => {
       });
     });
 
+    it("renews an expired sign-in and reconnects instead of giving up", async () => {
+      mockPush.mockClear();
+      const onAuthError = jest.fn();
+      const onError = jest.fn();
+      mockFetch.mockImplementation(async (url: string) =>
+        url.endsWith("/v1/auth/refresh") ? { ok: true, status: 200 } : { ok: false, status: 401 }
+      );
+
+      const { result } = renderHook(() =>
+        useSSE({ maxReconnectAttempts: 3, reconnectDelay: 100, onAuthError, onError })
+      );
+      await act(async () => {
+        MockEventSource.getLatest()?.simulateError();
+      });
+      await waitFor(() =>
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringContaining("/v1/auth/refresh"),
+          expect.objectContaining({ method: "POST" })
+        )
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(100);
+      });
+
+      expect(MockEventSource.instances).toHaveLength(2);
+      act(() => MockEventSource.getLatest()?.dispatchEvent("connected", { user_id: "u1" }));
+      expect(result.current.isConnected).toBe(true);
+      expect(onAuthError).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
     it("handles network error in auth check by continuing to reconnect", async () => {
       mockFetch.mockRejectedValue(new Error("Network error"));
 

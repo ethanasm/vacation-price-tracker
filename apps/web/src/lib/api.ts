@@ -378,7 +378,7 @@ function withCsrfHeaders(options: RequestInit): RequestInit {
  */
 let refreshInFlight: Promise<boolean> | null = null;
 
-function refreshAccessToken(): Promise<boolean> {
+export function refreshAccessToken(): Promise<boolean> {
   refreshInFlight ??= (async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/v1/auth/refresh`, withCsrfHeaders({
