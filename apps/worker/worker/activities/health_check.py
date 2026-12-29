@@ -237,6 +237,30 @@ async def _check_spend_yesterday(now: datetime) -> CheckResult:
         return _errored(name, "unknown", f"Spend ledger read failed: {exc}", exc)
 
 
+async def _check_groq_yesterday(now: datetime) -> CheckResult:
+    """Yesterday's Groq spend against the whole app's daily limit.
+
+    Yesterday, not today: this runs just after the UTC day starts, so today's
+    use says nothing about a pause later in the day. Near the limit the next
+    call no longer fits, so a high figure means the assistant was, or nearly
+    was, paused for everyone.
+    """
+    name = "groq_budget"
+    try:
+        if settings.groq_daily_usd_limit_micros <= 0:
+            return _result(name, "warn", "The app's daily Groq limit is 0, so every AI call is refused")
+        found = await limits.used_on(limits.GROQ_SPEND_DAY, now - timedelta(days=1))
+        used, cap = found or (0, settings.groq_daily_usd_limit_micros)
+        pct = used / cap * 100
+        summary = f"Groq spend, whole app: {_dollars(used)}/{_dollars(cap)} ({pct:.0f}%) yesterday"
+        detail = {"used": used, "limit": cap, "pct": round(pct, 1)}
+        if pct >= limits.WARN_PCT:
+            return _result(name, "warn", f"{summary}. The assistant may have been paused", detail)
+        return _result(name, "ok", summary, detail)
+    except Exception as exc:
+        return _errored(name, "unknown", f"Groq limit read failed: {exc}", exc)
+
+
 def _priced_nothing(refresh_summary: dict) -> str | None:
     """Why a refresh that ran counts as failed: it had trips to price and priced none.
 
@@ -404,6 +428,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
                 "Paid API spend",
                 _dollars,
             ),
+            _check_groq_yesterday(now),
             _check_spend_yesterday(now),
             _check_budget(
                 "skiplagged_budget",

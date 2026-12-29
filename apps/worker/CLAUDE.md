@@ -70,6 +70,7 @@ rolls them up, and emails a color-coded summary to `ADMIN_EMAILS` via `ResendCli
 unset; **never throws**). Checks: DB/Redis/Temporal connectivity, snapshot
 freshness, errored trips, notification-outbox failures, daily backstop usage
 (paid APIs in dollars, plus Skiplagged, Kiwi and Google call counts),
+yesterday's Groq use against the app's daily limit (`groq_budget`),
 yesterday's paid spend (`spend_yesterday`: total, top 5 users, who hit the
 daily cap; always `ok`, and its logged summary carries counts instead of the
 addresses the email shows), last refresh-run outcome (`fail` when there were

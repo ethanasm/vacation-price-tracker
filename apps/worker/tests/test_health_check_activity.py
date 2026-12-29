@@ -664,3 +664,48 @@ async def test_health_check_logs_yesterdays_limit_totals(configured, monkeypatch
 
     closing = [r for r in caplog.records if getattr(r, "event", None) == "limit.usage" and r.final]
     assert [(r.limit, r.used) for r in closing if r.window == "day"] == [("resend_emails_day", 7)]
+
+
+# --- The app's daily Groq limit ----------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("used", "status", "summary"),
+    [
+        (0, "ok", "Groq spend, whole app: $0.00/$0.50 (0%) yesterday"),
+        (100_000, "ok", "Groq spend, whole app: $0.10/$0.50 (20%) yesterday"),
+        (470_000, "warn", "Groq spend, whole app: $0.47/$0.50 (94%) yesterday. The assistant may have been paused"),
+    ],
+)
+async def test_groq_budget_reports_yesterday(used, status, summary):
+    now = datetime(2026, 12, 13, 6, 5, tzinfo=UTC)
+    await hc.limits.count(hc.limits.GROQ_SPEND_DAY, used, 500_000, now=now - timedelta(days=1))
+    await hc.limits.count(hc.limits.GROQ_SPEND_DAY, 500_000, 500_000, now=now)
+
+    check = await hc._check_groq_yesterday(now)
+
+    assert (check["name"], check["status"], check["summary"]) == ("groq_budget", status, summary)
+
+
+@pytest.mark.asyncio
+async def test_groq_budget_says_when_the_limit_is_zero_or_unreadable(monkeypatch):
+    now = datetime(2026, 12, 13, 6, 5, tzinfo=UTC)
+
+    async def down(*_args):
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(hc.limits, "used_on", down)
+    assert (await hc._check_groq_yesterday(now))["status"] == "unknown"
+    monkeypatch.setattr(hc.settings, "groq_daily_usd_limit", 0.0)
+    assert (await hc._check_groq_yesterday(now))["status"] == "warn"
+
+
+@pytest.mark.asyncio
+async def test_the_digest_includes_the_groq_limit(configured, monkeypatch):
+    fake = _FakeResend()
+    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+
+    await hc.run_health_check_activity()
+
+    assert "Groq spend, whole app" in fake.calls[0]["html"]

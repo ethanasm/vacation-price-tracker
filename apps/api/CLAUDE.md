@@ -225,8 +225,24 @@ production counters on deploy.
 ### Per-user spend meter (`app/core/spend.py`)
 
 The rule this implements: **one user may cost at most `USER_DAILY_USD_CAP`
-(default $0.50) per UTC day, summed over every paid API, and no user draws on a
-budget shared with other users.** Groq is the only paid API today.
+(default $0.50) per UTC day, summed over every paid API.** Groq is the only paid
+API today. The one budget users share is the app's daily Groq limit, next.
+
+- **The app's daily Groq limit** (`GROQ_DAILY_USD_LIMIT`, default $0.50, counter
+  `groq_usd`). `reserve_paid("groq", ...)` holds each call against the user, the
+  backstop and this limit, all or nothing. Exempt accounts count and are stopped.
+  At the limit chat answers with the same `daily-limit-reached` problem as a
+  user's own cap (429, or the stream's error code) and its own sentence, which web
+  and mobile already show with the reset time; the insights summary uses its
+  template text. It does not log `cost.cap.reached`, which is about one user.
+  Refusals log `budget.breaker_rejected` with `metric: groq_usd`. Use is logged as
+  `limit.usage` / `limit.warning` (80%) with `limit: groq_spend_usd_day`, and the
+  daily health check reports yesterday's as `groq_budget`. Logged use counts
+  finished calls only, so it excludes the holds of calls still running. When only
+  those holds are in the way, the refusal is a 503 "busy, try again in a minute"
+  instead of the pause. It is far below the paid
+  backstop, so it is the one that binds. Raise it together with Groq's own
+  monthly limit.
 
 - **Reserve, then settle.** `groq.chat()` reserves the call's worst case before
   sending: `min(request_bytes + 512, context_window)` input tokens plus
@@ -315,7 +331,8 @@ budget shared with other users.** Groq is the only paid API today.
   is the day's peak use, since Groq's allowance appears to refill through the day.
   `groq_spend_usd` (month), `resend_emails_day` and `resend_emails_month` are this
   app's own counts (`scope: app`) against `GROQ_MONTHLY_USD_LIMIT`,
-  `RESEND_DAILY_EMAIL_LIMIT` and `RESEND_MONTHLY_EMAIL_LIMIT`. The `*_calls` limits
+  `RESEND_DAILY_EMAIL_LIMIT` and `RESEND_MONTHLY_EMAIL_LIMIT`. `groq_spend_usd_day` is the app's own daily
+  Groq limit, counting finished calls. The `*_calls` limits
   are the global backstops above: those providers publish no limit, so 100% is our
   ceiling, not theirs. A `scope: app` warning sees this app's share only, so add
   the apps' `limit.usage` lines up for the account's total. Counts live in Redis

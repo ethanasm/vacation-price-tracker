@@ -148,6 +148,10 @@ class Settings(BaseSettings):
     # Emails (comma-separated) exempt from the per-user caps below and above.
     # Their usage still counts toward the global backstops.
     cost_cap_exempt_emails: str = ""
+    # What the whole app may spend on Groq per UTC day, exempt users included.
+    # Groq has one monthly limit for every app on the account, and passing it
+    # stops AI in all of them until the next month. This stops ours for a day.
+    groq_daily_usd_limit: float = 0.50
     # Output ceiling for one chat completion (reasoning tokens included).
     chat_max_tokens: int = 4096
     # Longest tool result re-sent to the model, in characters. The UI still
@@ -227,6 +231,11 @@ class Settings(BaseSettings):
     def user_daily_usd_cap_micros(self) -> int:
         """The per-user daily dollar cap in millionths of a dollar."""
         return round(self.user_daily_usd_cap * 1_000_000)
+
+    @property
+    def groq_daily_usd_limit_micros(self) -> int:
+        """The whole app's daily Groq limit in millionths of a dollar."""
+        return round(self.groq_daily_usd_limit * 1_000_000)
 
     @property
     def global_daily_usd_budget_micros(self) -> int:

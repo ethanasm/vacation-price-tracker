@@ -262,7 +262,7 @@ buttons and the chat refresh tool). String-valued operator settings (currently
 (`app/core/app_settings.py`), same seeding/runtime-change model.
 `MAX_TRIPS_PER_USER` (default 10) stays an env limit.
 
-**Cost ceilings are per user, never a shared pool.** One user may cost at most
+**Cost ceilings are per user, with one shared exception.** One user may cost at most
 `USER_DAILY_USD_CAP` (default $0.50) per UTC day, summed over every paid API
 (today only Groq), enforced by the meter in `apps/api/app/core/spend.py`:
 reserve the call's worst case, settle to billed usage. Free but bannable
@@ -270,7 +270,10 @@ providers (Skiplagged, Kiwi, Google) get per-user daily call budgets
 (`PROVIDER_DAILY_CALLS_PER_USER`, `GOOGLE_DAILY_CALLS_PER_USER`), charged to the
 trip's owner for the daily cron too. `MAX_USERS` caps accounts, so worst-case
 spend is `MAX_USERS` x cap; the global breakers are backstops derived from that
-product, not knobs. Admins turn single accounts off or on at runtime
+product, not knobs. The exception is `GROQ_DAILY_USD_LIMIT` (default $0.50), what
+the whole app may spend on Groq per UTC day, exempt accounts included: Groq's
+monthly limit is shared with Showbook, and passing it stops AI in both apps until
+the next month, so this pauses AI here for a day first. Admins turn single accounts off or on at runtime
 (`users.approved`, Settings > Users, which also shows each user's spend today),
 and the daily health email carries yesterday's spend summary. `COST_CAP_EXEMPT_EMAILS` lists the accounts the per-user
 caps skip (set in the deployment env; never commit real addresses). Chat and
@@ -412,7 +415,8 @@ Detailed phase checklists live in the knowledge vault
 
 - Max 10 trips per user (`MAX_TRIPS_PER_USER`).
 - One user costs at most `USER_DAILY_USD_CAP` per day across all paid APIs, and
-  no cost limit is a pool shared between users (see Environment Configuration).
+  the only cost limit shared between users is the app's daily Groq limit,
+  `GROQ_DAILY_USD_LIMIT` (see Environment Configuration).
 - Flight and hotel sources must be free and exact: no paid providers, no
   estimated fares.
 - Skiplagged MCP is public — no auth, no documented rate limits.

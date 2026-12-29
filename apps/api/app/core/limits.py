@@ -42,6 +42,7 @@ STEP_PCT = 10
 
 GROQ_REQUESTS = "groq_requests"
 GROQ_SPEND = "groq_spend_usd"
+GROQ_SPEND_DAY = "groq_spend_usd_day"
 EMAILS_DAY = "resend_emails_day"
 EMAILS_MONTH = "resend_emails_month"
 
@@ -57,9 +58,12 @@ class LimitSpec:
 
 #: Every limit reported. The ``*_calls`` names are the global backstop metrics of
 #: ``app.core.quota``: those providers publish no limit, so ``cap`` is our own ceiling.
+#: ``GROQ_SPEND_DAY`` is our own too: finished calls against the daily limit that
+#: ``app.core.spend`` enforces.
 LIMITS: dict[str, LimitSpec] = {
     GROQ_REQUESTS: LimitSpec(scope="account"),
     GROQ_SPEND: LimitSpec(window="month", divisor=1_000_000),
+    GROQ_SPEND_DAY: LimitSpec(divisor=1_000_000),
     EMAILS_DAY: LimitSpec(),
     EMAILS_MONTH: LimitSpec(window="month"),
     "skiplagged_calls": LimitSpec(),
@@ -206,6 +210,8 @@ async def count(name: str, amount: int, cap: int, *, now: datetime | None = None
         return
     try:
         period = _period(LIMITS[name].window, now or datetime.now(UTC))
+        # The cap first: a total without one is not reported.
+        await _store.set_cap(period, name, cap)
         used = await _store.add(period, name, amount)
         if amount > 0:
             await _report(name, used, cap, period)
@@ -224,6 +230,21 @@ async def observe(name: str, used: int, cap: int, *, model: str | None = None, n
         await _report(field, used, cap, period)
     except Exception as exc:
         _log_failure(name, exc)
+
+
+async def used_on(name: str, day: datetime) -> tuple[int, int] | None:
+    """``(used, cap)`` of a limit in the period holding ``day``, or None if it was not used."""
+    return (await _store.totals(_period(LIMITS[name].window, day))).get(name)
+
+
+async def used_today(name: str) -> int | None:
+    """Use of a limit so far in the current period. None when it cannot be read."""
+    try:
+        found = await used_on(name, datetime.now(UTC))
+    except Exception as exc:
+        _log_failure(name, exc)
+        return None
+    return found[0] if found else 0
 
 
 async def observe_groq_headers(headers: Mapping[str, str], model: str) -> None:

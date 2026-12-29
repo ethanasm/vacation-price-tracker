@@ -369,10 +369,11 @@ async def _generate(user_id: uuid.UUID, facts: dict) -> tuple[str | None, str | 
         await release_daily_quota(identifier, "chat")
         _log_fallback("timeout", exc)
         return None, "timeout"
-    except DailyLimitReached:
+    except DailyLimitReached as exc:
         await release_daily_quota(identifier, "chat")
-        _log_fallback("user_budget")
-        return None, "user_budget"
+        reason = "app_budget" if exc.app_wide else "user_budget"
+        _log_fallback(reason)
+        return None, reason
     except Exception as exc:
         # GroqClientError (GroqAuthError when no key is set), GlobalBudgetExceeded,
         # MeterUnavailable, or anything else the call raises: the summary is a

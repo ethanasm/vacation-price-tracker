@@ -20,9 +20,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import anyio
 import pytest
 from app.clients.groq import GroqClient, Message, Tool
-from app.core import spend
+from app.core import limits, spend
 from app.core.config import Settings, settings
 from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.services import chat as chat_service
@@ -224,10 +225,9 @@ async def test_the_meter_keys_are_per_user_per_utc_day(spend_backend):
         reservation = await spend.reserve_paid("groq", 1234)
     await spend.settle_paid(reservation, 1000)
 
-    keys = sorted(spend_backend._data) if hasattr(spend_backend, "_data") else None
-    day = re.compile(r"^mcpbg:(user_usd:user=alice|paid_usd:global):\d{8}$")
-    if keys is not None:
-        assert len(keys) == 2 and all(day.match(key) for key in keys)
+    day = re.compile(r"^mcpbg:(user_usd:user=alice|paid_usd:global|groq_usd:global):\d{8}$")
+    keys = sorted(spend_backend._entries)
+    assert len(keys) == 3 and all(day.match(key) for key in keys)
     assert await spend.paid_spend_today(ALICE) == 1000
     assert await spend.global_paid_spend_today() == 1000
 
@@ -333,6 +333,7 @@ def test_the_default_limits_are_25_accounts_at_fifty_cents_and_the_old_pool_knob
     fields = Settings.model_fields
     assert fields["max_users"].default == 25
     assert fields["user_daily_usd_cap"].default == pytest.approx(0.50)
+    assert fields["groq_daily_usd_limit"].default == pytest.approx(0.50)
     assert "global_daily_groq_token_budget" not in fields
     assert "global_daily_skiplagged_call_budget" not in fields
 
@@ -469,7 +470,7 @@ async def test_settle_never_raises_when_the_store_fails(monkeypatch, caplog):
         await spend.settle_paid(dearer, 900)
 
     failed = [r for r in caplog.records if getattr(r, "event", None) == "spend.settle_failed"]
-    assert {r.limit for r in failed} == {"user_usd", "paid_usd"}
+    assert {r.limit for r in failed} == {"user_usd", "paid_usd", "groq_usd"}
 
 
 # --- Fail closed -------------------------------------------------------------
@@ -504,6 +505,8 @@ async def test_everything_metered_is_refused_when_the_store_is_down(monkeypatch)
             await spend.paid_spend_today(ALICE)
     with pytest.raises(MeterUnavailable):
         await spend.paid_backstop_tripped()
+    with pytest.raises(MeterUnavailable):
+        await spend.groq_limit_error()
     with pytest.raises(MeterUnavailable):
         await spend.global_paid_spend_today()
     # The owner is not exempt from the meter being down: the backstop cannot be checked.
@@ -713,6 +716,7 @@ async def test_the_ledger_follows_reserve_settle_and_release():
 
 async def test_the_ledger_counts_exempt_users_too(monkeypatch):
     """The per-user meter skips the owner; the report still shows what the owner spent."""
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 10.0)
     owner = spend.Subject(user_id="owner", exempt=True)
     with spend.bill_to(owner):
         await spend.settle_paid(await spend.reserve_paid("groq", 5_000_000), 4_200_000)
@@ -761,7 +765,7 @@ async def test_a_ledger_failure_never_fails_or_unmeters_a_call(monkeypatch, capl
     """The ledger reports. The governor limits, and still does when the ledger is down."""
 
     class Broken:
-        async def add(self, *_args):
+        async def set_cap(self, *_args):
             raise ConnectionError("redis down")
 
         async def mark_capped(self, *_args):
@@ -821,3 +825,174 @@ async def test_the_redis_ledger_uses_day_keys_that_expire():
     assert await ledger.by_user("20261213") == {}
     assert redis.ttl == {"spend:ledger:20261212": 259200, "spend:capped:20261212": 259200}
 
+
+
+# --- The app's daily Groq limit ----------------------------------------------
+
+
+def _events(caplog) -> list[str | None]:
+    return [getattr(record, "event", None) for record in caplog.records]
+
+
+async def _groq_used() -> int:
+    return int((await spend._governor(spend._groq_usd_limit()).status())[spend.GROQ_USD]["total"])
+
+
+async def test_the_apps_groq_limit_adds_everyone_up_exempt_users_included(monkeypatch, caplog):
+    """Many users, each far under their own cap, cannot together pass the app's limit."""
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.02)
+    transport = BillingGroq()
+    client = _client(transport)
+
+    with pytest.raises(DailyLimitReached) as refused:
+        for turn in range(2000):
+            subject = OWNER if turn % 2 else spend.Subject(user_id=f"user-{turn}")
+            with spend.bill_to(subject):
+                await _chat_turn(client)
+
+    assert 0 < transport.billed_micros <= _micros(0.02)
+    assert await _groq_used() == transport.billed_micros
+    assert refused.value.limit == "assistant"
+    assert "paused for everyone" in str(refused.value.detail)
+    assert 0 < refused.value.retry_after <= 86_400
+    assert "budget.breaker_rejected" in _events(caplog)
+    assert "cost.cap.reached" not in _events(caplog)  # nobody reached their own cap
+    assert (await spend.spend_report()).capped == frozenset()
+
+
+async def test_a_call_refused_by_the_groq_limit_holds_nothing(monkeypatch):
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.001)
+    with spend.bill_to(BOB):
+        await spend.settle_paid(await spend.reserve_paid("groq", 900), 900)
+    with spend.bill_to(ALICE), pytest.raises(DailyLimitReached):
+        await spend.reserve_paid("groq", 200)
+
+    assert await spend.paid_spend_today(ALICE) == 0
+    assert await spend.global_paid_spend_today() == 900
+    assert await _groq_used() == 900
+
+
+async def test_the_groq_limit_settles_to_the_real_cost_and_ignores_other_apis(monkeypatch):
+    with spend.bill_to(ALICE):
+        await spend.settle_paid(await spend.reserve_paid("groq", 900), 250)
+        await spend.release_paid(await spend.reserve_paid("groq", 400))
+        await spend.settle_paid(await spend.reserve_paid("searchapi", 700), 700)
+
+    assert await _groq_used() == 250
+    assert await spend.global_paid_spend_today() == 950
+
+
+async def test_the_edge_gate_refuses_everyone_once_the_groq_limit_is_used_up(monkeypatch):
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.001)
+    assert await spend.groq_limit_error() is None
+    with spend.bill_to(BOB):
+        await spend.settle_paid(await spend.reserve_paid("groq", 1000), 1000)
+
+    assert isinstance(await spend.groq_limit_error(), DailyLimitReached)
+    for subject in (OWNER, ALICE):
+        with pytest.raises(DailyLimitReached, match="paused for everyone"):
+            await spend.ensure_paid_budget(subject)
+
+
+async def test_groq_limit_use_is_logged_and_warns_once_at_80_percent(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.001)
+    with caplog.at_level("INFO", logger="app.core.limits"), spend.bill_to(ALICE):
+        # A large hold that settles low is not use.
+        await spend.settle_paid(await spend.reserve_paid("groq", 900), 100)
+        assert "limit.warning" not in _events(caplog)
+        await spend.settle_paid(await spend.reserve_paid("groq", 750), 750)
+        await spend.settle_paid(await spend.reserve_paid("groq", 50), 50)
+
+    [warning] = [r for r in caplog.records if getattr(r, "event", None) == "limit.warning"]
+    assert (warning.limit, warning.window, warning.scope) == ("groq_spend_usd_day", "day", "app")
+    assert (warning.cap, warning.pct) == (0.001, 85.0)
+
+
+async def test_calls_still_running_are_neither_use_nor_a_pause(monkeypatch, caplog):
+    """Ten overlapping calls hold most of the limit, then cost almost nothing."""
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.001)
+    users = [spend.Subject(user_id=f"user-{n}") for n in range(12)]
+
+    async def hold(user):
+        with spend.bill_to(user):
+            return await spend.reserve_paid("groq", 95)
+
+    with caplog.at_level("INFO", logger="app.core.limits"):
+        results = await asyncio.gather(*(hold(user) for user in users), return_exceptions=True)
+        held = [r for r in results if isinstance(r, spend.PaidReservation)]
+        refused = [r for r in results if not isinstance(r, spend.PaidReservation)]
+        assert len(held) == 10  # 10 x 95 fits under 1000, together, across users
+        assert all(isinstance(r, GlobalBudgetExceeded) and "busy" in str(r.detail) for r in refused)
+        assert {r.retry_after for r in refused} == {60}
+        for reservation in held:
+            await spend.settle_paid(reservation, 2)
+
+    assert await _groq_used() == 20
+    assert "limit.warning" not in _events(caplog)
+    day = datetime.now(UTC)
+    assert await limits.used_on(limits.GROQ_SPEND_DAY, day) == (20, 1000)
+
+
+async def test_a_call_with_no_known_cost_counts_its_worst_case_once():
+    with spend.bill_to(ALICE):
+        held = await spend.reserve_paid("groq", 700)
+    await spend.keep_paid(held)
+    await spend.keep_paid(held)
+
+    assert await limits.used_today(limits.GROQ_SPEND_DAY) == 700
+
+
+async def test_a_reply_without_usage_counts_its_worst_case(monkeypatch):
+    transport = BillingGroq()
+    monkeypatch.setattr(transport, "_usage", lambda _kwargs: None)
+    with spend.bill_to(ALICE):
+        await _chat_turn(_client(transport))
+
+    assert await limits.used_today(limits.GROQ_SPEND_DAY) == await _groq_used() > 0
+
+
+async def test_a_dropped_stream_still_counts_its_worst_case(monkeypatch):
+    """The server cancels a dropped response through a task group, which cancels again at every await."""
+
+    class SlowStore(limits.MemoryUsageStore):
+        async def set_cap(self, *args):
+            await anyio.sleep(0.01)
+            await super().set_cap(*args)
+
+        async def add(self, *args):
+            await anyio.sleep(0.01)
+            return await super().add(*args)
+
+    monkeypatch.setattr(limits, "_store", SlowStore())
+    transport = BillingGroq(hold=asyncio.Event())  # never answers
+    client = _client(transport)
+
+    async def stream():
+        with spend.bill_to(ALICE):
+            await _chat_turn(client)
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(stream)
+        while not transport.requests:
+            await anyio.sleep(0.001)
+        group.cancel_scope.cancel()
+
+    assert await limits.used_today(limits.GROQ_SPEND_DAY) == await _groq_used() > 0
+
+
+async def test_an_unreadable_use_count_reads_as_a_pause(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.001)
+
+    class Broken:
+        async def totals(self, _period):
+            raise ConnectionError("redis down")
+
+        async def set_cap(self, *_args):
+            raise ConnectionError("redis down")
+
+    monkeypatch.setattr(limits, "_store", Broken())
+    with spend.bill_to(BOB):
+        await spend.reserve_paid("groq", 1000)
+
+    assert isinstance(await spend.groq_limit_error(), DailyLimitReached)
+    assert "limit.usage_failed" in _events(caplog)

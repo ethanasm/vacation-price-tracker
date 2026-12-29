@@ -927,3 +927,33 @@ async def test_chat_is_refused_and_refunded_when_the_meter_cannot_be_read(monkey
     body = json.loads(bytes(result.body))
     assert body["type"] == "https://vacation-price-tracker.dev/problems/meter-unavailable"
     assert refunded == [("user:abc", "api"), ("user:abc", "chat")]
+
+
+@pytest.mark.asyncio
+async def test_chat_is_paused_and_refunded_when_the_apps_groq_limit_is_used_up(monkeypatch):
+    refunded: list[str] = []
+
+    async def allow_quota(*args, **kwargs):
+        return True, 1, 0
+
+    async def no():
+        return False
+
+    async def paused():
+        return rate_limit_module.spend.ai_paused_error()
+
+    async def mock_release(identifier, resource, **kwargs):
+        refunded.append(resource)
+
+    monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
+    monkeypatch.setattr(rate_limit_module.spend, "paid_backstop_tripped", no)
+    monkeypatch.setattr(rate_limit_module.spend, "groq_limit_error", paused)
+    monkeypatch.setattr(rate_limit_module, "release_daily_quota", mock_release)
+
+    result = await _check_daily_ceilings(_make_request(method="POST", path="/v1/chat/messages"), "user:abc")
+
+    assert result is not None and result.status_code == 429
+    body = json.loads(bytes(result.body))
+    assert body["type"].endswith("/daily-limit-reached")
+    assert int(result.headers["Retry-After"]) == body["retry_after"] > 0
+    assert refunded == ["api", "chat"]

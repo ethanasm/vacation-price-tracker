@@ -307,7 +307,7 @@ class GlobalBudgetExceeded(ServiceUnavailableError):
 
 
 class DailyLimitReached(RateLimitExceeded):
-    """The user has used up their own daily allowance of ``limit``.
+    """A daily allowance of ``limit`` is used up: the user's own, or the whole app's (``app_wide``).
 
     ``limit`` is ``"assistant"`` (the dollar cap on paid APIs) or
     ``"price_checks"`` (calls to the free flight and hotel providers). Clients
@@ -318,6 +318,8 @@ class DailyLimitReached(RateLimitExceeded):
     detail = "You've reached today's limit. It resets at midnight UTC."
     #: The internal counter that refused, when a caller needs to tell them apart.
     counter: str | None = None
+    #: The app's shared daily limit ran out, not this user's.
+    app_wide: bool = False
 
     def __init__(self, limit: str, retry_after: int, detail: str | None = None) -> None:
         super().__init__(retry_after, detail, extra={"limit": limit})
