@@ -1,6 +1,6 @@
 # apps/web — Next.js Frontend
 
-Next.js 14 (App Router) + Tailwind + shadcn/ui. Talks to the
+Next.js 16 (App Router) + Tailwind + shadcn/ui. Talks to the
 FastAPI backend over HTTP (`NEXT_PUBLIC_API_URL`); it never touches Postgres
 directly. Nx project name: `vacation-price-tracker-web`.
 
