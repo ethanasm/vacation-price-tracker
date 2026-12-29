@@ -10,6 +10,7 @@ import pytest
 from app.clients.fast_flights import FastFlightsTransientError
 from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage, ParsedSegment
 from app.clients.skiplagged import SkiplaggedMCPError
+from app.core import spend
 from app.core.errors import GlobalBudgetExceeded
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
 from temporalio.exceptions import ApplicationError
@@ -261,6 +262,39 @@ async def test_google_timeout_falls_back(google, searches, monkeypatch):
     searches["skiplagged"] = _result([_sk_flight("UA837", "UA838", "3087")], "skiplagged")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert r["provider"] == "skiplagged"
+
+
+def _limit_reached(counter: str) -> spend.DailyLimitReached:
+    error = spend.DailyLimitReached("price_checks", 60)
+    error.counter = counter
+    return error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refused", ["fetch_outbound_page", "fetch_return_page"])
+async def test_a_used_up_google_share_falls_back_to_skiplagged_then_kiwi(google, searches, monkeypatch, refused):
+    async def refuse(*args, **kwargs):
+        raise _limit_reached(spend.USER_GOOGLE_CALLS)
+
+    monkeypatch.setattr(google, refused, refuse)
+    searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "2999")], "kiwi")
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert (r["provider"], r["price"], r["status"]) == ("kiwi", "2999.00", "ok")
+    assert [c[0] for c in searches["_calls"]] == ["skiplagged", "kiwi"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error", [_limit_reached(spend.USER_PROVIDER_CALLS), GlobalBudgetExceeded("ceiling"), spend.MeterUnavailable()]
+)
+async def test_any_other_spent_limit_stops_a_round_trip(google, searches, monkeypatch, error):
+    async def refuse(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(google, "fetch_outbound_page", refuse)
+    with pytest.raises(ApplicationError):
+        await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert searches["_calls"] == []
 
 
 @pytest.mark.asyncio

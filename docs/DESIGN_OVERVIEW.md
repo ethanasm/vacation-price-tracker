@@ -73,7 +73,7 @@ Sources must be free and return exact fares. None needs an API key.
 Flights are priced per ticket. A ticket is a set of legs bought together: `one_way`, `round_trip` or `multi_city`.
 
 - **One-way:** asks the source named by the `flight_provider` setting (`skiplagged`, `kiwi` or `fast_flights`; default `skiplagged`). A rate limit or a temporary failure moves on to the other two.
-- **Round trip:** asks Google first, whatever the setting says, because Google prices each return flight for the chosen outbound. If Google fails, it asks Skiplagged, then Kiwi. A used-up daily Google share is not treated as a Google failure here: the ticket fails for that check.
+- **Round trip:** asks Google first, whatever the setting says, because Google prices each return flight for the chosen outbound. If Google fails, or the user's daily Google share is used up, it asks Skiplagged, then Kiwi.
 - **Multi-city:** asks ITA Matrix only. No other free source sells the same ticket, so a failure marks the ticket failed. It is never priced from separate fares.
 - **Assistant search:** asks the `flight_provider` source only. The user is there to try again.
 
@@ -93,7 +93,7 @@ The worker lists hotels for the stay dates, then loads room details for the 20 c
 
 - Each user has a daily budget of provider calls, with a smaller share for Google. Scheduled checks count against the trip owner's budget.
 - Paid APIs (today only Groq) are capped per user per day by `USER_DAILY_USD_CAP`. Each call reserves its worst-case cost before it is sent.
-- Reaching a spending limit stops the request. It does not move on to another source. The one exception: a one-way or trip-level search does when only the user's Google share is used up.
+- Reaching a spending limit stops the request. It does not move on to another source. The one exception is the user's Google share: when only that is used up, price checks ask the next source.
 - If Redis cannot be read, calls that cost money or provider budget are refused.
 - Provider search results are not cached. Only Google's route insights are, for 24 hours.
 

@@ -94,7 +94,7 @@ Which flight source is asked depends on the ticket. This is the default, with th
 | Ticket | First choice | If it fails |
 |:-------|:-------------|:------------|
 | One-way | The `flight_provider` setting (Skiplagged by default) | The other two flight sources, in turn |
-| Round trip | Google Flights | Skiplagged, then Kiwi.com. If you've used up your daily Google calls, the ticket fails for that check |
+| Round trip | Google Flights | Skiplagged, then Kiwi.com. The same happens once you've used up your daily Google calls |
 | Multi-city | ITA Matrix | Nothing else sells the same ticket, so it is marked failed |
 
 - **Switching source.** An admin changes `flight_provider` (`skiplagged`, `kiwi` or `fast_flights`) in Settings, with no redeploy. The assistant's flight search uses it too, without falling back.

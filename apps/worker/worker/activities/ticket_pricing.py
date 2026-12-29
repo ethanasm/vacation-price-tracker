@@ -4,7 +4,7 @@ A one-way ticket asks the ``flight_provider`` setting (with failover), as the
 trip-level fetch does. A round trip asks Google first: the round-trip page
 lists outbounds priced ``from``, and the return list for the chosen outbound
 prices each return as the round-trip ``total``. When Google fails (a block, a
-timeout, an empty page) the ticket falls back to Skiplagged, then Kiwi, whose
+timeout, an empty page, the owner's daily Google share used up) the ticket falls back to Skiplagged, then Kiwi, whose
 priced pairs are grouped into the same boards. Every price is a fare listed
 for exactly those flights; a pick that is not listed is ``pick_not_found``.
 
@@ -302,7 +302,10 @@ async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: Leg
 async def _price_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> Priced:
     try:
         return await asyncio.wait_for(_google_round_trip(trip, out_leg, ret_leg), timeout=GOOGLE_PHASE_TIMEOUT_SECONDS)
-    except (FastFlightsError, TimeoutError, _GoogleUnavailable) as exc:
+    except (FastFlightsError, TimeoutError, _GoogleUnavailable, spend.DailyLimitReached) as exc:
+        # The owner's Google share limits Google alone. Any other spent limit stops the ticket.
+        if isinstance(exc, spend.DailyLimitReached) and not spend.is_google_share_error(exc):
+            raise
         logger.warning(
             "Google round-trip pricing unavailable; falling back",
             extra={
