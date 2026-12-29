@@ -207,3 +207,27 @@ def test_the_fare_sweep_runs_on_the_main_queue(monkeypatch):
     (main,) = workers.made
     assert FareSweepWorkflow in main["workflows"] and price_more_returns_activity in main["activities"]
     assert price_open_ticket_activity not in main["activities"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "process"), [("all", "vpt-worker"), ("main", "vpt-worker"), ("matrix", "vpt-worker-matrix")]
+)
+async def test_main_reports_metrics_under_its_own_process_name(monkeypatch, role, process):
+    monkeypatch.setattr(worker_main, "Worker", lambda *args, **kwargs: DummyWorker(run_immediate=True))
+    monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
+    monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main.settings, "worker_role", role)
+    started, stopped = [], []
+
+    async def stop(task):
+        stopped.append(task)
+
+    monkeypatch.setattr(worker_main, "start_metrics", lambda name: started.append(name) or "task")
+    monkeypatch.setattr(worker_main, "stop_metrics", stop)
+
+    await worker_main.main()
+
+    assert started == [process]
+    assert stopped == ["task"]

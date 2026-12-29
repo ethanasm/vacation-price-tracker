@@ -15,6 +15,7 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
+from app.models.user_activity_day import UserActivityDay
 
 __all__ = [
     "AppSetting",
@@ -36,4 +37,5 @@ __all__ = [
     "TripPurchase",
     "TripTicket",
     "User",
+    "UserActivityDay",
 ]
