@@ -40,7 +40,7 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 
 | Part | Built with |
 |:-----|:-----------|
-| Web (`apps/web`) | Next.js 16 (App Router), React 19, Tailwind 4, shadcn/ui, assistant-ui |
+| Web (`apps/web`) | Next.js 16 (App Router), React 19, Tailwind 4, shadcn/ui |
 | Mobile (`apps/mobile`) | Expo SDK 58, Expo Router, React Native; released through EAS |
 | API (`apps/api`) | FastAPI, Python 3.12, SQLModel, Alembic |
 | Worker (`apps/worker`) | Temporal SDK for Python |

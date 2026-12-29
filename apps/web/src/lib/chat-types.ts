@@ -1,6 +1,6 @@
 /**
  * Chat types for the vacation price tracker chat interface.
- * These types align with the backend API and assistant-ui expectations.
+ * These types align with the backend API schemas.
  */
 
 import type { DailyLimit } from "./limits";
