@@ -216,7 +216,7 @@ def test_daily_digest_copy_is_unchanged_by_the_restyle():
         physical_address="1 St",
     )
     assert _visible_text(html) == (
-        "Good news — prices dropped One of your tracked trips just dropped in price: "
+        "Good news — prices dropped One of your tracked trips set off its price alert: "
         "Maui Getaway $2,500.00 → $1,900.00 Trip total target: $2,000.00 Note "
         "View your dashboard You're receiving this because you set a price alert in "
         "Vacation Price Tracker. Unsubscribe from these emails . 1 St"

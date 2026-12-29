@@ -90,7 +90,7 @@ export function DateRangePicker({
           closedOutside.current = false
           // The return needs a departure to count from, so that comes first.
           const next = depart ? which : "depart"
-          setStep(step === next ? null : next)
+          setStep(step === which ? null : next)
         }}
         className={cn(
           "relative min-h-12 w-full !justify-start whitespace-normal bg-[var(--wf-surface)] py-2 !pl-10 text-left font-normal",

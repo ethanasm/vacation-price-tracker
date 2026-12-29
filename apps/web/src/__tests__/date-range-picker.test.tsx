@@ -63,6 +63,11 @@ describe("DateRangePicker", () => {
     render(<Harness />);
     fireEvent.click(field(/select return/i));
     expect(within(dialog()).getByText("Pick your departure")).toBeInTheDocument();
+    // Still asking for the departure, so Return again changes nothing.
+    fireEvent.click(field(/select return/i));
+    expect(within(dialog()).getByText("Pick your departure")).toBeInTheDocument();
+    fireEvent.click(field(/select departure/i));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("gives focus back to the date field on Escape and after both dates", async () => {
