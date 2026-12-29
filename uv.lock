@@ -1502,9 +1502,9 @@ wheels = [
 
 [[package]]
 name = "pydevd-pycharm"
-version = "263.8311.32"
+version = "263.9005.85"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a5/69/ee16771dd800a91fae70b604057f364c47dd589dceae09cc68fa4d3ffbbb/pydevd_pycharm-263.8311.32.tar.gz", hash = "sha256:5d03bd6b24ca1f9b21a6f0f7d42f3b00e2e6952ab2397a015af5281c250e23d4", size = 7637153, upload-time = "2026-11-20T12:41:51.813Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/35/32/3851d993ebce59529cb4e118882057ccd18bd8d5bc234600f8504837107c/pydevd_pycharm-263.9005.85.tar.gz", hash = "sha256:4aa137c0eab579a5d6e88ce1087c097795663b684e87d030f179f9087fbf5f47", size = 7636893, upload-time = "2026-12-17T15:09:13.039Z" }
 
 [[package]]
 name = "pygments"
@@ -2280,7 +2280,7 @@ requires-dist = [
     { name = "primp", specifier = ">=2.0.2" },
     { name = "provider-router", specifier = ">=0.1.0" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
-    { name = "pydevd-pycharm", marker = "extra == 'dev'", specifier = ">=262.8665.186,<263.8312.0" },
+    { name = "pydevd-pycharm", marker = "extra == 'dev'", specifier = ">=262.8665.186,<263.9006.0" },
     { name = "pygments", specifier = ">=2.20.0" },
     { name = "pyjwt", specifier = ">=2.10.1" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1" },
