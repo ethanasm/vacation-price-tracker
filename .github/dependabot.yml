@@ -21,6 +21,11 @@ updates:
         # drift apart, and a dialog opened from a menu then froze the page.
         patterns:
           - "@radix-ui/*"
+      # Groups cover version updates only unless told otherwise.
+      radix-ui-security:
+        applies-to: security-updates
+        patterns:
+          - "@radix-ui/*"
       dev-dependencies:
         dependency-type: "development"
         # babel-preset-expo / eslint-config-expo are devDependencies, but their
