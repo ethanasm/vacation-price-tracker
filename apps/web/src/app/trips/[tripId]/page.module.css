@@ -173,6 +173,10 @@
   overflow-wrap: anywhere;
 }
 
+.priceUpdating {
+  color: var(--wf-muted);
+}
+
 .delta {
   display: flex;
   align-items: center;
@@ -673,6 +677,13 @@
   .pick,
   .verdictSlot {
     align-self: stretch;
+  }
+
+  /* As tall as the verdict beside it: the total sits in the middle, not at the top. */
+  .trip > .pick {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
 
   .sidesTwo {

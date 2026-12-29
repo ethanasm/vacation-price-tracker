@@ -4708,7 +4708,7 @@
           "status"
         ],
         "title": "TripTicketOut",
-        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now. ``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did."
+        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now, and ``price`` is the fare the\nnewest boards already list for the current picks (absent when they list none).\n``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did."
       },
       "TripUpdate": {
         "properties": {

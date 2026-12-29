@@ -29,6 +29,9 @@ import {
   providerTag,
   ticketHeading,
   ticketPriceShown,
+  pricingListText,
+  shownBasisKey,
+  withPick,
   routeChain,
   routeLine,
   rowSummary,
@@ -299,7 +302,8 @@ test("a ticket's price shows when every flight on it is priced", () => {
   const priced = ticket({ price: "860.00" });
   assert.equal(ticketPriceShown(priced, ["cheapest", "picked", "stale_return"]), "price");
   assert.equal(ticketPriceShown(priced, ["picked", "pricing"]), "pricing");
-  assert.equal(ticketPriceShown(ticket({ status: "pricing", price: "860.00" }), ["cheapest"]), "pricing");
+  assert.equal(ticketPriceShown(ticket({ status: "pricing", price: "860.00" }), ["pricing"]), "price");
+  assert.equal(ticketPriceShown(ticket({ status: "pricing", price: null }), ["cheapest"]), "pricing");
   assert.equal(ticketPriceShown(priced, ["picked", "pick_not_listed"]), null);
   assert.equal(ticketPriceShown(priced, ["failed", "failed"]), null);
   assert.equal(ticketPriceShown(ticket({ price: null }), ["cheapest"]), null);
@@ -510,4 +514,46 @@ test("the separate group's heading says two tickets once the totals are known", 
     optionGroups(multi2, leg(), rows).map((g) => g.priceLabel),
     ["Total with your other flights", "Total on two tickets"],
   );
+});
+
+test("while pricing, only a list priced for another pick says it is updating", () => {
+  const pricing = ticket({ status: "pricing" });
+  const stale = leg({ board: board(["k"], { stale: true }) });
+  assert.equal(pricingListText(leg(), pricing), null);
+  assert.equal(pricingListText(stale, pricing, "NH7"), "Getting return prices for NH7. This takes a few seconds");
+  assert.equal(pricingListText(stale, pricing), "Getting return prices for your new pick. This takes a few seconds");
+  assert.equal(pricingListText(stale, ticket()), null);
+  assert.equal(pricingListText(leg(), ticket({ status: "pricing", kind: "one_way" })), null);
+  assert.equal(
+    pricingListText(leg(), ticket({ status: "pricing", kind: "multi_city" })),
+    "Getting prices with your new pick. This takes up to a minute",
+  );
+  assert.equal(pricingListText(leg(), undefined), null);
+});
+
+test("while pricing, a stale return names no flight unless one is picked", () => {
+  const stale = board(["k"], { stale: true });
+  assert.equal(legRowState(leg({ board: stale }), ticket({ status: "pricing" }), false), "stale_return");
+  assert.equal(legRowState(leg({ board: stale, picked_key: "k" }), ticket({ status: "pricing" }), false), "pricing");
+});
+
+test("withPick shows a pick on its leg only", () => {
+  const trip = { name: "T", legs: [leg({ id: "a" }), leg({ id: "b" })] };
+  const picked = withPick(trip, "a", "k");
+  assert.equal(picked.name, "T");
+  assert.equal(picked.legs[0].picked_key, "k");
+  assert.equal(picked.legs[0].picked_label, "k");
+  assert.equal(picked.legs[1], trip.legs[1]);
+  assert.equal(withPick(trip, "a", "gone").legs[0].picked_label, "gone");
+  assert.equal(withPick(picked, "a", null).legs[0].picked_label, null);
+  assert.equal(withPick<{ legs?: TripLegDetail[] }>({}, "a", "k").legs?.length, 0);
+});
+
+test("the verdict and chart keep the last flights until the new pick has a check", () => {
+  const history = [{ flight_basis_key: "old" }];
+  assert.equal(shownBasisKey(history, "new", "old", true), "old");
+  assert.equal(shownBasisKey([{ flight_basis_key: "new" }, ...history], "new", "old", true), "new");
+  assert.equal(shownBasisKey(history, "new", "old", false), "new");
+  assert.equal(shownBasisKey(history, "new", null, true), "new");
+  assert.equal(shownBasisKey(history, null, "old", true), null);
 });

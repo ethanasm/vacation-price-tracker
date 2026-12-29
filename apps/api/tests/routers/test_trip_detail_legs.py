@@ -9,7 +9,8 @@ from app.core.feature_flags import FeatureFlags, set_feature_flag
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip_leg import TripLeg, TripTicket
-from app.services.trip_legs import flight_basis_key, load_live
+from app.services import leg_boards
+from app.services.trip_legs import TripShape, flight_basis_key, load_live
 from sqlmodel import select
 
 from tests.routers.test_trip_legs import _group, _pick, _trip, api  # noqa: F401 - api is a fixture
@@ -239,3 +240,111 @@ async def test_separated_from_price_after_a_split(api, test_session):  # noqa: F
     body = _detail(api, trip)
     assert [t["kind"] for t in body["trip"]["tickets"]] == ["one_way", "one_way"]
     assert body["trip"]["separated_from_price"] == "1446.00"
+
+
+@pytest.mark.asyncio
+async def test_a_new_pick_shows_its_listed_price_while_it_is_checked(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip)
+
+    # An outbound with no return picked: the round trip from it.
+    detail = _pick(api, trip, 0, f"{OUT}:NH7").json()["data"]["trip"]
+    assert (detail["tickets"][0]["status"], detail["tickets"][0]["price"]) == ("pricing", "1510.00")
+    assert (detail["current_flight_price"], detail["total_price"]) == ("1510.00", "1510.00")
+
+    # A return listed for another outbound says nothing about this pair: no price is made up.
+    detail = _pick(api, trip, 1, f"{RET}:UA838").json()["data"]["trip"]
+    assert (detail["tickets"][0]["status"], detail["tickets"][0]["price"]) == ("pricing", None)
+    assert detail["current_flight_price"] == "1446.00"
+
+
+@pytest.mark.asyncio
+async def test_picking_a_return_shows_the_pairs_listed_total(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    ret = [_opt("UA838", RET, "1446.00", kind="total", assumes={"0": f"{OUT}:UA837"}),
+           _opt("UA900", RET, "1620.00", kind="total", assumes={"0": f"{OUT}:UA837"})]
+    await _check(test_session, trip, boards=(OUT_BOARD, ret))
+
+    detail = _pick(api, trip, 1, f"{RET}:UA900").json()["data"]["trip"]
+
+    assert detail["tickets"][0]["price"] == "1620.00"
+    assert detail["current_flight_price"] == "1620.00"
+
+    # Back to the cheapest return: the outbound's own round trip price.
+    detail = _pick(api, trip, 1, None).json()["data"]["trip"]
+    assert detail["current_flight_price"] == "1446.00"
+
+
+@pytest.mark.asyncio
+async def test_a_regrouped_ticket_shows_no_price_from_its_old_boards(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip)
+
+    detail = _group(api, trip, 1, True).json()["data"]["trip"]
+
+    assert [(t["status"], t["price"]) for t in detail["tickets"]] == [("pricing", None)] * 2
+
+
+def _listed(kind, picks, *boards):
+    at = datetime(2027, 5, 1, tzinfo=UTC)
+    ticket = TripTicket(trip_id=uuid.uuid4(), position=0, kind=kind, created_at=at)
+    legs = [
+        TripLeg(trip_id=ticket.trip_id, ticket_id=ticket.id, position=i, origin="SFO", destination="NRT",
+                depart_date=at.date(), picked_key=pick)
+        for i, pick in enumerate(picks)
+    ]
+    stored = {
+        leg.id: SnapshotLegOffers(snapshot_id=uuid.uuid4(), leg_id=leg.id, trip_id=ticket.trip_id, created_at=at, offers=offers)
+        for leg, offers in zip(legs, boards, strict=False)
+    }
+    return leg_boards._listed_price(ticket, TripShape(legs=legs, tickets=[ticket]), stored, None)
+
+
+def test_listed_price_uses_only_fares_listed_for_these_picks():
+    a, b = _opt("UA1", OUT, "800.00", kind="total"), _opt("UA2", RET, "900.00", kind="total", assumes={"0": f"{OUT}:UA1"})
+    # Nothing picked: the first leg's cheapest.
+    assert _listed("round_trip", [None, None], [_opt("UA5", OUT, "950.00"), a], [b]) == Decimal("800.00")
+    assert _listed("multi_city", [f"{OUT}:UA1", f"{RET}:UA2"], [a], [b]) == Decimal("900.00")
+    # A flight sold on its own is not the shared ticket's price; on a one-way ticket it is.
+    alone = _opt("UA1", OUT, "300.00", kind="one_way")
+    assert _listed("multi_city", [f"{OUT}:UA1", None], [alone], [b]) is None
+    assert _listed("one_way", [f"{OUT}:UA1"], [alone]) == Decimal("300.00")
+    # Rows that cannot be read are skipped.
+    assert _listed("one_way", [None], ["junk", _opt("UA1", OUT, "x"), _opt("UA1", OUT, "0")]) is None
+    assert _listed("one_way", [None]) is None
+
+
+@pytest.mark.asyncio
+async def test_a_pick_on_one_of_two_tickets_totals_both(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    _group(api, trip, 1, True)
+    out = [_opt("UA837", OUT, "500.00"), _opt("NH7", OUT, "550.00")]
+    await _check(test_session, trip, price="1100.00", boards=(out, [_opt("UA838", RET, "600.00")]))
+
+    detail = _pick(api, trip, 0, f"{OUT}:NH7").json()["data"]["trip"]
+
+    assert [(t["status"], t["price"]) for t in detail["tickets"]] == [("pricing", "550.00"), ("pricing", "600.00")]
+    assert detail["current_flight_price"] == "1150.00"
+
+
+@pytest.mark.asyncio
+async def test_going_back_to_an_earlier_pick_is_priced_again(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip)
+    _pick(api, trip, 0, f"{OUT}:UA837")
+    await _check(test_session, trip)
+    _pick(api, trip, 0, f"{OUT}:NH7")
+    await _check(test_session, trip, price="1510.00")
+
+    detail = _pick(api, trip, 0, f"{OUT}:UA837").json()["data"]["trip"]
+    assert (detail["tickets"][0]["status"], detail["tickets"][0]["price"]) == ("pricing", "1446.00")
+    assert detail["current_flight_price"] == "1446.00"
+
+    # Its check never lands: the earlier check of these flights stands, in the total too.
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    leg.picked_at = datetime.now(UTC) - timedelta(minutes=10)
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+    ticket.created_at = datetime.now(UTC) - timedelta(hours=1)
+    await test_session.commit()
+    detail = _detail(api, trip)["trip"]
+    assert (detail["tickets"][0]["status"], detail["current_flight_price"]) == ("ok", "1446.00")

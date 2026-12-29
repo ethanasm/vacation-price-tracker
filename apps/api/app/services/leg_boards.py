@@ -6,9 +6,10 @@ priced the current flights.
 """
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pydantic import ValidationError
@@ -183,16 +184,32 @@ def _series(history: list[Any], key: str) -> tuple[uuid.UUID | None, datetime | 
     return current, since
 
 
+def _being_priced(shape: TripShape, checked_at: datetime | None, now: datetime) -> bool:
+    """Whether a recent change still waits for its check.
+
+    A check prices every ticket together, so the whole trip waits at once.
+    ``checked_at`` is the newest check of the current flights. One from before
+    the last pick (the trip went back to flights it had earlier) does not count.
+    """
+    picked = [_aware(leg.picked_at) for leg in shape.legs if leg.picked_at is not None]
+    changes = picked + [_aware(ticket.created_at) for ticket in shape.tickets]
+    if not changes or now - max(changes) > timedelta(seconds=PRICING_GRACE_SECONDS):
+        return False
+    return checked_at is None or (bool(picked) and checked_at < max(picked))
+
+
 def _status(
     ticket: TripTicket,
     row: SnapshotTicketPrice | None,
     shape: TripShape,
     *,
     any_keyed: bool,
-    now: datetime,
+    pricing: bool,
 ) -> TripTicketOut:
     leg_ids = [leg.id for leg in shape.legs_of(ticket.id)]
     base = {"id": ticket.id, "position": ticket.position, "kind": ticket.kind, "leg_ids": leg_ids}
+    if pricing:
+        return TripTicketOut(**base, status="pricing")
     if row is not None:
         return TripTicketOut(
             **base,
@@ -203,16 +220,7 @@ def _status(
             priced_at=row.created_at,
             status=row.status if row.status in _KNOWN_STATUSES else "failed",  # type: ignore[arg-type]
         )
-    changes = [_aware(ticket.created_at)] + [
-        _aware(leg.picked_at) for leg in shape.legs_of(ticket.id) if leg.picked_at is not None
-    ]
-    if now - max(changes) <= timedelta(seconds=PRICING_GRACE_SECONDS):
-        status = "pricing"
-    elif not any_keyed:
-        status = "pending"
-    else:
-        status = "failed"
-    return TripTicketOut(**base, status=status)
+    return TripTicketOut(**base, status="failed" if any_keyed else "pending")
 
 
 def _board(
@@ -246,6 +254,57 @@ def _board(
         one_way_listed=any(o.price_kind == "one_way" or o.one_way_price is not None for o in options),
         options=options,
     )
+
+
+def _amount(option: Mapping[str, Any]) -> Decimal | None:
+    try:
+        amount = Decimal(str(option.get("price")))
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() and amount > 0 else None
+
+
+def _listed_price(
+    ticket: TripTicket,
+    shape: TripShape,
+    stored: Mapping[uuid.UUID, SnapshotLegOffers],
+    newest_snapshot_at: datetime | None,
+) -> Decimal | None:
+    """The fare the newest boards already list for exactly the ticket's current picks.
+
+    A picked option's price is the ticket's price when the option was priced
+    with the other legs' picks as they are now (``assumes``): a round trip's
+    return is the total with its outbound, and an outbound with no return
+    picked is the round trip from it. With nothing picked it is the first
+    leg's cheapest. None when no board lists that fare: it is never estimated.
+    """
+    legs = shape.legs_of(ticket.id)
+    picks = {str(index): leg.picked_key for index, leg in enumerate(legs) if leg.picked_key}
+    listed: list[tuple[datetime, Decimal]] = []
+    for index, leg in enumerate(legs):
+        if picks and leg.picked_key is None:
+            continue
+        if not picks and index > 0:
+            break
+        row = stored.get(leg.id)
+        # A board from before the ticket existed prices the legs grouped another way.
+        since = max(_aware(ticket.created_at), newest_snapshot_at or _aware(ticket.created_at))
+        if row is None or not isinstance(row.offers, list) or _aware(row.created_at) < since:
+            continue
+        others = {other: key for other, key in picks.items() if other != str(index)}
+        for option in row.offers:
+            if not isinstance(option, dict) or (leg.picked_key and option.get("key") != leg.picked_key):
+                continue
+            # On a multi-city ticket a "one_way" row is the flight sold on its own, not this ticket.
+            if ticket.kind == "multi_city" and option.get("price_kind") == "one_way":
+                continue
+            amount = _amount(option)
+            if amount is not None and (option.get("assumes") or {}) == others:
+                listed.append((_aware(row.created_at), amount))
+    if not listed:
+        return None
+    newest = max(at for at, _ in listed)
+    return min(amount for at, amount in listed if at == newest)
 
 
 def _own_fare(board: LegBoard | None, key: str | None) -> Decimal | None:
@@ -326,10 +385,15 @@ async def load_ticket_view(
         found = await session.execute(select(SnapshotTicketPrice).where(SnapshotTicketPrice.snapshot_id == current_id))
         rows = {row.ticket_id: row for row in found.scalars().all()}
     any_keyed = any(row.flight_basis_key is not None for row in history)
-    tickets = [_status(t, rows.get(t.id), shape, any_keyed=any_keyed, now=now) for t in shape.tickets]
+    checked_at = next((_aware(row.created_at) for row in history if row.id == current_id), None)
+    pricing = _being_priced(shape, checked_at, now)
+    tickets = [_status(t, rows.get(t.id), shape, any_keyed=any_keyed, pricing=pricing) for t in shape.tickets]
 
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None
+    for ticket, out in zip(shape.tickets, tickets, strict=True):
+        if out.status == "pricing":
+            out.price = _listed_price(ticket, shape, stored, newest_at)
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
     for leg, out in zip(shape.legs, legs, strict=True):

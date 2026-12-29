@@ -10,6 +10,7 @@ import {
   purchaseChanged,
   refetchInsights,
   refreshTripDetail,
+  storeTripDetail,
 } from '../trip-queries';
 
 function seeded(): QueryClient {
@@ -120,5 +121,20 @@ describe('call sites', () => {
   it('never invalidate or refetch a trip, trip list or insights key directly', () => {
     const offenders = files.filter((f) => MANUAL.test(readFileSync(f, 'utf8')));
     assert.deepEqual(offenders.map((f) => path.relative(root, f)), []);
+  });
+});
+
+describe('storeTripDetail', () => {
+  it("keeps a save's answer over a read that started before it", async () => {
+    const qc = seeded();
+    let land: (value: unknown) => void = () => {};
+    const read = qc
+      .fetchQuery({ queryKey: ['trip', 't1'], queryFn: () => new Promise((resolve) => (land = resolve)) })
+      .catch(() => undefined);
+    await storeTripDetail(qc, 't1', { pick: 'new' });
+    land({ pick: 'old' });
+    await read;
+    assert.deepEqual(qc.getQueryData(['trip', 't1']), { pick: 'new' });
+    qc.clear();
   });
 });

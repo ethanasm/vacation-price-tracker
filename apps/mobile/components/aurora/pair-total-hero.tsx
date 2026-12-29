@@ -17,11 +17,14 @@ export function PairTotalHero({
   label,
   trend,
   waiting = false,
+  updating = false,
 }: {
   total: number | null;
   label: string;
   trend: { percent: string; down: boolean } | null;
   waiting?: boolean;
+  /** The total is the last pick's, shown muted while the new pick is priced. */
+  updating?: boolean;
 }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
@@ -29,7 +32,7 @@ export function PairTotalHero({
   const size = display.byWidth?.[widthClass] ?? display.fontSize;
   const words = trend ? `${trend.percent.replace(/^[-+]/, '')} since the last check` : null;
   const unknown = waiting || total === null;
-  const below = waiting || (!unknown && trend !== null);
+  const below = waiting || updating || (!unknown && trend !== null);
   return (
     <View>
       <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
@@ -39,7 +42,7 @@ export function PairTotalHero({
         numberOfLines={1}
         adjustsFontSizeToFit
         style={{
-          color: unknown ? c.muted : c.ink,
+          color: unknown || updating ? c.muted : c.ink,
           fontFamily: tokens.font[display.weight],
           fontSize: size,
           lineHeight: Math.round(size * 1.05),
@@ -54,6 +57,10 @@ export function PairTotalHero({
       {waiting ? (
         <Text style={[styles.delta, { color: c.muted, fontFamily: tokens.font[700] }]}>
           Waiting for the first check.
+        </Text>
+      ) : updating ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.delta, { color: c.muted, fontFamily: tokens.font[700] }]}>
+          Updating for your new pick
         </Text>
       ) : !unknown && trend && words ? (
         <View

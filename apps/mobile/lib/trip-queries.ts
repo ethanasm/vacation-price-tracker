@@ -45,6 +45,15 @@ export function refreshTripDetail(queryClient: QueryClient, tripId: string): Pro
 }
 
 /**
+ * Shows the detail a save answered with. A read already on its way started
+ * before the save, so it is cancelled rather than let put the old trip back.
+ */
+export async function storeTripDetail<T>(queryClient: QueryClient, tripId: string, data: T): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: ['trip', tripId], exact: true });
+  queryClient.setQueryData(['trip', tripId], data);
+}
+
+/**
  * After a mark-bought or undo on the trip screen: the bought side leaves the
  * insight card and the list total changes, so everything is refetched. Settles
  * when the trip itself has.

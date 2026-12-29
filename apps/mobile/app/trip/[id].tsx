@@ -66,10 +66,12 @@ import {
   pruneBoardStarts,
   routeChain,
   separatedLeg as findSeparatedLeg,
+  shownBasisKey,
   shouldRequestBoard,
   needsOneWayLoad,
   oneWayLoadKey,
   ticketTripTotal,
+  withPick,
 } from '@/lib/leg-board';
 import { FEATURES_KEY } from '@/lib/features';
 import { useFeatures } from '@/components/use-features';
@@ -103,7 +105,7 @@ import { todayIso } from '@/lib/trip-form';
 import { pickLabel, sideRowCount, stayNights, tripFacts, tripLayout, type TripPanel } from '@/lib/trip-layout';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
-import { invalidateTrip, purchaseChanged, refreshTripDetail } from '@/lib/trip-queries';
+import { invalidateTrip, purchaseChanged, refreshTripDetail, storeTripDetail } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
@@ -248,7 +250,8 @@ export default function TripDetailScreen(): React.JSX.Element {
     );
   }
 
-  if (query.isError || !query.data) {
+  // A failed re-read keeps the trip already on screen.
+  if (!query.data) {
     return (
       <TripStatusScreen onBack={() => router.back()}>
         <View style={[styles.panel, styles.emptyBox, { backgroundColor: c.surface }]}>
@@ -419,6 +422,13 @@ function TripDetailBody({
   const ticketBasisKey =
     features.multiCityTrips && !legsRefused && trackedSides(trip).trackFlights ? (trip.flight_basis_key ?? null) : null;
   const onTicketPath = ticketBasisKey !== null;
+  // The flights the verdict and chart describe (see shownBasisKey). Adjusted during render.
+  const pricingNow = onTicketPath && isPricing(trip.tickets ?? []);
+  const [settledBasisKey, setSettledBasisKey] = React.useState<string | null>(null);
+  if (!pricingNow && settledBasisKey !== ticketBasisKey) setSettledBasisKey(ticketBasisKey);
+  const seriesKey = shownBasisKey(history, ticketBasisKey, settledBasisKey, pricingNow);
+  // A new pick with no fare listed for it yet: the last total stays, muted, until its check lands.
+  const priceUpdating = pricingNow && (trip.tickets ?? []).some((t) => t.status === 'pricing' && t.price == null);
   // The tickets' prices summed: the flight side the hero, verdict and chart use.
   const ticketFlightPrice = onTicketPath ? parsePrice(trip.current_flight_price) : null;
   const legChange = useMutation({
@@ -426,10 +436,10 @@ function TripDetailBody({
       change.separate === undefined
         ? api.pickFlight(trip.id, change.legId, change.key ?? null)
         : api.setLegGrouping(trip.id, change.legId, change.separate),
-    onSuccess: (data) => {
-      queryClient.setQueryData(['trip', trip.id], data);
-    },
+    onSuccess: (data) => storeTripDetail(queryClient, trip.id, data),
     onError: (err) => {
+      // The save may have gone through without its answer: read what the server has.
+      void refreshTripDetail(queryClient, trip.id);
       if (err instanceof ApiError && err.status === 409) {
         // Picking was turned off: fall back to the combinations list at once.
         setLegsRefused(true);
@@ -439,6 +449,9 @@ function TripDetailBody({
     },
   });
   const busyLegId = legChange.isPending ? (legChange.variables?.legId ?? null) : null;
+  // The rows show the pick being saved over whatever the server last said.
+  const saving = legChange.isPending ? legChange.variables : undefined;
+  const rowsTrip = saving && saving.separate === undefined ? withPick(trip, saving.legId, saving.key ?? null) : trip;
 
   // A multi-city leg's board fills in the background on request: opening a
   // row whose board is partial or stale asks once, then the trip is
@@ -539,7 +552,7 @@ function TripDetailBody({
   const [requestedView, setRequestedView] = React.useState<ChartView>('total');
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
   // On the ticket path the chart starts again with the current flights.
-  const chartHistory = ticketBasisKey ? flightSeries(history, ticketBasisKey) : history;
+  const chartHistory = seriesKey ? flightSeries(history, seriesKey) : history;
   const chart = buildChartSeries(chartHistory, tripTotal, hotelTotal, {
     selectedFlightKey,
     selectedHotelKey,
@@ -554,7 +567,7 @@ function TripDetailBody({
     trackFlights,
     trackHotels,
     now: new Date(),
-    flightBasisKey: ticketBasisKey,
+    flightBasisKey: seriesKey,
   });
   // Google's flight-route band is about flights: hidden once they aren't tracked.
   const routeInsights = latestRouteInsights(history, { trackFlights });
@@ -669,7 +682,7 @@ function TripDetailBody({
       </View>
     </Panel>
   ) : (
-    <Panel>
+    <Panel centered={layout.pickBesideVerdict}>
       <PairTotalHero
         total={heroTotal}
         label={
@@ -678,6 +691,7 @@ function TripDetailBody({
             : pickLabel(trackFlights, trackHotels)
         }
         waiting={awaitingInitialFetch && noPrices}
+        updating={priceUpdating}
         trend={pairTrend(history, {
           selectedFlightKey,
           selectedHotelKey,
@@ -765,9 +779,11 @@ function TripDetailBody({
           <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
         ) : null}
       </View>
-      {onTicketPath && trip.flight_series_since ? (
+      {onTicketPath && (trip.flight_series_since || seriesKey !== ticketBasisKey) ? (
         <Text style={[styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
-          {`Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`}
+          {trip.flight_series_since
+            ? `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`
+            : 'Updating for your new pick'}
         </Text>
       ) : null}
       {chart.points.length > 0 ? (
@@ -840,7 +856,7 @@ function TripDetailBody({
             </Text>
           </View>
           <LegRows
-            trip={trip}
+            trip={rowsTrip}
             busyLegId={busyLegId}
             onPick={(legId, key) => legChange.mutate({ legId, key })}
             onGrouping={(legId, separate) => legChange.mutate({ legId, separate })}
@@ -1009,11 +1025,17 @@ function TripDetailBody({
 /** Pick column beside the verdict (wf.css `.trip.full` columns). */
 const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expanded: 264, wide: 360 };
 
-/** A flat surface panel (wf.css `.panel`). */
-function Panel({ children }: { children: React.ReactNode }): React.JSX.Element {
+/** A flat surface panel (wf.css `.panel`). `centered` fills the row it shares with a taller one, its content in the middle. */
+function Panel({ children, centered = false }: { children: React.ReactNode; centered?: boolean }): React.JSX.Element {
   const { tokens } = useTheme();
   return (
-    <View style={[styles.panel, { backgroundColor: tokens.color.surface, borderRadius: tokens.radius.panel }]}>
+    <View
+      style={[
+        styles.panel,
+        centered ? styles.panelCentered : null,
+        { backgroundColor: tokens.color.surface, borderRadius: tokens.radius.panel },
+      ]}
+    >
       {children}
     </View>
   );
@@ -1232,6 +1254,7 @@ const styles = StyleSheet.create({
   start: { alignItems: 'flex-start' },
   stack: { gap: 16 },
   panel: { padding: 16 },
+  panelCentered: { flexGrow: 1, justifyContent: 'center' },
   overscroll: { position: 'absolute', left: 0, right: 0, top: -600, height: 600 },
   band: { paddingBottom: 18 },
   bandTop: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },

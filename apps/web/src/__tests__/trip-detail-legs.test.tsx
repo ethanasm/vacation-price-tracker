@@ -4,7 +4,10 @@ import { Suspense } from "react";
 
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
-jest.mock("@/lib/sse-provider", () => ({ useSSEContextOptional: () => null }));
+const mockMute = jest.fn();
+const mockUnmute = jest.fn();
+const mockSse = { priceUpdates: [], muteTripToasts: mockMute };
+jest.mock("@/lib/sse-provider", () => ({ useSSEContextOptional: () => mockSse }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("recharts", () => ({
   LineChart: ({ children, data }: { children: React.ReactNode; data: { day: string }[] }) => (
@@ -166,6 +169,7 @@ async function renderPage() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockMute.mockReturnValue(mockUnmute);
   mockFeatures.multiCityTrips = true;
   getDetails.mockResolvedValue({ data: { trip: TRIP, price_history: HISTORY } });
 });
@@ -197,6 +201,140 @@ test("a pick replaces the trip with the response", async () => {
   });
   expect(pickFlight).toHaveBeenCalledWith("t1", "leg-0", "2027-05-04:NH7");
   await waitFor(() => expect(screen.getByTestId("leg-row-0")).toHaveTextContent("NH7"));
+});
+
+describe("a new pick on a round trip", () => {
+  /** The server's answer to picking NH7: its check is running. */
+  function pricingTrip(price: string | null, stale: boolean) {
+    const trip = JSON.parse(JSON.stringify(TRIP));
+    trip.legs[0].picked_key = "2027-05-04:NH7";
+    trip.legs[0].picked_label = "NH7";
+    trip.legs[1].board.stale = stale;
+    trip.tickets[0] = { ...trip.tickets[0], status: "pricing", price };
+    if (price) trip.current_flight_price = price;
+    trip.flight_basis_key = "k3";
+    trip.flight_series_since = null;
+    return trip;
+  }
+
+  async function pickNh7() {
+    await renderPage();
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-option-0-1"));
+    });
+  }
+
+  afterEach(() => jest.useRealTimers());
+
+  test("shows as picked before the server answers, without dimming the list", async () => {
+    pickFlight.mockReturnValue(new Promise(() => {}));
+    await pickNh7();
+    expect(screen.getByTestId("leg-option-0-1")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("leg-row-0")).toHaveTextContent("NH7");
+    expect(screen.getByTestId("leg-option-0-1").className).not.toContain("opacity");
+  });
+
+  test("shows its listed price at once and keeps the chart until its check lands", async () => {
+    pickFlight.mockResolvedValue({ trip: pricingTrip("1510.00", true), price_history: HISTORY });
+    await pickNh7();
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("$1,510");
+    expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("$1,510");
+    expect(screen.queryByText("Pricing")).not.toBeInTheDocument();
+    // The outbounds' prices still hold: no line, no dimming.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2027-05-06,2027-05-07");
+    expect(screen.getByText("Updating for your new pick")).toBeInTheDocument();
+    expect(mockMute).toHaveBeenCalledWith("t1");
+    // The returns were priced for the other outbound.
+    fireEvent.click(screen.getByTestId("leg-row-1"));
+    expect(screen.getByRole("status")).toHaveTextContent("Getting return prices for NH7. This takes a few seconds");
+  });
+
+  test("the check's prices replace them and the toasts come back", async () => {
+    jest.useFakeTimers();
+    pickFlight.mockResolvedValue({ trip: pricingTrip("1510.00", true), price_history: HISTORY });
+    await pickNh7();
+    const done = pricingTrip("1499.00", false);
+    done.tickets[0].status = "ok";
+    done.current_flight_price = "1499.00";
+    getDetails.mockResolvedValue({ data: { trip: done, price_history: [snap("08", "k3", "1499"), ...HISTORY] } });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("$1,499");
+    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2027-05-08");
+    expect(mockUnmute).toHaveBeenCalled();
+  });
+
+  test("with no listed price the last total stays, marked as updating", async () => {
+    pickFlight.mockResolvedValue({ trip: pricingTrip(null, true), price_history: HISTORY });
+    await pickNh7();
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("$1,446");
+    expect(within(screen.getByTestId("pair-hero")).getByRole("status")).toHaveTextContent("Updating for your new pick");
+  });
+
+  test("a read overtaken by a pick does not put the old pick back", async () => {
+    jest.useFakeTimers();
+    getDetails.mockResolvedValue({ data: { trip: pricingTrip("1510.00", false), price_history: HISTORY } });
+    await renderPage();
+    let land: (value: unknown) => void = () => {};
+    getDetails.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    const repicked = pricingTrip("1446.00", false);
+    repicked.legs[0].picked_key = "2027-05-04:UA837";
+    pickFlight.mockResolvedValue({ trip: repicked, price_history: HISTORY });
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-option-0-0"));
+    });
+    await act(async () => {
+      land({ data: { trip: pricingTrip("1510.00", false), price_history: HISTORY } });
+    });
+    expect(screen.getByTestId("leg-option-0-0")).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("a pick that could not be saved goes back to what the server has", async () => {
+    pickFlight.mockRejectedValue(new TypeError("Failed to fetch"));
+    await pickNh7();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't save that. Try again");
+    await waitFor(() => expect(screen.getByTestId("leg-option-0-1")).toHaveAttribute("aria-checked", "false"));
+  });
+
+  test("a pick that could not be saved is undone even when the page can't be read again", async () => {
+    await renderPage();
+    pickFlight.mockRejectedValue(new TypeError("Failed to fetch"));
+    getDetails.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-option-0-1"));
+    });
+    expect(screen.getByTestId("leg-option-0-1")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("leg-row-0")).toHaveTextContent("Cheapest today");
+  });
+
+  test("a read that lands while a pick is being saved does not hide it, and other rows wait", async () => {
+    jest.useFakeTimers();
+    const before = pricingTrip("1510.00", false);
+    getDetails.mockResolvedValue({ data: { trip: before, price_history: HISTORY } });
+    await renderPage();
+    pickFlight.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-option-0-0"));
+    });
+    const reads = getDetails.mock.calls.length;
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(getDetails.mock.calls.length).toBe(reads + 1);
+    expect(screen.getByTestId("leg-option-0-0")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("leg-row-1"));
+    fireEvent.click(screen.getByTestId("leg-option-1-0"));
+    expect(pickFlight).toHaveBeenCalledTimes(1);
+  });
 });
 
 test("shows the server message when a pick is refused", async () => {

@@ -21,6 +21,9 @@ import {
   providerTag,
   ticketHeading,
   ticketPriceShown,
+  pricingListText,
+  shownBasisKey,
+  withPick,
   routeChain,
   rowSummary,
   itinerarySteps,
@@ -235,7 +238,8 @@ test("a ticket's price shows when every flight on it is priced", () => {
   expect(ticketPriceShown(priced, ["cheapest", "picked"])).toBe("price");
   expect(ticketPriceShown(priced, ["picked", "loading_board", "stale_return"])).toBe("price");
   expect(ticketPriceShown(priced, ["picked", "pricing"])).toBe("pricing");
-  expect(ticketPriceShown(ticket({ status: "pricing", price: "860.00" }), ["loading_board"])).toBe("pricing");
+  expect(ticketPriceShown(ticket({ status: "pricing", price: "860.00" }), ["loading_board"])).toBe("price");
+  expect(ticketPriceShown(ticket({ status: "pricing", price: null }), ["loading_board"])).toBe("pricing");
   expect(ticketPriceShown(priced, ["picked", "pick_not_listed"])).toBeNull();
   expect(ticketPriceShown(priced, ["failed", "failed"])).toBeNull();
   expect(ticketPriceShown(ticket({ price: null }), ["cheapest"])).toBeNull();
@@ -467,4 +471,45 @@ describe("flights sold separately on a two-flight ticket", () => {
       "Total on two tickets",
     ]);
   });
+});
+
+test("while pricing, only a list priced for another pick says it is updating", () => {
+  const pricing = ticket({ status: "pricing" });
+  const stale = leg({ board: board(["k"], { stale: true }) });
+  expect(pricingListText(leg(), pricing)).toBe(null);
+  expect(pricingListText(stale, pricing, "NH7")).toBe("Getting return prices for NH7. This takes a few seconds");
+  expect(pricingListText(stale, pricing)).toBe("Getting return prices for your new pick. This takes a few seconds");
+  expect(pricingListText(stale, ticket())).toBe(null);
+  expect(pricingListText(leg(), ticket({ status: "pricing", kind: "one_way" }))).toBe(null);
+  expect(pricingListText(leg(), ticket({ status: "pricing", kind: "multi_city" }))).toBe(
+    "Getting prices with your new pick. This takes up to a minute",
+  );
+  expect(pricingListText(leg(), undefined)).toBe(null);
+});
+
+test("while pricing, a stale return names no flight unless one is picked", () => {
+  const stale = board(["k"], { stale: true });
+  expect(legRowState(leg({ board: stale }), ticket({ status: "pricing" }), false)).toBe("stale_return");
+  expect(legRowState(leg({ board: stale, picked_key: "k" }), ticket({ status: "pricing" }), false)).toBe("pricing");
+});
+
+test("withPick shows a pick on its leg only", () => {
+  const trip = { name: "T", legs: [leg({ id: "a" }), leg({ id: "b" })] };
+  const picked = withPick(trip, "a", "k");
+  expect(picked.name).toBe("T");
+  expect(picked.legs[0].picked_key).toBe("k");
+  expect(picked.legs[0].picked_label).toBe("k");
+  expect(picked.legs[1]).toBe(trip.legs[1]);
+  expect(withPick(trip, "a", "gone").legs[0].picked_label).toBe("gone");
+  expect(withPick(picked, "a", null).legs[0].picked_label).toBe(null);
+  expect(withPick<{ legs?: TripLegDetail[] }>({}, "a", "k").legs?.length).toBe(0);
+});
+
+test("the verdict and chart keep the last flights until the new pick has a check", () => {
+  const history = [{ flight_basis_key: "old" }];
+  expect(shownBasisKey(history, "new", "old", true)).toBe("old");
+  expect(shownBasisKey([{ flight_basis_key: "new" }, ...history], "new", "old", true)).toBe("new");
+  expect(shownBasisKey(history, "new", "old", false)).toBe("new");
+  expect(shownBasisKey(history, "new", null, true)).toBe("new");
+  expect(shownBasisKey(history, null, "old", true)).toBe(null);
 });
