@@ -36,6 +36,7 @@ export { default as ExternalLink } from 'lucide-react-native/icons/external-link
 export { default as EyeOff } from 'lucide-react-native/icons/eye-off';
 export { default as FileText } from 'lucide-react-native/icons/file-text';
 export { default as Hotel } from 'lucide-react-native/icons/hotel';
+export { default as LogOut } from 'lucide-react-native/icons/log-out';
 export { default as Mail } from 'lucide-react-native/icons/mail';
 export { default as MessageCircle } from 'lucide-react-native/icons/message-circle';
 export { default as Pause } from 'lucide-react-native/icons/pause';

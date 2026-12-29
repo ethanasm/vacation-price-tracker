@@ -234,7 +234,8 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 `push_notifications`, `beta_optimizer`, `multi_city_trips`) live in the DB
 `feature_flags` table (`app/core/feature_flags.py`), seeded on startup (all
 disabled except `multi_city_trips`, which seeds on) and toggled at runtime (no
-redeploy) — not env vars. Clients read the ones that change screens from
+redeploy) — not env vars. The worker looks for price drops when either
+notification flag is on, so push works with email off. Clients read the ones that change screens from
 `GET /v1/features`. Two more flags are kill switches that default to **on**:
 `chat` (assistant + AI insights summary) and `manual_refresh` (the refresh
 buttons and the chat refresh tool). String-valued operator settings (currently

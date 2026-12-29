@@ -272,3 +272,49 @@ async def test_dead_tokens_are_pruned(session_factory):
     async with session_factory() as session:
         remaining = (await session.execute(select(notif.DeviceToken.expo_push_token))).scalars().all()
     assert remaining == ["ExponentPushToken[live]"]
+
+
+@pytest.mark.asyncio
+async def test_push_payload_matches_what_the_app_reads():
+    # The other half of this contract is apps/mobile/lib/notifications.ts: the
+    # trip_id key a tap opens, and the Android channel and category it creates.
+    trip_id = uuid.uuid4()
+    outbox = notif.NotificationOutbox(
+        user_id=uuid.uuid4(), trip_id=trip_id, snapshot_id=uuid.uuid4(), new_price=Decimal("680.00")
+    )
+    trip = notif.Trip(id=trip_id, user_id=outbox.user_id, name="Maui")
+    devices = [
+        notif.DeviceToken(user_id=outbox.user_id, expo_push_token="ExponentPushToken[i]", platform="ios"),
+        notif.DeviceToken(user_id=outbox.user_id, expo_push_token="ExponentPushToken[a]", platform="android"),
+    ]
+    send_mock = AsyncMock(return_value=[{"status": "ok"}, {"status": "ok"}])
+    with (
+        patch.object(notif, "is_feature_enabled", AsyncMock(return_value=True)),
+        patch.object(notif, "_load_push_context", AsyncMock(return_value=(outbox, trip, devices))),
+        patch.object(notif.ExpoPushClient, "send", send_mock),
+    ):
+        assert await notif.send_push_notification_activity(str(outbox.snapshot_id)) == 2
+
+    ios, android = send_mock.call_args.args[0]
+    for message in (ios, android):
+        assert message["data"] == {"trip_id": str(trip_id)}
+        assert message["sound"] == "default"
+        assert message["priority"] == "high"
+    assert "channelId" not in ios and "categoryId" not in ios
+    assert android["channelId"] == "price-drops"
+    assert android["categoryId"] == "price-drop"
+
+
+@pytest.mark.asyncio
+async def test_rejected_messages_are_logged_with_expo_error_codes(session_factory, caplog):
+    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
+    send_mock = AsyncMock(return_value=[{"status": "error", "details": {"error": "InvalidCredentials"}}])
+    with patch.object(notif.ExpoPushClient, "send", send_mock), caplog.at_level("ERROR"):
+        await notif.send_push_notification_activity(str(snapshot_id))
+
+    rejected = [r for r in caplog.records if getattr(r, "event", "") == "notifications.push.rejected"]
+    assert [r.error_codes for r in rejected] == [["InvalidCredentials"]]
+    # Bad credentials are the operator's problem: the device stays registered.
+    async with session_factory() as session:
+        remaining = (await session.execute(select(notif.DeviceToken.expo_push_token))).scalars().all()
+    assert remaining == ["ExponentPushToken[a]"]

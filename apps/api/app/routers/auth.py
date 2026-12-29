@@ -38,6 +38,7 @@ class UserResponse(BaseModel):
     id: str
     email: str
     email_notifications_enabled: bool = True
+    push_notifications_enabled: bool = True
     is_admin: bool = False
 
 
@@ -47,6 +48,7 @@ def _user_response(user: "User") -> UserResponse:
         id=str(user.id),
         email=user.email,
         email_notifications_enabled=user.email_notifications_enabled,
+        push_notifications_enabled=user.push_notifications_enabled,
         is_admin=is_admin_email(user.email),
     )
 
@@ -504,6 +506,7 @@ async def refresh_token(
                 id=str(user.id),
                 email=user.email,
                 email_notifications_enabled=user.email_notifications_enabled,
+                push_notifications_enabled=user.push_notifications_enabled,
             ),
         )
 

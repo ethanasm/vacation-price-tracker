@@ -2260,6 +2260,11 @@ export interface components {
              */
             email_notifications_enabled: boolean;
             /**
+             * Push Notifications Enabled
+             * @default true
+             */
+            push_notifications_enabled: boolean;
+            /**
              * Is Admin
              * @default false
              */

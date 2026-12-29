@@ -167,7 +167,10 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
     """
     snapshot_uuid = uuid.UUID(snapshot_id)
     async with AsyncSessionLocal() as session:
-        if not await is_feature_enabled(session, FeatureFlags.EMAIL_NOTIFICATIONS):
+        # Either channel needs the outbox row: the digest drains it and the push
+        # activity reads it.
+        email_on = await is_feature_enabled(session, FeatureFlags.EMAIL_NOTIFICATIONS)
+        if not email_on and not await is_feature_enabled(session, FeatureFlags.PUSH_NOTIFICATIONS):
             return False
 
         snapshot = await session.get(PriceSnapshot, snapshot_uuid)
@@ -254,6 +257,9 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 new_price=price,
                 threshold_value=None if converted_any_drop else threshold_value,
                 threshold_note=effective.reason,
+                # With email off there is no digest to wait for. Left pending, the
+                # row would go out as a stale email the day email is turned on.
+                status=NotificationStatus.PENDING if email_on else NotificationStatus.SENT,
             )
         )
         rule.last_notified_price = price
@@ -317,6 +323,38 @@ def _format_push(trip_name: str, new_price: Decimal, threshold_type: ThresholdTy
     return title, body
 
 
+# Must match PRICE_DROP_CHANNEL_ID / PRICE_DROP_CATEGORY_ID in
+# apps/mobile/lib/notifications.ts, which creates both on the device.
+_ANDROID_CHANNEL_ID = "price-drops"
+_ANDROID_CATEGORY_ID = "price-drop"
+
+
+def _push_message(device: DeviceToken, title: str, body: str, trip_id: uuid.UUID) -> ExpoPushMessage:
+    """One device's message. ``data.trip_id`` is what a tap opens in the app."""
+    message: ExpoPushMessage = {
+        "to": device.expo_push_token,
+        "title": title,
+        "body": body,
+        "data": {"trip_id": str(trip_id)},
+        "sound": "default",
+        "priority": "high",
+    }
+    if device.platform == "android":
+        message["channelId"] = _ANDROID_CHANNEL_ID
+        message["categoryId"] = _ANDROID_CATEGORY_ID
+    return message
+
+
+def _ticket_errors(tickets: list[dict]) -> list[str]:
+    """Expo's error code for every rejected message, dead tokens aside."""
+    codes = [
+        (ticket.get("details") or {}).get("error") or "unknown"
+        for ticket in tickets
+        if isinstance(ticket, dict) and ticket.get("status") == "error"
+    ]
+    return [code for code in codes if code != "DeviceNotRegistered"]
+
+
 def _dead_tokens_from_tickets(messages: list[ExpoPushMessage], tickets: list[dict]) -> list[str]:
     """Return the push tokens Expo reported as ``DeviceNotRegistered``.
 
@@ -367,15 +405,7 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
             return 0
 
         title, body = _format_push(trip.name, outbox.new_price, outbox.threshold_type)
-        messages: list[ExpoPushMessage] = [
-            {
-                "to": device.expo_push_token,
-                "title": title,
-                "body": body,
-                "data": {"trip_id": str(trip.id)},
-            }
-            for device in devices
-        ]
+        messages = [_push_message(device, title, body, trip.id) for device in devices]
 
     # Network send is outside the DB session (no row writes needed for the send).
     try:
@@ -395,6 +425,19 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
 
     # Prune tokens Expo reports as unregistered so dead devices don't linger.
     await _prune_dead_tokens(_dead_tokens_from_tickets(messages, tickets))
+
+    errors = _ticket_errors(tickets)
+    if errors:
+        logger.error(
+            "Expo rejected push messages",
+            extra={
+                "event": "notifications.push.rejected",
+                "trip_id": str(trip.id),
+                "user_id": str(outbox.user_id),
+                "count": len(errors),
+                "error_codes": sorted(set(errors)),
+            },
+        )
 
     logger.info(
         "Sent push notifications",

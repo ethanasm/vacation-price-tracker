@@ -982,3 +982,29 @@ def test_hotel_threshold_still_compares_across_a_basis_key_change():
     assert wn._comparable_previous_price(
         _keyed_snapshot("k2", "1200"), previous, ThresholdType.HOTEL_TOTAL, EMPTY_EXCLUSIONS
     ) == Decimal("900")
+
+
+@pytest.mark.asyncio
+async def test_evaluate_runs_for_push_alone_without_queueing_an_email(session_factory):
+    await _set_email_flag(session_factory, False)
+    async with session_factory() as session:
+        await set_feature_flag(session, FeatureFlags.PUSH_NOTIFICATIONS, True)
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    snap_id = await _add_snapshot(session_factory, trip_id, total=1500, created_at=BASE_TIME)
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is True
+    rows = await _outbox_rows(session_factory, trip_id)
+    assert [row.status for row in rows] == [NotificationStatus.SENT]
+
+    # Turning email on later must not send this drop as a stale digest.
+    await _set_email_flag(session_factory, True)
+    assert await wn.get_pending_digest_user_ids() == []
+
+
+@pytest.mark.asyncio
+async def test_evaluate_skips_when_both_channels_are_off(session_factory):
+    await _set_email_flag(session_factory, False)
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    snap_id = await _add_snapshot(session_factory, trip_id, total=1500, created_at=BASE_TIME)
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
