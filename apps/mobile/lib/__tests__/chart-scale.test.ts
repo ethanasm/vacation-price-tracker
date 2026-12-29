@@ -31,9 +31,9 @@ describe('dayPositions', () => {
 describe('lowestPoint', () => {
   const total = (r: { total?: number }) => r.total;
 
-  it('finds the lowest price on the latest day it was seen', () => {
+  it('finds the lowest price on the first day it was seen', () => {
     const rows = [row('a', 300), row('b', 200), row('c'), row('d', 200), row('e', 250)];
-    assert.deepEqual(lowestPoint(rows, total), { point: rows[3], value: 200 });
+    assert.deepEqual(lowestPoint(rows, total), { point: rows[1], value: 200 });
   });
 
   it('marks nothing on a flat line, one point or no prices', () => {

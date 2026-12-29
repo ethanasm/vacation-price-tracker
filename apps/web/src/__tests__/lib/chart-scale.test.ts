@@ -29,6 +29,10 @@ describe("fittedTicks", () => {
     expect(fittedTicks([412, 588])).toEqual([450, 500, 550]);
   });
 
+  it("never steps by less than a dollar", () => {
+    expect(fittedTicks([88, 90])).toEqual([88, 89, 90]);
+  });
+
   it("falls back to the one price there is", () => {
     expect(fittedTicks([200, 200])).toEqual([200]);
   });
@@ -37,9 +41,9 @@ describe("fittedTicks", () => {
 describe("lowestPoint", () => {
   const total = (r: { total?: number }) => r.total;
 
-  it("finds the lowest price on the latest day it was seen", () => {
+  it("finds the lowest price on the first day it was seen", () => {
     const rows = [row("a", 300), row("b", 200), row("c"), row("d", 200), row("e", 250)];
-    expect(lowestPoint(rows, total)).toEqual({ point: rows[3], value: 200 });
+    expect(lowestPoint(rows, total)).toEqual({ point: rows[1], value: 200 });
   });
 
   it("marks nothing on a flat line, one point or no prices", () => {

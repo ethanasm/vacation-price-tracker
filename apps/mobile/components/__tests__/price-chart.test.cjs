@@ -396,4 +396,30 @@ describe('PriceChart (scale, gaps, lowest and alert price)', () => {
     assert.equal(far.root.findAllByProps({ testID: 'chart-alert-line' }).length, 0);
     assert.ok(texts(far).includes('Alert below $5,000'));
   });
+
+  it('a day without a total, and a Now without one, plot nothing', () => {
+    const holes = [
+      pts[0],
+      { day: '2026-12-03', label: 'Dec 3', hotel: 2000 },
+      { ...pts[1], day: '2026-12-04', label: 'Dec 4' },
+      { label: 'Now', nowDay: '2026-12-05', hotel: 2000 },
+    ];
+    const r = render(make({ points: holes, nowLabel: null }));
+    const link = r.root.findByProps({ testID: 'chart-gaps' });
+    assert.equal(link.props.d.match(/M/g).length, 1);
+    assert.equal(r.root.findAll((n) => n.type === 'svg-circle' && n.props.r === 3).length, 2);
+    assert.ok(texts(r).includes('Lowest $14,758, Dec 4'));
+  });
+
+  it("Google's history stops at a first check made today", () => {
+    const r = render(
+      make({
+        points: [{ ...pts[3] }],
+        view: 'flight',
+        routeInsights: { history: [['2026-12-12', 13000], ['2026-12-13', 13100], ['2026-12-14', 9000]] },
+      }),
+    );
+    const dotted = paths(r).find((p) => p.props.strokeDasharray === '1 4');
+    assert.equal(dotted.props.d.match(/[ML]/g).length, 2);
+  });
 });

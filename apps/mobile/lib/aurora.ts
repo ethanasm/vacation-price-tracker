@@ -431,10 +431,12 @@ export interface ChartPoint {
   label: string;
   /** Google's route-history price on a day before tracking began (see mergeRouteHistory). */
   routeHistory?: number;
-  total: number;
-  hotel: number;
-  /** Cheapest flight seen that day (the dashed "Flight (min)" series). */
-  minFlight: number;
+  /** Unset when the day's checks missed a tracked side: one side alone is not the trip's total. */
+  total?: number;
+  /** Cheapest hotel that day; unset when its checks have none. */
+  hotel?: number;
+  /** Cheapest flight seen that day (the dashed "Flight (min)" series); unset when its checks have none. */
+  minFlight?: number;
   /** The selected round trip's price that day (carried forward across gaps). */
   selectedFlight?: number;
   /** The selected hotel's price that day (carried forward across gaps). */
@@ -477,6 +479,8 @@ export interface ChartSeriesOptions {
   nowSelectedHotel?: number | null;
   /** Cheapest hotel offer price on the same raw basis; defaults to `currentHotel`. */
   nowCheapestHotel?: number | null;
+  /** The trip tracks flights and a hotel, so a check with one of them is not a total. */
+  bothSides?: boolean;
   /** The viewer's current day (YYYY-MM-DD), where the Now point sits. Defaults to today. */
   today?: string;
   /**
@@ -528,10 +532,11 @@ export function selectedOfferDailyMin<T>(
  */
 export function buildChartSeries(
   history: PriceSnapshot[],
-  currentTotal: number,
+  /** Null while the trip has no total: the Now point then has none either. */
+  currentTotal: number | null,
   currentHotel: number,
   options: ChartSeriesOptions = {},
-): { points: ChartPoint[]; nowLabel: string; view: ChartView } {
+): { points: ChartPoint[]; nowLabel: string | null; view: ChartView } {
   const {
     selectedFlightKey,
     selectedHotelKey,
@@ -543,8 +548,13 @@ export function buildChartSeries(
   } = options;
   const cheapestByDay = new Map<
     string,
-    { total: number; hotel: number; flight: number; provider: string | null }
+    { total: number; hotel?: number; flight?: number; partial: boolean; provider: string | null }
   >();
+  // On a trip that tracks both sides, a check that missed one is no total. (When
+  // no check ever had both, the side there is stands as the total, as in the hero.)
+  const needBoth =
+    options.bothSides === true &&
+    history.some((s) => parsePrice(s.flight_price) !== null && parsePrice(s.hotel_price) !== null);
   const snapshotsByDay = new Map<string, PriceSnapshot[]>();
   for (const snap of history) {
     const day = localDayKey(snap.created_at);
@@ -553,13 +563,15 @@ export function buildChartSeries(
     const hotelPrice = parsePrice(snap.hotel_price);
     // No priced component at all = a degraded provider response, not a $0 trip.
     if (flightPrice === null && hotelPrice === null) continue;
-    const flight = flightPrice ?? 0;
-    const hotel = hotelPrice ?? 0;
-    const total = flight + hotel;
+    const partial = needBoth && (flightPrice === null || hotelPrice === null);
+    const flight = flightPrice ?? (partial ? undefined : 0);
+    const hotel = hotelPrice ?? (partial ? undefined : 0);
+    const total = (flight ?? 0) + (hotel ?? 0);
     snapshotsByDay.set(day, [...(snapshotsByDay.get(day) ?? []), snap]);
     const existing = cheapestByDay.get(day);
-    if (!existing || total < existing.total) {
-      cheapestByDay.set(day, { total, hotel, flight, provider: snap.provider ?? null });
+    const better = existing && (existing.partial === partial ? total < existing.total : existing.partial);
+    if (!existing || better) {
+      cheapestByDay.set(day, { total, hotel, flight, partial, provider: snap.provider ?? null });
     }
   }
   const days = [...cheapestByDay.keys()].sort((a, b) => a.localeCompare(b));
@@ -569,8 +581,9 @@ export function buildChartSeries(
   const points: ChartPoint[] = days.map((day) => {
     const v = cheapestByDay.get(day) as {
       total: number;
-      hotel: number;
-      flight: number;
+      hotel?: number;
+      flight?: number;
+      partial: boolean;
       provider: string | null;
     };
     const daySnapshots = snapshotsByDay.get(day) ?? [];
@@ -610,7 +623,7 @@ export function buildChartSeries(
     return {
       day,
       label: dayLabel(day),
-      total: v.total,
+      total: v.partial ? undefined : v.total,
       hotel: v.hotel,
       minFlight: v.flight,
       selectedFlight,
@@ -620,20 +633,26 @@ export function buildChartSeries(
   });
 
   const lastDay = points[points.length - 1];
-  // A check made today is the Now point: one day is one place on the x-axis.
-  const checkedToday = lastDay !== undefined && lastDay.day === today;
+  // A check made today is the Now point: one day is one place on the x-axis. It
+  // keeps its own point when it says something else (an earlier check today was
+  // cheaper, or there is no total now).
+  const checkedToday =
+    lastDay !== undefined &&
+    lastDay.day === today &&
+    currentTotal !== null &&
+    (lastDay.total === undefined || Math.round(lastDay.total) === Math.round(currentTotal));
   if (checkedToday) points.pop();
   points.push({
     label: 'Now',
     nowDay: today,
     ...(checkedToday ? { provider: lastDay.provider } : {}),
-    total: currentTotal,
+    total: currentTotal ?? undefined,
     hotel: nowCheapestHotel ?? currentHotel,
     // Without a key the days already price the picked flights (the ticket path),
     // so their price now continues that line rather than starting another.
     minFlight:
       (selectedFlightKey ? null : nowSelectedFlight) ??
-      (lastDay ? lastDay.minFlight : Math.max(currentTotal - currentHotel, 0)),
+      (lastDay ? lastDay.minFlight : Math.max((currentTotal ?? 0) - currentHotel, 0)),
     selectedFlight: selectedFlightKey ? (nowSelectedFlight ?? lastSelectedFlight ?? undefined) : undefined,
     selectedHotel: nowSelectedHotel ?? lastSelectedHotel ?? undefined,
   });
@@ -645,7 +664,8 @@ export function buildChartSeries(
       : view === 'hotel'
         ? (nowSelectedHotel ?? nowPoint.hotel)
         : currentTotal;
-  return { points, nowLabel: `Now $${Math.round(heroNow).toLocaleString('en-US')}`, view };
+  const nowLabel = heroNow == null ? null : `Now $${Math.round(heroNow).toLocaleString('en-US')}`;
+  return { points, nowLabel, view };
 }
 
 /**
@@ -754,7 +774,7 @@ export function fittedTicks([lo, hi]: [number, number]): number[] {
   if (!Number.isFinite(span) || span <= 0) return [lo];
   const rawStep = span / 4;
   const pow = 10 ** Math.floor(Math.log10(rawStep));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= rawStep) ?? 10 * pow;
+  const step = Math.max(1, [1, 2, 2.5, 5].map((m) => m * pow).find((s) => s >= rawStep) ?? 10 * pow);
   const ticks: number[] = [];
   for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
   return ticks;

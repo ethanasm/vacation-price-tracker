@@ -251,7 +251,9 @@ function PriceHistoryChart({
   const lowest = lowestPoint(chartData, (row) => row[lineKey]);
   const firstX = chartData[0].x;
   const lastX = chartData[chartData.length - 1].x;
-  const hasGaps = chartData.length > datedRows.length;
+  // The line breaks at every day without a price, a purchase day or a check that missed a side included.
+  const priced = chartData.map((row) => row[lineKey] !== undefined);
+  const hasGaps = priced.slice(priced.indexOf(true), priced.lastIndexOf(true)).includes(false);
 
   const chartConfig = {
     total: { label: "Total", color: "var(--wf-ink)" },
@@ -1650,12 +1652,14 @@ export default function TripDetailPage({
       seriesKey
         ? aggregateDailyPriceHistory(flightSeries(priceHistory, seriesKey), {
             selectedHotelKey: selection.selectedHotelId,
+            bothSides: trackFlights && trackHotels,
           })
         : aggregateDailyPriceHistory(priceHistory, {
             selectedFlightKey: selection.selectedFlightId,
             selectedHotelKey: selection.selectedHotelId,
+            bothSides: trackFlights && trackHotels,
           }),
-    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, seriesKey]
+    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, seriesKey, trackFlights, trackHotels]
   );
   const routePoints = useMemo(
     () => routeHistoryPoints(routeInsights, trackedChartData[0]?.day ?? null),
@@ -1771,6 +1775,12 @@ export default function TripDetailPage({
     });
   };
   const tracksSide = (kind: PurchaseKind) => (kind === "flight" ? trackFlights : trackHotels);
+  // The line follows these flights only once each is picked and the new pick is priced;
+  // until then it is each day's cheapest, whichever flights those were.
+  const chartFlightLabel =
+    selectedFlight || (!pendingPick && seriesKey === ticketBasisKey && (trip.legs ?? []).every((leg) => leg.picked_key))
+      ? selectedFlightLabel
+      : undefined;
   const chartLowest = lowestPoint(
     trackedChartData,
     (row) => row[plottedKey(chartView, selectedFlightKey, selectedHotelKey)],
@@ -1992,7 +2002,7 @@ export default function TripDetailPage({
               )}
               {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
               {trackFlights && !flightsPaused && (
-                <p className={styles.pickNote} data-testid="price-covers">
+                <p className={styles.coversNote} data-testid="price-covers">
                   {priceCovers(trip.flight_prefs?.cabin, trip.adults)}
                 </p>
               )}
@@ -2034,7 +2044,7 @@ export default function TripDetailPage({
               {trackedChartData.length > 0 && (
                 <ChartLegend
                   view={chartView}
-                  flightLabel={selectedFlightLabel ?? (selectedFlightKey ? "Selected Flight" : "Flight (min)")}
+                  flightLabel={chartFlightLabel ?? (selectedFlightKey ? "Selected Flight" : "Flight (min)")}
                   hotelLabel={selectedHotelKey ? (selectedHotelLabel ?? "Selected Hotel") : "Hotel (min)"}
                   showRoute={routePoints.length > 0}
                   showBand={routeTypicalBand !== null}
@@ -2050,7 +2060,7 @@ export default function TripDetailPage({
                 selectedHotelKey={selectedHotelKey}
                 selectedHotelLabel={selectedHotelLabel}
                 selectedFlightKey={selectedFlightKey}
-                selectedFlightLabel={selectedFlightLabel}
+                selectedFlightLabel={chartFlightLabel}
                 purchases={purchases}
                 alert={chartAlert}
               />

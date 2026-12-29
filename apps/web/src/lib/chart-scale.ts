@@ -22,7 +22,11 @@ export function withGaps<T extends { day: string }>(rows: readonly T[]): (T | { 
   });
 }
 
-/** The lowest price of a line, on the latest day it was seen. Null for a flat or one-point line. */
+/**
+ * The lowest price of a line, on the first day it was seen (a pick a check did not list
+ * carries its last price on, so a later day may not have seen it). Null for a flat or
+ * one-point line.
+ */
 export function lowestPoint<T>(
   points: readonly T[],
   priceOf: (point: T) => number | undefined
@@ -33,7 +37,7 @@ export function lowestPoint<T>(
     const value = priceOf(point);
     if (value === undefined || value <= 0) continue;
     highest = Math.max(highest, value);
-    if (lowest === null || value <= lowest.value) lowest = { point, value };
+    if (lowest === null || value < lowest.value) lowest = { point, value };
   }
   return lowest !== null && lowest.value < highest ? lowest : null;
 }

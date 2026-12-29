@@ -473,12 +473,47 @@ test('buildChartSeries matches a selected hotel by stable key', () => {
   assert.deepEqual(points.map((p) => p.selectedHotel), [450, 450]);
 });
 
+const priced = (at: string, flight: string | null, hotel: string | null) =>
+  ({ created_at: `2025-08-${at}Z`, flight_price: flight, hotel_price: hotel }) as never;
+
+test('buildChartSeries: a check that missed a side has no total', () => {
+  const history = [priced('10T12:00:00', '13000', '2000'), priced('11T12:00:00', null, '2000')];
+  const { points } = buildChartSeries(history, 15100, 2000, { bothSides: true, today: '2025-08-12' });
+  assert.deepEqual(points.map((p) => [p.total, p.minFlight, p.hotel]), [
+    [15000, 13000, 2000],
+    [undefined, undefined, 2000],
+    [15100, undefined, 2000],
+  ]);
+});
+
+test('buildChartSeries: a check with both sides stands for the day over a cheaper half', () => {
+  const whole = priced('10T12:00:00', '13000', '2000');
+  const half = priced('10T13:00:00', null, '1900');
+  for (const history of [[whole, half], [half, whole]]) {
+    const { points } = buildChartSeries(history, 15000, 2000, { bothSides: true, today: '2025-08-12' });
+    assert.equal(points[0].total, 15000);
+  }
+  // With no complete check at all, the side there is stands as the total.
+  assert.equal(buildChartSeries([half], 1900, 1900, { bothSides: true, today: '2025-08-12' }).points[0].total, 1900);
+});
+
+test('buildChartSeries: a cheaper check earlier today keeps its own point', () => {
+  const { points } = buildChartSeries([priced('10T12:00:00', '14000', null)], 15400, 0, { today: '2025-08-10' });
+  assert.deepEqual(points.map((p) => [p.label, p.total]), [['Aug 10', 14000], ['Now', 15400]]);
+});
+
+test('buildChartSeries: no total now means no Now price and no badge', () => {
+  const { points, nowLabel } = buildChartSeries([priced('10T12:00:00', '14000', null)], null, 0, { today: '2025-08-10' });
+  assert.deepEqual(points.map((p) => p.total), [14000, undefined]);
+  assert.equal(nowLabel, null);
+});
+
 test('buildChartSeries: a check made today is the Now point', () => {
   const history = [
     { created_at: '2025-08-01T12:00:00Z', flight_price: '200', hotel_price: '650' },
     { created_at: '2025-08-10T12:00:00Z', flight_price: '180', hotel_price: '620', provider: 'kiwi' },
   ] as never[];
-  const { points } = buildChartSeries(history, 789, 612, { today: '2025-08-10' });
+  const { points } = buildChartSeries(history, 800, 620, { today: '2025-08-10' });
   assert.deepEqual(points.map((p) => p.label), ['Aug 1', 'Now']);
   assert.equal(points[1].nowDay, '2025-08-10');
   assert.equal(points[1].provider, 'kiwi');

@@ -81,7 +81,8 @@ export function PriceChart({
   height = 160,
 }: {
   points: ChartPoint[];
-  nowLabel: string;
+  /** Null while there is no price now: no badge. */
+  nowLabel: string | null;
   showHotel?: boolean;
   view?: ChartView;
   routeInsights?: RouteInsights | null;
@@ -104,7 +105,7 @@ export function PriceChart({
     view === 'hotel' ? 'hotel' : view === 'flight' || !showHotel ? 'flight' : 'total';
 
   // Google's pre-tracking route history and typical range: Flight view only.
-  const firstTrackedDay = trackedPoints.find((p) => p.day !== undefined)?.day ?? null;
+  const firstTrackedDay = trackedPoints.map((p) => p.day ?? p.nowDay).find((day) => day !== undefined) ?? null;
   const routePoints =
     view === 'flight' ? routeHistoryPoints(routeInsights, firstTrackedDay) : [];
   const band = view === 'flight' ? routeBand(routeInsights) : null;
@@ -200,11 +201,11 @@ export function PriceChart({
   const gaps = gapPath(plottedValue);
   const lowest = lowestPoint(points.map((p, i) => ({ p, i })), ({ p }) => plottedValue(p));
   const minFlightLine =
-    mode !== 'flight' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined));
+    mode !== 'flight' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined), true);
   const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight, true) : '';
   const hotelLine =
     mode === 'hotel' && !soloMinLine
-      ? linePath((p) => (isTracked(p) ? p.hotel : undefined))
+      ? linePath((p) => (isTracked(p) ? p.hotel : undefined), true)
       : '';
   const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel, true) : '';
   // Google's route history ends where tracking starts and is NOT joined to the
@@ -572,7 +573,7 @@ export function PriceChart({
               </Text>
             ))
           : null}
-        {activeIdx === null ? (
+        {activeIdx === null && nowLabel !== null ? (
           <View style={[styles.nowBadge, { backgroundColor: c.ink, borderRadius: tokens.radius.control }]}>
             <Text style={{ color: c.surface, fontFamily: tokens.font[800], fontSize: 13 }}>{nowLabel}</Text>
           </View>

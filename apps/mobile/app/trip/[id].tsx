@@ -557,10 +557,14 @@ function TripDetailBody({
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
   // On the ticket path the chart starts again with the current flights.
   const chartHistory = seriesKey ? flightSeries(history, seriesKey) : history;
-  const chart = buildChartSeries(chartHistory, tripTotal, hotelTotal, {
+  // One side alone is not a total to plot.
+  const flightNow = onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null;
+  const oneSideNow = trackFlights && trackHotels && (!flightNow || !hotelTotal);
+  const chart = buildChartSeries(chartHistory, totalMissing || oneSideNow ? null : tripTotal, hotelTotal, {
+    bothSides: trackFlights && trackHotels,
     selectedFlightKey,
     selectedHotelKey,
-    nowSelectedFlight: onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null,
+    nowSelectedFlight: flightNow,
     nowSelectedHotel: selectedHotel ? hotelTotal : null,
     nowCheapestHotel: cheapestHotelOffer,
     view: chartView,
@@ -581,6 +585,12 @@ function TripDetailBody({
     ? flightsLabel(rowsTrip.legs ?? [], airlineName)
     : selectedFlight
       ? (flightDisplayLabel(selectedFlight) ?? null)
+      : null;
+  // The line follows these flights only once each is picked and the new pick is priced;
+  // until then it is each day's cheapest, whichever flights those were.
+  const chartFlights =
+    !onTicketPath || (!saving && seriesKey === ticketBasisKey && (rowsTrip.legs ?? []).every((leg) => leg.picked_key))
+      ? pickedFlights
       : null;
   const pair = pairLabels({
     trackFlights,
@@ -809,7 +819,7 @@ function TripDetailBody({
             showHotel={trackHotels}
             view={chartView}
             routeInsights={routeInsights}
-            selectedFlightLabel={pickedFlights}
+            selectedFlightLabel={chartFlights}
             selectedHotelLabel={selectedHotel?.name ?? null}
             alert={alertPrice(trip, chartView, { trackFlights, trackHotels })}
             markers={purchases.map((p) => ({ kind: p.kind, day: p.purchased_on, label: purchaseMarkerLabel(p) }))}
