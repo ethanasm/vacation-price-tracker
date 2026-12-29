@@ -207,6 +207,12 @@
   font-weight: 900;
 }
 
+.coversNote {
+  margin: 6px 0 0;
+  color: var(--wf-muted);
+  font-size: 14px;
+}
+
 .pickNote {
   margin: 6px 0 0;
   color: var(--wf-muted);
@@ -314,6 +320,22 @@
   display: block;
   flex: none;
   width: 20px;
+}
+
+.legendLowest {
+  display: block;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 3px solid var(--wf-ink);
+  border-radius: 50%;
+}
+
+.legendAlert {
+  display: block;
+  flex: none;
+  width: 20px;
+  border-top: 2px dashed var(--wf-blue);
 }
 
 .legendLine {

@@ -32,7 +32,6 @@ import {
   segmentMetaLabel,
   durationLabel,
   airlineLogoUrl,
-  yAxisTicks,
   fittedTicks,
   routeHistoryPoints,
   viewSeriesKeys,
@@ -474,6 +473,24 @@ test('buildChartSeries matches a selected hotel by stable key', () => {
   assert.deepEqual(points.map((p) => p.selectedHotel), [450, 450]);
 });
 
+test('buildChartSeries: a check made today is the Now point', () => {
+  const history = [
+    { created_at: '2025-08-01T12:00:00Z', flight_price: '200', hotel_price: '650' },
+    { created_at: '2025-08-10T12:00:00Z', flight_price: '180', hotel_price: '620', provider: 'kiwi' },
+  ] as never[];
+  const { points } = buildChartSeries(history, 789, 612, { today: '2025-08-10' });
+  assert.deepEqual(points.map((p) => p.label), ['Aug 1', 'Now']);
+  assert.equal(points[1].nowDay, '2025-08-10');
+  assert.equal(points[1].provider, 'kiwi');
+});
+
+test('buildChartSeries: without a selected key the price now continues the flight line', () => {
+  const history = [{ created_at: '2025-08-01T12:00:00Z', flight_price: '200', hotel_price: null }] as never[];
+  const { points } = buildChartSeries(history, 210, 0, { nowSelectedFlight: 210 });
+  assert.deepEqual(points.map((p) => p.minFlight), [200, 210]);
+  assert.equal(points[1].selectedFlight, undefined);
+});
+
 test('buildChartSeries drops degraded snapshots (no priced component)', () => {
   const history = [
     { created_at: '2026-07-06T06:00:00Z', flight_price: null, hotel_price: null } as never,
@@ -483,19 +500,6 @@ test('buildChartSeries drops degraded snapshots (no priced component)', () => {
   // degraded Jul 6 dropped: Jul 7 + Now
   assert.equal(points.length, 2);
   assert.equal(points[0].minFlight, 180);
-});
-
-// --- y-axis ticks ---
-
-test('yAxisTicks picks clean rounded steps covering the max', () => {
-  assert.deepEqual(yAxisTicks(280), [0, 100, 200, 300]);
-  assert.deepEqual(yAxisTicks(789), [0, 200, 400, 600, 800]);
-  assert.deepEqual(yAxisTicks(1000), [0, 250, 500, 750, 1000]);
-});
-
-test('yAxisTicks falls back to the legacy $0–$1000 scale for empty data', () => {
-  assert.deepEqual(yAxisTicks(0), [0, 250, 500, 750, 1000]);
-  assert.deepEqual(yAxisTicks(Number.NaN), [0, 250, 500, 750, 1000]);
 });
 
 test('buildChartSeries skips a snapshot whose created_at is not a time', () => {
@@ -661,7 +665,7 @@ const viewOpts = {
 };
 
 test('buildChartSeries defaults to the total view and pins the full point shape', () => {
-  const { points, nowLabel, view } = buildChartSeries(viewHistory, 415, 125, viewOpts);
+  const { points, nowLabel, view } = buildChartSeries(viewHistory, 415, 125, { ...viewOpts, today: '2025-08-03' });
   assert.equal(view, 'total');
   assert.equal(nowLabel, 'Now $415');
   assert.deepEqual(points, [
@@ -687,6 +691,7 @@ test('buildChartSeries defaults to the total view and pins the full point shape'
     },
     {
       label: 'Now',
+      nowDay: '2025-08-03',
       total: 415,
       hotel: 125,
       minFlight: 280,

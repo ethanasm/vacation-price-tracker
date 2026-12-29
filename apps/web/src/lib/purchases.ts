@@ -7,6 +7,7 @@
  * off), so these helpers only deal with the purchase record itself.
  */
 import type { Purchase, PurchaseCreate, PurchaseKind } from "@/lib/api";
+import { dayNumber } from "@/lib/chart-scale";
 import { formatDayLabel } from "@/lib/price-history";
 
 /** Copy shared with mobile; keep identical. */
@@ -167,7 +168,7 @@ export function purchaseDraft(
   today: Date,
 ): PurchaseDraft {
   return {
-    label: pick.label ?? "",
+    label: (pick.label ?? "").slice(0, MAX_LABEL),
     price: draftPrice(pick.price),
     purchasedOn: localIsoDate(today),
   };
@@ -244,30 +245,30 @@ export type MarkerPosition = "insideBottomLeft" | "insideBottomRight";
 export const MARKER_LINE_HEIGHT = 14;
 
 /**
- * A purchase marker: its x slot, label, which way the label reads, its line
+ * A purchase marker: its day, label, which way the label reads, its line
  * (0 = bottom) and that line's vertical offset in px (negative = up).
  */
 export interface PurchaseMarker {
-  x: string;
+  day: string;
   label: string;
   position: MarkerPosition;
   tier: number;
   dy: number;
 }
 
-/** A chart row: a day slot on the x-axis, keyed by its label. */
+/** A chart row: a day on the x-axis and its label. */
 interface DayRow {
   day: string;
   label: string;
 }
 
 /**
- * Give each purchase a slot on the chart at its own date, and a marker there.
+ * Give each purchase a row on the chart at its own date, and a marker there.
  *
- * The chart's x-axis is one category per row, so a purchase day with no check
- * gets an empty row (a slot and a label, no prices), inserted in date order;
- * the lines bridge it. A purchase before the chart's first day is clamped to
- * that day rather than stretching the chart back. One after the last check
+ * A purchase day with no check gets an empty row (a day and a label, no
+ * prices), inserted in date order; no line has a price there. A purchase
+ * before the chart's first day is clamped to that day rather than stretching
+ * the chart back. One after the last check
  * (the usual case: bought today, last checked yesterday) extends the chart to
  * its day. Labels sit at the foot of the plot, clear of the "Now" badge in
  * the top-right corner (as on mobile). The label reads rightward in the left
@@ -295,13 +296,13 @@ export function withPurchaseDays<T extends DayRow>(
   }
   merged.sort((a, b) => a.day.localeCompare(b.day));
 
-  const last = merged.length - 1;
+  // Days sit at their true distance, so the halves are halves of the dates.
+  const middle = (dayNumber(merged[0].day) + dayNumber(merged[merged.length - 1].day)) / 2;
   const markers = placed.map(({ day, label }, tier) => {
-    const index = merged.findIndex((row) => row.day === day);
-    const position: MarkerPosition = index * 2 >= last ? "insideBottomRight" : "insideBottomLeft";
+    const position: MarkerPosition = dayNumber(day) >= middle ? "insideBottomRight" : "insideBottomLeft";
     // 0 rather than -0 for the first line.
     const dy = tier === 0 ? 0 : -tier * MARKER_LINE_HEIGHT;
-    return { x: merged[index].label, label, position, tier, dy };
+    return { day, label, position, tier, dy };
   });
   return { rows: merged, markers };
 }

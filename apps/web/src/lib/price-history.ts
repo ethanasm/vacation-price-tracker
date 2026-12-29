@@ -312,6 +312,18 @@ export function fittedDomain(
   if (values.length === 0) return undefined;
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const pad = Math.max((max - min) * 0.1, max * 0.03, 1);
+  const pad = Math.max((max - min) * 0.1, max * 0.01, 1);
   return [Math.max(0, Math.floor(min - pad)), Math.ceil(max + pad)];
+}
+
+/** Round axis numbers (steps of 1, 2, 2.5 or 5 times a power of ten) inside a fitted range. */
+export function fittedTicks([lo, hi]: [number, number]): number[] {
+  const span = hi - lo;
+  if (!Number.isFinite(span) || span <= 0) return [lo];
+  const rawStep = span / 4;
+  const pow = 10 ** Math.floor(Math.log10(rawStep));
+  const step = [1, 2, 2.5, 5].map((m) => m * pow).find((s) => s >= rawStep) ?? 10 * pow;
+  const ticks: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
+  return ticks;
 }

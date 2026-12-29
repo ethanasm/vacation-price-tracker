@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ChartPoint } from '../aurora';
 import type { Purchase } from '../api/client';
 import { ApiError, NetworkError } from '../api/errors';
 import {
@@ -334,6 +335,19 @@ describe('syncTrackingSwitches', () => {
       syncTrackingSwitches({ flight: true, hotel: false }, { flight: true, hotel: false }, enabled),
       enabled,
     );
+  });
+});
+
+describe('withPurchaseSlots on the Now point', () => {
+  it('a purchase made today adds no slot beside Now', () => {
+    const base = { total: 1, hotel: 0, minFlight: 1 };
+    const points: ChartPoint[] = [
+      { ...base, day: '2026-12-06', label: 'Dec 6' },
+      { ...base, nowDay: '2026-12-08', label: 'Now' },
+    ];
+    assert.equal(withPurchaseSlots(points, ['2026-12-08']), points);
+    assert.equal(withPurchaseSlots(points, ['2026-12-07']).length, 3);
+    assert.equal(purchaseMarkerIndex(points, '2026-12-08'), 1);
   });
 });
 

@@ -16,6 +16,7 @@ jest.mock("recharts", () => ({
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
+  ReferenceDot: () => <div data-testid="chart-lowest" />,
   ReferenceArea: () => null,
 }));
 jest.mock("@/components/ui/chart", () => ({

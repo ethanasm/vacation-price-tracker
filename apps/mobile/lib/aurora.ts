@@ -238,6 +238,20 @@ export function clockLabel(iso?: string | null): string {
   return `${h}:${min}${ampm}`;
 }
 
+/**
+ * How many days after takeoff a flight lands, as airlines print it: '+1', or
+ * '-1' across the date line. Both times are local. Null on the same day.
+ */
+export function arrivalDays(departure?: string | null, arrival?: string | null): string | null {
+  const day = (iso?: string | null) => {
+    const date = iso?.slice(0, 10);
+    return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : Number.NaN;
+  };
+  const days = Math.round((day(arrival) - day(departure)) / 86_400_000);
+  if (!Number.isFinite(days) || days === 0) return null;
+  return days > 0 ? `+${days}` : String(days);
+}
+
 function stopsWord(stops: number): string {
   return stops <= 0 ? 'nonstop' : `${stops} stop${stops > 1 ? 's' : ''}`;
 }
@@ -281,7 +295,8 @@ function legSummary(segs: FlightSegment[], stops: number): string {
   const arr = last?.arrival_airport ?? '';
   const depT = clockLabel(first?.departure_time);
   const arrT = clockLabel(last?.arrival_time);
-  return `${depT} ${dep} → ${arrT} ${arr} · ${stopsWord(stops)}`.trim();
+  const days = arrivalDays(first?.departure_time, last?.arrival_time);
+  return `${depT} ${dep} → ${arrT} ${arr}${days ? ` ${days}` : ''} · ${stopsWord(stops)}`.trim();
 }
 
 export function flightSummaryLine(offer: FlightOffer): string {
@@ -295,7 +310,8 @@ export function flightSummaryLine(offer: FlightOffer): string {
   const arrT = clockLabel(last?.arrival_time ?? offer.arrival_time);
   // This line describes the outbound leg only; `offer.stops` is the worst leg
   // of the round trip, so it would mislabel a nonstop outbound.
-  return `${depT} ${dep} → ${arrT} ${arr} · ${stopsWord(outbound?.stops ?? offer.stops)}`.trim();
+  const days = arrivalDays(first?.departure_time ?? offer.departure_time, last?.arrival_time ?? offer.arrival_time);
+  return `${depT} ${dep} → ${arrT} ${arr}${days ? ` ${days}` : ''} · ${stopsWord(outbound?.stops ?? offer.stops)}`.trim();
 }
 
 /**
@@ -410,6 +426,8 @@ export function computeTripTotal(flight: FlightOffer | null, hotel: HotelOffer |
 export interface ChartPoint {
   /** YYYY-MM-DD of a tracked day (or a merged Google day); absent on the synthetic "Now" point. */
   day?: string;
+  /** The day the "Now" point stands for, so it sits at its own date on the x-axis. */
+  nowDay?: string;
   label: string;
   /** Google's route-history price on a day before tracking began (see mergeRouteHistory). */
   routeHistory?: number;
@@ -459,6 +477,8 @@ export interface ChartSeriesOptions {
   nowSelectedHotel?: number | null;
   /** Cheapest hotel offer price on the same raw basis; defaults to `currentHotel`. */
   nowCheapestHotel?: number | null;
+  /** The viewer's current day (YYYY-MM-DD), where the Now point sits. Defaults to today. */
+  today?: string;
   /**
    * Which series the chart plots (see viewSeriesKeys). Default 'total'. Points
    * are identical in every view; only the Now badge label follows the view.
@@ -518,6 +538,7 @@ export function buildChartSeries(
     nowSelectedFlight,
     nowSelectedHotel,
     nowCheapestHotel,
+    today = localDayKey(new Date().toISOString()) ?? undefined,
     view = 'total',
   } = options;
   const cheapestByDay = new Map<
@@ -599,12 +620,21 @@ export function buildChartSeries(
   });
 
   const lastDay = points[points.length - 1];
+  // A check made today is the Now point: one day is one place on the x-axis.
+  const checkedToday = lastDay !== undefined && lastDay.day === today;
+  if (checkedToday) points.pop();
   points.push({
     label: 'Now',
+    nowDay: today,
+    ...(checkedToday ? { provider: lastDay.provider } : {}),
     total: currentTotal,
     hotel: nowCheapestHotel ?? currentHotel,
-    minFlight: lastDay ? lastDay.minFlight : Math.max(currentTotal - currentHotel, 0),
-    selectedFlight: nowSelectedFlight ?? lastSelectedFlight ?? undefined,
+    // Without a key the days already price the picked flights (the ticket path),
+    // so their price now continues that line rather than starting another.
+    minFlight:
+      (selectedFlightKey ? null : nowSelectedFlight) ??
+      (lastDay ? lastDay.minFlight : Math.max(currentTotal - currentHotel, 0)),
+    selectedFlight: selectedFlightKey ? (nowSelectedFlight ?? lastSelectedFlight ?? undefined) : undefined,
     selectedHotel: nowSelectedHotel ?? lastSelectedHotel ?? undefined,
   });
   const nowPoint = points[points.length - 1];
@@ -711,31 +741,13 @@ export function fittedDomain(
   if (values.length === 0) return undefined;
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const pad = Math.max((max - min) * 0.1, max * 0.03, 1);
+  const pad = Math.max((max - min) * 0.1, max * 0.01, 1);
   return [Math.max(0, Math.floor(min - pad)), Math.ceil(max + pad)];
 }
 
 /**
- * Clean y-axis ticks from $0 up to a rounded ceiling ≥ the plotted maximum
- * (1/2/2.5/5 × power of ten steps, aiming for ~4 intervals). Replaces the
- * chart's old fixed $0–$1000 scale, which squashed cheap trips against the
- * baseline and clipped expensive ones.
- */
-export function yAxisTicks(maxValue: number): number[] {
-  if (!Number.isFinite(maxValue) || maxValue <= 0) return [0, 250, 500, 750, 1000];
-  const rawStep = maxValue / 4;
-  const pow = 10 ** Math.floor(Math.log10(rawStep));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= rawStep) ?? 10 * pow;
-  const intervals = Math.ceil(maxValue / step);
-  const ticks: number[] = [];
-  for (let i = 0; i <= intervals; i += 1) ticks.push(i * step);
-  return ticks;
-}
-
-/**
- * Clean y-axis ticks inside a fitted [lo, hi] domain (see fittedDomain): same
- * 1/2/2.5/5 × power-of-ten steps as yAxisTicks, but anchored to multiples of
- * the step within the domain instead of $0.
+ * Round y-axis ticks inside a fitted [lo, hi] domain (see fittedDomain): steps of
+ * 1, 2, 2.5 or 5 times a power of ten, on multiples of the step.
  */
 export function fittedTicks([lo, hi]: [number, number]): number[] {
   const span = hi - lo;

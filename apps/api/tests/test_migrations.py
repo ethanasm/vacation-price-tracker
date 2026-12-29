@@ -414,3 +414,32 @@ def test_fare_rules_migration_adds_and_drops_columns() -> None:
             module.downgrade()
             assert [c["name"] for c in sa.inspect(conn).get_columns("trip_flight_prefs")] == ["id"]
             assert [c["name"] for c in sa.inspect(conn).get_columns("snapshot_ticket_prices")] == ["id"]
+
+
+def test_picked_hotel_migration_adds_and_drops_columns() -> None:
+    """Run 023's upgrade/downgrade against a throwaway SQLite database that already has a row."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261229_030000_picked_hotel.py"
+    spec = importlib.util.spec_from_file_location("picked_hotel", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "023_picked_hotel"
+    assert module.down_revision == "022_fare_rules"
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE trip_hotel_prefs (id INTEGER PRIMARY KEY)"))
+        conn.execute(sa.text("INSERT INTO trip_hotel_prefs (id) VALUES (1)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            # Existing trips have no pick.
+            row = conn.execute(sa.text("SELECT picked_hotel_key, picked_hotel_name FROM trip_hotel_prefs")).one()
+            assert tuple(row) == (None, None)
+            module.downgrade()
+            assert [c["name"] for c in sa.inspect(conn).get_columns("trip_hotel_prefs")] == ["id"]

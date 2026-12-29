@@ -64,6 +64,7 @@ jest.mock("recharts", () => ({
     return null;
   },
   CartesianGrid: () => null,
+  ReferenceDot: () => <div data-testid="chart-lowest" />,
   ReferenceArea: () => <div data-testid="reference-area" />,
 }));
 
@@ -97,9 +98,9 @@ async function openRowDetails(user: ReturnType<typeof userEvent.setup>, inRow: H
   await user.click(within(row).getByRole("button", { name: /^(Details|Hide): / }));
 }
 
-/** Which series the chart draws (data-key on the mocked recharts Line). */
+/** Which series the chart draws (data-key on the mocked recharts Line); a gap's dotted link repeats its series. */
 function drawnLines(): (string | null)[] {
-  return screen.queryAllByTestId("chart-line").map((l) => l.getAttribute("data-key"));
+  return [...new Set(screen.queryAllByTestId("chart-line").map((l) => l.getAttribute("data-key")))];
 }
 
 // Mock CSS modules
@@ -1542,7 +1543,7 @@ describe("TripDetailPage", () => {
       await waitFor(() => {
         expect(screen.getByRole("button", { name: "Total" })).toHaveAttribute("aria-pressed", "true");
       });
-      // The Total view draws the total only, so it needs no legend.
+      // The Total view draws the total only, so its legend names no line.
       expect(drawnLines()).toEqual(["total"]);
       expect(screen.queryByText("Flight (min)")).not.toBeInTheDocument();
       expect(screen.queryByText("Hotel (min)")).not.toBeInTheDocument();
