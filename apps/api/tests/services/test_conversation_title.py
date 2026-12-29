@@ -97,6 +97,22 @@ class TestGenerateTitle:
             mock_client.close.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_a_reply_with_no_text_uses_the_fallback_title(self):
+        """A blank title would be saved and never replaced."""
+        with patch("app.clients.groq.GroqClient") as mock_client_class:
+            mock_client = MagicMock(close=AsyncMock())
+
+            async def mock_chat(*args, **kwargs):
+                yield GroqChatChunk(finish_reason="length")
+
+            mock_client.chat = mock_chat
+            mock_client_class.return_value = mock_client
+
+            title = await generate_title(user_message="Plan a trip to Hawaii", assistant_response="Sure!")
+
+            assert title == "Plan a trip to Hawaii"
+
+    @pytest.mark.asyncio
     async def test_strips_quotes_from_title(self):
         """Test that quotes are stripped from generated titles."""
         with patch("app.clients.groq.GroqClient") as mock_client_class:
@@ -181,7 +197,7 @@ class TestGenerateTitle:
             )
 
             assert captured_kwargs.get("temperature") == 0.3
-            assert captured_kwargs.get("max_tokens") == 50
+            assert captured_kwargs.get("max_tokens") == 512
 
     @pytest.mark.asyncio
     async def test_truncates_long_assistant_response(self):
