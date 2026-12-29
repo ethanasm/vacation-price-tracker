@@ -92,9 +92,9 @@ reason). Keep existing `console.error` for local dev visibility; add the
 
 ## Deployment
 
-The web app is hosted on **Vercel** (preview deploys, global CDN). Set
-`NEXT_PUBLIC_API_URL` in Vercel to the FastAPI backend URL. The self-hosted prod
-stack (`infra/docker-compose.prod.yml`) also builds a `web` image for parity.
+The web app is self-hosted: the `web` container in `infra/docker-compose.prod.yml`,
+behind the Cloudflare Tunnel. `NEXT_PUBLIC_API_URL` is inlined into the client
+bundle, so `build-prod-images.yml` sets it as a build argument.
 
 The prod image (`build-prod-images.yml`) builds from the **repo root** so its
 install is `pnpm install --frozen-lockfile` against the root lockfile and

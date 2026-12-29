@@ -565,8 +565,8 @@ outside the `creating-prs` skill too.
 
 ## Deployment
 
-- **Frontend:** hosted on **Vercel** (preview deploys, global CDN). Set
-  `NEXT_PUBLIC_API_URL` to the FastAPI backend.
+- **Frontend:** self-hosted as the `web` container of the prod stack below, behind
+  the Cloudflare Tunnel. `NEXT_PUBLIC_API_URL` is baked in when CI builds the image.
 - **Self-hosted prod stack:** `infra/docker-compose.prod.yml` (project `vpt-prod`)
   runs db/redis/temporal/web/api/worker from GHCR images on loopback binds. Copy
   `.env.prod.example` → `.env.prod`. CI builds & pushes
