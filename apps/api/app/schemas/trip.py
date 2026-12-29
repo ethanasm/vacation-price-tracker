@@ -35,6 +35,14 @@ class FlightPrefs(BaseModel):
         default=CabinClass.ECONOMY,
         description="Preferred cabin class",
     )
+    include_basic_fares: bool = Field(
+        default=False,
+        description="Also count fares where seat selection costs extra or isn't offered, in any cabin",
+    )
+    include_agency_fares: bool = Field(
+        default=False,
+        description="Also count fares sold by travel sites instead of an airline",
+    )
 
     @field_validator("airlines")
     @classmethod
@@ -556,6 +564,9 @@ class LegOptionOut(BaseModel):
     segments: list[FlightSegment] = Field(default_factory=list)
     one_way_price: Decimal | None = None
     separate_total: Decimal | None = None
+    # The ticket's price is for this flight. With nothing picked it can differ from the
+    # first row: the lowest listed price may be a fare the trip leaves out.
+    priced: bool | None = None
 
 
 class LegBoard(BaseModel):
@@ -581,7 +592,7 @@ class TripLegDetail(TripLegOut):
     board: LegBoard | None = None
 
 
-TicketStatus = Literal["ok", "pick_not_found", "failed", "paused", "pricing", "pending"]
+TicketStatus = Literal["ok", "pick_not_found", "no_fare", "failed", "paused", "pricing", "pending"]
 
 
 class TwoTicketFlight(BaseModel):
@@ -603,6 +614,25 @@ class TwoTicketFare(BaseModel):
     flights: list[TwoTicketFlight]
 
 
+class TicketFare(BaseModel):
+    """The fare a ticket is priced at: who sells it and what it includes.
+
+    ``seat``: "free" is a seat included, "fee" one for a fee, "none" no choice
+    of seat, and "unknown" a seller that doesn't say.
+    """
+
+    seller: str
+    name: str | None = None
+    seat: Literal["free", "fee", "none", "unknown"] = "unknown"
+    basic: bool = False
+    sold_by_airline: bool = True
+    changes: str | None = None
+    refunds: str | None = None
+    # What the cheapest fare the trip's settings leave out costs: this fare on a "no_fare"
+    # ticket, else a cheaper one than the ticket's price.
+    left_out_price: Decimal | None = None
+
+
 class TripTicketOut(BaseModel):
     """One ticket of a trip and its price today.
 
@@ -610,7 +640,9 @@ class TripTicketOut(BaseModel):
     newest boards already list for the current picks (absent when they list none).
     ``pending``: no check has priced
     tickets for this trip yet. Otherwise the status of the newest check that
-    priced the current flights, or ``failed`` when none did.
+    priced the current flights, or ``failed`` when none did. ``no_fare``: the
+    flights are sold only at fares the trip's settings leave out, and ``fare``
+    is the cheapest of those.
 
     A round trip's ``price`` is for one ticket. ``two_tickets`` is present only
     when two one-way tickets for the current picks (the cheapest flight where
@@ -628,6 +660,7 @@ class TripTicketOut(BaseModel):
     priced_at: datetime | None = None
     status: TicketStatus
     two_tickets: TwoTicketFare | None = None
+    fare: TicketFare | None = None
 
 
 class HotelOffer(BaseModel):
@@ -663,7 +696,7 @@ class PriceSnapshotResponse(BaseModel):
     total_price: Decimal | None = None
     created_at: datetime
     # Which flight provider the snapshot was taken from
-    # ("skiplagged" / "kiwi" / "fast_flights"; None on rows predating the marker).
+    # ("searchapi" / "skiplagged" / "kiwi" / "fast_flights"; None on rows predating the marker).
     provider: str | None = None
     flight_offers: list[FlightOffer] = Field(default_factory=list)
     hotel_offers: list[HotelOffer] = Field(default_factory=list)

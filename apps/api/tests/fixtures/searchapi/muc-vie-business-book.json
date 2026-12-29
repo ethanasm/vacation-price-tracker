@@ -1,0 +1,186 @@
+{
+ "selected_flights": [
+  {
+   "flights": [
+    {
+     "duration": 655,
+     "airline": "Lufthansa",
+     "flight_number": "LH 459",
+     "travel_class": "Business",
+     "ticket_also_sold_by": [
+      "United"
+     ],
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-08-25",
+      "time": "20:40"
+     },
+     "arrival_airport": {
+      "id": "MUC",
+      "name": "Munich International Airport",
+      "date": "2027-08-26",
+      "time": "16:35"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 515,
+     "airline": "Austrian",
+     "flight_number": "OS 31",
+     "travel_class": "Business",
+     "ticket_also_sold_by": [
+      "United"
+     ],
+     "departure_airport": {
+      "id": "VIE",
+      "name": "Vienna International Airport",
+      "date": "2027-09-09",
+      "time": "10:35"
+     },
+     "arrival_airport": {
+      "id": "BOS",
+      "name": "Boston Logan International Airport",
+      "date": "2027-09-09",
+      "time": "13:10"
+     }
+    }
+   ]
+  }
+ ],
+ "booking_options": [
+  {
+   "book_with": "Lufthansa",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 11513
+  },
+  {
+   "book_with": "United",
+   "flight_numbers": [
+    "UA 8882",
+    "UA 9823"
+   ],
+   "price": 7071,
+   "fare_type": "PREMIUM ECONOMY",
+   "option_title": "Premium Economy",
+   "extensions": [
+    "Priority boarding for a fee",
+    "Free change, possible fare difference",
+    "No refunds",
+    "Free seat selection",
+    "Premium seat"
+   ]
+  },
+  {
+   "book_with": "United",
+   "flight_numbers": [
+    "UA 8882",
+    "UA 9823"
+   ],
+   "price": 11513,
+   "fare_type": "BASE BUSINESS",
+   "option_title": "Base Business",
+   "extensions": [
+    "Priority boarding",
+    "Ticket changes for a fee",
+    "No refunds",
+    "Seat selection for a fee",
+    "Premium seat for a fee"
+   ]
+  },
+  {
+   "book_with": "United",
+   "flight_numbers": [
+    "UA 8882",
+    "UA 9823"
+   ],
+   "price": 12313,
+   "fare_type": "BUSINESS",
+   "option_title": "Business",
+   "extensions": [
+    "Priority boarding",
+    "Free change, possible fare difference",
+    "No refunds",
+    "Free seat selection"
+   ]
+  },
+  {
+   "book_with": "United",
+   "flight_numbers": [
+    "UA 8882",
+    "UA 9823"
+   ],
+   "price": 13813,
+   "fare_type": "BUSINESS FULLY REFUNDABLE",
+   "option_title": "Business Fully Refundable",
+   "extensions": [
+    "Priority boarding",
+    "Free change, possible fare difference",
+    "Full refunds",
+    "Free seat selection"
+   ]
+  },
+  {
+   "book_with": "Austrian",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 11513
+  },
+  {
+   "book_with": "business-class.com",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 10758
+  },
+  {
+   "book_with": "FlightHub",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 11523
+  },
+  {
+   "book_with": "Gotogate",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 11556
+  },
+  {
+   "book_with": "Justfly.com",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 11523
+  },
+  {
+   "book_with": "Ovago",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 11567
+  },
+  {
+   "book_with": "AranGrant",
+   "flight_numbers": [
+    "LH 459",
+    "OS 31"
+   ],
+   "price": 11567
+  }
+ ]
+}

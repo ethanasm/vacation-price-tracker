@@ -1,0 +1,315 @@
+{
+ "best_flights": [],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "duration": 80,
+     "airline": "KLM",
+     "flight_number": "KL 1000",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-20",
+      "time": "06:30"
+     },
+     "arrival_airport": {
+      "id": "AMS",
+      "name": "Amsterdam Airport Schiphol",
+      "date": "2027-06-20",
+      "time": "08:50"
+     }
+    },
+    {
+     "duration": 660,
+     "airline": "KLM",
+     "flight_number": "KL 607",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "AMS",
+      "name": "Amsterdam Airport Schiphol",
+      "date": "2027-06-20",
+      "time": "13:15"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-20",
+      "time": "15:15"
+     }
+    }
+   ],
+   "total_duration": 1005,
+   "price": 1336,
+   "booking_token": "rt0-o2-0"
+  },
+  {
+   "flights": [
+    {
+     "duration": 80,
+     "airline": "KLM",
+     "flight_number": "KL 1002",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-20",
+      "time": "08:40"
+     },
+     "arrival_airport": {
+      "id": "AMS",
+      "name": "Amsterdam Airport Schiphol",
+      "date": "2027-06-20",
+      "time": "11:00"
+     }
+    },
+    {
+     "duration": 660,
+     "airline": "KLM",
+     "flight_number": "KL 607",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "AMS",
+      "name": "Amsterdam Airport Schiphol",
+      "date": "2027-06-20",
+      "time": "13:15"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-20",
+      "time": "15:15"
+     }
+    }
+   ],
+   "total_duration": 875,
+   "price": 1336,
+   "booking_token": "rt0-o2-1"
+  },
+  {
+   "flights": [
+    {
+     "duration": 85,
+     "airline": "Air France",
+     "flight_number": "AF 1381",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Delta",
+      "Virgin Atlantic"
+     ],
+     "departure_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-20",
+      "time": "06:15"
+     },
+     "arrival_airport": {
+      "id": "CDG",
+      "name": "Aéroport de Paris-Charles de Gaulle",
+      "date": "2027-06-20",
+      "time": "08:40"
+     }
+    },
+    {
+     "duration": 695,
+     "airline": "Air France",
+     "flight_number": "AF 80",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Delta",
+      "Virgin Atlantic"
+     ],
+     "departure_airport": {
+      "id": "CDG",
+      "name": "Aéroport de Paris-Charles de Gaulle",
+      "date": "2027-06-20",
+      "time": "10:10"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-20",
+      "time": "12:45"
+     }
+    }
+   ],
+   "total_duration": 870,
+   "price": 1343,
+   "booking_token": "rt0-o2-2"
+  },
+  {
+   "flights": [
+    {
+     "duration": 660,
+     "airline": "Virgin Atlantic",
+     "flight_number": "VS 19",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Air France",
+      "Delta",
+      "KLM"
+     ],
+     "departure_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-20",
+      "time": "10:40"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-20",
+      "time": "13:40"
+     }
+    }
+   ],
+   "total_duration": 660,
+   "price": 1369,
+   "booking_token": "rt0-o2-3"
+  }
+ ],
+ "airlines": {
+  "airlines": [
+   {
+    "code": "EI",
+    "name": "Aer Lingus"
+   },
+   {
+    "code": "AM",
+    "name": "Aeromexico"
+   },
+   {
+    "code": "AC",
+    "name": "Air Canada"
+   },
+   {
+    "code": "AF",
+    "name": "Air France"
+   },
+   {
+    "code": "NZ",
+    "name": "Air New Zealand"
+   },
+   {
+    "code": "TN",
+    "name": "Air Tahiti Nui"
+   },
+   {
+    "code": "AS",
+    "name": "Alaska"
+   },
+   {
+    "code": "AA",
+    "name": "American"
+   },
+   {
+    "code": "OS",
+    "name": "Austrian"
+   },
+   {
+    "code": "BA",
+    "name": "British Airways"
+   },
+   {
+    "code": "SN",
+    "name": "Brussels Airlines"
+   },
+   {
+    "code": "DE",
+    "name": "Condor"
+   },
+   {
+    "code": "DL",
+    "name": "Delta"
+   },
+   {
+    "code": "LY",
+    "name": "El Al"
+   },
+   {
+    "code": "AY",
+    "name": "Finnair"
+   },
+   {
+    "code": "GF",
+    "name": "Gulf Air"
+   },
+   {
+    "code": "IB",
+    "name": "Iberia"
+   },
+   {
+    "code": "FI",
+    "name": "Icelandair"
+   },
+   {
+    "code": "AZ",
+    "name": "ITA"
+   },
+   {
+    "code": "B6",
+    "name": "JetBlue"
+   },
+   {
+    "code": "KL",
+    "name": "KLM"
+   },
+   {
+    "code": "LO",
+    "name": "LOT"
+   },
+   {
+    "code": "LH",
+    "name": "Lufthansa"
+   },
+   {
+    "code": "PK",
+    "name": "Pakistan International Airlines"
+   },
+   {
+    "code": "SV",
+    "name": "Saudia"
+   },
+   {
+    "code": "SK",
+    "name": "Scandinavian Airlines"
+   },
+   {
+    "code": "SQ",
+    "name": "Singapore Airlines"
+   },
+   {
+    "code": "SY",
+    "name": "Sun Country Airlines"
+   },
+   {
+    "code": "LX",
+    "name": "SWISS"
+   },
+   {
+    "code": "TP",
+    "name": "Tap Air Portugal"
+   },
+   {
+    "code": "TK",
+    "name": "Turkish Airlines"
+   },
+   {
+    "code": "UA",
+    "name": "United"
+   },
+   {
+    "code": "VS",
+    "name": "Virgin Atlantic"
+   },
+   {
+    "code": "WS",
+    "name": "WestJet"
+   }
+  ]
+ },
+ "search_metadata": {
+  "request_url": "https://www.google.com/travel/flights/search?tfs=sample"
+ }
+}

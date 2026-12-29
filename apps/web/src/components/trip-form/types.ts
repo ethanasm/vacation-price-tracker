@@ -9,6 +9,8 @@ export interface FlightPrefsData {
   cabin: string;
   stopsMode: string;
   airlines: string[];
+  includeBasicFares: boolean;
+  includeAgencyFares: boolean;
 }
 
 export interface HotelPrefsData {
@@ -121,6 +123,8 @@ export interface TripFormSetters {
   setTrackHotels: (value: boolean) => void;
   setCabin: (value: string) => void;
   setStopsMode: (value: string) => void;
+  setIncludeBasicFares: (value: boolean) => void;
+  setIncludeAgencyFares: (value: boolean) => void;
   setAirlines: (value: string[]) => void;
   setRooms: (value: string) => void;
   setAdultsPerRoom: (value: string) => void;
@@ -158,6 +162,8 @@ export interface TripPayload {
     stops_mode: StopsMode;
     max_stops: number | null;
     cabin: CabinClass;
+    include_basic_fares: boolean;
+    include_agency_fares: boolean;
   } | null;
   hotel_prefs: {
     rooms: number;

@@ -293,8 +293,8 @@ async def test_cold_load_reads_every_raw_data_once_in_one_query(test_session, re
     key = CacheKeys.insights_memo(str(maui.id), removed_digest(await _excl(test_session, maui)))
     assert len(redis.hashes[key]) == 3
     assert redis.ttls[key] == int(MEMO_TTL.total_seconds())
-    # origin, destination, depart, return, check-in, check-out (no hotel search URL here)
-    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()},,|") for v in redis.hashes[key].values())
+    # origin, destination, depart, return, check-in, check-out (no hotel search URL here), hotel source
+    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()},,,|") for v in redis.hashes[key].values())
 
 
 async def _excl(session, trip):

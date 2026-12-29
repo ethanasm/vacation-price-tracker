@@ -52,7 +52,7 @@ class TestSettingsEndpoints:
         assert "flight_provider" in settings_by_name
         provider = settings_by_name["flight_provider"]
         assert provider["value"] == "skiplagged"
-        assert provider["allowed_values"] == ["skiplagged", "kiwi", "fast_flights"]
+        assert provider["allowed_values"] == ["skiplagged", "kiwi", "fast_flights", "searchapi"]
 
     def test_set_setting_switches_and_persists(self, settings_client):
         for value in ("kiwi", "fast_flights", "skiplagged"):

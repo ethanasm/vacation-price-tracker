@@ -1,0 +1,163 @@
+{
+ "selected_flights": [
+  {
+   "flights": [
+    {
+     "duration": 895,
+     "airline": "Cathay Pacific",
+     "flight_number": "CX 873",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-04",
+      "time": "00:20"
+     },
+     "arrival_airport": {
+      "id": "HKG",
+      "name": "Hong Kong International Airport",
+      "date": "2027-05-05",
+      "time": "06:15"
+     }
+    },
+    {
+     "duration": 265,
+     "airline": "Cathay Pacific",
+     "flight_number": "CX 526",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Fiji Airways"
+     ],
+     "departure_airport": {
+      "id": "HKG",
+      "name": "Hong Kong International Airport",
+      "date": "2027-05-05",
+      "time": "08:15"
+     },
+     "arrival_airport": {
+      "id": "NRT",
+      "name": "Narita International Airport",
+      "date": "2027-05-05",
+      "time": "13:40"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 250,
+     "airline": "Cathay Pacific",
+     "flight_number": "CX 597",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Alaska",
+      "JAL"
+     ],
+     "departure_airport": {
+      "id": "KIX",
+      "name": "Kansai International Airport",
+      "date": "2027-05-18",
+      "time": "09:05"
+     },
+     "arrival_airport": {
+      "id": "HKG",
+      "name": "Hong Kong International Airport",
+      "date": "2027-05-18",
+      "time": "12:15"
+     }
+    },
+    {
+     "duration": 750,
+     "airline": "Cathay Pacific",
+     "flight_number": "CX 870",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "HKG",
+      "name": "Hong Kong International Airport",
+      "date": "2027-05-18",
+      "time": "13:25"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-18",
+      "time": "10:55"
+     }
+    }
+   ]
+  }
+ ],
+ "booking_options": [
+  {
+   "book_with": "Cathay Pacific",
+   "flight_numbers": [
+    "CX 873",
+    "CX 526",
+    "CX 597",
+    "CX 870"
+   ],
+   "price": 1057
+  },
+  {
+   "book_with": "AranGrant",
+   "flight_numbers": [
+    "CX 873",
+    "CX 526",
+    "CX 597",
+    "CX 870"
+   ],
+   "price": 1035
+  },
+  {
+   "book_with": "Alaska",
+   "flight_numbers": [
+    "CX 873",
+    "CX 526",
+    "AS 7305",
+    "CX 870"
+   ],
+   "price": 7591
+  },
+  {
+   "book_with": "FlightHub",
+   "flight_numbers": [
+    "CX 873",
+    "CX 526",
+    "CX 597",
+    "CX 870"
+   ],
+   "price": 1057
+  },
+  {
+   "book_with": "Ovago",
+   "flight_numbers": [
+    "CX 873",
+    "CX 526",
+    "CX 597",
+    "CX 870"
+   ],
+   "price": 1036
+  },
+  {
+   "book_with": "ScholarTrip",
+   "flight_numbers": [
+    "CX 873",
+    "CX 526",
+    "CX 597",
+    "CX 870"
+   ],
+   "price": 1057
+  },
+  {
+   "book_with": "Justfly.com",
+   "flight_numbers": [
+    "CX 873",
+    "CX 526",
+    "CX 597",
+    "CX 870"
+   ],
+   "price": 1057
+  }
+ ]
+}

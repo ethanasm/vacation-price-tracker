@@ -66,4 +66,33 @@ describe("FlightPrefsSection", () => {
     await user.click(screen.getByTestId("select-any"));
     expect(onStopsModeChange).toHaveBeenCalledWith("any");
   });
+
+  it("offers basic fares and travel agencies as two switches, off by default", async () => {
+    const user = userEvent.setup();
+    const onBasic = jest.fn();
+    const onAgencies = jest.fn();
+    render(
+      <FlightPrefsSection
+        isOpen
+        cabin="business"
+        stopsMode="any"
+        airlines={[]}
+        onToggle={jest.fn()}
+        onCabinChange={jest.fn()}
+        onStopsModeChange={jest.fn()}
+        onAirlinesChange={jest.fn()}
+        onIncludeBasicFaresChange={onBasic}
+        onIncludeAgencyFaresChange={onAgencies}
+      />
+    );
+    const basic = screen.getByRole("switch", { name: "Include basic fares" });
+    const agencies = screen.getByRole("switch", { name: "Include travel agencies" });
+    expect(basic).not.toBeChecked();
+    expect(agencies).not.toBeChecked();
+    expect(basic).toHaveAccessibleDescription(/choosing a seat costs extra/);
+    await user.click(basic);
+    await user.click(agencies);
+    expect(onBasic).toHaveBeenCalledWith(true);
+    expect(onAgencies).toHaveBeenCalledWith(true);
+  });
 });

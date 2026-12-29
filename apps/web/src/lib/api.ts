@@ -311,6 +311,8 @@ export interface UpdateTripRequest {
     stops_mode: string;
     max_stops: number | null;
     cabin: string;
+    include_basic_fares?: boolean;
+    include_agency_fares?: boolean;
   } | null;
   hotel_prefs?: {
     rooms: number;

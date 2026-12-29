@@ -12,6 +12,9 @@ both legs are searched one-way (Skiplagged, then Kiwi, never Google, whose
 daily calls are few) for what the flights cost on two tickets. Every price is a fare listed for exactly those flights; a pick
 that is not listed is ``pick_not_found``.
 
+With SearchApi as the source, every kind of ticket is walked one flight at a
+time through it (``app.services.searchapi_pricing``) and nothing else is asked.
+
 Never raises for a provider failure: the ticket comes back ``failed`` with no
 boards, and the rest of the run (other tickets, the hotel) goes on. A tripped
 global budget is raised, as ``fetch_flights_activity`` raises it.
@@ -28,12 +31,16 @@ from typing import Any
 from app.clients.fast_flights import FastFlightsClient, FastFlightsError, selected_from_segments
 from app.clients.fast_flights_parser import ParsedItinerary
 from app.clients.kiwi import KiwiMCPError
+from app.clients.searchapi import FlightQuery, SearchApiClient, SearchApiError
 from app.clients.skiplagged import SkiplaggedMCPError
 from app.clients.skiplagged_mock import mock_flight_search
 from app.core import spend
+from app.core.app_settings import SEARCHAPI
 from app.core.config import settings
 from app.core.spend import BUDGET_STOP_ERRORS
 from app.db.session import AsyncSessionLocal
+from app.services import searchapi_pricing
+from app.services.fare_rules import FareRule
 from app.services.flight_provider import (
     PROVIDER_KIWI,
     PROVIDER_SKIPLAGGED,
@@ -79,6 +86,7 @@ from worker.activities.price_check import (
     _flight_to_offer_dict,
     _owner_subject,
     _trip_max_stops,
+    searchapi_query,
 )
 from worker.types import LegData, PriceTicketInput, PriceTicketResult, TicketData, TripDetails
 
@@ -107,7 +115,7 @@ def _cents(amount: Decimal | None) -> str | None:
 
 def trip_search(trip: TripDetails, kind: str) -> str:
     """The search the fares of the trip's ticket of this ``kind`` answer (``ticket_search``)."""
-    return ticket_search(search_digest(trip["adults"], trip["flight_prefs"]), kind)
+    return ticket_search(search_digest(trip["adults"], trip["flight_prefs"]), kind, trip.get("price_source"))
 
 
 def _result(
@@ -476,6 +484,45 @@ async def _price_ticket(trip: TripDetails, ticket: TicketData, legs: list[LegDat
     return failed_price(_picks_key(legs)), [], {}
 
 
+async def _price_through_searchapi(
+    trip: TripDetails, ticket: TicketData, legs: list[LegData]
+) -> tuple[Priced, dict[str, Any] | None]:
+    """The ticket, its boards and fares, and who sells it at that price."""
+    try:
+        priced = await searchapi_pricing.price_ticket(
+            SearchApiClient(),
+            searchapi_ticket_query(trip, ticket["kind"], legs),
+            [leg["picked_key"] for leg in legs],
+            positions=[leg["position"] for leg in legs],
+            excluded=_excluded(trip),
+            rule=fare_rule(trip),
+        )
+    except SearchApiError as exc:
+        logger.warning(
+            "SearchApi could not price the ticket",
+            extra={
+                "event": "activity.price_ticket.searchapi_failed",
+                "trip_id": trip["trip_id"],
+                "error_type": type(exc).__name__,
+            },
+        )
+        return (failed_price(_picks_key(legs)), [], {}), None
+    fare: dict[str, Any] | None = dict(priced.fare) if priced.fare is not None else None
+    if fare is not None and priced.left_out_price is not None:
+        fare["left_out_price"] = _cents(priced.left_out_price)
+    boards = [(leg["leg_id"], board) for leg, board in zip(legs, priced.boards, strict=False)]
+    return (priced.price, boards, priced.fares), fare
+
+
+def searchapi_ticket_query(trip: TripDetails, kind: str, legs: Sequence[LegData]) -> FlightQuery:
+    return searchapi_query(trip, kind, [(leg["origin"], leg["destination"], leg["depart_date"]) for leg in legs])  # type: ignore[arg-type]
+
+
+def fare_rule(trip: TripDetails) -> FareRule:
+    prefs = trip["flight_prefs"]
+    return FareRule(bool(prefs.get("include_basic_fares")), bool(prefs.get("include_agency_fares")))
+
+
 @activity.defn
 async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
     """Price one ticket; ``failed`` (never an exception) when every source fails.
@@ -489,12 +536,17 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
     legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
     beside: asyncio.Task[dict[str, Any] | None] | None = None
     two_tickets: dict[str, Any] | None = None
+    fare: dict[str, Any] | None = None
+    through_searchapi = trip.get("price_source") == SEARCHAPI and not settings.mock_skiplagged_api
     try:
         with spend.bill_to(await _owner_subject(trip)):
-            if ticket["kind"] == "round_trip" and len(legs) == 2 and not settings.mock_skiplagged_api:
-                beside = asyncio.create_task(_two_tickets_or_none(trip, legs))
-            price, boards, fares = await _price_ticket(trip, ticket, legs)
-            two_tickets = await beside if beside is not None else None
+            if through_searchapi:
+                (price, boards, fares), fare = await _price_through_searchapi(trip, ticket, legs)
+            else:
+                if ticket["kind"] == "round_trip" and len(legs) == 2 and not settings.mock_skiplagged_api:
+                    beside = asyncio.create_task(_two_tickets_or_none(trip, legs))
+                price, boards, fares = await _price_ticket(trip, ticket, legs)
+                two_tickets = await beside if beside is not None else None
     except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
     except Exception as exc:  # noqa: BLE001 - one ticket's failure must not sink the run
@@ -526,4 +578,6 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
     result = _result(trip, ticket, price, boards, fares)
     if two_tickets is not None:
         result["two_tickets"] = two_tickets
+    if fare is not None:
+        result["fare"] = fare
     return result

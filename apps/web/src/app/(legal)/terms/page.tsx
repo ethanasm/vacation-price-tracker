@@ -31,8 +31,8 @@ export default function TermsPage() {
       <h2>Prices are not guaranteed</h2>
       <ul>
         <li>
-          Prices come from outside sources (Skiplagged, Kiwi.com and Google Flights). They can be
-          wrong, out of date, or gone by the time you look. Always check the price and the fare
+          Prices come from outside sources, mainly SearchApi, which reads Google Flights and Google
+          Hotels. They can be wrong, out of date, or gone by the time you look. Always check the price and the fare
           rules with the airline, hotel or seller before you book.
         </li>
         <li>

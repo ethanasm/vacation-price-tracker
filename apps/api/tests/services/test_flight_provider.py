@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 from app.clients.fast_flights import FastFlightsClient, fast_flights_client
 from app.clients.kiwi import KiwiClient, kiwi_client
+from app.clients.searchapi import SearchApiClient
 from app.clients.skiplagged import SkiplaggedClient, skiplagged_client
 from app.core.app_settings import AppSettings, set_app_setting
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
@@ -23,6 +24,7 @@ from app.services.flight_provider import (
     ProviderCapabilities,
     capabilities_for,
     dropped_constraints,
+    failover_order,
     get_flight_client,
     get_flight_provider_name,
     search_flights,
@@ -53,7 +55,13 @@ async def test_stale_setting_value_falls_back_to_skiplagged(test_session):
 
 
 def test_flight_providers_registry_matches_constants():
-    assert FLIGHT_PROVIDERS == (PROVIDER_SKIPLAGGED, PROVIDER_KIWI, PROVIDER_FAST_FLIGHTS)
+    assert FLIGHT_PROVIDERS == (PROVIDER_SKIPLAGGED, PROVIDER_KIWI, PROVIDER_FAST_FLIGHTS, "searchapi")
+
+
+def test_searchapi_stands_alone():
+    assert failover_order("searchapi") == ("searchapi",)
+    assert "searchapi" not in failover_order("kiwi")
+    assert isinstance(get_flight_client("searchapi"), SearchApiClient)
 
 
 def test_get_flight_client_maps_names():

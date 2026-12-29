@@ -40,6 +40,7 @@ async def test_main_triggers_shutdown_on_signal(monkeypatch):
     monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
 
     loop = asyncio.get_running_loop()
 
@@ -61,6 +62,7 @@ async def test_main_exits_when_worker_finishes(monkeypatch):
     monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
 
     loop = asyncio.get_running_loop()
 
@@ -82,6 +84,7 @@ async def test_main_uses_signal_fallback(monkeypatch):
     monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
 
     loop = asyncio.get_running_loop()
 
@@ -124,11 +127,15 @@ async def _run_role(monkeypatch, role: str):
     async def health(_client):
         schedules.append("health")
 
+    async def retry(_client):
+        schedules.append("retry")
+
     monkeypatch.setattr(worker_main.settings, "worker_role", role)
     monkeypatch.setattr(worker_main, "Worker", workers)
     monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", refresh)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", health)
+    monkeypatch.setattr(worker_main, "ensure_retry_schedule", retry)
     loop = asyncio.get_running_loop()
     monkeypatch.setattr(loop, "add_signal_handler", lambda *_a, **_k: None)
     await worker_main.main()
@@ -151,14 +158,14 @@ async def test_the_default_role_serves_both_queues(monkeypatch):
         load_leg_board_activity,
         price_open_ticket_activity,
     ]
-    assert "workflows" not in matrix and schedules == ["refresh", "health"]
+    assert "workflows" not in matrix and schedules == ["refresh", "health", "retry"]
 
 
 @pytest.mark.asyncio
 async def test_the_main_role_leaves_the_matrix_queue_alone(monkeypatch):
     queues, matrix, schedules = await _run_role(monkeypatch, "main")
     assert queues == [worker_main.settings.temporal_task_queue] and matrix is None
-    assert schedules == ["refresh", "health"]
+    assert schedules == ["refresh", "health", "retry"]
 
 
 def test_a_legs_one_way_search_runs_on_the_main_queue(monkeypatch):
@@ -191,6 +198,7 @@ async def test_main_workflows_include_the_leg_board(monkeypatch):
     monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(asyncio.get_running_loop(), "add_signal_handler", lambda *_a, **_k: None)
     await worker_main.main()
     assert LegBoardWorkflow in workers.made[0]["workflows"]
@@ -218,6 +226,7 @@ async def test_main_reports_metrics_under_its_own_process_name(monkeypatch, role
     monkeypatch.setattr(worker_main, "Client", SimpleNamespace(connect=DummyClient.connect))
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main.settings, "worker_role", role)
     started, stopped = [], []
 

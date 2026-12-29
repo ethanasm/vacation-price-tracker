@@ -2,6 +2,7 @@
 
 import { Checkbox } from "../ui/checkbox";
 import { Label } from "../ui/label";
+import { Switch } from "../ui/switch";
 import {
   Select,
   SelectContent,
@@ -15,7 +16,7 @@ import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
 import { trackingBadge } from "./tracking-badge";
 import { TagInput } from "./tag-input";
-import { CABIN_CLASSES, STOPS_MODES } from "./constants";
+import { CABIN_CLASSES, FARE_SETTINGS, STOPS_MODES } from "./constants";
 import shared from "./form-section.module.css";
 import styles from "./flight-prefs-section.module.css";
 
@@ -25,6 +26,8 @@ export interface FlightPrefsSectionProps {
   cabin: string;
   stopsMode: string;
   airlines: string[];
+  includeBasicFares?: boolean;
+  includeAgencyFares?: boolean;
   onToggle: () => void;
   onTrackEnabledChange?: (value: boolean) => void;
   /** The side's purchase: its record line and Undo replace the tracking switch. */
@@ -34,6 +37,8 @@ export interface FlightPrefsSectionProps {
   onCabinChange: (value: string) => void;
   onStopsModeChange: (value: string) => void;
   onAirlinesChange: (value: string[]) => void;
+  onIncludeBasicFaresChange?: (value: boolean) => void;
+  onIncludeAgencyFaresChange?: (value: boolean) => void;
 }
 
 export function FlightPrefsSection({
@@ -42,6 +47,8 @@ export function FlightPrefsSection({
   cabin,
   stopsMode,
   airlines,
+  includeBasicFares = false,
+  includeAgencyFares = false,
   onToggle,
   onTrackEnabledChange = () => {},
   purchase = null,
@@ -50,8 +57,14 @@ export function FlightPrefsSection({
   onCabinChange,
   onStopsModeChange,
   onAirlinesChange,
+  onIncludeBasicFaresChange = () => {},
+  onIncludeAgencyFaresChange = () => {},
 }: FlightPrefsSectionProps) {
   const disabled = !trackEnabled;
+  const fares = [
+    { ...FARE_SETTINGS.basic, checked: includeBasicFares, onChange: onIncludeBasicFaresChange },
+    { ...FARE_SETTINGS.agencies, checked: includeAgencyFares, onChange: onIncludeAgencyFaresChange },
+  ];
   return (
     <CollapsibleSection
       title="Flight Preferences"
@@ -97,6 +110,29 @@ export function FlightPrefsSection({
               );
             })}
           </div>
+        </div>
+        <div className={shared.field}>
+          <span className={shared.fieldLabel}>Fares</span>
+          {fares.map((fare) => (
+            <div key={fare.id} className={styles.fareRow}>
+              <span className={styles.fareText}>
+                <Label id={`${fare.id}-label`} htmlFor={fare.id} className={shared.toggleText}>
+                  {fare.title}
+                </Label>
+                <span id={`${fare.id}-hint`} className={shared.fieldHint}>
+                  {fare.hint}
+                </span>
+              </span>
+              <Switch
+                id={fare.id}
+                aria-labelledby={`${fare.id}-label`}
+                aria-describedby={`${fare.id}-hint`}
+                checked={fare.checked}
+                onCheckedChange={fare.onChange}
+                disabled={disabled}
+              />
+            </div>
+          ))}
         </div>
         <div className={shared.gridTwo}>
           <div className={shared.field}>

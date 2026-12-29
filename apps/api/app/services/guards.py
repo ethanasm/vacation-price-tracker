@@ -21,6 +21,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import spend
+from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.errors import FeatureDisabled, MeterUnavailable
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
@@ -55,12 +56,15 @@ async def require_manual_refresh(db: AsyncSession, subject: spend.Subject) -> No
 
     Raises:
         FeatureDisabled: the ``manual_refresh`` flag is off.
-        DailyLimitReached: fewer than one check's worth of provider calls left today.
+        DailyLimitReached: fewer than one check's worth of provider calls or searches left today.
         MeterUnavailable: the meter cannot answer.
     """
     if not await is_feature_enabled(db, FeatureFlags.MANUAL_REFRESH):
         raise FeatureDisabled("Manual refresh is turned off right now. Prices still update daily.")
-    await spend.ensure_provider_budget(subject)
+    if await price_source(db) == SEARCHAPI:
+        await spend.ensure_search_budget(subject)
+    else:
+        await spend.ensure_provider_budget(subject)
 
 
 async def claim_trip_cooldown(redis: Any, trip_id: uuid.UUID | str) -> int | None:

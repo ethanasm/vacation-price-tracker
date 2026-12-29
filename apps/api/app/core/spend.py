@@ -40,7 +40,7 @@ Counters are the mcp-budget-governor library's (atomic Lua, UTC-day keys that
 expire on their own), under ``mcpbg:{limit}:user={id}:{YYYYMMDD}`` and
 ``mcpbg:{paid_usd|groq_usd}:global:{YYYYMMDD}``.
 
-**Adding a paid API** (for example the Phase 4 SearchAPI key): give it a price
+**Adding a paid API**: give it a price
 in :data:`MODEL_PRICES` or :data:`FLAT_CALL_PRICES` and wrap the call in
 :func:`paid_call` (flat price) or ``reserve_paid``/``settle_paid`` (usage
 priced). It must not ship without one of those.
@@ -76,12 +76,13 @@ from mcp_budget_governor import (
     Window,
     usd,
 )
+from redis.exceptions import RedisError
 
 from app.core import limits
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.errors import AppError, DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
-from app.core.quota import _seconds_to_utc_midnight
+from app.core.quota import _seconds_to_utc_midnight, global_budget_used
 from app.db.redis import redis_client
 
 logger = logging.getLogger(__name__)
@@ -108,9 +109,14 @@ MODEL_PRICES: dict[str, ModelSpec] = {
     "openai/gpt-oss-120b": ModelSpec(input_per_mtok=0.33, output_per_mtok=0.71, context_window=131_072),
 }
 
-#: Paid APIs billed per request, in USD per call. Empty: Groq is the only paid
-#: API today. SearchAPI goes here before anything reads ``SEARCHAPI_KEY``.
-FLAT_CALL_PRICES: dict[str, float] = {}
+#: The ``api`` name SearchApi searches are charged under.
+SEARCHAPI = "searchapi"
+#: The app-wide daily count of SearchApi searches (``SEARCHAPI_DAILY_SEARCHES``).
+SEARCHAPI_SEARCHES = "searchapi_searches"
+
+#: Paid APIs billed per request, in USD per call. SearchApi's Developer plan is
+#: $40 for 10,000 searches (https://www.searchapi.io/pricing).
+FLAT_CALL_PRICES: dict[str, float] = {SEARCHAPI: 0.004}
 
 #: The ``api`` name Groq calls are charged under.
 GROQ = "groq"
@@ -127,6 +133,10 @@ TEMPLATE_TOKEN_ALLOWANCE = 512
 #: Provider calls one full price check makes: 4 flight pages, 4 hotel pages,
 #: 20 hotel detail calls, 1 route-insights call, 1 spare.
 PRICE_CHECK_CALLS = 30
+
+#: SearchApi searches one price check makes at most in the usual case: up to 6
+#: flights and 3 seller lookups for the tickets, 3 pages of hotels.
+PRICE_CHECK_SEARCHES = 12
 
 #: Providers whose calls also draw on the user's Google share.
 GOOGLE_PROVIDERS = frozenset({"fast_flights"})
@@ -318,9 +328,10 @@ def _unavailable(exc: BackendUnavailable) -> MeterUnavailable:
     return MeterUnavailable(extra={"limit": exc.limit_name})
 
 
-def _breaker_error() -> GlobalBudgetExceeded:
+def _breaker_error(api: str | None = None) -> GlobalBudgetExceeded:
+    what = "Price checking" if api == SEARCHAPI else "The AI service"
     return GlobalBudgetExceeded(
-        "The AI service has reached its daily usage ceiling. Please try again tomorrow.",
+        f"{what} has reached its daily usage ceiling. Please try again tomorrow.",
         retry_after=_seconds_to_utc_midnight(),
     )
 
@@ -595,10 +606,11 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
         )
         if exc.limit_name == GROQ_USD:
             raise await _groq_refusal(estimate_micros) from exc
-        raise _breaker_error() from exc
+        raise _breaker_error(api) from exc
     except LimitExceeded as exc:
         await _note_cap_reached(subject, api)
-        raise _assistant_limit_error(exc.retry_after) from exc
+        refusal = _price_check_limit_error if api == SEARCHAPI else _assistant_limit_error
+        raise refusal(exc.retry_after) from exc
     reservation = PaidReservation(
         api=api,
         subject=subject,
@@ -802,6 +814,30 @@ async def ensure_provider_budget(subject: Subject, calls: int = PRICE_CHECK_CALL
     """Refuse up front when the user cannot afford ``calls`` more provider calls."""
     remaining = await provider_calls_remaining(subject)
     if remaining is not None and remaining < calls:
+        raise _price_check_limit_error()
+
+
+async def searches_remaining(subject: Subject) -> int:
+    """SearchApi searches left today: the app's own limit, or what the user's dollar cap still pays for.
+
+    Raises:
+        MeterUnavailable: Redis cannot answer.
+    """
+    try:
+        left = settings.searchapi_daily_searches - await global_budget_used(SEARCHAPI_SEARCHES)
+        if not subject.exempt:
+            report = await _governor(*_paid_limits()).status(_context(subject))
+            left = min(left, int(report[USER_USD]["remaining"]) // usd(FLAT_CALL_PRICES[SEARCHAPI]))
+    except BackendUnavailable as exc:
+        raise _unavailable(exc) from exc
+    except (RedisError, OSError) as exc:
+        raise MeterUnavailable() from exc
+    return max(0, left)
+
+
+async def ensure_search_budget(subject: Subject, searches: int = PRICE_CHECK_SEARCHES) -> None:
+    """Refuse up front when fewer than ``searches`` SearchApi searches are left today."""
+    if await searches_remaining(subject) < searches:
         raise _price_check_limit_error()
 
 

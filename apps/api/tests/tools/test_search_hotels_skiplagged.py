@@ -318,7 +318,8 @@ class TestSearchHotelsSkiplaggedTool:
                         amenities=["Pool", "Spa", "Free WiFi"],
                     )
                 ]
-            )
+            ),
+            "skiplagged",
         )
 
         h = result["hotels"][0]
@@ -349,3 +350,21 @@ class TestSearchHotelsSkiplaggedTool:
 
         assert result.success is False
         assert "Hotel search failed" in result.error
+
+async def test_hotels_come_from_searchapi_when_it_is_the_source(mock_skiplagged_client, mock_db, monkeypatch):
+    from app.clients.searchapi import SearchApiTransientError
+    from app.tools import search_hotels_skiplagged as module
+
+    async def source(_db):
+        return "searchapi"
+
+    monkeypatch.setattr(module, "price_source", source)
+    searchapi = MagicMock()
+    searchapi.search_hotels = AsyncMock(return_value=_make_hotel_result())
+    tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client, searchapi=searchapi)
+    args = {"city": "Paris", "checkin": "2027-06-15", "checkout": "2027-06-20"}
+    result = await tool.execute(args, "user", mock_db)
+    assert result.success and result.data["provider"] == "searchapi"
+    mock_skiplagged_client.search_hotels.assert_not_called()
+    searchapi.search_hotels.side_effect = SearchApiTransientError("down")
+    assert (await tool.execute(args, "user", mock_db)).success is False

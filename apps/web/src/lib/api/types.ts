@@ -1262,6 +1262,18 @@ export interface components {
              * @default economy
              */
             cabin: components["schemas"]["CabinClass"];
+            /**
+             * Include Basic Fares
+             * @description Also count fares where seat selection costs extra or isn't offered, in any cabin
+             * @default false
+             */
+            include_basic_fares: boolean;
+            /**
+             * Include Agency Fares
+             * @description Also count fares sold by travel sites instead of an airline
+             * @default false
+             */
+            include_agency_fares: boolean;
         };
         /**
          * FlightSegment
@@ -1492,6 +1504,8 @@ export interface components {
             one_way_price?: string | null;
             /** Separate Total */
             separate_total?: string | null;
+            /** Priced */
+            priced?: boolean | null;
         };
         /**
          * MobileTokenRequest
@@ -1804,6 +1818,41 @@ export interface components {
          * @enum {string}
          */
         ThresholdType: "trip_total" | "flight_total" | "hotel_total";
+        /**
+         * TicketFare
+         * @description The fare a ticket is priced at: who sells it and what it includes.
+         *
+         *     ``seat``: "free" is a seat included, "fee" one for a fee, "none" no choice
+         *     of seat, and "unknown" a seller that doesn't say.
+         */
+        TicketFare: {
+            /** Seller */
+            seller: string;
+            /** Name */
+            name?: string | null;
+            /**
+             * Seat
+             * @default unknown
+             * @enum {string}
+             */
+            seat: "free" | "fee" | "none" | "unknown";
+            /**
+             * Basic
+             * @default false
+             */
+            basic: boolean;
+            /**
+             * Sold By Airline
+             * @default true
+             */
+            sold_by_airline: boolean;
+            /** Changes */
+            changes?: string | null;
+            /** Refunds */
+            refunds?: string | null;
+            /** Left Out Price */
+            left_out_price?: string | null;
+        };
         /**
          * TripCreate
          * @description Schema for creating a new trip.
@@ -2141,7 +2190,9 @@ export interface components {
          *     newest boards already list for the current picks (absent when they list none).
          *     ``pending``: no check has priced
          *     tickets for this trip yet. Otherwise the status of the newest check that
-         *     priced the current flights, or ``failed`` when none did.
+         *     priced the current flights, or ``failed`` when none did. ``no_fare``: the
+         *     flights are sold only at fares the trip's settings leave out, and ``fare``
+         *     is the cheapest of those.
          *
          *     A round trip's ``price`` is for one ticket. ``two_tickets`` is present only
          *     when two one-way tickets for the current picks (the cheapest flight where
@@ -2173,8 +2224,9 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "ok" | "pick_not_found" | "failed" | "paused" | "pricing" | "pending";
+            status: "ok" | "pick_not_found" | "no_fare" | "failed" | "paused" | "pricing" | "pending";
             two_tickets?: components["schemas"]["TwoTicketFare"] | null;
+            fare?: components["schemas"]["TicketFare"] | null;
         };
         /**
          * TripUpdate

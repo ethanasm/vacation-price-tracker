@@ -16,6 +16,8 @@ test('the plain form leaves tomorrow and returns a week later', () => {
     roundTrip: true,
     cabin: 'economy',
     nonStopOnly: false,
+    includeBasicFares: false,
+    includeAgencyFares: false,
     hotelCity: '',
   });
   assert.deepEqual(chatTripFormSeed({}, TODAY), defaultTripFormSeed(TODAY));
@@ -34,11 +36,12 @@ test('keeps everything the user already told the assistant', () => {
         is_round_trip: false,
         cabin: 'business',
         stops_mode: 'nonstop',
+        include_basic_fares: true,
         hotel_city: 'Honolulu',
       },
       TODAY,
     ),
-    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', nonStopOnly: true, hotelCity: 'Honolulu' },
+    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', nonStopOnly: true, includeBasicFares: true, includeAgencyFares: false, hotelCity: 'Honolulu' },
   );
 });
 
@@ -88,7 +91,7 @@ test('a refused trip refills its form with what the user sent', () => {
     adults: 2,
     track_flights: true,
     track_hotels: true,
-    flight_prefs: { cabin: 'first', stops_mode: 'nonstop' },
+    flight_prefs: { cabin: 'first', stops_mode: 'nonstop', include_agency_fares: true },
     hotel_prefs: { city: 'Waikiki' },
     notification_prefs: { threshold_value: 0 },
   } as TripCreate);
@@ -103,6 +106,8 @@ test('a refused trip refills its form with what the user sent', () => {
     roundTrip: false,
     cabin: 'first',
     nonStopOnly: true,
+    includeBasicFares: false,
+    includeAgencyFares: true,
     hotelCity: 'Waikiki',
   });
 });

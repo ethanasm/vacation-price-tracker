@@ -29,10 +29,10 @@ from app.models.trip import Trip
 from app.models.user import User
 from app.services.email_render import DigestTrip, render_daily_digest
 from app.services.excluded_offers import Exclusions, load_trip_exclusions
-from app.services.insights import priced_nights, recorded_stay
+from app.services.insights import hotel_source, priced_nights, recorded_stay
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
-from app.services.ticket_fares import current_fares, one_ticket_since, same_search
+from app.services.ticket_fares import current_fares, repriced_since, same_search
 from app.services.trip_legs import flight_basis_key, load_live
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
@@ -168,6 +168,15 @@ def _stay_changed(snapshot: PriceSnapshot, previous: PriceSnapshot, trip: Trip) 
     return stay[0] is not None and stay != priced_nights(previous.raw_data, trip)
 
 
+def _hotel_source_changed(snapshot: PriceSnapshot, previous: PriceSnapshot) -> bool:
+    """Whether the two checks priced hotels from different sources (a check without a hotel price: no)."""
+    return (
+        snapshot.hotel_price is not None
+        and previous.hotel_price is not None
+        and hotel_source(snapshot.raw_data) != hotel_source(previous.raw_data)
+    )
+
+
 async def _last_check(session, snapshot: PriceSnapshot) -> PriceSnapshot | None:
     return (
         await session.execute(
@@ -184,7 +193,7 @@ async def _comparable_check(
 ) -> PriceSnapshot | None:
     """The check before this one, unless it answers another question.
 
-    That is a hotel priced for other nights, or a fare for other travelers,
+    That is a hotel priced for other nights or by another source, or a fare for other travelers,
     another cabin, stops or airlines. Each only matters to a rule that counts it.
     After a change of nights the last alert was about other nights too, so its
     marker is cleared and the new price can alert.
@@ -202,6 +211,8 @@ async def _comparable_check(
         session.add(rule)
         await session.commit()
         return None
+    if threshold_type != ThresholdType.FLIGHT_TOTAL and _hotel_source_changed(snapshot, previous):
+        return None  # ``_restate_last_alert`` carries the alert over.
     if threshold_type == ThresholdType.HOTEL_TOTAL:
         return previous
     return previous if await same_search(session, previous.id, snapshot.id) else None
@@ -223,22 +234,27 @@ async def _fare_for_same_flights(
 async def _restate_last_alert(
     session, snapshot: PriceSnapshot, rule: NotificationRule, threshold_type: ThresholdType, price: Decimal
 ) -> None:
-    """Restate the last alert at today's price when it was about a round trip that could be two tickets.
+    """Restate the last alert at today's price when tickets or hotels were priced another way then.
 
-    The alert may have named two tickets' lower total. Left alone, no one-ticket
-    price would alert until it beat that; cleared, today's would alert again
+    The alert may have named two tickets' lower total, or a fare without a seat.
+    Left alone, no price would alert until it beat that; cleared, today's would alert again
     although nothing moved. The check the alert was about decides, not the last
     one, so a check without a price in between changes nothing.
     """
-    if threshold_type == ThresholdType.HOTEL_TOTAL or rule.last_notified_price is None:
+    if rule.last_notified_price is None:
         return
-    query = select(PriceSnapshot.id).where(
+    query = select(PriceSnapshot).where(
         PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at
     )
     if rule.last_notified_at is not None:
         query = query.where(PriceSnapshot.created_at <= rule.last_notified_at)
     alerted = (await session.execute(query.order_by(PriceSnapshot.created_at.desc()).limit(1))).scalar_one_or_none()
-    if alerted is None or not await one_ticket_since(session, alerted, snapshot.id):
+    if alerted is None:
+        return
+    hotels_repriced = threshold_type != ThresholdType.FLIGHT_TOTAL and _hotel_source_changed(snapshot, alerted)
+    if not hotels_repriced and (
+        threshold_type == ThresholdType.HOTEL_TOTAL or not await repriced_since(session, alerted.id, snapshot.id)
+    ):
         return
     rule.last_notified_price = max(price, rule.last_notified_price)
     rule.last_notified_at = snapshot.created_at

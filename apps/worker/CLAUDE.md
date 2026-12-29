@@ -1,7 +1,7 @@
 # apps/worker — Temporal Workflows
 
 Temporal SDK for Python. Runs the distributed price-tracking workflows. The worker
-fetches from Skiplagged MCP, applies post-fetch filters, and writes
+fetches prices from SearchApi, applies post-fetch filters, and writes
 `PriceSnapshot` rows **through the API's models** — the API owns the database, the
 worker shares its SQLModel models via `PYTHONPATH=/app/apps/api:/app/apps/worker`.
 
@@ -39,6 +39,7 @@ all with `ScheduleOverlapPolicy.SKIP`. Times are UTC.
 | Schedule id | Cron (env) | Default | Workflow | What it does |
 |:------------|:-----------|:--------|:---------|:-------------|
 | `daily-price-refresh` | `DAILY_REFRESH_CRON` | `0 6 * * *` | `ScheduledRefreshAllUsersWorkflow` | Refresh every active trip, then chain the user price-drop digest. |
+| `retry-failed-checks` | `RETRY_FAILED_CRON` | `0 10,16 * * *` | `RetryFailedChecksWorkflow` | With SearchApi only: check again the trips whose last check failed (one price source, so an outage has no fallback). |
 | `daily-health-check` | `DAILY_HEALTH_CRON` | `0 7 * * *` | `RunHealthCheckWorkflow` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
 
 The health check is **chained**: `ScheduledRefreshAllUsersWorkflow` starts
@@ -52,6 +53,18 @@ email's per-day idempotency key (`health-summary-{date}`) collapses the
 duplicate send.
 
 ## Workflows
+
+**With `flight_provider` on `searchapi`** (`price_source` in the trip payload)
+the same workflows run on one source: `price_ticket_activity` walks any ticket
+kind through SearchApi, multi-city included, on the main queue; hotels and room
+rates come from it too; there is no Matrix search and no two-ticket search, and
+route insights are one SearchApi search, cached for a day. `price_more_combinations_activity` is the daily sweep: up to
+`SEARCHAPI_SWEEP_MAX` (60) searches a ticket, cheapest combinations first, an
+even share of the day's searches after `SEARCHAPI_CHECK_RESERVE`. `price_source`
+is part of the activity payload so a running check never changes source midway.
+Trip-level flight searches save no price from SearchApi, because its lists show the
+lowest price from any seller, so flights need the `multi_city_trips` flag on.
+What follows about Skiplagged, Kiwi, Google and Matrix is the earlier sources.
 
 ### RefreshAllTripsWorkflow
 Orchestrates updating all active trips for a user. Triggered by the manual refresh
