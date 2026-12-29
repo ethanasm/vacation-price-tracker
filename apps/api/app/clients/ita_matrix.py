@@ -19,8 +19,9 @@ the spend error (``DailyLimitReached``, ``MeterUnavailable`` or
 ``GlobalBudgetExceeded``), not :class:`MatrixError`, so a caller stops instead
 of marking the ticket failed.
 
-The key is cached in Redis for 24 hours. A 403 means the key rotated: the
-client refetches it once and retries once.
+The key is cached in Redis for 24 hours. A refused key (a 403, or an
+``API_KEY_INVALID`` part inside a 200 batch) means it rotated: the client
+refetches it once and retries once.
 
 A search lists each slice's first departure and last arrival only. Every
 flight's own airports and times come from Matrix's booking details, which the
@@ -58,6 +59,8 @@ MATRIX_PAGE_SIZE = 100
 MATRIX_KEY_TTL_SECONDS = 24 * 60 * 60
 # Booking details asked for in one batch at most: a board holds up to 40 options.
 MATRIX_DETAILS_MAX = 40
+# Characters of Matrix's own error message kept in ours, which is logged.
+MATRIX_REASON_MAX = 300
 MATRIX_HOME_URL = "https://matrix.itasoftware.com/"
 MATRIX_BATCH_URL = "https://content-alkalimatrix-pa.googleapis.com/batch"
 BUDGET_METRIC = "matrix_calls"
@@ -139,7 +142,11 @@ def route_code(pick_key: str) -> str:
 
 
 def build_search_body(slices: Sequence[MatrixSlice], *, adults: int, cabin: str | None) -> dict:
-    """The JSON ``/v1/search`` takes. Only picked slices carry a route."""
+    """The JSON ``/v1/search`` takes. Only picked slices carry a route.
+
+    Matrix refuses the whole request over one field it does not know, so send
+    only fields the page sends (``internalUser`` was dropped from both 2026-12).
+    """
     out = []
     for s in slices:
         item: dict[str, Any] = {
@@ -162,7 +169,6 @@ def build_search_body(slices: Sequence[MatrixSlice], *, adults: int, cabin: str 
             "pax": {"adults": adults},
             "slices": out,
             "firstDayOfWeek": "SUNDAY",
-            "internalUser": False,
             "sliceIndex": 0,
             "sorts": "default",
             "cabin": CABIN_CODES.get(str(cabin or "economy"), "COACH"),
@@ -204,8 +210,34 @@ def _parse_leg(raw: dict) -> MatrixLeg:
     )
 
 
+def _refusal(payload: Any) -> str | None:
+    """Matrix's own error for a request it refused, on one short line; None when the payload is not an error.
+
+    The batch answers 200 even when a part inside it is a 4xx, so the reason is only in the part's body.
+    """
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return None
+    message = " ".join(str(error.get("message") or "no message").split())
+    code = f" ({error['code']})" if isinstance(error.get("code"), int) else ""
+    return f"Matrix refused the request{code}: {message[:MATRIX_REASON_MAX]}"
+
+
+def _refuses_key(payload: Any) -> bool:
+    """Whether a batch part is Matrix refusing the browser key: a 403, or a 400 with reason ``API_KEY_INVALID``."""
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return False
+    details = error.get("details")
+    reasons = [d.get("reason") for d in details if isinstance(d, dict)] if isinstance(details, list) else []
+    return error.get("code") == 403 or "API_KEY_INVALID" in reasons
+
+
 def parse_solutions(payload: dict) -> list[MatrixSolution]:
     """Read ``solutionList.solutions`` into solutions, cheapest order kept."""
+    refusal = _refusal(payload)
+    if refusal:
+        raise MatrixError(refusal)
     if not isinstance(payload, dict) or "solutionList" not in payload:
         raise MatrixError("payload has no solutionList")
     raw_solutions = (payload["solutionList"] or {}).get("solutions") or []
@@ -423,7 +455,8 @@ class ItaMatrixClient:
         the details from that search's session. At most ``MATRIX_DETAILS_MAX``
         solutions are asked for; one without a ref is skipped. The batch is
         charged as one call. A part Matrix answers with an error, or with
-        details that are unreadable, is left out of the result.
+        details that are unreadable, is left out of the result; when Matrix
+        refuses and nothing is readable, :class:`MatrixError` carries its reason.
         """
         refs = [s.ref for s in solutions if s.ref is not None][:MATRIX_DETAILS_MAX]
         if not refs:
@@ -454,6 +487,19 @@ class ItaMatrixClient:
                 except MatrixError:
                     continue
                 found[solution_id] = segments
+            refusals = [reason for reason in map(_refusal, payloads) if reason]
+            if refusals and not found:
+                raise MatrixError(refusals[0])
+            if refusals:
+                logger.warning(
+                    "Matrix refused some booking details",
+                    extra={
+                        "event": "matrix.details.refused",
+                        "refused_count": len(refusals),
+                        "requested_count": len(refs),
+                        "reason": refusals[0],
+                    },
+                )
             outcome = "ok"
             return found
         except httpx.HTTPError as exc:
@@ -489,4 +535,6 @@ class ItaMatrixClient:
         payloads = split_batch(response.text)
         if not payloads:
             raise MatrixError("response has no JSON body")
+        if all(_refuses_key(payload) for payload in payloads):
+            raise _KeyRejected()
         return payloads
