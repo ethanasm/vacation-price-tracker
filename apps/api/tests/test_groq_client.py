@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from app.clients.groq import (
     ChatChunk,
@@ -21,7 +23,7 @@ from app.clients.groq import (
 )
 from app.core import config as config_module
 from app.core import spend
-from groq import APIError, RateLimitError
+from groq import APIError, AsyncGroq, DefaultAsyncHttpxClient, RateLimitError
 
 
 @pytest.fixture(autouse=True)
@@ -835,7 +837,7 @@ def test_build_chat_kwargs_includes_stream_options_when_streaming():
     kwargs = client._build_chat_kwargs(
         [Message(role="user", content="hi")], None, True, 0.7, None
     )
-    assert kwargs["stream_options"] == {"include_usage": True}
+    assert kwargs["extra_body"] == {"stream_options": {"include_usage": True}}
 
 
 def test_build_chat_kwargs_no_stream_options_when_not_streaming():
@@ -843,7 +845,102 @@ def test_build_chat_kwargs_no_stream_options_when_not_streaming():
     kwargs = client._build_chat_kwargs(
         [Message(role="user", content="hi")], None, False, 0.7, None
     )
-    assert "stream_options" not in kwargs
+    assert "extra_body" not in kwargs
+
+
+def _client_with_real_sdk(handler) -> GroqClient:
+    """A client on the installed SDK, with only the network replaced.
+
+    A mocked `create` accepts any argument, so only the real one shows that a
+    request the SDK refuses never leaves the app.
+    """
+    client = GroqClient(api_key="test-key", model="test-model")
+    client._client = AsyncGroq(
+        api_key="test-key",
+        max_retries=0,
+        http_client=DefaultAsyncHttpxClient(transport=httpx.MockTransport(handler)),
+    )
+    return client
+
+
+_SDK_TOOL = Tool(function={"name": "list_trips", "description": "List trips", "parameters": {"type": "object"}})
+
+
+_USAGE = {"prompt_tokens": 10, "completion_tokens": 32, "total_tokens": 42}
+
+
+@pytest.mark.parametrize(
+    "usage_fields",
+    [{"choices": [], "usage": _USAGE}, {"choices": [], "x_groq": {"id": "req_1", "usage": _USAGE}}],
+    ids=["usage", "x_groq"],
+)
+@pytest.mark.asyncio
+async def test_streaming_chat_through_the_real_sdk(usage_fields):
+    """The SDK accepts the arguments, and the text, tool call and usage come back."""
+    sent: list[dict] = []
+    base = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": "test-model"}
+    tool_call = {
+        "index": 0,
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "list_trips", "arguments": "{}"},
+    }
+    events = [
+        {**base, "choices": [{"index": 0, "delta": {"content": "Hi"}, "finish_reason": None}]},
+        {**base, "choices": [{"index": 0, "delta": {"tool_calls": [tool_call]}, "finish_reason": None}]},
+        {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+        {**base, **usage_fields},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        body = "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+    client = _client_with_real_sdk(handler)
+    chunks = [
+        chunk async for chunk in client.chat([Message(role="user", content="hi")], tools=[_SDK_TOOL], stream=True)
+    ]
+    await client.close()
+
+    assert sent[0]["stream"] is True
+    assert sent[0]["stream_options"] == {"include_usage": True}
+    assert sent[0]["tools"] == [_SDK_TOOL.to_dict()]
+    assert "extra_body" not in sent[0]
+    assert "".join(chunk.content or "" for chunk in chunks) == "Hi"
+    assert [call.function.name for chunk in chunks for call in chunk.tool_calls or []] == ["list_trips"]
+    # Settled to the reported tokens, not left at the reserved worst case.
+    assert await spend.paid_spend_today(_BILLED) == 74
+
+
+@pytest.mark.asyncio
+async def test_non_streaming_chat_through_the_real_sdk():
+    """The insights summary's path: same SDK, no stream_options in the body."""
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "c1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "test-model",
+                "choices": [
+                    {"index": 0, "message": {"role": "assistant", "content": "Hi"}, "finish_reason": "stop"}
+                ],
+                "usage": _USAGE,
+            },
+        )
+
+    client = _client_with_real_sdk(handler)
+    chunks = [chunk async for chunk in client.chat([Message(role="user", content="hi")], stream=False)]
+    await client.close()
+
+    assert "stream_options" not in sent[0]
+    assert [chunk.content for chunk in chunks] == ["Hi"]
+    assert await spend.paid_spend_today(_BILLED) == 74
 
 
 def _usage_mock(total: int = 15):

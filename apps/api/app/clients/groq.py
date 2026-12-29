@@ -302,7 +302,9 @@ class GroqClient:
         if stream:
             # Without this the streaming API emits no terminal usage chunk, so
             # token accounting (Langfuse + the global Groq budget) sees nothing.
-            kwargs["stream_options"] = {"include_usage": True}
+            # The SDK has no `stream_options` parameter and raises TypeError on
+            # it, so the field goes into the request body through `extra_body`.
+            kwargs["extra_body"] = {"stream_options": {"include_usage": True}}
         if tools:
             kwargs["tools"] = [tool.to_dict() for tool in tools]
         if max_tokens:
@@ -712,13 +714,18 @@ class GroqClient:
 
     @staticmethod
     def _extract_usage(chunk: Any) -> dict[str, int] | None:
-        """Extract usage information from a chunk."""
-        if not hasattr(chunk, "usage") or not chunk.usage:
+        """Extract usage information from a chunk.
+
+        Groq reports it in the terminal usage chunk that `stream_options` asks
+        for, and also in `x_groq` on the last chunk of a stream.
+        """
+        usage = getattr(chunk, "usage", None) or getattr(getattr(chunk, "x_groq", None), "usage", None)
+        if not usage:
             return None
         return {
-            "prompt_tokens": chunk.usage.prompt_tokens,
-            "completion_tokens": chunk.usage.completion_tokens,
-            "total_tokens": chunk.usage.total_tokens,
+            "prompt_tokens": usage.prompt_tokens,
+            "completion_tokens": usage.completion_tokens,
+            "total_tokens": usage.total_tokens,
         }
 
     def _process_stream_delta(
