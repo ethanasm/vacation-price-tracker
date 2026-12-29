@@ -76,6 +76,23 @@ const withE2EAndroidCleartext: ConfigPlugin = (cfg) =>
 		return manifestCfg;
 	});
 
+// Android 14+ turns on GWP-ASan, a sampling memory checker, for about 1% of app
+// launches. It records a stack trace on sampled frees by following frame
+// pointers. While Hermes compiles JS on its own separate stack, the frame-pointer
+// register can hold a stale value that Android's bounds check (made for the main
+// stack) accepts, so a sampled launch dies with SIGSEGV in libc.so, called from
+// libhermesvm.so. Seen on x86_64 (the e2e emulator); not confirmed on ARM phones.
+// Hermes 260318099 already has a partial fix that doesn't stop it. Remove this
+// once the issue below is closed and an e2e run with "always" passes ("always"
+// crashed nearly every launch in PR 487):
+// https://github.com/software-mansion/react-native-reanimated/issues/10960
+const withoutGwpAsan: ConfigPlugin = (cfg) =>
+	withAndroidManifest(cfg, (manifestCfg) => {
+		const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifestCfg.modResults);
+		application.$["android:gwpAsanMode"] = "never";
+		return manifestCfg;
+	});
+
 const config: ExpoConfig = {
 	name: "Price Tracker",
 	slug: "vacation-price-tracker",
@@ -215,8 +232,8 @@ subprojects {
 		return gradleCfg;
 	});
 
-const withMods = withAndroidOAuthRedirectScheme(
-	IS_E2E_BUILD ? withE2EAndroidCleartext(config) : config,
+const withMods = withoutGwpAsan(
+	withAndroidOAuthRedirectScheme(IS_E2E_BUILD ? withE2EAndroidCleartext(config) : config),
 );
 
 export default IS_STORE_BUILD ? withoutLintVital(withStoreAbis(withMods)) : withMods;
