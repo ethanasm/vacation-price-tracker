@@ -104,7 +104,7 @@ def test_body_pins_only_picked_legs():
     assert s[1]["origins"] == ["KIX"] and s[1]["destinations"] == ["SFO"] and s[1]["date"] == "2027-05-18"
     assert body["inputs"]["page"] == {"current": 1, "size": 100}
     assert body["name"] == "specificDatesSlice" and body["summarizerSet"] == "wholeTrip"
-    # Matrix answers 400 to a field it does not know; it stopped knowing this one on 2026-12-17.
+    # Matrix answers 400 to a field it does not know; it stopped knowing this one between 2026-12-16 and 12-17.
     assert "internalUser" not in body["inputs"]
 
 
@@ -136,7 +136,10 @@ async def test_a_refused_search_raises_with_matrix_own_reason():
     client = ItaMatrixClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, text=refused)), redis=FakeRedis(KEY)
     )
-    with _budget(), pytest.raises(MatrixError) as caught:
+    with (
+        patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()),
+        pytest.raises(MatrixError) as caught,
+    ):
         await client.search(SLICES)
     assert str(caught.value) == (
         "Matrix refused the request (400): Invalid JSON payload received. "
@@ -148,8 +151,8 @@ def test_a_long_or_missing_reason_stays_one_short_line():
     with pytest.raises(MatrixError) as caught:
         parse_solutions({"error": {"code": 400, "message": "x" * 5000}})
     assert len(str(caught.value)) < 400
-    with pytest.raises(MatrixError, match="no message"):
-        parse_solutions({"error": {"code": 500}})
+    with pytest.raises(MatrixError, match=r"^Matrix refused the request: no message$"):
+        parse_solutions({"error": {"code": None}})
 
 
 def test_parse_reads_no_solutions_as_an_empty_list():
@@ -266,6 +269,34 @@ async def test_a_403_then_success_uses_the_fresh_key():
     assert len(sols) == 6 and redis.store["matrix:api_key"] == OTHER_KEY
     last = [r for r in rec.requests if r.url.host == SEARCH_HOST][-1]
     assert f"key={OTHER_KEY}" in last.content.decode()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # Recorded 2026-12-29 with a made-up key: the batch itself is a 200.
+        {
+            "code": 400,
+            "message": "API key not valid. Please pass a valid API key.",
+            "status": "INVALID_ARGUMENT",
+            "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}],
+        },
+        {"code": 403, "message": "denied", "status": "PERMISSION_DENIED"},
+    ],
+)
+async def test_a_key_refused_inside_a_200_batch_is_refetched_once(error):
+    rec = Recorder([200], [OTHER_KEY])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if f"key={KEY}&" in request.content.decode():
+            return httpx.Response(200, text=_envelope({"error": error}))
+        return rec(request)
+
+    redis = FakeRedis(KEY)
+    client = ItaMatrixClient(transport=httpx.MockTransport(answer), redis=redis)
+    with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()) as budget:
+        assert len(await client.search(SLICES)) == 6
+    assert redis.store["matrix:api_key"] == OTHER_KEY and budget.await_count == 2
 
 
 async def test_timeout_and_malformed_payload_raise_matrix_error():
@@ -479,7 +510,17 @@ async def test_segment_details_asks_for_at_most_the_cap():
     assert rec.requests[0].content.decode().count("POST /v1/summarize") == MATRIX_DETAILS_MAX
 
 
-async def test_a_part_matrix_refused_is_left_out():
+async def test_details_matrix_refused_entirely_raise_with_its_reason():
+    text = _envelope({"error": {"code": 400, "message": "Unknown name", "details": "none"}})
+    client = ItaMatrixClient(transport=httpx.MockTransport(DetailsRecorder(text=text)), redis=FakeRedis(KEY))
+    with (
+        patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()),
+        pytest.raises(MatrixError, match=r"\(400\): Unknown name"),
+    ):
+        await client.segment_details(BER_SLICES, _ber_solutions())
+
+
+async def test_a_part_matrix_refused_is_left_out(caplog):
     good = split_batch(BER_DETAILS.read_text())[0]
     text = (
         "--batch_x\r\nContent-Type: application/http\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"
@@ -495,6 +536,8 @@ async def test_a_part_matrix_refused_is_left_out():
     with patch("app.clients.ita_matrix.incr_and_check_global_budget", new=_budget()):
         details = await client.segment_details(BER_SLICES, _ber_solutions()[:3])
     assert list(details) == [good["bookingDetails"]["id"]]
+    [refused] = [r for r in caplog.records if getattr(r, "event", None) == "matrix.details.refused"]
+    assert refused.refused_count == 1 and "x.solution is required" in refused.reason
 
 
 async def test_segment_details_fetches_a_key_when_none_is_cached():

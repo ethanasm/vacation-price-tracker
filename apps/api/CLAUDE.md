@@ -441,15 +441,17 @@ routes its requests through a proxy.
 unofficial: it posts to the Google batch endpoint
 (`content-alkalimatrix-pa.googleapis.com/batch`) that wraps Matrix's
 `POST /v1/search`, keyed by the public browser key read from the
-`matrix.itasoftware.com` script bundle (cached in Redis 24 hours; a 403 refetches
-it once). A picked leg is pinned with Matrix's routing language (its flight
-numbers); an open leg is left unpinned so the search lists that leg's options.
-Every Matrix failure raises `MatrixError` and the ticket is marked failed, never
-priced elsewhere. Matrix refuses a whole search over one body field it does not
-know, inside an HTTP 200, so send only fields the page still sends; the
-`MatrixError` text carries Matrix's own reason. Each search is charged with `charge_provider_call("matrix")`
-before it is sent (per-user `PROVIDER_DAILY_CALLS_PER_USER`, then the global
-`matrix_calls` backstop); a refusal raises the spend error, not `MatrixError`.
+`matrix.itasoftware.com` script bundle (cached in Redis 24 hours; a refused key,
+as a 403 or as an `API_KEY_INVALID` part inside a 200, refetches it once). A
+picked leg is pinned with Matrix's routing language (its flight numbers); an
+open leg is left unpinned so the search lists that leg's options. Every Matrix
+failure raises `MatrixError` and the ticket is marked failed, never priced
+elsewhere. Matrix refuses a whole request over one body field it does not know,
+inside an HTTP 200, so send only fields the page still sends; the `MatrixError`
+text carries Matrix's own reason. Each search is charged with
+`charge_provider_call("matrix")` before it is sent (per-user
+`PROVIDER_DAILY_CALLS_PER_USER`, then the global `matrix_calls` backstop); a
+refusal raises the spend error, not `MatrixError`.
 A search lists only each slice's first departure and last arrival. Each
 flight's own airports, local times and duration come from Matrix's booking
 details: `POST /v1/summarize` with the `bookingDetails` summarizer, the
