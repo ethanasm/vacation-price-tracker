@@ -55,7 +55,9 @@ from app.core.spend import charge_provider_call
 logger = logging.getLogger(__name__)
 
 MATRIX_TIMEOUT_SECONDS = 90.0
-MATRIX_PAGE_SIZE = 100
+# Solutions listed by one search. A three-flight trip had 276 (2026-12-29): a page
+# of 100 cut whole flights off the boards, and a longer page takes no longer.
+MATRIX_PAGE_SIZE = 500
 MATRIX_KEY_TTL_SECONDS = 24 * 60 * 60
 # Booking details asked for in one batch at most: a board holds up to 40 options.
 MATRIX_DETAILS_MAX = 40

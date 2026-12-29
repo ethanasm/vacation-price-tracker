@@ -79,6 +79,9 @@ class LegBoardData(TypedDict):
 class LoadLegBoardInput(TypedDict):
     trip_id: str
     leg_id: str
+    # Set when a price check loads the board before anyone opens the leg: the
+    # snapshot it saved. A load for a snapshot no longer the newest does nothing.
+    ahead_of: NotRequired[str]
 
 
 class LoadLegOneWayInput(TypedDict):

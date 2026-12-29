@@ -102,7 +102,7 @@ def test_body_pins_only_picked_legs():
     assert s[0]["routeLanguage"] == "UA837" and "routeLanguage" not in s[1]
     assert body["inputs"]["pax"] == {"adults": 2} and body["inputs"]["cabin"] == "COACH"
     assert s[1]["origins"] == ["KIX"] and s[1]["destinations"] == ["SFO"] and s[1]["date"] == "2027-05-18"
-    assert body["inputs"]["page"] == {"current": 1, "size": 100}
+    assert body["inputs"]["page"] == {"current": 1, "size": 500}
     assert body["name"] == "specificDatesSlice" and body["summarizerSet"] == "wholeTrip"
     # Matrix answers 400 to a field it does not know; it stopped knowing this one between 2026-12-16 and 12-17.
     assert "internalUser" not in body["inputs"]

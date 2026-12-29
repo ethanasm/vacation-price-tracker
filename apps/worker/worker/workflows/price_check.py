@@ -35,6 +35,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from worker.activities.ticket_pricing import price_ticket_activity
     from worker.queues import MATRIX_TASK_QUEUE, MATRIX_TICKET_DEADLINE
+    from worker.workflows.leg_board import LegBoardWorkflow, leg_board_ahead_workflow_id
 
 # Route insights go through FastFlightsClient._fetch_page: up to 3 Google
 # fetches, each capped by FETCH_TIMEOUT_SECONDS (10s), with 1s + 2s backoff
@@ -182,6 +183,9 @@ class PriceCheckWorkflow:
             )
             return result
 
+        if use_tickets:
+            await self._load_boards_ahead(trip_id, snapshot_id)
+
         # Evaluate notification rules against the new snapshot. Idempotent on
         # snapshot_id, so this activity is safe to retry (unlike save_snapshot).
         await workflow.execute_activity(
@@ -327,6 +331,27 @@ class PriceCheckWorkflow:
             start_to_close_timeout=PRICE_TICKET_TIMEOUT,
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
+
+    async def _load_boards_ahead(self, trip_id: str, snapshot_id: str) -> None:
+        """Start listing the alternatives of each leg Matrix priced with its pick pinned.
+
+        One search per leg, side by side, that this run does not wait for: the
+        user finds the list filled instead of waiting up to a minute for it.
+        The load itself skips a board the save already completed.
+        """
+        leg_ids = [
+            board["leg_id"] for result in self._ticket_results for board in result["boards"] if board.get("partial")
+        ]
+        # Patched: asked only with a partial board, which only Matrix tickets have.
+        if not leg_ids or not workflow.patched("leg-boards-ahead-v1"):
+            return
+        for leg_id in leg_ids:
+            await workflow.start_child_workflow(
+                LegBoardWorkflow.run,
+                {"trip_id": trip_id, "leg_id": leg_id, "ahead_of": snapshot_id},
+                id=leg_board_ahead_workflow_id(leg_id, snapshot_id),
+                parent_close_policy=workflow.ParentClosePolicy.ABANDON,
+            )
 
     async def _reprice_changed_picks(
         self,

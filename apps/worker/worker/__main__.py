@@ -43,7 +43,7 @@ from worker.activities.trips import (
     get_all_user_ids_with_active_trips,
     release_refresh_lock,
 )
-from worker.queues import MATRIX_TASK_QUEUE
+from worker.queues import MATRIX_MAX_SEARCHES, MATRIX_TASK_QUEUE
 from worker.schedule_bootstrap import (
     ensure_daily_health_schedule,
     ensure_daily_refresh_schedule,
@@ -57,12 +57,12 @@ from worker.workflows.send_daily_digests import SendDailyDigestsWorkflow
 
 
 def _matrix_worker(client: Client) -> Worker:
-    """The Matrix queue: one activity slot, so the server sends one search at a time."""
+    """The Matrix queue: at most ``MATRIX_MAX_SEARCHES`` searches at once."""
     return Worker(
         client,
         task_queue=MATRIX_TASK_QUEUE,
         activities=[price_multi_city_ticket_activity, load_leg_board_activity],
-        max_concurrent_activities=1,
+        max_concurrent_activities=MATRIX_MAX_SEARCHES,
         graceful_shutdown_timeout=timedelta(seconds=30),
     )
 

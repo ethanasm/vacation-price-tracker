@@ -129,7 +129,7 @@ services:
         condition: service_healthy
     logging: *default-logging
 
-  # The ITA Matrix queue (multi-city fares), one search at a time. It runs on
+  # The ITA Matrix queue (multi-city fares), a few searches at once. It runs on
   # the host's network, not the compose bridge: Matrix sends nothing for up to
   # a minute while it searches, and on this WSL host the Docker bridge drops a
   # connection that sits idle that long (the same search succeeds from the host

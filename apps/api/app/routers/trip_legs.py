@@ -43,6 +43,7 @@ from app.services.temporal import (
     trigger_leg_one_way_workflow,
     trigger_price_check_workflow,
 )
+from app.services.ticket_pricing import board_answers_picks
 from app.services.trip_legs import ensure_trip_legs, set_separate
 
 logger = logging.getLogger(__name__)
@@ -196,7 +197,9 @@ async def load_leg_board(
     """List a multi-city leg's alternatives (its board lists only the pick until then).
 
     The search runs in the background; the board on trip detail fills in when
-    it is done. A search already running for the leg still answers 202.
+    it is done. A search already running for the leg still answers 202, and so
+    does a board already complete for the current picks (loaded ahead of time
+    since the client last read the trip), with nothing to search.
     """
     trip = await _owned_trip(db, trip_id, current_user)
     if not await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS):
@@ -208,7 +211,12 @@ async def load_leg_board(
     ticket = next((item for item in shape.tickets if item.id == leg.ticket_id), None)
     if ticket is None or ticket.kind != "multi_city":
         raise NotMultiCityLeg()
-    await trigger_leg_board_workflow(trip.id, leg.id)
+    row = await _newest_board_row(db, leg.id)
+    ticket_legs = shape.legs_of(ticket.id)
+    picks = [item.picked_key for item in ticket_legs]
+    index = next(i for i, item in enumerate(ticket_legs) if item.id == leg.id)
+    if row is None or row.partial or not board_answers_picks(row.offers, picks, index):
+        await trigger_leg_board_workflow(trip.id, leg.id)
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
