@@ -210,6 +210,8 @@ async def count(name: str, amount: int, cap: int, *, now: datetime | None = None
         return
     try:
         period = _period(LIMITS[name].window, now or datetime.now(UTC))
+        # The cap first: a total without one is not reported.
+        await _store.set_cap(period, name, cap)
         used = await _store.add(period, name, amount)
         if amount > 0:
             await _report(name, used, cap, period)

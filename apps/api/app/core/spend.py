@@ -56,6 +56,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+import anyio
 from mcp_budget_governor import (
     Backend,
     BackendUnavailable,
@@ -116,6 +117,9 @@ GROQ = "groq"
 
 #: Suggested wait when only calls still running fill the app's daily Groq limit.
 GROQ_BUSY_RETRY_SECONDS = 60
+
+#: Longest a dropped call waits to have its cost counted.
+KEEP_PAID_TIMEOUT_SECONDS = 2.0
 
 #: Tokens the provider's chat template adds on top of the request we serialize.
 TEMPLATE_TOKEN_ALLOWANCE = 512
@@ -509,8 +513,13 @@ async def _count_groq_day(reservation: PaidReservation, micros: int) -> None:
 
 
 async def keep_paid(reservation: PaidReservation) -> None:
-    """End a call whose real cost is unknown: the worst case stays charged. No-op once settled."""
-    await _count_groq_day(reservation, reservation.amount)
+    """End a call whose real cost is unknown: the worst case stays charged. No-op once settled.
+
+    Shielded, with a time limit: a client that drops a stream cancels the
+    request, and that cancellation repeats at every later ``await``.
+    """
+    with anyio.move_on_after(KEEP_PAID_TIMEOUT_SECONDS, shield=True):
+        await _count_groq_day(reservation, reservation.amount)
 
 
 async def _groq_refusal(estimate_micros: int) -> AppError:

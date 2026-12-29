@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import anyio
 import pytest
 from app.clients.groq import GroqClient, Message, Tool
 from app.core import limits, spend
@@ -764,7 +765,7 @@ async def test_a_ledger_failure_never_fails_or_unmeters_a_call(monkeypatch, capl
     """The ledger reports. The governor limits, and still does when the ledger is down."""
 
     class Broken:
-        async def add(self, *_args):
+        async def set_cap(self, *_args):
             raise ConnectionError("redis down")
 
         async def mark_capped(self, *_args):
@@ -950,6 +951,35 @@ async def test_a_reply_without_usage_counts_its_worst_case(monkeypatch):
     assert await limits.used_today(limits.GROQ_SPEND_DAY) == await _groq_used() > 0
 
 
+async def test_a_dropped_stream_still_counts_its_worst_case(monkeypatch):
+    """The server cancels a dropped response through a task group, which cancels again at every await."""
+
+    class SlowStore(limits.MemoryUsageStore):
+        async def set_cap(self, *args):
+            await anyio.sleep(0.01)
+            await super().set_cap(*args)
+
+        async def add(self, *args):
+            await anyio.sleep(0.01)
+            return await super().add(*args)
+
+    monkeypatch.setattr(limits, "_store", SlowStore())
+    transport = BillingGroq(hold=asyncio.Event())  # never answers
+    client = _client(transport)
+
+    async def stream():
+        with spend.bill_to(ALICE):
+            await _chat_turn(client)
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(stream)
+        while not transport.requests:
+            await anyio.sleep(0.001)
+        group.cancel_scope.cancel()
+
+    assert await limits.used_today(limits.GROQ_SPEND_DAY) == await _groq_used() > 0
+
+
 async def test_an_unreadable_use_count_reads_as_a_pause(monkeypatch, caplog):
     monkeypatch.setattr(settings, "groq_daily_usd_limit", 0.001)
 
@@ -957,7 +987,7 @@ async def test_an_unreadable_use_count_reads_as_a_pause(monkeypatch, caplog):
         async def totals(self, _period):
             raise ConnectionError("redis down")
 
-        async def add(self, *_args):
+        async def set_cap(self, *_args):
             raise ConnectionError("redis down")
 
     monkeypatch.setattr(limits, "_store", Broken())
