@@ -71,6 +71,27 @@ Google sign-in **cannot** be validated in Expo Go (it produces an `exp://…`
 redirect URI Google rejects for the native flow). Use a development build
 (`pnpm mobile:ios`, then `pnpm mobile:start` for JS-only reloads).
 
+## Push notifications
+
+`lib/push-registration.ts` (pure, tested) keeps the server's device-token row in
+step with the session; `components/push-registration.tsx` binds it to the app
+(sign-in, launch, foreground, token rotation, sign-out) and opens the tapped
+trip; `components/push-toggle-row.tsx` is the Settings toggle, shown on iOS only
+until Android has Firebase credentials. Rules:
+
+- Only the **Push notifications** toggle in Settings asks for permission.
+  Registration itself never prompts.
+- Sign out through `usePushRegistration().signOut`, not `useAuth().signOut`,
+  which only ends the local session and leaves the phone registered. (An expired
+  session and a deleted account have no session left to unregister with, so
+  those two do use `useAuth().signOut`.)
+- The payload is a contract with `apps/worker/worker/activities/notifications.py`:
+  `data.trip_id`, and on Android the `price-drops` channel and `price-drop`
+  category. Android shows nothing for a channel the app didn't create.
+- Remote push needs a physical device or a simulator with push support, an
+  APNs key in EAS (iOS), and Firebase credentials plus `googleServicesFile`
+  (Android; **not set up yet**, so Android never gets a token).
+
 ## Environment variables
 
 `EXPO_PUBLIC_`-prefixed so Expo inlines them at build time.
