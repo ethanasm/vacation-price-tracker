@@ -3,8 +3,8 @@
 # Four ecosystems: the pnpm JS workspace (web + mobile + worker JS), the root
 # uv/Python project (api + worker), the three service container images, and the
 # CI workflows. Grouping + ignore rules for the Expo mobile stack are ported
-# from showbook's dependabot.yml, because apps/mobile is the same Expo SDK 57 /
-# React Native 0.86.0 / React 19.2.3 stack and hits the same partial-SDK-bump
+# from showbook's dependabot.yml, because apps/mobile is the same Expo SDK 58 /
+# React Native 0.88.2 / React 19.3.0 stack and hits the same partial-SDK-bump
 # native-init crash class if these packages move independently.
 version: 2
 updates:
@@ -46,7 +46,7 @@ updates:
           - "eslint-config-expo"
     ignore:
       # Block SDK-major bumps on the Expo packages themselves. The natives
-      # below are fully ignored, so without this an expo-* major (SDK 57, 58,
+      # below are fully ignored, so without this an expo-* major (SDK 58, 59,
       # …) lands alone and recreates the partial-SDK-bump breakage from the
       # other side — exactly what PR #80 did (expo-* to SDK 57 while
       # react-native stayed at the SDK-56 0.85.3, breaking expo-modules-core's
@@ -62,11 +62,11 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "eslint-config-expo"
         update-types: ["version-update:semver-major"]
-      # These are locked to the Expo SDK ABI (now SDK 57 / RN 0.86.0): a standalone bump
+      # These are locked to the Expo SDK ABI (now SDK 58 / RN 0.88.2): a standalone bump
       # overshoots the SDK's blessed version and crashes native init on the next
       # native build (the partial-SDK-bump failure class documented in
       # showbook's dependabot.yml). `react` / `react-dom` are ALSO hard-pinned
-      # in the root package.json `pnpm.overrides` (to 19.2.3), so a bump would
+      # in the root package.json `pnpm.overrides` (to 19.3.0), so a bump would
       # additionally die at `pnpm install --frozen-lockfile`. React asserts an
       # exact version match with the renderer baked into react-native, so it is
       # not free to float independently of the SDK. All of these move only via a

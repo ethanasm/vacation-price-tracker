@@ -23,6 +23,7 @@ import {
   View,
   Text,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
@@ -257,7 +258,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
       </Text>
     ) : null;
 
-  const scrollRef = React.useRef<ScrollView>(null);
+  const scrollRef = React.useRef<ScrollViewInstance>(null);
   const cardYs = React.useRef<Partial<Record<ErrorCard, number>>>({});
   // Per-field offsets within their card, so a submit scrolls to the invalid
   // *field* (the details card is taller than small screens), not just its card.

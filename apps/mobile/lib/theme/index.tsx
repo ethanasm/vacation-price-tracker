@@ -6,7 +6,7 @@
  * thin on purpose — the scheme→tokens logic is the pure `themeFor` helper.
  */
 import React from 'react';
-import { StyleSheet, useColorScheme } from 'react-native';
+import { StyleSheet, useColorScheme, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 import { useWidthClass, type WidthClass } from '../layout/width-class';
 import { resolveScheme, tokensFor, type ColorScheme, type Tokens } from './tokens';
 
@@ -57,7 +57,7 @@ export function useTheme(): ThemeValue {
  * The sheet is rebuilt only when the tokens change (scheme flip), so an inline
  * factory is fine — but it must derive styles from `t` alone, not from props.
  */
-export function useThemedStyles<T extends StyleSheet.NamedStyles<T>>(
+export function useThemedStyles<T extends { [K in keyof T]: ViewStyle | TextStyle | ImageStyle }>(
   factory: (t: Tokens) => T,
 ): T {
   const { tokens } = useTheme();

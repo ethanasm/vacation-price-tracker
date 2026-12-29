@@ -23,7 +23,7 @@
  * the first and last flight dates until edited.
  */
 import React from 'react';
-import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { View, Text, ScrollView, type ScrollViewInstance, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -143,7 +143,7 @@ export default function NewTripScreen(): React.JSX.Element {
 
   const [errors, setErrors] = React.useState<TripFormErrors>({});
 
-  const scrollRef = React.useRef<ScrollView>(null);
+  const scrollRef = React.useRef<ScrollViewInstance>(null);
   const cardYs = React.useRef<Partial<Record<ErrorCard, number>>>({});
   // Per-field offsets within their card, so a submit scrolls to the invalid
   // *field* (the details card is taller than small screens), not just its card.

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, View, Text, Pressable, Modal, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, View, Text, Pressable, Modal, ScrollView, type ScrollViewInstance, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronLeft, ChevronRight } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
@@ -70,7 +70,7 @@ export function DateField({
   const [pickingMonth, setPickingMonth] = React.useState(false);
   // The day grid's height, so the month list fills exactly the same space.
   const [gridHeight, setGridHeight] = React.useState<number | null>(null);
-  const monthListRef = React.useRef<ScrollView>(null);
+  const monthListRef = React.useRef<ScrollViewInstance>(null);
   // The month list scrolls to the shown year once per opening, not on every relayout.
   const scrolledToYear = React.useRef(false);
   const years = monthsByYear(minDate, maxDate);
