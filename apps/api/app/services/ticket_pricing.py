@@ -248,15 +248,10 @@ def price_round_trip(
     return TicketPrice(price, basis, picks_key, cheapest, provider, "ok")
 
 
-def boards_from_combinations(
-    offers: Sequence[FlightOffer], outbound_pick: str | None
-) -> tuple[list[LegOption], list[LegOption]]:
-    """Leg boards from priced pairs (Skiplagged or Kiwi round trips, a fallback day).
-
-    Leg 0 is each distinct outbound at its cheapest pair (``from``); leg 1 is
-    the returns paired with the chosen outbound (the pick, else the outbound
-    of the cheapest pair), each at that exact pair's price (``total``).
-    """
+def round_trip_pairs(
+    offers: Sequence[FlightOffer],
+) -> list[tuple[FlightItinerary, FlightItinerary, Decimal, str, str]]:
+    """Each offer that prices an exact pair: outbound, return, price and both pick keys."""
     pairs: list[tuple[FlightItinerary, FlightItinerary, Decimal, str, str]] = []
     for offer in offers:
         if offer.round_trip_total:
@@ -267,6 +262,19 @@ def boards_from_combinations(
         if out is None or ret is None or out_key is None or ret_key is None:
             continue
         pairs.append((out, ret, offer.price, out_key, ret_key))
+    return pairs
+
+
+def boards_from_combinations(
+    offers: Sequence[FlightOffer], outbound_pick: str | None
+) -> tuple[list[LegOption], list[LegOption]]:
+    """Leg boards from priced pairs (Skiplagged or Kiwi round trips, a fallback day).
+
+    Leg 0 is each distinct outbound at its cheapest pair (``from``); leg 1 is
+    the returns paired with the chosen outbound (the pick, else the outbound
+    of the cheapest pair), each at that exact pair's price (``total``).
+    """
+    pairs = round_trip_pairs(offers)
     if not pairs:
         return [], []
     outbound_options = [
@@ -330,7 +338,7 @@ def matrix_slices(legs: Sequence[tuple[str, str, str, str | None]]) -> list[Matr
     ]
 
 
-def _honors(solution: MatrixSolution, picks: Sequence[str | None]) -> bool:
+def honors_picks(solution: MatrixSolution, picks: Sequence[str | None]) -> bool:
     """Every picked leg is exactly the solution's leg: Matrix's pin is checked, not trusted."""
     return len(solution.legs) == len(picks) and all(
         pick is None or leg.key == pick for leg, pick in zip(solution.legs, picks, strict=True)
@@ -341,7 +349,7 @@ def price_multi_city(solutions: Sequence[MatrixSolution], picks: Sequence[str | 
     """The cheapest whole-trip fare whose legs match every pick."""
     picks_key = _picks_key(*picks)
     basis: Basis = "picked" if picks and all(picks) else "cheapest"
-    counted = [s.total for s in solutions if _honors(s, picks)]
+    counted = [s.total for s in solutions if honors_picks(s, picks)]
     if not counted:
         if any(picks):
             return TicketPrice(None, basis, picks_key, None, MATRIX_PROVIDER if solutions else None, "pick_not_found")
@@ -459,7 +467,7 @@ def boards_from_solutions(
     ``keep`` is each leg's pick to hold on its board when that differs from
     the pins (an opened leg is searched open but keeps its saved pick).
     """
-    counted = [s for s in solutions if _honors(s, picks)]
+    counted = [s for s in solutions if honors_picks(s, picks)]
     kept = picks if keep is None else keep
     boards: list[tuple[list[LegOption], bool]] = []
     for index, pick in enumerate(picks):

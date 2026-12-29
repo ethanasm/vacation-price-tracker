@@ -427,7 +427,10 @@ async def _multi_city_trip(factory, *, snapshot: bool = True, retired: bool = Fa
 
 @pytest.fixture
 def board_db(worker_db, monkeypatch, fake):
+    from worker.activities import fare_store
+
     monkeypatch.setattr(mp, "AsyncSessionLocal", worker_db)
+    monkeypatch.setattr(fare_store, "AsyncSessionLocal", worker_db)
     return worker_db
 
 
@@ -786,7 +789,9 @@ async def test_removed_flights_stay_off_the_one_way_rows(board_db, fake, one_way
 
     trip_id, ret_id = await _open_return(board_db)
     async with board_db() as session:
-        session.add(TripExcludedOffer(trip_id=uuid.UUID(trip_id), kind="flight", offer_key=f"f1:{JL['key']}", label="JL2"))
+        session.add(
+            TripExcludedOffer(trip_id=uuid.UUID(trip_id), kind="flight", offer_key=f"f1:{JL['key']}", label="JL2")
+        )
         await session.commit()
     await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
     (row,) = await _board_row(board_db, ret_id)
@@ -921,3 +926,27 @@ async def test_a_load_ahead_stops_when_the_meter_is_unreadable(board_db, fake, m
     with pytest.raises(ApplicationError):
         await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead_of": snapshot_id})
     assert fake.calls == []
+
+
+async def test_a_pinned_ticket_saves_the_pairs_with_its_pick(fake):
+    r = await mp.price_multi_city_ticket_activity({"trip": _trip(), "ticket": _ticket()})
+    assert r["fares"][f"{OUT_PICK}|-"] == "1476.59" and f"{OUT_PICK}|2027-05-18:UA34" in r["fares"]
+    assert all(key.startswith(OUT_PICK) for key in r["fares"] if key != "search")
+
+
+async def test_a_loaded_board_adds_its_fares_to_the_check(board_db, fake):
+    from app.models.price_snapshot import PriceSnapshot
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.models.trip_leg import TripTicket
+    from sqlalchemy import select
+
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    async with board_db() as session:
+        snap = (await session.execute(select(PriceSnapshot))).scalars().one()
+        ticket = (await session.execute(select(TripTicket))).scalars().one()
+        session.add(SnapshotTicketFares(snapshot_id=snap.id, ticket_id=ticket.id, trip_id=snap.trip_id, fares={}))
+        await session.commit()
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
+    async with board_db() as session:
+        row = (await session.execute(select(SnapshotTicketFares))).scalars().one()
+    assert row.fares[""] == "1476.59" and f"{OUT_PICK}|2027-05-18:UA34" in row.fares

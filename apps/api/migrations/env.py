@@ -20,6 +20,7 @@ from app.models import (  # noqa: F401
     NotificationRule,
     PriceSnapshot,
     SnapshotLegOffers,
+    SnapshotTicketFares,
     SnapshotTicketPrice,
     Trip,
     TripFlightPrefs,

@@ -6,7 +6,7 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
 
 from worker.types import FetchResult, PriceCheckResult, PriceTicketResult, TicketData, TripDetails
 from worker.wf_logging import wf_logger
@@ -19,6 +19,9 @@ with workflow.unsafe.imports_passed_through():
     # workflow sandbox doesn't re-import those modules under its restriction
     # checker. Re-importing worker.activities.price_check here unguarded was
     # the source of the workflow_sandbox._restrictions warning flood in prod.
+    from app.clients.fast_flights import PROVIDER_NAME as GOOGLE_PROVIDER
+    from app.services.ticket_pricing import MATRIX_PROVIDER
+
     from worker.activities.matrix_pricing import price_multi_city_ticket_activity
     from worker.activities.notifications import (
         evaluate_notifications_activity,
@@ -35,6 +38,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from worker.activities.ticket_pricing import price_ticket_activity
     from worker.queues import MATRIX_TASK_QUEUE, MATRIX_TICKET_DEADLINE
+    from worker.workflows.fare_sweep import FareSweepWorkflow, fare_sweep_workflow_id
     from worker.workflows.leg_board import LegBoardWorkflow, leg_board_ahead_workflow_id
 
 # Route insights go through FastFlightsClient._fetch_page: up to 3 Google
@@ -205,6 +209,8 @@ class PriceCheckWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=3),
         )
 
+        await self._start_fare_sweeps(trip_id, snapshot_id)
+
         wf_logger(logger).info(
             "Price check complete for trip_id=%s",
             trip_id,
@@ -353,6 +359,30 @@ class PriceCheckWorkflow:
                 parent_close_policy=workflow.ParentClosePolicy.ABANDON,
             )
 
+    async def _start_fare_sweeps(self, trip_id: str, snapshot_id: str) -> None:
+        """Start pricing the combinations this check did not reach, without waiting for it.
+
+        A round trip Google answered lists returns for one outbound only; a
+        two-flight Matrix ticket with a pick pinned lists only what goes with it.
+        """
+        sweeps = [
+            (result["ticket_id"], kind) for result in self._ticket_results if (kind := _sweep_kind(result)) is not None
+        ]
+        # Patched: asked only when there is something to sweep.
+        if not sweeps or not workflow.patched("fare-sweep-v1"):
+            return
+        for ticket_id, kind in sweeps:
+            try:
+                await workflow.start_child_workflow(
+                    FareSweepWorkflow.run,
+                    {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id, "kind": kind},
+                    id=fare_sweep_workflow_id(ticket_id),
+                    parent_close_policy=workflow.ParentClosePolicy.ABANDON,
+                )
+            except WorkflowAlreadyStartedError:
+                # An earlier check's sweep is still going; it covers today.
+                continue
+
     async def _reprice_changed_picks(
         self,
         trip: TripDetails,
@@ -385,6 +415,17 @@ class PriceCheckWorkflow:
                 break
             snapshot_id = saved
         return snapshot_id, flight_result
+
+
+def _sweep_kind(result: PriceTicketResult) -> str | None:
+    """Which sweep finds the ticket's other fares, or None when the check listed them all."""
+    if len(result["boards"]) != 2:
+        return None
+    if result["provider"] == GOOGLE_PROVIDER:
+        return "round_trip"
+    if result["provider"] == MATRIX_PROVIDER and result["picks_key"]:
+        return "multi_city"
+    return None
 
 
 def _failed_ticket(ticket: TicketData) -> PriceTicketResult:

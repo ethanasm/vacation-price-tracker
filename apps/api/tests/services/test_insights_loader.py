@@ -919,6 +919,9 @@ async def test_a_pick_change_rebuilds_the_cached_card(test_session, redis):
 
     me = await make_user(test_session)
     trip = await make_trip(test_session, me)
+    # Priced before these tickets existed: it ends the series.
+    other = await snap(test_session, trip, NOW - timedelta(days=5, hours=1), flight=100, hotel=300)
+    other.flight_basis_key = "old dates"
     shape = await ensure_trip_legs(test_session, trip)
     await test_session.commit()
     await build(test_session, me)
@@ -950,7 +953,12 @@ async def test_a_stay_edit_starts_the_hotel_side_at_the_new_stay(test_session, r
     def stay_url(check_in: str) -> dict:
         return {"data": [], "searchUrl": f"https://example.test/hotels/honolulu/{check_in}/2027-03-08"}
 
-    for days_ago, price, check_in in ((5, 50, "2027-03-01"), (4, 60, "2027-03-01"), (1, 300, "2027-03-02"), (0, 310, "2027-03-02")):
+    for days_ago, price, check_in in (
+        (5, 50, "2027-03-01"),
+        (4, 60, "2027-03-01"),
+        (1, 300, "2027-03-02"),
+        (0, 310, "2027-03-02"),
+    ):
         snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago, hours=1), hotel=price)
         snapshot.raw_data = {**snapshot.raw_data, "hotels": {**snapshot.raw_data["hotels"], **stay_url(check_in)}}
     await test_session.commit()
@@ -959,3 +967,75 @@ async def test_a_stay_edit_starts_the_hotel_side_at_the_new_stay(test_session, r
 
     assert c.hotels.counted_days == 2
     assert c.flights.counted_days == 4
+
+
+async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.ticket_fares import search_digest
+    from app.services.trip_legs import ensure_trip_legs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    # Priced before these tickets existed: it ends the series.
+    other = await snap(test_session, trip, NOW - timedelta(days=5, hours=1), flight=100, hotel=300)
+    other.flight_basis_key = "old dates"
+    shape = await ensure_trip_legs(test_session, trip)
+    shape.legs[0].picked_key = "2027-05-04:UA1"
+    # Three days ago did not find the pick, and two days ago the ticket failed outright.
+    fares = {4: {"2027-05-04:UA1|-": "500"}, 3: {"": "400"}, 2: None, 1: {"2027-05-04:UA1|-": "480"}}
+    for days_ago, found in fares.items():
+        snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago, hours=1), flight=400, hotel=300)
+        snapshot.flight_basis_key = "cheapest"
+        test_session.add(
+            SnapshotTicketFares(
+                snapshot_id=snapshot.id,
+                ticket_id=shape.tickets[0].id,
+                trip_id=trip.id,
+                fares={} if found is None else {"search": search_digest(trip.adults, {}), **found},
+            )
+        )
+    await test_session.commit()
+
+    c = card(await build(test_session, me), trip)
+    # Days without a fare for it: a gap, not the end of the series.
+    assert [p.price for p in c.flights.points] == [500.0, 480.0]
+    assert c.cheapest_now == 780
+
+    # The newest check found nothing for the pick: no history yet, and no hotel-only total.
+    newest = await snap(test_session, trip, NOW - timedelta(hours=1), flight=400, hotel=300)
+    newest.flight_basis_key = "cheapest"
+    await test_session.commit()
+    c = card(await build(test_session, me), trip)
+    assert c.flights.points == [] and c.cheapest_now == 700
+
+
+async def test_an_edited_search_rebuilds_a_cached_card(test_session, redis):
+    from app.core.constants import CabinClass
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.models.trip_prefs import TripFlightPrefs
+    from app.services.ticket_fares import search_digest
+    from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    prefs = TripFlightPrefs(trip_id=trip.id)
+    test_session.add(prefs)
+    shape = await ensure_trip_legs(test_session, trip)
+    for days_ago in (3, 2, 1):
+        snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago), flight=400 + days_ago, hotel=300)
+        snapshot.flight_basis_key = flight_basis_key(shape)
+        test_session.add(
+            SnapshotTicketFares(
+                snapshot_id=snapshot.id,
+                ticket_id=shape.tickets[0].id,
+                trip_id=trip.id,
+                fares={"search": search_digest(trip.adults, {})},
+            )
+        )
+    await test_session.commit()
+    assert len(card(await build(test_session, me), trip).flights.points) == 3
+
+    # Only the preferences row changes, not the trip's.
+    prefs.cabin = CabinClass.BUSINESS
+    await test_session.commit()
+    assert card(await build(test_session, me), trip).flights.points == []

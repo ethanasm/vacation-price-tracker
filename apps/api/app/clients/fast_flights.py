@@ -30,7 +30,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from base64 import b64encode
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -125,6 +125,21 @@ def selected_from_segments(segments: Sequence[ParsedSegment]) -> list[SelectedFl
         selected.append(
             SelectedFlight(seg.from_code, seg.to_code, seg.departure.date().isoformat(), seg.carrier, seg.flight_number)
         )
+    return selected
+
+
+def selected_from_option(segments: Sequence[Mapping[str, Any]]) -> list[SelectedFlight]:
+    """The same, from a saved leg option's segments (``FlightSegment`` fields)."""
+    selected: list[SelectedFlight] = []
+    for seg in segments:
+        origin, destination = seg.get("departure_airport"), seg.get("arrival_airport")
+        departs, carrier, flight = seg.get("departure_time"), seg.get("carrier_code"), seg.get("flight_number")
+        if not (origin and destination and departs and carrier and flight) or not flight.startswith(carrier):
+            return []
+        number = flight.removeprefix(carrier)
+        if not number:
+            return []
+        selected.append(SelectedFlight(origin, destination, departs[:10], carrier, number))
     return selected
 
 
@@ -364,16 +379,17 @@ class FastFlightsClient:
         adults: int = 1,
         max_stops: str | None = None,
         cabin: str | None = None,
+        max_retries: int = 1,
     ) -> ParsedPage:
         """Google's return list for one selected outbound, each priced as the round-trip total.
 
-        One retry only: the caller falls back to other providers on failure.
+        One retry by default: the caller falls back to other providers on failure.
         """
         query = self._build_query(origin, destination, departure_date, return_date, adults, max_stops, cabin)
         return await self._fetch_page(
             query,
             f"{destination.upper()}-{origin.upper()} {return_date} selected",
-            max_retries=1,
+            max_retries=max_retries,
             tfs=selected_outbound_tfs(query, selected),
         )
 

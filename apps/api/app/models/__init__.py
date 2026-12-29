@@ -8,7 +8,7 @@ from app.models.message import Message
 from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
-from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_leg import TripLeg, TripTicket
@@ -26,6 +26,7 @@ __all__ = [
     "NotificationRule",
     "PriceSnapshot",
     "SnapshotLegOffers",
+    "SnapshotTicketFares",
     "SnapshotTicketPrice",
     "Trip",
     "TripExcludedOffer",

@@ -1035,3 +1035,74 @@ async def test_evaluate_skips_when_both_channels_are_off(session_factory):
     snap_id = await _add_snapshot(session_factory, trip_id, total=1500, created_at=BASE_TIME)
     assert await wn.evaluate_notifications_activity(str(snap_id)) is False
     assert await _outbox_rows(session_factory, trip_id) == []
+
+
+def test_a_new_pick_compares_with_what_the_last_check_found_for_it():
+    from app.services.excluded_offers import EMPTY_EXCLUSIONS
+
+    now, before = _keyed_snapshot("new", "1400"), _keyed_snapshot("old", "1200", hotel="900")
+    fare = Decimal("1500")
+    prices = {
+        threshold: wn._comparable_previous_price(now, before, threshold, EMPTY_EXCLUSIONS, fare)
+        for threshold in (ThresholdType.TRIP_TOTAL, ThresholdType.FLIGHT_TOTAL, ThresholdType.HOTEL_TOTAL)
+    }
+    assert list(prices.values()) == [Decimal("2400"), Decimal("1500"), Decimal("900")]
+    before.hotel_price = None
+    assert wn._comparable_previous_price(now, before, ThresholdType.TRIP_TOTAL, EMPTY_EXCLUSIONS, fare) == fare
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [None, "picks", "travelers"])
+async def test_any_drop_reads_the_last_check_at_the_new_picks_fare(session_factory, changed):
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.ticket_fares import search_digest
+    from app.services.trip_legs import ensure_trip_legs, flight_basis_key, load_live
+
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("1"), notify_without_threshold=True)
+    first = await _add_snapshot(session_factory, trip_id, total=1700, flight=1200, hotel=500, created_at=BASE_TIME)
+    second = await _add_snapshot(
+        session_factory, trip_id, total=1900, flight=1400, hotel=500, created_at=BASE_TIME + timedelta(hours=1)
+    )
+    async with session_factory() as session:
+        trip = await session.get(Trip, trip_id)
+        shape = await ensure_trip_legs(session, trip)
+        # The first check priced one traveler.
+        trip.adults = 2 if changed == "travelers" else 1
+        session.add(
+            SnapshotTicketFares(
+                snapshot_id=first, ticket_id=shape.tickets[0].id, trip_id=trip_id, fares={"search": search_digest(1, {}), "": "1200", "A": "1500"}
+            )
+        )
+        shape.legs[0].picked_key = "A"
+        await session.commit()
+        key = flight_basis_key((await load_live(session, [trip_id]))[trip_id])
+        (await session.get(PriceSnapshot, first)).flight_basis_key = "cheapest"
+        (await session.get(PriceSnapshot, second)).flight_basis_key = "older" if changed == "picks" else key
+        await session.commit()
+    # $1,400 is under the $1,500 the first check found for the new pick, and over the $1,200 it was made for.
+    assert await wn.evaluate_notifications_activity(str(second)) is (changed is None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edited", [False, True])
+async def test_no_drop_alert_when_fewer_travelers_made_it_cheaper(session_factory, edited):
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.trip_legs import ensure_trip_legs
+
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("1"), notify_without_threshold=True)
+    ids = [
+        await _add_snapshot(
+            session_factory, trip_id, total=t, flight=t - 500, hotel=500, created_at=BASE_TIME + timedelta(hours=h)
+        )
+        for h, t in enumerate((3500, 2000))
+    ]
+    async with session_factory() as session:
+        shape = await ensure_trip_legs(session, await session.get(Trip, trip_id))
+        for sid, search in zip(ids, ("two" if edited else "one", "one"), strict=True):
+            session.add(
+                SnapshotTicketFares(
+                    snapshot_id=sid, ticket_id=shape.tickets[0].id, trip_id=trip_id, fares={"search": search}
+                )
+            )
+        await session.commit()
+    assert await wn.evaluate_notifications_activity(str(ids[1])) is (not edited)

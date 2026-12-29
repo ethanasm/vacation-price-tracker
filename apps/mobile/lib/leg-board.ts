@@ -164,19 +164,16 @@ export function heroLabel(legs: TripLegDetail[], hasHotel: boolean, flightsPause
   return `${lead}, ${hasHotel ? "flights and hotel" : "flights"}`;
 }
 
-/** The newest unbroken run of snapshots that priced the trip's current flights, in input order. */
-export function flightSeries<T extends { flight_basis_key?: string | null; created_at?: string }>(
+/**
+ * The checks that priced the trip's current flights, in input order. A check
+ * made for other picks counts when it found these flights too (the API gives it
+ * the current key), so days without one are gaps, not the start of the series.
+ */
+export function flightSeries<T extends { flight_basis_key?: string | null }>(
   history: T[],
   basisKey: string | null,
 ): T[] {
-  if (!basisKey) return [];
-  const newestFirst = [...history].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
-  const run = new Set<T>();
-  for (const snapshot of newestFirst) {
-    if (snapshot.flight_basis_key !== basisKey) break;
-    run.add(snapshot);
-  }
-  return history.filter((snapshot) => run.has(snapshot));
+  return basisKey ? history.filter((snapshot) => snapshot.flight_basis_key === basisKey) : [];
 }
 
 /**
