@@ -33,6 +33,8 @@ jest.mock("react-markdown", () => {
   };
 });
 
+jest.mock("remark-gfm", () => ({ __esModule: true, default: () => undefined }));
+
 global.TextEncoder = TextEncoder;
 
 // Mock EventSource for SSE tests

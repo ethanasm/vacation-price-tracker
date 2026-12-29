@@ -81,10 +81,20 @@ class CreateTripTool(BaseTool):
             return trip
 
         # Build success response (do NOT trigger refresh here - LLM should call trigger_refresh_trip separately)
-        return self._build_success_response(trip)
+        return self._build_success_response(trip, trip_create)
 
-    def _build_success_response(self, trip: Trip) -> ToolResult:
-        """Build success response after trip creation."""
+    def _build_success_response(self, trip: Trip, saved: TripCreate) -> ToolResult:
+        """Build success response after trip creation.
+
+        ``saved`` holds every setting: when the user filled in the form, the
+        model's own call still lacks what they added, and it once told the user
+        that the return date wasn't set.
+        """
+        untracked = {
+            prefs
+            for prefs, tracked in (("flight_prefs", saved.track_flights), ("hotel_prefs", saved.track_hotels))
+            if not tracked
+        }
         return self.success(
             {
                 "trip_id": str(trip.id),
@@ -92,7 +102,9 @@ class CreateTripTool(BaseTool):
                 "origin": trip.origin_airport,
                 "destination": trip.destination_code,
                 "dates": f"{trip.depart_date} to {trip.return_date}" if trip.return_date else str(trip.depart_date),
-                "message": f"Created trip '{trip.name}'. Call refresh_trip_prices to fetch initial prices.",
+                "saved": saved.model_dump(mode="json", exclude=untracked, exclude_none=True),
+                "message": f"Created trip '{trip.name}'. 'saved' is what was saved; "
+                "it replaces the values in your call. Call refresh_trip_prices to fetch initial prices.",
             }
         )
 

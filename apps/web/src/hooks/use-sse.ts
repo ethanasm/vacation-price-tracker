@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { refreshAccessToken } from "../lib/api";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000";
 
@@ -203,6 +204,8 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isMountedRef = useRef(true);
+  // Raised by connect and disconnect, so a sign-in check that outlives its connection is ignored.
+  const connectionIdRef = useRef(0);
 
   // Store callbacks in refs to avoid recreating connect() on every render
   const callbacksRef = useRef({
@@ -241,6 +244,7 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
   }, []);
 
   const disconnect = useCallback(() => {
+    connectionIdRef.current += 1;
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
@@ -270,17 +274,21 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
         credentials: "include",
       });
       if (response.status === 401) {
-        handleAuthError();
-        return false;
+        // EventSource can't renew an expired access token the way fetchWithAuth
+        // does, so renew it here; the caller then reconnects.
+        return (await refreshAccessToken()) !== "refused";
       }
       return response.ok;
     } catch {
       // Network error - let the SSE connection attempt handle it
       return true;
     }
-  }, [handleAuthError]);
+  }, []);
 
   const connect = useCallback(() => {
+    connectionIdRef.current += 1;
+    const connectionId = connectionIdRef.current;
+
     // Close existing connection
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
@@ -351,9 +359,10 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
       // Check if this was an auth error by making a request to the status endpoint
       // This is async but we handle the result inside the callback
       checkAuthStatus().then((isAuthenticated) => {
-        if (!isMountedRef.current) return;
+        if (!isMountedRef.current || connectionId !== connectionIdRef.current) return;
 
         if (!isAuthenticated) {
+          handleAuthError();
           updateConnectionState("error");
           handleError(new Error("Session expired"));
           return;
@@ -383,6 +392,7 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
     reconnectDelay,
     updateConnectionState,
     handleError,
+    handleAuthError,
     checkAuthStatus,
   ]);
 

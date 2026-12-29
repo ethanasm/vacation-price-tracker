@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { isValid as isValidDate, parseISO } from "date-fns";
+import { addDays, isValid as isValidDate, parseISO } from "date-fns";
 import { Button } from "../ui/button";
 import { TripDetailsSection } from "./trip-details-section";
 import { FlightPrefsSection } from "./flight-prefs-section";
 import { HotelPrefsSection } from "./hotel-prefs-section";
 import { MIN_STAR_RATING_ANY } from "./constants";
+import { validateReturnDate } from "./validation";
 import { useTripForm } from "../../lib/hooks/use-trip-form";
 import { api } from "../../lib/api";
 import type { TripFormData, TripPayload } from "./types";
@@ -49,6 +50,9 @@ export interface ChatTripFormProps {
   isSubmitting?: boolean;
 }
 
+/** Nights suggested when the chat gave a departure and no return, as on iOS. */
+const DEFAULT_NIGHTS = 7;
+
 /** A plain date is a calendar day here, not midnight UTC (the day before, west of Greenwich). */
 function prefilledDate(iso: string | undefined): Date | undefined {
   const date = iso ? parseISO(iso) : undefined;
@@ -78,6 +82,10 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
   const returnDate = prefilledDate(prefilled.return_date);
   if (returnDate) {
     data.returnDate = returnDate;
+  } else if (departDate) {
+    // The form's own default is a week from tomorrow, which can be before this departure.
+    const weekLater = addDays(departDate, DEFAULT_NIGHTS);
+    data.returnDate = validateReturnDate(weekLater, departDate) ? undefined : weekLater;
   }
   if (prefilled.adults !== undefined) {
     data.adults = String(prefilled.adults);
