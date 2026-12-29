@@ -32,11 +32,7 @@ class UserPreferencesUpdate(BaseModel):
 
 
 class UserPreferencesResponse(BaseModel):
-    """Notification preferences echoed back after an update.
-
-    Distinct from ``auth.UserResponse`` (the mobile-token contract shape) so the
-    per-user push toggle can be surfaced here without changing that contract.
-    """
+    """Notification preferences echoed back after an update."""
 
     id: str
     email: str

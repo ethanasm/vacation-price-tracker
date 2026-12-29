@@ -1,7 +1,7 @@
 /**
  * Settings — mobile twin of the web settings page (apps/web/src/app/trips/settings).
  * Notification preferences for every user, the legal pages (opened in the
- * browser), account deletion, plus the operator feature-flag card for admins.
+ * browser), sign-out, account deletion, plus the operator feature-flag card for admins.
  * Fresh user state (email toggle + is_admin) comes from
  * GET /v1/auth/me rather than the cached sign-in session, so an admin promoted
  * after sign-in still sees the Admin card. Dev builds also get a "Preview
@@ -9,12 +9,12 @@
  * heads-up rendering can be checked without waiting on a real drop.
  */
 import React from 'react';
-import { View, Text, ScrollView, ActivityIndicator, Alert, Pressable, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, Alert, Platform, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FEATURES_KEY } from '@/lib/features';
-import { ExternalLink, FileText, Mail, ShieldCheck, Trash2, Wrench, type LucideIcon } from '@/lib/icons';
+import { ExternalLink, FileText, LogOut, Mail, ShieldCheck, Trash2, Wrench, type LucideIcon } from '@/lib/icons';
 
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
@@ -28,6 +28,8 @@ import { ToggleRow } from '@/components/aurora/toggle-row';
 import { AdminUsersCard } from '@/components/admin-users-card';
 import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
+import { usePushRegistration } from '@/components/push-registration';
+import { PushToggleRow } from '@/components/push-toggle-row';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 /** Flags whose name does not read well spaced out. */
@@ -338,6 +340,31 @@ function LegalCard(): React.JSX.Element {
   );
 }
 
+/** Sign out of this phone. Web twin: the account menu in the header. */
+function SignOutCard(): React.JSX.Element {
+  const { signOut } = usePushRegistration();
+  const [busy, setBusy] = React.useState(false);
+  const onPress = React.useCallback(async () => {
+    setBusy(true);
+    await signOut();
+  }, [signOut]);
+  return (
+    <AuroraCard style={styles.card} testID="settings-sign-out-card">
+      <SectionTitle icon={LogOut}>Sign out</SectionTitle>
+      <SectionCaption>
+        This phone stops getting price alerts. Your trips stay tracked.
+      </SectionCaption>
+      <Button
+        label="Sign out"
+        variant="secondary"
+        loading={busy}
+        onPress={() => void onPress()}
+        testID="settings-sign-out"
+      />
+    </AuroraCard>
+  );
+}
+
 /**
  * Delete account. The first tap only reveals the confirmation field; the
  * delete button arms once the user has typed the confirmation word. On success
@@ -453,14 +480,22 @@ export default function SettingsScreen(): React.JSX.Element {
           ) : meQuery.isLoading || !meQuery.data ? (
             <ActivityIndicator color={c.ink} style={styles.cardSpinner} testID="settings-loading" />
           ) : (
-            <ToggleRow
-              title="Email notifications"
-              subtitle="Get a daily digest when a tracked trip drops below your price target."
-              value={meQuery.data.email_notifications_enabled}
-              disabled={emailMutation.isPending}
-              onValueChange={(next) => emailMutation.mutate(next)}
-              testID="settings-email-toggle"
-            />
+            <>
+              <ToggleRow
+                title="Email notifications"
+                subtitle="Get a daily digest when a tracked trip drops below your price target."
+                value={meQuery.data.email_notifications_enabled}
+                disabled={emailMutation.isPending}
+                onValueChange={(next) => emailMutation.mutate(next)}
+                testID="settings-email-toggle"
+              />
+              {/* iOS only until Android has Firebase credentials: without them no
+                  Android phone gets a push token. `!== false`: an API older than
+                  this app doesn't send the field. */}
+              {Platform.OS === 'ios' ? (
+                <PushToggleRow enabled={meQuery.data.push_notifications_enabled !== false} />
+              ) : null}
+            </>
           )}
         </AuroraCard>
 
@@ -470,6 +505,8 @@ export default function SettingsScreen(): React.JSX.Element {
         {__DEV__ ? <DevNotificationPreviewCard /> : null}
 
         <LegalCard />
+
+        <SignOutCard />
 
         <DeleteAccountCard />
         </View>

@@ -8,7 +8,7 @@ messages and returns a ``data`` array of per-message tickets.
 """
 
 import logging
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 import httpx
 
@@ -27,6 +27,12 @@ class ExpoPushMessage(TypedDict):
     title: str
     body: str
     data: dict
+    # iOS is silent when sound is omitted.
+    sound: NotRequired[str]
+    priority: NotRequired[str]
+    # Android only. Expo drops a push naming a channel the device doesn't have.
+    channelId: NotRequired[str]
+    categoryId: NotRequired[str]
 
 
 class ExpoPushClient:
