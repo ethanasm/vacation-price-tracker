@@ -885,10 +885,14 @@ def _price_for_current_picks(history: list[PriceSnapshotResponse], view: TicketV
     """Show each check made for other picks at the fare it found for the current ones.
 
     Such a check then carries the current basis key, so the clients count it in
-    the current flights' history. One that found no fare for them is left as it is.
+    the current flights' history. One that found no fare for them is left as it
+    is. One made for these flights by another search (other travelers, another
+    cabin) gets a key of its own, so it never counts.
     """
+    found = view.fares.found
     for item in history:
-        fare = view.fares.get(item.id)
+        item.flight_basis_key = view.fares.key_of(item.id, item.flight_basis_key)
+        fare = found.get(item.id)
         if fare is None or item.flight_basis_key == view.flight_basis_key:
             continue
         item.flight_basis_key = view.flight_basis_key

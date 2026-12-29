@@ -34,7 +34,7 @@ from app.models.trip import Trip
 from app.services.ticket_fares import OPEN, SEARCH, removed_returns, return_fares, solution_fares
 from app.services.ticket_pricing import LegOption, option_from_itinerary
 from redis.exceptions import RedisError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from temporalio import activity
 
 from worker.activities.fare_store import save_fares
@@ -82,7 +82,9 @@ async def _outbounds_to_price(
         board = await session.get(SnapshotLegOffers, (snapshot_id, uuid.UUID(out_leg_id)))
         today = await session.execute(
             select(SnapshotTicketFares.snapshot_id, SnapshotTicketFares.fares).where(
-                SnapshotTicketFares.ticket_id == ticket_id, SnapshotTicketFares.created_at >= _midnight()
+                SnapshotTicketFares.ticket_id == ticket_id,
+                # The check itself too, when its sweep runs past midnight.
+                or_(SnapshotTicketFares.created_at >= _midnight(), SnapshotTicketFares.snapshot_id == snapshot_id),
             )
         )
         picked = await session.execute(
@@ -247,7 +249,9 @@ async def price_open_ticket_activity(payload: FareSweepInput) -> None:
         if await redis_client.get(once):
             return
         solutions = await _search(trip, legs, [None, None])
-        # One sweep per ticket runs at a time, so nothing else asks in between.
+        fares = solution_fares(solutions, [None, None])
+        await save_fares(uuid.UUID(payload["snapshot_id"]), uuid.UUID(payload["ticket_id"]), fares, search)
+        # After the save, so a failure does not use up the day. One sweep per ticket runs at a time.
         await redis_client.set(once, "1", ex=int(timedelta(days=1).total_seconds()))
     except Exception as exc:  # noqa: BLE001 - the check's own fares stand
         logger.warning(
@@ -256,8 +260,6 @@ async def price_open_ticket_activity(payload: FareSweepInput) -> None:
             extra={"event": "activity.price_open_ticket.failed", "error_type": type(exc).__name__, **extra},
         )
         return
-    fares = solution_fares(solutions, [None, None])
-    await save_fares(uuid.UUID(payload["snapshot_id"]), uuid.UUID(payload["ticket_id"]), fares, search)
     logger.info(
         "Saved a ticket's open fares",
         extra={"event": "activity.price_open_ticket.ok", "fare_count": len(fares), **extra},

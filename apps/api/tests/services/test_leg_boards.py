@@ -11,6 +11,7 @@ from app.models.trip_leg import TripTicket
 from app.models.user import User
 from app.schemas.trip import TripTicketOut
 from app.services import leg_boards
+from app.services.ticket_fares import CurrentFares
 from app.services.trip_legs import TripShape
 
 
@@ -32,13 +33,13 @@ def test_series_since_is_the_first_check_instant_not_its_utc_day():
         row(id="first", created_at=first, flight_basis_key="k"),
         row(id="older", created_at=datetime(2026, 12, 12, 9, 0, tzinfo=UTC), flight_basis_key="other"),
     ]
-    current, since = leg_boards._series(history, "k", {})
+    current, since = leg_boards._series(history, "k", CurrentFares())
     assert current == "newest"
     assert since == datetime(2026, 12, 14, 1, 20, tzinfo=UTC)
     assert since.tzinfo is not None
-    assert leg_boards._series(history, "missing", {}) == (None, None)
+    assert leg_boards._series(history, "missing", CurrentFares()) == (None, None)
     # A check made for other picks that found these flights starts the series.
-    current, since = leg_boards._series(history, "k", {"older": Decimal("500")})
+    current, since = leg_boards._series(history, "k", CurrentFares({"older": Decimal("500")}))
     assert current == "newest" and since == datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
 
 

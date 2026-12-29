@@ -981,7 +981,8 @@ async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
     other.flight_basis_key = "old dates"
     shape = await ensure_trip_legs(test_session, trip)
     shape.legs[0].picked_key = "2027-05-04:UA1"
-    fares = {4: {"2027-05-04:UA1|-": "500"}, 3: {"": "400"}, 2: {"2027-05-04:UA1|-": "480"}}
+    # Three days ago did not find the pick, and two days ago the ticket failed outright.
+    fares = {4: {"2027-05-04:UA1|-": "500"}, 3: {"": "400"}, 2: None, 1: {"2027-05-04:UA1|-": "480"}}
     for days_ago, found in fares.items():
         snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago, hours=1), flight=400, hotel=300)
         snapshot.flight_basis_key = "cheapest"
@@ -990,13 +991,13 @@ async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
                 snapshot_id=snapshot.id,
                 ticket_id=shape.tickets[0].id,
                 trip_id=trip.id,
-                fares={"search": search_digest(trip.adults, {}), **found},
+                fares={} if found is None else {"search": search_digest(trip.adults, {}), **found},
             )
         )
     await test_session.commit()
 
     c = card(await build(test_session, me), trip)
-    # Day 3 did not price it: a gap, not the end of the series.
+    # Days without a fare for it: a gap, not the end of the series.
     assert [p.price for p in c.flights.points] == [500.0, 480.0]
     assert c.cheapest_now == 780
 

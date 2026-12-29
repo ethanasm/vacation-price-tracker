@@ -31,7 +31,7 @@ from app.services.email_render import DigestTrip, render_daily_digest
 from app.services.excluded_offers import Exclusions, load_trip_exclusions
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
-from app.services.ticket_fares import current_fares
+from app.services.ticket_fares import current_fares, same_search
 from app.services.trip_legs import flight_basis_key, load_live
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
@@ -161,6 +161,24 @@ def _price_at_fare(
     return hotel if flight is None else flight + hotel
 
 
+async def _previous_check(session, snapshot: PriceSnapshot, threshold_type: ThresholdType) -> PriceSnapshot | None:
+    """The check before this one, unless it asked for other travelers, another cabin, stops or airlines.
+
+    Its fare then answers another question. The hotel's price does not depend on them.
+    """
+    previous = (
+        await session.execute(
+            select(PriceSnapshot)
+            .where(PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at)
+            .order_by(PriceSnapshot.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if previous is None or threshold_type == ThresholdType.HOTEL_TOTAL:
+        return previous
+    return previous if await same_search(session, previous.id, snapshot.id) else None
+
+
 async def _fare_for_same_flights(
     session, snapshot: PriceSnapshot, previous: PriceSnapshot | None
 ) -> Decimal | None:
@@ -170,7 +188,8 @@ async def _fare_for_same_flights(
     shape = (await load_live(session, [snapshot.trip_id])).get(snapshot.trip_id)
     if shape is None or flight_basis_key(shape) != snapshot.flight_basis_key:
         return None  # The picks changed again since this check.
-    return (await current_fares(session, shape)).get(previous.id)
+    checks = await current_fares(session, shape)
+    return None if snapshot.id in checks.other_search else checks.found.get(previous.id)
 
 
 async def _crossed_threshold(session, rule: NotificationRule, price: Decimal, threshold_value: Decimal) -> bool:
@@ -268,17 +287,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         if price is None or _is_partial_trip_total(snapshot, trip, threshold_type, exclusions):
             return False
 
-        previous = (
-            await session.execute(
-                select(PriceSnapshot)
-                .where(
-                    PriceSnapshot.trip_id == snapshot.trip_id,
-                    PriceSnapshot.created_at < snapshot.created_at,
-                )
-                .order_by(PriceSnapshot.created_at.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
+        previous = await _previous_check(session, snapshot, threshold_type)
         # The previous snapshot is read with today's purchases too, so buying
         # a side never reads as a drop in what's left.
         same_flights = await _fare_for_same_flights(session, snapshot, previous)

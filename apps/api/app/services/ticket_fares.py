@@ -15,7 +15,8 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
@@ -55,9 +56,9 @@ def _lowest(pairs: Iterable[tuple[str, Decimal]]) -> Fares:
     return merge_fares(*({key: str(fare)} for key, fare in pairs))
 
 
-def one_way_fares(options: Iterable[LegOption], board: Iterable[LegOption]) -> Fares:
-    """Each flight, and the cheapest on the board (removed flights left out) for no pick."""
-    return _lowest([(o["key"], Decimal(o["price"])) for o in options] + [("", Decimal(o["price"])) for o in board])
+def one_way_fares(options: Sequence[LegOption], gone: Container[str]) -> Fares:
+    """Each flight, and for no pick the cheapest the user has not removed (``gone``)."""
+    return _lowest([(o["key"], Decimal(o["price"])) for o in options] + [("", Decimal(o["price"])) for o in options if o["key"] not in gone])
 
 
 def removed_returns(excluded_flight_keys: Iterable[str]) -> dict[str, set[str]]:
@@ -130,9 +131,12 @@ def solution_fares(solutions: Sequence[MatrixSolution], picks: Sequence[str | No
     return _lowest(pairs)
 
 
-def cheapest_open_fare(board: Sequence[LegOption], fares: Mapping[str, str]) -> Fares:
-    """The no-picks entry of a round trip: its cheapest outbound with the return open, when that is known."""
-    cheapest = choose_outbound(board, None)
+def cheapest_open_fare(board: Sequence[LegOption], fares: Mapping[str, str], gone: Container[str]) -> Fares:
+    """The no-picks entry of a round trip: its cheapest outbound with the return open, when that is known.
+
+    A picked outbound stays on the board after the user removed it (``gone``), but not here.
+    """
+    cheapest = choose_outbound([option for option in board if option["key"] not in gone], None)
     fare = fares.get(f"{cheapest['key']}|{OPEN}") if cheapest is not None else None
     return {"": fare} if fare is not None else {}
 
@@ -190,32 +194,67 @@ async def _current_search(session: AsyncSession, trip_id: uuid.UUID) -> str:
     )
 
 
-async def current_fares(session: AsyncSession, shape: TripShape) -> dict[uuid.UUID, Decimal | None]:
-    """What each earlier check of today's search found for the trip's current picks: snapshot id -> flight price.
+@dataclass(frozen=True)
+class CurrentFares:
+    """What the earlier checks found for the trip's current picks.
 
-    None for a check that priced these tickets and did not find the picks.
-    Absent for one that priced other tickets, or another search (fewer
-    travelers, another cabin): it says nothing about these flights.
+    ``fares`` is snapshot id -> flight price, None for a check that priced
+    these tickets and did not find the picks. ``other_search`` names the checks
+    of these tickets that answered another search (fewer travelers, another
+    cabin), whatever picks they were made for. A check in neither priced other
+    tickets, or is older than the saved fares.
     """
+
+    fares: Mapping[uuid.UUID, Decimal | None] = field(default_factory=dict)
+    other_search: Mapping[uuid.UUID, str] = field(default_factory=dict)
+
+    @property
+    def found(self) -> dict[uuid.UUID, Decimal]:
+        return {sid: fare for sid, fare in self.fares.items() if fare is not None}
+
+    def key_of(self, snapshot_id: uuid.UUID, basis_key: str | None) -> str | None:
+        """The check's basis key, told apart when it answered another search for the same flights."""
+        other = self.other_search.get(snapshot_id)
+        return basis_key if other is None or basis_key is None else f"{basis_key}:{other}"
+
+
+async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares:
     if not shape.tickets:
-        return {}
+        return CurrentFares()
     search = await _current_search(session, shape.tickets[0].trip_id)
     total: dict[uuid.UUID, Decimal | None] | None = None
+    other: dict[uuid.UUID, str] = {}
     for ticket in shape.tickets:
         fare = SnapshotTicketFares.fares[picks_key(shape.legs_of(ticket.id))].as_string()  # type: ignore[index]
+        asked = SnapshotTicketFares.fares[SEARCH].as_string()  # type: ignore[index]
         rows = await session.execute(
-            select(SnapshotTicketFares.snapshot_id, fare).where(  # type: ignore[call-overload]
-                SnapshotTicketFares.ticket_id == ticket.id,
-                SnapshotTicketFares.fares[SEARCH].as_string() == search,  # type: ignore[index]
+            select(SnapshotTicketFares.snapshot_id, fare, asked).where(  # type: ignore[call-overload]
+                SnapshotTicketFares.ticket_id == ticket.id
             )
         )
-        found = {sid: None if value is None else Decimal(value).quantize(_CENTS) for sid, value in rows.all()}
+        found: dict[uuid.UUID, Decimal | None] = {}
+        for sid, value, answered in rows.all():
+            # A ticket that failed outright names no search, and found nothing.
+            if answered not in (None, search):
+                other[sid] = answered
+            else:
+                found[sid] = None if value is None else Decimal(value).quantize(_CENTS)
         if total is None:
             total = found
         else:
             total = {sid: _plus(total[sid], price) for sid, price in found.items() if sid in total}
-    return total or {}
+    return CurrentFares({sid: fare for sid, fare in (total or {}).items() if sid not in other}, other)
 
 
 def _plus(a: Decimal | None, b: Decimal | None) -> Decimal | None:
     return None if a is None or b is None else a + b
+
+
+async def same_search(session: AsyncSession, first: uuid.UUID, second: uuid.UUID) -> bool:
+    """Whether two checks asked for the same travelers, cabin, stops and airlines, as far as is known."""
+    rows = await session.execute(
+        select(SnapshotTicketFares.fares[SEARCH].as_string()).where(  # type: ignore[index]
+            SnapshotTicketFares.snapshot_id.in_([first, second])  # type: ignore[attr-defined]
+        )
+    )
+    return len({value for value in rows.scalars().all() if value is not None}) <= 1

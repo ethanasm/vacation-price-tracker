@@ -337,6 +337,28 @@ async def test_checks_for_other_travelers_do_not_price_a_new_pick(api, test_sess
 
 
 @pytest.mark.asyncio
+async def test_a_check_of_the_same_picks_for_other_travelers_does_not_count(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    now, out = datetime.now(UTC), f"{OUT}:NH7"
+    await _set_picks(test_session, trip, out, None)
+    one = await _check(test_session, trip, at=now - timedelta(days=2), price="700.00")
+    await _fares(test_session, trip, one, {f"{out}|-": "700"})
+    (await test_session.get(Trip, uuid.UUID(trip["id"]))).adults = 2
+    await test_session.commit()
+    two = await _check(test_session, trip, at=now - timedelta(days=1), price="1400.00")
+    await _fares(test_session, trip, two, {"search": search_digest(2, {}), f"{out}|-": "1400"})
+
+    body = _detail(api, trip)
+
+    key = body["trip"]["flight_basis_key"]
+    assert [(row["flight_price"], row["flight_basis_key"] == key) for row in body["price_history"]] == [
+        ("1400.00", True),
+        ("700.00", False),
+    ]
+    assert datetime.fromisoformat(body["trip"]["flight_series_since"]) == now - timedelta(days=1)
+
+
+@pytest.mark.asyncio
 async def test_bought_flights_stay_out_of_a_repriced_check(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session)
     snapshot = await _check(test_session, trip)

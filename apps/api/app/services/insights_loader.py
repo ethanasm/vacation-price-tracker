@@ -58,7 +58,7 @@ from app.services.insights import (
 from app.services.offers import parse_snapshot_offers
 from app.services.purchases import format_money, has_side_to_track
 from app.services.snapshot_prices import snapshot_prices
-from app.services.ticket_fares import current_fares
+from app.services.ticket_fares import CurrentFares, current_fares
 from app.services.trip_legs import TripShape, flight_basis_key, load_live, stay_dates
 
 logger = logging.getLogger(__name__)
@@ -69,13 +69,10 @@ HistoryRow = tuple[datetime, Decimal | None, Decimal | None, Signature, dict | N
 
 @dataclasses.dataclass(frozen=True)
 class CurrentFlights:
-    """A trip's current picks: their basis key, and what each earlier check found for them.
-
-    ``fares`` is ``current_fares``: None for a check that looked and found none.
-    """
+    """A trip's current picks: their basis key, and what the earlier checks found for them."""
 
     basis_key: str
-    fares: Mapping[uuid.UUID, Decimal | None]
+    checks: CurrentFares
 
 
 class _Cache:
@@ -256,10 +253,14 @@ def _for_current_picks(
     So is one that priced other tickets or another search (dates, travelers).
     """
     flight, hotel, sig = memo
-    if current is None or sig.basis_key is None or sig.basis_key == current.basis_key:
+    if current is None or sig.basis_key is None:
         return flight, hotel, sig
-    fare = current.fares.get(snapshot_id)
-    if snapshot_id not in current.fares or (newest and fare is None):
+    sig = dataclasses.replace(sig, basis_key=current.checks.key_of(snapshot_id, sig.basis_key))
+    if sig.basis_key == current.basis_key:
+        return flight, hotel, sig
+    fares = current.checks.fares
+    fare = fares.get(snapshot_id)
+    if snapshot_id not in fares or (newest and fare is None):
         return flight, hotel, sig
     return fare, hotel, dataclasses.replace(sig, basis_key=current.basis_key)
 

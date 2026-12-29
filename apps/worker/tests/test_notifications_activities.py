@@ -1081,3 +1081,28 @@ async def test_any_drop_reads_the_last_check_at_the_new_picks_fare(session_facto
         await session.commit()
     # $1,400 is under the $1,500 the first check found for the new pick, and over the $1,200 it was made for.
     assert await wn.evaluate_notifications_activity(str(second)) is (changed is None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edited", [False, True])
+async def test_no_drop_alert_when_fewer_travelers_made_it_cheaper(session_factory, edited):
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.trip_legs import ensure_trip_legs
+
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("1"), notify_without_threshold=True)
+    ids = [
+        await _add_snapshot(
+            session_factory, trip_id, total=t, flight=t - 500, hotel=500, created_at=BASE_TIME + timedelta(hours=h)
+        )
+        for h, t in enumerate((3500, 2000))
+    ]
+    async with session_factory() as session:
+        shape = await ensure_trip_legs(session, await session.get(Trip, trip_id))
+        for sid, search in zip(ids, ("two" if edited else "one", "one"), strict=True):
+            session.add(
+                SnapshotTicketFares(
+                    snapshot_id=sid, ticket_id=shape.tickets[0].id, trip_id=trip_id, fares={"search": search}
+                )
+            )
+        await session.commit()
+    assert await wn.evaluate_notifications_activity(str(ids[1])) is (not edited)

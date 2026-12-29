@@ -183,10 +183,9 @@ async def _price_one_way(trip: TripDetails, leg: LegData) -> Priced:
             extra={"event": "activity.price_ticket.one_way_failed", "trip_id": trip["trip_id"], "provider": setting},
         )
         return failed_price(_picks_key([leg])), [], {}
-    board = build_board(
-        options, keep=leg["picked_key"], excluded=excluded_leg_keys(_excluded(trip), leg["position"], None)
-    )
-    return price_one_way(board, leg["picked_key"], provider), [(leg["leg_id"], board)], one_way_fares(options, board)
+    gone = excluded_leg_keys(_excluded(trip), leg["position"], None)
+    board = build_board(options, keep=leg["picked_key"], excluded=gone)
+    return price_one_way(board, leg["picked_key"], provider), [(leg["leg_id"], board)], one_way_fares(options, gone)
 
 
 # --------------------------------------------------------------------------
@@ -217,17 +216,14 @@ async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDa
     removed = removed_returns(excluded)
     # With an airline preference the "from" price may be another airline's return.
     fares = {} if trip["flight_prefs"].get("airlines") else outbound_fares(outbound_options, removed)
-    out_board = build_board(
-        _airline_filter(outbound_options, trip),
-        keep=out_leg["picked_key"],
-        excluded=excluded_leg_keys(excluded, out_leg["position"], None),
-    )
+    gone = excluded_leg_keys(excluded, out_leg["position"], None)
+    out_board = build_board(_airline_filter(outbound_options, trip), keep=out_leg["picked_key"], excluded=gone)
     if not out_board:
         raise _GoogleUnavailable("no outbound options")
     chosen = choose_outbound(out_board, out_leg["picked_key"])
     if chosen is None:
         price = price_round_trip(out_board, [], out_leg["picked_key"], ret_leg["picked_key"], "fast_flights")
-        fares.update(cheapest_open_fare(out_board, fares))
+        fares.update(cheapest_open_fare(out_board, fares, gone))
         return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], [])], fares
     selected = selected_from_segments(itineraries[chosen["key"]].segments)
     if not selected:
@@ -249,7 +245,7 @@ async def _google_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDa
     )
     price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], "fast_flights")
     fares = merge_fares(fares, return_fares(chosen["key"], return_options, removed, preferred))
-    fares.update(cheapest_open_fare(out_board, fares))
+    fares.update(cheapest_open_fare(out_board, fares, gone))
     return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
 
 
@@ -288,9 +284,8 @@ async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: Leg
         dicts = _filter_flights([_flight_to_offer_dict(f) for f in result.flights], trip["flight_prefs"])
         offers = [o for i, d in enumerate(dicts) if (o := _keyed_flight_offer(d, i, {})) is not None]
         outbound, returns = boards_from_combinations(offers, out_leg["picked_key"])
-        out_board = build_board(
-            outbound, keep=out_leg["picked_key"], excluded=excluded_leg_keys(excluded, out_leg["position"], None)
-        )
+        gone = excluded_leg_keys(excluded, out_leg["position"], None)
+        out_board = build_board(outbound, keep=out_leg["picked_key"], excluded=gone)
         if not out_board:
             continue
         assumed = returns[0]["assumes"].get("0") if returns else None
@@ -299,7 +294,7 @@ async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: Leg
         )
         price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], result.provider)
         fares = combination_fares(offers, removed_returns(excluded))
-        fares.update(cheapest_open_fare(out_board, fares))
+        fares.update(cheapest_open_fare(out_board, fares, gone))
         return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
     return failed_price(_picks_key([out_leg, ret_leg])), [], {}
 
@@ -356,7 +351,7 @@ def _price_mock(trip: TripDetails, ticket: TicketData, legs: Sequence[LegData]) 
     if ticket["kind"] != "round_trip":
         leg = legs[0]
         board = build_board(_mock_options(trip, leg), keep=leg["picked_key"], excluded=frozenset())
-        return price_one_way(board, leg["picked_key"], MOCK_PROVIDER), [(leg["leg_id"], board)], one_way_fares(board, board)
+        return price_one_way(board, leg["picked_key"], MOCK_PROVIDER), [(leg["leg_id"], board)], one_way_fares(board, ())
     out_leg, ret_leg = legs
     outs, rets = _mock_options(trip, out_leg), _mock_options(trip, ret_leg)
     if not outs or not rets:
@@ -382,7 +377,7 @@ def _price_mock(trip: TripDetails, ticket: TicketData, legs: Sequence[LegData]) 
         # The mock's fares add up, so every pair is known.
         totals = [_priced(r, Decimal(out["price"]) + Decimal(r["price"]), "total", {"0": out["key"]}) for r in rets]
         fares.update(return_fares(out["key"], totals, {}))
-    fares.update(cheapest_open_fare(out_board, fares))
+    fares.update(cheapest_open_fare(out_board, fares, ()))
     return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
 
 

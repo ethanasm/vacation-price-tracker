@@ -446,3 +446,10 @@ async def test_the_budget_is_read_after_the_wait_for_a_slot(db, google, monkeypa
     monkeypatch.setattr(fh, "_may_call", may_call)
     await fh.price_more_returns_activity(sweep)
     assert order == ["slot", "budget"] and google.asked == []
+
+
+async def test_a_sweep_past_midnight_still_reads_its_own_check(db, google, monkeypatch):
+    sweep, _ = await _checked_round_trip(db)
+    monkeypatch.setattr(fh, "_midnight", lambda: datetime.now(UTC) + timedelta(hours=1))
+    await fh.price_more_returns_activity(sweep)
+    assert google.asked == ["2", "3", "4"]

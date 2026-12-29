@@ -590,3 +590,17 @@ async def test_a_fallback_no_pick_fare_leaves_out_a_removed_return(google, searc
     trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|2027-05-18:UA838"])
     r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip("2027-05-04:UA837", "2027-05-18:UA9")})
     assert r["fares"][""] == "3300"
+
+
+@pytest.mark.asyncio
+async def test_a_removed_flight_still_picked_does_not_set_the_no_pick_fare(google, searches, monkeypatch):
+    trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|rt"])
+    r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip("2027-05-04:UA837")})
+    assert (r["price"], r["fares"][""]) == ("1446.00", "1512")
+
+
+def test_one_way_no_pick_fare_leaves_out_removed_flights():
+    from app.services.ticket_fares import one_way_fares
+
+    options = [{"key": "A", "price": "100"}, {"key": "B", "price": "120"}]
+    assert one_way_fares(options, {"A"}) == {"A": "100", "B": "120", "": "120"}
