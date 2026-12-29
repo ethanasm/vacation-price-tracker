@@ -329,10 +329,10 @@ def test_global_backstops_are_max_users_times_the_per_user_caps(monkeypatch):
     assert settings.global_daily_provider_call_budget == 24_000
 
 
-def test_the_default_cap_is_at_most_two_dollars_and_the_old_pool_knobs_are_gone():
+def test_the_default_limits_are_25_accounts_at_fifty_cents_and_the_old_pool_knobs_are_gone():
     fields = Settings.model_fields
-    assert 0 < fields["user_daily_usd_cap"].default <= 2.0
-    assert fields["max_users"].default * fields["user_daily_usd_cap"].default <= 100
+    assert fields["max_users"].default == 25
+    assert fields["user_daily_usd_cap"].default == pytest.approx(0.50)
     assert "global_daily_groq_token_budget" not in fields
     assert "global_daily_skiplagged_call_budget" not in fields
 
