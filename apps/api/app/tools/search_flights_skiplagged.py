@@ -1,8 +1,8 @@
-"""MCP tool for searching flights (Skiplagged, Kiwi, or fast-flights, selected at runtime).
+"""MCP tool for searching flights (SearchApi, Skiplagged, Kiwi, or fast-flights, selected at runtime).
 
 The active provider is the ``flight_provider`` app setting (DB ``app_settings``
-table): "skiplagged" -> Skiplagged MCP, "kiwi" -> Kiwi.com MCP,
-"fast_flights" -> Google Flights via the fast-flights scraper. The module
+table): "searchapi" -> SearchApi, "skiplagged" -> Skiplagged MCP,
+"kiwi" -> Kiwi.com MCP, "fast_flights" -> Google Flights via the fast-flights scraper. The module
 keeps its historical name because the tool registry and tests import it from
 here; the LLM-facing tool name stays ``search_flights`` either way.
 """
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.fast_flights import FastFlightsClient, FastFlightsError, fast_flights_client
 from app.clients.kiwi import KiwiClient, KiwiMCPError, kiwi_client
+from app.clients.searchapi import SearchApiClient, SearchApiError
 from app.clients.skiplagged import (
     SkiplaggedClient,
     SkiplaggedMCPError,
@@ -26,6 +27,7 @@ from app.schemas.mcp import ToolResult
 from app.services.flight_provider import (
     PROVIDER_FAST_FLIGHTS,
     PROVIDER_KIWI,
+    PROVIDER_SEARCHAPI,
     PROVIDER_SKIPLAGGED,
     FlightSearchRequest,
     get_flight_client,
@@ -35,6 +37,11 @@ from app.services.flight_provider import search_flights as run_flight_search
 from app.tools.base import BaseTool
 
 logger = logging.getLogger(__name__)
+
+LOWEST_PRICE_NOTE = (
+    "Prices are the lowest from any seller for all travelers, and may be a travel agency's or a basic fare "
+    "without seat selection. A tracked trip is priced at a fare its settings allow, which can cost more."
+)
 
 
 class SearchFlightsSkiplaggedTool(BaseTool):
@@ -60,7 +67,7 @@ class SearchFlightsSkiplaggedTool(BaseTool):
         self._kiwi = kiwi or kiwi_client
         self._fast_flights = fast_flights or fast_flights_client
 
-    def _client_for(self, provider: str) -> SkiplaggedClient | KiwiClient | FastFlightsClient:
+    def _client_for(self, provider: str) -> SkiplaggedClient | KiwiClient | FastFlightsClient | SearchApiClient:
         """Resolve the injected double for ``provider``, else the shared instance.
 
         Constructor injection exists for tests; the provider→client mapping
@@ -125,7 +132,7 @@ class SearchFlightsSkiplaggedTool(BaseTool):
 
             formatted = self._format_results(result)
             return self.success(formatted)
-        except (SkiplaggedMCPError, KiwiMCPError, FastFlightsError) as e:
+        except (SkiplaggedMCPError, KiwiMCPError, FastFlightsError, SearchApiError) as e:
             logger.warning(
                 "Flight search failed via %s: %s",
                 provider,
@@ -191,6 +198,7 @@ class SearchFlightsSkiplaggedTool(BaseTool):
             "is_round_trip": result.is_round_trip,
             "provider": result.provider,
             "currency": result.currency,
+            **({"note": LOWEST_PRICE_NOTE} if result.provider == PROVIDER_SEARCHAPI else {}),
         }
 
 

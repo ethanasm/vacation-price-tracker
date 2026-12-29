@@ -65,8 +65,9 @@ class Fare(TypedDict):
 class FareChoice:
     price: Decimal | None
     fare: Fare | None
-    # The cheapest fare the trip's settings leave out, when nothing else is sold.
+    # The cheapest fare the trip's settings leave out, when it costs less than ``price`` or nothing else is sold.
     left_out_price: Decimal | None = None
+    # That fare, only without a price.
     left_out: Fare | None = None
 
 
@@ -148,7 +149,8 @@ def choose_fare(
         allowed = with_seat or allowed
     if allowed:
         fare, by_airline = _cheapest(allowed)
-        return FareChoice(fare.price, _describe(fare, by_airline))
+        cheaper = min((item[0].price for item in left_out if item[0].price < fare.price), default=None)
+        return FareChoice(fare.price, _describe(fare, by_airline), cheaper)
     if left_out:
         fare, by_airline = _cheapest(left_out)
         return FareChoice(None, None, fare.price, _describe(fare, by_airline))

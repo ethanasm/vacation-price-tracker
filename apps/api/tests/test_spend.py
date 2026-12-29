@@ -19,6 +19,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import anyio
 import pytest
@@ -992,3 +993,28 @@ async def test_an_unreadable_use_count_reads_as_a_pause(monkeypatch, caplog):
 
     assert isinstance(await spend.groq_limit_error(), DailyLimitReached)
     assert "limit.usage_failed" in _events(caplog)
+
+
+# --- SearchApi's daily allowance ---------------------------------------------
+
+
+async def test_searchapi_searches_stop_at_the_days_allowance(monkeypatch):
+    monkeypatch.setattr(settings, "searchapi_daily_searches", 100)
+    monkeypatch.setattr(settings, "user_daily_usd_cap", 0.04)
+    used = AsyncMock(return_value=0)
+    monkeypatch.setattr(spend, "global_budget_used", used)
+
+    # Four cents buys ten searches; an exempt account has only the app's own limit.
+    assert await spend.searches_remaining(ALICE) == 10
+    assert await spend.searches_remaining(OWNER) == 100
+    await spend.ensure_search_budget(ALICE, 10)
+
+    # The plan is shared, so once it is spent nobody can search.
+    used.return_value = 100
+    for subject in (ALICE, BOB, OWNER):
+        with pytest.raises(DailyLimitReached):
+            await spend.ensure_search_budget(subject, 1)
+
+    used.side_effect = OSError("redis is down")
+    with pytest.raises(MeterUnavailable):
+        await spend.searches_remaining(ALICE)

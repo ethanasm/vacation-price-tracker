@@ -52,6 +52,31 @@ If you intentionally scope work to one surface (e.g. ship web first, mobile foll
 
 ## Data Provider Strategy
 
+**One paid source: SearchApi** (searchapi.io), for every flight, multi-city
+ticket and hotel, on when the `flight_provider` setting is `searchapi`. Decided
+2026-12-29: one consistent source instead of a mix of free ones, with no backup.
+Everything under "Earlier sources" below is being removed in its own PR; don't
+build on it.
+
+- **A price is a fare someone sells for exactly those flights**, on one ticket
+  (`services/searchapi_pricing.py`): list flight by flight, then ask who sells
+  the ticket. Nothing is estimated, and the lowest price in a list is not the
+  tracked price, because it can be a basic fare or an unknown agency's.
+- **The trip's settings decide which fare** (`services/fare_rules.py`):
+  `include_basic_fares` and `include_agency_fares`, both off by default. Show
+  an unknown seat rule as unknown.
+- **When SearchApi fails**, save no price, keep showing the last one with its
+  date, and check again later (`RetryFailedChecksWorkflow`). Never fall back to
+  another source.
+- **Prices from before the switch are a separate series** (the source is part of
+  `flight_basis_key`), and changing a fare setting starts a new one.
+- **Stay inside the plan:** 10,000 searches a month, so `SEARCHAPI_DAILY_SEARCHES`
+  (320) a day for the whole app. Every search is charged before it is sent. The
+  daily sweep of other combinations goes cheapest first and is bounded, so not
+  every combination has a price every day.
+
+### Earlier sources
+
 **Hotels** come from the **Skiplagged MCP** (`https://mcp.skiplagged.com/mcp`) —
 a public endpoint, no API key, no documented rate limit
 (`search_hotels`/`search_hotels_all` + `get_hotel_details`).
@@ -245,7 +270,7 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 `SECRET_KEY`, `GROQ_API_KEY`.
 
 **Optional:** `SKIPLAGGED_MCP_URL` (defaults to the public endpoint),
-`MOCK_SKIPLAGGED_API`, `SEARCHAPI_KEY` (Phase 4 optimizer), `SMTP_*` (email),
+`MOCK_SKIPLAGGED_API`, `SEARCHAPI_KEY` (flight and hotel prices, `SEARCHAPI_DAILY_SEARCHES`), `SMTP_*` (email),
 `ADMIN_QUERY_TOKEN`/`ADMIN_QUERY_DATABASE_URL` (admin SQL endpoint),
 `LANGFUSE_*` (LLM/MCP tracing).
 
@@ -264,7 +289,7 @@ buttons and the chat refresh tool). String-valued operator settings (currently
 
 **Cost ceilings are per user, with one shared exception.** One user may cost at most
 `USER_DAILY_USD_CAP` (default $0.50) per UTC day, summed over every paid API
-(today only Groq), enforced by the meter in `apps/api/app/core/spend.py`:
+(Groq and SearchApi), enforced by the meter in `apps/api/app/core/spend.py`:
 reserve the call's worst case, settle to billed usage. Free but bannable
 providers (Skiplagged, Kiwi, Google) get per-user daily call budgets
 (`PROVIDER_DAILY_CALLS_PER_USER`, `GOOGLE_DAILY_CALLS_PER_USER`), charged to the
@@ -406,7 +431,7 @@ curl -sS -X POST "https://api.axiom.co/v1/datasets/_apl?format=tabular" \
 - **Phase 1 (MVP):** Dashboard with manual refresh, Google OAuth, trip CRUD.
 - **Phase 2:** Chat interface with Groq LLM and MCP tool integration.
 - **Phase 3:** Daily scheduled tracking, email notifications, pause/unpause.
-- **Phase 4:** Flexible date optimizer using SearchAPI.
+- **Phase 4:** Flexible date optimizer (not built).
 
 Detailed phase checklists live in the knowledge vault
 (`brain/projects/vacation-price-tracker/plans/project-plan.md`).
@@ -417,11 +442,11 @@ Detailed phase checklists live in the knowledge vault
 - One user costs at most `USER_DAILY_USD_CAP` per day across all paid APIs, and
   the only cost limit shared between users is the app's daily Groq limit,
   `GROQ_DAILY_USD_LIMIT` (see Environment Configuration).
-- Flight and hotel sources must be free and exact: no paid providers, no
-  estimated fares.
-- Skiplagged MCP is public — no auth, no documented rate limits.
-- Flight numbers are **not** structured fields; they're parsed from the Skiplagged
-  `id` field (see `apps/api/CLAUDE.md`).
+- Flight and hotel prices come from SearchApi alone (paid) and must be exact: no
+  estimated fares, no second source.
+- SearchApi searches are shared by the whole app: `SEARCHAPI_DAILY_SEARCHES` a day.
+- Flight numbers are **not** structured fields; they're parsed from
+  provider text (see `apps/api/CLAUDE.md`).
 - Airline and room-type/view filtering require post-fetch processing in the worker.
 - **Single root `pnpm-lock.yaml`** — run pnpm from the repo root; never generate
   `apps/web/pnpm-lock.yaml`.

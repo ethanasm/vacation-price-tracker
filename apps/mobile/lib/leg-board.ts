@@ -605,7 +605,8 @@ const SEAT_TEXT: Record<string, string> = {
 /**
  * Who sells a ticket at its price and whether choosing a seat is part of it:
  * "United Business, seat selection included". A ticket with no fare the trip's
- * settings allow says what was left out and what it costs. Null when the source
+ * settings allow says what was left out and what it costs; a priced one says what
+ * a cheaper fare they leave out costs, so the price can be squared with Google's. Null when the source
  * names no seller.
  */
 export function fareText(ticket: TripTicketOut | undefined, money: (amount: string) => string): string | null {
@@ -618,7 +619,9 @@ export function fareText(ticket: TripTicketOut | undefined, money: (amount: stri
       ? `Only basic fares today: ${name}${price}. To track it, include basic fares in Flight Preferences`
       : `Only travel agencies sell this today: ${name}${price}. To track it, include travel agencies in Flight Preferences`;
   }
-  return ticket.status === "ok" ? `${name}, ${SEAT_TEXT[fare.seat ?? "unknown"]}` : null;
+  if (ticket.status !== "ok") return null;
+  const cheaper = fare.left_out_price == null ? "" : `. Your settings leave out a ${money(fare.left_out_price)} fare`;
+  return `${name}, ${SEAT_TEXT[fare.seat ?? "unknown"]}${cheaper}`;
 }
 
 /**

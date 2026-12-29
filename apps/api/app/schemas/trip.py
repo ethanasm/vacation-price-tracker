@@ -628,7 +628,8 @@ class TicketFare(BaseModel):
     sold_by_airline: bool = True
     changes: str | None = None
     refunds: str | None = None
-    # Only on a "no_fare" ticket: what this fare, left out by the trip's settings, costs.
+    # What the cheapest fare the trip's settings leave out costs: this fare on a "no_fare"
+    # ticket, else a cheaper one than the ticket's price.
     left_out_price: Decimal | None = None
 
 

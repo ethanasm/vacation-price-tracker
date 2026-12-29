@@ -308,6 +308,7 @@ async def test_the_sweep_leaves_a_reserve_and_reports_failures(worker_db, api, c
     assert api.queries == []
     budget["left"], redis.keys = 1000, {}
     api.error = SearchApiTransientError("down")
+    caplog.clear()
     with caplog.at_level(logging.INFO, logger=fh.logger.name):
         await fh.price_more_combinations_activity(sweep)
     [record] = [r for r in caplog.records if getattr(r, "event", "") == "activity.price_more_combinations.done"]

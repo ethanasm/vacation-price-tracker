@@ -29,6 +29,8 @@ def test_a_business_trip_defaults_to_the_airline_fare_with_a_seat(rule, price, s
     assert choice.price == price and choice.fare is not None
     assert (choice.fare["seller"], choice.fare["name"], choice.fare["seat"]) == (seller, name, seat)
     assert choice.fare["basic"] is (seat == "fee")
+    # A cheaper fare the settings leave out is told, so the price can be squared with Google's.
+    assert choice.left_out_price == (None if rule == ALL else 10758) and choice.left_out is None
 
 
 @pytest.mark.parametrize(

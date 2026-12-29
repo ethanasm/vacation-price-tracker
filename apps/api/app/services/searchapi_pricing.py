@@ -246,7 +246,7 @@ async def _walk(
         priced_keys = (*chosen, ending["key"])
         for listed_options, priced_key in zip(boards, priced_keys, strict=True):
             next(o for o in listed_options if o["key"] == priced_key)["priced"] = True
-        return PricedTicket(_priced(best.price, picks, "ok"), boards, fares, best.fare, None, priced_keys)
+        return PricedTicket(_priced(best.price, picks, "ok"), boards, fares, best.fare, best.left_out_price, priced_keys)
     raise AssertionError("a ticket has at least one flight")  # pragma: no cover
 
 

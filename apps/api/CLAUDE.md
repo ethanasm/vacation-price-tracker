@@ -225,8 +225,9 @@ production counters on deploy.
 ### Per-user spend meter (`app/core/spend.py`)
 
 The rule this implements: **one user may cost at most `USER_DAILY_USD_CAP`
-(default $0.50) per UTC day, summed over every paid API.** Groq is the only paid
-API today. The one budget users share is the app's daily Groq limit, next.
+(default $0.50) per UTC day, summed over every paid API.** The paid
+APIs are Groq and SearchApi. Users share two budgets: the app's daily Groq limit,
+next, and its daily SearchApi searches (`SEARCHAPI_DAILY_SEARCHES`).
 
 - **The app's daily Groq limit** (`GROQ_DAILY_USD_LIMIT`, default $0.50, counter
   `groq_usd`). `reserve_paid("groq", ...)` holds each call against the user, the
@@ -344,6 +345,31 @@ API today. The one budget users share is the app's daily Groq limit, next.
   metered client.
 
 The env knobs are all in `.env.example`.
+
+## SearchApi client (the price source)
+
+`app/clients/searchapi.py` calls `https://www.searchapi.io/api/v1/search` with
+`SEARCHAPI_KEY` as a Bearer token. Engines: `google_flights`, `google_hotels`,
+`google_hotels_property` (rooms).
+
+- **Walking a ticket.** Each listed flight carries a `departure_token` (lists the
+  next flight) and the last a `booking_token` (lists sellers and fares).
+  `searchapi_pricing.py` walks them; `fare_rules.py` picks the fare;
+  `searchapi_sweep.py` prices combinations nobody picked.
+- **Prices are for the whole party and the whole ticket.** Don't multiply by adults.
+- **Separate tickets are hidden** (`separate_tickets=1`) in every fare search. With
+  that on, Google sends no price insights, so those take a search of their own.
+- **`exclude_basic_economy` only tidies the lists.** Google honors it only for
+  economy in the US and Canada, and basic fares exist in other cabins, so the
+  tracked fare is always decided by `fare_rules.py` from the seller lookup.
+- **"No results" is HTTP 200 with an `error`**, not a failure.
+- **Every search is metered before it is sent:** `SEARCHAPI_DAILY_SEARCHES` for
+  the app, retries included, and $0.004 (`FLAT_CALL_PRICES`) to the user's cap,
+  given back when the search failed.
+- Test fixtures are real answers (`tests/fixtures/searchapi/`).
+
+The sections below, down to ITA Matrix, are the earlier sources, used with any
+other `flight_provider` value until they are removed.
 
 ## Skiplagged MCP client
 
@@ -688,7 +714,7 @@ API startup.
 and `PUT /v1/admin/settings/{name}` (body `{"value": "<allowed value>"}`;
 registry in `app/core/app_settings.py`, values validated against each
 setting's `allowed_values`). The `flight_provider` setting
-(`skiplagged` | `kiwi` | `fast_flights`) selects the flight provider (see the
+(`skiplagged` | `kiwi` | `fast_flights` | `searchapi`) selects the price source (see the
 client sections above). Admin *users* change it from the Settings page via
 `GET/PATCH /v1/app-settings` (cookie + CSRF, `ADMIN_EMAILS`-gated — the
 string-valued sibling of `/v1/feature-flags`).
