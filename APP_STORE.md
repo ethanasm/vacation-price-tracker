@@ -16,7 +16,7 @@ These can stop a release, so settle them before the rest.
   | Source | Used for | Permission today |
   | --- | --- | --- |
   | Google Flights (`fast-flights`) | Round trips first, and any flight search when it is the chosen provider | None. Google offers no public flight search API. |
-  | Skiplagged | All hotels, and flights | None. Its [terms](https://skiplagged.com/terms) ban public display and automated access without written permission. |
+  | Skiplagged | All hotels, and flights | None. Its [terms](https://skiplagged.com/terms) ban public display and commercial use, and automated access without written permission. They do not mention its [MCP server](https://skiplagged.github.io/mcp), which is free and needs no key. |
   | Kiwi.com | Flights | None. Its [terms](https://www.kiwi.com/en/pages/content/terms/) grant no license and ban commercial use. They do not mention its MCP server. |
   | ITA Matrix | Multi-city tickets | None. Left out of the App Store version (next section). |
 
