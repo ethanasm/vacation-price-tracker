@@ -1,11 +1,12 @@
 import React from 'react';
 import { AppState, Platform } from 'react-native';
+import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
 import { useRouter, useSegments } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
 import { useApiClient } from '@/lib/api/provider';
 import {
+  disablePushAsync,
   getExpoPushTokenOrNull,
   hasNotificationPermissionAsync,
   tripIdFromTap,
@@ -13,11 +14,14 @@ import {
 import { createPushRegistrar } from '@/lib/push-registration';
 
 interface PushRegistration {
-  /** Register now, e.g. right after the user allowed notifications. */
-  registerDevice: () => Promise<void>;
+  /** Register now; resolves to whether the device is registered. */
+  registerDevice: () => Promise<boolean>;
   /** Sign out, removing this device from push first. */
   signOut: () => Promise<void>;
 }
+
+/** Web has no push, and Expo Go on Android throws when asked to listen for it. */
+const PUSH_SUPPORTED = Platform.OS !== 'web' && !isRunningInExpoGo();
 
 const PushRegistrationContext = React.createContext<PushRegistration | null>(null);
 
@@ -29,7 +33,6 @@ const PushRegistrationContext = React.createContext<PushRegistration | null>(nul
  */
 export function PushRegistrationProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const api = useApiClient();
-  const queryClient = useQueryClient();
   const { user, signOut: endSession } = useAuth();
   const userId = user?.id ?? null;
 
@@ -39,12 +42,13 @@ export function PushRegistrationProvider({ children }: { children: React.ReactNo
       platform: Platform.OS,
       hasPermission: hasNotificationPermissionAsync,
       getToken: getExpoPushTokenOrNull,
+      disablePush: disablePushAsync,
     }),
   );
 
   React.useEffect(() => {
     registrar.setUser(userId);
-    if (!userId || Platform.OS === 'web') return;
+    if (!userId || !PUSH_SUPPORTED) return;
     void registrar.sync();
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') void registrar.sync();
@@ -60,13 +64,15 @@ export function PushRegistrationProvider({ children }: { children: React.ReactNo
     () => ({
       registerDevice: () => registrar.sync(),
       signOut: async () => {
-        if (Platform.OS !== 'web') await registrar.unregister();
-        // The next account on this phone must not see this one's cached trips.
-        queryClient.clear();
+        if (PUSH_SUPPORTED) {
+          await registrar.unregister();
+          // A tap still waiting must not open for whoever signs in next.
+          Notifications.clearLastNotificationResponse();
+        }
         await endSession();
       },
     }),
-    [registrar, queryClient, endSession],
+    [registrar, endSession],
   );
 
   return <PushRegistrationContext.Provider value={value}>{children}</PushRegistrationContext.Provider>;

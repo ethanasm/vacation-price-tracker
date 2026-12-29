@@ -32,6 +32,7 @@ from app.services.excluded_offers import Exclusions, load_trip_exclusions
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
 from sqlalchemy import delete
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
 from temporalio import activity
 
@@ -157,6 +158,25 @@ async def _crossed_threshold(session, rule: NotificationRule, price: Decimal, th
     return price <= threshold_value and (rule.last_notified_price is None or price < rule.last_notified_price)
 
 
+async def _outbox_status(session, user_id: uuid.UUID) -> NotificationStatus | None:
+    """The status a new alert's outbox row starts in, or None when nothing can deliver it.
+
+    With email on it waits for the daily digest. With push alone it is born sent:
+    left pending, it would go out as a stale email the day email is turned on.
+    A user push can't reach gets no row at all, because a row marks the rule and
+    so would use up an alert nobody received.
+    """
+    if await is_feature_enabled(session, FeatureFlags.EMAIL_NOTIFICATIONS):
+        return NotificationStatus.PENDING
+    if not await is_feature_enabled(session, FeatureFlags.PUSH_NOTIFICATIONS):
+        return None
+    user = await session.get(User, user_id)
+    if user is None or not user.push_notifications_enabled:
+        return None
+    device = (await session.execute(select(DeviceToken.id).where(DeviceToken.user_id == user_id).limit(1))).first()
+    return NotificationStatus.SENT if device is not None else None
+
+
 @activity.defn
 async def evaluate_notifications_activity(snapshot_id: str) -> bool:
     """Evaluate a trip's notification rule against a new snapshot.
@@ -167,12 +187,6 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
     """
     snapshot_uuid = uuid.UUID(snapshot_id)
     async with AsyncSessionLocal() as session:
-        # Either channel needs the outbox row: the digest drains it and the push
-        # activity reads it.
-        email_on = await is_feature_enabled(session, FeatureFlags.EMAIL_NOTIFICATIONS)
-        if not email_on and not await is_feature_enabled(session, FeatureFlags.PUSH_NOTIFICATIONS):
-            return False
-
         snapshot = await session.get(PriceSnapshot, snapshot_uuid)
         if snapshot is None:
             logger.warning(
@@ -197,6 +211,10 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
 
         trip = await session.get(Trip, snapshot.trip_id)
         if trip is None:  # pragma: no cover - FK guarantees the trip exists
+            return False
+
+        status = await _outbox_status(session, trip.user_id)
+        if status is None:
             return False
 
         # The alert in force is judged against what's left to buy: a trip-total
@@ -257,9 +275,8 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 new_price=price,
                 threshold_value=None if converted_any_drop else threshold_value,
                 threshold_note=effective.reason,
-                # With email off there is no digest to wait for. Left pending, the
-                # row would go out as a stale email the day email is turned on.
-                status=NotificationStatus.PENDING if email_on else NotificationStatus.SENT,
+                status=status,
+                sent_at=datetime.now(UTC) if status == NotificationStatus.SENT else None,
             )
         )
         rule.last_notified_price = price
@@ -346,13 +363,12 @@ def _push_message(device: DeviceToken, title: str, body: str, trip_id: uuid.UUID
 
 
 def _ticket_errors(tickets: list[dict]) -> list[str]:
-    """Expo's error code for every rejected message, dead tokens aside."""
-    codes = [
+    """Expo's error code for every rejected message."""
+    return [
         (ticket.get("details") or {}).get("error") or "unknown"
         for ticket in tickets
         if isinstance(ticket, dict) and ticket.get("status") == "error"
     ]
-    return [code for code in codes if code != "DeviceNotRegistered"]
 
 
 def _dead_tokens_from_tickets(messages: list[ExpoPushMessage], tickets: list[dict]) -> list[str]:
@@ -377,9 +393,19 @@ async def _prune_dead_tokens(dead_tokens: list[str]) -> None:
     """Delete device-token rows Expo reported as unregistered."""
     if not dead_tokens:
         return
-    async with AsyncSessionLocal() as session:
-        await session.execute(delete(DeviceToken).where(DeviceToken.expo_push_token.in_(dead_tokens)))
-        await session.commit()
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(delete(DeviceToken).where(DeviceToken.expo_push_token.in_(dead_tokens)))
+            await session.commit()
+    except SQLAlchemyError as exc:
+        # The pushes are already out: failing here would make Temporal retry the
+        # activity and send them again. The next send prunes instead.
+        logger.error(
+            "Pruning device tokens failed",
+            exc_info=exc,
+            extra={"event": "notifications.push.prune_failed", "count": len(dead_tokens)},
+        )
+        return
     logger.info(
         "Pruned unregistered device tokens",
         extra={"event": "notifications.push.pruned", "count": len(dead_tokens)},
@@ -389,7 +415,7 @@ async def _prune_dead_tokens(dead_tokens: list[str]) -> None:
 @activity.defn
 async def send_push_notification_activity(snapshot_id: str) -> int:
     """Send an Expo push to each of the user's devices when a price-drop outbox
-    row exists for this snapshot. Returns the number of messages sent.
+    row exists for this snapshot. Returns the number of messages Expo accepted.
 
     Idempotent on ``snapshot_id`` (reads, never mutates, the dedup state). A
     delivery failure is logged and swallowed (returns 0) so it never fails the
@@ -426,7 +452,9 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
     # Prune tokens Expo reports as unregistered so dead devices don't linger.
     await _prune_dead_tokens(_dead_tokens_from_tickets(messages, tickets))
 
-    errors = _ticket_errors(tickets)
+    rejected = _ticket_errors(tickets)
+    # A dead token is routine and already pruned; anything else needs a person.
+    errors = [code for code in rejected if code != "DeviceNotRegistered"]
     if errors:
         logger.error(
             "Expo rejected push messages",
@@ -439,16 +467,19 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
             },
         )
 
+    accepted = len(messages) - len(rejected)
+    if not accepted:
+        return 0
     logger.info(
         "Sent push notifications",
         extra={
             "event": "notifications.push.sent",
             "trip_id": str(trip.id),
             "user_id": str(outbox.user_id),
-            "device_count": len(messages),
+            "device_count": accepted,
         },
     )
-    return len(messages)
+    return accepted
 
 
 @activity.defn

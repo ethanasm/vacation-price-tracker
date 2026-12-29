@@ -8,7 +8,7 @@
 import React from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -76,16 +76,26 @@ function AuthGate(): React.JSX.Element {
   const { user, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   React.useEffect(() => {
     if (isLoading) return;
     const inAuthGroup = segments[0] === '(auth)';
     if (!user && !inAuthGroup) {
+      // replace() alone swaps only the top screen, leaving this account's
+      // screens under the next one's, a swipe back away.
+      if (router.canDismiss()) router.dismissAll();
       router.replace('/(auth)/sign-in');
     } else if (user && inAuthGroup) {
       router.replace('/(tabs)');
     }
   }, [user, isLoading, segments, router]);
+
+  // However the session ended, the next account must not see its cached trips.
+  const signedOut = !isLoading && !user;
+  React.useEffect(() => {
+    if (signedOut) queryClient.clear();
+  }, [signedOut, queryClient]);
 
   return (
     <Stack screenOptions={{ headerShown: false, gestureEnabled: true }}>

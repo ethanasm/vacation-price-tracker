@@ -7,7 +7,7 @@ const NATIVE = { type: 'ios', data: 'native-2' } as const;
 /** A registrar over a fake server, logging each call as "POST t" / "DELETE t". */
 function setup(overrides: Partial<PushRegistrarDeps> = {}) {
   const calls: string[] = [];
-  const state = { allowed: true, token: 'tok' as string | null, online: true };
+  const state = { allowed: true, token: 'tok' as string | null, online: true, pushOff: 0 };
   const send = (method: string) => async (body: { expo_push_token: string; platform: string }) => {
     if (!state.online) throw new Error('offline');
     assert.equal(body.platform, 'ios');
@@ -18,6 +18,7 @@ function setup(overrides: Partial<PushRegistrarDeps> = {}) {
     platform: 'ios',
     hasPermission: async () => state.allowed,
     getToken: async () => state.token,
+    disablePush: async () => void (state.pushOff += 1),
     ...overrides,
   });
   return { registrar, calls, state };
@@ -48,7 +49,7 @@ test('a failed registration is retried by the next sync', async () => {
   const { registrar, calls, state } = setup();
   registrar.setUser('u1');
   state.online = false;
-  await registrar.sync();
+  assert.equal(await registrar.sync(), false);
   state.online = true;
   await registrar.sync();
   assert.deepEqual(calls, ['POST tok']);
@@ -83,12 +84,13 @@ test('rotation passes the new native token on and registers only a changed Expo 
 });
 
 test('sign-out removes the device', async () => {
-  const { registrar, calls } = setup();
+  const { registrar, calls, state } = setup();
   registrar.setUser('u1');
-  await registrar.sync();
+  assert.equal(await registrar.sync(), true);
   await registrar.unregister();
-  await registrar.sync();
+  assert.equal(await registrar.sync(), false);
   assert.deepEqual(calls, ['POST tok', 'DELETE tok']);
+  assert.equal(state.pushOff, 1);
 });
 
 test('sign-out removes a device registered by an earlier launch', async () => {
@@ -143,6 +145,8 @@ test('sign-out does not fail offline, or hang on a server that never answers', a
   offline.registrar.setUser('u1');
   offline.state.online = false;
   await offline.registrar.unregister();
+  // The server still lists the phone, so the phone itself goes quiet.
+  assert.equal(offline.state.pushOff, 1);
 
   const { registrar } = setup({
     unregisterTimeoutMs: 5,

@@ -31,7 +31,6 @@ const api = {
   unregisterDeviceToken: async (b) => void world.calls.push(`DELETE ${b.expo_push_token}`),
 };
 const router = { push: (href) => world.pushed.push(href) };
-const queryClient = { clear: () => world.calls.push('clear cache') };
 const subscription = (key) => ({ remove: () => (world[key] = null) });
 
 RN.AppState = {
@@ -42,6 +41,7 @@ RN.AppState = {
 };
 
 const STUBS = {
+  expo: { isRunningInExpoGo: () => false },
   'expo-notifications': {
     getPermissionsAsync: async () => ({ status: world.allowed ? 'granted' : 'undetermined' }),
     requestPermissionsAsync: () => assert.fail('registration must never prompt'),
@@ -50,12 +50,13 @@ const STUBS = {
       world.onRotate = fn;
       return subscription('onRotate');
     },
+    setAutoServerRegistrationEnabledAsync: async (on) => void world.calls.push(`auto-register ${on}`),
+    unregisterForNotificationsAsync: async () => void world.calls.push('push off'),
     useLastNotificationResponse: () => world.response,
     clearLastNotificationResponse: () => void (world.cleared += 1),
   },
   'expo-constants': { default: { expoConfig: { extra: { eas: { projectId: 'p' } } } } },
   'expo-router': { useRouter: () => router, useSegments: () => world.segments },
-  '@tanstack/react-query': { useQueryClient: () => queryClient },
   '@/lib/auth': { useAuth: () => ({ ...world.auth, signOut }) },
   '@/lib/api/provider': { useApiClient: () => api },
 };
@@ -165,6 +166,13 @@ describe('PushRegistrationProvider', () => {
   it('signs out in order: device removed while the session still works, then the rest', async () => {
     await render(app());
     await settle(() => push.signOut());
-    assert.deepEqual(world.calls, ['POST tok', 'DELETE tok', 'clear cache', 'end session']);
+    assert.deepEqual(world.calls, [
+      'POST tok',
+      'DELETE tok',
+      'auto-register false',
+      'push off',
+      'end session',
+    ]);
+    assert.equal(world.cleared, 1);
   });
 });

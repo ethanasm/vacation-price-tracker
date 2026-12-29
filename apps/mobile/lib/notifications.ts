@@ -195,6 +195,17 @@ export async function getExpoPushTokenOrNull(
 }
 
 /**
+ * Stop this device receiving pushes at all, until the next
+ * `getExpoPushTokenOrNull()`. Auto-registration goes first: left on,
+ * expo-notifications would turn push back on at the next launch.
+ */
+export async function disablePushAsync(): Promise<void> {
+  const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+  await Notifications.setAutoServerRegistrationEnabledAsync(false);
+  await Notifications.unregisterForNotificationsAsync();
+}
+
+/**
  * Render a price-drop locally (foreground banner / lock-screen / heads-up). Used
  * by the dev preview card in Settings.
  */

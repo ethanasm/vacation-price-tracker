@@ -76,7 +76,8 @@ redirect URI Google rejects for the native flow). Use a development build
 `lib/push-registration.ts` (pure, tested) keeps the server's device-token row in
 step with the session; `components/push-registration.tsx` binds it to the app
 (sign-in, launch, foreground, token rotation, sign-out) and opens the tapped
-trip. Rules:
+trip; `components/push-toggle-row.tsx` is the Settings toggle, shown on iOS only
+until Android has Firebase credentials. Rules:
 
 - Only the **Push notifications** toggle in Settings asks for permission.
   Registration itself never prompts.

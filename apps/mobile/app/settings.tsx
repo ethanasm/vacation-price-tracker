@@ -9,7 +9,7 @@
  * heads-up rendering can be checked without waiting on a real drop.
  */
 import React from 'react';
-import { View, Text, ScrollView, ActivityIndicator, Alert, AppState, Platform, Pressable, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, Alert, Platform, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -27,14 +27,9 @@ import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import { AdminUsersCard } from '@/components/admin-users-card';
 import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
-import {
-  ensureNotificationPermissionAsync,
-  hasNotificationPermissionAsync,
-  presentLocalPriceDrop,
-} from '@/lib/notifications';
+import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 import { usePushRegistration } from '@/components/push-registration';
-
-const PUSH_PERMISSION_KEY = ['push-permission'] as const;
+import { PushToggleRow } from '@/components/push-toggle-row';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 /** Flags whose name does not read well spaced out. */
@@ -345,74 +340,6 @@ function LegalCard(): React.JSX.Element {
   );
 }
 
-/**
- * The push toggle. It reads on only when a push would show: the account setting
- * is on *and* this phone allows notifications. Turning it on is the one place
- * the app asks for that permission. Turning it off is account-wide, like email.
- * Phone only: the web app has no push to turn on.
- */
-function PushToggleRow({ enabled }: { enabled: boolean }): React.JSX.Element {
-  const api = useApiClient();
-  const queryClient = useQueryClient();
-  const { registerDevice } = usePushRegistration();
-
-  const permission = useQuery({
-    queryKey: PUSH_PERMISSION_KEY,
-    queryFn: hasNotificationPermissionAsync,
-  });
-  // The user can change it in the phone's settings while this screen is open.
-  React.useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void queryClient.invalidateQueries({ queryKey: PUSH_PERMISSION_KEY });
-    });
-    return () => sub.remove();
-  }, [queryClient]);
-
-  const mutation = useMutation({
-    mutationFn: async (next: boolean) => {
-      if (next) {
-        const allowed = await ensureNotificationPermissionAsync();
-        queryClient.setQueryData(PUSH_PERMISSION_KEY, allowed);
-        if (!allowed) return null;
-      }
-      const updated = await api.updatePreferences({ push_notifications_enabled: next });
-      if (next) await registerDevice();
-      return updated;
-    },
-    onSuccess: (updated) => {
-      if (!updated) {
-        // iOS shows its prompt once; after a "no" only its settings can undo it.
-        Alert.alert(
-          'Notifications are off',
-          'Allow notifications for this app in your phone’s settings, then try again.',
-          [
-            { text: 'Not now', style: 'cancel' },
-            { text: 'Open settings', onPress: () => void Linking.openSettings() },
-          ],
-        );
-        return;
-      }
-      queryClient.setQueryData<UserResponse>(['me'], (current) =>
-        current ? { ...current, push_notifications_enabled: updated.push_notifications_enabled } : current,
-      );
-    },
-    onError: () => {
-      Alert.alert('Failed to update settings', 'Please try again.');
-    },
-  });
-
-  return (
-    <ToggleRow
-      title="Push notifications"
-      subtitle="Get an alert on this phone as soon as a tracked trip drops below your price target."
-      value={enabled && permission.data === true}
-      disabled={mutation.isPending || permission.isLoading}
-      onValueChange={(next) => mutation.mutate(next)}
-      testID="settings-push-toggle"
-    />
-  );
-}
-
 /** Sign out of this phone. Web twin: the account menu in the header. */
 function SignOutCard(): React.JSX.Element {
   const { signOut } = usePushRegistration();
@@ -562,10 +489,12 @@ export default function SettingsScreen(): React.JSX.Element {
                 onValueChange={(next) => emailMutation.mutate(next)}
                 testID="settings-email-toggle"
               />
-              {/* `!== false`: an API older than this app doesn't send the field. */}
-              {Platform.OS === 'web' ? null : (
+              {/* iOS only until Android has Firebase credentials: without them no
+                  Android phone gets a push token. `!== false`: an API older than
+                  this app doesn't send the field. */}
+              {Platform.OS === 'ios' ? (
                 <PushToggleRow enabled={meQuery.data.push_notifications_enabled !== false} />
-              )}
+              ) : null}
             </>
           )}
         </AuroraCard>

@@ -267,8 +267,8 @@ async def test_dead_tokens_are_pruned(session_factory):
     with patch.object(notif.ExpoPushClient, "send", fake_send):
         sent = await notif.send_push_notification_activity(str(snapshot_id))
 
-    assert sent == 2  # both were sent
-    # ...but the dead token was pruned.
+    assert sent == 1  # only the live device counts
+    # ...and the dead token was pruned.
     async with session_factory() as session:
         remaining = (await session.execute(select(notif.DeviceToken.expo_push_token))).scalars().all()
     assert remaining == ["ExponentPushToken[live]"]
@@ -318,3 +318,22 @@ async def test_rejected_messages_are_logged_with_expo_error_codes(session_factor
     async with session_factory() as session:
         remaining = (await session.execute(select(notif.DeviceToken.expo_push_token))).scalars().all()
     assert remaining == ["ExponentPushToken[a]"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_prune_does_not_fail_the_activity(session_factory, monkeypatch):
+    # The pushes are out by then: an error would make Temporal send them twice.
+    snapshot_id = await _seed_push_context(
+        session_factory, push_enabled=True, tokens=["ExponentPushToken[live]", "ExponentPushToken[dead]"]
+    )
+    tickets = [{"status": "ok"}, {"status": "error", "details": {"error": "DeviceNotRegistered"}}]
+
+    async def send_then_lose_the_database(self, messages):
+        def broken():
+            raise notif.SQLAlchemyError("database is gone")
+
+        monkeypatch.setattr(notif, "AsyncSessionLocal", broken)
+        return tickets
+
+    with patch.object(notif.ExpoPushClient, "send", send_then_lose_the_database):
+        assert await notif.send_push_notification_activity(str(snapshot_id)) == 1

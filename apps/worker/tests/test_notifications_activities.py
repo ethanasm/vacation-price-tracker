@@ -8,6 +8,7 @@ import pytest
 import pytest_asyncio
 from app.core.constants import NotificationStatus, ThresholdType
 from app.core.feature_flags import FeatureFlags, set_feature_flag
+from app.models.device_token import DeviceToken
 from app.models.feature_flag import FeatureFlag
 from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
@@ -984,21 +985,47 @@ def test_hotel_threshold_still_compares_across_a_basis_key_change():
     ) == Decimal("900")
 
 
+async def _push_only(factory, *, push_enabled: bool = True, device: bool = True) -> uuid.UUID:
+    """Email off, push on, and a trip whose owner may or may not be reachable by push."""
+    await _set_email_flag(factory, False)
+    user_id, trip_id = await _seed_trip(factory, threshold=Decimal("2000"))
+    async with factory() as session:
+        await set_feature_flag(session, FeatureFlags.PUSH_NOTIFICATIONS, True)
+        user = await session.get(User, user_id)
+        user.push_notifications_enabled = push_enabled
+        session.add(user)
+        if device:
+            session.add(DeviceToken(user_id=user_id, expo_push_token="ExponentPushToken[a]", platform="ios"))
+        await session.commit()
+    return trip_id
+
+
 @pytest.mark.asyncio
 async def test_evaluate_runs_for_push_alone_without_queueing_an_email(session_factory):
-    await _set_email_flag(session_factory, False)
-    async with session_factory() as session:
-        await set_feature_flag(session, FeatureFlags.PUSH_NOTIFICATIONS, True)
-    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("2000"))
+    trip_id = await _push_only(session_factory)
     snap_id = await _add_snapshot(session_factory, trip_id, total=1500, created_at=BASE_TIME)
 
     assert await wn.evaluate_notifications_activity(str(snap_id)) is True
-    rows = await _outbox_rows(session_factory, trip_id)
-    assert [row.status for row in rows] == [NotificationStatus.SENT]
+    [row] = await _outbox_rows(session_factory, trip_id)
+    assert row.status == NotificationStatus.SENT
+    assert row.sent_at is not None
 
     # Turning email on later must not send this drop as a stale digest.
     await _set_email_flag(session_factory, True)
     assert await wn.get_pending_digest_user_ids() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reach", [{"push_enabled": False}, {"device": False}])
+async def test_a_drop_nobody_can_receive_does_not_use_up_the_alert(session_factory, reach):
+    trip_id = await _push_only(session_factory, **reach)
+    snap_id = await _add_snapshot(session_factory, trip_id, total=1500, created_at=BASE_TIME)
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+    async with session_factory() as session:
+        rule = (await session.execute(select(NotificationRule))).scalar_one()
+    assert rule.last_notified_price is None
 
 
 @pytest.mark.asyncio

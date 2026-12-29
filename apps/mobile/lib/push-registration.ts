@@ -13,6 +13,8 @@ export interface PushRegistrarDeps {
   /** Must not prompt: only the Settings toggle asks for permission. */
   hasPermission: () => Promise<boolean>;
   getToken: (devicePushToken?: DevicePushToken) => Promise<string | null>;
+  /** Turn push off on the device itself, whatever the server knows. */
+  disablePush: () => Promise<void>;
   /** How long sign-out waits for the server before going ahead without it. */
   unregisterTimeoutMs?: number;
 }
@@ -22,12 +24,16 @@ export interface PushRegistrar {
   setUser(userId: string | null): void;
   /**
    * Register this device if it isn't yet. Cheap to repeat, so callers retry by
-   * calling again (app foregrounded, permission granted). Never throws.
+   * calling again (app foregrounded, permission granted). Never throws;
+   * resolves to whether the device is registered now.
    */
-  sync(): Promise<void>;
+  sync(): Promise<boolean>;
   /** The OS replaced the native token: register whatever it now maps to. */
   rotate(devicePushToken: DevicePushToken): Promise<void>;
-  /** Remove this device. Call before signing out, while the session still works. */
+  /**
+   * Remove this device and turn push off on it, so a phone that couldn't reach
+   * the server goes quiet too. Call before signing out, while the session still works.
+   */
   unregister(): Promise<void>;
 }
 
@@ -63,10 +69,11 @@ export function createPushRegistrar(deps: PushRegistrarDeps): PushRegistrar {
       registeredToken = null;
     },
 
-    sync() {
-      return enqueue(async () => {
+    async sync() {
+      await enqueue(async () => {
         if (!registeredToken) await register();
       });
+      return registeredToken !== null;
     },
 
     rotate(devicePushToken) {
@@ -90,6 +97,7 @@ export function createPushRegistrar(deps: PushRegistrarDeps): PushRegistrar {
       });
       await Promise.race([work, timeout]);
       clearTimeout(timer);
+      await deps.disablePush().catch(() => undefined);
     },
   };
 }
