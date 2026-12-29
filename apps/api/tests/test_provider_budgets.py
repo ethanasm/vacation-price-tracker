@@ -231,3 +231,21 @@ async def test_a_google_retry_stops_when_the_share_runs_out(monkeypatch):
         await FastFlightsClient().search_flights("SFO", "HNL", "2027-03-03")
 
     assert attempts == 1
+
+
+async def test_google_calls_remaining_counts_the_share_and_skips_exempt_users(monkeypatch, global_counts):
+    monkeypatch.setattr(settings, "google_daily_calls_per_user", 5)
+    assert await spend.google_calls_remaining(USER) == 5
+    await FastFlightsClient._enforce_global_budget()
+    assert await spend.google_calls_remaining(USER) == 4
+    assert await spend.google_calls_remaining(spend.Subject(user_id="x", exempt=True)) is None
+
+
+async def test_google_calls_remaining_is_unknown_without_the_meter(monkeypatch):
+    class Down:
+        async def status(self, _context):
+            raise spend.BackendUnavailable("down", OSError())
+
+    monkeypatch.setattr(spend, "_governor", lambda _limits: Down())
+    with pytest.raises(MeterUnavailable):
+        await spend.google_calls_remaining(USER)

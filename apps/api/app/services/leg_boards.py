@@ -7,7 +7,7 @@ priced the current flights.
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -29,6 +29,7 @@ from app.schemas.trip import (
     TripTicketOut,
 )
 from app.services.offers import flight_offer_key
+from app.services.ticket_fares import CurrentFares, current_fares
 from app.services.trip_legs import TripShape, flight_basis_key
 
 # A change this recent is still being priced: its ticket reads "Pricing".
@@ -151,6 +152,8 @@ class TicketView:
     flight_series_since: datetime | None
     separated_from_price: Decimal | None
     legacy_offers: list[FlightOffer]
+    # Earlier checks' flight price for the current picks, by snapshot.
+    fares: CurrentFares = field(default_factory=CurrentFares)
 
 
 async def _newest_boards(session: AsyncSession, leg_ids: list[uuid.UUID]) -> dict[uuid.UUID, SnapshotLegOffers]:
@@ -170,18 +173,19 @@ async def _newest_boards(session: AsyncSession, leg_ids: list[uuid.UUID]) -> dic
     return {row.leg_id: row for row in rows.scalars().all()}
 
 
-def _series(history: list[Any], key: str) -> tuple[uuid.UUID | None, datetime | None]:
-    """The newest snapshot that priced ``key``, and when its unbroken newest run began.
+def _series(
+    history: list[Any], key: str, fares: CurrentFares
+) -> tuple[uuid.UUID | None, datetime | None]:
+    """The newest snapshot that priced ``key``, and when the first check that found its flights ran.
+
+    ``fares`` tells which checks made for other picks found these flights too, and
+    which were made for these picks but another search: those do not count.
 
     The instant, not its UTC date: the client shows it in the viewer's own day.
     """
     current = next((row.id for row in history if row.flight_basis_key == key), None)
-    since = None
-    for row in history:
-        if row.flight_basis_key != key:
-            break
-        since = _aware(row.created_at)
-    return current, since
+    found = [_aware(row.created_at) for row in history if fares.key_of(row.id, row.flight_basis_key) == key or row.id in fares.found]
+    return current, min(found, default=None)
 
 
 def _being_priced(shape: TripShape, checked_at: datetime | None, now: datetime) -> bool:
@@ -379,7 +383,8 @@ async def load_ticket_view(
             .order_by(PriceSnapshot.created_at.desc())  # type: ignore[attr-defined]
         )
     ).all()
-    current_id, since = _series(history, key)
+    fares = await current_fares(session, shape)
+    current_id, since = _series(history, key, fares)
     rows: dict[uuid.UUID, SnapshotTicketPrice] = {}
     if current_id is not None:
         found = await session.execute(select(SnapshotTicketPrice).where(SnapshotTicketPrice.snapshot_id == current_id))
@@ -410,4 +415,5 @@ async def load_ticket_view(
         flight_series_since=since,
         separated_from_price=await _separated_from_price(session, trip, shape, tickets),
         legacy_offers=legacy_flight_offers(shape, boards, assumed),
+        fares=fares,
     )

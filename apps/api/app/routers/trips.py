@@ -85,7 +85,7 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
-from app.services.leg_boards import load_ticket_view
+from app.services.leg_boards import TicketView, load_ticket_view
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
     _coerce_positive_price,
@@ -881,6 +881,26 @@ async def _last_flight_price(db: AsyncSession, trip_id: uuid.UUID) -> tuple[Deci
     return (row[0], row[1]) if row is not None else (None, None)
 
 
+def _price_for_current_picks(history: list[PriceSnapshotResponse], view: TicketView, *, flights_bought: bool) -> None:
+    """Show each check made for other picks at the fare it found for the current ones.
+
+    Such a check then carries the current basis key, so the clients count it in
+    the current flights' history. One that found no fare for them is left as it
+    is. One made for these flights by another search (other travelers, another
+    cabin) gets a key of its own, so it never counts.
+    """
+    found = view.fares.found
+    for item in history:
+        item.flight_basis_key = view.fares.key_of(item.id, item.flight_basis_key)
+        fare = found.get(item.id)
+        if fare is None or item.flight_basis_key == view.flight_basis_key:
+            continue
+        item.flight_basis_key = view.flight_basis_key
+        if not flights_bought:
+            item.flight_price = fare
+            item.total_price = fare + (item.hotel_price or Decimal(0))
+
+
 async def trip_detail_response(
     db: AsyncSession, trip: Trip, *, page: int = 1, limit: int = 10
 ) -> tuple[TripDetailResponse, int]:
@@ -940,6 +960,7 @@ async def trip_detail_response(
     detail.flights_paused = multi_city and not flag_on
     detail.last_flight_price, detail.last_flight_price_at = await _last_flight_price(db, trip_id)
     history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]
+    _price_for_current_picks(history, view, flights_bought=exclusions.bought_kind("flight") is not None)
     if multi_city:
         # Builds that predate legs would show these as round-trip fares.
         for item in history:

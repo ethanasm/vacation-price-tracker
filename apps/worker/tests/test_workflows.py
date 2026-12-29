@@ -1308,3 +1308,68 @@ async def test_price_check_replays_histories_around_boards_loaded_ahead(monkeypa
     )
     history = WorkflowHistory.from_json("price-check-replay", text)
     await Replayer(workflows=[PriceCheckWorkflow], workflow_runner=runner).replay_workflow(history)
+
+
+def _sweep_run(monkeypatch, results, *, patched=True, already=()):
+    """A price check whose tickets answered ``results``; returns the fare sweeps it started."""
+    import worker.workflows.price_check as price_check_module
+    from temporalio.exceptions import WorkflowAlreadyStartedError
+    from worker.activities.ticket_pricing import price_ticket_activity
+
+    trip = _ticket_trip(tickets=[_ticket(result["ticket_id"]) for result in results])
+    activities = _ticket_activities([trip, trip], {})
+    answers = {result["ticket_id"]: result for result in results}
+    activities.handlers[price_ticket_activity] = lambda payload, **_k: answers[payload["ticket"]["ticket_id"]]
+    started: list = []
+
+    async def start(_run, payload, **kwargs):
+        if payload["ticket_id"] in already:
+            raise WorkflowAlreadyStartedError("id", "type")
+        started.append((payload, kwargs))
+
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", activities)
+    monkeypatch.setattr(price_check_module.workflow, "start_child_workflow", start)
+    monkeypatch.setattr(price_check_module.workflow, "patched", lambda i: patched or i != "fare-sweep-v1")
+    return started
+
+
+def _swept_results() -> list[dict]:
+    boards = [{"leg_id": leg, "offers": [{"key": "k"}]} for leg in ("a", "b")]
+    pinned = {"picks_key": "k|-", "boards": boards}
+    return [
+        {**_ticket_result("google", provider="fast_flights"), "boards": boards},
+        {**_ticket_result("google-one-way", provider="fast_flights"), "boards": boards[:1]},
+        {**_ticket_result("skiplagged", provider="skiplagged"), "boards": boards},
+        {**_ticket_result("matrix-open", provider="ita_matrix"), "boards": boards},
+        {**_ticket_result("matrix-pinned", provider="ita_matrix"), **pinned},
+        {**_ticket_result("matrix-three", provider="ita_matrix"), **pinned, "boards": [*boards, boards[0]]},
+        _ticket_result("failed", "failed"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_price_check_sweeps_only_the_tickets_it_did_not_list_in_full(monkeypatch):
+    from temporalio import workflow
+
+    started = _sweep_run(monkeypatch, _swept_results())
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert [(p["ticket_id"], p["kind"], p["snapshot_id"]) for p, _ in started] == [
+        ("google", "round_trip", "snap-1"),
+        ("matrix-pinned", "multi_city", "snap-1"),
+    ]
+    assert [k["id"] for _, k in started] == ["fare-sweep-google", "fare-sweep-matrix-pinned"]
+    assert all(k["parent_close_policy"] == workflow.ParentClosePolicy.ABANDON for _, k in started)
+
+
+@pytest.mark.asyncio
+async def test_a_sweep_still_running_does_not_stop_the_others(monkeypatch):
+    started = _sweep_run(monkeypatch, _swept_results(), already=("google",))
+    result = await PriceCheckWorkflow().run("trip-tickets")
+    assert [p["ticket_id"] for p, _ in started] == ["matrix-pinned"] and result["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_run_from_before_the_sweep_starts_none(monkeypatch):
+    started = _sweep_run(monkeypatch, _swept_results(), patched=False)
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert started == []

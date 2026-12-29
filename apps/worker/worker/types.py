@@ -98,6 +98,16 @@ class PriceTicketResult(TypedDict):
     provider: str | None
     status: str
     boards: list[LegBoardData]
+    # Every fare the ticket's search listed, by picks key (services/ticket_fares).
+    # Absent on results recorded before these were saved.
+    fares: NotRequired[dict[str, str]]
+
+
+class FareSweepInput(TypedDict):
+    trip_id: str
+    snapshot_id: str
+    ticket_id: str
+    kind: str
 
 
 class FetchResult(TypedDict):

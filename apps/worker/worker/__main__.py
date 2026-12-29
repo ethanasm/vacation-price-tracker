@@ -14,6 +14,7 @@ from temporalio.worker.workflow_sandbox import (
     SandboxRestrictions,
 )
 
+from worker.activities.fare_history import price_more_returns_activity, price_open_ticket_activity
 from worker.activities.health_check import run_health_check_activity
 from worker.activities.matrix_pricing import (
     load_leg_board_activity,
@@ -48,6 +49,7 @@ from worker.schedule_bootstrap import (
     ensure_daily_health_schedule,
     ensure_daily_refresh_schedule,
 )
+from worker.workflows.fare_sweep import FareSweepWorkflow
 from worker.workflows.health_check import RunHealthCheckWorkflow
 from worker.workflows.leg_board import LegBoardWorkflow, LegOneWayWorkflow
 from worker.workflows.price_check import PriceCheckWorkflow
@@ -61,7 +63,7 @@ def _matrix_worker(client: Client) -> Worker:
     return Worker(
         client,
         task_queue=MATRIX_TASK_QUEUE,
-        activities=[price_multi_city_ticket_activity, load_leg_board_activity],
+        activities=[price_multi_city_ticket_activity, load_leg_board_activity, price_open_ticket_activity],
         max_concurrent_activities=MATRIX_MAX_SEARCHES,
         graceful_shutdown_timeout=timedelta(seconds=30),
     )
@@ -111,6 +113,7 @@ def _main_worker(client: Client) -> Worker:
             RunHealthCheckWorkflow,
             LegBoardWorkflow,
             LegOneWayWorkflow,
+            FareSweepWorkflow,
         ],
         activities=[
             get_active_trips,
@@ -126,6 +129,7 @@ def _main_worker(client: Client) -> Worker:
             filter_results_activity,
             save_snapshot_activity,
             price_ticket_activity,
+            price_more_returns_activity,
             load_leg_board_one_way_activity,
             evaluate_notifications_activity,
             send_push_notification_activity,

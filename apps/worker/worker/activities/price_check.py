@@ -24,7 +24,7 @@ from app.core.telemetry import langfuse_context, observe
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
-from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_leg import TripLeg
@@ -1089,6 +1089,16 @@ async def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[
                 cheapest_price=_to_decimal(result.get("cheapest_price")),
                 provider=result.get("provider"),
                 status=result["status"],
+            )
+        )
+        # Written even when empty: later searches add to this row.
+        session.add(
+            SnapshotTicketFares(
+                snapshot_id=snapshot.id,
+                ticket_id=uuid.UUID(result["ticket_id"]),
+                trip_id=snapshot.trip_id,
+                created_at=snapshot.created_at,
+                fares=result.get("fares") or {},
             )
         )
         for board in result["boards"]:

@@ -1947,7 +1947,7 @@ export interface components {
             flight_basis_key?: string | null;
             /**
              * Flight Series Since
-             * @description When the unbroken run of checks for the current flights began: the first check's time (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date.
+             * @description When the first check that found a fare for the current flights ran, whatever was picked then (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date.
              */
             flight_series_since?: string | null;
             /** Separated From Price */

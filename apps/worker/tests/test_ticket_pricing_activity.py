@@ -519,3 +519,88 @@ async def test_load_trip_details_is_legacy_once_flights_are_bought(worker_db):
 
     details = await pc.load_trip_details(await _seed(worker_db, bought_flight=True))
     assert details["pricing_path"] == "legacy" and details["track_flights"] is False
+
+
+@pytest.mark.asyncio
+async def test_google_saves_every_outbound_and_the_picked_ones_returns(google, searches):
+    out, nh = "2027-05-04:UA837", "2027-05-04:NH7"
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["fares"] == {
+        "search": tp.trip_search(_trip()),
+        "": "1446",
+        f"{out}|-": "1446",
+        f"{nh}|-": "1512",
+        f"{out}|2027-05-18:UA838": "1446",
+        f"{out}|2027-05-18:UA876": "1481",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_removed_return_leaves_the_open_fares(google, searches):
+    trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|2027-05-18:UA838"])
+    r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip()})
+    assert r["fares"]["2027-05-04:UA837|-"] == "1481"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["skiplagged", "kiwi"])
+async def test_a_fallback_saves_every_pair_it_listed(google, searches, provider):
+    google.outbound = ParsedPage()
+    searches[provider] = _result([_sk_flight("UA837", "UA838", "3087"), _sk_flight("NH7", "NH8", "3300")], provider)
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["provider"] == provider
+    assert r["fares"]["2027-05-04:NH7|2027-05-18:NH8"] == "3300"
+    assert r["fares"]["2027-05-04:NH7|-"] == "3300" and r["fares"][""] == "3087"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_ticket_has_no_fares(google, searches):
+    google.return_error = FastFlightsTransientError("Verifying...")
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["status"] == "failed" and r["fares"] == {"search": tp.trip_search(_trip())}
+
+
+@pytest.mark.asyncio
+async def test_the_no_pick_fare_leaves_out_a_removed_return(google, searches):
+    # $1,446 was the removed UA838's: with UA837 picked or not, the open price is the next return's.
+    trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|2027-05-18:UA838"])
+    for pick in (None, "2027-05-04:UA837"):
+        r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip(pick)})
+        assert r["fares"][""] in ("1481", "1481.00")
+    # Another outbound picked: the cheapest one's own returns were not asked for.
+    r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip("2027-05-04:NH7")})
+    assert "" not in r["fares"]
+
+
+@pytest.mark.asyncio
+async def test_the_no_pick_fare_follows_the_airline_preference(google, monkeypatch, searches):
+    returns = ParsedPage(itineraries=[_itin("NRT", "SFO", "8", 18, 1446, "NH"), _itin("NRT", "SFO", "876", 18, 1600)])
+    monkeypatch.setattr(google, "returns", returns)
+    prefs = {"airlines": ["UA"], "stops_mode": "any", "max_stops": None, "cabin": "economy"}
+    r = await tp.price_ticket_activity({"trip": _trip(flight_prefs=prefs), "ticket": _round_trip("2027-05-04:UA837")})
+    assert r["fares"][""] == "1600" and r["fares"]["2027-05-04:UA837|-"].startswith("1600")
+    # The pair is still a fact.
+    assert r["fares"]["2027-05-04:UA837|2027-05-18:NH8"] == "1446"
+
+
+@pytest.mark.asyncio
+async def test_a_fallback_no_pick_fare_leaves_out_a_removed_return(google, searches):
+    google.outbound = ParsedPage()
+    searches["skiplagged"] = _result([_sk_flight("UA837", "UA838", "3087"), _sk_flight("UA837", "UA9", "3300")], "skiplagged")
+    trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|2027-05-18:UA838"])
+    r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip("2027-05-04:UA837", "2027-05-18:UA9")})
+    assert r["fares"][""] == "3300"
+
+
+@pytest.mark.asyncio
+async def test_a_removed_flight_still_picked_does_not_set_the_no_pick_fare(google, searches, monkeypatch):
+    trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|rt"])
+    r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip("2027-05-04:UA837")})
+    assert (r["price"], r["fares"][""]) == ("1446.00", "1512")
+
+
+def test_one_way_no_pick_fare_leaves_out_removed_flights():
+    from app.services.ticket_fares import one_way_fares
+
+    options = [{"key": "A", "price": "100"}, {"key": "B", "price": "120"}]
+    assert one_way_fares(options, {"A"}) == {"A": "100", "B": "120", "": "120"}
