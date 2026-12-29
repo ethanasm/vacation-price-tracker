@@ -41,6 +41,7 @@ import { makeIdempotencyKey } from '@/lib/aurora';
 import { type Cabin, chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
 import { findAirportByCode } from '@/lib/locations';
 import {
+  adjustReturnDate,
   DEFAULT_ALERT,
   MAX_DATE_DAYS_OUT,
   addDaysIso,
@@ -495,7 +496,7 @@ export default function NewTripScreen(): React.JSX.Element {
                     <DateField
                       label="Depart"
                       value={departDate}
-                      onChange={(iso) => changeDates(iso, returnDate)}
+                      onChange={(iso) => changeDates(iso, adjustReturnDate(departDate, iso, returnDate, maxDate))}
                       minDate={today}
                       maxDate={maxDate}
                       testID="create-trip-depart-input"
@@ -634,6 +635,8 @@ export default function NewTripScreen(): React.JSX.Element {
           <PriceAlertCard
             value={alert}
             onChange={setAlert}
+            trackFlights={flightEnabled}
+            trackHotels={hotelEnabled}
             testIDPrefix="create-trip"
           />
 

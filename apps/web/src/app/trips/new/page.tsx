@@ -178,6 +178,8 @@ export default function CreateTripPage() {
             thresholdType={formData.notificationPrefs.thresholdType}
             thresholdValue={formData.notificationPrefs.thresholdValue}
             emailEnabled={formData.notificationPrefs.emailEnabled}
+            trackFlights={formData.trackFlights}
+            trackHotels={formData.trackHotels}
             errors={errors}
             onThresholdTypeChange={setters.setThresholdType}
             onThresholdValueChange={setters.setThresholdValue}

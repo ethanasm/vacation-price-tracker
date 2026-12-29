@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { addDays } from "date-fns";
 import { useState } from "react";
 import { DateRangePicker } from "../components/ui/date-range-picker";
@@ -56,5 +57,41 @@ describe("DateRangePicker", () => {
     expect(field(/^Departure Date, May 5th, 2027/)).toBeInTheDocument();
     expect(field(/select return/i)).toBeInTheDocument();
     expect(within(dialog()).getByText("Pick your return")).toBeInTheDocument();
+  });
+
+  it("asks for the departure first when Return is opened with no dates", () => {
+    render(<Harness />);
+    fireEvent.click(field(/select return/i));
+    expect(within(dialog()).getByText("Pick your departure")).toBeInTheDocument();
+  });
+
+  it("gives focus back to the date field on Escape and after both dates", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(field(/select departure/i));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(field(/select departure/i)).toHaveFocus());
+
+    await user.click(field(/select departure/i));
+    await user.click(day(/May 10th, 2027/));
+    await user.click(day(/May 17th, 2027/));
+    await waitFor(() => expect(field(/^Departure Date/)).toHaveFocus());
+  });
+
+  it("leaves focus on the field clicked outside the calendar", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Harness />
+        <input aria-label="Elsewhere" />
+      </>
+    );
+    await user.click(field(/select departure/i));
+    const elsewhere = screen.getByLabelText("Elsewhere");
+    await user.click(elsewhere);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.type(elsewhere, "x", { skipClick: true });
+    expect(elsewhere).toHaveFocus();
+    expect(elsewhere).toHaveValue("x");
   });
 });

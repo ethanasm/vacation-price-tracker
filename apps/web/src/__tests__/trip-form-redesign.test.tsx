@@ -80,6 +80,8 @@ function renderForm(purchase: Purchase | null = null) {
         thresholdType={f.notificationPrefs.thresholdType}
         thresholdValue={f.notificationPrefs.thresholdValue}
         emailEnabled={f.notificationPrefs.emailEnabled}
+        trackFlights
+        trackHotels
         errors={{ thresholdValue: "Enter a price above $0, or leave it blank" }}
         onThresholdTypeChange={noop}
         onThresholdValueChange={noop}
@@ -162,7 +164,7 @@ describe("trip form inventory", () => {
       departDate: new Date(),
       returnDate: new Date(2020, 0, 1),
       hotelPrefs: { ...data.hotelPrefs, city: "" },
-      notificationPrefs: { ...data.notificationPrefs, emailEnabled: true, thresholdValue: "0" },
+      notificationPrefs: { ...data.notificationPrefs, emailEnabled: true, thresholdValue: "-5" },
     });
     expect(errors).toMatchObject({
       name: "Trip name is required",

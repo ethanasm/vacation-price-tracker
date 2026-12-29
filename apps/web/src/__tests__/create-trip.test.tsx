@@ -195,7 +195,7 @@ describe("CreateTripPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Create Trip" }));
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Still needed: To airport, departure date, hotel city.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Check these: To airport, departure date, hotel city.");
     expect(getPayload).not.toHaveBeenCalled();
   });
 

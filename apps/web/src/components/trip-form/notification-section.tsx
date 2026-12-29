@@ -22,6 +22,9 @@ export interface NotificationSectionProps {
   thresholdValue: string;
   /** Whether the alert is on (`email_enabled`, which gates push too). */
   emailEnabled: boolean;
+  /** Which prices the trip tracks; an alert on the other side can't go off. */
+  trackFlights: boolean;
+  trackHotels: boolean;
   /** Why the alert works differently now a side is bought (API copy, shown verbatim). */
   adjustmentReason?: string | null;
   errors: TripFormErrors;
@@ -30,10 +33,19 @@ export interface NotificationSectionProps {
   onEmailEnabledChange: (value: boolean) => void;
 }
 
+/** Why an alert on a side the trip doesn't track can't go off, or null. */
+function untrackedAlertNote(type: string, trackFlights: boolean, trackHotels: boolean): string | null {
+  if (type === "flight_total" && !trackFlights) return "This trip doesn't track flights, so this alert won't go off.";
+  if (type === "hotel_total" && !trackHotels) return "This trip doesn't track hotels, so this alert won't go off.";
+  return null;
+}
+
 export function NotificationSection({
   thresholdType,
   thresholdValue,
   emailEnabled,
+  trackFlights,
+  trackHotels,
   adjustmentReason = null,
   errors,
   onThresholdTypeChange,
@@ -41,6 +53,8 @@ export function NotificationSection({
   onEmailEnabledChange,
 }: NotificationSectionProps) {
   const id = useId();
+  // With a side bought, adjustmentReason already says why the alert is off.
+  const untracked = adjustmentReason ? null : untrackedAlertNote(thresholdType, trackFlights, trackHotels);
   return (
     <section className={shared.section}>
       <div className={shared.sectionHeader}>
@@ -103,6 +117,12 @@ export function NotificationSection({
               </div>
             </div>
 
+            {untracked && (
+              <p className={styles.adjustmentReason} role="status">
+                <Bell className={styles.adjustmentIcon} aria-hidden="true" />
+                {untracked}
+              </p>
+            )}
             {adjustmentReason && (
               <p className={styles.adjustmentReason} data-testid="alert-adjustment-reason">
                 <Bell className={styles.adjustmentIcon} aria-hidden="true" />

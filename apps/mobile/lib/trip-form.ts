@@ -484,6 +484,11 @@ export function nightsLabel(departIso: string, returnIso: string): string {
 
 export type DateStep = 'depart' | 'return';
 
+/** What the calendar asks for first. The return needs a departure to count from. */
+export function openingStep(field: DateStep, departIso: string): DateStep {
+  return departIso ? field : 'depart';
+}
+
 /**
  * One tap in the round-trip calendar (web's pickTripDate). Departure first,
  * then return. A departure moved past the return keeps the trip's length; a
@@ -516,6 +521,13 @@ export interface AlertForm {
 
 /** A new trip's alert: on, for any drop in the total. */
 export const DEFAULT_ALERT: AlertForm = { enabled: true, type: 'trip_total', price: '' };
+
+/** Why an alert on a side the trip doesn't track can't go off, or null (web's NotificationSection says the same). */
+export function untrackedAlertNote(type: AlertType, trackFlights: boolean, trackHotels: boolean): string | null {
+  if (type === 'flight_total' && !trackFlights) return "This trip doesn't track flights, so this alert won't go off.";
+  if (type === 'hotel_total' && !trackHotels) return "This trip doesn't track hotels, so this alert won't go off.";
+  return null;
+}
 
 /** The alert card as the API's `notification_prefs`. A price is kept while the alert is off. */
 export function alertPayload(alert: AlertForm): {

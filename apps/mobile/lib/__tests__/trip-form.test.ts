@@ -16,6 +16,8 @@ import {
   monthInRange,
   monthLabel,
   nightsLabel,
+  openingStep,
+  untrackedAlertNote,
   pickTripDate,
   monthsByYear,
   calendarStartMonth,
@@ -632,4 +634,17 @@ test('alertPayload: any drop, a price, and a price kept while off', () => {
   assert.deepEqual(alertPayload({ ...on, price: '' }), { threshold_type: 'trip_total', threshold_value: 0, notify_without_threshold: true, email_enabled: true });
   assert.deepEqual(alertPayload({ ...on, price: '0' }).notify_without_threshold, true);
   assert.deepEqual(alertPayload({ enabled: false, type: 'hotel_total', price: '640.5' }), { threshold_type: 'hotel_total', threshold_value: 640.5, notify_without_threshold: false, email_enabled: false });
+});
+
+test('openingStep: the return waits for a departure', () => {
+  assert.equal(openingStep('return', ''), 'depart');
+  assert.equal(openingStep('return', '2027-05-10'), 'return');
+  assert.equal(openingStep('depart', ''), 'depart');
+});
+
+test('untrackedAlertNote: only for an alert on a side the trip does not track', () => {
+  assert.equal(untrackedAlertNote('hotel_total', true, false), "This trip doesn't track hotels, so this alert won't go off.");
+  assert.equal(untrackedAlertNote('flight_total', false, true), "This trip doesn't track flights, so this alert won't go off.");
+  assert.equal(untrackedAlertNote('hotel_total', false, true), null);
+  assert.equal(untrackedAlertNote('trip_total', true, false), null);
 });

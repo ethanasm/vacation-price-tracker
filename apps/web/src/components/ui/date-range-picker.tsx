@@ -56,6 +56,9 @@ export function DateRangePicker({
   // The field that opened the calendar takes focus back when it closes.
   const openerRef = useRef<HTMLButtonElement | null>(null)
 
+  // Set when a click elsewhere closed it: that click's target keeps the focus.
+  const closedOutside = useRef(false)
+
   useEffect(() => {
     setIsHydrated(true)
   }, [])
@@ -84,7 +87,10 @@ export function DateRangePicker({
         }
         onClick={(event) => {
           openerRef.current = event.currentTarget
-          setStep(step === which ? null : which)
+          closedOutside.current = false
+          // The return needs a departure to count from, so that comes first.
+          const next = depart ? which : "depart"
+          setStep(step === next ? null : next)
         }}
         className={cn(
           "relative min-h-12 w-full !justify-start whitespace-normal bg-[var(--wf-surface)] py-2 !pl-10 text-left font-normal",
@@ -118,10 +124,11 @@ export function DateRangePicker({
         // The other date field switches the step; it must not close the calendar first.
         onInteractOutside={(event) => {
           if (anchorRef.current?.contains(event.target as Node)) event.preventDefault()
+          else closedOutside.current = true
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          openerRef.current?.focus()
+          if (!closedOutside.current) openerRef.current?.focus()
         }}
       >
         <p role="status" className="px-4 pt-3 text-sm font-bold text-[var(--wf-ink)]">

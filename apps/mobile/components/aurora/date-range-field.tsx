@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Platform, View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
-import { nightsLabel, pickTripDate, type DateStep } from '@/lib/trip-form';
+import { nightsLabel, openingStep, pickTripDate, type DateStep } from '@/lib/trip-form';
 import { CalendarSheet } from './calendar-sheet';
 import { DateButton } from './date-field';
 
@@ -51,15 +51,20 @@ export function DateRangeField({
   const nights = nightsLabel(departDate, returnDate);
 
   function openAt(which: DateStep): void {
-    setStep(which);
+    setStep(openingStep(which, departDate));
     setOpen(true);
   }
 
   function pick(iso: string): void {
     const picked = pickTripDate(step, iso, departDate, returnDate, maxDate);
     onChange(picked.departDate, picked.returnDate);
-    if (picked.next) setStep(picked.next);
-    else setOpen(false);
+    if (!picked.next) {
+      setOpen(false);
+      return;
+    }
+    setStep(picked.next);
+    // Android speaks the prompt itself (its live region); VoiceOver has to be told.
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(PROMPT[picked.next]);
   }
 
   return (

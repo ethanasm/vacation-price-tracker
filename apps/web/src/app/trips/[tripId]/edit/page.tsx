@@ -366,6 +366,8 @@ export default function EditTripPage({
             thresholdType={formData.notificationPrefs.thresholdType}
             thresholdValue={formData.notificationPrefs.thresholdValue}
             emailEnabled={formData.notificationPrefs.emailEnabled}
+            trackFlights={formData.trackFlights}
+            trackHotels={formData.trackHotels}
             adjustmentReason={trip.alert_adjustment?.reason ?? null}
             errors={errors}
             onThresholdTypeChange={setters.setThresholdType}

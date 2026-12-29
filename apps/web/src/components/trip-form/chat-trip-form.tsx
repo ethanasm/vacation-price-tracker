@@ -85,7 +85,7 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
   if (returnDate) {
     data.returnDate = returnDate;
   } else if (departDate) {
-    // The form's own default is a week from tomorrow, which can be before this departure.
+    // A week, unless that is past the last day a trip can end.
     const weekLater = addDays(departDate, DEFAULT_NIGHTS);
     data.returnDate = validateReturnDate(weekLater, departDate) ? undefined : weekLater;
   }
@@ -94,6 +94,7 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
   }
   if (prefilled.is_round_trip !== undefined) {
     data.isRoundTrip = prefilled.is_round_trip;
+    data.tripType = prefilled.is_round_trip ? "round_trip" : "one_way";
   }
 
   // Flight preferences

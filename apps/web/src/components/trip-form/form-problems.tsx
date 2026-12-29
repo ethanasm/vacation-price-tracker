@@ -23,7 +23,7 @@ export function FormProblems({ errors, show }: Readonly<{ errors: TripFormErrors
   if (!show || names.length === 0) return null;
   return (
     <p role="alert" className={styles.formProblems}>
-      Still needed: {names.join(", ")}.
+      Check these: {names.join(", ")}.
     </p>
   );
 }

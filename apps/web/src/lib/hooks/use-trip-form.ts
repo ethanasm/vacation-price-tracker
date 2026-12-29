@@ -158,6 +158,8 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
   let tripType: TripType = trip.is_round_trip ? "round_trip" : "one_way";
   if (multiCity) tripType = "multi_city";
   else if (savedLegs.length > 0) tripType = savedLegs.length === 2 ? "round_trip" : "one_way";
+  // A trip without hotel settings starts at rooms for everyone, as a new trip does.
+  const occupancy = hotelOccupancy(trip.adults);
   // Hotel dates are kept only when the user moved them off the flight dates;
   // otherwise they follow the flights as those are edited.
   const firstDate = savedLegs[0]?.depart_date;
@@ -196,8 +198,8 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
     },
 
     hotelPrefs: {
-      rooms: String(trip.hotel_prefs?.rooms ?? 1),
-      adultsPerRoom: String(trip.hotel_prefs?.adults_per_room ?? 2),
+      rooms: String(trip.hotel_prefs?.rooms ?? occupancy.rooms),
+      adultsPerRoom: String(trip.hotel_prefs?.adults_per_room ?? occupancy.adultsPerRoom),
       city: trip.hotel_prefs?.city ?? "",
       roomSelectionMode: trip.hotel_prefs?.room_selection_mode ?? "cheapest",
       roomTypes: trip.hotel_prefs?.preferred_room_types ?? [],

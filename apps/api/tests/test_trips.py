@@ -12,6 +12,7 @@ from app.core.constants import CookieNames, JWTClaims, TripStatus
 from app.core.errors import PriceCheckWorkflowStartFailed
 from app.core.security import create_access_token
 from app.middleware import idempotency as idempotency_module
+from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.user import User
@@ -760,6 +761,29 @@ async def test_update_trip_hotel_prefs(client_with_csrf, test_session, mock_redi
     assert data["hotel_prefs"]["city"] == "Waikiki"
     assert data["hotel_prefs"]["min_star_rating"] == 4
     assert data["hotel_prefs"]["preferred_views"] == ["Ocean"]
+
+
+@pytest.mark.asyncio
+async def test_changing_the_alert_forgets_the_last_one(client_with_csrf, test_session, mock_redis, monkeypatch):
+    """Saving the same alert keeps its last price; a different alert starts fresh."""
+    user = await _create_user(test_session, email="rearm-nprefs@example.com")
+    _authorize_client(client_with_csrf, user)
+    monkeypatch.setattr(trips_module, "redis_client", mock_redis)
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock())
+    created = _create_trip(client_with_csrf, _build_trip_payload(name="Rearm Trip"), "trip-rearm-1").json()["data"]
+    trip_id = uuid.UUID(created["id"])
+    query = select(NotificationRule).where(NotificationRule.trip_id == trip_id)
+    rule = (await test_session.execute(query)).scalars().one()
+    rule.last_notified_price = Decimal("1500")
+    await test_session.commit()
+
+    for value, expected in (("2000.00", Decimal("1500")), ("3000.00", None)):
+        response = client_with_csrf.patch(
+            f"/v1/trips/{trip_id}", json={"notification_prefs": {"threshold_value": value}}
+        )
+        assert response.status_code == 200
+        await test_session.refresh(rule)
+        assert rule.last_notified_price == expected
 
 
 @pytest.mark.asyncio

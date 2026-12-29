@@ -99,7 +99,7 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
     hotel_offer_label,
     parse_snapshot_offers,
 )
-from app.services.purchases import effective_alert, has_side_to_track
+from app.services.purchases import effective_alert, has_side_to_track, rearm_if_changed
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
@@ -558,6 +558,15 @@ async def _upsert_prefs(db: AsyncSession, model_cls, trip_id: uuid.UUID, payload
     return row
 
 
+async def _rearm_alert(db: AsyncSession, trip_id: uuid.UUID, prefs: NotificationPrefs) -> None:
+    """Forget the saved alert's last price when ``prefs`` make it a different alert."""
+    rule = (
+        await db.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
+    ).scalars().first()
+    if rule is not None:
+        rearm_if_changed(rule, prefs.threshold_type, prefs.threshold_value, prefs.notify_without_threshold)
+
+
 _TRIP_UPDATE_FIELDS = {
     "name", "origin_airport", "destination_code", "is_round_trip",
     "depart_date", "return_date", "adults", "track_flights", "track_hotels",
@@ -748,6 +757,8 @@ async def update_trip(
 
     flight_prefs_row = await _upsert_prefs(db, TripFlightPrefs, trip.id, payload.flight_prefs)
     hotel_prefs_row = await _upsert_prefs(db, TripHotelPrefs, trip.id, payload.hotel_prefs)
+    if payload.notification_prefs is not None:
+        await _rearm_alert(db, trip.id, payload.notification_prefs)
     notification_row = await _upsert_prefs(db, NotificationRule, trip.id, payload.notification_prefs)
 
     legs_synced, cleared_kinds = await _apply_search_change(

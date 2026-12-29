@@ -11,6 +11,7 @@ from app.core.constants import ThresholdType
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services.purchases import rearm_if_changed
 from app.tools.base import BaseTool
 
 
@@ -90,6 +91,7 @@ class SetNotificationTool(BaseTool):
 
         if notification_rule:
             # Update existing rule
+            rearm_if_changed(notification_rule, threshold_type, threshold_decimal, any_drop)
             notification_rule.threshold_type = threshold_type
             notification_rule.threshold_value = threshold_decimal
             # Asking for an alert turns it on, and a price replaces "any drop".

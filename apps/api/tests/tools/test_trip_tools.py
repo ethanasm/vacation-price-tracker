@@ -647,6 +647,43 @@ async def test_set_notification_update_existing(test_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("price", "kept"), [(1000, True), (3000, False), (0, False)])
+async def test_set_notification_forgets_the_last_alert_when_it_changes(test_session, price, kept):
+    """A new price must not wait for the old alert's last price to be beaten."""
+    user = await create_test_user(test_session, "rearm-notif@example.com")
+    trip = await create_test_trip(test_session, user.id, "Rearm Trip")
+    rule = NotificationRule(
+        trip_id=trip.id,
+        threshold_type=ThresholdType.TRIP_TOTAL,
+        threshold_value=Decimal("1000"),
+        last_notified_price=Decimal("900"),
+    )
+    test_session.add(rule)
+    await test_session.commit()
+
+    await SetNotificationTool().execute(
+        {"trip_id": str(trip.id), "threshold_value": price}, str(user.id), test_session
+    )
+
+    await test_session.refresh(rule)
+    assert rule.last_notified_price == (Decimal("900") if kept else None)
+
+
+@pytest.mark.asyncio
+async def test_trip_details_read_an_alert_without_a_price_as_any_drop(test_session):
+    user = await create_test_user(test_session, "zero-alert@example.com")
+    trip = await create_test_trip(test_session, user.id, "Zero Alert Trip")
+    test_session.add(
+        NotificationRule(trip_id=trip.id, threshold_type=ThresholdType.TRIP_TOTAL, threshold_value=Decimal("0"))
+    )
+    await test_session.commit()
+
+    result = await GetTripDetailsTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
+
+    assert result.data["notification"]["notify_without_threshold"] is True
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("price", "any_drop"), [(900, False), (0, True)])
 async def test_set_notification_turns_the_alert_on(test_session, price, any_drop):
     """A price replaces an any-drop alert that was off; 0 means any drop."""

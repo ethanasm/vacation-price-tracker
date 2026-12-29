@@ -143,7 +143,10 @@ class GetTripDetailsTool(BaseTool):
             data["notification"] = {
                 "threshold_type": notification_rule.threshold_type.value,
                 "threshold_value": float(notification_rule.threshold_value),
-                "notify_without_threshold": notification_rule.notify_without_threshold,
+                # A price of 0 means none was set, as effective_alert reads it.
+                "notify_without_threshold": (
+                    notification_rule.notify_without_threshold or notification_rule.threshold_value <= 0
+                ),
                 "email_enabled": notification_rule.email_enabled,
                 "adjustment": effective.reason if effective else None,
             }

@@ -85,6 +85,19 @@ describe("the chat trip form", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("return date");
   });
 
+  it("lets a one-way trip from the assistant become a round trip", () => {
+    render(
+      <ChatTripForm
+        prefilled={{ origin_airport: "SFO", destination_code: "HNL", depart_date: isoIn(30), is_round_trip: false }}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+      />
+    );
+    expect(screen.queryByText("Return Date")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Round trip" }));
+    expect(screen.getByText("Return Date")).toBeInTheDocument();
+  });
+
   it("goes to the first problem, and opens a closed section that has one", async () => {
     render(<ChatTripForm prefilled={{ origin_airport: "SFO" }} onSubmit={jest.fn()} onCancel={jest.fn()} />);
     const hotels = screen.getByRole("button", { name: /hotel preferences/i });

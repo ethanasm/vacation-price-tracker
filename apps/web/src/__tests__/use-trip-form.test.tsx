@@ -466,6 +466,11 @@ describe("tripDetailToFormData", () => {
     expect(formData.returnDate?.getDate()).toBe(22);
   });
 
+  it("starts a trip without hotel settings at rooms for everyone", () => {
+    const { hotelPrefs } = tripDetailToFormData({ ...baseTripDetail, adults: 4, hotel_prefs: null });
+    expect([hotelPrefs.rooms, hotelPrefs.adultsPerRoom]).toEqual(["1", "4"]);
+  });
+
   it("handles null dates", () => {
     const tripWithNullDates: TripDetail = {
       ...baseTripDetail,

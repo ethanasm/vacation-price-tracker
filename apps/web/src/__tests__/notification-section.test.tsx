@@ -28,7 +28,11 @@ jest.mock("../components/ui/select", () => ({
   }) => <div data-value={value}>{children}</div>,
 }));
 
-const renderNotification = (errors: TripFormErrors, emailEnabled = true) => {
+const renderNotification = (
+  errors: TripFormErrors,
+  emailEnabled = true,
+  props: { thresholdType?: string; trackHotels?: boolean; adjustmentReason?: string } = {}
+) => {
   const handlers = {
     onThresholdTypeChange: jest.fn(),
     onThresholdValueChange: jest.fn(),
@@ -40,7 +44,10 @@ const renderNotification = (errors: TripFormErrors, emailEnabled = true) => {
       thresholdType={baseTripFormData.notificationPrefs.thresholdType}
       thresholdValue={baseTripFormData.notificationPrefs.thresholdValue}
       emailEnabled={emailEnabled}
+      trackFlights
+      trackHotels
       errors={errors}
+      {...props}
       onThresholdTypeChange={handlers.onThresholdTypeChange}
       onThresholdValueChange={handlers.onThresholdValueChange}
       onEmailEnabledChange={handlers.onEmailEnabledChange}
@@ -51,6 +58,23 @@ const renderNotification = (errors: TripFormErrors, emailEnabled = true) => {
 };
 
 describe("NotificationSection", () => {
+  it("says when the alert is on a side the trip doesn't track", () => {
+    renderNotification(emptyTripFormErrors, true, { thresholdType: "hotel_total", trackHotels: false });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This trip doesn't track hotels, so this alert won't go off."
+    );
+  });
+
+  it("leaves that to the purchase's own reason once a side is bought", () => {
+    renderNotification(emptyTripFormErrors, true, {
+      thresholdType: "hotel_total",
+      trackHotels: false,
+      adjustmentReason: "Off: the hotel is booked.",
+    });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText("Off: the hotel is booked.")).toBeInTheDocument();
+  });
+
   it("renders the alert controls", () => {
     renderNotification(emptyTripFormErrors);
 

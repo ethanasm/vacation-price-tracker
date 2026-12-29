@@ -60,6 +60,7 @@ import {
   type BoughtSides,
 } from '@/lib/purchases';
 import {
+  adjustReturnDate,
   MAX_DATE_DAYS_OUT,
   describeRooms,
   addDaysIso,
@@ -565,7 +566,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                     <DateField
                       label="Depart"
                       value={departDate}
-                      onChange={(iso) => changeDates(iso, returnDate)}
+                      onChange={(iso) => changeDates(iso, adjustReturnDate(departDate, iso, returnDate, maxDate))}
                       minDate={minDepart}
                       maxDate={maxDate}
                       testID="edit-trip-depart-input"
@@ -729,6 +730,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
           <PriceAlertCard
             value={alert}
             onChange={setAlert}
+            trackFlights={flightEnabled}
+            trackHotels={hotelEnabled}
             // Hidden while an undo is in flight or until its refetch lands:
             // the reason describes the purchase that is going away.
             adjustmentReason={undo.isPending || undoAwaitingRefetch ? null : trip.alert_adjustment?.reason}

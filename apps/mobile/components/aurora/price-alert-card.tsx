@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
-import { sanitizeDecimal, type AlertForm, type AlertType } from '@/lib/trip-form';
+import { sanitizeDecimal, untrackedAlertNote, type AlertForm, type AlertType } from '@/lib/trip-form';
 import { AuroraCard } from './aurora-card';
 import { FormField } from './form-field';
 import { SegmentedControl, type SegmentedOption } from './segmented-control';
@@ -17,17 +17,24 @@ const TYPE_OPTIONS: SegmentedOption<AlertType>[] = [
 export function PriceAlertCard({
   value,
   onChange,
+  trackFlights,
+  trackHotels,
   adjustmentReason,
   testIDPrefix,
 }: {
   value: AlertForm;
   onChange: (next: AlertForm) => void;
+  /** Which prices the trip tracks; an alert on the other side can't go off. */
+  trackFlights: boolean;
+  trackHotels: boolean;
   /** Why the alert works differently now a side is bought (API copy, shown verbatim). */
   adjustmentReason?: string | null;
   testIDPrefix: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
+  // With a side bought, adjustmentReason already says why the alert is off.
+  const note = adjustmentReason || untrackedAlertNote(value.type, trackFlights, trackHotels);
   return (
     <AuroraCard style={styles.card}>
       <Text style={[styles.title, { color: c.ink, fontFamily: tokens.font[800] }]}>Price alerts</Text>
@@ -61,12 +68,12 @@ export function PriceAlertCard({
           <Text style={[styles.hint, { color: c.muted, fontFamily: tokens.font[500] }]}>
             Leave blank to hear about any drop.
           </Text>
-          {adjustmentReason ? (
+          {note ? (
             <Text
-              testID="alert-adjustment-reason"
+              testID={adjustmentReason ? 'alert-adjustment-reason' : 'alert-untracked-note'}
               style={[styles.hint, styles.reason, { color: c.muted, fontFamily: tokens.font[600] }]}
             >
-              {adjustmentReason}
+              {note}
             </Text>
           ) : null}
         </View>
