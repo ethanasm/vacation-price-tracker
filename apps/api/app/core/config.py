@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     # Admission cap: how many admitted accounts may exist. A new Google account
     # is refused once this many are admitted. Worst-case daily spend is
     # max_users x user_daily_usd_cap, which is also the global backstop below.
-    max_users: int = 50
+    max_users: int = 25
     # When true a new account is created unapproved and cannot sign in until an
     # admin approves it on the Settings page. Default: new accounts are
     # approved on sign-up, bounded by max_users.

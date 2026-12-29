@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Wrench } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
+import { ChatMarkdown } from './chat-markdown';
 
 export type ChatRole = 'user' | 'assistant' | 'tool';
 
@@ -9,7 +10,7 @@ export type ChatRole = 'user' | 'assistant' | 'tool';
  * A single chat message (wf.css `.msg`, `.tool`): flat panels, no tails.
  *
  * - `user`     — `primary` fill with `onPrimary` text (600), right-aligned.
- * - `assistant`— `surface` panel, ink text, left-aligned. Carries the canonical
+ * - `assistant`— `surface` panel, ink text drawn from Markdown, left-aligned. Carries the canonical
  *                `assistant-message` testID (E2E contract) so Maestro can wait on
  *                the streamed reply. `failed` outlines it 2px in `stop`
  *                (`.msg.bad`); the words stay the same.
@@ -63,16 +64,13 @@ export function ChatBubble({
               },
         ]}
       >
-        <Text
-          style={{
-            color: isUser ? c.onPrimary : c.ink,
-            fontFamily: tokens.font[isUser ? 600 : 500],
-            fontSize: 14.5,
-            lineHeight: 21,
-          }}
-        >
-          {text ?? ''}
-        </Text>
+        {isUser ? (
+          <Text style={{ color: c.onPrimary, fontFamily: tokens.font[600], fontSize: 14.5, lineHeight: 21 }}>
+            {text ?? ''}
+          </Text>
+        ) : (
+          <ChatMarkdown text={text ?? ''} />
+        )}
       </View>
     </View>
   );

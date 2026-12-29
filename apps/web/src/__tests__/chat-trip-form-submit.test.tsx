@@ -64,6 +64,26 @@ describe("the chat trip form", () => {
     );
   });
 
+  it("suggests a return a week after the departure when the assistant gave only that", () => {
+    const onSubmit = jest.fn();
+    const prefilled = { name: "Hawaii", origin_airport: "SFO", destination_code: "HNL", depart_date: isoIn(70) };
+    render(
+      <ChatTripForm prefilled={{ ...prefilled, hotel_city: "Honolulu" }} onSubmit={onSubmit} onCancel={jest.fn()} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ depart_date: isoIn(70), return_date: isoIn(77) })
+    );
+  });
+
+  it("leaves the return empty when a week later is past the last bookable day", () => {
+    render(
+      <ChatTripForm prefilled={{ depart_date: isoIn(356) }} onSubmit={jest.fn()} onCancel={jest.fn()} />
+    );
+    expect(screen.getByRole("button", { name: /select return/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create trip" })).toBeDisabled();
+  });
+
   it("falls back to the default dates when the assistant sent something else", () => {
     render(<ChatTripForm prefilled={{ depart_date: "in June" }} onSubmit={jest.fn()} onCancel={jest.fn()} />);
     expect(screen.queryByText(/invalid date/i)).not.toBeInTheDocument();

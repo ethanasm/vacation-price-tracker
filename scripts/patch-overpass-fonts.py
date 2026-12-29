@@ -44,6 +44,9 @@ WEIGHTS = {
     900: "900Black",
 }
 
+# Chat replies on mobile: iOS doesn't slant an upright font. Web browsers do.
+MOBILE_ONLY = ("500Medium_Italic", "800ExtraBold_Italic")
+
 GLYPH = "periodcentered"
 GDEF_BASE = 1
 GDEF_MARK = 3
@@ -117,6 +120,13 @@ def main() -> None:
 
         print(f"{name}: {mobile.relative_to(REPO)} ({mobile.stat().st_size // 1024} KB), "
               f"{web.relative_to(REPO)} ({web.stat().st_size // 1024} KB)")
+
+    for name in MOBILE_ONLY:
+        font = TTFont(src / name / f"Overpass_{name}.ttf")
+        patch(font)
+        mobile = MOBILE_OUT / f"Overpass-{name}.ttf"
+        font.save(mobile)
+        print(f"{name}: {mobile.relative_to(REPO)} ({mobile.stat().st_size // 1024} KB)")
 
     licence = src / "LICENSE_FONT"
     for out in (MOBILE_OUT, WEB_OUT):

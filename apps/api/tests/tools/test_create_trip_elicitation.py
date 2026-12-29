@@ -423,3 +423,39 @@ async def test_malformed_form_preferences_are_named_in_the_error(test_session, f
 
     assert result.success is False
     assert field in result.error
+
+
+@pytest.mark.asyncio
+async def test_created_trip_spells_out_what_was_saved(test_session):
+    """The model sees every saved value, since its own call lacks what the form added."""
+    user = await create_test_user(test_session, "elicit-saved@example.com")
+    depart = date.today() + timedelta(days=30)
+    args = {"origin_airport": "SFO", "destination_code": "SEA", "depart_date": depart.isoformat(), "adults": 2}
+
+    round_trip = await CreateTripTool().execute(
+        {
+            **args,
+            "name": "Back again",
+            "return_date": (depart + timedelta(days=7)).isoformat(),
+            "track_hotels": True,
+            "hotel_prefs": {"city": "Tacoma", "rooms": 2},
+            "flight_prefs": {"cabin": "business", "stops_mode": "nonstop"},
+        },
+        str(user.id),
+        test_session,
+    )
+    one_way = await CreateTripTool().execute(
+        {**args, "name": "Gone", "is_round_trip": False, "track_hotels": False, "hotel_prefs": {"city": "Tacoma"}},
+        str(user.id),
+        test_session,
+    )
+
+    saved = round_trip.data["saved"]
+    assert (saved["depart_date"], saved["return_date"]) == (depart.isoformat(), (depart + timedelta(days=7)).isoformat())
+    assert (saved["is_round_trip"], saved["adults"]) == (True, 2)
+    assert (saved["hotel_prefs"]["city"], saved["hotel_prefs"]["rooms"]) == ("Tacoma", 2)
+    assert (saved["flight_prefs"]["cabin"], saved["flight_prefs"]["stops_mode"]) == ("business", "nonstop")
+    gone = one_way.data["saved"]
+    assert gone["is_round_trip"] is False
+    assert "return_date" not in gone
+    assert "hotel_prefs" not in gone  # not tracked, so not saved
