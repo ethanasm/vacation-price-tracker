@@ -367,27 +367,30 @@ function withCsrfHeaders(options: RequestInit): RequestInit {
   return { ...options, headers };
 }
 
+/** "refused": the session is over. "unreachable": nobody could say, so ask again later. */
+export type RefreshOutcome = "renewed" | "refused" | "unreachable";
+
 /**
  * Attempts to refresh the access token.
- * Returns true if successful, false otherwise.
  *
  * Single-flight: the backend rotates the refresh token on every call, so two
  * concurrent refreshes would race — the loser presents an already-rotated
  * token, gets a 401, and the session looks dead even though it isn't.
  * Concurrent callers therefore share one in-flight request.
  */
-let refreshInFlight: Promise<boolean> | null = null;
+let refreshInFlight: Promise<RefreshOutcome> | null = null;
 
-function refreshAccessToken(): Promise<boolean> {
+export function refreshAccessToken(): Promise<RefreshOutcome> {
   refreshInFlight ??= (async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/v1/auth/refresh`, withCsrfHeaders({
         method: "POST",
         credentials: "include",
       }));
-      return response.ok;
+      if (response.ok) return "renewed";
+      return response.status === 401 || response.status === 403 ? "refused" : "unreachable";
     } catch {
-      return false;
+      return "unreachable";
     } finally {
       refreshInFlight = null;
     }
@@ -422,9 +425,7 @@ export async function fetchWithAuth(
 
   // If 401, try to refresh the token and retry once
   if (response.status === 401) {
-    const refreshed = await refreshAccessToken();
-
-    if (!refreshed) {
+    if ((await refreshAccessToken()) !== "renewed") {
       throw new AuthError("Session expired. Please sign in again.");
     }
 
