@@ -21,7 +21,7 @@
     "@expo-google-fonts/overpass": "^0.4.2",
     "@expo/metro-runtime": "~58.0.19",
     "@react-native-community/netinfo": "12.1.5",
-    "@tanstack/react-query": "^5.104.0",
+    "@tanstack/react-query": "^5.108.10",
     "expo": "~58.1.5",
     "expo-auth-session": "~58.0.21",
     "expo-constants": "~58.0.16",
