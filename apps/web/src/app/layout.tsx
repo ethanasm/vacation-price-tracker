@@ -22,8 +22,14 @@ const body = localFont({
 });
 
 export const metadata: Metadata = {
+  // Link previews need absolute image URLs. Inlined when the image is built.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://localhost:3000"),
   title: "Vacation Price Tracker",
   description: "Track flight and hotel prices for your next trip.",
+  // Next fills each page's preview title and description from its own metadata,
+  // and the image from opengraph-image.png.
+  openGraph: { type: "website", siteName: "Vacation Price Tracker", locale: "en_US" },
+  twitter: { card: "summary_large_image" },
 };
 
 function SiteFooter() {

@@ -288,7 +288,7 @@ Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`]
 - **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`.
 - **Two workers.** `worker` runs everything except ITA Matrix. `worker-matrix` runs only the Matrix queue, on the host network, because Matrix connections sit idle for up to a minute and the Docker bridge on the current host drops them.
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
-- **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md).
+- **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md). What is left before the App Store: [`APP_STORE.md`](APP_STORE.md).
 
 [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) covers sign-in, CORS, CSRF, and the cost and abuse limits.
 
