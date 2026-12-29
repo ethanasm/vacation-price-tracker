@@ -165,7 +165,10 @@ test("a never-priced ticket offers a check without polling copy", () => {
   } as Partial<LegRowsTrip>);
   render(<LegRows trip={pending} busyLegId={null} {...h} />);
   expect(screen.getByTestId("leg-row-0")).toHaveTextContent("Not priced yet");
-  expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+  // Nothing failed, so the button doesn't say "Try again".
+  expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+  expect(h.onRetry).toHaveBeenCalledTimes(1);
 });
 
 test("a shared ticket's price is shown once, over the rows", () => {

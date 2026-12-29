@@ -120,6 +120,19 @@ describe('LegRows', () => {
     assert.deepEqual(calls.pick, []);
   });
 
+  it('offers "Check now", not a retry, for a ticket no check has priced yet', () => {
+    const pending = trip({ tickets: [{ id: 't-0', position: 0, kind: 'round_trip', leg_ids: ['leg-0', 'leg-1'], status: 'pending' }] });
+    const { r, calls } = render({ trip: pending });
+    const labels = (text) => r.root.findAll((n) => n.type === 'rn-text' && n.props.children === text);
+    assert.equal(labels('Try again').length, 0);
+    assert.equal(labels('Check now').length, 1);
+    const button = r.root.findAll(
+      (n) => n.type === 'rn-pressable' && n.findAll((c) => c.type === 'rn-text' && c.props.children === 'Check now').length > 0,
+    )[0];
+    TestRenderer.act(() => button.props.onPress());
+    assert.equal(calls.retry, 1);
+  });
+
   // The rendered text in reading order, nested Text included.
   const textOf = (node) =>
     node.children.map((child) => (typeof child === 'string' ? child : textOf(child))).join('');
