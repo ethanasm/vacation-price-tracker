@@ -21,7 +21,7 @@ from app.clients.skiplagged import (
     SkiplaggedMCPError,
     skiplagged_client,
 )
-from app.schemas.flight_search import FlightSearchResult
+from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
 from app.schemas.mcp import ToolResult
 from app.services.flight_provider import (
     PROVIDER_FAST_FLIGHTS,
@@ -176,6 +176,7 @@ class SearchFlightsSkiplaggedTool(BaseTool):
                 "stops_text": f.stops_text,
                 "price": str(f.price_amount),
                 "price_display": f.price_display,
+                "price_note": _price_note(f),
                 "currency": f.price_currency,
                 "booking_link": f.booking_link,
             })
@@ -191,3 +192,12 @@ class SearchFlightsSkiplaggedTool(BaseTool):
             "provider": result.provider,
             "currency": result.currency,
         }
+
+
+def _price_note(flight: FlightSearchFlight) -> str | None:
+    """What the user must know before reading ``price`` as one ticket's fare."""
+    if flight.return_unnamed:
+        return "Starting price only: no return flight is named, so the round trip can cost much more"
+    if flight.separate_tickets:
+        return "Separate tickets added together, not one ticket"
+    return None

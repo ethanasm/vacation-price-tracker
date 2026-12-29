@@ -19,7 +19,6 @@ from app.services.flight_provider import (
     PROVIDER_FAST_FLIGHTS,
     PROVIDER_KIWI,
     PROVIDER_SKIPLAGGED,
-    TRACKING_MAX_PAGES,
     FlightSearchRequest,
     ProviderCapabilities,
     capabilities_for,
@@ -110,7 +109,7 @@ def test_every_provider_honors_cabin_so_nothing_is_dropped():
 
 def test_dropped_constraints_still_reports_a_provider_that_cannot():
     """The mechanism has to keep working for the next provider that lacks a knob."""
-    incapable = ProviderCapabilities(cabin=False, paginates=False)
+    incapable = ProviderCapabilities(cabin=False)
     with patch.dict(CAPABILITIES, {"incapable": incapable}):
         assert dropped_constraints("incapable", _request(cabin="business")) == ("cabin",)
         assert dropped_constraints("incapable", _request()) == ()
@@ -133,7 +132,7 @@ def test_dropped_constraint_names_are_code_defined_not_request_values():
     `cabin` can originate from LLM tool arguments, so the log carries the
     constraint *name* — a constant in this module — and never the value.
     """
-    incapable = ProviderCapabilities(cabin=False, paginates=False)
+    incapable = ProviderCapabilities(cabin=False)
     with patch.dict(CAPABILITIES, {"incapable": incapable}):
         injected = _request(cabin="business\nWARNING fake log line")
         assert dropped_constraints("incapable", injected) == ("cabin",)
@@ -229,7 +228,7 @@ async def test_an_unhonorable_cabin_is_dropped_and_logged(caplog):
     No shipped provider is in this state today; the fixture stands in for the
     next one that is.
     """
-    incapable = ProviderCapabilities(cabin=False, paginates=False)
+    incapable = ProviderCapabilities(cabin=False)
     client = RecordingClient()
     with patch.dict(CAPABILITIES, {"incapable": incapable}), caplog.at_level(logging.WARNING):
         await search_flights("incapable", _request(cabin="business"), client_factory=lambda _n, _c=client: _c)
@@ -246,16 +245,6 @@ async def test_no_warning_when_no_cabin_was_requested(caplog):
         await search_flights(PROVIDER_SKIPLAGGED, _request(), client_factory=lambda _n, _c=client: _c)
 
     assert not [r for r in caplog.records if getattr(r, "event", None) == _DROPPED_EVENT]
-
-
-@pytest.mark.anyio
-async def test_tracking_path_paginates_only_where_supported():
-    skiplagged, kiwi = RecordingClient(), RecordingClient()
-    await search_flights(PROVIDER_SKIPLAGGED, _request(), client_factory=lambda _n, _c=skiplagged: _c, all_pages=True)
-    await search_flights(PROVIDER_KIWI, _request(), client_factory=lambda _n, _c=kiwi: _c, all_pages=True)
-
-    assert skiplagged.all_pages["max_pages"] == TRACKING_MAX_PAGES
-    assert "max_pages" not in kiwi.all_pages, "Kiwi accepts max_pages but ignores it"
 
 
 @pytest.mark.anyio

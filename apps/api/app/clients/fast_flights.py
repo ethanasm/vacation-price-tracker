@@ -564,7 +564,6 @@ class FastFlightsClient:
         max_stops: str | None = None,
         sort: str = "value",
         limit: int = 100,
-        max_pages: int = 4,  # noqa: ARG002 - interface compatibility; single page only
         cabin: str | None = None,
     ) -> FlightSearchResult:
         """Search for flights (full set for tracking).

@@ -502,7 +502,6 @@ class KiwiClient:
         max_stops: str | None = None,
         sort: str = "value",
         limit: int = 100,
-        max_pages: int = 4,  # noqa: ARG002 - interface compatibility; Kiwi has no pagination
         cabin: str | None = None,
         self_transfer: bool = True,
     ) -> FlightSearchResult:

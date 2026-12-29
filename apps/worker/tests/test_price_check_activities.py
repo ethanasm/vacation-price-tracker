@@ -896,10 +896,6 @@ async def test_fetch_flights_uses_skiplagged(monkeypatch):
         await pc.fetch_flights_activity(sample_trip_details)
 
     mock_client.search_flights_all.assert_called_once()
-    call_kwargs = mock_client.search_flights_all.call_args
-    assert call_kwargs.kwargs.get("max_pages") == 4 or (
-        call_kwargs[1].get("max_pages") == 4 if call_kwargs[1] else False
-    )
 
 
 @pytest.mark.asyncio

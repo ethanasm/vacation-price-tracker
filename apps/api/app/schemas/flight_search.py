@@ -63,6 +63,11 @@ class FlightSearchFlight(BaseModel):
         description="The provider says this price is several tickets added up (a round trip as two one-ways, say)",
     )
 
+    return_unnamed: bool = Field(
+        default=False,
+        description="A round-trip price that starts 'from' this and names no return flight, so no exact fare",
+    )
+
     # Provider metadata
     provider: str = Field(description="Data source provider (e.g., 'skiplagged')")
     raw_data: dict | None = Field(default=None, description="Original response data for debugging")

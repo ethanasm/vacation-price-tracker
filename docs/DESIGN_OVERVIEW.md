@@ -63,7 +63,7 @@ Sources must be free and return exact fares. None needs an API key.
 
 | Source | Client (`apps/api/app/clients/`) | Used for | Limits to know |
 |:-------|:------|:---------|:---------------|
-| Skiplagged MCP | `skiplagged.py` | All hotels; flights | Flights: up to 4 pages of 75. Hotels: the first 100 results of a search |
+| Skiplagged MCP | `skiplagged.py` | All hotels; flights | The first 100 results of a search. Its round trips are two separate tickets or name no return flight |
 | Kiwi.com MCP | `kiwi.py` | Flights | About 15 itineraries per search, no paging. Tracking merges several searches |
 | Google Flights | `fast_flights.py`, `fast_flights_parser.py` | Flights; route price insights | Unofficial page fetch. One page per query |
 | ITA Matrix | `ita_matrix.py` | Multi-city tickets | Unofficial. 20 to 55 seconds per search |

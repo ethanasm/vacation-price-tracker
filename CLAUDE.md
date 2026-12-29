@@ -63,8 +63,8 @@ a public endpoint, no API key, no documented rate limit
 switch — no redeploy):
 
 - **Skiplagged MCP** (default): chat tools use single-page `search_flights`;
-  the tracking worker uses `search_flights_all` (up to 300 results across
-  `max_pages=4`). Flight numbers are parsed from the `id` string. Cabin is
+  the tracking worker uses `search_flights_all` (the first 100 results,
+  all Skiplagged serves). Flight numbers are parsed from the `id` string. Cabin is
   supported natively via the `fareClass` argument
   (`basic-economy`|`economy`|`premium`|`business`|`first`, default `economy`);
   our `CabinClass` maps onto it in `CABIN_CLASS_TO_FARE_CLASS`.
@@ -140,9 +140,8 @@ chat user is right there and can ask again. The answering provider lands on
 `FlightSearchResult.provider` → `price_snapshots.provider`, so a failover is
 visible in the price history rather than looking like the market moved (and
 `evaluate_notifications_activity` suppresses the drop comparison across it). The clients are interface-compatible on their *results*
-but not their *inputs* (`CAPABILITIES` records the gaps — currently just
-`paginates`: Kiwi and fast-flights ignore `max_pages`), and those gaps are
-silent at the client boundary — a dropped constraint returns a price for a
+but not their *inputs* (`CAPABILITIES` records the gaps; today all
+three honor cabin, so there are none), and such gaps are silent at the client boundary — a dropped constraint returns a price for a
 different question rather than an error. A constraint the active provider
 cannot honor is therefore logged as `flight_provider.constraint_dropped`
 (WARNING). Add a new provider's parameter set to `CAPABILITIES`, not to a call
