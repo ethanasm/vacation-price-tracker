@@ -1,14 +1,15 @@
 # Vacation Price Tracker
 
-Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked daily, each trip gets a buy-or-wait verdict from its own price history, and you get an email or push alert when it drops under your budget. Self-hosted, with a web app and an iOS/Android app.
+Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked daily, each trip gets a buy-or-wait verdict from its own price history, and you get an email or iOS push alert when it drops under your budget. Self-hosted, with a web app and an iOS/Android app.
 
 ![Trips list with buy-or-wait verdicts for each trip's cheapest flight and hotel](docs/screenshots/web-trips-dark.webp)
 
 ## What it does
 
-- **Track a whole trip.** Flights only, hotels only (up to 3 per trip), or both, priced as one total.
+- **Track a whole trip.** Flights, a hotel, or both, priced as one total. Flights can be one-way, round trip or multi-city.
+- **Pick your flights.** Choose a flight for each leg and see the price history of exactly those flights.
 - **Know when to book.** Each trip compares today's price with its own tracked low and Google's typical fares for the route.
-- **Get alerted.** A daily email digest and mobile push when a trip drops below your threshold.
+- **Get alerted.** A daily email digest and iOS push when a trip drops below your threshold.
 - **Keep tracking what's left.** Mark the flights or the hotel as bought, and the alert switches to the side you still need.
 - **Ask in plain language.** A chat assistant creates trips, changes alerts and answers from your tracked prices.
 
@@ -35,52 +36,98 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
   <img src="docs/screenshots/mobile-chat.webp" width="200" alt="Mobile assistant chat">
 </p>
 
-## Tech Stack
-- **Frontend**: Next.js 14, Tailwind, shadcn/ui, assistant-ui.
-- **Backend**: FastAPI (Python 3.12), SQLModel/PostgreSQL.
-- **Orchestration**: Temporal SDK for Python.
-- **Auth**: Google OAuth 2.0 (No local passwords).
-- **Testing**: pytest (API), Jest (web), Playwright (E2E).
-- **Code Quality**: Ruff, SonarQube (SonarCloud).
-- **Flight & Hotel Data**: [Skiplagged MCP](https://mcp.skiplagged.com/mcp) — public, no auth required. Provides flights and hotels through a single JSON-RPC endpoint with airline names, flight numbers (parsed from the offer ID), room-level pricing, and booking links.
+## Tech stack
 
-## Flight & Hotel Data Provider
+| Part | Built with |
+|:-----|:-----------|
+| Web (`apps/web`) | Next.js 16 (App Router), React 19, Tailwind 4, shadcn/ui, assistant-ui |
+| Mobile (`apps/mobile`) | Expo SDK 58, Expo Router, React Native; released through EAS |
+| API (`apps/api`) | FastAPI, Python 3.12, SQLModel, Alembic |
+| Worker (`apps/worker`) | Temporal SDK for Python |
+| Storage | PostgreSQL (trips and price history), Redis (idempotency keys, rate limits, spend counters, sessions) |
+| Assistant | Groq (GPT OSS 120B) calling the app's own tools |
+| Sign-in | Google OAuth 2.0 only, no local passwords |
+| Delivery | Resend (email), Expo Push (iOS) |
+| Logs | Structured logs to stdout, shipped to Axiom when configured |
+| Tests and quality | pytest, Jest, Playwright, Maestro, Ruff, Biome, SonarCloud |
 
-### Skiplagged MCP
-- **Endpoint**: `https://mcp.skiplagged.com/mcp`
-- **Transport**: JSON-RPC 2.0 over Streamable HTTP with SSE responses
-- **Auth**: None — public endpoint
-- **Tools used**:
-  - `sk_flights_search` — flights by route and dates, with pagination, airline names, flight numbers encoded in the offer ID, deep booking links
-  - `sk_hotels_search` — hotels by city and dates, with ratings, amenities, nightly prices
-  - `sk_hotel_details` — room-level data for a specific hotel (room types, bed configurations, cancellation policies, taxes)
+## Architecture
 
-### Flight Numbers
-Skiplagged encodes flight numbers inside the offer `id` field (e.g., `trip=AC744-LH6825,TS251-AC401`). The `SkiplaggedClient` parses this into structured carrier codes and flight numbers via `app.clients.skiplagged_parser`.
+```mermaid
+flowchart LR
+    web[Web app<br/>Next.js] --> api
+    mobile[Mobile app<br/>Expo] --> api
+    api[API<br/>FastAPI] --> pg[(PostgreSQL)]
+    api --> redis[(Redis)]
+    api --> groq[Groq]
+    api -- chat searches --> providers
+    api -- starts workflows --> temporal[Temporal]
+    temporal --> worker[Worker]
+    temporal --> matrixworker[Matrix worker]
+    worker --> pg
+    matrixworker --> pg
+    worker --> providers[Skiplagged, Kiwi.com,<br/>Google Flights]
+    matrixworker --> matrix[ITA Matrix]
+    worker --> alerts[Resend, Expo Push]
+```
 
-### Pagination
-The client exposes `search_flights_all()` and `search_hotels_all()` that follow `pagination.hasMoreResults`, with `limit=75` and `max_pages=4` (up to 300 results) for comprehensive price tracking.
+1. A daily schedule, a refresh, the assistant or a change to the trip (such as a new flight pick) starts a price check.
+2. The worker prices the trip's flights ticket by ticket and its hotels side by side, filters them by your preferences, and saves one price snapshot. If one side fails, the other is still saved.
+3. It compares the new price with your threshold and with earlier checks of the same flights. A push goes out right away, and emails go out once a day as a digest.
+4. Every fare the check found is kept, so a flight you pick later already has a history.
 
-### Custom MCP Tools (Trip Management)
-In addition to Skiplagged search, the app exposes custom MCP tools to the chat LLM for trip management:
-- `create_trip` / `delete_trip` — create or remove a price tracking trip
-- `list_trips` / `get_trip_details` — inspect tracked trips and price history
-- `set_notification` — update alert thresholds
-- `pause_trip` / `resume_trip` — toggle tracking
-- `refresh_trip_prices` / `refresh_all_trip_prices` — force an immediate price check
-- `search_flights` / `search_hotels` — conversational search powered by Skiplagged
+[`docs/DESIGN_OVERVIEW.md`](docs/DESIGN_OVERVIEW.md) covers the workflows, data model and provider rules in detail.
 
-## Directory Structure
+## Where prices come from
+
+Every source is free and returns real listed fares. Nothing is estimated, and no source needs an API key.
+
+| Source | Used for | How it is reached |
+|:-------|:---------|:------------------|
+| [Skiplagged](https://mcp.skiplagged.com/mcp) | All hotels; flights | Public MCP server |
+| [Kiwi.com](https://mcp.kiwi.com/) | Flights | Public MCP server |
+| Google Flights | Flights; typical fares for a route | [`fast-flights`](https://pypi.org/project/fast-flights/) page fetcher with our own parser (unofficial) |
+| [ITA Matrix](https://matrix.itasoftware.com) | Multi-city tickets | The endpoint its own web page calls (unofficial) |
+
+Which flight source is asked depends on the ticket. This is the default, with the `multi_city_trips` flag on:
+
+| Ticket | First choice | If it fails |
+|:-------|:-------------|:------------|
+| One-way | The `flight_provider` setting (Skiplagged by default) | The other two flight sources, in turn |
+| Round trip | Google Flights | Skiplagged, then Kiwi.com. If you've used up your daily Google calls, the ticket fails for that check |
+| Multi-city | ITA Matrix | Nothing else sells the same ticket, so it is marked failed |
+
+- **Switching source.** An admin changes `flight_provider` (`skiplagged`, `kiwi` or `fast_flights`) in Settings, with no redeploy. The assistant's flight search uses it too, without falling back.
+- **Whose price it is.** Each snapshot records its source. "Any drop" alerts skip a check whose source changed, because that difference is not a price drop.
+- **Limits.** Each user has a daily budget of provider calls, and one user's paid API use (today only Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default.
+- **Turning multi-city off.** With the `multi_city_trips` flag off, multi-city trips keep updating only their hotel, picking flights is unavailable, and round trips follow the one-way row.
+
+### What the assistant can do
+
+The assistant calls these tools, always as the signed-in user:
+
+- `search_flights`, `search_hotels`: search live prices
+- `create_trip`, `delete_trip`, `list_trips`, `get_trip_details`: manage trips
+- `set_notification`: change an alert threshold
+- `pause_trip`, `resume_trip`: stop or restart tracking
+- `refresh_trip_prices`, `refresh_all_trip_prices`: check prices now
+
+## Directory structure
 ```text
 vacation-price-tracker/
 ├── apps/
 │   ├── web/              # Next.js frontend (+ Playwright E2E in apps/web/e2e/)
-│   ├── api/              # FastAPI backend
-│   └── worker/           # Temporal workflows
-├── docs/                 # Design specs, implementation plans, research notes
-├── infra/                # Docker Compose
-└── .env.example          # Configuration template
+│   ├── mobile/           # Expo app for iOS and Android (+ Maestro flows in apps/mobile/e2e/)
+│   ├── api/              # FastAPI backend; owns the database and migrations
+│   └── worker/           # Temporal workflows and activities
+├── docs/                 # Design overview, API spec, security, setup and operations notes
+├── infra/                # Docker Compose for production and mobile E2E
+├── scripts/              # Dev, verify, deploy and production query helpers
+├── docker-compose.yml    # Local development stack
+└── .env.example          # Configuration template (.env.prod.example for production)
 ```
+
+Each app has a `CLAUDE.md` with its conventions and details.
 
 ## Scheduled jobs (cron)
 
@@ -89,7 +136,7 @@ The worker bootstraps two daily Temporal schedules on startup (UTC):
 | Cron (env) | Default | Job |
 |:-----------|:--------|:----|
 | `DAILY_REFRESH_CRON` | `0 6 * * *` | Refresh all active trips, then send per-user price-drop digests. |
-| `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
+| `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. This also runs at the end of each daily refresh; the schedule is the fallback. |
 
 See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
 
@@ -106,7 +153,7 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
 
 1. **Clone the repo:**
    ```bash
-   git clone https://github.com/your-repo/vacation-price-tracker
+   git clone https://github.com/ethanasm/vacation-price-tracker
    cd vacation-price-tracker
    ```
 
@@ -128,31 +175,32 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    ```bash
    cp .env.example .env
    # Edit .env with your credentials:
-   # - DATABASE_URL: Postgres connection (pre-configured for Docker)
-   # - GROQ_API_KEY: For LLM chat
-   # - GOOGLE_CLIENT_ID/SECRET: For OAuth
-   # - TEMPORAL_ADDRESS: Temporal server
-   # - SKIPLAGGED_MCP_URL: defaults to https://mcp.skiplagged.com/mcp
-   # - SEARCHAPI_KEY: (Phase 4) For date optimizer
+   # - SECRET_KEY: signs sessions (openssl rand -hex 32)
+   # - GOOGLE_CLIENT_ID/SECRET: for sign-in
+   # - GROQ_API_KEY: for the assistant
+   # Flight and hotel sources need no keys.
+   # MOCK_SKIPLAGGED_API=true returns mock prices instead of live ones.
    ```
 
 5. **Run services with Docker:**
    ```bash
-   docker compose up -d db redis temporal
+   docker compose up -d db redis temporal temporal-ui
    ```
+   `.env.example` uses the Docker host names. To run the API and worker outside Docker, as below, point `DATABASE_URL`, `REDIS_URL` and `TEMPORAL_ADDRESS` in `.env` at `localhost`.
 
 6. **Run database migrations:**
    ```bash
-   uv run alembic upgrade head
+   pnpm db:migrate
    ```
 
 7. **Start development servers:**
    ```bash
-   pnpm api:dev
+   pnpm api:dev      # each in its own terminal
+   pnpm worker:dev
    pnpm web:dev
    ```
 
-   **Fallback to HTTP (if needed):**
+   **Fallback to HTTP (if needed):** first set `FRONTEND_URL=http://localhost:3000` and `BACKEND_URL=http://localhost:8000` in `.env`, and `NEXT_PUBLIC_API_URL=http://localhost:8000` in the web server's environment.
    ```bash
    pnpm api:dev:http  # API on http://localhost:8000
    pnpm web:dev:http  # Web on http://localhost:3000
@@ -163,6 +211,8 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    - API: `https://localhost:8000`
    - API Docs: `https://localhost:8000/docs`
    - Temporal UI: `http://localhost:8080`
+
+9. **Turn on alerts (optional):** email and push start switched off. List your address in `ADMIN_EMAILS`, then turn on `email_notifications` or `push_notifications` in Settings. Email also needs `RESEND_API_KEY`; without it, sends are only logged.
 
 ## Development
 
@@ -189,14 +239,14 @@ End-to-end tests live in `apps/web/e2e/` and run against the full Docker stack. 
 docker compose up -d
 
 # Run all E2E tests
-pnpm web:test:e2e
+pnpm --filter vacation-price-tracker-web test:e2e
 
 # Interactive UI mode
-pnpm web:test:e2e:ui
+pnpm --filter vacation-price-tracker-web test:e2e:ui
 ```
 
 #### Full Verification
-`pnpm verify` runs dependency install, build, lint, typecheck, unit test coverage, security audits, and E2E tests across all projects.
+`pnpm verify` runs dependency install, build, lint, typecheck, unit test coverage and security audits across all projects. Add `--e2e` to run the Playwright tests too (needs the Docker stack).
 
 ```bash
 pnpm verify
@@ -218,8 +268,9 @@ pnpm --filter vacation-price-tracker-web audit --prod
 ```
 
 #### Code Quality (SonarQube)
+`pnpm sonar:verify` checks that coverage reports map onto the source files. Add `--scan` (needs `SONAR_TOKEN`) to run the full quality gate.
 ```bash
-pnpm sonar
+pnpm sonar:verify
 ```
 
 #### Local Code Review (mcp-review) — Optional
@@ -230,76 +281,16 @@ mcp-review --staged
 mcp-review --last 3
 ```
 
-### Project Structure
-```
-apps/api/
-├── app/
-│   ├── core/          # Config, constants, security
-│   ├── clients/       # External API clients (Skiplagged, Groq)
-│   ├── db/            # Database session, deps
-│   ├── models/        # SQLModel database models
-│   ├── routers/       # FastAPI route handlers
-│   ├── middleware/    # CSRF, rate limiting, idempotency
-│   ├── services/      # Business logic services
-│   ├── tools/         # MCP tool implementations
-│   └── main.py        # FastAPI app entry point
-└── tests/
-    ├── clients/       # API client tests
-    ├── integration/   # End-to-end tests
-    ├── middleware/    # Middleware tests
-    ├── routers/       # Endpoint tests
-    ├── services/      # Service layer tests
-    ├── tools/         # MCP tool tests
-    └── *.py           # Unit tests (auth, models, schemas, etc.)
-
-apps/web/
-├── src/               # Next.js app
-├── e2e/               # Playwright E2E tests
-└── playwright.config.ts
-```
-
-## Data Provider Strategy
-
-| Phase | Flights | Hotels | Date Optimizer | Cost |
-|:------|:--------|:-------|:---------------|:-----|
-| MVP (Phase 1-3) | Skiplagged MCP | Skiplagged MCP | N/A | $0 |
-| Phase 4 | Skiplagged MCP | Skiplagged MCP | SearchAPI (optional) | ~$40/mo for optimizer |
-
-## Technical Notes
-
-1. **Single-Provider Strategy**: Skiplagged MCP provides both flights and hotels via one public endpoint. No auth, no quota juggling, no carrier gaps to work around.
-2. **Airline Filtering**: MCP responses don't expose query-level airline filters, so the worker extracts carrier codes from Skiplagged flight IDs and filters post-fetch against `trip.flight_prefs.airlines`.
-3. **Room Type / View Filtering**: For each trip refresh the worker pulls `sk_hotel_details` for the top 20 hotels by price and matches room titles / amenities against `preferred_room_types` and `preferred_views`.
-4. **OAuth on Home Server**: Resolved via Cloudflare Tunnel for a public OAuth callback URL without port forwarding.
-5. **Distributed Workflow Reliability**: Temporal's Saga pattern ensures partial failures don't corrupt state during multi-step price fetches.
-
 ## Deployment
 
-### Frontend (Next.js)
-The `web` app is hosted on **Vercel**:
-1. Connect your GitHub repository to Vercel.
-2. Select the `apps/web/` directory as the project root.
-3. Configure `NEXT_PUBLIC_API_URL` in the Vercel dashboard to point at your FastAPI backend.
+Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, two workers, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
 
-### Backend (FastAPI)
-Host on **Fly.io**, **Render**, **AWS**, or any container platform. Must be reachable from the Vercel frontend.
+- **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`.
+- **Two workers.** `worker` runs everything except ITA Matrix. `worker-matrix` runs only the Matrix queue, on the host network, because Matrix connections sit idle for up to a minute and the Docker bridge on the current host drops them.
+- **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
+- **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md).
 
-### CORS Configuration
-With the frontend on Vercel and backend elsewhere, configure CORS:
-```python
-from fastapi.middleware.cors import CORSMiddleware
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["https://your-vercel-domain.vercel.app"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-```
-
-### CSRF Protection
-All state-changing requests require a CSRF token. Frontend includes the token in request headers; backend middleware validates it.
+[`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) covers sign-in, CORS, CSRF, and the cost and abuse limits.
 
 ## License
 
