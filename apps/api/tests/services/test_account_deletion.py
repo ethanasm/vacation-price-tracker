@@ -29,6 +29,7 @@ from app.models import (
     TripPurchase,
     TripTicket,
     User,
+    UserActivityDay,
 )
 from app.services import account_deletion
 from sqlalchemy import func, select
@@ -51,6 +52,7 @@ USER_OWNED_MODELS = (
     Message,
     Conversation,
     DeviceToken,
+    UserActivityDay,
     User,
 )
 
@@ -128,6 +130,7 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
         ),
         _stamp(Message(conversation_id=conversation.id, role="user", content="Find me a flight")),
         _stamp(DeviceToken(user_id=user.id, expo_push_token=f"ExponentPushToken[{uuid.uuid4().hex}]", platform="ios")),
+        UserActivityDay(user_id=user.id, day=date(2026, 12, 29)),
     ]
     session.add_all(rows)
     await session.commit()

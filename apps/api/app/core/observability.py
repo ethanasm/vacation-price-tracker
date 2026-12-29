@@ -231,9 +231,12 @@ def _record_to_event(record: logging.LogRecord, service: str) -> dict[str, Any]:
         "pid": record.process,
         "hostname": _HOSTNAME,
     }
-    # Structured fields attached via ``extra=`` at the call-site.
-    for key, value in record.__dict__.items():
-        if key in _RESERVED_LOGRECORD_ATTRS or key in event:
+    # Structured fields attached via ``extra=`` at the call-site. ``event_fields``
+    # carries names ``extra`` cannot, such as ``process``, a LogRecord attribute.
+    extra = {key: value for key, value in record.__dict__.items() if key not in _RESERVED_LOGRECORD_ATTRS}
+    extra |= extra.pop("event_fields", {})
+    for key, value in extra.items():
+        if key in event:
             continue
         event[key] = _jsonify(value)
 

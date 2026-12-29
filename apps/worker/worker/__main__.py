@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.core.observability import flush as flush_observability
 from app.core.observability import init_observability
 from app.core.telemetry import flush as flush_telemetry
+from app.metrics.reporter import start_metrics, stop_metrics
 from temporalio.client import Client
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import (
@@ -86,7 +87,9 @@ async def main() -> None:
     logging.getLogger(__name__).info(
         "Worker starting", extra={"event": "worker.start", "role": role, "task_queues": queues}
     )
+    metrics = start_metrics("vpt-worker-matrix" if role == "matrix" else "vpt-worker")
     await _run_until_stopped(workers)
+    await stop_metrics(metrics)
     flush_telemetry()
     flush_observability()
 

@@ -582,6 +582,20 @@ nonstop. Trip detail applies the same rule to stored offers.
   fold into the Axiom `fields` map field — see the root `CLAUDE.md` Observability
   section and `docs/specs/operations/axiom-map-fields.md`.
 
+## Metrics (`app/metrics/`)
+
+Database, memory and user numbers for the shared Axiom dashboard. An asyncio
+timer in each process (`start_metrics` in the lifespan and in the worker's
+`main`), production only. Each reading is guarded on its own: one that fails
+leaves its fields out and never touches a request.
+
+- Metrics statements carry `/* metrics */` and are left out of `db.stats` and
+  `db.slow_query`. Run new ones through `metrics.query.fetch`, which adds it.
+- `get_current_user` notes the user in `user_activity_days`, one row per UTC day,
+  written in the background. It is what the active-user counts read.
+- `logging` refuses an `extra` key named `process`, so events go through
+  `metrics.log.emit`, which passes them as `event_fields`.
+
 ## `POST /v1/admin/sql` — read-only SQL debug endpoint
 
 A bearer-authenticated, read-only SQL endpoint over HTTPS so the operator (and

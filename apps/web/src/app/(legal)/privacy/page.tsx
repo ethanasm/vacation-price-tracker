@@ -64,6 +64,11 @@ export default function PrivacyPage() {
           a push token for the device, along with whether it is an iPhone or an Android phone.
         </li>
         <li>
+          <strong>Days you used the app.</strong> The dates on which you opened the website or the
+          mobile app while signed in, without times or what you did. We use them to count active
+          users.
+        </li>
+        <li>
           <strong>Sign-in sessions.</strong> A record of each signed-in session so it can be
           renewed or revoked. It expires 30 days after its last use.
         </li>
@@ -76,8 +81,8 @@ export default function PrivacyPage() {
 
       <h2>Where it is stored</h2>
       <p>
-        Your account, trips, price history and chat are stored in a PostgreSQL database on a
-        server we operate. Sign-in sessions and usage counters are kept in a Redis store on the
+        Your account, trips, price history, chat and the days you used the app are stored in a
+        PostgreSQL database on a server we operate. Sign-in sessions and usage counters are kept in a Redis store on the
         same server. All traffic reaches that server through Cloudflare.
       </p>
 
@@ -169,6 +174,9 @@ export default function PrivacyPage() {
         <li>
           <strong>Account, trips, price history and chat.</strong> Until you delete the trip or
           your account. Chat is also trimmed as described above.
+        </li>
+        <li>
+          <strong>Days you used the app.</strong> Until you delete your account.
         </li>
         <li>
           <strong>Sign-in sessions.</strong> 30 days after last use, or until you sign out.

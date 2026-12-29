@@ -29,6 +29,7 @@ from app.core.google_verify import GoogleIdentity, GoogleTokenError, verify_goog
 from app.core.security import create_access_token, create_refresh_token, get_cookie_params
 from app.db.deps import get_db
 from app.db.redis import redis_client
+from app.metrics.activity import activity_log
 from app.models.user import User
 
 
@@ -726,4 +727,5 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
         )
         raise AuthenticationRequired("Not authenticated")
 
+    activity_log.record(user.id)
     return _user_response(user)
