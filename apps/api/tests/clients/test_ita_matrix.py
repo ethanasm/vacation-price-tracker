@@ -104,6 +104,8 @@ def test_body_pins_only_picked_legs():
     assert s[1]["origins"] == ["KIX"] and s[1]["destinations"] == ["SFO"] and s[1]["date"] == "2027-05-18"
     assert body["inputs"]["page"] == {"current": 1, "size": 100}
     assert body["name"] == "specificDatesSlice" and body["summarizerSet"] == "wholeTrip"
+    # Matrix answers 400 to a field it does not know; it stopped knowing this one on 2026-12-17.
+    assert "internalUser" not in body["inputs"]
 
 
 @pytest.mark.parametrize(
@@ -125,6 +127,29 @@ def test_parse_rejects_a_non_usd_total():
 def test_parse_rejects_a_malformed_payload(payload):
     with pytest.raises(MatrixError):
         parse_solutions(payload)
+
+
+async def test_a_refused_search_raises_with_matrix_own_reason():
+    """The batch is a 200 around a 400 part: the error must say what Matrix said."""
+    reason = "Invalid JSON payload received.\nUnknown name \"internalUser\" at 'inputs': Cannot find field."
+    refused = _envelope({"error": {"code": 400, "message": reason, "status": "INVALID_ARGUMENT"}})
+    client = ItaMatrixClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, text=refused)), redis=FakeRedis(KEY)
+    )
+    with _budget(), pytest.raises(MatrixError) as caught:
+        await client.search(SLICES)
+    assert str(caught.value) == (
+        "Matrix refused the request (400): Invalid JSON payload received. "
+        "Unknown name \"internalUser\" at 'inputs': Cannot find field."
+    )
+
+
+def test_a_long_or_missing_reason_stays_one_short_line():
+    with pytest.raises(MatrixError) as caught:
+        parse_solutions({"error": {"code": 400, "message": "x" * 5000}})
+    assert len(str(caught.value)) < 400
+    with pytest.raises(MatrixError, match="no message"):
+        parse_solutions({"error": {"code": 500}})
 
 
 def test_parse_reads_no_solutions_as_an_empty_list():

@@ -445,7 +445,9 @@ unofficial: it posts to the Google batch endpoint
 it once). A picked leg is pinned with Matrix's routing language (its flight
 numbers); an open leg is left unpinned so the search lists that leg's options.
 Every Matrix failure raises `MatrixError` and the ticket is marked failed, never
-priced elsewhere. Each search is charged with `charge_provider_call("matrix")`
+priced elsewhere. Matrix refuses a whole search over one body field it does not
+know, inside an HTTP 200, so send only fields the page still sends; the
+`MatrixError` text carries Matrix's own reason. Each search is charged with `charge_provider_call("matrix")`
 before it is sent (per-user `PROVIDER_DAILY_CALLS_PER_USER`, then the global
 `matrix_calls` backstop); a refusal raises the spend error, not `MatrixError`.
 A search lists only each slice's first departure and last arrival. Each

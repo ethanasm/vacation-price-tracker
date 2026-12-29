@@ -58,6 +58,8 @@ MATRIX_PAGE_SIZE = 100
 MATRIX_KEY_TTL_SECONDS = 24 * 60 * 60
 # Booking details asked for in one batch at most: a board holds up to 40 options.
 MATRIX_DETAILS_MAX = 40
+# Characters of Matrix's own error message kept in ours, which is logged.
+MATRIX_REASON_MAX = 300
 MATRIX_HOME_URL = "https://matrix.itasoftware.com/"
 MATRIX_BATCH_URL = "https://content-alkalimatrix-pa.googleapis.com/batch"
 BUDGET_METRIC = "matrix_calls"
@@ -139,7 +141,11 @@ def route_code(pick_key: str) -> str:
 
 
 def build_search_body(slices: Sequence[MatrixSlice], *, adults: int, cabin: str | None) -> dict:
-    """The JSON ``/v1/search`` takes. Only picked slices carry a route."""
+    """The JSON ``/v1/search`` takes. Only picked slices carry a route.
+
+    Matrix refuses the whole request over one field it does not know, so send
+    only fields the page sends (``internalUser`` was dropped from both 2026-12).
+    """
     out = []
     for s in slices:
         item: dict[str, Any] = {
@@ -162,7 +168,6 @@ def build_search_body(slices: Sequence[MatrixSlice], *, adults: int, cabin: str 
             "pax": {"adults": adults},
             "slices": out,
             "firstDayOfWeek": "SUNDAY",
-            "internalUser": False,
             "sliceIndex": 0,
             "sorts": "default",
             "cabin": CABIN_CODES.get(str(cabin or "economy"), "COACH"),
@@ -204,8 +209,23 @@ def _parse_leg(raw: dict) -> MatrixLeg:
     )
 
 
+def _refusal(payload: Any) -> str | None:
+    """Matrix's own error for a request it refused, on one short line; None when the payload is not an error.
+
+    The batch answers 200 even when a part inside it is a 4xx, so the reason is only in the part's body.
+    """
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return None
+    message = " ".join(str(error.get("message") or "no message").split())
+    return f"Matrix refused the request ({error.get('code')}): {message[:MATRIX_REASON_MAX]}"
+
+
 def parse_solutions(payload: dict) -> list[MatrixSolution]:
     """Read ``solutionList.solutions`` into solutions, cheapest order kept."""
+    refusal = _refusal(payload)
+    if refusal:
+        raise MatrixError(refusal)
     if not isinstance(payload, dict) or "solutionList" not in payload:
         raise MatrixError("payload has no solutionList")
     raw_solutions = (payload["solutionList"] or {}).get("solutions") or []
