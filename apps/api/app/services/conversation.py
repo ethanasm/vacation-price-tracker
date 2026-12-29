@@ -347,7 +347,8 @@ async def generate_title(user_message: str, assistant_response: str) -> str:
             messages=messages,
             stream=True,
             temperature=0.3,  # Lower temperature for more consistent titles
-            max_tokens=50,  # Short response expected
+            # The title is short, but the model's reasoning counts against this too.
+            max_tokens=512,
         ):
             if chunk.content:
                 full_response += chunk.content
@@ -359,7 +360,9 @@ async def generate_title(user_message: str, assistant_response: str) -> str:
         if len(title) > 255:
             title = title[:252] + "..."
 
-        return title
+        # A reply that spent its tokens on reasoning has no text. A saved blank
+        # title would never be replaced.
+        return title or _generate_fallback_title(user_message)
     except Exception as e:
         logger.warning(
             "Failed to generate conversation title: %s",
