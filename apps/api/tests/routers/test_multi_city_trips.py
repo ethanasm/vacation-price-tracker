@@ -600,3 +600,29 @@ async def test_no_two_ticket_total_on_a_ticket_of_three_flights(api, test_sessio
     legs = _detail(api, trip)["trip"]["legs"]
 
     assert legs[2]["board"]["options"][0]["separate_total"] is None
+
+
+@pytest.mark.asyncio
+async def test_earlier_checks_for_other_nights_list_no_hotels(api, test_session):
+    trip = await _create(
+        api, test_session, hotel_prefs={"city": "Tokyo", "check_in": "2027-05-05", "check_out": "2027-05-10"}
+    )
+    now = datetime.now(UTC)
+    # Newest first: other nights but the newest, the trip's nights, other nights, none recorded.
+    stays = [("2027-05-04", "2027-05-18"), ("2027-05-05", "2027-05-10"), ("2027-05-04", "2027-05-18"), None]
+    for days_ago, stay in enumerate(stays):
+        snapshot = await _snapshot(test_session, trip, "900.00", at=now - timedelta(days=days_ago))
+        nights = {} if stay is None else {"check_in": stay[0], "check_out": stay[1]}
+        hotel = {"id": "1", "name": "Stay", "price": 500, "total_price": 500}
+        snapshot.hotel_price = Decimal("500.00")
+        snapshot.total_price = Decimal("1400.00")
+        snapshot.raw_data = {"flights": {}, "hotels": {"data": [hotel], **nights}}
+    await test_session.commit()
+
+    history = _detail(api, trip)["price_history"]
+
+    assert [len(item["hotel_offers"]) for item in history] == [1, 1, 0, 0]
+    # The charts read a missing hotel price as $0, so the check keeps its prices.
+    assert {item["total_price"] for item in history} == {"1400.00"}
+    second_page = api.get(f"/v1/trips/{trip['id']}?page=2&limit=2").json()["data"]["price_history"]
+    assert [len(item["hotel_offers"]) for item in second_page] == [0, 0]

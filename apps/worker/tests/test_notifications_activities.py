@@ -1165,3 +1165,29 @@ async def test_any_drop_still_compares_with_an_unrecorded_stay_on_the_flight_dat
     )
 
     assert await wn.evaluate_notifications_activity(str(now)) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("nights_before", "alerts"), [("2026-12-05", False), ("2026-12-03", True)])
+async def test_an_alert_about_other_nights_does_not_mute_a_threshold(session_factory, nights_before, alerts):
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("1800"), last_notified_price=Decimal("1368"))
+    await _add_snapshot(
+        session_factory,
+        trip_id,
+        total=1368,
+        flight=1000,
+        hotel=368,
+        created_at=BASE_TIME,
+        raw_data=_nights("2026-12-02", nights_before),
+    )
+    now = await _add_snapshot(
+        session_factory,
+        trip_id,
+        total=1700,
+        flight=1000,
+        hotel=700,
+        created_at=BASE_TIME + timedelta(hours=1),
+        raw_data=_nights("2026-12-02", "2026-12-05"),
+    )
+
+    assert await wn.evaluate_notifications_activity(str(now)) is alerts

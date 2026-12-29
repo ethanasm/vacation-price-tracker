@@ -85,6 +85,7 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
+from app.services.insights import priced_nights
 from app.services.leg_boards import TicketView, load_ticket_view
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
@@ -112,6 +113,7 @@ from app.services.trip_legs import (
     ensure_trip_legs,
     is_plain,
     load_live,
+    stay_dates,
     summary_leg_specs,
     sync_legs,
     ticket_kind,
@@ -901,6 +903,21 @@ def _price_for_current_picks(history: list[PriceSnapshotResponse], view: TicketV
             item.total_price = fare + (item.hotel_price or Decimal(0))
 
 
+def _drop_other_nights(
+    history: list[PriceSnapshotResponse], snapshots: Sequence[PriceSnapshot], trip: Trip, stay: tuple
+) -> None:
+    """Leave out the hotels of earlier checks that priced other nights.
+
+    The clients follow the chosen hotel through these lists for the verdict and
+    the trend, where another stay's price would read as a price move. The
+    check's prices stay: the charts count a missing hotel as $0. ``history``
+    and ``snapshots`` line up and don't include the newest check.
+    """
+    for item, snapshot in zip(history, snapshots, strict=True):
+        if priced_nights(snapshot.raw_data, trip) != stay:
+            item.hotel_offers = []
+
+
 async def trip_detail_response(
     db: AsyncSession, trip: Trip, *, page: int = 1, limit: int = 10
 ) -> tuple[TripDetailResponse, int]:
@@ -960,6 +977,9 @@ async def trip_detail_response(
     detail.flights_paused = multi_city and not flag_on
     detail.last_flight_price, detail.last_flight_price_at = await _last_flight_price(db, trip_id)
     history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]
+    # Only the first page starts with the newest check.
+    earlier = 1 if page == 1 else 0
+    _drop_other_nights(history[earlier:], snapshots[earlier:], trip, stay_dates(trip, hotel_prefs))
     _price_for_current_picks(history, view, flights_bought=exclusions.bought_kind("flight") is not None)
     if multi_city:
         # Builds that predate legs would show these as round-trip fares.

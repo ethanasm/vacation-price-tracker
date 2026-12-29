@@ -40,7 +40,7 @@ MEMO_TTL = timedelta(days=35)
 CARD_TTL = timedelta(hours=26)
 SUMMARY_TTL = timedelta(hours=48)
 FALLBACK_TTL = timedelta(minutes=15)
-INSIGHTS_VERSION = 3
+INSIGHTS_VERSION = 4
 
 # Summary.
 SUMMARY_TIMEOUT = timedelta(seconds=10)
@@ -139,6 +139,16 @@ def recorded_stay(raw_data: object) -> tuple[date | None, date | None]:
         return check_in, _iso_date(hotels.get("check_out"))
     url = _HOTELS_URL.search(_search_url(raw_data, "hotels") or "")
     return (_iso_date(url.group(1)), _iso_date(url.group(2))) if url else (None, None)
+
+
+def priced_nights(raw_data: object, trip: _TripShape) -> tuple[date | None, date | None]:
+    """``recorded_stay``, else the trip's flight dates.
+
+    The worker priced hotels for the flight dates, whatever the trip's hotel
+    dates were, until it recorded the stay (2026-12-29).
+    """
+    stay = recorded_stay(raw_data)
+    return stay if stay[0] is not None else (trip.depart_date, trip.return_date)
 
 
 def _first_known(*values: Any) -> Any:
@@ -245,8 +255,7 @@ def _same_stay(snapshot_sig: Signature, trip_sig: Signature) -> bool:
     """The snapshot's hotel stay against the trip's.
 
     A snapshot that recorded none was priced for the flight dates, whatever the
-    trip's stay was (the worker's bug until 2026-12-29): its own when known,
-    else the trip's.
+    trip's stay was (see ``priced_nights``): its own when known, else the trip's.
     """
     flown_back = snapshot_sig.return_ if snapshot_sig.return_ != NO_RETURN else None
     check_in = snapshot_sig.check_in or snapshot_sig.depart or trip_sig.depart
