@@ -1007,3 +1007,35 @@ async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
     await test_session.commit()
     c = card(await build(test_session, me), trip)
     assert c.flights.points == [] and c.cheapest_now == 700
+
+
+async def test_an_edited_search_rebuilds_a_cached_card(test_session, redis):
+    from app.core.constants import CabinClass
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.models.trip_prefs import TripFlightPrefs
+    from app.services.ticket_fares import search_digest
+    from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    prefs = TripFlightPrefs(trip_id=trip.id)
+    test_session.add(prefs)
+    shape = await ensure_trip_legs(test_session, trip)
+    for days_ago in (3, 2, 1):
+        snapshot = await snap(test_session, trip, NOW - timedelta(days=days_ago), flight=400 + days_ago, hotel=300)
+        snapshot.flight_basis_key = flight_basis_key(shape)
+        test_session.add(
+            SnapshotTicketFares(
+                snapshot_id=snapshot.id,
+                ticket_id=shape.tickets[0].id,
+                trip_id=trip.id,
+                fares={"search": search_digest(trip.adults, {})},
+            )
+        )
+    await test_session.commit()
+    assert len(card(await build(test_session, me), trip).flights.points) == 3
+
+    # Only the preferences row changes, not the trip's.
+    prefs.cabin = CabinClass.BUSINESS
+    await test_session.commit()
+    assert card(await build(test_session, me), trip).flights.points == []

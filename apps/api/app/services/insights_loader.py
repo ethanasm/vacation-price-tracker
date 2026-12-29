@@ -58,7 +58,7 @@ from app.services.insights import (
 from app.services.offers import parse_snapshot_offers
 from app.services.purchases import format_money, has_side_to_track
 from app.services.snapshot_prices import snapshot_prices
-from app.services.ticket_fares import CurrentFares, current_fares
+from app.services.ticket_fares import CurrentFares, current_fares, current_searches
 from app.services.trip_legs import TripShape, flight_basis_key, load_live, stay_dates
 
 logger = logging.getLogger(__name__)
@@ -275,6 +275,7 @@ def card_fingerprint(
     *,
     now: datetime,
     basis_key: str | None = None,
+    search: str | None = None,
     stay: tuple[date, date | None] | None = None,
 ) -> str:
     """A hash of everything a trip's card depends on, today."""
@@ -305,6 +306,7 @@ def card_fingerprint(
             },
             "removed": removed_digest(exclusions),
             "basis_key": basis_key,
+            "search": search,
             "purchases": sorted([str(side.id), str(side.price)] for side in exclusions.bought),
         }
     )
@@ -476,6 +478,7 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
     exclusions = await load_exclusions(session, trip_ids)
     shapes = await _current_shapes(session, trips)
     basis = {trip_id: flight_basis_key(shape) for trip_id, shape in shapes.items()}
+    searches = await current_searches(session, list(shapes))
     stays = await _stays(session, trips)
     keys = {
         trip.id: CacheKeys.insights_card(
@@ -486,6 +489,7 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
                 exclusions.get(trip.id, EMPTY_EXCLUSIONS),
                 now=now,
                 basis_key=basis.get(trip.id),
+                search=searches.get(trip.id),
                 stay=stays.get(trip.id),
             ),
         )
