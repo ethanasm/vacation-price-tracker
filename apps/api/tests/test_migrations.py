@@ -380,3 +380,37 @@ def test_snapshot_ticket_fares_migration_creates_and_drops_table() -> None:
             }
             module.downgrade()
             assert "snapshot_ticket_fares" not in sa.inspect(conn).get_table_names()
+
+
+def test_fare_rules_migration_adds_and_drops_columns() -> None:
+    """Run 022's upgrade/downgrade against a throwaway SQLite database that already has rows."""
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261229_020000_fare_rules.py"
+    spec = importlib.util.spec_from_file_location("fare_rules", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "022_fare_rules"
+    assert module.down_revision == "021_metrics"
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE trip_flight_prefs (id INTEGER PRIMARY KEY)"))
+        conn.execute(sa.text("CREATE TABLE snapshot_ticket_prices (id INTEGER PRIMARY KEY)"))
+        conn.execute(sa.text("INSERT INTO trip_flight_prefs (id) VALUES (1)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            # Existing trips, and rows the running code inserts without the columns, leave both kinds of fare out.
+            conn.execute(sa.text("INSERT INTO trip_flight_prefs (id) VALUES (2)"))
+            rows = conn.execute(sa.text("SELECT include_basic_fares, include_agency_fares FROM trip_flight_prefs"))
+            assert [tuple(row) for row in rows] == [(0, 0), (0, 0)]
+            fare = {c["name"]: c for c in sa.inspect(conn).get_columns("snapshot_ticket_prices")}["fare"]
+            assert fare["nullable"] is True
+            module.downgrade()
+            assert [c["name"] for c in sa.inspect(conn).get_columns("trip_flight_prefs")] == ["id"]
+            assert [c["name"] for c in sa.inspect(conn).get_columns("snapshot_ticket_prices")] == ["id"]
