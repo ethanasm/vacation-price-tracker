@@ -196,24 +196,31 @@ function ChatPanelWithElicitation({
 
       // Process the streaming response through the chat context
       // This updates the chat messages with the assistant's response
-      const { tripId } = await processElicitationResponse(response);
+      const { tripId, asksAgain } = await processElicitationResponse(response);
 
-      // Show success toast
+      // The assistant asked for another form, which is open now.
+      if (!tripId && asksAgain) return;
+
+      // No trip id means the server refused the trip; its reply in the chat says why.
+      if (!tripId) {
+        toast.error("Trip not created", {
+          description: "The assistant's reply in the chat says why.",
+        });
+        return;
+      }
+
       toast.success(`Trip "${data.name}" created`, {
-        description: tripId ? "Fetching initial prices..." : "Trip created successfully",
+        description: "Fetching initial prices...",
       });
 
       // Notify parent to refresh trips
       onTripCreated();
 
-      // Trigger price refresh if we got a trip_id
-      if (tripId) {
-        try {
-          await api.trips.refresh(tripId);
-        } catch (refreshErr) {
-          console.error("[ChatPanelWithElicitation] Failed to trigger price refresh:", refreshErr);
-          // Don't show error toast - the trip was created successfully
-        }
+      try {
+        await api.trips.refresh(tripId);
+      } catch (refreshErr) {
+        console.error("[ChatPanelWithElicitation] Failed to trigger price refresh:", refreshErr);
+        // Don't show error toast - the trip was created successfully
       }
     } catch (err) {
       console.error("[ChatPanelWithElicitation] Elicitation submission failed:", err);

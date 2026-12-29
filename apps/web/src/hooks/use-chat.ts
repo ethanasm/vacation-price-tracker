@@ -8,6 +8,7 @@ import type {
   ChatMessage,
   ConversationDetailResponse,
   ElicitationData,
+  ElicitationOutcome,
   ToolCall,
   ToolResult,
   UseChatOptions,
@@ -572,12 +573,13 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
    * - Tool results from elicitation go into standalone tool messages
    */
   const processElicitationResponse = useCallback(
-    async (response: Response): Promise<{ tripId: string | null }> => {
+    async (response: Response): Promise<ElicitationOutcome> => {
       if (!response.body) {
         throw new Error("Response body is empty");
       }
 
       let tripId: string | null = null;
+      let asksAgain = false;
       let assistantMessageId: string | null = null;
       let assistantMessageCreated = false;
 
@@ -752,13 +754,21 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
             case "error": {
               const chunkError = errorFromChunk(chunk);
               noteDailyLimit(chunkError);
+              // The trip exists even when the reply about it broke off.
+              if (tripId) return { tripId, asksAgain };
               throw chunkError;
+            }
+
+            case "elicitation": {
+              asksAgain = true;
+              onElicitationRef.current?.(chunk.elicitation);
+              break;
             }
           }
         }
       }
 
-      return { tripId };
+      return { tripId, asksAgain };
     },
     [noteDailyLimit]
   );

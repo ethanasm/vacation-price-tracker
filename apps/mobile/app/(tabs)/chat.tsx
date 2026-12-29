@@ -9,11 +9,16 @@ import {
   Platform,
   StyleSheet,
 } from 'react-native';
+import { useIsFocused, useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, Send } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
-import { parseSseChunk, initSseState, type SseState } from '@/lib/chat-stream';
+import type { TripCreate } from '@/lib/api/client';
+import { parseSseChunk, initSseState, type ChatFormRequest, type SseState } from '@/lib/chat-stream';
+import { TRIP_FORM_COMPONENT, refilledForm, setChatTripForm } from '@/lib/chat-trip-form';
+import { invalidateTripLists } from '@/lib/trip-queries';
 import {
   dailyLimitFromError,
   errorFromChunk,
@@ -77,6 +82,8 @@ export default function ChatScreen(): React.JSX.Element {
   const gutter = PAGE_GUTTER[widthClass];
   const glass = useGlassEnabled();
   const api = useApiClient();
+  const router = useRouter();
+  const queryClient = useQueryClient();
 
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [input, setInput] = React.useState('');
@@ -85,6 +92,11 @@ export default function ChatScreen(): React.JSX.Element {
   // until it resets. In memory only, so it also clears when the app restarts.
   const [dailyLimit, setDailyLimit] = React.useState<DailyLimit | null>(null);
   const scrollRef = React.useRef<ScrollViewInstance>(null);
+  // The trip form the assistant is waiting on; the next message drops it.
+  const [form, setForm] = React.useState<ChatFormRequest | null>(null);
+  // A form that arrives while another tab is showing waits behind its button.
+  const focusedRef = React.useRef(true);
+  focusedRef.current = useIsFocused();
   const threadIdRef = React.useRef<string | undefined>(undefined);
 
   React.useEffect(() => {
@@ -97,39 +109,38 @@ export default function ChatScreen(): React.JSX.Element {
     return () => clearTimeout(timer);
   }, [dailyLimit]);
 
-  const send = React.useCallback(
-    async (raw: string) => {
-      const message = raw.trim();
-      if (!message || busy || dailyLimit) return;
-      setInput('');
+  /**
+   * Streams one assistant reply into the bubble `assistantId`. `open` starts
+   * the request; its refusals are shown in the thread like a broken stream.
+   */
+  const streamReply = React.useCallback(
+    async (assistantId: string, open: () => Promise<Response>): Promise<SseState> => {
       setBusy(true);
-
-      const userId = nextId();
-      const assistantId = nextId();
-      setMessages((prev) => [
-        ...prev,
-        { id: userId, role: 'user', text: message },
-        { id: assistantId, role: 'assistant', text: '' },
-      ]);
+      setMessages((prev) => [...prev, { id: assistantId, role: 'assistant', text: '' }]);
 
       const fail = (text: string): void =>
         setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text, failed: true } : m)));
+      const dropEmptyReply = (): void =>
+        setMessages((prev) => prev.filter((m) => m.id !== assistantId || Boolean(m.text)));
       // The limit shows as its own notice, so an empty reply bubble goes away;
       // anything already streamed into it stays.
       const limitReached = (limit: DailyLimit): void => {
         setDailyLimit(limit);
-        setMessages((prev) => prev.filter((m) => m.id !== assistantId || Boolean(m.text)));
+        dropEmptyReply();
       };
 
       const toolCount = { current: 0 };
       let state = initSseState();
       const ingest = (chunk: string): void => {
         state = parseSseChunk(state, chunk);
+        // Persist the backend conversation id so the next turn threads into the
+        // same server-side conversation (multi-turn context).
+        if (state.threadId) threadIdRef.current = state.threadId;
         setMessages((prev) => applyState(prev, assistantId, state, toolCount));
       };
 
       try {
-        const res = await api.sendChatMessage({ message, thread_id: threadIdRef.current });
+        const res = await open();
         const body = res.body as ReadableStream<Uint8Array> | null;
         if (body && typeof body.getReader === 'function') {
           const reader = body.getReader();
@@ -144,16 +155,16 @@ export default function ChatScreen(): React.JSX.Element {
           // Platforms without a streaming body (web/test): read once.
           ingest(await res.text());
         }
-        // Persist the backend conversation id so the next turn threads into the
-        // same server-side conversation (multi-turn context).
-        if (state.threadId) threadIdRef.current = state.threadId;
         // An error chunk: the daily limit ran out mid-conversation (its own
         // notice), or an ordinary failure (the server's sentence, when nothing
         // else was said).
         const streamLimit = state.error ? dailyLimitFromError(errorFromChunk(state.error)) : null;
         if (streamLimit) {
           limitReached(streamLimit);
-        } else if (!state.text && state.toolCalls.length === 0) {
+        } else if (state.form && threadIdRef.current) {
+          // The form is the reply.
+          dropEmptyReply();
+        } else if (!state.text && (state.form || state.toolCalls.length === 0)) {
           fail(state.error?.error || 'Sorry, I could not generate a reply just now.');
         }
       } catch (err) {
@@ -169,8 +180,72 @@ export default function ChatScreen(): React.JSX.Element {
       } finally {
         setBusy(false);
       }
+      return state;
     },
-    [api, busy, dailyLimit],
+    [],
+  );
+
+  /**
+   * Answers the assistant's form. Rejects when the server refused it, so the
+   * form stays open with the reason; once taken, the reply streams in here.
+   */
+  const submitForm = React.useCallback(
+    async (request: ChatFormRequest, trip: TripCreate): Promise<void> => {
+      let res: Response;
+      try {
+        res = await api.submitChatForm(request.toolCallId, {
+          thread_id: threadIdRef.current ?? '',
+          tool_name: request.toolName,
+          data: trip,
+        });
+      } catch (err) {
+        const limit = dailyLimitFromError(err);
+        if (limit) setDailyLimit(limit);
+        throw err;
+      }
+      setForm(null);
+      void streamReply(nextId(), async () => res).then((state) => {
+        void invalidateTripLists(queryClient);
+        // Fetch the first prices now, as web does. The trip exists either way.
+        if (state.createdTripId) {
+          api.refreshTrip(state.createdTripId).catch(() => undefined);
+          return;
+        }
+        // Not created: offer the form the assistant asked for next, or the same
+        // one as the user left it. Its button shows under the reply saying why.
+        setForm(state.form?.component === TRIP_FORM_COMPONENT ? state.form : refilledForm(request, trip));
+      });
+    },
+    [api, queryClient, streamReply],
+  );
+
+  const openForm = React.useCallback(
+    (request: ChatFormRequest): void => {
+      setChatTripForm({ prefilled: request.prefilled, submit: (trip) => submitForm(request, trip) });
+      router.push('/trip/new?from=chat');
+    },
+    [router, submitForm],
+  );
+
+  const send = React.useCallback(
+    async (raw: string) => {
+      const message = raw.trim();
+      if (!message || busy || dailyLimit) return;
+      setInput('');
+      setForm(null);
+      setMessages((prev) => [...prev, { id: nextId(), role: 'user', text: message }]);
+
+      const state = await streamReply(nextId(), () =>
+        api.sendChatMessage({ message, thread_id: threadIdRef.current }),
+      );
+      if (state.createdTripId) void invalidateTripLists(queryClient);
+      // Without a conversation there is nothing to send the form to.
+      if (state.form?.component === TRIP_FORM_COMPONENT && threadIdRef.current) {
+        setForm(state.form);
+        if (focusedRef.current) openForm(state.form);
+      }
+    },
+    [api, busy, dailyLimit, openForm, queryClient, streamReply],
   );
 
   const empty = messages.length === 0;
@@ -222,6 +297,17 @@ export default function ChatScreen(): React.JSX.Element {
                     failed={m.failed}
                   />
                 ))}
+                {form ? (
+                  // Closing the form leaves this way back to it.
+                  <View style={styles.formCard}>
+                    <Button
+                      testID="chat-open-trip-form"
+                      label="Fill in trip details"
+                      variant="secondary"
+                      onPress={() => openForm(form)}
+                    />
+                  </View>
+                ) : null}
               </View>
             )}
           </View>
@@ -291,6 +377,7 @@ const styles = StyleSheet.create({
   thread: { paddingVertical: 16, flexGrow: 1 },
   column: { width: '100%', maxWidth: 760, alignSelf: 'center' },
   messages: { gap: 10 },
+  formCard: { alignSelf: 'flex-start' },
   emptyState: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 8 },
   inputBar: { paddingTop: 10, paddingBottom: 10 },
   limitNotice: { borderWidth: 2, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 10 },

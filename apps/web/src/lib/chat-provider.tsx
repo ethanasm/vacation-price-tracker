@@ -12,6 +12,7 @@ import { useChat } from "../hooks/use-chat";
 import type {
   ChatMessage,
   ElicitationData,
+  ElicitationOutcome,
   ToolCall,
   ToolResult,
   UseChatOptions,
@@ -43,7 +44,7 @@ interface ChatContextValue {
   switchThread: (threadId: string) => Promise<void>;
   startNewThread: () => void;
   /** Process a streaming response from an elicitation submission */
-  processElicitationResponse: (response: Response) => Promise<{ tripId: string | null }>;
+  processElicitationResponse: (response: Response) => Promise<ElicitationOutcome>;
 }
 
 const ChatContext = createContext<ChatContextValue | undefined>(undefined);

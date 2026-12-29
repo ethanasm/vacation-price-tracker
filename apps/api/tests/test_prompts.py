@@ -437,3 +437,18 @@ def test_insights_summary_prompt_names_the_ref_format_and_forbids_forecasts():
     assert "buy_now" in INSIGHTS_SUMMARY_PROMPT and "good_price" in INSIGHTS_SUMMARY_PROMPT
     assert "no markdown" in INSIGHTS_SUMMARY_PROMPT
     assert "{" not in INSIGHTS_SUMMARY_PROMPT  # no format placeholders: user text is never interpolated
+
+
+def test_build_user_context_names_every_stop_of_a_multi_city_trip(sample_user: User, sample_trip: Trip):
+    routes = {str(sample_trip.id): "SFO → BER → MUC → SFO"}
+    assert "SFO → BER → MUC → SFO" in build_user_context(sample_user, trips=[sample_trip], trip_routes=routes)
+    sample_trip.status = TripStatus.PAUSED
+    assert "SFO → BER → MUC → SFO" in build_user_context(sample_user, trips=[sample_trip], trip_routes=routes)
+
+
+def test_build_user_context_says_a_trip_is_one_way(sample_user: User, sample_trip: Trip):
+    sample_trip.is_round_trip = False
+    sample_trip.return_date = None
+    context = build_user_context(sample_user, trips=[sample_trip])
+    assert "2026-03-15, one-way" in context
+    assert "None" not in context

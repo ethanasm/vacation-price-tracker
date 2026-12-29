@@ -214,13 +214,18 @@ def _purchases_suffix(trip: "Trip", bought: "tuple[BoughtSide, ...]") -> str:
 
 
 def _format_trip_line(
-    trip: "Trip", price: float | None = None, bought: "tuple[BoughtSide, ...]" = ()
+    trip: "Trip",
+    price: float | None = None,
+    bought: "tuple[BoughtSide, ...]" = (),
+    route: str | None = None,
 ) -> str:
-    """Format a single trip as a context line."""
+    """Format a single trip as a context line. ``route`` names every stop of a multi-city trip."""
+    route = route or f"{trip.origin_airport} → {trip.destination_code}"
+    dates = f"{trip.depart_date} to {trip.return_date}" if trip.return_date else f"{trip.depart_date}, one-way"
     price_str = f" - Current price: ${price:,.2f}" if price else ""
     return (
-        f"- **{trip.name}** (ID: `{trip.id}`): {trip.origin_airport} → {trip.destination_code}, "
-        f"{trip.depart_date} to {trip.return_date}{price_str}{_purchases_suffix(trip, bought)}"
+        f"- **{trip.name}** (ID: `{trip.id}`): {route}, "
+        f"{dates}{price_str}{_purchases_suffix(trip, bought)}"
     )
 
 
@@ -228,9 +233,11 @@ def _format_trips_section(
     trips: list["Trip"],
     trip_prices: dict[str, float],
     trip_purchases: TripPurchases | None = None,
+    trip_routes: dict[str, str] | None = None,
 ) -> list[str]:
     """Format the trips section of user context."""
     trip_purchases = trip_purchases or {}
+    trip_routes = trip_routes or {}
     active_trips = [t for t in trips if t.status.value == "active"]
     paused_trips = [t for t in trips if t.status.value == "paused"]
     parts = [f"\n### User's Trips ({len(trips)} total)"]
@@ -239,12 +246,19 @@ def _format_trips_section(
         parts.append("\n**Active Trips:**")
         for trip in active_trips:
             trip_id = str(trip.id)
-            parts.append(_format_trip_line(trip, trip_prices.get(trip_id), trip_purchases.get(trip_id, ())))
+            parts.append(
+                _format_trip_line(
+                    trip, trip_prices.get(trip_id), trip_purchases.get(trip_id, ()), trip_routes.get(trip_id)
+                )
+            )
 
     if paused_trips:
         parts.append("\n**Paused Trips:**")
         for trip in paused_trips:
-            parts.append(_format_trip_line(trip, bought=trip_purchases.get(str(trip.id), ())))
+            trip_id = str(trip.id)
+            parts.append(
+                _format_trip_line(trip, bought=trip_purchases.get(trip_id, ()), route=trip_routes.get(trip_id))
+            )
 
     remaining_slots = 10 - len(trips)
     if remaining_slots <= 3:
@@ -258,6 +272,7 @@ def build_user_context(
     trips: list["Trip"] | None = None,
     trip_prices: dict[str, float] | None = None,
     trip_purchases: TripPurchases | None = None,
+    trip_routes: dict[str, str] | None = None,
 ) -> str:
     """
     Build the user context section of the system prompt.
@@ -267,6 +282,7 @@ def build_user_context(
         trips: Optional list of user's trips (for context about existing trips)
         trip_prices: Optional dict mapping trip_id to current price
         trip_purchases: Optional dict mapping trip_id to the sides bought
+        trip_routes: Optional dict mapping trip_id to its airports in order
 
     Returns:
         Formatted user context string to inject into the system prompt
@@ -279,7 +295,7 @@ def build_user_context(
     ]
 
     if trips:
-        context_parts.extend(_format_trips_section(trips, trip_prices, trip_purchases))
+        context_parts.extend(_format_trips_section(trips, trip_prices, trip_purchases, trip_routes))
     else:
         context_parts.append("\n### User's Trips")
         context_parts.append("- No trips created yet")
@@ -292,6 +308,7 @@ def build_system_prompt(
     trips: list["Trip"] | None = None,
     trip_prices: dict[str, float] | None = None,
     trip_purchases: TripPurchases | None = None,
+    trip_routes: dict[str, str] | None = None,
 ) -> str:
     """
     Build the complete system prompt with user context.
@@ -301,11 +318,12 @@ def build_system_prompt(
         trips: Optional list of user's trips
         trip_prices: Optional dict mapping trip_id to current price
         trip_purchases: Optional dict mapping trip_id to the sides bought
+        trip_routes: Optional dict mapping trip_id to its airports in order
 
     Returns:
         Complete system prompt string
     """
-    user_context = build_user_context(user, trips, trip_prices, trip_purchases)
+    user_context = build_user_context(user, trips, trip_prices, trip_purchases, trip_routes)
     return TRAVEL_ASSISTANT_PROMPT.format(user_context=user_context)
 
 

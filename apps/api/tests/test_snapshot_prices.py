@@ -110,7 +110,7 @@ async def test_chat_context_prices_use_stay_totals(test_session):
     test_session.add(mixed_basis_snapshot(trip.id))
     await test_session.commit()
 
-    _, prices, _ = await _get_user_trips_for_context(user.id, test_session)
+    _, prices, _, _ = await _get_user_trips_for_context(user.id, test_session)
 
     assert prices == {str(trip.id): 749.39}
 
@@ -468,7 +468,7 @@ async def test_chat_context_ignores_excluded_offers(test_session):
     test_session.add(plain)
     await test_session.commit()
 
-    _, prices, _ = await _get_user_trips_for_context(user.id, test_session)
+    _, prices, _, _ = await _get_user_trips_for_context(user.id, test_session)
 
     assert prices == {str(trip.id): 550.0, str(other.id): 500.0}
 
@@ -592,7 +592,7 @@ async def test_chat_context_drops_a_bought_side(test_session):
     )
     await test_session.commit()
 
-    _, prices, _ = await _get_user_trips_for_context(user.id, test_session)
+    _, prices, _, _ = await _get_user_trips_for_context(user.id, test_session)
 
     assert prices == {str(trip.id): 200.0}
 
@@ -607,7 +607,7 @@ async def test_chat_context_returns_the_trip_purchases(test_session):
     )
     await test_session.commit()
 
-    _, _, purchases = await _get_user_trips_for_context(user.id, test_session)
+    _, _, purchases, _ = await _get_user_trips_for_context(user.id, test_session)
 
     [side] = purchases[str(trip.id)]
     assert (side.kind, side.price, side.purchased_on) == ("hotel", Decimal("900"), date(2026, 8, 2))

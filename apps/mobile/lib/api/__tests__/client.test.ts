@@ -969,6 +969,39 @@ test('sendChatMessage POSTs the message and returns the raw streaming response',
   assert.equal(await res.text(), 'data: {"type":"done"}\n\n');
 });
 
+test('submitChatForm POSTs the form as the tool call\'s answer and returns the raw stream', async () => {
+  let seenUrl = '';
+  let seenBody = '';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seenUrl = String(url);
+      seenBody = String(init?.body);
+      return new Response('data: {"type":"done"}\n\n', { status: 200 });
+    },
+  });
+  const body = { thread_id: 't1', tool_name: 'create_trip', data: { name: 'Hawaii' } };
+  const res = await client.submitChatForm('call/1', body);
+  assert.equal(seenUrl, 'https://api.test/v1/chat/elicitation/call%2F1');
+  assert.deepEqual(JSON.parse(seenBody), body);
+  assert.equal(await res.text(), 'data: {"type":"done"}\n\n');
+});
+
+test('submitChatForm throws a refusal with the server detail', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async () => jsonResponse({ title: 'Not found', detail: 'Conversation not found' }, 404),
+  });
+  await assert.rejects(
+    () => client.submitChatForm('c', { thread_id: 't1', tool_name: 'create_trip', data: {} }),
+    (err: unknown) => err instanceof ApiError && err.status === 404 && err.detail === 'Conversation not found',
+  );
+});
+
 test('sendChatMessage throws the daily assistant limit as an ApiError with limit and retryAfter', async () => {
   const client = createApiClient({
     baseUrl: 'https://api.test',

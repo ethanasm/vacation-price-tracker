@@ -118,6 +118,12 @@ export interface ElicitationChunk {
   elicitation: ElicitationData;
 }
 
+/** What came of a submitted form: the trip it made, or the assistant asking for another form. */
+export interface ElicitationOutcome {
+  tripId: string | null;
+  asksAgain: boolean;
+}
+
 export type ChatChunk = ContentChunk | ToolCallChunk | ToolResultChunk | RateLimitChunk | ErrorChunk | DoneChunk | ElicitationChunk;
 
 export interface SendMessageOptions {
@@ -152,7 +158,7 @@ export interface UseChatReturn {
   switchThread: (threadId: string) => Promise<void>;
   startNewThread: () => void;
   /** Process a streaming response from an elicitation submission */
-  processElicitationResponse: (response: Response) => Promise<{ tripId: string | null }>;
+  processElicitationResponse: (response: Response) => Promise<ElicitationOutcome>;
 }
 
 /**

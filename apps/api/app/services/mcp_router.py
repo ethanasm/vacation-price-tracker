@@ -386,6 +386,8 @@ class MCPRouter:
         Returns:
             ToolResult with success status and data/error.
         """
+        # A form sends null for a field left empty (a one-way trip's return date): the same as not sending it.
+        arguments = {name: value for name, value in arguments.items() if value is not None}
         user_display = user_id[:8] + "..." if len(user_id) > 8 else user_id
         logger.info(
             "Executing tool: %s for user: %s",
