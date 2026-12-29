@@ -520,7 +520,9 @@ fare doesn't price. All of these are Google's exact fares for the party, no
 estimate.
 Hotel prefs carry `check_in`/`check_out` (default: first and last flight dates,
 `stay_dates` in `services/trip_legs.py`), and insights match a hotel series on
-that stay.
+that stay. Each snapshot records the nights it priced
+(`raw_data.hotels.check_in`/`check_out`); one that recorded none was priced for
+the flight dates, so a trip with its own hotel dates doesn't compare with it.
 
 **Flight numbers are not structured** — they are encoded in the Skiplagged `id`
 field (e.g. `SFO-CDG-2026-06-15-2026-06-22-trip=AC744-LH6825,TS251-AC401-AC741`)

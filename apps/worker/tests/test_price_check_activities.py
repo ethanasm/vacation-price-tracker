@@ -2655,15 +2655,30 @@ async def test_load_trip_details_gives_the_stay_dates(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_hotel_search_uses_check_in_and_check_out(monkeypatch):
+async def test_hotel_prices_are_for_the_check_in_and_check_out(monkeypatch):
     from unittest.mock import AsyncMock, patch
 
-    from app.schemas.hotel_search import HotelSearchResult
+    from app.schemas.hotel_search import HotelSearchHotel, HotelSearchResult
+    from app.schemas.skiplagged import SkiplaggedHotelDetail
 
     client = AsyncMock()
     client.search_hotels_all = AsyncMock(
         return_value=HotelSearchResult(
-            hotels=[], city="Tokyo", checkin="2027-05-05", checkout="2027-05-10", total_results=0, success=True
+            hotels=[HotelSearchHotel(id="hotel_1", name="Stay", price_per_night=100, price_currency="USD")],
+            city="Tokyo",
+            checkin="2027-05-05",
+            checkout="2027-05-10",
+            total_results=1,
+            success=True,
+        )
+    )
+    client.get_hotel_details = AsyncMock(
+        return_value=SkiplaggedHotelDetail(
+            hotelId="1",
+            hotelName="Stay",
+            totalPriceInDollars=500,
+            checkinDate="2027-05-05",
+            checkoutDate="2027-05-10",
         )
     )
     trip = _trip_details()
@@ -2671,10 +2686,13 @@ async def test_hotel_search_uses_check_in_and_check_out(monkeypatch):
     monkeypatch.setattr(pc.settings, "mock_skiplagged_api", False)
 
     with patch("worker.activities.price_check.SkiplaggedClient", return_value=client):
-        await pc.fetch_hotels_activity(trip)
+        result = await pc.fetch_hotels_activity(trip)
 
-    kwargs = client.search_hotels_all.await_args.kwargs
-    assert (kwargs["checkin"], kwargs["checkout"]) == ("2027-05-05", "2027-05-10")
+    # The details call sets the saved price, so it must ask for the same nights.
+    for call in (client.search_hotels_all, client.get_hotel_details):
+        kwargs = call.await_args.kwargs
+        assert (kwargs["checkin"], kwargs["checkout"]) == ("2027-05-05", "2027-05-10")
+    assert (result["raw"]["check_in"], result["raw"]["check_out"]) == ("2027-05-05", "2027-05-10")
 
 
 def _totals_payload(trip_id, ticket_id, leg_ids, *, key="k1", search="s1", prices=("5490", "5510")):

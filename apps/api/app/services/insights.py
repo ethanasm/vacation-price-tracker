@@ -90,10 +90,12 @@ class Signature:
     return_: date | None
     # The flights priced (``price_snapshots.flight_basis_key``); None before tickets.
     basis_key: str | None = None
-    # The hotel stay. On a snapshot, from its hotel search (None: unknown, and the
-    # hotel side reads depart and return instead); on a trip, its stay dates.
+    # The hotel stay. On a snapshot, the nights it priced (None: not recorded, and
+    # the hotel side reads the flight dates instead); on a trip, its stay dates.
     check_in: date | None = None
     check_out: date | None = None
+    # On a trip only: its last flight's date, which ``return_`` hides on a multi-city trip.
+    last_date: date | None = None
 
 
 class _TripShape(Protocol):
@@ -128,6 +130,15 @@ def _search_url(raw_data: object, section: str) -> str | None:
     data = raw_data.get(section)
     url = data.get("searchUrl") if isinstance(data, dict) else None
     return url if isinstance(url, str) else None
+
+
+def recorded_stay(raw_data: object) -> tuple[date | None, date | None]:
+    """The nights a snapshot's hotels were priced for: saved with it, else from its search URL."""
+    hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
+    if isinstance(hotels, dict) and (check_in := _iso_date(hotels.get("check_in"))) is not None:
+        return check_in, _iso_date(hotels.get("check_out"))
+    url = _HOTELS_URL.search(_search_url(raw_data, "hotels") or "")
+    return (_iso_date(url.group(1)), _iso_date(url.group(2))) if url else (None, None)
 
 
 def _first_known(*values: Any) -> Any:
@@ -168,6 +179,7 @@ def snapshot_signature(
 
     flights_url = _FLIGHTS_URL.search(_search_url(raw_data, "flights") or "")
     hotels_url = _HOTELS_URL.search(_search_url(raw_data, "hotels") or "")
+    check_in, check_out = recorded_stay(raw_data)
     return Signature(
         origin=_first_known(origin, flights_url and flights_url.group(1).upper()),
         destination=_first_known(destination, flights_url and flights_url.group(2).upper()),
@@ -176,8 +188,8 @@ def snapshot_signature(
         ),
         return_=_first_known(return_, NO_RETURN if one_way else None, hotels_url and _iso_date(hotels_url.group(2))),
         basis_key=basis_key,
-        check_in=_iso_date(hotels_url.group(1)) if hotels_url else None,
-        check_out=_iso_date(hotels_url.group(2)) if hotels_url else None,
+        check_in=check_in,
+        check_out=check_out,
     )
 
 
@@ -197,6 +209,7 @@ def trip_signature(
         basis_key=basis_key,
         check_in=stay[0] if stay else None,
         check_out=stay[1] if stay else None,
+        last_date=trip.return_date,
     )
 
 
@@ -229,9 +242,15 @@ def matches(snapshot_sig: Signature, trip_sig: Signature, kind: OfferKind) -> bo
 
 
 def _same_stay(snapshot_sig: Signature, trip_sig: Signature) -> bool:
-    """The snapshot's hotel stay against the trip's; a snapshot without one uses its dates."""
-    check_in = snapshot_sig.check_in or snapshot_sig.depart
-    check_out = snapshot_sig.check_out or snapshot_sig.return_
+    """The snapshot's hotel stay against the trip's.
+
+    A snapshot that recorded none was priced for the flight dates, whatever the
+    trip's stay was (the worker's bug until 2026-12-29): its own when known,
+    else the trip's.
+    """
+    flown_back = snapshot_sig.return_ if snapshot_sig.return_ != NO_RETURN else None
+    check_in = snapshot_sig.check_in or snapshot_sig.depart or trip_sig.depart
+    check_out = snapshot_sig.check_out or flown_back or trip_sig.last_date
     if not _same(check_in, trip_sig.check_in):
         return False
     return trip_sig.check_out is None or _same(check_out, trip_sig.check_out)
@@ -246,10 +265,13 @@ def current_run(points: Sequence[SidePoint], trip_sig: Signature, kind: OfferKin
     """The newest points that answer the trip's current search, in time order.
 
     Walks newest first and stops at the first point whose known fields differ.
+    A check that recorded no stay and priced no hotel is a gap in the hotel
+    series, not its end.
     """
     run: list[SidePoint] = []
     for point in sorted(points, key=lambda p: as_utc(p[0]), reverse=True):
-        if not matches(point[2], trip_sig, kind):
+        no_hotels = kind == "hotel" and point[1] is None and point[2].check_in is None
+        if not no_hotels and not matches(point[2], trip_sig, kind):
             break
         run.append(point)
     run.reverse()

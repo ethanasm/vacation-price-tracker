@@ -1,5 +1,6 @@
 """Tests for the pure per-side buy-now/wait reads behind the home insights."""
 
+import dataclasses
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -198,7 +199,9 @@ class _Trip:
 
 
 def test_trip_signature_round_trip_and_one_way():
-    assert trip_signature(_Trip()) == Signature("SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8))
+    assert trip_signature(_Trip()) == Signature(
+        "SFO", "LAX", date(2027, 3, 1), date(2027, 3, 8), last_date=date(2027, 3, 8)
+    )
     assert trip_signature(_Trip(is_round_trip=False)).return_ == NO_RETURN
     assert trip_signature(_Trip(return_date=None)).return_ == NO_RETURN
 
@@ -660,3 +663,41 @@ def test_a_snapshot_without_a_stay_falls_back_to_its_dates():
 
     assert matches(Signature("SFO", "HNL", MAY4, MAY18), trip, "hotel")
     assert not matches(Signature("SFO", "HNL", MAY5, MAY18), trip, "hotel")
+
+
+def test_a_snapshot_reads_the_stay_it_recorded():
+    raw = {"hotels": {"provider": "skiplagged", "check_in": "2027-05-05", "check_out": "2027-05-10"}}
+
+    sig = snapshot_signature(raw, [])
+
+    assert (sig.check_in, sig.check_out) == (MAY5, MAY10)
+
+
+def test_a_snapshot_that_recorded_no_stay_was_priced_for_the_flight_dates():
+    unknown = Signature(None, "NRT", None, None)
+    # Multi-city: ``return_`` is NO_RETURN, so only ``last_date`` knows the last flight.
+    default = Signature("SFO", "NRT", MAY4, NO_RETURN, check_in=MAY4, check_out=MAY18, last_date=MAY18)
+    own_check_in = dataclasses.replace(default, check_in=MAY5)
+    own_check_out = dataclasses.replace(default, check_out=MAY10)
+
+    assert matches(unknown, default, "hotel")
+    assert matches(dataclasses.replace(unknown, return_=NO_RETURN), default, "hotel")
+    assert not matches(unknown, own_check_in, "hotel")
+    assert not matches(unknown, own_check_out, "hotel")
+
+
+def test_a_check_without_hotels_is_a_gap_in_a_stay_series_not_its_end():
+    trip = Signature("SFO", "NRT", MAY4, MAY18, check_in=MAY5, check_out=MAY10, last_date=MAY18)
+    unrecorded = Signature("SFO", "NRT", MAY4, MAY18)
+    recorded = dataclasses.replace(unrecorded, check_in=MAY5, check_out=MAY10)
+    points = [
+        (datetime(2027, 1, day, tzinfo=UTC), price, sig)
+        for day, price, sig in (
+            (1, Decimal(900), unrecorded),
+            (2, Decimal(500), recorded),
+            (3, None, unrecorded),
+            (4, Decimal(510), recorded),
+        )
+    ]
+
+    assert [p[1] for p in current_run(points, trip, "hotel")] == [Decimal(500), None, Decimal(510)]

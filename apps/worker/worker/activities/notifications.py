@@ -29,6 +29,7 @@ from app.models.trip import Trip
 from app.models.user import User
 from app.services.email_render import DigestTrip, render_daily_digest
 from app.services.excluded_offers import Exclusions, load_trip_exclusions
+from app.services.insights import recorded_stay
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
 from app.services.ticket_fares import current_fares, same_search
@@ -161,10 +162,26 @@ def _price_at_fare(
     return hotel if flight is None else flight + hotel
 
 
-async def _previous_check(session, snapshot: PriceSnapshot, threshold_type: ThresholdType) -> PriceSnapshot | None:
-    """The check before this one, unless it asked for other travelers, another cabin, stops or airlines.
+def _stay_changed(snapshot: PriceSnapshot, previous: PriceSnapshot, trip: Trip) -> bool:
+    """Whether the two checks priced a hotel for different nights.
 
-    Its fare then answers another question. The hotel's price does not depend on them.
+    A check that recorded no stay priced the trip's flight dates, whatever its
+    hotel dates were. One without hotels now has nothing to compare.
+    """
+    stay = recorded_stay(snapshot.raw_data)
+    if stay[0] is None:
+        return False
+    before = recorded_stay(previous.raw_data)
+    return stay != (before if before[0] is not None else (trip.depart_date, trip.return_date))
+
+
+async def _previous_check(
+    session, snapshot: PriceSnapshot, threshold_type: ThresholdType, trip: Trip
+) -> PriceSnapshot | None:
+    """The check before this one, unless it answers another question.
+
+    That is a hotel priced for other nights, or a fare for other travelers,
+    another cabin, stops or airlines. Each only matters to a rule that counts it.
     """
     previous = (
         await session.execute(
@@ -174,7 +191,15 @@ async def _previous_check(session, snapshot: PriceSnapshot, threshold_type: Thre
             .limit(1)
         )
     ).scalar_one_or_none()
-    if previous is None or threshold_type == ThresholdType.HOTEL_TOTAL:
+    if previous is None:
+        return None
+    if threshold_type != ThresholdType.FLIGHT_TOTAL and _stay_changed(snapshot, previous, trip):
+        logger.info(
+            "Skipping drop comparison across a hotel stay change",
+            extra={"event": "notifications.evaluate.stay_changed", "trip_id": str(snapshot.trip_id)},
+        )
+        return None
+    if threshold_type == ThresholdType.HOTEL_TOTAL:
         return previous
     return previous if await same_search(session, previous.id, snapshot.id) else None
 
@@ -287,7 +312,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         if price is None or _is_partial_trip_total(snapshot, trip, threshold_type, exclusions):
             return False
 
-        previous = await _previous_check(session, snapshot, threshold_type)
+        previous = await _previous_check(session, snapshot, threshold_type, trip)
         # The previous snapshot is read with today's purchases too, so buying
         # a side never reads as a drop in what's left.
         same_flights = await _fare_for_same_flights(session, snapshot, previous)
