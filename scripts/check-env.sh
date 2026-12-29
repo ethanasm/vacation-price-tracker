@@ -1,5 +1,5 @@
 #!/bin/bash
-# Validates required environment variables for Phase 1
+# Validates the environment variables local development needs
 set -e
 
 RED='\033[0;31m'
@@ -27,8 +27,7 @@ REQUIRED_VARS=(
     "GOOGLE_CLIENT_ID"
     "GOOGLE_CLIENT_SECRET"
     "SECRET_KEY"
-    "AMADEUS_API_KEY"
-    "AMADEUS_API_SECRET"
+    "GROQ_API_KEY"
 )
 
 MISSING_VARS=()
@@ -61,7 +60,7 @@ fi
 echo ""
 echo "Reference:"
 echo "  - Google OAuth: https://console.cloud.google.com/apis/credentials"
-echo "  - Amadeus API:  https://developers.amadeus.com"
+echo "  - Groq API:     https://console.groq.com"
 echo "  - SECRET_KEY:   openssl rand -hex 32"
 
 exit 1

@@ -54,9 +54,10 @@ Defense-in-depth (`apps/api/app/routers/admin.py`, `core/admin_query.py`):
 | Gate | Where | Behaviour |
 |------|-------|-----------|
 | Trip creation idempotency | `apps/api/app/middleware/idempotency.py` | `X-Idempotency-Key` required for `POST /v1/trips`; stored in Redis with a 24h TTL (at-least-once safe). |
-| Skiplagged response cache | `apps/api/app/clients/skiplagged.py` | 24h Redis cache for identical route/date queries — courtesy + cost. `MOCK_SKIPLAGGED_API=true` returns mock data in dev. |
+| Per-user spend cap | `apps/api/app/core/spend.py` | One user costs at most `USER_DAILY_USD_CAP` (default $0.50) per UTC day across paid APIs. Refused when Redis is down. Accounts in `COST_CAP_EXEMPT_EMAILS` skip it. |
+| Per-user provider calls | `apps/api/app/core/spend.py` | `PROVIDER_DAILY_CALLS_PER_USER` (600) calls per day to the free flight and hotel sources, with `GOOGLE_DAILY_CALLS_PER_USER` (40) of them to Google. When only the Google share is used up, price checks ask the next source. Accounts in `COST_CAP_EXEMPT_EMAILS` skip both. Search results are not cached. `MOCK_SKIPLAGGED_API=true` returns mock data in dev. |
 | Skiplagged 429 handling | `apps/worker/worker/activities/price_check.py` | The tracking worker backs off on 429 and writes a **partial** snapshot rather than failing the run. |
-| Post-fetch filtering | worker | Airline / room-type / view filters are applied in-memory (Skiplagged supports neither), bounded by `max_pages=4` (~300 results). |
+| Post-fetch filtering | worker | Airline, room-type and view filters are applied in-memory. Skiplagged flight searches are bounded by `max_pages=4` (~300 results) and hotel searches by its cap of 100 results. |
 
 ---
 
