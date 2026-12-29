@@ -40,7 +40,7 @@ export interface LegRowsTrip {
 
 export interface LegRowsProps {
   trip: LegRowsTrip;
-  /** The leg whose pick or grouping is being saved: its options are locked. */
+  /** The leg whose pick or grouping is being saved: every option is locked until it is. */
   busyLegId: string | null;
   onPick: (legId: string, key: string | null) => void;
   onGrouping: (legId: string, separate: boolean) => void;
@@ -269,7 +269,8 @@ export function LegRows({
         // This list was priced for another pick: it is the old one until the new prices land.
         const updating = pricingListText(leg, ticket, outbound?.picked_label);
         const findingSeparate = Boolean(ticket && oneWayLoading[ticket.id]) && !leg.board?.one_way_listed;
-        const busy = busyLegId === leg.id;
+        // One save at a time: two answers could land out of order.
+        const busy = busyLegId !== null;
         const grouping = groupingAction(ticket);
 
         return (

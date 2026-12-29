@@ -105,7 +105,7 @@ import { todayIso } from '@/lib/trip-form';
 import { pickLabel, sideRowCount, stayNights, tripFacts, tripLayout, type TripPanel } from '@/lib/trip-layout';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
-import { invalidateTrip, purchaseChanged, refreshTripDetail } from '@/lib/trip-queries';
+import { invalidateTrip, purchaseChanged, refreshTripDetail, storeTripDetail } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
@@ -250,7 +250,8 @@ export default function TripDetailScreen(): React.JSX.Element {
     );
   }
 
-  if (query.isError || !query.data) {
+  // A failed re-read keeps the trip already on screen.
+  if (!query.data) {
     return (
       <TripStatusScreen onBack={() => router.back()}>
         <View style={[styles.panel, styles.emptyBox, { backgroundColor: c.surface }]}>
@@ -435,22 +436,9 @@ function TripDetailBody({
       change.separate === undefined
         ? api.pickFlight(trip.id, change.legId, change.key ?? null)
         : api.setLegGrouping(trip.id, change.legId, change.separate),
-    onMutate: async (change) => {
-      const queryKey = ['trip', trip.id];
-      // A read already on its way would put the old pick back.
-      await queryClient.cancelQueries({ queryKey, exact: true });
-      const { legId, key } = change;
-      if (change.separate !== undefined) return;
-      queryClient.setQueryData<TripDetailResponse>(queryKey, (current) =>
-        current ? { ...current, trip: withPick(current.trip, legId, key ?? null) } : current,
-      );
-    },
-    onSuccess: async (data) => {
-      await queryClient.cancelQueries({ queryKey: ['trip', trip.id], exact: true });
-      queryClient.setQueryData(['trip', trip.id], data);
-    },
+    onSuccess: (data) => storeTripDetail(queryClient, trip.id, data),
     onError: (err) => {
-      // Puts back what the server has, a pick shown early included.
+      // The save may have gone through without its answer: read what the server has.
       void refreshTripDetail(queryClient, trip.id);
       if (err instanceof ApiError && err.status === 409) {
         // Picking was turned off: fall back to the combinations list at once.
@@ -461,6 +449,9 @@ function TripDetailBody({
     },
   });
   const busyLegId = legChange.isPending ? (legChange.variables?.legId ?? null) : null;
+  // The rows show the pick being saved over whatever the server last said.
+  const saving = legChange.isPending ? legChange.variables : undefined;
+  const rowsTrip = saving && saving.separate === undefined ? withPick(trip, saving.legId, saving.key ?? null) : trip;
 
   // A multi-city leg's board fills in the background on request: opening a
   // row whose board is partial or stale asks once, then the trip is
@@ -865,7 +856,7 @@ function TripDetailBody({
             </Text>
           </View>
           <LegRows
-            trip={trip}
+            trip={rowsTrip}
             busyLegId={busyLegId}
             onPick={(legId, key) => legChange.mutate({ legId, key })}
             onGrouping={(legId, separate) => legChange.mutate({ legId, separate })}
@@ -1034,8 +1025,7 @@ function TripDetailBody({
 /** Pick column beside the verdict (wf.css `.trip.full` columns). */
 const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expanded: 264, wide: 360 };
 
-/** A flat surface panel (wf.css `.panel`). */
-/** A white panel. `centered` fills the row it shares with a taller one, its content in the middle. */
+/** A flat surface panel (wf.css `.panel`). `centered` fills the row it shares with a taller one, its content in the middle. */
 function Panel({ children, centered = false }: { children: React.ReactNode; centered?: boolean }): React.JSX.Element {
   const { tokens } = useTheme();
   return (

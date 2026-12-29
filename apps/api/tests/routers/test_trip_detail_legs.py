@@ -312,3 +312,39 @@ def test_listed_price_uses_only_fares_listed_for_these_picks():
     # Rows that cannot be read are skipped.
     assert _listed("one_way", [None], ["junk", _opt("UA1", OUT, "x"), _opt("UA1", OUT, "0")]) is None
     assert _listed("one_way", [None]) is None
+
+
+@pytest.mark.asyncio
+async def test_a_pick_on_one_of_two_tickets_totals_both(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    _group(api, trip, 1, True)
+    out = [_opt("UA837", OUT, "500.00"), _opt("NH7", OUT, "550.00")]
+    await _check(test_session, trip, price="1100.00", boards=(out, [_opt("UA838", RET, "600.00")]))
+
+    detail = _pick(api, trip, 0, f"{OUT}:NH7").json()["data"]["trip"]
+
+    assert [(t["status"], t["price"]) for t in detail["tickets"]] == [("pricing", "550.00"), ("pricing", "600.00")]
+    assert detail["current_flight_price"] == "1150.00"
+
+
+@pytest.mark.asyncio
+async def test_going_back_to_an_earlier_pick_is_priced_again(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    await _check(test_session, trip)
+    _pick(api, trip, 0, f"{OUT}:UA837")
+    await _check(test_session, trip)
+    _pick(api, trip, 0, f"{OUT}:NH7")
+    await _check(test_session, trip, price="1510.00")
+
+    detail = _pick(api, trip, 0, f"{OUT}:UA837").json()["data"]["trip"]
+    assert (detail["tickets"][0]["status"], detail["tickets"][0]["price"]) == ("pricing", "1446.00")
+    assert detail["current_flight_price"] == "1446.00"
+
+    # Its check never lands: the earlier check of these flights stands, in the total too.
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    leg.picked_at = datetime.now(UTC) - timedelta(minutes=10)
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+    ticket.created_at = datetime.now(UTC) - timedelta(hours=1)
+    await test_session.commit()
+    detail = _detail(api, trip)["trip"]
+    assert (detail["tickets"][0]["status"], detail["current_flight_price"]) == ("ok", "1446.00")

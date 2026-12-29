@@ -41,7 +41,7 @@ export interface LegRowsTrip {
 
 export interface LegRowsProps {
   trip: LegRowsTrip;
-  /** The leg whose pick or grouping is being saved: its options are locked. */
+  /** The leg whose pick or grouping is being saved: every option is locked until it is. */
   busyLegId: string | null;
   onPick: (legId: string, key: string | null) => void;
   onGrouping: (legId: string, separate: boolean) => void;
@@ -267,7 +267,8 @@ export function LegRows({
         const groups = ticket ? optionGroups(ticket, leg, leg.board ?? null) : [{ label: '', priceLabel: '', separate: false, options }];
         // The one-way search has listed this leg's flights; only the one-ticket prices are still coming.
         const listed = groups.some((group) => group.separate);
-        const busy = busyLegId === leg.id;
+        // One save at a time: two answers could land out of order.
+        const busy = busyLegId !== null;
         const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
         const boardLoad = boardLoads[leg.id];

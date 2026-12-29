@@ -302,6 +302,39 @@ describe("a new pick on a round trip", () => {
     expect(toast.error).toHaveBeenCalledWith("Couldn't save that. Try again");
     await waitFor(() => expect(screen.getByTestId("leg-option-0-1")).toHaveAttribute("aria-checked", "false"));
   });
+
+  test("a pick that could not be saved is undone even when the page can't be read again", async () => {
+    await renderPage();
+    pickFlight.mockRejectedValue(new TypeError("Failed to fetch"));
+    getDetails.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-option-0-1"));
+    });
+    expect(screen.getByTestId("leg-option-0-1")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("leg-row-0")).toHaveTextContent("Cheapest today");
+  });
+
+  test("a read that lands while a pick is being saved does not hide it, and other rows wait", async () => {
+    jest.useFakeTimers();
+    const before = pricingTrip("1510.00", false);
+    getDetails.mockResolvedValue({ data: { trip: before, price_history: HISTORY } });
+    await renderPage();
+    pickFlight.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-option-0-0"));
+    });
+    const reads = getDetails.mock.calls.length;
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(getDetails.mock.calls.length).toBe(reads + 1);
+    expect(screen.getByTestId("leg-option-0-0")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("leg-row-1"));
+    fireEvent.click(screen.getByTestId("leg-option-1-0"));
+    expect(pickFlight).toHaveBeenCalledTimes(1);
+  });
 });
 
 test("shows the server message when a pick is refused", async () => {

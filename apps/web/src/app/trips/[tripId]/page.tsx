@@ -1059,6 +1059,8 @@ export default function TripDetailPage({
   // refused picking (the flag went off): the page then shows the old list.
   const [busyLegId, setBusyLegId] = useState<string | null>(null);
   const [legsRefused, setLegsRefused] = useState(false);
+  // The pick being saved. The rows show it over whatever the server last said.
+  const [pendingPick, setPendingPick] = useState<{ legId: string; key: string | null } | null>(null);
 
   const applyDetail = useCallback((data: { trip: TripDetail; price_history: PriceSnapshot[] }) => {
     setTrip(data.trip);
@@ -1074,7 +1076,7 @@ export default function TripDetailPage({
   // SSE update) over a page already on screen: a failure is a toast and the
   // current view stays. quiet is a timed poll, which tries again on its next
   // tick, so one failed read says nothing. Returns whether the read landed.
-  // A read that a pick or grouping change overtook would put the old one back: it is dropped.
+  // A read overtaken by the answer to a pick or grouping change would put the old one back: it is dropped.
   const legChanges = useRef(0);
   const fetchTripDetails = useCallback(async (showLoading = true, quiet = false): Promise<boolean> => {
     const changesBefore = legChanges.current;
@@ -1145,14 +1147,12 @@ export default function TripDetailPage({
   const legRequest = useCallback(
     async (legId: string, call: () => Promise<{ trip: TripDetail; price_history: PriceSnapshot[] }>) => {
       setBusyLegId(legId);
-      legChanges.current += 1;
       try {
         const data = await call();
         legChanges.current += 1;
         applyDetail(data);
       } catch (err) {
-        legChanges.current += 1;
-        // Puts back what the server has, a pick shown early included.
+        // The save may have gone through without its answer: read what the server has.
         void fetchTripDetails(false, true);
         if (err instanceof ApiError && err.status === 409) {
           toast.error(err.detail);
@@ -1163,13 +1163,14 @@ export default function TripDetailPage({
         }
       } finally {
         setBusyLegId(null);
+        setPendingPick(null);
       }
     },
     [applyDetail, features, fetchTripDetails],
   );
   const handlePick = useCallback(
     (legId: string, key: string | null) => {
-      setTrip((current) => current && withPick(current, legId, key));
+      setPendingPick({ legId, key });
       return legRequest(legId, () => api.trips.pickFlight(tripId, legId, key));
     },
     [legRequest, tripId],
@@ -1986,7 +1987,7 @@ export default function TripDetailPage({
                 <FlightsPaused price={trip.last_flight_price ?? null} at={trip.last_flight_price_at ?? null} />
               ) : trackFlights && (!trackHotels || offersTab === "flights") && onTicketPath ? (
                 <LegRows
-                  trip={trip}
+                  trip={pendingPick ? withPick(trip, pendingPick.legId, pendingPick.key) : trip}
                   busyLegId={busyLegId}
                   onPick={handlePick}
                   onGrouping={handleGrouping}

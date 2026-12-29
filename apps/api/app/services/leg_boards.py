@@ -184,16 +184,32 @@ def _series(history: list[Any], key: str) -> tuple[uuid.UUID | None, datetime | 
     return current, since
 
 
+def _being_priced(shape: TripShape, checked_at: datetime | None, now: datetime) -> bool:
+    """Whether a recent change still waits for its check.
+
+    A check prices every ticket together, so the whole trip waits at once.
+    ``checked_at`` is the newest check of the current flights. One from before
+    the last pick (the trip went back to flights it had earlier) does not count.
+    """
+    picked = [_aware(leg.picked_at) for leg in shape.legs if leg.picked_at is not None]
+    changes = picked + [_aware(ticket.created_at) for ticket in shape.tickets]
+    if not changes or now - max(changes) > timedelta(seconds=PRICING_GRACE_SECONDS):
+        return False
+    return checked_at is None or (bool(picked) and checked_at < max(picked))
+
+
 def _status(
     ticket: TripTicket,
     row: SnapshotTicketPrice | None,
     shape: TripShape,
     *,
     any_keyed: bool,
-    now: datetime,
+    pricing: bool,
 ) -> TripTicketOut:
     leg_ids = [leg.id for leg in shape.legs_of(ticket.id)]
     base = {"id": ticket.id, "position": ticket.position, "kind": ticket.kind, "leg_ids": leg_ids}
+    if pricing:
+        return TripTicketOut(**base, status="pricing")
     if row is not None:
         return TripTicketOut(
             **base,
@@ -204,16 +220,7 @@ def _status(
             priced_at=row.created_at,
             status=row.status if row.status in _KNOWN_STATUSES else "failed",  # type: ignore[arg-type]
         )
-    changes = [_aware(ticket.created_at)] + [
-        _aware(leg.picked_at) for leg in shape.legs_of(ticket.id) if leg.picked_at is not None
-    ]
-    if now - max(changes) <= timedelta(seconds=PRICING_GRACE_SECONDS):
-        status = "pricing"
-    elif not any_keyed:
-        status = "pending"
-    else:
-        status = "failed"
-    return TripTicketOut(**base, status=status)
+    return TripTicketOut(**base, status="failed" if any_keyed else "pending")
 
 
 def _board(
@@ -273,7 +280,7 @@ def _listed_price(
     """
     legs = shape.legs_of(ticket.id)
     picks = {str(index): leg.picked_key for index, leg in enumerate(legs) if leg.picked_key}
-    prices: list[Decimal] = []
+    listed: list[tuple[datetime, Decimal]] = []
     for index, leg in enumerate(legs):
         if picks and leg.picked_key is None:
             continue
@@ -293,8 +300,11 @@ def _listed_price(
                 continue
             amount = _amount(option)
             if amount is not None and (option.get("assumes") or {}) == others:
-                prices.append(amount)
-    return min(prices, default=None)
+                listed.append((_aware(row.created_at), amount))
+    if not listed:
+        return None
+    newest = max(at for at, _ in listed)
+    return min(amount for at, amount in listed if at == newest)
 
 
 def _own_fare(board: LegBoard | None, key: str | None) -> Decimal | None:
@@ -375,7 +385,9 @@ async def load_ticket_view(
         found = await session.execute(select(SnapshotTicketPrice).where(SnapshotTicketPrice.snapshot_id == current_id))
         rows = {row.ticket_id: row for row in found.scalars().all()}
     any_keyed = any(row.flight_basis_key is not None for row in history)
-    tickets = [_status(t, rows.get(t.id), shape, any_keyed=any_keyed, now=now) for t in shape.tickets]
+    checked_at = next((_aware(row.created_at) for row in history if row.id == current_id), None)
+    pricing = _being_priced(shape, checked_at, now)
+    tickets = [_status(t, rows.get(t.id), shape, any_keyed=any_keyed, pricing=pricing) for t in shape.tickets]
 
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None

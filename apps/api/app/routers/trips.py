@@ -237,14 +237,17 @@ def _build_trip_detail(
     )
 
 
-def _show_listed_prices(detail: TripDetail) -> None:
-    """While a changed pick is checked, total the fares already listed for it.
+def _total_current_flights(detail: TripDetail, newest_key: str | None) -> None:
+    """Total the tickets' own prices when the newest snapshot priced other flights.
 
-    The newest snapshot still holds the previous picks' price. Left alone when
-    any ticket has no listed price.
+    That is so while a changed pick is checked, and after its check failed.
+    Left alone when any ticket has no price.
     """
+    checking = any(ticket.status == "pricing" for ticket in detail.tickets)
     prices = [ticket.price for ticket in detail.tickets if ticket.price is not None]
-    if len(prices) != len(detail.tickets) or not any(ticket.status == "pricing" for ticket in detail.tickets):
+    if not prices or len(prices) != len(detail.tickets):
+        return
+    if not checking and newest_key == detail.flight_basis_key:
         return
     detail.current_flight_price = sum(prices, Decimal(0))
     detail.total_price = detail.current_flight_price + (detail.current_hotel_price or Decimal(0))
@@ -928,7 +931,7 @@ async def trip_detail_response(
     detail.legs = view.legs
     detail.tickets = view.tickets
     if trip.track_flights and not exclusions.bought_kind("flight"):
-        _show_listed_prices(detail)
+        _total_current_flights(detail, latest_snapshot.flight_basis_key if latest_snapshot else None)
     detail.flight_basis_key = view.flight_basis_key
     detail.flight_series_since = view.flight_series_since
     detail.separated_from_price = view.separated_from_price
