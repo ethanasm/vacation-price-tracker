@@ -36,6 +36,18 @@ async def test_unsubscribe_valid_token_disables_emails(client, test_session):
 
 
 @pytest.mark.asyncio
+async def test_unsubscribe_head_request_changes_nothing(client, test_session):
+    """Mail scanners probe links with HEAD, and FastAPI 0.170 and later answers HEAD on GET routes."""
+    user = await _create_user(test_session)
+    token = make_unsubscribe_token(str(user.id))
+
+    client.head(f"/v1/notifications/unsubscribe?token={token}")
+
+    await test_session.refresh(user)
+    assert user.email_notifications_enabled is True
+
+
+@pytest.mark.asyncio
 async def test_unsubscribe_one_click_post(client, test_session):
     user = await _create_user(test_session)
     token = make_unsubscribe_token(str(user.id))

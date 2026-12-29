@@ -18,8 +18,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Development stage
 FROM base AS development
 
-COPY pyproject.toml uv.lock* ./
-RUN uv pip install --system -e ".[dev]" 2>/dev/null || echo "No pyproject.toml yet"
+COPY pyproject.toml uv.lock ./
+# Same locked install as production, plus the dev tools.
+RUN uv export --frozen --extra dev --no-emit-project --quiet -o /tmp/requirements.txt \
+    && uv pip install --system -r /tmp/requirements.txt \
+    && uv pip install --system --no-deps -e . \
+    && rm /tmp/requirements.txt
 
 COPY . .
 
@@ -30,8 +34,13 @@ CMD ["python", "-m", "worker"]
 # Production stage
 FROM base AS production
 
-COPY pyproject.toml uv.lock* ./
-RUN uv pip install --system -e "." 2>/dev/null || echo "No pyproject.toml yet"
+COPY pyproject.toml uv.lock ./
+# Install the exact versions in uv.lock, the ones CI tested. A plain
+# `uv pip install -e .` ignores the lock and takes the newest release of everything.
+RUN uv export --frozen --no-dev --no-emit-project --quiet -o /tmp/requirements.txt \
+    && uv pip install --system -r /tmp/requirements.txt \
+    && uv pip install --system --no-deps -e . \
+    && rm /tmp/requirements.txt
 
 COPY . .
 
