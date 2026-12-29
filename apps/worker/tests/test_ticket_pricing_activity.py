@@ -292,8 +292,9 @@ async def test_any_other_spent_limit_stops_a_round_trip(google, searches, monkey
         raise error
 
     monkeypatch.setattr(google, "fetch_outbound_page", refuse)
-    with pytest.raises(ApplicationError):
+    with pytest.raises(ApplicationError) as raised:
         await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert raised.value.type == type(error).__name__
     assert searches["_calls"] == []
 
 

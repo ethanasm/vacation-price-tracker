@@ -4,9 +4,10 @@ A one-way ticket asks the ``flight_provider`` setting (with failover), as the
 trip-level fetch does. A round trip asks Google first: the round-trip page
 lists outbounds priced ``from``, and the return list for the chosen outbound
 prices each return as the round-trip ``total``. When Google fails (a block, a
-timeout, an empty page, the owner's daily Google share used up) the ticket falls back to Skiplagged, then Kiwi, whose
-priced pairs are grouped into the same boards. Every price is a fare listed
-for exactly those flights; a pick that is not listed is ``pick_not_found``.
+timeout, an empty page, the owner's daily Google share used up) the ticket
+falls back to Skiplagged, then Kiwi, whose priced pairs are grouped into the
+same boards. Every price is a fare listed for exactly those flights; a pick
+that is not listed is ``pick_not_found``.
 
 Never raises for a provider failure: the ticket comes back ``failed`` with no
 boards, and the rest of the run (other tickets, the hotel) goes on. A tripped
@@ -406,7 +407,8 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
 
     Every provider call is billed to the trip's owner, like the trip-level
     fetch. A refused call (the owner's budget or a global backstop) stops the
-    ticket with a Temporal error rather than marking it failed.
+    ticket with a Temporal error rather than marking it failed. The exception
+    is the owner's Google share: other providers are asked instead.
     """
     trip, ticket = payload["trip"], payload["ticket"]
     legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
