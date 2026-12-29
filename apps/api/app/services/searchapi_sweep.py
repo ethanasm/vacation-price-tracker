@@ -48,9 +48,25 @@ class _Node:
 class _Start:
     """What is known below one start of a ticket (its first flights), the rest open."""
 
-    best: Decimal | None = None
-    looked_up: int = 0
+    #: Each combination looked up: its listed price, and the allowed fare (None when none is allowed).
+    looked_up: list[tuple[Decimal, Decimal | None]] = field(default_factory=list)
+    #: Listed prices of combinations nothing is known about because their search failed.
+    unknown: list[Decimal] = field(default_factory=list)
     done: bool = False
+
+    def best(self, waiting: Decimal | None) -> Decimal | None:
+        """The cheapest fare below this start, once nothing unasked can beat it.
+
+        ``waiting`` is the lowest listed price not looked up yet. As a check
+        prices it, ``OPEN_LOOKUPS`` answers at or under that price are enough.
+        """
+        bound = min((p for p in (waiting, *self.unknown) if p is not None), default=None)
+        fares = [fare for _, fare in self.looked_up if fare is not None]
+        if fares and (bound is None or min(fares) <= bound):
+            return min(fares)
+        cheapest = [fare for listed, fare in self.looked_up if bound is None or listed <= bound]
+        known = [fare for fare in cheapest if fare is not None]
+        return min(known) if known and len(cheapest) >= OPEN_LOOKUPS else None
 
 
 @dataclass
@@ -87,6 +103,7 @@ class Sweep:
             fares, children = await self._round(batch)
             for child in children:
                 heapq.heappush(queue, (self._rank(child), child.price, next(order), child))
+            fares |= self._open_fares([item[3] for item in queue])
             if fares:
                 yield fares
             if self.failed > WIDTH:
@@ -99,7 +116,9 @@ class Sweep:
         results = await asyncio.gather(*(self._visit(node) for node in batch), return_exceptions=True)
         fares: Fares = {}
         children: list[_Node] = []
-        for result in results:
+        for node, result in zip(batch, results, strict=True):
+            if isinstance(result, BaseException):
+                self._forget(node)
             if isinstance(result, dict):
                 fares |= result
             elif isinstance(result, list):
@@ -124,6 +143,7 @@ class Sweep:
         if node.option is not None and step.lowest is not None and step.lowest > node.price * CONTRADICTION_RATIO:
             # A wrong answer seen in testing; another day's sweep gets the right one.
             self.failed += 1
+            self._forget(node)
             return []
         index = len(node.chosen)
         gone = excluded_leg_keys(self.excluded, self.positions[index], node.chosen[0] if index == 1 else None)
@@ -135,21 +155,34 @@ class Sweep:
 
     async def _look_up(self, node: _Node) -> Fares:
         assert node.step is not None and node.option is not None
-        choice = await fare_for(self.client, self.query, node.step, node.option, self.rule, node.names)
+        choice = await fare_for(self.client, self.query, node.step, node.option, self.rule, node.names, node.chosen[:-1])
         fares: Fares = {}
         if choice.price is not None:
             self.priced += 1
             fares["|".join(node.chosen)] = str(choice.price)
-        for length in range(1, len(node.chosen)):
-            start = self._starts.setdefault(node.chosen[:length], _Start())
+        for start in self._starts_of(node):
+            start.looked_up.append((node.price, choice.price))
+        return fares
+
+    def _starts_of(self, node: _Node) -> list[_Start]:
+        return [self._starts.setdefault(node.chosen[:n], _Start()) for n in range(1, len(node.chosen))]
+
+    def _forget(self, node: _Node) -> None:
+        """A failed search leaves everything from its listed price up unknown."""
+        starts = self._starts_of(node)
+        if 0 < len(node.chosen) < len(self.query.slices):
+            starts.append(self._starts.setdefault(node.chosen, _Start()))
+        for start in starts:
+            start.unknown.append(node.price)
+
+    def _open_fares(self, waiting: Sequence[_Node]) -> Fares:
+        """The fare of each start with the rest open, for those now settled."""
+        fares: Fares = {}
+        for chosen, start in self._starts.items():
             if start.done:
                 continue
-            start.looked_up += 1
-            if choice.price is not None and (start.best is None or choice.price < start.best):
-                start.best = choice.price
-            # As a check prices it: its cheapest lookups, or fewer when the best is the listed lowest.
-            if start.best is not None and (start.looked_up >= OPEN_LOOKUPS or start.best <= node.price):
+            best = start.best(min((n.price for n in waiting if n.chosen[: len(chosen)] == chosen), default=None))
+            if best is not None:
                 start.done = True
-                key = "|".join([*node.chosen[:length], *([OPEN] * (len(node.chosen) - length))])
-                fares[key] = str(start.best)
+                fares["|".join([*chosen, *([OPEN] * (len(self.query.slices) - len(chosen)))])] = str(best)
         return fares

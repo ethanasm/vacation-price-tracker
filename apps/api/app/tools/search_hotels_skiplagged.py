@@ -82,6 +82,8 @@ class SearchHotelsSkiplaggedTool(BaseTool):
                 return self.error(f"Hotel search failed: {result.error}")
 
             formatted = self._format_results(result, SEARCHAPI if through_searchapi else "skiplagged")
+            if through_searchapi and rooms > 1:
+                formatted["note"] = f"Prices are for one room. {rooms} rooms cost about {rooms} times as much."
             return self.success(formatted)
         except (SkiplaggedMCPError, SearchApiError) as e:
             logger.warning(

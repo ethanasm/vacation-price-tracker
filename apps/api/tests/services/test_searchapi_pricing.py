@@ -1,5 +1,7 @@
 """Walking a ticket through SearchApi's lists, and the sweep that prices other combinations."""
 
+import asyncio
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -15,7 +17,7 @@ from app.clients.searchapi import (
 )
 from app.core.errors import GlobalBudgetExceeded
 from app.services.fare_rules import FareRule
-from app.services.searchapi_pricing import price_ticket
+from app.services.searchapi_pricing import SearchApiMismatch, price_ticket
 from app.services.searchapi_sweep import Sweep
 
 DAYS = ("2027-06-10", "2027-06-15", "2027-06-20")
@@ -69,15 +71,19 @@ class Google:
         at = f"{leg.depart_date}T10:00:00"
         return Segment("UA", flight, "United", leg.origin, leg.destination, at, at, 300)
 
+    def _flights(self, query, token):
+        parts = token.split("/")
+        return tuple(self._segment(query, i, "/".join(parts[: i + 1])) for i in range(len(parts)))
+
     async def list_sellers(self, query, token):
         self.lookups.append(token)
         if token in self.fail:
             raise SearchApiTransientError("down")
         price = self.fares[token]
-        segment = self._segment(query, 0, token)
+        flights = self._flights(query, token)
         if price is None:
-            return SellerList((segment,), (SellerFare("Agency", Decimal(700)),))
-        return SellerList((segment,), (SellerFare("United", Decimal(price), "Economy", ("Free seat selection",)),))
+            return SellerList(flights, (SellerFare("Agency", Decimal(700)),))
+        return SellerList(flights, (SellerFare("United", Decimal(price), "Economy", ("Free seat selection",)),))
 
 
 async def test_a_one_way_looks_up_the_cheapest_until_none_left_can_beat_it():
@@ -140,6 +146,36 @@ async def test_flights_sold_only_at_fares_the_trip_leaves_out_say_so():
     assert priced.fare is not None and priced.fare["seller"] == "Agency"
     allowed = await price_ticket(google, query(2), [None, None], positions=[0, 1], rule=FareRule(False, True))
     assert allowed.price.price == 700
+
+
+async def test_an_open_ticket_moves_on_from_a_first_flight_only_agencies_sell():
+    google = Google({"UA1/UA8": None, "UA2/UA8": 920, "UA3/UA8": 930})
+    priced = await price_ticket(google, query(2), [None, None], positions=[0, 1])
+    assert (priced.price.status, priced.price.price) == ("ok", 920)
+    assert priced.priced_keys == (key(0, "UA2"), key(1, "UA8"))
+    assert google.lists == ["", "UA1", "UA2"]  # The first list is not paid for twice.
+    # A picked return keeps the pick; a picked outbound has nothing to move on to.
+    assert (await price_ticket(google, query(2), [None, key(1, "UA8")], positions=[0, 1])).price.price == 920
+    assert (await price_ticket(google, query(2), [key(0, "UA1"), None], positions=[0, 1])).price.status == "no_fare"
+
+
+async def test_only_so_many_first_flights_are_tried():
+    google = Google({f"UA{i}/UA8": None for i in range(1, 6)})
+    assert (await price_ticket(google, query(2), [None, None], positions=[0, 1])).price.status == "no_fare"
+    assert google.lists == ["", "UA1", "UA2", "UA3"]
+
+
+async def test_sellers_of_other_flights_are_not_a_price():
+    google = Google({"UA1/UA8": 900})
+    real = google.list_sellers
+
+    async def other(query, token):
+        found = await real(query, token)
+        return SellerList((found.segments[0], replace(found.segments[1], designator="UA99")), found.fares)
+
+    google.list_sellers = other  # type: ignore[method-assign]
+    with pytest.raises(SearchApiMismatch):
+        await price_ticket(google, query(2), [None, None], positions=[0, 1])
 
 
 async def test_a_return_list_that_contradicts_the_outbound_is_asked_again():
@@ -209,6 +245,28 @@ async def test_the_sweep_starts_with_the_picks_and_stops_at_its_limit():
     found = await collect(run)
     assert run.searches == 9 and run.stopped == "limit"
     assert google.lists[1] == "UA6" and f"{key(0, 'UA6')}|{key(1, 'UA90')}" in found
+
+
+async def test_an_open_return_is_saved_at_its_cheapest_whatever_was_looked_up_first():
+    fares = {"UA1/UA7": 700, "UA1/UA8": 710, "UA1/UA9": 1000}
+    a = key(0, "UA1")
+    found = await collect(sweep(Google(fares), picks=[a, key(1, "UA9")]))
+    assert found[f"{a}|-"] == "700"
+
+    slow = Google(fares)
+    real = slow.list_sellers
+
+    async def cheapest_last(query, token):
+        await asyncio.sleep(0.02 if token == "UA1/UA7" else 0)
+        return await real(query, token)
+
+    slow.list_sellers = cheapest_last  # type: ignore[method-assign]
+    assert (await collect(sweep(slow)))[f"{a}|-"] == "700"
+
+    broken = Google(fares)
+    broken.fail = {"UA1/UA7"}
+    found = await collect(sweep(broken))
+    assert f"{a}|-" not in found and found[f"{a}|{key(1, 'UA8')}"] == "710"
 
 
 async def test_the_sweep_leaves_the_days_reserve_and_a_spent_budget_alone():

@@ -57,6 +57,9 @@ PRICE_MULTI_CITY_TIMEOUT = timedelta(seconds=100)
 # A ticket through SearchApi: one search per flight and up to three seller lookups, one
 # after another. Usually under 40 s; a step can take 43 s, and a walk can start over.
 PRICE_SEARCHAPI_TICKET_TIMEOUT = timedelta(minutes=5)
+HOTELS_TIMEOUT = timedelta(seconds=120)
+# Pages of up to 60 s each, one after another, then the rooms.
+SEARCHAPI_HOTELS_TIMEOUT = timedelta(minutes=5)
 # Picks changed while a run was pricing: price the new picks this many more times.
 MAX_REPRICE_PASSES = 2
 
@@ -260,7 +263,7 @@ class PriceCheckWorkflow:
                     workflow.execute_activity(
                         fetch_hotels_activity,
                         trip,
-                        start_to_close_timeout=timedelta(seconds=120),
+                        start_to_close_timeout=SEARCHAPI_HOTELS_TIMEOUT if _through_searchapi(trip) else HOTELS_TIMEOUT,
                         retry_policy=RetryPolicy(maximum_attempts=2),
                     ),
                 )

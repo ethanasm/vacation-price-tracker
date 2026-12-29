@@ -293,7 +293,7 @@ def _searchapi_board(
     """A leg's list from SearchApi: the flights that can follow the earlier ones on its ticket.
 
     ``stale`` when an earlier flight has been picked since that the list was not
-    made for. Always complete, and flights are not listed on tickets of their own.
+    made for. Complete unless an earlier source left it partial, and flights are not listed on tickets of their own.
     """
     ticket_legs = shape.legs_of(leg.ticket_id)
     earlier = ticket_legs[: next((i for i, item in enumerate(ticket_legs) if item.id == leg.id), 0)]
@@ -310,7 +310,7 @@ def _searchapi_board(
         created_at=row.created_at,
         stale=stale,
         assumes_label=", ".join(labels) or None,
-        partial=False,
+        partial=bool(row.partial),
         one_way_listed=True,
         options=parse_board(row.offers),
     )

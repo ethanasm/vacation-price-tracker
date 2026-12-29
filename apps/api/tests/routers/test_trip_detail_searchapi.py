@@ -148,3 +148,32 @@ async def test_a_multi_city_list_needs_no_second_search(api, test_session, monke
         assert api.post(f"/v1/trips/{trip['id']}/legs/{leg_id}/{path}").status_code == 202
     board.assert_not_called()
     one_way.assert_not_called()
+
+
+async def test_changing_a_fare_setting_checks_again_and_an_older_app_keeps_it(api, test_session, monkeypatch):  # noqa: F811
+    from unittest.mock import AsyncMock
+
+    from app.models.notification_rule import NotificationRule
+    from app.routers import trips as trips_module
+
+    trip = await _searchapi_trip(api, test_session)
+    checks = AsyncMock()
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", checks)
+    rule = (await test_session.execute(select(NotificationRule))).scalars().first()
+    if rule is None:
+        rule = NotificationRule(trip_id=uuid.UUID(trip["id"]), threshold_type="trip_total", threshold_value=Decimal("800"))
+    rule.last_notified_price = Decimal("616")
+    test_session.add(rule)
+    await test_session.commit()
+
+    def save(prefs):
+        response = api.patch(f"/v1/trips/{trip['id']}", json={"flight_prefs": prefs})
+        assert response.status_code == 200, response.text
+        return response.json()["data"]["flight_prefs"]
+
+    assert save({"cabin": "economy", "include_basic_fares": True})["include_basic_fares"] is True
+    await test_session.refresh(rule)
+    assert checks.await_count == 1 and rule.last_notified_price is None
+    # Sent by an app from before the setting existed.
+    assert save({"cabin": "economy"})["include_basic_fares"] is True
+    assert checks.await_count == 1

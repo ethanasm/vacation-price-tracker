@@ -64,12 +64,12 @@ Prices come from one paid source, **SearchApi** (`clients/searchapi.py`), which 
 ### 2.0 SearchApi
 
 - **Flights** (`services/searchapi_pricing.py`). One walk prices every kind of ticket: list the first flight, follow the pick (or the cheapest), list the next, then ask who sells the whole ticket. Separate tickets are left out. The lists show Google's lowest price from any seller; the tracked price is the seller lookup's.
-- **Fare rules** (`services/fare_rules.py`). The price is the cheapest fare the trip's settings allow. `include_basic_fares` and `include_agency_fares` are both off by default. A fare whose seat selection is not listed is shown that way, never guessed. When no fare is allowed the ticket's status is `no_fare` and it names the cheapest fare left out.
-- **Contradictions.** An answer that disagrees with the list before it is asked again, and the ticket fails if it keeps disagreeing.
+- **Fare rules** (`services/fare_rules.py`). The price is the cheapest fare the trip's settings allow. `include_basic_fares` and `include_agency_fares` are both off by default. A fare whose seat selection is not listed is shown that way, never guessed. When no fare is allowed the next-cheapest first flights are tried too (`OPEN_STARTS`, 3 in all). When none has one, the ticket's status is `no_fare` and it names the cheapest fare left out.
+- **Wrong answers.** "No results" is asked once more, and sellers listed for other flights than the ones asked about are refused. An answer that disagrees with the list before it is asked again, and the ticket fails if it keeps disagreeing.
 - **Hotels.** Google Hotels for the city and dates, then room rates for the cheapest. Vacation rentals are left out. Google takes no number of rooms, so more than one room is one room's rate times the rooms.
-- **History.** The source is part of `flight_basis_key`, so prices from before the switch are a separate series. The fare settings are part of the search digest, so changing one starts a new series too.
+- **History.** The source is part of `flight_basis_key`, so prices from before the switch are a separate series. The fare settings are part of the search digest, so changing one starts a new series too, re-arms the alert and checks the trip again.
 - **Other combinations** (`services/searchapi_sweep.py`). A daily sweep prices flight combinations nobody picked, cheapest first, within a fixed number of searches per ticket. A combination it does not reach has no entry.
-- **Failures.** The snapshot keeps no flight price, the page keeps the last one with its date, and `RetryFailedChecksWorkflow` checks the trip again at 10:00 and 16:00 UTC.
+- **Failures.** The snapshot keeps no flight price, the page keeps the last one with its date, and `RetryFailedChecksWorkflow` checks the trip again at 10:00 and 16:00 UTC (only with SearchApi as the source).
 - **Limits.** `SEARCHAPI_DAILY_SEARCHES` (320) for the whole app, with `SEARCHAPI_CHECK_RESERVE` (100) of them kept for price checks; each search also counts toward the user's `USER_DAILY_USD_CAP`.
 
 The rest of this section describes the earlier free sources, used with any other `flight_provider` value until they are removed.

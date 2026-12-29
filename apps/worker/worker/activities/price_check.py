@@ -48,6 +48,7 @@ from app.services.flight_provider import (
     get_flight_provider_name,
 )
 from app.services.flight_provider import search_flights as run_flight_search
+from app.services.searchapi_pricing import OPEN_LOOKUPS
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.ticket_pricing import merge_leg_board, with_one_way_fares
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
@@ -147,6 +148,21 @@ def _billed_to_owner[R](
     return wrapper
 
 
+NEEDS_TICKETS = "Flights are priced by ticket. Turn on the multi_city_trips flag."
+
+
+def _searches_needed(trip: TripDetails) -> int:
+    """SearchApi searches the trip's check makes in the usual case: lists, sellers, insights, hotels and rooms."""
+    needed = 0
+    if trip["track_flights"]:
+        needed += sum(len(ticket["legs"]) + OPEN_LOOKUPS for ticket in trip.get("tickets") or []) + 1
+    if trip["track_hotels"]:
+        needed += SEARCHAPI_HOTEL_PAGES
+        if trip["hotel_prefs"].get("preferred_room_types") or trip["hotel_prefs"].get("preferred_views"):
+            needed += SEARCHAPI_ROOM_LOOKUPS
+    return needed
+
+
 @activity.defn
 async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
     """Decide whether the trip's owner can afford a price check today.
@@ -161,7 +177,7 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
         return {"admitted": True, "reason": None}
     subject = await _owner_subject(trip)
     if trip.get("price_source") == SEARCHAPI:
-        remaining, needed = await spend.searches_remaining(subject), spend.PRICE_CHECK_SEARCHES
+        remaining, needed = await spend.searches_remaining(subject), _searches_needed(trip)
     else:
         remaining, needed = await spend.provider_calls_remaining(subject), spend.PRICE_CHECK_CALLS
     if remaining is not None and remaining < needed:
@@ -366,6 +382,15 @@ async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
     # next refresh, no worker restart.
     async with AsyncSessionLocal() as session:
         provider = await get_flight_provider_name(session)
+
+    if provider == SEARCHAPI:
+        # A trip-level search lists each flight's lowest price from any seller,
+        # which can be a fare the trip leaves out. Only tickets are priced.
+        logger.warning(
+            "Flights are not priced: SearchApi needs per-ticket pricing",
+            extra={"event": "activity.fetch_flights.needs_tickets", "trip_id": trip["trip_id"]},
+        )
+        return {"offers": [], "raw": {"provider": SEARCHAPI, "data": []}, "error": NEEDS_TICKETS}
 
     logger.info(
         "Fetching flights for trip_id=%s via %s MCP",
@@ -874,26 +899,30 @@ def _searchapi_hotel_offer(
     rooms = max(1, hotel_prefs["rooms"])
     types = [kind.lower() for kind in hotel_prefs.get("preferred_room_types") or []]
     views = [view.lower() for view in hotel_prefs.get("preferred_views") or []]
+    # A view the hotel lists for itself goes with any of its rooms.
+    any_view = not views or any(_matches_view(amenity, views) for amenity in hotel.amenities)
     wanted = [
         room.price_total
         for room in named
-        if (not types or _matches_keywords(room.title, types)) and (not views or _matches_view(room.title, views))
+        if (not types or _matches_keywords(room.title, types)) and (any_view or _matches_view(room.title, views))
     ]
-    one_room = min(wanted) if wanted else hotel.price_total or hotel.price_per_night
+    # Rooms are named and none is of the kind asked for: no price, not another room's.
+    listed = None if named else hotel.price_total or hotel.price_per_night
+    one_room = min(wanted) if wanted else listed
     offer: dict[str, Any] = {
         "id": hotel.id,
         "name": hotel.name,
         "star_rating": hotel.star_rating,
         "review_rating": hotel.review_rating,
         "review_count": hotel.review_count,
-        "price": str(one_room * rooms),
+        "price": None if one_room is None else str(one_room * rooms),
         "price_per_night": str(hotel.price_per_night),
         "amenities": hotel.amenities,
         "address": hotel.address,
         "rooms": [{"title": room.title, "price_total": str(room.price_total * rooms)} for room in named],
         "provider": SEARCHAPI,
     }
-    if rooms > 1:
+    if rooms > 1 and one_room is not None:
         offer["description"] = f"{rooms} rooms at ${one_room:,.0f} each"
     return offer
 

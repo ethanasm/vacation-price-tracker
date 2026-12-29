@@ -572,11 +572,11 @@ describe("SearchApi tickets", () => {
   test("a ticket with no allowed fare says what was left out and which setting adds it", () => {
     const basic = { ...fare, name: "Basic Economy", seat: "fee" as const, basic: true, left_out_price: "880" };
     expect(fareText(ticket({ status: "no_fare", price: null, fare: basic }), usd)).toBe(
-      "Only basic fares today: United Basic Economy for $880. To track it, include basic fares in Flight Preferences",
+      "No fare fits your settings today. The cheapest left out is United Basic Economy for $880. To track it, include basic fares in Flight Preferences",
     );
     const agency = { ...basic, seller: "eDreams", name: null, sold_by_airline: false, left_out_price: null };
     expect(fareText(ticket({ status: "no_fare", price: null, fare: agency }), usd)).toBe(
-      "Only travel agencies sell this today: eDreams. To track it, include travel agencies in Flight Preferences",
+      "No fare fits your settings today. The cheapest left out is eDreams. To track it, include basic fares and travel agencies in Flight Preferences",
     );
   });
 

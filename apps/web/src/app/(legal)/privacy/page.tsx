@@ -114,8 +114,8 @@ export default function PrivacyPage() {
         <li>
           <strong>SearchApi (prices).</strong> SearchApi looks up Google Flights and Google Hotels
           for us. To price a trip we send a search: airports, dates, number of travelers, cabin,
-          stops and the flights you picked; city, dates and guests for hotels. Searches come from
-          our server, not your device, and carry no name, email address or account ID.
+          stops, preferred airlines, whether to leave out basic fares and the flights you picked;
+          city, dates, guests and minimum star rating for hotels. Searches come from our server, not your device, and carry no name, email address or account ID.
         </li>
         <li>
           <strong>Skiplagged, Kiwi.com, Google Flights and ITA Matrix (prices).</strong> The

@@ -39,7 +39,7 @@ all with `ScheduleOverlapPolicy.SKIP`. Times are UTC.
 | Schedule id | Cron (env) | Default | Workflow | What it does |
 |:------------|:-----------|:--------|:---------|:-------------|
 | `daily-price-refresh` | `DAILY_REFRESH_CRON` | `0 6 * * *` | `ScheduledRefreshAllUsersWorkflow` | Refresh every active trip, then chain the user price-drop digest. |
-| `retry-failed-checks` | `RETRY_FAILED_CRON` | `0 10,16 * * *` | `RetryFailedChecksWorkflow` | Check again the trips whose last check failed (one price source, so an outage has no fallback). |
+| `retry-failed-checks` | `RETRY_FAILED_CRON` | `0 10,16 * * *` | `RetryFailedChecksWorkflow` | With SearchApi only: check again the trips whose last check failed (one price source, so an outage has no fallback). |
 | `daily-health-check` | `DAILY_HEALTH_CRON` | `0 7 * * *` | `RunHealthCheckWorkflow` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
 
 The health check is **chained**: `ScheduledRefreshAllUsersWorkflow` starts
@@ -62,6 +62,8 @@ route insights are one SearchApi search, cached for a day. `price_more_combinati
 `SEARCHAPI_SWEEP_MAX` (60) searches a ticket, cheapest combinations first, an
 even share of the day's searches after `SEARCHAPI_CHECK_RESERVE`. `price_source`
 is part of the activity payload so a running check never changes source midway.
+Trip-level flight searches save no price from SearchApi, because its lists show the
+lowest price from any seller, so flights need the `multi_city_trips` flag on.
 What follows about Skiplagged, Kiwi, Google and Matrix is the earlier sources.
 
 ### RefreshAllTripsWorkflow

@@ -538,9 +538,8 @@ export function fareText(ticket: TripTicketOut | undefined, money: (amount: stri
   const name = [fare.seller, fare.name].filter(Boolean).join(" ");
   if (ticket.status === "no_fare") {
     const price = fare.left_out_price == null ? "" : ` for ${money(fare.left_out_price)}`;
-    return fare.sold_by_airline
-      ? `Only basic fares today: ${name}${price}. To track it, include basic fares in Flight Preferences`
-      : `Only travel agencies sell this today: ${name}${price}. To track it, include travel agencies in Flight Preferences`;
+    const settings = [fare.basic && "basic fares", !fare.sold_by_airline && "travel agencies"].filter(Boolean).join(" and ");
+    return `No fare fits your settings today. The cheapest left out is ${name}${price}. To track it, include ${settings} in Flight Preferences`;
   }
   if (ticket.status !== "ok") return null;
   const cheaper = fare.left_out_price == null ? "" : `. Your settings leave out a ${money(fare.left_out_price)} fare`;

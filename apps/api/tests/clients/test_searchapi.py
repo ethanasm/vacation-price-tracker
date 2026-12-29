@@ -212,7 +212,7 @@ async def test_nothing_is_sent_past_the_apps_daily_limit_or_without_a_key(wire, 
     monkeypatch.setattr(settings, "searchapi_key", "")
     with pytest.raises(SearchApiNotConfigured):
         await SearchApiClient().list_flights(ROUND_TRIP)
-    assert sent.requests == [] and sent.charged == 0
+    assert sent.requests == [] and sent.charged == sent.refunded  # Refused, so it costs the user nothing.
 
 
 async def test_the_shared_search_shape_prices_round_trips_at_the_total(wire):

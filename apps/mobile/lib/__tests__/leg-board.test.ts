@@ -613,9 +613,9 @@ test("the fare names its seller and whether a seat is included", () => {
 
 test("a ticket with no allowed fare says what was left out and which setting adds it", () => {
   const basic = { ...fare, name: "Basic Economy", seat: "fee" as const, basic: true, left_out_price: "880" };
-  assert.equal(fareText(ticket({ status: "no_fare", price: null, fare: basic }), usd), "Only basic fares today: United Basic Economy for $880. To track it, include basic fares in Flight Preferences");
+  assert.equal(fareText(ticket({ status: "no_fare", price: null, fare: basic }), usd), "No fare fits your settings today. The cheapest left out is United Basic Economy for $880. To track it, include basic fares in Flight Preferences");
   const agency = { ...basic, seller: "eDreams", name: null, sold_by_airline: false, left_out_price: null };
-  assert.equal(fareText(ticket({ status: "no_fare", price: null, fare: agency }), usd), "Only travel agencies sell this today: eDreams. To track it, include travel agencies in Flight Preferences");
+  assert.equal(fareText(ticket({ status: "no_fare", price: null, fare: agency }), usd), "No fare fits your settings today. The cheapest left out is eDreams. To track it, include basic fares and travel agencies in Flight Preferences");
 });
 
 test("an unpicked row with no allowed fare says so; a picked one keeps its flight", () => {

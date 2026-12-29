@@ -392,8 +392,8 @@ class SearchApiClient:
         key = self._api_key or settings.searchapi_key
         if not key:
             raise SearchApiNotConfigured("SEARCHAPI_KEY is not set")
-        await self._charge_app()
         async with spend.paid_call(PROVIDER_NAME):
+            await self._charge_app()  # Second, so a user past their own cap uses none of the shared searches.
             try:
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     response = await client.get(BASE_URL, params=params, headers={"Authorization": f"Bearer {key}"})
@@ -553,7 +553,7 @@ class SearchApiClient:
 
         Vacation rentals and places without a price are left out. SearchApi has
         no rooms setting: ``rooms`` is accepted for the shared interface and
-        the caller says the price is for one room. When a later page fails, the
+        prices are for one room, which callers must say. When a later page fails, the
         pages before it are returned with ``error`` set.
         """
         del rooms

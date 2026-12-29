@@ -38,7 +38,11 @@ from worker.activities import price_check as pc
 from worker.activities import ticket_pricing as tp
 from worker.activities import trips as trips_activity
 
-UNITED = (Segment("UA", "UA1", "United", "SFO", "NRT", None, None, 600),)
+
+def _united(token: str) -> tuple[Segment, ...]:
+    return tuple(Segment("UA", flight, "United", None, None, None, None, 600) for flight in token.split("/"))
+
+
 OUT, OUT_2, BACK = "2027-05-04:UA1", "2027-05-04:UA2", "2027-05-18:UA8"
 SEARCH = ticket_search(search_digest(1, {}), "round_trip", "searchapi")
 
@@ -52,7 +56,7 @@ class FakeSearchApi:
 
     def __init__(self) -> None:
         self.error: Exception | None = None
-        self.sellers: SellerList | None = None
+        self.fares: tuple[SellerFare, ...] | None = None
         self.queries: list = []
         self.subjects: list = []
         self.hotels = HotelSearchResult(
@@ -85,10 +89,10 @@ class FakeSearchApi:
 
     async def list_sellers(self, query, token):
         await self._asked(query)
-        if self.sellers is not None:
-            return self.sellers
+        if self.fares is not None:
+            return SellerList(_united(token), self.fares)
         price = Decimal(950 if token.startswith("UA1") else 1010)
-        return SellerList(UNITED, (SellerFare("United", price, "Economy", ("Free seat selection",)),))
+        return SellerList(_united(token), (SellerFare("United", price, "Economy", ("Free seat selection",)),))
 
     async def fetch_insights(self, query):
         await self._asked(query)
@@ -133,14 +137,14 @@ async def test_a_ticket_is_priced_at_the_airlines_fare_with_a_seat(api):
 async def test_a_trip_that_counts_basic_fares_asks_for_them(api):
     trip = _searchapi_trip()
     trip["flight_prefs"]["include_basic_fares"] = True
-    api.sellers = SellerList(UNITED, (SellerFare("United", Decimal(880), "Basic Economy", ("Seat selection for a fee",)),))
+    api.fares = (SellerFare("United", Decimal(880), "Basic Economy", ("Seat selection for a fee",)),)
     result = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip()})
     assert result["price"] == "880.00" and result["fare"]["basic"] is True
     assert {q.exclude_basic for q in api.queries} == {False}
 
 
 async def test_a_ticket_with_only_left_out_fares_saves_what_they_cost(api):
-    api.sellers = SellerList(UNITED, (SellerFare("Agency", Decimal(870)),))
+    api.fares = (SellerFare("Agency", Decimal(870)),)
     result = await tp.price_ticket_activity({"trip": _searchapi_trip(), "ticket": _round_trip()})
     assert (result["status"], result["price"]) == ("no_fare", None)
     assert result["fare"]["seller"] == "Agency" and result["fare"]["left_out_price"] == "870.00"
@@ -193,21 +197,22 @@ async def test_two_rooms_are_one_rooms_price_doubled_and_say_so(api):
     assert found["offers"][0]["description"] == "2 rooms at $1,400 each"
 
 
-async def test_a_room_preference_prices_that_room(api):
-    def room(title, total):
-        return HotelRoom(
-            title=title,
-            occupancy_limit=2,
-            price_per_night=Decimal(total) / 14,
-            price_total=Decimal(total),
-            taxes_and_fees=Decimal(0),
-            currency="USD",
-            refundable=False,
-            free_cancellation=False,
-        )
+def _room(title: str, total: str) -> HotelRoom:
+    return HotelRoom(
+        title=title,
+        occupancy_limit=2,
+        price_per_night=Decimal(total) / 14,
+        price_total=Decimal(total),
+        taxes_and_fees=Decimal(0),
+        currency="USD",
+        refundable=False,
+        free_cancellation=False,
+    )
 
+
+async def test_a_room_preference_prices_that_room(api):
     api.rooms = {
-        "Park": [room("Standard King", "1400"), room("Ocean View Suite", "2100")],
+        "Park": [_room("Standard King", "1400"), _room("Ocean View Suite", "2100")],
         "Hill": SearchApiTransientError("down"),
     }
     found = await pc.fetch_hotels_activity(_hotel_trip(preferred_room_types=["suite"], preferred_views=["ocean"]))
@@ -359,6 +364,11 @@ async def test_trips_whose_newest_check_failed_today_are_checked_again(worker_db
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     # Yesterday's check does not count: none ran today.
     await saved(midnight - timedelta(hours=1), {"flights": None, "hotels": None}, "ok")
+    # The earlier sources fall back to each other, so nothing is checked again for them.
+    assert await trips_activity.get_trips_to_retry() == []
+    async with worker_db() as session:
+        session.add(AppSetting(name="flight_provider", description="source", value="searchapi"))
+        await session.commit()
     assert await trips_activity.get_trips_to_retry() == [trip_id]
     await saved(midnight, {"flights": None, "hotels": None}, "failed")
     assert await trips_activity.get_trips_to_retry() == [trip_id]
@@ -400,3 +410,32 @@ async def test_the_sweep_workflow_pays_for_a_searchapi_sweep_once(monkeypatch):
     monkeypatch.setattr(module.workflow, "execute_activity", fake)
     await module.FareSweepWorkflow().run({"trip_id": "t", "snapshot_id": "s", "ticket_id": "k", "kind": "searchapi"})
     assert ran == [(fh.price_more_combinations_activity, 1)]
+
+
+async def test_a_named_view_must_belong_to_the_room_type_or_the_hotel(api):
+    api.hotels.hotels[1] = _hotel("Hill", "1540", amenities=["Ocean view"])
+    api.rooms = {
+        "Park": [_room("Garden Suite", "2100"), _room("Ocean View King", "1400")],
+        "Hill": [_room("Suite", "1900"), _room("King", "1540")],
+    }
+    found = await pc.fetch_hotels_activity(_hotel_trip(preferred_room_types=["suite"], preferred_views=["ocean"]))
+    # Park's suite has no ocean view, so its king's price is not used for it.
+    assert [offer["price"] for offer in found["offers"]] == [None, "1900"]
+
+
+async def test_a_trip_level_flight_search_saves_no_price(worker_db, api, monkeypatch):
+    monkeypatch.setattr(pc, "AsyncSessionLocal", worker_db)
+    async with worker_db() as session:
+        session.add(AppSetting(name="flight_provider", description="source", value="searchapi"))
+        await session.commit()
+    found = await pc.fetch_flights_activity(_searchapi_trip())
+    assert found["offers"] == [] and found["error"] == pc.NEEDS_TICKETS and api.queries == []
+
+
+async def test_the_searches_a_check_needs_follow_the_trip():
+    trip = _searchapi_trip(tickets=[_round_trip()])
+    assert pc._searches_needed(trip) == 6
+    rooms = {**HOTEL_PREFS, "preferred_room_types": ["suite"]}
+    assert pc._searches_needed({**trip, "track_hotels": True, "hotel_prefs": HOTEL_PREFS}) == 6 + pc.SEARCHAPI_HOTEL_PAGES
+    everything = {**trip, "track_hotels": True, "hotel_prefs": rooms}
+    assert pc._searches_needed(everything) == 6 + pc.SEARCHAPI_HOTEL_PAGES + pc.SEARCHAPI_ROOM_LOOKUPS

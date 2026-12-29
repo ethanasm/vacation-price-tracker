@@ -14,6 +14,7 @@ from temporalio import client as temporal_client
 from temporalio import exceptions as temporal_exceptions
 
 from app.core import spend
+from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import NotificationStatus, ThresholdType, TripStatus
@@ -106,6 +107,7 @@ from app.services.temporal import (
     start_refresh_all_workflow,
     trigger_price_check_workflow,
 )
+from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import (
     LegSpec,
     LegSync,
@@ -543,6 +545,11 @@ async def create_trip(
     return APIResponse(data=detail)
 
 
+async def _fare_settings(db: AsyncSession, trip_id: uuid.UUID) -> tuple[bool, ...]:
+    row = (await db.execute(select(TripFlightPrefs).where(TripFlightPrefs.trip_id == trip_id))).scalars().first()
+    return tuple(bool(getattr(row, name, False)) for name in FARE_SETTINGS)
+
+
 async def _upsert_prefs(db: AsyncSession, model_cls, trip_id: uuid.UUID, payload_prefs):
     """Load existing prefs row and upsert with new data, or create if missing."""
     row = (
@@ -553,6 +560,9 @@ async def _upsert_prefs(db: AsyncSession, model_cls, trip_id: uuid.UUID, payload
     prefs_data = payload_prefs.model_dump()
     if row:
         for k, v in prefs_data.items():
+            # A client from before the fare settings doesn't send them; it must not turn them off.
+            if k in FARE_SETTINGS and k not in payload_prefs.model_fields_set:
+                continue
             setattr(row, k, v)
     else:
         row = model_cls(trip_id=trip_id, **prefs_data)
@@ -745,6 +755,7 @@ async def update_trip(
 
     flight_fields_before = _flight_search_fields(trip)
     hotel_city_before = await _hotel_city(db, trip.id)
+    fare_settings_before = await _fare_settings(db, trip.id)
 
     await _apply_trip_fields(db, trip, payload, specs)
 
@@ -756,6 +767,14 @@ async def update_trip(
         db, trip, hotel_prefs_row, flight_fields_before, hotel_city_before, specs
     )
     changed_positions = legs_synced.changed_positions
+    # Only SearchApi reads the fare settings.
+    refared = (
+        trip.track_flights
+        and await _fare_settings(db, trip.id) != fare_settings_before
+        and await price_source(db) == SEARCHAPI
+    )
+    if refared:
+        await clear_alert_marker(db, trip.id)
 
     try:
         await db.commit()
@@ -764,7 +783,7 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
-    if changed_positions:
+    if changed_positions or refared:
         await _start_check_quietly(trip.id)
     if cleared_kinds:
         logger.info(
