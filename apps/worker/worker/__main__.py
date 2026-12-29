@@ -15,7 +15,11 @@ from temporalio.worker.workflow_sandbox import (
     SandboxRestrictions,
 )
 
-from worker.activities.fare_history import price_more_returns_activity, price_open_ticket_activity
+from worker.activities.fare_history import (
+    price_more_combinations_activity,
+    price_more_returns_activity,
+    price_open_ticket_activity,
+)
 from worker.activities.health_check import run_health_check_activity
 from worker.activities.matrix_pricing import (
     load_leg_board_activity,
@@ -43,18 +47,21 @@ from worker.activities.trips import (
     expire_past_trips,
     get_active_trips,
     get_all_user_ids_with_active_trips,
+    get_trips_to_retry,
     release_refresh_lock,
 )
 from worker.queues import MATRIX_MAX_SEARCHES, MATRIX_TASK_QUEUE
 from worker.schedule_bootstrap import (
     ensure_daily_health_schedule,
     ensure_daily_refresh_schedule,
+    ensure_retry_schedule,
 )
 from worker.workflows.fare_sweep import FareSweepWorkflow
 from worker.workflows.health_check import RunHealthCheckWorkflow
 from worker.workflows.leg_board import LegBoardWorkflow, LegOneWayWorkflow
 from worker.workflows.price_check import PriceCheckWorkflow
 from worker.workflows.refresh_all_trips import RefreshAllTripsWorkflow
+from worker.workflows.retry_failed import RetryFailedChecksWorkflow
 from worker.workflows.scheduled_refresh import ScheduledRefreshAllUsersWorkflow
 from worker.workflows.send_daily_digests import SendDailyDigestsWorkflow
 
@@ -79,6 +86,7 @@ async def main() -> None:
     if role in ("all", "main"):
         await ensure_daily_refresh_schedule(client)
         await ensure_daily_health_schedule(client)
+        await ensure_retry_schedule(client)
         workers.append(_main_worker(client))
         queues.append(settings.temporal_task_queue)
     if role in ("all", "matrix"):
@@ -117,10 +125,12 @@ def _main_worker(client: Client) -> Worker:
             LegBoardWorkflow,
             LegOneWayWorkflow,
             FareSweepWorkflow,
+            RetryFailedChecksWorkflow,
         ],
         activities=[
             get_active_trips,
             get_all_user_ids_with_active_trips,
+            get_trips_to_retry,
             expire_past_trips,
             clear_refresh_lock,
             release_refresh_lock,
@@ -133,6 +143,7 @@ def _main_worker(client: Client) -> Worker:
             save_snapshot_activity,
             price_ticket_activity,
             price_more_returns_activity,
+            price_more_combinations_activity,
             load_leg_board_one_way_activity,
             evaluate_notifications_activity,
             send_push_notification_activity,

@@ -84,6 +84,8 @@ export default function EditTripPage({
         setters.setCabin(formInitialData.flightPrefs.cabin);
         setters.setStopsMode(formInitialData.flightPrefs.stopsMode);
         setters.setAirlines(formInitialData.flightPrefs.airlines);
+        setters.setIncludeBasicFares(formInitialData.flightPrefs.includeBasicFares);
+        setters.setIncludeAgencyFares(formInitialData.flightPrefs.includeAgencyFares);
         setters.setRooms(formInitialData.hotelPrefs.rooms);
         setters.setAdultsPerRoom(formInitialData.hotelPrefs.adultsPerRoom);
         setters.setCity(formInitialData.hotelPrefs.city);
@@ -322,6 +324,10 @@ export default function EditTripPage({
             isUndoingPurchase={undoingPurchaseId !== null}
             onCabinChange={setters.setCabin}
             onStopsModeChange={setters.setStopsMode}
+            includeBasicFares={formData.flightPrefs.includeBasicFares}
+            includeAgencyFares={formData.flightPrefs.includeAgencyFares}
+            onIncludeBasicFaresChange={setters.setIncludeBasicFares}
+            onIncludeAgencyFaresChange={setters.setIncludeAgencyFares}
             onAirlinesChange={setters.setAirlines}
           />
 

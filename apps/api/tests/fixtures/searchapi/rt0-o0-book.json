@@ -1,0 +1,206 @@
+{
+ "selected_flights": [
+  {
+   "flights": [
+    {
+     "duration": 675,
+     "airline": "Tap Air Portugal",
+     "flight_number": "TP 236",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-10",
+      "time": "19:55"
+     },
+     "arrival_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-06-11",
+      "time": "15:10"
+     }
+    },
+    {
+     "duration": 170,
+     "airline": "Tap Air Portugal",
+     "flight_number": "TP 1358",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-06-11",
+      "time": "19:15"
+     },
+     "arrival_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-11",
+      "time": "22:05"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 165,
+     "airline": "Tap Air Portugal",
+     "flight_number": "TP 1363",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "LHR",
+      "name": "Heathrow Airport",
+      "date": "2027-06-20",
+      "time": "06:00"
+     },
+     "arrival_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-06-20",
+      "time": "08:45"
+     }
+    },
+    {
+     "duration": 755,
+     "airline": "Tap Air Portugal",
+     "flight_number": "TP 237",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-06-20",
+      "time": "10:00"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-06-20",
+      "time": "14:35"
+     }
+    }
+   ]
+  }
+ ],
+ "booking_options": [
+  {
+   "book_with": "Tap Air Portugal",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1158
+  },
+  {
+   "book_with": "eDreams",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1129
+  },
+  {
+   "book_with": "BudgetAir",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1143
+  },
+  {
+   "book_with": "Gotogate",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1189
+  },
+  {
+   "book_with": "CheapOair",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1168
+  },
+  {
+   "book_with": "Priceline",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1754
+  },
+  {
+   "book_with": "FlightHub",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1354
+  },
+  {
+   "book_with": "ScholarTrip",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1168
+  },
+  {
+   "book_with": "OneTravel",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1368
+  },
+  {
+   "book_with": "Justfly.com",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1354
+  },
+  {
+   "book_with": "Globehunters",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1435
+  },
+  {
+   "book_with": "Ovago",
+   "flight_numbers": [
+    "TP 236",
+    "TP 1358",
+    "TP 1363",
+    "TP 237"
+   ],
+   "price": 1368
+  }
+ ]
+}

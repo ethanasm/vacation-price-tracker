@@ -555,3 +555,33 @@ class TestFormatStops:
         )["flights"][0]
         assert f["outbound_stops"] == 2
         assert f["stops"] == 2
+
+
+async def test_flights_come_from_searchapi_with_what_its_prices_mean(mock_skiplagged_client, mock_db, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.clients.searchapi import SearchApiTransientError
+    from app.services import flight_provider
+    from app.tools import search_flights_skiplagged as module
+
+    mock_db.get.return_value = SimpleNamespace(value="searchapi")
+    client = MagicMock()
+    client.search_flights = AsyncMock(
+        return_value=FlightSearchResult(
+            flights=[_make_flight()],
+            origin="SFO",
+            destination="CDG",
+            departure_date="2026-06-15",
+            is_round_trip=False,
+            total_results=1,
+            provider="searchapi",
+        )
+    )
+    real = flight_provider.get_flight_client
+    monkeypatch.setattr(module, "get_flight_client", lambda name: client if name == "searchapi" else real(name))
+    tool = SearchFlightsSkiplaggedTool(client=mock_skiplagged_client)
+    args = {"origin": "SFO", "destination": "CDG", "departure_date": "2026-06-15"}
+    result = await tool.execute(args, "user", mock_db)
+    assert result.success and result.data["note"] == module.LOWEST_PRICE_NOTE
+    client.search_flights.side_effect = SearchApiTransientError("down")
+    assert (await tool.execute(args, "user", mock_db)).success is False

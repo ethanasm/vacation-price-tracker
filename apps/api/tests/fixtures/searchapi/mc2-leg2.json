@@ -1,0 +1,299 @@
+{
+ "best_flights": [],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "duration": 620,
+     "airline": "JAL",
+     "flight_number": "JL 60",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "American"
+     ],
+     "departure_airport": {
+      "id": "KIX",
+      "name": "Kansai International Airport",
+      "date": "2027-05-18",
+      "time": "17:45"
+     },
+     "arrival_airport": {
+      "id": "LAX",
+      "name": "Los Angeles International Airport",
+      "date": "2027-05-18",
+      "time": "12:05"
+     }
+    },
+    {
+     "duration": 103,
+     "airline": "American",
+     "flight_number": "AA 6214",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "JAL"
+     ],
+     "departure_airport": {
+      "id": "LAX",
+      "name": "Los Angeles International Airport",
+      "date": "2027-05-18",
+      "time": "14:25"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-18",
+      "time": "16:08"
+     }
+    }
+   ],
+   "total_duration": 863,
+   "price": 7428,
+   "booking_token": "mc2-leg2-0"
+  },
+  {
+   "flights": [
+    {
+     "duration": 620,
+     "airline": "JAL",
+     "flight_number": "JL 60",
+     "travel_class": "Business",
+     "ticket_also_sold_by": [
+      "American"
+     ],
+     "departure_airport": {
+      "id": "KIX",
+      "name": "Kansai International Airport",
+      "date": "2027-05-18",
+      "time": "17:45"
+     },
+     "arrival_airport": {
+      "id": "LAX",
+      "name": "Los Angeles International Airport",
+      "date": "2027-05-18",
+      "time": "12:05"
+     }
+    },
+    {
+     "duration": 99,
+     "airline": "American",
+     "flight_number": "AA 6217",
+     "travel_class": "First_class",
+     "departure_airport": {
+      "id": "LAX",
+      "name": "Los Angeles International Airport",
+      "date": "2027-05-18",
+      "time": "17:13"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-18",
+      "time": "18:52"
+     }
+    }
+   ],
+   "total_duration": 1027,
+   "price": 7428,
+   "booking_token": "mc2-leg2-1"
+  },
+  {
+   "flights": [
+    {
+     "duration": 620,
+     "airline": "JAL",
+     "flight_number": "JL 60",
+     "travel_class": "Business",
+     "ticket_also_sold_by": [
+      "American"
+     ],
+     "departure_airport": {
+      "id": "KIX",
+      "name": "Kansai International Airport",
+      "date": "2027-05-18",
+      "time": "17:45"
+     },
+     "arrival_airport": {
+      "id": "LAX",
+      "name": "Los Angeles International Airport",
+      "date": "2027-05-18",
+      "time": "12:05"
+     }
+    },
+    {
+     "duration": 94,
+     "airline": "American",
+     "flight_number": "AA 2754",
+     "travel_class": "First_class",
+     "departure_airport": {
+      "id": "LAX",
+      "name": "Los Angeles International Airport",
+      "date": "2027-05-18",
+      "time": "19:40"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-18",
+      "time": "21:14"
+     }
+    }
+   ],
+   "total_duration": 1169,
+   "price": 7428,
+   "booking_token": "mc2-leg2-2"
+  },
+  {
+   "flights": [
+    {
+     "duration": 110,
+     "airline": "Korean Air",
+     "flight_number": "KE 724",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Delta"
+     ],
+     "departure_airport": {
+      "id": "KIX",
+      "name": "Kansai International Airport",
+      "date": "2027-05-18",
+      "time": "12:35"
+     },
+     "arrival_airport": {
+      "id": "ICN",
+      "name": "Incheon International Airport",
+      "date": "2027-05-18",
+      "time": "14:25"
+     }
+    },
+    {
+     "duration": 640,
+     "airline": "Korean Air",
+     "flight_number": "KE 23",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "Delta"
+     ],
+     "departure_airport": {
+      "id": "ICN",
+      "name": "Incheon International Airport",
+      "date": "2027-05-18",
+      "time": "16:00"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-18",
+      "time": "10:40"
+     }
+    }
+   ],
+   "total_duration": 845,
+   "price": 9441,
+   "booking_token": "mc2-leg2-3"
+  },
+  {
+   "flights": [
+    {
+     "duration": 610,
+     "airline": "United",
+     "flight_number": "UA 34",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "KIX",
+      "name": "Kansai International Airport",
+      "date": "2027-05-18",
+      "time": "16:55"
+     },
+     "arrival_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-18",
+      "time": "11:05"
+     }
+    }
+   ],
+   "total_duration": 610,
+   "price": 9764,
+   "booking_token": "mc2-leg2-4"
+  }
+ ],
+ "airlines": {
+  "airlines": [
+   {
+    "code": "AC",
+    "name": "Air Canada"
+   },
+   {
+    "code": "CA",
+    "name": "Air China"
+   },
+   {
+    "code": "AS",
+    "name": "Alaska"
+   },
+   {
+    "code": "AA",
+    "name": "American"
+   },
+   {
+    "code": "NH",
+    "name": "ANA"
+   },
+   {
+    "code": "CX",
+    "name": "Cathay Pacific"
+   },
+   {
+    "code": "CI",
+    "name": "China Airlines"
+   },
+   {
+    "code": "MU",
+    "name": "China Eastern"
+   },
+   {
+    "code": "CZ",
+    "name": "China Southern"
+   },
+   {
+    "code": "DL",
+    "name": "Delta"
+   },
+   {
+    "code": "BR",
+    "name": "EVA Air"
+   },
+   {
+    "code": "FJ",
+    "name": "Fiji Airways"
+   },
+   {
+    "code": "JL",
+    "name": "JAL"
+   },
+   {
+    "code": "KE",
+    "name": "Korean Air"
+   },
+   {
+    "code": "PR",
+    "name": "Philippine Airlines"
+   },
+   {
+    "code": "JX",
+    "name": "STARLUX Airlines"
+   },
+   {
+    "code": "UA",
+    "name": "United"
+   },
+   {
+    "code": "WS",
+    "name": "WestJet"
+   }
+  ]
+ },
+ "search_metadata": {
+  "request_url": "https://www.google.com/travel/flights/search?tfs=sample"
+ }
+}

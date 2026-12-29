@@ -32,7 +32,7 @@ export const mockTripsData: Record<string, TripDetailResponseExtended> = {
         airlines: ["United", "Delta"],
         stops_mode: "any",
         max_stops: 1,
-        cabin: "economy",
+        cabin: "economy", include_basic_fares: false, include_agency_fares: false
       },
       hotel_prefs: {
         rooms: 2,
@@ -199,7 +199,7 @@ export const mockTripsData: Record<string, TripDetailResponseExtended> = {
         airlines: [],
         stops_mode: "nonstop",
         max_stops: null,
-        cabin: "business",
+        cabin: "business", include_basic_fares: false, include_agency_fares: false
       },
       hotel_prefs: {
         rooms: 1,
@@ -364,7 +364,7 @@ export const mockTripsData: Record<string, TripDetailResponseExtended> = {
         airlines: ["JetBlue"],
         stops_mode: "any",
         max_stops: null,
-        cabin: "economy",
+        cabin: "economy", include_basic_fares: false, include_agency_fares: false
       },
       hotel_prefs: {
         rooms: 1,

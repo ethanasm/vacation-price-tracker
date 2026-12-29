@@ -2502,6 +2502,18 @@
             "$ref": "#/components/schemas/CabinClass",
             "description": "Preferred cabin class",
             "default": "economy"
+          },
+          "include_basic_fares": {
+            "type": "boolean",
+            "title": "Include Basic Fares",
+            "description": "Also count fares where seat selection costs extra or isn't offered, in any cabin",
+            "default": false
+          },
+          "include_agency_fares": {
+            "type": "boolean",
+            "title": "Include Agency Fares",
+            "description": "Also count fares sold by travel sites instead of an airline",
+            "default": false
           }
         },
         "type": "object",
@@ -2998,6 +3010,17 @@
               }
             ],
             "title": "Separate Total"
+          },
+          "priced": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priced"
           }
         },
         "type": "object",
@@ -3784,6 +3807,85 @@
         ],
         "title": "ThresholdType",
         "description": "Notification threshold types for price alerts."
+      },
+      "TicketFare": {
+        "properties": {
+          "seller": {
+            "type": "string",
+            "title": "Seller"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "seat": {
+            "type": "string",
+            "enum": [
+              "free",
+              "fee",
+              "none",
+              "unknown"
+            ],
+            "title": "Seat",
+            "default": "unknown"
+          },
+          "basic": {
+            "type": "boolean",
+            "title": "Basic",
+            "default": false
+          },
+          "sold_by_airline": {
+            "type": "boolean",
+            "title": "Sold By Airline",
+            "default": true
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
+          },
+          "refunds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refunds"
+          },
+          "left_out_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left Out Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seller"
+        ],
+        "title": "TicketFare",
+        "description": "The fare a ticket is priced at: who sells it and what it includes.\n\n``seat``: \"free\" is a seat included, \"fee\" one for a fee, \"none\" no choice\nof seat, and \"unknown\" a seller that doesn't say."
       },
       "TripCreate": {
         "properties": {
@@ -4663,6 +4765,7 @@
             "enum": [
               "ok",
               "pick_not_found",
+              "no_fare",
               "failed",
               "paused",
               "pricing",
@@ -4679,6 +4782,16 @@
                 "type": "null"
               }
             ]
+          },
+          "fare": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketFare"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4689,7 +4802,7 @@
           "status"
         ],
         "title": "TripTicketOut",
-        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now, and ``price`` is the fare the\nnewest boards already list for the current picks (absent when they list none).\n``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did.\n\nA round trip's ``price`` is for one ticket. ``two_tickets`` is present only\nwhen two one-way tickets for the current picks (the cheapest flight where\nnothing is picked) cost less, or when no one ticket has these flights."
+        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now, and ``price`` is the fare the\nnewest boards already list for the current picks (absent when they list none).\n``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did. ``no_fare``: the\nflights are sold only at fares the trip's settings leave out, and ``fare``\nis the cheapest of those.\n\nA round trip's ``price`` is for one ticket. ``two_tickets`` is present only\nwhen two one-way tickets for the current picks (the cheapest flight where\nnothing is picked) cost less, or when no one ticket has these flights."
       },
       "TripUpdate": {
         "properties": {

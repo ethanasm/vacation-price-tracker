@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core.app_settings import SEARCHAPI
 from app.core.errors import (
     FlightsBought,
     MultiCityDisabled,
@@ -211,6 +212,9 @@ async def load_leg_board(
     ticket = next((item for item in shape.tickets if item.id == leg.ticket_id), None)
     if ticket is None or ticket.kind != "multi_city":
         raise NotMultiCityLeg()
+    if shape.source == SEARCHAPI:
+        # A price check lists every flight; there is nothing more to load.
+        return Response(status_code=status.HTTP_202_ACCEPTED)
     row = await _newest_board_row(db, leg.id)
     ticket_legs = shape.legs_of(ticket.id)
     picks = [item.picked_key for item in ticket_legs]
@@ -250,6 +254,8 @@ async def load_leg_one_way_fares(
     ticket = next((item for item in shape.tickets if item.id == leg.ticket_id), None)
     if ticket is None or ticket.kind != "multi_city":
         raise NotMultiCityLeg()
+    if shape.source == SEARCHAPI:
+        return Response(status_code=status.HTTP_202_ACCEPTED)
     missing = []
     for item in shape.legs_of(ticket.id):
         row = await _newest_board_row(db, item.id)

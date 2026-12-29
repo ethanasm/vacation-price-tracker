@@ -45,3 +45,17 @@ export const ADULTS_PER_ROOM_COUNTS = [1, 2, 3, 4] as const;
 /** A Multi-city trip has 2 to 6 flights (the server's MAX_LEGS_PER_TRIP). */
 export const MIN_MULTI_CITY_LEGS = 2;
 export const MAX_FLIGHT_LEGS = 6;
+
+/** The fare switches in Flight Preferences. Mobile twin: apps/mobile/lib/fare-settings.ts. */
+export const FARE_SETTINGS = {
+  basic: {
+    id: "include-basic-fares",
+    title: "Include basic fares",
+    hint: "Cheaper, but choosing a seat costs extra or isn't offered. Applies to every cabin.",
+  },
+  agencies: {
+    id: "include-agency-fares",
+    title: "Include travel agencies",
+    hint: "Sometimes cheaper than the airline, but seat and change rules are often not listed.",
+  },
+} as const;

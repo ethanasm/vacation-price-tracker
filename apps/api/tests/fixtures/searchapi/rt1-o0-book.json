@@ -1,0 +1,284 @@
+{
+ "selected_flights": [
+  {
+   "flights": [
+    {
+     "duration": 440,
+     "airline": "Iberia",
+     "flight_number": "IB 212",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "American",
+      "British Airways",
+      "Finnair"
+     ],
+     "departure_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-04-15",
+      "time": "16:50"
+     },
+     "arrival_airport": {
+      "id": "MAD",
+      "name": "Adolfo Suárez Madrid-Barajas Airport",
+      "date": "2027-04-16",
+      "time": "06:10"
+     }
+    },
+    {
+     "duration": 90,
+     "airline": "Iberia",
+     "flight_number": "IB 1139",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "American"
+     ],
+     "departure_airport": {
+      "id": "MAD",
+      "name": "Adolfo Suárez Madrid-Barajas Airport",
+      "date": "2027-04-16",
+      "time": "07:15"
+     },
+     "arrival_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-04-16",
+      "time": "07:45"
+     }
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "duration": 85,
+     "airline": "Iberia",
+     "flight_number": "IB 540",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "American",
+      "Finnair"
+     ],
+     "departure_airport": {
+      "id": "LIS",
+      "name": "Lisbon Airport",
+      "date": "2027-04-24",
+      "time": "06:35"
+     },
+     "arrival_airport": {
+      "id": "MAD",
+      "name": "Adolfo Suárez Madrid-Barajas Airport",
+      "date": "2027-04-24",
+      "time": "09:00"
+     }
+    },
+    {
+     "duration": 505,
+     "airline": "Iberia",
+     "flight_number": "IB 211",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "American",
+      "British Airways",
+      "Finnair"
+     ],
+     "departure_airport": {
+      "id": "MAD",
+      "name": "Adolfo Suárez Madrid-Barajas Airport",
+      "date": "2027-04-24",
+      "time": "12:30"
+     },
+     "arrival_airport": {
+      "id": "JFK",
+      "name": "John F. Kennedy International Airport",
+      "date": "2027-04-24",
+      "time": "14:55"
+     }
+    }
+   ]
+  }
+ ],
+ "booking_options": [
+  {
+   "book_with": "Iberia",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 696,
+   "fare_type": "BASIC",
+   "option_title": "Economy Basic",
+   "extensions": [
+    "Seat selection for a fee",
+    "Ticket changes for a fee",
+    "No refunds",
+    "Premium seat for a fee",
+    "No priority boarding"
+   ]
+  },
+  {
+   "book_with": "Iberia",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 936,
+   "fare_type": "OPTIMA",
+   "option_title": "Economy Optimal",
+   "extensions": [
+    "Free seat selection",
+    "Free change, possible fare difference",
+    "No refunds",
+    "Premium seat for a fee"
+   ]
+  },
+  {
+   "book_with": "Iberia",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 1004,
+   "fare_type": "COMFORT",
+   "option_title": "Economy Comfort",
+   "extensions": [
+    "Free seat selection",
+    "Free change, possible fare difference",
+    "No refunds",
+    "Premium seat for a fee"
+   ]
+  },
+  {
+   "book_with": "Iberia",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 1161,
+   "fare_type": "FLEXIBLE",
+   "option_title": "Economy Flexible",
+   "extensions": [
+    "Free seat selection",
+    "Free change, possible fare difference",
+    "Full refunds",
+    "Premium seat for a fee"
+   ]
+  },
+  {
+   "book_with": "Iberia",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 1950,
+   "fare_type": "PREMIUM ECONOMY OPTIMA",
+   "option_title": "Premium Economy Optima",
+   "extensions": [
+    "Seat selection for a fee",
+    "Free change, possible fare difference",
+    "No refunds",
+    "Premium seat for a fee"
+   ]
+  },
+  {
+   "book_with": "American",
+   "flight_numbers": [
+    "AA 8566",
+    "AA 8743",
+    "AA 8542",
+    "AA 8835"
+   ],
+   "price": 696
+  },
+  {
+   "book_with": "CheapOair",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 964
+  },
+  {
+   "book_with": "FlightHub",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 964
+  },
+  {
+   "book_with": "Gotogate",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 985
+  },
+  {
+   "book_with": "OneTravel",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 964
+  },
+  {
+   "book_with": "Justfly.com",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 964
+  },
+  {
+   "book_with": "Ovago",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 954
+  },
+  {
+   "book_with": "AranGrant",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 953
+  },
+  {
+   "book_with": "ScholarTrip",
+   "flight_numbers": [
+    "IB 212",
+    "IB 1139",
+    "IB 540",
+    "IB 211"
+   ],
+   "price": 964
+  }
+ ]
+}

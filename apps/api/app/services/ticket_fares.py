@@ -29,12 +29,15 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs
 from app.schemas.trip import FlightOffer
 from app.services.ticket_pricing import LegOption, TicketPrice, choose_outbound, honors_picks, round_trip_pairs
-from app.services.trip_legs import ONE_TICKET_MARK, TripShape, picks_key, pricing_mark
+from app.services.trip_legs import ONE_TICKET_MARK, SEARCHAPI_MARK, TripShape, picks_key, pricing_mark
 
 Fares = dict[str, str]
 OPEN = "-"
+PRICING_MARKS = (ONE_TICKET_MARK, SEARCHAPI_MARK)
 # The entry that names the search a saved row answers; no picks key looks like it.
 SEARCH = "search"
+# The flight settings that decide which fare prices a ticket.
+FARE_SETTINGS = ("include_basic_fares", "include_agency_fares")
 _CENTS = Decimal("0.01")
 
 
@@ -160,13 +163,15 @@ def search_digest(adults: int, prefs: Mapping[str, Any]) -> str:
         "cabin": prefs.get("cabin") or "economy",
         "stops": [prefs.get("stops_mode") or "any", prefs.get("max_stops")],
         "airlines": sorted(str(code).upper() for code in prefs.get("airlines") or []),
+        # Named only when on, so searches saved before these settings existed still match.
+        **{name: True for name in FARE_SETTINGS if prefs.get(name)},
     }
     return hashlib.sha256(json.dumps(search, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def ticket_search(search: str, kind: str) -> str:
-    """The search one ticket's fares answer: the trip's, marked when it is a round trip priced as one ticket."""
-    return f"{search}{pricing_mark(kind)}"
+def ticket_search(search: str, kind: str, source: str | None = None) -> str:
+    """The search one ticket's fares answer: the trip's, marked with how the ticket is priced."""
+    return f"{search}{pricing_mark(kind, source)}"
 
 
 def add_fares(row: Mapping[str, str], fares: Mapping[str, str], search: str) -> Fares | None:
@@ -197,6 +202,7 @@ def _prefs(prefs: TripFlightPrefs | None) -> dict[str, Any]:
         "stops_mode": prefs.stops_mode.value,
         "max_stops": prefs.max_stops,
         "airlines": prefs.airlines,
+        **{name: getattr(prefs, name) for name in FARE_SETTINGS},
     }
 
 
@@ -244,7 +250,7 @@ async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares
         found: dict[uuid.UUID, Decimal | None] = {}
         for sid, value, answered in rows.all():
             # A ticket that failed outright names no search, and found nothing.
-            if answered not in (None, ticket_search(search, ticket.kind)):
+            if answered not in (None, ticket_search(search, ticket.kind, shape.source)):
                 other[sid] = answered
             else:
                 found[sid] = None if value is None else Decimal(value).quantize(_CENTS)
@@ -272,8 +278,8 @@ async def _searches(session: AsyncSession, snapshot_id: uuid.UUID) -> dict[uuid.
 async def same_search(session: AsyncSession, first: uuid.UUID, second: uuid.UUID) -> bool:
     """Whether two checks asked for the same travelers, cabin, stops and airlines, as far as is known.
 
-    And priced each round trip the same way: before and after they were priced
-    as one ticket are two different questions.
+    And priced each ticket the same way: before and after a change of how
+    tickets are priced (``pricing_mark``) are two different questions.
     """
     before, after = await _searches(session, first), await _searches(session, second)
     if len({value.removesuffix(ONE_TICKET_MARK) for value in (*before.values(), *after.values())}) > 1:
@@ -281,12 +287,13 @@ async def same_search(session: AsyncSession, first: uuid.UUID, second: uuid.UUID
     return all(before[ticket] == after[ticket] for ticket in before.keys() & after.keys())
 
 
-async def one_ticket_since(session: AsyncSession, before: uuid.UUID, now: uuid.UUID) -> bool:
-    """Whether ``now`` prices a round trip as one ticket and ``before``, an earlier check, did not.
+async def repriced_since(session: AsyncSession, before: uuid.UUID, now: uuid.UUID) -> bool:
+    """Whether ``now`` prices tickets another way than ``before``, an earlier check, did.
 
-    A ``before`` without saved fares is older than they are, so older than one-ticket pricing.
+    That is a round trip priced as one ticket, or any ticket priced through
+    SearchApi. A ``before`` without saved fares is older than they are, so
+    older than both.
     """
     old, new = await _searches(session, before), await _searches(session, now)
-    return any(v.endswith(ONE_TICKET_MARK) for v in new.values()) and not any(
-        v.endswith(ONE_TICKET_MARK) for v in old.values()
-    )
+    marks = {mark for mark in PRICING_MARKS if any(v.endswith(mark) for v in new.values())}
+    return bool(marks) and not any(v.endswith(mark) for mark in marks for v in old.values())

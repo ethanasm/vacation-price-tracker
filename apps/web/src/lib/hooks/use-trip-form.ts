@@ -113,6 +113,8 @@ const getDefaultFormData = (): TripFormData => ({
     cabin: "economy",
     stopsMode: "any",
     airlines: [],
+    includeBasicFares: false,
+    includeAgencyFares: false,
   },
 
   // Hotel preferences
@@ -195,6 +197,8 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
       cabin: trip.flight_prefs?.cabin ?? "economy",
       stopsMode: trip.flight_prefs?.stops_mode ?? "any",
       airlines: trip.flight_prefs?.airlines ?? [],
+      includeBasicFares: trip.flight_prefs?.include_basic_fares ?? false,
+      includeAgencyFares: trip.flight_prefs?.include_agency_fares ?? false,
     },
 
     hotelPrefs: {
@@ -461,6 +465,22 @@ export function useTripForm(
       })),
     []
   );
+  const setIncludeBasicFares = useCallback(
+    (value: boolean) =>
+      setFormData((prev) => ({
+        ...prev,
+        flightPrefs: { ...prev.flightPrefs, includeBasicFares: value },
+      })),
+    []
+  );
+  const setIncludeAgencyFares = useCallback(
+    (value: boolean) =>
+      setFormData((prev) => ({
+        ...prev,
+        flightPrefs: { ...prev.flightPrefs, includeAgencyFares: value },
+      })),
+    []
+  );
   const setAirlines = useCallback(
     (value: string[]) =>
       setFormData((prev) => ({
@@ -598,6 +618,8 @@ export function useTripForm(
       setTrackHotels,
       setCabin,
       setStopsMode,
+      setIncludeBasicFares,
+      setIncludeAgencyFares,
       setAirlines,
       setRooms,
       setAdultsPerRoom,
@@ -635,6 +657,8 @@ export function useTripForm(
       setTrackHotels,
       setCabin,
       setStopsMode,
+      setIncludeBasicFares,
+      setIncludeAgencyFares,
       setAirlines,
       setRooms,
       setAdultsPerRoom,
@@ -773,6 +797,8 @@ export function useTripForm(
             stops_mode: flightPrefs.stopsMode as StopsMode,
             max_stops: null,
             cabin: flightPrefs.cabin as CabinClass,
+            include_basic_fares: flightPrefs.includeBasicFares,
+            include_agency_fares: flightPrefs.includeAgencyFares,
           }
         : null,
       hotel_prefs: trackHotels

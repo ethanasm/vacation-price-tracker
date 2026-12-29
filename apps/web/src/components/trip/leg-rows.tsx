@@ -7,6 +7,8 @@ import { AirlineChip } from "@/components/aurora/airline-chip";
 import { formatDuration, formatFlightTime, formatPrice, formatShortDate, getAirlineName } from "@/lib/format";
 import {
   carrierNames,
+  fareText,
+  listNote,
   groupingAction,
   itinerarySteps,
   layoverText,
@@ -85,7 +87,7 @@ function timesText(option: Pick<LegOption, "departure_time" | "arrival_time">): 
  */
 function showsFlight(leg: TripLegDetail, state: LegRowState): boolean {
   if (state === "bought") return Boolean(leg.picked_key);
-  return !["pending", "no_price", "failed", "pick_not_listed", "not_on_one_ticket", "paused", "stale_return"].includes(
+  return !["pending", "no_price", "no_fare", "failed", "pick_not_listed", "not_on_one_ticket", "paused", "stale_return"].includes(
     state,
   );
 }
@@ -241,6 +243,7 @@ export function LegRows({
       {shared.map(({ ticket, shown }) => {
         const tag = shown === "price" ? providerTag(ticket) : null;
         const two = twoTicketNote(ticket, formatPrice, getAirlineName);
+        const fare = fareText(ticket, formatPrice);
         return (
           <div
             key={ticket.id}
@@ -249,6 +252,14 @@ export function LegRows({
           >
             <span className="text-sm text-[var(--wf-muted)]">{ticketHeading(ticket, legs)}</span>
             <PriceText shown={shown} price={ticket.price} className="text-right text-lg" />
+            {fare && (
+              <span
+                data-testid={`ticket-fare-${ticket.position}`}
+                className={cn("text-[13px] text-[var(--wf-muted)]", ticket.status === "no_fare" ? "col-span-2" : "col-start-1")}
+              >
+                {fare}
+              </span>
+            )}
             {tag && <span className="col-start-2 text-right text-[13px] text-[var(--wf-muted)]">{tag}</span>}
             {two && (
               <div
@@ -281,6 +292,8 @@ export function LegRows({
         const summary = rowSummary(leg, state, outbound?.picked_label, carrierNames(carriers, getAirlineName));
         const detail = detailParts(leg, state);
         const rowPriceShown = !flightsBought && priceOnRow(ticket) ? ticketPriceShown(ticket, [state]) : null;
+        const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatPrice) : null;
+        const note = listNote(ticket);
         const canOpen = state !== "bought";
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -340,6 +353,11 @@ export function LegRows({
                       <span className="whitespace-nowrap">{part}</span>
                     </React.Fragment>
                   ))}
+                  {fare && (
+                    <span className="block text-[13px]" data-testid={`leg-fare-${leg.position}`}>
+                      {fare}
+                    </span>
+                  )}
                 </span>
               </span>
               <span className="col-start-2 row-span-2 row-start-1 flex items-center gap-3 @md:col-start-4 @md:row-span-1 @2xl:col-start-5">
@@ -392,6 +410,7 @@ export function LegRows({
                       <LinkButton onClick={() => onRetryBoard?.(leg.id)}>Try again</LinkButton>
                     </p>
                   )}
+                  {note && options.length > 0 && <p className="pt-3 text-sm text-[var(--wf-muted)]">{note}</p>}
                   {groups.map((group) => (
                     <div
                       key={group.label}

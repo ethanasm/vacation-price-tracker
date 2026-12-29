@@ -77,11 +77,16 @@ class Settings(BaseSettings):
     # IPs); empty = direct.
     fast_flights_proxy: str = ""
 
-    # SearchAPI (Phase 4). A paid API: before any code reads this key, give the
-    # call a list price in app.core.spend.FLAT_CALL_PRICES and wrap it in
-    # spend.paid_call("searchapi") so it charges the caller's daily USD meter.
-    # tests/test_spend.py fails if the key is read anywhere else first.
+    # SearchApi (searchapi.io): Google Flights and Google Hotels as JSON. Paid
+    # per search; app/clients/searchapi.py charges each one before it is sent.
+    # Used when the `flight_provider` setting is "searchapi".
     searchapi_key: str = ""
+    # Searches the whole app may make per UTC day. The Developer plan has 10,000
+    # a month, and 31 days at 320 is 9,920.
+    searchapi_daily_searches: int = 320
+    # Of those, how many are kept for price checks: the sweep that records
+    # other flight combinations stops once no more than this many are left.
+    searchapi_check_reserve: int = 100
     optimizer_max_date_range_days: int = 90
     optimizer_rate_limit_per_hour: int = 2000
 
@@ -96,6 +101,7 @@ class Settings(BaseSettings):
     worker_role: Literal["all", "main", "matrix"] = "all"
     daily_refresh_cron: str = "0 6 * * *"  # 06:00 UTC daily
     daily_health_cron: str = "0 7 * * *"  # 07:00 UTC daily — system health digest
+    retry_failed_cron: str = "0 10,16 * * *"  # 10:00 and 16:00 UTC: trips whose last check failed
 
     # Email Notifications
     smtp_host: str = "smtp.smtp2go.com"

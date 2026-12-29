@@ -29,6 +29,8 @@ export interface ChatTripFormPrefilled {
   is_round_trip?: boolean;
   // Flight preferences
   cabin?: string;
+  include_basic_fares?: boolean;
+  include_agency_fares?: boolean;
   stops_mode?: string;
   airlines?: string[];
   // Hotel preferences
@@ -98,12 +100,19 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
   }
 
   // Flight preferences
-  const hasFlightPrefs = prefilled.cabin || prefilled.stops_mode || prefilled.airlines?.length;
+  const hasFlightPrefs =
+    prefilled.cabin ||
+    prefilled.stops_mode ||
+    prefilled.airlines?.length ||
+    prefilled.include_basic_fares ||
+    prefilled.include_agency_fares;
   if (hasFlightPrefs) {
     data.flightPrefs = {
       cabin: prefilled.cabin || "economy",
       stopsMode: prefilled.stops_mode || "any",
       airlines: prefilled.airlines || [],
+      includeBasicFares: prefilled.include_basic_fares === true,
+      includeAgencyFares: prefilled.include_agency_fares === true,
     };
     data.flightPrefsOpen = true;
   }
@@ -215,6 +224,10 @@ export function ChatTripForm({
         onTrackEnabledChange={setters.setTrackFlights}
         onCabinChange={setters.setCabin}
         onStopsModeChange={setters.setStopsMode}
+        includeBasicFares={formData.flightPrefs.includeBasicFares}
+        includeAgencyFares={formData.flightPrefs.includeAgencyFares}
+        onIncludeBasicFaresChange={setters.setIncludeBasicFares}
+        onIncludeAgencyFaresChange={setters.setIncludeAgencyFares}
         onAirlinesChange={setters.setAirlines}
       />
 

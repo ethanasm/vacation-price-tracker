@@ -17,6 +17,7 @@ export type LegRowState =
   | "pricing"
   | "failed"
   | "no_price"
+  | "no_fare"
   | "pending"
   | "stale_return"
   | "bought"
@@ -65,6 +66,7 @@ export function legRowState(
     return "pick_not_listed";
   }
   if (leg.board?.stale) return "stale_return";
+  if (ticket.status === "no_fare" && !leg.picked_key) return "no_fare";
   return leg.picked_key ? "picked" : "cheapest";
 }
 
@@ -84,7 +86,7 @@ export function rowSummary(
     case "picked":
       return named(leg.picked_label ?? leg.picked_key ?? "");
     case "cheapest": {
-      const cheapest = leg.board?.options?.[0];
+      const cheapest = shownOption(leg);
       return cheapest ? `Cheapest today: ${named(cheapest.label)}` : "Checking prices";
     }
     case "pick_not_listed":
@@ -97,6 +99,8 @@ export function rowSummary(
       return "Couldn't price this. Try again";
     case "no_price":
       return "No price today";
+    case "no_fare":
+      return "No price for your fare settings today";
     case "pending":
       return "Not priced yet";
     case "stale_return":
@@ -230,6 +234,8 @@ export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, boar
     if ((ticket.leg_ids ?? [])[0] === leg.id) return "Round trip from";
     return board?.assumes_label ? `Round trip total with ${board.assumes_label}` : "Round trip total";
   }
+  // SearchApi lists a multi-city ticket flight by flight, each priced with the ones before it.
+  if (ticket.provider === "searchapi" && (board?.options ?? [])[0]?.price_kind === "from") return "One ticket from";
   return "Total with your other flights";
 }
 
@@ -290,7 +296,8 @@ export function boardLoadText(load: "loading" | "failed", listed: boolean): stri
  * Kiwi never says whether a round trip is one ticket or two one-ways, so its tag does.
  */
 export function providerTag(ticket: TripTicketOut): string | null {
-  if (ticket.kind !== "round_trip" || !ticket.provider || ticket.provider === "fast_flights") return null;
+  if (ticket.kind !== "round_trip" || !ticket.provider) return null;
+  if (ticket.provider === "fast_flights" || ticket.provider === "searchapi") return null;
   const via = `via ${PROVIDER_NAMES[ticket.provider] ?? ticket.provider} today`;
   return ticket.provider === "kiwi" ? `${via}, may be two tickets` : via;
 }
@@ -420,10 +427,11 @@ export function ticketHeading(
   return `One ticket for ${routes.length > 0 ? `${routes.join(", ")} and ${last}` : last}`;
 }
 
-/** The flight a row describes: the pick, or the cheapest when nothing is picked. */
+/** The flight a row describes: the pick, or the one the price is for, else the cheapest listed. */
 export function shownOption(leg: TripLegDetail): LegOption | undefined {
   const options = leg.board?.options ?? [];
-  return leg.picked_key ? options.find((option) => option.key === leg.picked_key) : options[0];
+  if (leg.picked_key) return options.find((option) => option.key === leg.picked_key);
+  return options.find((option) => option.priced) ?? options[0];
 }
 
 /** The carriers flying an option, in order and each once: its own list, else its segments'. */
@@ -508,4 +516,41 @@ export function otherDay(iso: string | null | undefined, legDate: string): strin
   const day = iso?.slice(0, 10);
   if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day === legDate) return null;
   return SHORT_WEEKDAY.format(new Date(`${day}T00:00:00Z`));
+}
+
+const SEAT_TEXT: Record<string, string> = {
+  free: "seat selection included",
+  fee: "seat selection costs extra",
+  none: "no seat selection",
+  unknown: "seat selection not listed",
+};
+
+/**
+ * Who sells a ticket at its price and whether choosing a seat is part of it:
+ * "United Business, seat selection included". A ticket with no fare the trip's
+ * settings allow says what was left out and what it costs; a priced one says what
+ * a cheaper fare they leave out costs, so the price can be squared with Google's. Null when the source
+ * names no seller.
+ */
+export function fareText(ticket: TripTicketOut | undefined, money: (amount: string) => string): string | null {
+  const fare = ticket?.fare;
+  if (!fare) return null;
+  const name = [fare.seller, fare.name].filter(Boolean).join(" ");
+  if (ticket.status === "no_fare") {
+    const price = fare.left_out_price == null ? "" : ` for ${money(fare.left_out_price)}`;
+    const settings = [fare.basic && "basic fares", !fare.sold_by_airline && "travel agencies"].filter(Boolean).join(" and ");
+    return `No fare fits your settings today. The cheapest left out is ${name}${price}. To track it, include ${settings} in Flight Preferences`;
+  }
+  if (ticket.status !== "ok") return null;
+  const cheaper = fare.left_out_price == null ? "" : `. Your settings leave out a ${money(fare.left_out_price)} fare`;
+  return `${name}, ${SEAT_TEXT[fare.seat ?? "unknown"]}${cheaper}`;
+}
+
+/**
+ * The note over an open list whose prices are each flight's lowest from any
+ * seller: the fare settings apply once a flight is picked. Null for other sources.
+ */
+export function listNote(ticket: TripTicketOut | undefined): string | null {
+  if (ticket?.provider !== "searchapi") return null;
+  return "Lowest price from any seller. Pick a flight to get its price for your fare settings.";
 }

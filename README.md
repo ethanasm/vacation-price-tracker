@@ -66,7 +66,7 @@ flowchart LR
     temporal --> matrixworker[Matrix worker]
     worker --> pg
     matrixworker --> pg
-    worker --> providers[Skiplagged, Kiwi.com,<br/>Google Flights]
+    worker --> providers[SearchApi]
     matrixworker --> matrix[ITA Matrix]
     worker --> alerts[Resend, Expo Push]
 ```
@@ -80,27 +80,16 @@ flowchart LR
 
 ## Where prices come from
 
-Every source is free and returns real listed fares. Nothing is estimated, and no source needs an API key.
+Flights and hotels come from one paid source, [SearchApi](https://www.searchapi.io), which returns what Google Flights and Google Hotels list. Every price is a fare or rate listed for exactly what you track. Nothing is estimated.
 
-| Source | Used for | How it is reached |
-|:-------|:---------|:------------------|
-| [Skiplagged](https://mcp.skiplagged.com/mcp) | All hotels; flights | Public MCP server |
-| [Kiwi.com](https://mcp.kiwi.com/) | Flights | Public MCP server |
-| Google Flights | Flights; typical fares for a route | [`fast-flights`](https://pypi.org/project/fast-flights/) page fetcher with our own parser (unofficial) |
-| [ITA Matrix](https://matrix.itasoftware.com) | Multi-city tickets | The endpoint its own web page calls (unofficial) |
+- **Flights.** One-way, round-trip and multi-city tickets are each priced as one ticket. A price check finds who sells your flights and at which fares, then uses the cheapest fare your settings allow.
+- **Fare settings.** By default VPT tracks the airline's own fare and leaves out basic fares, where choosing a seat costs extra or isn't offered. Two switches per trip include basic fares or travel agencies. When a seller doesn't say what a fare includes, the trip page says "seat selection not listed".
+- **Hotels.** Hotels for your dates, then room rates for the cheapest ones. Vacation rentals are left out. For two or more rooms, the price is one room's rate times the number of rooms.
+- **When SearchApi can't answer.** The last price stays, with its date, and the check runs again later that day. There is no second source.
+- **Price history.** Each check keeps the fare it found for your flights, and a daily sweep looks up other flight combinations, cheapest first, so a flight you pick later usually has a history. Prices from before the move to SearchApi are never compared with prices after it.
+- **Limits.** The app makes at most `SEARCHAPI_DAILY_SEARCHES` searches a day (320 by default, which keeps a month inside a 10,000-search plan). One user's paid API use (SearchApi and Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default. The whole app may spend `GROQ_DAILY_USD_LIMIT` on Groq, also $0.50 a day; past that the assistant pauses for everyone until midnight UTC.
 
-Which flight source is asked depends on the ticket. This is the default, with the `multi_city_trips` flag on:
-
-| Ticket | First choice | If it fails |
-|:-------|:-------------|:------------|
-| One-way | The `flight_provider` setting (Skiplagged by default) | The other two flight sources, in turn |
-| Round trip | Google Flights | Kiwi.com. The same happens once you've used up your daily Google calls |
-| Multi-city | ITA Matrix | Nothing else sells the same ticket, so it is marked failed |
-
-- **Switching source.** An admin changes `flight_provider` (`skiplagged`, `kiwi` or `fast_flights`) in Settings, with no redeploy. The assistant's flight search uses it too, without falling back.
-- **Whose price it is.** Each snapshot records its source. "Any drop" alerts skip a check whose source changed, because that difference is not a price drop.
-- **Limits.** Each user has a daily budget of provider calls, and one user's paid API use (today only Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default. The whole app may spend `GROQ_DAILY_USD_LIMIT` on Groq, also $0.50 a day; past that the assistant pauses for everyone until midnight UTC.
-- **Turning multi-city off.** With the `multi_city_trips` flag off, multi-city trips keep updating only their hotel, picking flights is unavailable, and round trips follow the one-way row.
+SearchApi is in use when the `flight_provider` setting is `searchapi`. An admin changes it in Settings, with no redeploy. The other values (`skiplagged`, `kiwi`, `fast_flights`) are the earlier free sources, which are being removed.
 
 ### What the assistant can do
 
@@ -178,7 +167,8 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    # - SECRET_KEY: signs sessions (openssl rand -hex 32)
    # - GOOGLE_CLIENT_ID/SECRET: for sign-in
    # - GROQ_API_KEY: for the assistant
-   # Flight and hotel sources need no keys.
+   # - SEARCHAPI_KEY: for flight and hotel prices (searchapi.io, paid per search)
+   # Without a SearchApi key, leave the flight_provider setting on its default.
    # MOCK_SKIPLAGGED_API=true returns mock prices instead of live ones.
    ```
 
@@ -286,7 +276,7 @@ mcp-review --last 3
 Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, two workers, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
 
 - **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`.
-- **Two workers.** `worker` runs everything except ITA Matrix. `worker-matrix` runs only the Matrix queue, on the host network, because Matrix connections sit idle for up to a minute and the Docker bridge on the current host drops them.
+- **Two workers.** `worker` runs everything except ITA Matrix. `worker-matrix` serves the earlier multi-city source and gets no work once `flight_provider` is `searchapi`. It runs only the Matrix queue, on the host network, because Matrix connections sit idle for up to a minute and the Docker bridge on the current host drops them.
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
 - **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md). What is left before the App Store: [`APP_STORE.md`](APP_STORE.md).
 

@@ -1214,7 +1214,7 @@ async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_
     """The last alert named two tickets' $1,162 (and a $100 hotel); one ticket then costs $1,353 with nothing moved."""
     from app.models.snapshot_ticket import SnapshotTicketFares
     from app.services.ticket_fares import ticket_search
-    from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+    from app.services.trip_legs import _basis_key, ensure_trip_legs, flight_basis_key
 
     _, trip_id = await _seed_trip(
         session_factory,
@@ -1231,7 +1231,7 @@ async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_
         rule = (await session.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))).scalar_one()
         rule.last_notified_at = BASE_TIME + timedelta(minutes=1)
         await session.commit()
-        old, new = flight_basis_key(shape, one_ticket=False), flight_basis_key(shape)
+        old, new = _basis_key(shape, lambda _: ""), flight_basis_key(shape)
     assert old != new
     checks = [(1162, old, "one_way"), (1353, new, "round_trip"), (1250, new, "round_trip")]
     if failed_first:
@@ -1255,3 +1255,34 @@ async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_
         if day:
             alerted.append(await wn.evaluate_notifications_activity(str(sid)))
     assert alerted == [False] * (len(alerted) - 1) + [True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [ThresholdType.TRIP_TOTAL, ThresholdType.HOTEL_TOTAL])
+async def test_a_new_hotel_source_never_alerts_again_and_later_drops_do(session_factory, kind):
+    """An alert that fired at $700 from Skiplagged is not news at $800 from SearchApi."""
+    flight = 1000 if kind == ThresholdType.TRIP_TOTAL else 0
+    _, trip_id = await _seed_trip(
+        session_factory, threshold=Decimal(flight + 900), last_notified_price=Decimal(flight + 700)
+    )
+    async with session_factory() as session:
+        rule = (await session.execute(select(NotificationRule))).scalar_one()
+        rule.threshold_type = kind
+        await session.commit()
+
+    async def check(hours, hotel, provider):
+        raw = _nights("2026-12-02", "2026-12-05")
+        raw["hotels"]["provider"] = provider
+        return await _add_snapshot(
+            session_factory,
+            trip_id,
+            total=flight + hotel,
+            flight=flight or None,
+            hotel=hotel,
+            created_at=BASE_TIME + timedelta(hours=hours),
+            raw_data=raw,
+        )
+
+    await check(0, 700, "skiplagged")
+    assert await wn.evaluate_notifications_activity(str(await check(1, 800, "searchapi"))) is False
+    assert await wn.evaluate_notifications_activity(str(await check(2, 790, "searchapi"))) is True

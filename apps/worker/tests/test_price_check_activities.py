@@ -37,6 +37,8 @@ class DummySession:
         self.added = None
 
     async def get(self, _model, _id):
+        if _model.__name__ == "AppSetting":
+            return None
         return self._trip
 
     async def execute(self, *_args, **_kwargs):
@@ -145,6 +147,8 @@ async def test_load_trip_details(monkeypatch):
         stops_mode=StopsMode.ANY,
         max_stops=None,
         cabin=CabinClass.ECONOMY,
+        include_basic_fares=False,
+        include_agency_fares=False,
     )
     hotel_prefs = SimpleNamespace(
         rooms=1,
@@ -268,6 +272,8 @@ async def test_load_trip_details_one_way(monkeypatch):
         stops_mode=StopsMode.ANY,
         max_stops=None,
         cabin=CabinClass.ECONOMY,
+        include_basic_fares=False,
+        include_agency_fares=False,
     )
 
     session = DummySession(

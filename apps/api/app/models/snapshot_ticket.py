@@ -14,6 +14,8 @@ def _now() -> datetime:
 
 
 _JSON = JSON().with_variant(postgresql.JSONB(), "postgresql")
+# None is SQL NULL, not JSON null.
+_JSON_OR_NULL = JSON(none_as_null=True).with_variant(postgresql.JSONB(none_as_null=True), "postgresql")
 
 
 class SnapshotTicketPrice(SQLModel, table=True):
@@ -21,7 +23,10 @@ class SnapshotTicketPrice(SQLModel, table=True):
 
     ``basis`` is "picked" (every leg picked) or "cheapest"; ``picks_key`` the
     ticket's leg picks joined in leg order ("" when none). ``status`` is "ok",
-    "pick_not_found", "failed" or "paused"; only "ok" carries a price.
+    "pick_not_found", "no_fare", "failed" or "paused"; only "ok" carries a price.
+    ``fare`` says who sells the ticket at that price and what it includes. With
+    "no_fare" it is the cheapest fare the trip's settings leave out, with its
+    price in it.
     """
 
     __tablename__ = "snapshot_ticket_prices"
@@ -42,6 +47,7 @@ class SnapshotTicketPrice(SQLModel, table=True):
     cheapest_price: Decimal | None = Field(default=None, sa_column=Column(Numeric(10, 2), nullable=True))
     provider: str | None = Field(default=None, sa_column=Column(String(32), nullable=True))
     status: str = Field(sa_column=Column(String(16), nullable=False))
+    fare: dict[str, Any] | None = Field(default=None, sa_column=Column(_JSON_OR_NULL, nullable=True))
 
 
 class SnapshotLegOffers(SQLModel, table=True):

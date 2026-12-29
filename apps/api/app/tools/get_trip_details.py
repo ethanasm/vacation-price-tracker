@@ -119,6 +119,8 @@ class GetTripDetailsTool(BaseTool):
                 "stops_mode": flight_prefs.stops_mode.value,
                 "max_stops": flight_prefs.max_stops,
                 "cabin": flight_prefs.cabin.value,
+                "include_basic_fares": flight_prefs.include_basic_fares,
+                "include_agency_fares": flight_prefs.include_agency_fares,
             }
 
         # Add hotel prefs

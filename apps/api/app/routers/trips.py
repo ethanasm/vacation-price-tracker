@@ -14,6 +14,7 @@ from temporalio import client as temporal_client
 from temporalio import exceptions as temporal_exceptions
 
 from app.core import spend
+from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import NotificationStatus, ThresholdType, TripStatus
@@ -85,7 +86,7 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
-from app.services.insights import priced_nights
+from app.services.insights import hotel_source, priced_nights
 from app.services.leg_boards import TicketView, load_ticket_view
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
@@ -106,6 +107,7 @@ from app.services.temporal import (
     start_refresh_all_workflow,
     trigger_price_check_workflow,
 )
+from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import (
     LegSpec,
     LegSync,
@@ -147,6 +149,8 @@ def _flight_prefs_to_schema(prefs: TripFlightPrefs | None) -> FlightPrefs | None
         stops_mode=prefs.stops_mode,
         max_stops=prefs.max_stops,
         cabin=prefs.cabin,
+        include_basic_fares=prefs.include_basic_fares,
+        include_agency_fares=prefs.include_agency_fares,
     )
 
 
@@ -541,6 +545,11 @@ async def create_trip(
     return APIResponse(data=detail)
 
 
+async def _fare_settings(db: AsyncSession, trip_id: uuid.UUID) -> tuple[bool, ...]:
+    row = (await db.execute(select(TripFlightPrefs).where(TripFlightPrefs.trip_id == trip_id))).scalars().first()
+    return tuple(bool(getattr(row, name, False)) for name in FARE_SETTINGS)
+
+
 async def _upsert_prefs(db: AsyncSession, model_cls, trip_id: uuid.UUID, payload_prefs):
     """Load existing prefs row and upsert with new data, or create if missing."""
     row = (
@@ -551,6 +560,9 @@ async def _upsert_prefs(db: AsyncSession, model_cls, trip_id: uuid.UUID, payload
     prefs_data = payload_prefs.model_dump()
     if row:
         for k, v in prefs_data.items():
+            # A client from before the fare settings doesn't send them; it must not turn them off.
+            if k in FARE_SETTINGS and k not in payload_prefs.model_fields_set:
+                continue
             setattr(row, k, v)
     else:
         row = model_cls(trip_id=trip_id, **prefs_data)
@@ -752,6 +764,7 @@ async def update_trip(
 
     flight_fields_before = _flight_search_fields(trip)
     hotel_city_before = await _hotel_city(db, trip.id)
+    fare_settings_before = await _fare_settings(db, trip.id)
 
     await _apply_trip_fields(db, trip, payload, specs)
 
@@ -765,6 +778,14 @@ async def update_trip(
         db, trip, hotel_prefs_row, flight_fields_before, hotel_city_before, specs
     )
     changed_positions = legs_synced.changed_positions
+    # Only SearchApi reads the fare settings.
+    refared = (
+        trip.track_flights
+        and await _fare_settings(db, trip.id) != fare_settings_before
+        and await price_source(db) == SEARCHAPI
+    )
+    if refared:
+        await clear_alert_marker(db, trip.id)
 
     try:
         await db.commit()
@@ -773,7 +794,7 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
-    if changed_positions:
+    if changed_positions or refared:
         await _start_check_quietly(trip.id)
     if cleared_kinds:
         logger.info(
@@ -915,9 +936,13 @@ def _price_for_current_picks(history: list[PriceSnapshotResponse], view: TicketV
 
 
 def _drop_other_nights(
-    history: list[PriceSnapshotResponse], snapshots: Sequence[PriceSnapshot], trip: Trip, stay: tuple
+    history: list[PriceSnapshotResponse],
+    snapshots: Sequence[PriceSnapshot],
+    trip: Trip,
+    stay: tuple,
+    source: str | None,
 ) -> None:
-    """Leave out the hotels of earlier checks that priced other nights.
+    """Leave out the hotels of earlier checks that priced other nights, or asked another source.
 
     The clients follow the chosen hotel through these lists for the verdict and
     the trend, where another stay's price would read as a price move. The
@@ -925,7 +950,7 @@ def _drop_other_nights(
     and ``snapshots`` line up and don't include the newest check.
     """
     for item, snapshot in zip(history, snapshots, strict=True):
-        if priced_nights(snapshot.raw_data, trip) != stay:
+        if priced_nights(snapshot.raw_data, trip) != stay or hotel_source(snapshot.raw_data) != source:
             item.hotel_offers = []
 
 
@@ -992,7 +1017,7 @@ async def trip_detail_response(
     history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]
     # Only the first page starts with the newest check.
     earlier = 1 if page == 1 else 0
-    _drop_other_nights(history[earlier:], snapshots[earlier:], trip, stay_dates(trip, hotel_prefs))
+    _drop_other_nights(history[earlier:], snapshots[earlier:], trip, stay_dates(trip, hotel_prefs), shape.source)
     _price_for_current_picks(history, view, flights_bought=exclusions.bought_kind("flight") is not None)
     if multi_city:
         # Builds that predate legs would show these as round-trip fares.

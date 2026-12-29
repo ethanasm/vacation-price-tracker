@@ -6,6 +6,9 @@ class FlightPrefsData(TypedDict):
     stops_mode: str
     max_stops: int | None
     cabin: str
+    # Which fares may price a ticket (services/fare_rules); absent means no.
+    include_basic_fares: NotRequired[bool]
+    include_agency_fares: NotRequired[bool]
 
 
 class HotelPrefsData(TypedDict):
@@ -62,6 +65,8 @@ class TripDetails(TypedDict):
     # payloads loaded before these existed; the activities look the owner up then.
     user_id: NotRequired[str]
     owner_exempt: NotRequired[bool]
+    # "searchapi" when it prices every flight and hotel; None or absent for the older providers.
+    price_source: NotRequired[str | None]
 
 
 class PriceTicketInput(TypedDict):
@@ -101,6 +106,8 @@ class PriceTicketResult(TypedDict):
     # Every fare the ticket's search listed, by picks key (services/ticket_fares).
     # Absent on results recorded before these were saved.
     fares: NotRequired[dict[str, str]]
+    # Who sells the ticket at this price and what it includes (schemas.TicketFare), from SearchApi.
+    fare: NotRequired[dict[str, Any] | None]
     # A round trip's legs as one-way tickets (services/two_tickets); absent when not found.
     two_tickets: NotRequired[dict[str, Any]]
 

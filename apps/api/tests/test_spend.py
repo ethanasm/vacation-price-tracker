@@ -19,6 +19,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import anyio
 import pytest
@@ -666,18 +667,14 @@ async def test_groq_and_a_flat_priced_api_share_one_cap(monkeypatch):
 
 async def test_a_paid_api_with_no_price_cannot_be_called(caplog):
     with caplog.at_level("ERROR", logger="app.core.spend"), pytest.raises(spend.UnpricedCall):
-        async with spend.paid_call("searchapi"):
+        async with spend.paid_call("somethingelse"):
             raise AssertionError("an unpriced API must not run")
 
     assert [getattr(r, "event", None) for r in caplog.records] == ["spend.unpriced"]
 
 
 def test_no_paid_api_key_is_read_outside_the_meter():
-    """Tripwire for the Phase 4 SearchAPI key (and the Groq key).
-
-    A module that reads a paid API's key must also go through the meter. Today
-    only the Groq client reads one; a new reader without `spend` fails here.
-    """
+    """Tripwire: a module that reads a paid API's key must also go through the meter."""
     repo = Path(__file__).resolve().parents[3]
     sources = [*repo.glob("apps/api/app/**/*.py"), *repo.glob("apps/worker/worker/**/*.py")]
     key_read = re.compile(r"settings\.(searchapi_key|groq_api_key)\b")
@@ -686,9 +683,9 @@ def test_no_paid_api_key_is_read_outside_the_meter():
     readers = {path.relative_to(repo).as_posix() for path in sources if key_read.search(path.read_text())}
     unmetered = {name for name in readers if not metered.search((repo / name).read_text())}
 
-    assert readers == {"apps/api/app/clients/groq.py"}
+    assert readers == {"apps/api/app/clients/groq.py", "apps/api/app/clients/searchapi.py"}
     assert unmetered == set()
-    assert spend.FLAT_CALL_PRICES == {}
+    assert set(spend.FLAT_CALL_PRICES) == {"searchapi"}
 
 
 # --- The ledger: who spent what, for the owner's reports ---------------------
@@ -996,3 +993,28 @@ async def test_an_unreadable_use_count_reads_as_a_pause(monkeypatch, caplog):
 
     assert isinstance(await spend.groq_limit_error(), DailyLimitReached)
     assert "limit.usage_failed" in _events(caplog)
+
+
+# --- SearchApi's daily allowance ---------------------------------------------
+
+
+async def test_searchapi_searches_stop_at_the_days_allowance(monkeypatch):
+    monkeypatch.setattr(settings, "searchapi_daily_searches", 100)
+    monkeypatch.setattr(settings, "user_daily_usd_cap", 0.04)
+    used = AsyncMock(return_value=0)
+    monkeypatch.setattr(spend, "global_budget_used", used)
+
+    # Four cents buys ten searches; an exempt account has only the app's own limit.
+    assert await spend.searches_remaining(ALICE) == 10
+    assert await spend.searches_remaining(OWNER) == 100
+    await spend.ensure_search_budget(ALICE, 10)
+
+    # The plan is shared, so once it is spent nobody can search.
+    used.return_value = 100
+    for subject in (ALICE, BOB, OWNER):
+        with pytest.raises(DailyLimitReached):
+            await spend.ensure_search_budget(subject, 1)
+
+    used.side_effect = OSError("redis is down")
+    with pytest.raises(MeterUnavailable):
+        await spend.searches_remaining(ALICE)

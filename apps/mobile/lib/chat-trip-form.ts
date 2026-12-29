@@ -25,6 +25,8 @@ export interface TripFormSeed {
   roundTrip: boolean;
   cabin: Cabin;
   nonStopOnly: boolean;
+  includeBasicFares: boolean;
+  includeAgencyFares: boolean;
   hotelCity: string;
 }
 
@@ -43,6 +45,8 @@ export function defaultTripFormSeed(): TripFormSeed {
     roundTrip: true,
     cabin: 'economy',
     nonStopOnly: false,
+    includeBasicFares: false,
+    includeAgencyFares: false,
     hotelCity: '',
   };
 }
@@ -83,6 +87,8 @@ export function chatTripFormSeed(prefilled: Record<string, unknown>, today: stri
     roundTrip: prefilled.is_round_trip !== false,
     cabin: CABINS.find((cabin) => cabin === prefilled.cabin) ?? seed.cabin,
     nonStopOnly: prefilled.stops_mode === 'nonstop',
+    includeBasicFares: prefilled.include_basic_fares === true,
+    includeAgencyFares: prefilled.include_agency_fares === true,
     hotelCity: text(prefilled.hotel_city).slice(0, 200),
   };
 }
@@ -104,6 +110,8 @@ export function refilledForm(request: ChatFormRequest, trip: TripCreate): ChatFo
       adults: trip.adults,
       cabin: trip.flight_prefs?.cabin,
       stops_mode: trip.flight_prefs?.stops_mode,
+      include_basic_fares: trip.flight_prefs?.include_basic_fares,
+      include_agency_fares: trip.flight_prefs?.include_agency_fares,
       hotel_city: trip.hotel_prefs?.city,
     },
   };

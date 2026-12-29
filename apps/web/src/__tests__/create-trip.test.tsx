@@ -111,6 +111,8 @@ const createTripFormSetters = (): TripFormSetters => ({
   setTrackHotels: jest.fn(),
   setCabin: jest.fn(),
   setStopsMode: jest.fn(),
+  setIncludeBasicFares: jest.fn(),
+  setIncludeAgencyFares: jest.fn(),
   setAirlines: jest.fn(),
   setRooms: jest.fn(),
   setAdultsPerRoom: jest.fn(),

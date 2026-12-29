@@ -1,0 +1,351 @@
+{
+ "best_flights": [],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "duration": 895,
+     "airline": "Cathay Pacific",
+     "flight_number": "CX 873",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-04",
+      "time": "00:20"
+     },
+     "arrival_airport": {
+      "id": "HKG",
+      "name": "Hong Kong International Airport",
+      "date": "2027-05-05",
+      "time": "06:15"
+     }
+    },
+    {
+     "duration": 265,
+     "airline": "Cathay Pacific",
+     "flight_number": "CX 526",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "HKG",
+      "name": "Hong Kong International Airport",
+      "date": "2027-05-05",
+      "time": "08:15"
+     },
+     "arrival_airport": {
+      "id": "NRT",
+      "name": "Narita International Airport",
+      "date": "2027-05-05",
+      "time": "13:40"
+     }
+    }
+   ],
+   "total_duration": 1280,
+   "price": 1057,
+   "departure_token": "mc2-0"
+  },
+  {
+   "flights": [
+    {
+     "duration": 810,
+     "airline": "China Airlines",
+     "flight_number": "CI 3",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-04",
+      "time": "01:05"
+     },
+     "arrival_airport": {
+      "id": "TPE",
+      "name": "Taiwan Taoyuan International Airport",
+      "date": "2027-05-05",
+      "time": "05:35"
+     }
+    },
+    {
+     "duration": 205,
+     "airline": "China Airlines",
+     "flight_number": "CI 100",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "TPE",
+      "name": "Taiwan Taoyuan International Airport",
+      "date": "2027-05-05",
+      "time": "08:50"
+     },
+     "arrival_airport": {
+      "id": "NRT",
+      "name": "Narita International Airport",
+      "date": "2027-05-05",
+      "time": "13:15"
+     }
+    }
+   ],
+   "total_duration": 1210,
+   "price": 1065,
+   "departure_token": "mc2-1"
+  },
+  {
+   "flights": [
+    {
+     "duration": 830,
+     "airline": "EVA Air",
+     "flight_number": "BR 17",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-04",
+      "time": "00:50"
+     },
+     "arrival_airport": {
+      "id": "TPE",
+      "name": "Taiwan Taoyuan International Airport",
+      "date": "2027-05-05",
+      "time": "05:40"
+     }
+    },
+    {
+     "duration": 210,
+     "airline": "EVA Air",
+     "flight_number": "BR 184",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "TPE",
+      "name": "Taiwan Taoyuan International Airport",
+      "date": "2027-05-05",
+      "time": "07:55"
+     },
+     "arrival_airport": {
+      "id": "NRT",
+      "name": "Narita International Airport",
+      "date": "2027-05-05",
+      "time": "12:25"
+     }
+    }
+   ],
+   "total_duration": 1175,
+   "price": 1155,
+   "departure_token": "mc2-2"
+  },
+  {
+   "flights": [
+    {
+     "duration": 141,
+     "airline": "Air Canada",
+     "flight_number": "AC 563",
+     "travel_class": "Economy",
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-04",
+      "time": "07:30"
+     },
+     "arrival_airport": {
+      "id": "YVR",
+      "name": "Vancouver International Airport",
+      "date": "2027-05-04",
+      "time": "09:51"
+     }
+    },
+    {
+     "duration": 600,
+     "airline": "Air Canada",
+     "flight_number": "AC 3",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "ANA"
+     ],
+     "departure_airport": {
+      "id": "YVR",
+      "name": "Vancouver International Airport",
+      "date": "2027-05-04",
+      "time": "12:55"
+     },
+     "arrival_airport": {
+      "id": "NRT",
+      "name": "Narita International Airport",
+      "date": "2027-05-05",
+      "time": "14:55"
+     }
+    }
+   ],
+   "total_duration": 925,
+   "price": 1353,
+   "departure_token": "mc2-3"
+  },
+  {
+   "flights": [
+    {
+     "duration": 675,
+     "airline": "United",
+     "flight_number": "UA 837",
+     "travel_class": "Economy",
+     "ticket_also_sold_by": [
+      "ANA"
+     ],
+     "departure_airport": {
+      "id": "SFO",
+      "name": "San Francisco International Airport",
+      "date": "2027-05-04",
+      "time": "11:45"
+     },
+     "arrival_airport": {
+      "id": "NRT",
+      "name": "Narita International Airport",
+      "date": "2027-05-05",
+      "time": "15:00"
+     }
+    }
+   ],
+   "total_duration": 675,
+   "price": 1427,
+   "departure_token": "mc2-4"
+  }
+ ],
+ "airlines": {
+  "airlines": [
+   {
+    "code": "AM",
+    "name": "Aeromexico"
+   },
+   {
+    "code": "AC",
+    "name": "Air Canada"
+   },
+   {
+    "code": "CA",
+    "name": "Air China"
+   },
+   {
+    "code": "AS",
+    "name": "Alaska"
+   },
+   {
+    "code": "AA",
+    "name": "American"
+   },
+   {
+    "code": "NH",
+    "name": "ANA"
+   },
+   {
+    "code": "CX",
+    "name": "Cathay Pacific"
+   },
+   {
+    "code": "CI",
+    "name": "China Airlines"
+   },
+   {
+    "code": "MU",
+    "name": "China Eastern"
+   },
+   {
+    "code": "CZ",
+    "name": "China Southern"
+   },
+   {
+    "code": "DL",
+    "name": "Delta"
+   },
+   {
+    "code": "ET",
+    "name": "Ethiopian"
+   },
+   {
+    "code": "EY",
+    "name": "Etihad"
+   },
+   {
+    "code": "BR",
+    "name": "EVA Air"
+   },
+   {
+    "code": "FJ",
+    "name": "Fiji Airways"
+   },
+   {
+    "code": "AY",
+    "name": "Finnair"
+   },
+   {
+    "code": "GA",
+    "name": "Garuda Indonesia"
+   },
+   {
+    "code": "GF",
+    "name": "Gulf Air"
+   },
+   {
+    "code": "JL",
+    "name": "JAL"
+   },
+   {
+    "code": "7C",
+    "name": "Jeju Air"
+   },
+   {
+    "code": "GK",
+    "name": "Jetstar"
+   },
+   {
+    "code": "LJ",
+    "name": "Jin Air"
+   },
+   {
+    "code": "KL",
+    "name": "KLM"
+   },
+   {
+    "code": "KE",
+    "name": "Korean Air"
+   },
+   {
+    "code": "MH",
+    "name": "Malaysia Airlines"
+   },
+   {
+    "code": "PR",
+    "name": "Philippine Airlines"
+   },
+   {
+    "code": "AT",
+    "name": "Royal Air Maroc"
+   },
+   {
+    "code": "SC",
+    "name": "Shandong"
+   },
+   {
+    "code": "SQ",
+    "name": "Singapore Airlines"
+   },
+   {
+    "code": "WN",
+    "name": "Southwest"
+   },
+   {
+    "code": "JX",
+    "name": "STARLUX Airlines"
+   },
+   {
+    "code": "TG",
+    "name": "THAI"
+   },
+   {
+    "code": "UA",
+    "name": "United"
+   },
+   {
+    "code": "WS",
+    "name": "WestJet"
+   }
+  ]
+ },
+ "search_metadata": {
+  "request_url": "https://www.google.com/travel/flights/search?tfs=sample"
+ }
+}

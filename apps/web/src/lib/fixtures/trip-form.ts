@@ -33,7 +33,7 @@ export const baseTripFormData: TripFormData = {
   flightPrefs: {
     cabin: "economy",
     stopsMode: "any",
-    airlines: [],
+    airlines: [], includeBasicFares: false, includeAgencyFares: false
   },
   hotelPrefs: {
     rooms: "1",
@@ -78,7 +78,7 @@ export const tripPayloadFixture: TripPayload = {
     airlines: [],
     stops_mode: "any",
     max_stops: null,
-    cabin: "economy",
+    cabin: "economy", include_basic_fares: false, include_agency_fares: false
   },
   hotel_prefs: {
     rooms: 1,

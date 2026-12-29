@@ -137,6 +137,10 @@ export default function CreateTripPage() {
             onTrackEnabledChange={setters.setTrackFlights}
             onCabinChange={setters.setCabin}
             onStopsModeChange={setters.setStopsMode}
+            includeBasicFares={formData.flightPrefs.includeBasicFares}
+            includeAgencyFares={formData.flightPrefs.includeAgencyFares}
+            onIncludeBasicFaresChange={setters.setIncludeBasicFares}
+            onIncludeAgencyFaresChange={setters.setIncludeAgencyFares}
             onAirlinesChange={setters.setAirlines}
           />
 

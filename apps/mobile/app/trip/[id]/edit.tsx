@@ -82,6 +82,7 @@ import {
 import { ArrowLeftRight, X } from '@/lib/icons';
 import { AuroraCard, Button, SegmentedControl, SignBand, type SegmentedOption } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
+import { FARE_SETTINGS } from '@/lib/fare-settings';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
@@ -202,6 +203,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   const [flightExpanded, setFlightExpanded] = React.useState(false);
   const [cabin, setCabin] = React.useState<Cabin>(trip.flight_prefs?.cabin ?? 'economy');
   const [nonStopOnly, setNonStopOnly] = React.useState(trip.flight_prefs?.stops_mode === 'nonstop');
+  const [includeBasicFares, setIncludeBasicFares] = React.useState(trip.flight_prefs?.include_basic_fares ?? false);
+  const [includeAgencyFares, setIncludeAgencyFares] = React.useState(trip.flight_prefs?.include_agency_fares ?? false);
 
   const [hotelEnabled, setHotelEnabled] = React.useState(trip.track_hotels && !bought.hotel);
 
@@ -332,6 +335,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
           flightEnabled,
           cabin,
           nonStopOnly,
+          includeBasicFares,
+          includeAgencyFares,
           hotelEnabled,
           hotelCity,
           alert,
@@ -625,6 +630,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   <SegmentedControl options={CABIN_OPTIONS} value={cabin} onChange={setCabin} testID="edit-trip-cabin" />
                   <View style={{ height: 6 }} />
                   <ToggleRow title="Non-stop only" subtitle="Only track non-stop flights" value={nonStopOnly} onValueChange={setNonStopOnly} testID="edit-trip-nonstop" />
+                  <ToggleRow title={FARE_SETTINGS.basic.title} subtitle={FARE_SETTINGS.basic.hint} value={includeBasicFares} onValueChange={setIncludeBasicFares} testID="edit-trip-basic-fares" />
+                  <ToggleRow title={FARE_SETTINGS.agencies.title} subtitle={FARE_SETTINGS.agencies.hint} value={includeAgencyFares} onValueChange={setIncludeAgencyFares} testID="edit-trip-agency-fares" />
                 </CollapsibleSection>
               )}
               {undoNoticeLine('flight')}
