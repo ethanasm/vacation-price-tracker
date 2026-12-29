@@ -294,7 +294,7 @@ def _result(
         "provider": price.provider,
         "status": price.status,
         "boards": board_rows,
-        "fares": {**with_ticket_price(fares or {}, price), SEARCH: trip_search(payload["trip"])},
+        "fares": {**with_ticket_price(fares or {}, price), SEARCH: trip_search(payload["trip"], "multi_city")},
     }
 
 
@@ -518,7 +518,7 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
         return
     # Kept even if the picks changed during the search: each fare names its flights.
     fares = solution_fares(solutions, picks)
-    await save_fares(target.snapshot_id, uuid.UUID(target.ticket_id), fares, trip_search(trip))
+    await save_fares(target.snapshot_id, uuid.UUID(target.ticket_id), fares, trip_search(trip, "multi_city"))
     # The opened leg is searched open, but its saved pick stays on the board.
     saved = target.saved()
     solutions = await _with_segments(trip, target.legs, picks, solutions, keep=saved)

@@ -425,7 +425,11 @@ Interface-compatible with the other clients (`search_flights` /
 `search_flights_all`, provider="fast_flights"; each query is charged to the
 user's provider-call budget and Google share, then to the `fast_flights_calls`
 backstop). Round-trip quirk, normalized at the source:
-Google's ranked page lists **outbound** options priced at the round-trip
+By default Google mixes in **separate tickets** (two one-ways added up) without a
+mark. `_build_query(one_ticket=True)` sets `hide_separate_and_self_transfer`, for
+round trips and the return list of a selected outbound. Google sends **no price
+insights** with that switch on (checked 2026-12-29), so `fetch_route_insights`
+asks without it. Google's ranked page lists **outbound** options priced at the round-trip
 total, and the query protobuf has no selected-flight token, so the exact
 paired return can't be fetched. The tracking path
 (`search_flights_all`) therefore runs a second **reverse one-way query**

@@ -101,6 +101,8 @@ class PriceTicketResult(TypedDict):
     # Every fare the ticket's search listed, by picks key (services/ticket_fares).
     # Absent on results recorded before these were saved.
     fares: NotRequired[dict[str, str]]
+    # A round trip's legs as one-way tickets (services/two_tickets); absent when not found.
+    two_tickets: NotRequired[dict[str, Any]]
 
 
 class FareSweepInput(TypedDict):

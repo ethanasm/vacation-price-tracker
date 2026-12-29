@@ -157,8 +157,16 @@ def searches(monkeypatch):
     """Fallback/one-way searches: provider -> FlightSearchResult or exception."""
     answers: dict = {}
     calls: list = []
+    beside: list = []
 
-    async def fake_search(provider, request, *, client_factory, all_pages, failover):
+    async def fake_search(provider, request, *, client_factory, all_pages=False, failover=False):
+        if request.one_ticket and request.return_date is None:
+            # The one-way searches beside a round trip: (provider, origin) -> answer.
+            beside.append((provider, request.origin))
+            answer = answers.get((provider, request.origin), SkiplaggedMCPError("down"))
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
         calls.append((provider, request.return_date, failover))
         answer = answers.get(provider)
         if answer is None:
@@ -169,6 +177,7 @@ def searches(monkeypatch):
 
     monkeypatch.setattr(tp, "run_flight_search", fake_search)
     answers["_calls"] = calls
+    answers["_beside"] = beside
     return answers
 
 
@@ -362,7 +371,7 @@ async def test_ticket_calls_are_billed_to_the_trip_owner(searches, monkeypatch):
 
     seen: list = []
 
-    async def fake_search(provider, request, *, client_factory, all_pages, failover):
+    async def fake_search(provider, request, *, client_factory, all_pages=False, failover=False):
         seen.append(spend.current_subject())
         raise SkiplaggedMCPError("down")
 
@@ -561,7 +570,7 @@ async def test_google_saves_every_outbound_and_the_picked_ones_returns(google, s
     out, nh = "2027-05-04:UA837", "2027-05-04:NH7"
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert r["fares"] == {
-        "search": tp.trip_search(_trip()),
+        "search": tp.trip_search(_trip(), "round_trip"),
         "": "1446",
         f"{out}|-": "1446",
         f"{nh}|-": "1512",
@@ -592,7 +601,7 @@ async def test_a_fallback_saves_every_pair_it_listed(google, searches, provider)
 async def test_a_failed_ticket_has_no_fares(google, searches):
     google.return_error = FastFlightsTransientError("Verifying...")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
-    assert r["status"] == "failed" and r["fares"] == {"search": tp.trip_search(_trip())}
+    assert r["status"] == "failed" and r["fares"] == {"search": tp.trip_search(_trip(), "round_trip")}
 
 
 @pytest.mark.asyncio
@@ -639,3 +648,107 @@ def test_one_way_no_pick_fare_leaves_out_removed_flights():
 
     options = [{"key": "A", "price": "100"}, {"key": "B", "price": "120"}]
     assert one_way_fares(options, {"A"}) == {"A": "100", "B": "120", "": "120"}
+
+
+def _one_way_flight(origin, dest, day, number, price, *, provider="skiplagged") -> FlightSearchFlight:
+    return FlightSearchFlight(
+        departure_airport=origin,
+        arrival_airport=dest,
+        departure_time=datetime(2027, 5, day, 11, 0),
+        arrival_time=datetime(2027, 5, day, 22, 0),
+        carrier_code=number[:2],
+        price_amount=Decimal(price),
+        provider=provider,
+        raw_data={"id": f"{origin}-{dest}-2027-05-{day:02d}-trip={number}"},
+    )
+
+
+def _legs_one_way(searches, provider="skiplagged"):
+    out = [_one_way_flight("SFO", "NRT", 4, "UA837", "700"), _one_way_flight("SFO", "NRT", 4, "NH7", "600")]
+    back = [_one_way_flight("NRT", "SFO", 18, "UA838", "650")]
+    searches[(provider, "SFO")] = _result(out, provider)
+    searches[(provider, "NRT")] = _result(back, provider)
+
+
+@pytest.mark.asyncio
+async def test_a_round_trip_lists_its_legs_as_two_tickets_without_asking_google(google, searches):
+    _legs_one_way(searches)
+    trip = _trip(excluded_flight_keys=["f1:2027-05-04:NH7|rt"])
+    r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip()})
+    assert r["price"] == "1446.00"  # still the one ticket
+    two = r["two_tickets"]
+    assert two["provider"] == "skiplagged" and two["search"] == tp.trip_search(trip, "one_way")
+    # The removed outbound is not offered on two tickets either.
+    assert [(o["key"], o["price"]) for o in two["outbound"]] == [("2027-05-04:UA837", "700")]
+    assert [(o["key"], o["price"]) for o in two["return"]] == [("2027-05-18:UA838", "650")]
+    assert "segments" not in two["outbound"][0]
+    assert sorted(searches["_beside"]) == [("skiplagged", "NRT"), ("skiplagged", "SFO")]
+
+
+@pytest.mark.asyncio
+async def test_two_tickets_come_from_one_source_or_not_at_all(google, searches):
+    _legs_one_way(searches)
+    del searches[("skiplagged", "NRT")]
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["price"] == "1446.00" and "two_tickets" not in r
+    _legs_one_way(searches, "kiwi")
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["two_tickets"]["provider"] == "kiwi"
+    # No return listed: nothing to add up.
+    searches[("kiwi", "NRT")] = _result([], "kiwi")
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert "two_tickets" not in r
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trouble", ["slow", "budget"])
+async def test_the_one_ticket_price_does_not_depend_on_the_two_ticket_search(google, searches, monkeypatch, trouble):
+    if trouble == "slow":
+
+        async def never(*args):
+            await tp.asyncio.sleep(60)
+
+        monkeypatch.setattr(tp, "_two_tickets", never)
+        monkeypatch.setattr(tp, "TWO_TICKETS_TIMEOUT_SECONDS", 0.01)
+    else:
+        searches[("skiplagged", "SFO")] = GlobalBudgetExceeded("spent")
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["price"] == "1446.00" and "two_tickets" not in r
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_ticket_stops_its_two_ticket_search(google, searches, monkeypatch):
+    stopped = []
+
+    async def slow(*args):
+        try:
+            await tp.asyncio.sleep(60)
+        except tp.asyncio.CancelledError:
+            stopped.append(True)
+            raise
+
+    async def refused(*args):
+        await tp.asyncio.sleep(0)
+        raise GlobalBudgetExceeded("spent")
+
+    monkeypatch.setattr(tp, "_two_tickets", slow)
+    monkeypatch.setattr(tp, "_price_round_trip", refused)
+    with pytest.raises(ApplicationError):
+        await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    await tp.asyncio.sleep(0.01)
+    assert stopped == [True]
+
+
+@pytest.mark.asyncio
+async def test_the_fallback_asks_for_one_ticket(google, searches, monkeypatch):
+    google.outbound = ParsedPage()
+    asked = []
+
+    async def fake_search(provider, request, **kwargs):
+        asked.append((provider, request.return_date is not None, request.one_ticket))
+        return _result([], provider)
+
+    monkeypatch.setattr(tp, "run_flight_search", fake_search)
+    r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert r["status"] == "failed" and all(one_ticket for _, _, one_ticket in asked)
+    assert {(p, rt) for p, rt, _ in asked} >= {("skiplagged", True), ("kiwi", True)}

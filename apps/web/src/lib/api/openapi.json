@@ -4669,6 +4669,16 @@
               "pending"
             ],
             "title": "Status"
+          },
+          "two_tickets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TwoTicketFare"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4679,7 +4689,7 @@
           "status"
         ],
         "title": "TripTicketOut",
-        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now, and ``price`` is the fare the\nnewest boards already list for the current picks (absent when they list none).\n``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did."
+        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now, and ``price`` is the fare the\nnewest boards already list for the current picks (absent when they list none).\n``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did.\n\nA round trip's ``price`` is for one ticket. ``two_tickets`` is present only\nwhen two one-way tickets for the current picks (the cheapest flight where\nnothing is picked) cost less, or when no one ticket has these flights."
       },
       "TripUpdate": {
         "properties": {
@@ -4838,6 +4848,76 @@
         "type": "object",
         "title": "TripUpdate",
         "description": "Schema for updating an existing trip. All fields optional."
+      },
+      "TwoTicketFare": {
+        "properties": {
+          "total": {
+            "type": "string",
+            "title": "Total"
+          },
+          "savings": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Savings"
+          },
+          "flights": {
+            "items": {
+              "$ref": "#/components/schemas/TwoTicketFlight"
+            },
+            "type": "array",
+            "title": "Flights"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "flights"
+        ],
+        "title": "TwoTicketFare",
+        "description": "What a round trip's flights cost as two one-way tickets, from the newest check."
+      },
+      "TwoTicketFlight": {
+        "properties": {
+          "leg_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Leg Id"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "price": {
+            "type": "string",
+            "title": "Price"
+          },
+          "carriers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Carriers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg_id",
+          "key",
+          "label",
+          "price"
+        ],
+        "title": "TwoTicketFlight",
+        "description": "One flight of a round trip on its own one-way ticket."
       },
       "UserAccessItem": {
         "properties": {

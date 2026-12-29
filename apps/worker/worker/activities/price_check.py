@@ -38,8 +38,9 @@ from app.services.flight_provider import (
     get_flight_provider_name,
 )
 from app.services.flight_provider import search_flights as run_flight_search
-from app.services.ticket_pricing import merge_leg_board, with_one_way_fares
+from app.services.ticket_pricing import MATRIX_PROVIDER, merge_leg_board, with_one_way_fares
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
+from app.services.two_tickets import one_ticket_insights
 from sqlalchemy import delete, func, tuple_
 from sqlmodel import select
 from temporalio import activity
@@ -1027,6 +1028,7 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
         else:
             # Flight options live in the leg boards on this path.
             raw_flights = {key: raw_flights.get(key) for key in ("provider", "total_results")}
+            raw_data["two_tickets"] = {r["ticket_id"]: r["two_tickets"] for r in ticket_results if r.get("two_tickets")}
         raw_data["flights"] = raw_flights
         raw_hotels = dict(raw_data.get("hotels") or {})
         raw_hotels["data"] = hotel_items
@@ -1045,7 +1047,7 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
             hotel_price=hotel_price,
             total_price=total_price,
             raw_data=raw_data,
-            route_insights=payload.get("route_insights"),
+            route_insights=_route_insights_for(payload.get("route_insights"), ticket_results),
             provider=provider if isinstance(provider, str) else None,
             flight_basis_key=basis_key,
         )
@@ -1067,6 +1069,17 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
             },
         )
         return str(snapshot.id)
+
+
+def _route_insights_for(
+    insights: dict[str, Any] | None, ticket_results: list[PriceTicketResult] | None
+) -> dict[str, Any] | None:
+    """The run's route insights, checked against the one-ticket price when the trip is one round trip."""
+    if not ticket_results or len(ticket_results) != 1:
+        return insights
+    if len(ticket_results[0]["boards"]) != 2 or ticket_results[0]["provider"] == MATRIX_PROVIDER:
+        return insights
+    return one_ticket_insights(insights, _to_decimal(ticket_results[0].get("cheapest_price")))
 
 
 def _aware(dt: datetime) -> datetime:

@@ -166,8 +166,18 @@ legs, tickets and picks stay stored, unused, until it is turned back on.
   return as the round-trip total. When Google fails it falls back to
   Skiplagged, then Kiwi. Every price is a fare listed for exactly those
   flights; a pick that is not listed is `pick_not_found`, never estimated.
+- **A round trip's price is one ticket.** Google and Skiplagged mix in two
+  one-way tickets added together, often $65 to $190 less and not sold as a round
+  trip. Google is asked to leave them out (`one_ticket=True`), Skiplagged's are
+  dropped by their mark, and Kiwi never says, so its price is labeled "may be
+  two tickets". The two-ticket price comes from two one-way searches instead
+  (Skiplagged, then Kiwi; no Google calls), and trip detail shows it apart, in
+  `tickets[].two_tickets`, when it is cheaper or no one ticket has the flights.
+  It never enters the total, the chart, the verdict or an alert
+  (`app/services/two_tickets.py`).
 - **Only like is compared with like.** A snapshot carries `flight_basis_key`
-  (sha256 over each ticket's picks). Notifications, insights, the verdict and
+  (sha256 over each ticket's picks, plus `ONE_TICKET_MARK` on a round trip, so
+  prices from before one-ticket pricing are a series of their own). Notifications, insights, the verdict and
   the chart compare a day only with days that priced the same flights.
   Hotel-only thresholds ignore the key.
 - **Every fare found is kept, for every combination.** Each check saves all the

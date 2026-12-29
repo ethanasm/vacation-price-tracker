@@ -180,7 +180,12 @@ def selected_outbound_tfs(query: Query, selected: Sequence[SelectedFlight]) -> s
     """
     legs = [leg.SerializeToString() for leg in query.flight_data]
     legs[0] += b"".join(_selected_entry(flight) for flight in selected)
-    rest = Info(seat=query.seat, trip=query.trip, passengers=query.passengers).SerializeToString()
+    rest = Info(
+        seat=query.seat,
+        trip=query.trip,
+        passengers=query.passengers,
+        hide_separate_and_self_transfer=query.hide_separate_and_self_transfer or None,
+    ).SerializeToString()
     return b64encode(b"".join(_ld(3, leg) for leg in legs) + rest).decode()
 
 
@@ -241,7 +246,17 @@ class FastFlightsClient:
         max_stops: str | None,
         cabin: str | None,
         airlines: list[str] | None = None,
+        *,
+        one_ticket: bool | None = None,
     ) -> Any:
+        """One Google Flights query.
+
+        ``one_ticket`` hides fares made of separate tickets. By default Google
+        lists a round trip at the lower of the round-trip ticket and two
+        one-way tickets added up, and its page data does not say which: on
+        SFO-LHR (2026-12-29) nine of ten outbounds were $65 to $191 below what
+        one ticket cost. On for round trips unless the caller says otherwise.
+        """
         preferred_airlines = airlines or None
         stops_ceiling = MAX_STOPS_TO_INT.get(max_stops or "")
         flights = [
@@ -270,6 +285,7 @@ class FastFlightsClient:
             passengers=Passengers(adults=max(1, adults)),
             language="en-US",
             currency="USD",
+            hide_separate_and_self_transfer=(return_date is not None) if one_ticket is None else one_ticket,
         )
 
     @observe(name="fast_flights.query")
@@ -502,7 +518,9 @@ class FastFlightsClient:
     ) -> ParsedPriceInsights | None:
         """Fetch Google's route-level price insights for one trip query.
 
-        One Google call (metered by ``_fetch_page``). Provider failures degrade
+        One Google call (metered by ``_fetch_page``). Asked with separate
+        tickets included: Google sends no insights without them, so a round
+        trip's level and band also count two one-way tickets. Provider failures degrade
         to ``None``; an exhausted global budget still raises, as on every other
         provider path.
         """
@@ -517,6 +535,7 @@ class FastFlightsClient:
                 max_stops,
                 cabin,
                 airlines,
+                one_ticket=False,
             )
             page = await self._fetch_page(query, route_label)
         except BUDGET_STOP_ERRORS:

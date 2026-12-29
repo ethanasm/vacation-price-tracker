@@ -133,6 +133,11 @@ class FlightSearchRequest:
     limit: int = 75
     offset: int = 0
     cabin: str | None = None
+    one_ticket: bool = False
+    """Leave out fares known to be several tickets added up.
+
+    Skiplagged marks them, Google hides them on round trips, and Kiwi can
+    leave out self-transfers but never says whether a round trip is two one-ways."""
 
 
 async def get_flight_provider_name(session: AsyncSession) -> str:
@@ -224,15 +229,22 @@ async def _search_one(
             },
         )
 
+    if request.one_ticket and provider == PROVIDER_KIWI:
+        # Kiwi does not mark them in its answer, so it is asked to leave them out.
+        kwargs["self_transfer"] = False
+
     if all_pages:
         if caps.paginates:
             kwargs["max_pages"] = TRACKING_MAX_PAGES
-        return await client.search_flights_all(**kwargs)
-
-    kwargs["sort"] = request.sort
-    kwargs["limit"] = request.limit
-    kwargs["offset"] = request.offset
-    return await client.search_flights(**kwargs)
+        result = await client.search_flights_all(**kwargs)
+    else:
+        kwargs["sort"] = request.sort
+        kwargs["limit"] = request.limit
+        kwargs["offset"] = request.offset
+        result = await client.search_flights(**kwargs)
+    if not request.one_ticket:
+        return result
+    return result.model_copy(update={"flights": [f for f in result.flights if not f.separate_tickets]})
 
 
 # --------------------------------------------------------------------------- #

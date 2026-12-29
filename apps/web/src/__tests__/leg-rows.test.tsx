@@ -464,3 +464,23 @@ test("a nonstop or an option without segments has nothing to open", () => {
   expect(screen.queryByTestId("leg-option-flights-toggle-0-0")).toBeNull();
   expect(screen.queryByTestId("leg-option-flights-toggle-0-1")).toBeNull();
 });
+
+test("a cheaper pair of one-ways sits under the round trip price and can be tracked instead", () => {
+  const h = handlers();
+  const cheaper = trip();
+  const flight = (leg_id: string, label: string, price: string) => ({ leg_id, key: label, label, price, carriers: ["UA"] });
+  cheaper.tickets![0].two_tickets = {
+    total: "1246.00",
+    savings: "200.00",
+    flights: [flight("leg-0", "UA837", "600.00"), flight("leg-1", "UA838", "646.00")],
+  };
+  const { rerender } = render(<LegRows trip={cheaper} busyLegId={null} {...h} />);
+  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("One ticket for both flights$1,446");
+  expect(screen.getByTestId("two-tickets-0")).toHaveTextContent(
+    "$200 less on two tickets: $1,246United UA837 for $600 and United UA838 for $646, each booked one-way",
+  );
+  fireEvent.click(screen.getByTestId("track-two-tickets-0"));
+  expect(h.onGrouping).toHaveBeenCalledWith("leg-1", true);
+  rerender(<LegRows trip={trip()} busyLegId={null} {...h} />);
+  expect(screen.queryByTestId("two-tickets-0")).not.toBeInTheDocument();
+});

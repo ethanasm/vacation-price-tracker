@@ -1047,6 +1047,12 @@ class TestSkiplaggedStopsCountBothLegs:
             **extra,
         }
 
+    def test_a_price_made_of_several_tickets_is_marked(self):
+        client = SkiplaggedClient()
+        assert client._normalize_flight(self._flight(priceBasis="separate_tickets")).separate_tickets
+        assert client._normalize_flight(self._flight(attributes=["virtual-interline"])).separate_tickets
+        assert not client._normalize_flight(self._flight(priceBasis="from", attributes=["standard"])).separate_tickets
+
     def test_connecting_return_flight_is_not_direct(self):
         data = self._flight(
             "SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81-AF82",

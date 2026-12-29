@@ -1191,3 +1191,44 @@ async def test_an_alert_about_other_nights_does_not_mute_a_threshold(session_fac
     )
 
     assert await wn.evaluate_notifications_activity(str(now)) is alerts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("any_drop", [False, True])
+async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_factory, any_drop):
+    """The last alert named two tickets' $1,162 (and a $100 hotel); one ticket then costs $1,353 with nothing having moved."""
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.ticket_fares import ticket_search
+    from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+
+    _, trip_id = await _seed_trip(
+        session_factory,
+        threshold=Decimal("1500"),
+        notify_without_threshold=any_drop,
+        last_notified_price=Decimal("1262"),
+    )
+    async with session_factory() as session:
+        trip = await session.get(Trip, trip_id)
+        trip.return_date = datetime(2026, 12, 8).date()
+        trip.is_round_trip = True
+        shape = await ensure_trip_legs(session, trip)
+        ticket_id = shape.tickets[0].id
+        await session.commit()
+        keys = [flight_basis_key(shape, one_ticket=False), flight_basis_key(shape), flight_basis_key(shape)]
+    assert keys[0] != keys[1]
+    ids = []
+    # The old fares row would price the new key if the two kinds of price were not told apart.
+    for day, (total, key, kind) in enumerate(
+        zip((1500, 1353, 1250), keys, ("one_way", "round_trip", "round_trip"), strict=True)
+    ):
+        sid = await _add_snapshot(
+            session_factory, trip_id, total=total + 100, flight=total, hotel=100, created_at=BASE_TIME + timedelta(days=day)
+        )
+        async with session_factory() as session:
+            (await session.get(PriceSnapshot, sid)).flight_basis_key = key
+            fares = {"search": ticket_search("s", kind), "": str(total)}
+            session.add(SnapshotTicketFares(snapshot_id=sid, ticket_id=ticket_id, trip_id=trip_id, fares=fares))
+            await session.commit()
+        ids.append(str(sid))
+    assert await wn.evaluate_notifications_activity(ids[1]) is False
+    assert await wn.evaluate_notifications_activity(ids[2]) is True

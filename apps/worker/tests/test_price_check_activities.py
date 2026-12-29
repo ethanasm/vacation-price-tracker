@@ -2817,3 +2817,26 @@ async def test_a_picks_one_way_fare_older_than_an_hour_is_not_kept(worker_db):
     await pc.save_snapshot_activity(_lone_pick_payload(trip_id, ticket_id, leg_ids, assumes={"1": "NH7"}))
     row = await _newest_board(worker_db, leg_ids[0])
     assert "one_way_price" not in row.offers[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("price", "level"), [("1446.00", None), ("1200.00", "low")])
+async def test_save_keeps_two_tickets_and_checks_googles_low_against_the_one_ticket(worker_db, price, level):
+    from app.models.price_snapshot import PriceSnapshot
+
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids, price=price)
+    payload["ticket_results"][0]["two_tickets"] = {"search": "s", "outbound": [], "return": []}
+    payload["route_insights"] = {"price_level": "low", "price_level_code": 1, "typical_low": 1200, "typical_high": 1450}
+    await pc.save_snapshot_activity(payload)
+    (row,) = await _rows(worker_db, PriceSnapshot)
+    assert row.raw_data["two_tickets"] == {ticket_id: {"search": "s", "outbound": [], "return": []}}
+    assert row.route_insights["price_level"] == level and row.route_insights["typical_high"] == 1450
+
+
+def test_route_insights_stand_for_a_trip_that_is_not_one_round_trip():
+    low = {"price_level": "low"}
+    matrix = {"boards": [{}, {}], "provider": "ita_matrix", "cheapest_price": None}
+    one_way = {"boards": [{}], "provider": "fast_flights", "cheapest_price": "900"}
+    for results in (None, [matrix], [one_way], [one_way, one_way]):
+        assert pc._route_insights_for(low, results) is low

@@ -971,7 +971,7 @@ async def test_a_stay_edit_starts_the_hotel_side_at_the_new_stay(test_session, r
 
 async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
     from app.models.snapshot_ticket import SnapshotTicketFares
-    from app.services.ticket_fares import search_digest
+    from app.services.ticket_fares import search_digest, ticket_search
     from app.services.trip_legs import ensure_trip_legs
 
     me = await make_user(test_session)
@@ -991,7 +991,7 @@ async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
                 snapshot_id=snapshot.id,
                 ticket_id=shape.tickets[0].id,
                 trip_id=trip.id,
-                fares={} if found is None else {"search": search_digest(trip.adults, {}), **found},
+                fares={} if found is None else {"search": ticket_search(search_digest(trip.adults, {}), "round_trip"), **found},
             )
         )
     await test_session.commit()
@@ -1013,7 +1013,7 @@ async def test_an_edited_search_rebuilds_a_cached_card(test_session, redis):
     from app.core.constants import CabinClass
     from app.models.snapshot_ticket import SnapshotTicketFares
     from app.models.trip_prefs import TripFlightPrefs
-    from app.services.ticket_fares import search_digest
+    from app.services.ticket_fares import search_digest, ticket_search
     from app.services.trip_legs import ensure_trip_legs, flight_basis_key
 
     me = await make_user(test_session)
@@ -1029,7 +1029,7 @@ async def test_an_edited_search_rebuilds_a_cached_card(test_session, redis):
                 snapshot_id=snapshot.id,
                 ticket_id=shape.tickets[0].id,
                 trip_id=trip.id,
-                fares={"search": search_digest(trip.adults, {})},
+                fares={"search": ticket_search(search_digest(trip.adults, {}), "round_trip")},
             )
         )
     await test_session.commit()

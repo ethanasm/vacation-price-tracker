@@ -46,6 +46,8 @@ export function legRowState(
     const pick = (leg.board?.options ?? []).find((option) => option.key === leg.picked_key);
     if (!pick || pick.price_kind === "one_way") return "not_on_one_ticket";
   }
+  // The flights are sold today, each on its own ticket: "not listed" would be wrong.
+  if (ticket.status === "pick_not_found" && ticket.two_tickets && leg.picked_key) return "not_on_one_ticket";
   if (
     ticket.status === "pick_not_found" &&
     leg.picked_key &&
@@ -142,11 +144,43 @@ export function optionGroups(ticket: TripTicketOut, leg: TripLegDetail, board: L
   return groups;
 }
 
-/** "via Skiplagged today" when a round trip was priced by a fallback source. */
+/**
+ * "via Skiplagged today" when a round trip was priced by a fallback source.
+ * Kiwi never says whether a round trip is one ticket or two one-ways, so its tag does.
+ */
 export function providerTag(ticket: TripTicketOut): string | null {
   if (ticket.kind !== "round_trip" || !ticket.provider || ticket.provider === "fast_flights") return null;
-  return `via ${PROVIDER_NAMES[ticket.provider] ?? ticket.provider} today`;
+  const via = `via ${PROVIDER_NAMES[ticket.provider] ?? ticket.provider} today`;
+  return ticket.provider === "kiwi" ? `${via}, may be two tickets` : via;
 }
+
+/**
+ * The note under a round trip's price when two one-way tickets cost less, or when
+ * no one ticket has its flights. ``legId`` is the leg to book on its own to track
+ * the two tickets instead. The server sends ``two_tickets`` only in those cases.
+ */
+export function twoTicketNote(
+  ticket: TripTicketOut,
+  money: (amount: string) => string,
+  nameOf: (code: string) => string,
+): { headline: string; detail: string; legId: string } | null {
+  const two = ticket.two_tickets;
+  if (!two || two.flights.length !== 2) return null;
+  const [first, second] = two.flights.map((flight) => {
+    const airline = carrierNames(flight.carriers ?? [], nameOf);
+    return `${airline ? `${airline} ` : ""}${flight.label} for ${money(flight.price)}`;
+  });
+  return {
+    headline:
+      two.savings == null
+        ? `${money(two.total)} on two tickets`
+        : `${money(two.savings)} less on two tickets: ${money(two.total)}`,
+    detail: `${first} and ${second}, each booked one-way`,
+    legId: two.flights[1].leg_id,
+  };
+}
+
+export const TRACK_TWO_TICKETS_TEXT = "Track as two tickets";
 
 /** The airports in travel order, a gap's airports both kept: ["SFO", "NRT", "KIX", "SFO"]. */
 export function routeChain(legs: { origin: string; destination: string }[]): string[] {
@@ -454,6 +488,7 @@ export function ticketHeading(
   legs: readonly { id: string; origin: string; destination: string }[],
 ): string {
   const ids = ticket.leg_ids ?? [];
+  if (ticket.kind === "round_trip" && ticket.provider === "kiwi") return "Both flights";
   if (ids.length === legs.length) {
     return ids.length === 2 ? "One ticket for both flights" : `One ticket for all ${ids.length} flights`;
   }

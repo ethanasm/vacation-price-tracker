@@ -31,6 +31,7 @@ from app.schemas.trip import (
 from app.services.offers import flight_offer_key
 from app.services.ticket_fares import CurrentFares, current_fares
 from app.services.trip_legs import TripShape, flight_basis_key
+from app.services.two_tickets import two_ticket_fare
 
 # A change this recent is still being priced: its ticket reads "Pricing".
 PRICING_GRACE_SECONDS = 180
@@ -207,7 +208,7 @@ def _status(
     row: SnapshotTicketPrice | None,
     shape: TripShape,
     *,
-    any_keyed: bool,
+    unpriced: str,
     pricing: bool,
 ) -> TripTicketOut:
     leg_ids = [leg.id for leg in shape.legs_of(ticket.id)]
@@ -224,7 +225,18 @@ def _status(
             priced_at=row.created_at,
             status=row.status if row.status in _KNOWN_STATUSES else "failed",  # type: ignore[arg-type]
         )
-    return TripTicketOut(**base, status="failed" if any_keyed else "pending")
+    return TripTicketOut(**base, status=unpriced)  # type: ignore[arg-type]
+
+
+def _unpriced_status(shape: TripShape, history: list[Any]) -> str:
+    """What a ticket without a price reads as: "pending" until a check asks today's question.
+
+    A trip whose newest check priced its round trip the old way (two tickets
+    mixed in) has not failed; its next check prices it as one ticket.
+    """
+    keyed = [row.flight_basis_key for row in history if row.flight_basis_key is not None]
+    before = flight_basis_key(shape, one_ticket=False)
+    return "failed" if keyed and (keyed[0] != before or before == flight_basis_key(shape)) else "pending"
 
 
 def _board(
@@ -389,10 +401,10 @@ async def load_ticket_view(
     if current_id is not None:
         found = await session.execute(select(SnapshotTicketPrice).where(SnapshotTicketPrice.snapshot_id == current_id))
         rows = {row.ticket_id: row for row in found.scalars().all()}
-    any_keyed = any(row.flight_basis_key is not None for row in history)
+    unpriced = _unpriced_status(shape, history)
     checked_at = next((_aware(row.created_at) for row in history if row.id == current_id), None)
     pricing = _being_priced(shape, checked_at, now)
-    tickets = [_status(t, rows.get(t.id), shape, any_keyed=any_keyed, pricing=pricing) for t in shape.tickets]
+    tickets = [_status(t, rows.get(t.id), shape, unpriced=unpriced, pricing=pricing) for t in shape.tickets]
 
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None
@@ -407,6 +419,11 @@ async def load_ticket_view(
             boards[leg.id] = out.board.options
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
     _add_separate_totals(shape, legs)
+    if history and any(ticket.kind == "round_trip" for ticket in shape.tickets):
+        newest = PriceSnapshot.raw_data["two_tickets"]  # type: ignore[index]
+        found = (await session.execute(select(newest).where(PriceSnapshot.id == history[0].id))).scalar_one_or_none()
+        for ticket, out in zip(shape.tickets, tickets, strict=True):
+            out.two_tickets = two_ticket_fare(found, shape.legs_of(ticket.id), out, fares.search)
 
     return TicketView(
         legs=legs,

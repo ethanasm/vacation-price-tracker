@@ -12,7 +12,7 @@ from app.models.trip import Trip
 from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_purchase import TripPurchase
 from app.services import leg_boards
-from app.services.ticket_fares import search_digest
+from app.services.ticket_fares import search_digest, ticket_search
 from app.services.trip_legs import TripShape, flight_basis_key, load_live
 from sqlmodel import select
 
@@ -274,7 +274,7 @@ async def _fares(test_session, trip: dict, snapshot: PriceSnapshot, fares: dict[
             snapshot_id=snapshot_id,
             ticket_id=shape.tickets[0].id,
             trip_id=uuid.UUID(trip["id"]),
-            fares={"search": search_digest(1, {}), **fares},
+            fares={"search": ticket_search(search_digest(1, {}), "round_trip"), **fares},
         )
     )
     await test_session.commit()
@@ -346,7 +346,7 @@ async def test_a_check_of_the_same_picks_for_other_travelers_does_not_count(api,
     (await test_session.get(Trip, uuid.UUID(trip["id"]))).adults = 2
     await test_session.commit()
     two = await _check(test_session, trip, at=now - timedelta(days=1), price="1400.00")
-    await _fares(test_session, trip, two, {"search": search_digest(2, {}), f"{out}|-": "1400"})
+    await _fares(test_session, trip, two, {"search": ticket_search(search_digest(2, {}), "round_trip"), f"{out}|-": "1400"})
 
     body = _detail(api, trip)
 
@@ -485,3 +485,53 @@ async def test_going_back_to_an_earlier_pick_is_priced_again(api, test_session):
     await test_session.commit()
     detail = _detail(api, trip)["trip"]
     assert (detail["tickets"][0]["status"], detail["current_flight_price"]) == ("ok", "1446.00")
+
+
+@pytest.mark.asyncio
+async def test_checks_from_before_one_ticket_pricing_are_history_of_their_own(api, test_session):  # noqa: F811
+    """Their round trip could be two tickets: not comparable, and the ticket has not failed, it waits for its check."""
+    trip = await _trip(api, test_session)
+    now = datetime.now(UTC)
+    shape = await _shape(test_session, trip)
+    old_key = flight_basis_key(shape, one_ticket=False)
+    shape.tickets[0].created_at = now - timedelta(days=2)
+    test_session.add(shape.tickets[0])
+    await test_session.commit()
+    old = await _check(test_session, trip, at=now - timedelta(days=1), key=old_key, price="1162.00")
+    await _fares(test_session, trip, old, {"search": search_digest(1, {}), "": "1162"})
+    body = _detail(api, trip)
+    assert body["trip"]["tickets"][0]["status"] == "pending" and body["trip"]["flight_series_since"] is None
+
+    new = await _check(test_session, trip, at=now, price="1353.00")
+    await _fares(test_session, trip, new, {"": "1353"})
+    body = _detail(api, trip)
+    key = body["trip"]["flight_basis_key"]
+    assert [(r["flight_price"], r["flight_basis_key"] == key) for r in body["price_history"]] == [
+        ("1353.00", True),
+        ("1162.00", False),
+    ]
+    assert datetime.fromisoformat(body["trip"]["flight_series_since"]) == now
+
+
+@pytest.mark.asyncio
+async def test_a_round_trip_shows_what_two_tickets_cost(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session)
+    snapshot = await _check(test_session, trip, price="1353.00")
+    ticket = (await _shape(test_session, trip)).tickets[0]
+    await test_session.refresh(snapshot)
+    times = {"departure_time": f"{OUT}T11:00:00", "arrival_time": f"{OUT}T22:00:00"}
+    back = {"departure_time": f"{RET}T11:00:00", "arrival_time": f"{RET}T22:00:00"}
+    snapshot.raw_data = {
+        **snapshot.raw_data,
+        "two_tickets": {
+            str(ticket.id): {
+                "search": search_digest(1, {}),
+                "outbound": [{"key": f"{OUT}:UA837", "label": "UA837", "price": "563", "carriers": ["UA"], **times}],
+                "return": [{"key": f"{RET}:NH8", "label": "NH8", "price": "599", "carriers": ["NH"], **back}],
+            }
+        },
+    }
+    await test_session.commit()
+    (out,) = _detail(api, trip)["trip"]["tickets"]
+    assert (out["price"], out["two_tickets"]["total"], out["two_tickets"]["savings"]) == ("1353.00", "1162", "191.00")
+    assert [f["label"] for f in out["two_tickets"]["flights"]] == ["UA837", "NH8"]

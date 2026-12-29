@@ -25,6 +25,8 @@ import {
   shownOption,
   ticketHeading,
   ticketPriceShown,
+  TRACK_TWO_TICKETS_TEXT,
+  twoTicketNote,
   type FlightSegment,
   type LegOption,
   type LegRowState,
@@ -238,6 +240,7 @@ export function LegRows({
     <div className="@container grid gap-2.5" data-testid="leg-rows">
       {shared.map(({ ticket, shown }) => {
         const tag = shown === "price" ? providerTag(ticket) : null;
+        const two = twoTicketNote(ticket, formatPrice, getAirlineName);
         return (
           <div
             key={ticket.id}
@@ -247,6 +250,24 @@ export function LegRows({
             <span className="text-sm text-[var(--wf-muted)]">{ticketHeading(ticket, legs)}</span>
             <PriceText shown={shown} price={ticket.price} className="text-right text-lg" />
             {tag && <span className="col-start-2 text-right text-[13px] text-[var(--wf-muted)]">{tag}</span>}
+            {two && (
+              <div
+                data-testid={`two-tickets-${ticket.position}`}
+                className="col-span-2 mt-2 mb-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-[var(--wf-radius-panel)] border-2 border-[var(--wf-line)] bg-[var(--wf-surface)] px-4 py-3"
+              >
+                <span className="min-w-0">
+                  <span className="block font-extrabold">{two.headline}</span>
+                  <span className="block text-sm text-[var(--wf-muted)]">{two.detail}</span>
+                </span>
+                <LinkButton
+                  testId={`track-two-tickets-${ticket.position}`}
+                  disabled={busyLegId !== null}
+                  onClick={() => onGrouping(two.legId, true)}
+                >
+                  {TRACK_TWO_TICKETS_TEXT}
+                </LinkButton>
+              </div>
+            )}
           </div>
         );
       })}
@@ -338,7 +359,7 @@ export function LegRows({
                 <LinkButton onClick={onRetry}>Try again</LinkButton>
               </div>
             )}
-            {state === "not_on_one_ticket" && grouping === "split" && (
+            {state === "not_on_one_ticket" && grouping === "split" && !ticket?.two_tickets && (
               <div className="flex justify-end border-t-2 border-[var(--wf-line)] bg-[var(--wf-surface)] px-4 py-2">
                 <LinkButton
                   testId={`leg-book-alone-${leg.position}`}
