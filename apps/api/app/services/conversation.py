@@ -26,6 +26,13 @@ MAX_MESSAGES_PER_CONVERSATION = 100
 # Maximum conversations per user before automatic cleanup
 MAX_CONVERSATIONS_PER_USER = 20
 
+# Sent as the result of a tool call that has none saved: the call opened a form
+# the user has not submitted (the iOS app shows no form at all).
+UNANSWERED_TOOL_RESULT = (
+    '{"status": "waiting_for_details", "message": "The user has not filled in the form '
+    'for this call, so nothing was done. Ask for the missing details in the chat."}'
+)
+
 
 class ConversationService:
     """Service for managing conversations and messages.
@@ -282,8 +289,34 @@ class ConversationService:
         )
 
     def messages_to_groq_format(self, messages: list[Message]) -> list[GroqMessage]:
-        """Convert a list of database Messages to Groq API format."""
-        return [self.message_to_groq_format(msg) for msg in messages]
+        """Convert a list of database Messages to Groq API format.
+
+        The chat API expects every tool call to be followed by its result, and
+        no result without its call. Saved history can break that: a form the
+        user ignored leaves a call with no result, a form submitted late saves
+        its result further down, and the context window can cut a call off from
+        its results. So each call is sent with its result right after it, or a
+        placeholder, and a result with no call is left out.
+        """
+        results = {msg.tool_call_id: msg for msg in messages if msg.role == "tool"}
+        converted: list[GroqMessage] = []
+        for msg in messages:
+            if msg.role == "tool":
+                continue
+            converted.append(self.message_to_groq_format(msg))
+            for call in msg.tool_calls or []:
+                result = results.get(call["id"])
+                converted.append(
+                    self.message_to_groq_format(result)
+                    if result
+                    else GroqMessage(
+                        role="tool",
+                        content=UNANSWERED_TOOL_RESULT,
+                        tool_call_id=call["id"],
+                        name=call["function"]["name"],
+                    )
+                )
+        return converted
 
     def _estimate_message_tokens(self, message: Message) -> int:
         """Estimate token count for a message."""

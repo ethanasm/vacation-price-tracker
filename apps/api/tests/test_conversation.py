@@ -16,7 +16,11 @@ from app.schemas.conversation import (
     CreateMessageRequest,
     MessageResponse,
 )
-from app.services.conversation import ConversationService, conversation_service
+from app.services.conversation import (
+    UNANSWERED_TOOL_RESULT,
+    ConversationService,
+    conversation_service,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -556,6 +560,70 @@ class TestConversationService:
         assert len(groq_msgs) == 3
         assert groq_msgs[0].role == "user"
         assert groq_msgs[1].role == "assistant"
+
+    @staticmethod
+    def _history(*rows: dict) -> list[Message]:
+        return [Message(conversation_id=uuid.uuid4(), **{"content": "", **row}) for row in rows]
+
+    @staticmethod
+    def _call(call_id: str) -> dict:
+        return {"id": call_id, "type": "function", "function": {"name": "create_trip", "arguments": "{}"}}
+
+    def test_groq_format_keeps_a_complete_tool_exchange_as_it_is(self):
+        rows = self._history(
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "tool_calls": [self._call("a"), self._call("b")]},
+            {"role": "tool", "content": "A", "tool_call_id": "a", "name": "create_trip"},
+            {"role": "tool", "content": "B", "tool_call_id": "b", "name": "create_trip"},
+            {"role": "assistant", "content": "done"},
+        )
+        service = ConversationService()
+
+        assert service.messages_to_groq_format(rows) == [service.message_to_groq_format(row) for row in rows]
+
+    def test_groq_format_fills_in_only_the_unanswered_call(self):
+        rows = self._history(
+            {"role": "assistant", "tool_calls": [self._call("a"), self._call("b")]},
+            {"role": "tool", "content": "A", "tool_call_id": "a", "name": "create_trip"},
+            {"role": "user", "content": "never mind"},
+        )
+
+        sent = ConversationService().messages_to_groq_format(rows)
+
+        assert [(m.role, m.tool_call_id) for m in sent] == [
+            ("assistant", None),
+            ("tool", "a"),
+            ("tool", "b"),
+            ("user", None),
+        ]
+        assert sent[1].content == "A"
+        assert sent[2].content == UNANSWERED_TOOL_RESULT
+
+    def test_groq_format_moves_a_late_form_result_next_to_its_call(self):
+        """The user typed a message, then went back and submitted the form."""
+        rows = self._history(
+            {"role": "assistant", "tool_calls": [self._call("a")]},
+            {"role": "user", "content": "wait"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "tool", "content": "A", "tool_call_id": "a", "name": "create_trip"},
+        )
+
+        sent = ConversationService().messages_to_groq_format(rows)
+
+        assert [(m.role, m.content) for m in sent] == [
+            ("assistant", ""),
+            ("tool", "A"),
+            ("user", "wait"),
+            ("assistant", "ok"),
+        ]
+
+    def test_groq_format_drops_a_result_whose_call_was_cut_from_the_window(self):
+        rows = self._history(
+            {"role": "tool", "content": "A", "tool_call_id": "a", "name": "create_trip"},
+            {"role": "user", "content": "hi"},
+        )
+
+        assert [m.role for m in ConversationService().messages_to_groq_format(rows)] == ["user"]
 
     def test_estimate_message_tokens(self):
         """Test token estimation for a message."""

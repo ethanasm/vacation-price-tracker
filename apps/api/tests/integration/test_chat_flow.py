@@ -31,6 +31,7 @@ from app.services.chat import (
     ChatService,
     process_chat_with_tools,
 )
+from app.services.conversation import ConversationService
 from app.services.mcp_router import MCPRouter
 
 
@@ -451,6 +452,51 @@ class TestChatServiceIntegration:
         tool_result_chunks = [c for c in chunks if c.type == ChatChunkType.TOOL_RESULT]
         assert len(tool_call_chunks) >= 1
         assert len(tool_result_chunks) >= 1
+
+    @pytest.mark.anyio
+    async def test_message_after_an_ignored_form_sends_a_complete_history(
+        self, test_session, test_user, mock_groq_client, mock_mcp_router, monkeypatch
+    ):
+        """The model asked for a form, the user typed instead (the iOS app shows no form)."""
+        monkeypatch.setattr("app.services.chat.should_generate_title", AsyncMock(return_value=False))
+        sent: list[list[GroqMessage]] = []
+
+        async def stream_response(*args, messages, **kwargs):
+            sent.append(list(messages))
+            if len(sent) == 1:
+                yield GroqChatChunk(
+                    tool_calls=[make_tool_call("tc1", "create_trip", {"name": "Hawaii"})],
+                    finish_reason="tool_calls",
+                )
+            else:
+                yield GroqChatChunk(content="Which dates?", finish_reason="stop")
+
+        mock_groq_client.chat = stream_response
+        mock_mcp_router.execute_from_json.return_value = ToolResult(
+            success=True,
+            data={"needs_elicitation": True, "component": "create-trip-form", "missing_fields": ["depart_date"]},
+        )
+        service = ChatService(
+            conversation_svc=ConversationService(),
+            groq_client_instance=mock_groq_client,
+            mcp_router=mock_mcp_router,
+        )
+
+        first = [c async for c in service.send_message(user=test_user, message="Track a trip", db=test_session)]
+        assert ChatChunkType.ELICITATION in [c.type for c in first]
+        thread_id = first[-1].thread_id
+        second = [
+            c
+            async for c in service.send_message(
+                user=test_user, message="Track a trip in June", db=test_session, thread_id=thread_id
+            )
+        ]
+
+        assert "Which dates?" in [c.content for c in second]
+        assert [m.role for m in sent[1]] == ["system", "user", "assistant", "tool", "user"]
+        assert sent[1][3].tool_call_id == "tc1"
+        assert sent[1][3].name == "create_trip"
+        assert "not filled in" in sent[1][3].content
 
 
 class TestChatErrorHandling:
