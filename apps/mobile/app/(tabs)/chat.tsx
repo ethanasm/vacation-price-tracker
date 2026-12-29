@@ -4,6 +4,7 @@ import {
   Text,
   TextInput,
   ScrollView,
+  type ScrollViewInstance,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -83,7 +84,7 @@ export default function ChatScreen(): React.JSX.Element {
   // The daily assistant limit: a notice above the composer, and sending off
   // until it resets. In memory only, so it also clears when the app restarts.
   const [dailyLimit, setDailyLimit] = React.useState<DailyLimit | null>(null);
-  const scrollRef = React.useRef<ScrollView>(null);
+  const scrollRef = React.useRef<ScrollViewInstance>(null);
   const threadIdRef = React.useRef<string | undefined>(undefined);
 
   React.useEffect(() => {

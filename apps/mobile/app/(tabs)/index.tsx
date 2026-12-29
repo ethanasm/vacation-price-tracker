@@ -229,13 +229,13 @@ export default function TripsScreen(): React.JSX.Element {
         style={styles.fill}
         data={trips}
         keyExtractor={(t) => t.id}
-        ListHeaderComponent={layout.insightsBeside ? null : insights}
+        ListHeaderComponent={layout.insightsBeside ? undefined : (insights ?? undefined)}
         ListFooterComponent={
           rowInsights && rowInsights.size > 0 ? (
             <View style={styles.footnote}>
               <InsightsFootnote />
             </View>
-          ) : null
+          ) : undefined
         }
         renderItem={({ item }) => (
           <TripCard

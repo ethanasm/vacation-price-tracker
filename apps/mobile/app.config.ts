@@ -81,8 +81,10 @@ const config: ExpoConfig = {
 	slug: "vacation-price-tracker",
 	owner: "ethanasm",
 	// runtimeVersion below derives the expo-updates runtime from this string.
-	// P4 owns version bumps; foundation ships 0.1.0.
-	version: "0.6.4",
+	// mobile-deploy.yml bumps it per release. An Expo SDK upgrade must bump it in
+	// the same PR: OTA updates go to every install with this version, and new-SDK
+	// JS crashes on an old-SDK binary.
+	version: "0.8.0",
 	orientation: "default",
 	icon: "./assets/icon.png",
 	scheme: "vpt",
@@ -120,6 +122,11 @@ const config: ExpoConfig = {
 			backgroundColor: "#FFCE00",
 		},
 	},
+	// SDK 58 defaults web output to "server"; this app's web export is a static
+	// single-page compile check with no server to run.
+	web: {
+		output: "single",
+	},
 	plugins: [
 		"expo-router",
 		"expo-font",
@@ -136,9 +143,6 @@ const config: ExpoConfig = {
 				resizeMode: "contain",
 			},
 		],
-		// iOS 27 SDK builds crash at launch without the UIScene life cycle;
-		// drop when upgrading to Expo SDK 58 (its template adopts it).
-		"./plugins/with-ios-scene-lifecycle",
 	],
 	experiments: {
 		typedRoutes: true,
