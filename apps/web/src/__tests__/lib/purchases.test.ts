@@ -254,7 +254,7 @@ describe("withPurchaseDays", () => {
     const result = withPurchaseDays(rows, [purchase("flight", { purchased_on: "2026-12-08" })]);
     expect(result.rows).toEqual(rows);
     expect(result.markers).toEqual([
-      { x: "2026-12-08", label: "Flights bought · $512", position: "insideBottomRight", tier: 0, dy: 0 },
+      { day: "2026-12-08", label: "Flights bought · $512", position: "insideBottomLeft", tier: 0, dy: 0 },
     ]);
   });
 
@@ -263,14 +263,14 @@ describe("withPurchaseDays", () => {
     expect(result.rows.map((r) => r.day)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
     // The new row has a slot and a label, and no prices.
     expect(result.rows[2]).toEqual({ day: "2026-12-09", label: "Dec 9" });
-    expect(result.markers[0].x).toBe("Dec 9");
+    expect(result.markers[0].day).toBe("2026-12-09");
   });
 
   it("puts a purchase made after the last check on its own day at the end", () => {
     const result = withPurchaseDays(rows, [purchase("hotel", { purchased_on: "2026-12-11" })]);
     expect(result.rows.map((r) => r.day)).toEqual(["2026-12-07", "2026-12-08", "2026-12-10", "2026-12-11"]);
     expect(result.markers[0]).toEqual({
-      x: "Dec 11",
+      day: "2026-12-11",
       label: "Hotel booked · $1,488.50",
       position: "insideBottomRight",
       tier: 0,
@@ -281,7 +281,7 @@ describe("withPurchaseDays", () => {
   it("clamps a purchase made before the chart starts to its first day", () => {
     const result = withPurchaseDays(rows, [purchase("hotel", { purchased_on: "2026-12-01" })]);
     expect(result.rows).toEqual(rows);
-    expect(result.markers[0]).toMatchObject({ x: "2026-12-07", position: "insideBottomLeft" });
+    expect(result.markers[0]).toMatchObject({ day: "2026-12-07", position: "insideBottomLeft" });
   });
 
   it("anchors labels at the foot of the plot, clear of the Now badge in its top-right corner", () => {
@@ -318,7 +318,7 @@ describe("withPurchaseDays", () => {
       purchase("flight", { purchased_on: "2026-12-08" }),
       purchase("hotel", { purchased_on: "2026-12-08" }),
     ]);
-    expect(result.markers.map((m) => [m.x, m.tier])).toEqual([
+    expect(result.markers.map((m) => [m.day, m.tier])).toEqual([
       ["2026-12-08", 0],
       ["2026-12-08", 1],
     ]);

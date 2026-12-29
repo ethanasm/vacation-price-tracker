@@ -56,6 +56,33 @@ describe("parsePrice", () => {
   });
 });
 
+describe("aggregateDailyPriceHistory with a side missing", () => {
+  const day = (d: string, flight: string | null, hotel: string | null) =>
+    snapshot({ created_at: `2026-12-${d}T12:00:00Z`, flight_price: flight, hotel_price: hotel });
+  const totals = (history: PriceSnapshot[], bothSides = true) =>
+    aggregateDailyPriceHistory(history, { bothSides }).map((p) => [p.total, p.minFlight, p.minHotel]);
+
+  it("gives no total to a day that priced one side", () => {
+    expect(totals([day("10", "13000", "2000"), day("11", null, "2000"), day("12", "13100", "2000")])).toEqual([
+      [15000, 13000, 2000],
+      [undefined, undefined, 2000],
+      [15100, 13100, 2000],
+    ]);
+  });
+
+  it("prefers the day's check that priced both, in any order", () => {
+    const whole = day("10", "13000", "2000");
+    const half = { ...day("10", null, "1900"), created_at: "2026-12-10T13:00:00Z" };
+    expect(totals([whole, half])).toEqual([[15000, 13000, 2000]]);
+    expect(totals([half, whole])).toEqual([[15000, 13000, 2000]]);
+  });
+
+  it("keeps the one side as the total when no check had both or one side is tracked", () => {
+    expect(totals([day("10", null, "2000")])).toEqual([[2000, 0, 2000]]);
+    expect(totals([day("10", "300", null), day("11", "300", "100")], false)[0]).toEqual([300, 300, 0]);
+  });
+});
+
 describe("aggregateDailyPriceHistory", () => {
   it("returns an empty array for no history", () => {
     expect(aggregateDailyPriceHistory([])).toEqual([]);

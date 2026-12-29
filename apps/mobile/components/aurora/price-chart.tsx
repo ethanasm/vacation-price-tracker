@@ -5,7 +5,6 @@ import { useTheme } from '@/lib/theme';
 import type { components } from '@/lib/api/types';
 import {
   PROVIDER_META,
-  yAxisTicks,
   fittedDomain,
   fittedTicks,
   routeBand,
@@ -14,6 +13,7 @@ import {
   type ChartPoint,
   type ChartView,
 } from '@/lib/aurora';
+import { dayNumber, dayPositions, lowestPoint, withAlertPrice } from '@/lib/chart-scale';
 import { markerLabelPlacement, purchaseMarkerIndex, withPurchaseSlots } from '@/lib/purchases';
 
 type RouteInsights = components['schemas']['RouteInsights'];
@@ -47,17 +47,18 @@ function providerLabel(provider: string): string {
  *
  * A leg with nothing selected draws its minimum as the solid ink line.
  *
- * The y-axis scales to the plotted data (clean rounded ticks) instead of the
- * old fixed $0–$1000 window, and a compact legend names each visible series.
- * The x-axis labels every data point's day, thinned evenly to what the width
- * fits without crowding. Press-and-drag scrubbing snaps to the nearest data
+ * The y-axis fits the plotted prices (clean rounded ticks), and a compact
+ * legend names each visible series, the lowest price and the alert price. Days
+ * sit at their true distance on the x-axis; across days with no check the line
+ * breaks and a thin dotted link stands in. Day labels are thinned to what the
+ * width fits without crowding. Press-and-drag scrubbing snaps to the nearest data
  * point and shows a crosshair + popup with each visible series' exact price
  * (mirroring the web chart's hover tooltip). Hand-rolled with
  * react-native-svg (no chart lib dependency).
  *
  * `view` picks the plotted series like the web Total | Flight | Hotel switch.
  * 'total' (default) is the layout above. 'flight' and 'hotel' plot only that
- * leg's cheapest + selected lines on a y-axis fitted to them (no $0 baseline);
+ * leg's cheapest + selected lines;
  * a flights-only trip (`showHotel` false) is always the flight layout. The
  * Flight view also draws Google's typical-range band and its pre-tracking
  * route history (dotted) from `routeInsights`.
@@ -76,16 +77,20 @@ export function PriceChart({
   selectedFlightLabel,
   selectedHotelLabel,
   markers = [],
+  alert = null,
   height = 160,
 }: {
   points: ChartPoint[];
-  nowLabel: string;
+  /** Null while there is no price now: no badge. */
+  nowLabel: string | null;
   showHotel?: boolean;
   view?: ChartView;
   routeInsights?: RouteInsights | null;
   selectedFlightLabel?: string | null;
   selectedHotelLabel?: string | null;
   markers?: PurchaseMarker[];
+  /** The price the alert waits for, when it watches this view's side. */
+  alert?: number | null;
   height?: number;
 }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -100,7 +105,7 @@ export function PriceChart({
     view === 'hotel' ? 'hotel' : view === 'flight' || !showHotel ? 'flight' : 'total';
 
   // Google's pre-tracking route history and typical range: Flight view only.
-  const firstTrackedDay = trackedPoints.find((p) => p.day !== undefined)?.day ?? null;
+  const firstTrackedDay = trackedPoints.map((p) => p.day ?? p.nowDay).find((day) => day !== undefined) ?? null;
   const routePoints =
     view === 'flight' ? routeHistoryPoints(routeInsights, firstTrackedDay) : [];
   const band = view === 'flight' ? routeBand(routeInsights) : null;
@@ -116,42 +121,57 @@ export function PriceChart({
   const hasSelectedHotel =
     mode === 'hotel' && showHotel && points.some((p) => p.selectedHotel !== undefined);
 
-  const plottedValues = points.filter(isTracked).flatMap((p) => [
-    ...(mode === 'total' ? [p.total] : []),
-    ...(mode === 'hotel' ? [p.hotel] : []),
-    ...(mode === 'flight' ? [p.minFlight] : []),
-    ...(hasSelectedFlight && p.selectedFlight !== undefined ? [p.selectedFlight] : []),
-    ...(hasSelectedHotel && p.selectedHotel !== undefined ? [p.selectedHotel] : []),
-  ]);
-  // The Total view keeps the $0-based scale; Flight/Hotel fit their own series.
-  const fitted =
-    view === 'total'
-      ? undefined
-      : fittedDomain(
-          points,
-          mode === 'flight'
-            ? ['minFlight', 'selectedFlight', 'routeHistory']
-            : ['hotel', 'selectedHotel'],
-          band,
-        );
-  const ticks = fitted ? fittedTicks(fitted) : yAxisTicks(Math.max(...plottedValues, 0));
-  const yLo = fitted ? fitted[0] : 0;
-  const yMax = fitted ? fitted[1] : ticks[ticks.length - 1];
+  // Every view fits its own prices: from $0, a $240 drop on a $15,000 trip is a flat line.
+  const fitted = withAlertPrice(
+    fittedDomain(
+      points,
+      mode === 'total'
+        ? ['total']
+        : mode === 'flight'
+          ? ['minFlight', 'selectedFlight', 'routeHistory']
+          : ['hotel', 'selectedHotel'],
+      band,
+    ) ?? [0, 1000],
+    alert,
+  );
+  const ticks = fittedTicks(fitted);
+  const [yLo, yMax] = fitted;
+  const showAlert = alert !== null && alert >= yLo && alert <= yMax;
 
   // Top room for the Now badge, which sits above the plot.
-  const pad = { l: 34, r: 8, t: 34, b: 18 };
+  const pad = { l: yMax >= 10_000 ? 44 : 34, r: 8, t: 34, b: 18 };
   const innerW = Math.max(w - pad.l - pad.r, 1);
   const innerH = height - pad.t - pad.b;
-  const n = Math.max(points.length - 1, 1);
-  const x = (i: number) => pad.l + (innerW * i) / n;
+  const pointDays = points.map((p) => p.day ?? p.nowDay);
+  const positions = dayPositions(pointDays);
+  const x = (i: number) => pad.l + innerW * positions[i];
   const y = (v: number) =>
     pad.t + innerH * (1 - (Math.min(Math.max(v, yLo), yMax) - yLo) / Math.max(yMax - yLo, 1));
 
-  const linePath = (value: (p: ChartPoint) => number | undefined): string =>
-    points
-      .map((p, i) => ({ v: value(p), i }))
-      .filter((d): d is { v: number; i: number } => d.v !== undefined)
-      .map((d, idx) => `${idx === 0 ? 'M' : 'L'} ${x(d.i)} ${y(d.v)}`)
+  const valuesOf = (value: (p: ChartPoint) => number | undefined) =>
+    points.flatMap((p, i) => {
+      const v = value(p);
+      return v === undefined ? [] : [{ v, i }];
+    });
+  /** Whether days without a check lie between two points. */
+  const isGap = (from: number, to: number): boolean => {
+    const [a, b] = [pointDays[from], pointDays[to]];
+    return a !== undefined && b !== undefined && dayNumber(b) - dayNumber(a) > 1;
+  };
+  const linePath = (value: (p: ChartPoint) => number | undefined, breakAtGaps = false): string =>
+    valuesOf(value)
+      .map((d, k, all) => {
+        const starts = k === 0 || (breakAtGaps && isGap(all[k - 1].i, d.i));
+        return `${starts ? 'M' : 'L'} ${x(d.i)} ${y(d.v)}`;
+      })
+      .join(' ');
+  /** The dotted links across days without a check. */
+  const gapPath = (value: (p: ChartPoint) => number | undefined): string =>
+    valuesOf(value)
+      .flatMap((d, k, all) => {
+        const prev = all[k - 1];
+        return prev && isGap(prev.i, d.i) ? [`M ${x(prev.i)} ${y(prev.v)} L ${x(d.i)} ${y(d.v)}`] : [];
+      })
       .join(' ');
 
   // Nothing selected on a single-leg layout: the hero line IS the leg's
@@ -170,15 +190,24 @@ export function PriceChart({
     if (mode === 'total') return p.total;
     return mode === 'flight' ? p.minFlight : (p.selectedHotel ?? p.hotel);
   };
-  const heroLine = linePath(heroValue);
+  const heroLine = linePath(heroValue, true);
+  // The solid ink line: the total, or the side's pick (else its cheapest).
+  const plottedValue = (p: ChartPoint): number | undefined => {
+    if (!isTracked(p)) return undefined;
+    if (mode === 'total') return p.total;
+    if (mode === 'flight') return hasSelectedFlight ? p.selectedFlight : p.minFlight;
+    return hasSelectedHotel ? p.selectedHotel : p.hotel;
+  };
+  const gaps = gapPath(plottedValue);
+  const lowest = lowestPoint(points.map((p, i) => ({ p, i })), ({ p }) => plottedValue(p));
   const minFlightLine =
-    mode !== 'flight' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined));
-  const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight) : '';
+    mode !== 'flight' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined), true);
+  const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight, true) : '';
   const hotelLine =
     mode === 'hotel' && !soloMinLine
-      ? linePath((p) => (isTracked(p) ? p.hotel : undefined))
+      ? linePath((p) => (isTracked(p) ? p.hotel : undefined), true)
       : '';
-  const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel) : '';
+  const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel, true) : '';
   // Google's route history ends where tracking starts and is NOT joined to the
   // tracked line: the two providers' cheapest fares can differ, and a joined
   // segment would draw that difference as a fake jump.
@@ -216,7 +245,7 @@ export function PriceChart({
     ...(mode === 'flight'
       ? [
           {
-            label: 'Flight (min)',
+            label: soloMinLine && selectedFlightLabel ? selectedFlightLabel : 'Flight (min)',
             color: soloMinLine ? c.ink : c.muted,
             dashed: !soloMinLine,
             valueOf: (p: ChartPoint) => (isTracked(p) ? p.minFlight : undefined),
@@ -268,28 +297,24 @@ export function PriceChart({
 
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(hi, lo));
 
-  // Day labels for every point, evenly thinned (keeping both ends) once the
-  // width can't fit them all without crowding. The end labels are clamped
-  // inside the chart, which shifts them toward the middle — so also drop any
-  // middle label whose point sits too close to a clamped end label.
+  // Day labels, thinned (keeping both ends) to those that have room. The end
+  // labels are clamped inside the chart, which shifts them toward the middle.
   const X_LABEL_W = 60;
   const labelCenter = (i: number) => clamp(x(i) - X_LABEL_W / 2, 0, w - X_LABEL_W) + X_LABEL_W / 2;
-  const maxXLabels = Math.max(2, Math.min(Math.floor(innerW / (X_LABEL_W * 0.8)), 8));
-  const labelCount = Math.min(points.length, maxXLabels);
-  const xLabelIdx = [
-    ...new Set(
-      Array.from({ length: labelCount }, (_, i) =>
-        Math.round((i * (points.length - 1)) / Math.max(labelCount - 1, 1)),
-      ),
-    ),
-  ].filter(
-    (i, k, arr) =>
-      k === 0 ||
-      k === arr.length - 1 ||
-      (x(i) - labelCenter(arr[0]) >= 40 && labelCenter(arr[arr.length - 1]) - x(i) >= 40),
-  );
+  const labelGap = Math.max(X_LABEL_W * 0.8, innerW / 8);
+  const xLabelIdx = points.reduce<number[]>((kept, _, i) => {
+    const lastIdx = points.length - 1;
+    if (i === 0) return [0];
+    // Both ends keep their label; one between needs room on either side.
+    if (i === lastIdx) return kept.length === 1 && labelCenter(i) - labelCenter(0) < 40 ? [i] : [...kept, i];
+    const clear = labelCenter(i) - labelCenter(kept[kept.length - 1]) >= labelGap;
+    return clear && labelCenter(lastIdx) - labelCenter(i) >= 40 ? [...kept, i] : kept;
+  }, []);
   const indexAt = (locationX: number): number =>
-    clamp(Math.round(((locationX - pad.l) / innerW) * n), 0, points.length - 1);
+    positions.reduce(
+      (best, _, i) => (Math.abs(x(i) - locationX) <= Math.abs(x(best) - locationX) ? i : best),
+      0,
+    );
   const scrubTo = (locationX: number) => setActiveIdx(indexAt(locationX));
   const active = activeIdx === null ? undefined : points[activeIdx];
 
@@ -348,6 +373,18 @@ export function PriceChart({
                 fillOpacity={0.7}
               />
             ) : null}
+            {showAlert && alert !== null ? (
+              <Line
+                testID="chart-alert-line"
+                x1={pad.l}
+                x2={w - pad.r}
+                y1={y(alert)}
+                y2={y(alert)}
+                stroke={c.blue}
+                strokeWidth={2}
+                strokeDasharray="6 4"
+              />
+            ) : null}
             {placedMarkers.map((m) => (
               <Line
                 key={`marker-${m.kind}`}
@@ -391,6 +428,9 @@ export function PriceChart({
                 fill="none"
               />
             ) : null}
+            {gaps ? (
+              <Path testID="chart-gaps" d={gaps} stroke={c.muted} strokeWidth={2} strokeDasharray="2 5" fill="none" />
+            ) : null}
             {selectedHotelLine ? (
               <Path
                 d={selectedHotelLine}
@@ -421,7 +461,7 @@ export function PriceChart({
                 names the day's provider. The last day gets the "current" dot. */}
             {points.slice(0, -1).map((p, i) => {
               const hv = heroValue(p);
-              return mode !== 'hotel' && hv !== undefined ? (
+              return hv !== undefined ? (
                 <Circle key={`day-${i}`} cx={x(i)} cy={y(hv)} r={3} fill={heroColor} stroke={c.surface} strokeWidth={1.5} />
               ) : null;
             })}
@@ -433,6 +473,17 @@ export function PriceChart({
                 fill={heroColor}
                 stroke={c.surface}
                 strokeWidth={2}
+              />
+            ) : null}
+            {lowest ? (
+              <Circle
+                testID="chart-lowest"
+                cx={x(lowest.point.i)}
+                cy={y(lowest.value)}
+                r={6}
+                fill={c.surface}
+                stroke={c.ink}
+                strokeWidth={3}
               />
             ) : null}
             {activeIdx !== null && active ? (
@@ -522,7 +573,7 @@ export function PriceChart({
               </Text>
             ))
           : null}
-        {activeIdx === null ? (
+        {activeIdx === null && nowLabel !== null ? (
           <View style={[styles.nowBadge, { backgroundColor: c.ink, borderRadius: tokens.radius.control }]}>
             <Text style={{ color: c.surface, fontFamily: tokens.font[800], fontSize: 13 }}>{nowLabel}</Text>
           </View>
@@ -590,6 +641,25 @@ export function PriceChart({
             </Text>
           </View>
         ))}
+        {lowest ? (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendLowest, { borderColor: c.ink }]} />
+            <Text style={[styles.legendLabel, { color: c.muted, fontFamily: tokens.font[600] }]}>
+              {`Lowest $${Math.round(lowest.value).toLocaleString('en-US')}, ${lowest.point.p.label === 'Now' ? 'now' : lowest.point.p.label}`}
+            </Text>
+          </View>
+        ) : null}
+        {alert !== null ? (
+          <View style={styles.legendItem}>
+            <View style={styles.legendKeyDashed}>
+              <View style={[styles.legendDash, { backgroundColor: c.blue }]} />
+              <View style={[styles.legendDash, { backgroundColor: c.blue }]} />
+            </View>
+            <Text style={[styles.legendLabel, { color: c.muted, fontFamily: tokens.font[600] }]}>
+              {`Alert below $${Math.round(alert).toLocaleString('en-US')}`}
+            </Text>
+          </View>
+        ) : null}
         {band ? (
           <View style={styles.legendItem}>
             <View style={[styles.legendBand, { backgroundColor: c.soft }]} />
@@ -629,6 +699,7 @@ const styles = StyleSheet.create({
   legendKey: { width: 20, height: 3 },
   legendKeyDashed: { width: 20, height: 2, flexDirection: 'row', justifyContent: 'space-between' },
   legendDash: { width: 8, height: 2 },
+  legendLowest: { width: 13, height: 13, borderWidth: 3, borderRadius: 7 },
   legendDot: { width: 3, height: 3, borderRadius: 1.5 },
   markerLabel: { position: 'absolute', fontSize: 11, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4, overflow: 'hidden' },
   legendBand: { width: 20, height: 10 },

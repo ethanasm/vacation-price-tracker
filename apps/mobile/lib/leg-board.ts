@@ -4,6 +4,7 @@
  */
 import type { components } from './api/types';
 import { formatMoneyString } from './aurora';
+export { arrivalDays } from './aurora';
 import { formatLocalShortDate } from './pair-verdict';
 
 export type TripLegDetail = components["schemas"]["TripLegDetail"];
@@ -524,6 +525,42 @@ export function carrierNames(codes: string[], nameOf: (code: string) => string):
   if (names.length === 0) return null;
   if (names.length === 1) return names[0];
   return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+}
+
+/**
+ * The trip's flights by name, for wherever the page names them as one thing:
+ * "Lufthansa LH459 + Austrian OS73". Flights in a row on one airline name it
+ * once ("TAP Portugal TP238 + TP237"). Null when any flight is not known yet,
+ * so part of a trip is never named as the whole.
+ */
+export function flightsLabel(legs: TripLegDetail[], nameOf: (code: string) => string): string | null {
+  if (legs.length === 0) return null;
+  const parts: string[] = [];
+  let before: string | null = null;
+  for (const leg of legs) {
+    // Returns listed for another outbound are not this trip's flights.
+    const shown = leg.board?.stale && !leg.picked_key ? undefined : shownOption(leg);
+    const flight = leg.picked_label ?? leg.picked_key ?? shown?.label;
+    if (!flight) return null;
+    const airline = carrierNames(optionCarriers(shown), nameOf);
+    parts.push(airline && airline !== before ? `${airline} ${flight}` : flight);
+    before = airline;
+  }
+  return parts.join(" + ");
+}
+
+const CABIN_NAMES: Record<string, string> = {
+  economy: "Economy",
+  premium_economy: "Premium economy",
+  business: "Business",
+  first: "First class",
+};
+
+/** What the flights' price covers: "Business, total for 2 adults". */
+export function priceCovers(cabin: string | null | undefined, adults: number | null | undefined): string {
+  const count = adults ?? 1;
+  const name = CABIN_NAMES[cabin ?? "economy"] ?? cabin;
+  return `${name}, total for ${count} ${count === 1 ? "adult" : "adults"}`;
 }
 
 export type FlightSegment = components["schemas"]["FlightSegment"];

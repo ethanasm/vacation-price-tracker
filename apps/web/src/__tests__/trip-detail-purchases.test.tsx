@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
+import { dayNumber } from "@/lib/chart-scale";
 import { Suspense } from "react";
 
 // The sign band draws the app header, which needs auth/theme providers these tests do not mount.
@@ -20,6 +21,7 @@ jest.mock("recharts", () => ({
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
+  ReferenceDot: () => <div data-testid="chart-lowest" />,
   ReferenceArea: () => null,
   ReferenceLine: ({ x, label }: { x: string; label: { value: string; position: string; dy?: number } }) => (
     <div data-testid="chart-marker" data-x={x} data-position={label.position} data-dy={label.dy}>
@@ -416,7 +418,7 @@ describe("A trip with its flights bought", () => {
     await renderPage();
     const marker = screen.getByTestId("chart-marker");
     expect(marker).toHaveTextContent("Flights bought · $512");
-    expect(marker).toHaveAttribute("data-x", "Aug 1");
+    expect(marker).toHaveAttribute("data-x", String(dayNumber("2026-08-01")));
     // The first label sits on the bottom line (see withPurchaseDays' tier).
     expect(marker).toHaveAttribute("data-dy", "0");
   });
@@ -430,9 +432,10 @@ describe("A trip with its flights bought", () => {
       ),
     );
     await renderPage();
-    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2026-08-01,2026-08-03");
+    // Aug 2 had no check: an empty row breaks the line there.
+    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2026-08-01,2026-08-02,2026-08-03");
     const marker = screen.getByTestId("chart-marker");
-    expect(marker).toHaveAttribute("data-x", "Aug 3");
+    expect(marker).toHaveAttribute("data-x", String(dayNumber("2026-08-03")));
     // At the foot of the plot: the Now badge holds the top-right corner.
     expect(marker).toHaveAttribute("data-position", "insideBottomRight");
   });
