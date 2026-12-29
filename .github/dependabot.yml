@@ -15,6 +15,12 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      radix-ui:
+        # Radix menus and dialogs share internal packages (dismissable-layer,
+        # focus-scope) that must resolve to one copy. Bumped one at a time they
+        # drift apart, and a dialog opened from a menu then froze the page.
+        patterns:
+          - "@radix-ui/*"
       dev-dependencies:
         dependency-type: "development"
         # babel-preset-expo / eslint-config-expo are devDependencies, but their

@@ -473,3 +473,36 @@ describe("TripRowContextMenu", () => {
     expect(screen.queryByText("Refresh")).not.toBeInTheDocument();
   });
 });
+
+// The menus and the delete dialog each lock the page while open. They only hand
+// the lock over when they share one copy of Radix's dismissable layer; with two
+// copies, Escape closed the dialog and left the page unclickable.
+describe("cancelling a delete opened from a menu", () => {
+  it.each([
+    [
+      "the Actions menu",
+      <TripRowActions key="actions" {...defaultProps} />,
+      async (user: ReturnType<typeof setupUser>) => user.click(screen.getByRole("button", { name: "Actions" })),
+    ],
+    [
+      "the right-click menu",
+      <TripRowContextMenu key="context" {...defaultProps}>
+        <div>Trip row</div>
+      </TripRowContextMenu>,
+      async () => {
+        fireEvent.contextMenu(screen.getByText("Trip row"));
+      },
+    ],
+  ])("leaves the page clickable from %s", async (_name, ui, openMenu) => {
+    const user = setupUser();
+    render(ui);
+
+    await openMenu(user);
+    await user.click(await screen.findByText("Delete"));
+    await screen.findByRole("alertdialog");
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.body.style.pointerEvents).toBe(""));
+  });
+});
