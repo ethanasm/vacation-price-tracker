@@ -181,7 +181,7 @@ test("a flight booked on its own keeps its price on its row", () => {
   const split = trip({
     tickets: [
       { id: "t-0", position: 0, kind: "one_way", leg_ids: ["leg-0"], status: "ok", price: "900.00" },
-      { id: "t-1", position: 1, kind: "one_way", leg_ids: ["leg-1"], status: "pricing", price: "600.00" },
+      { id: "t-1", position: 1, kind: "one_way", leg_ids: ["leg-1"], status: "pricing", price: null },
     ],
   } as Partial<LegRowsTrip>);
   split.legs![1].ticket_id = "t-1";
@@ -189,7 +189,7 @@ test("a flight booked on its own keeps its price on its row", () => {
   expect(screen.queryByTestId("ticket-price-0")).not.toBeInTheDocument();
   expect(screen.getByTestId("leg-row-0")).toHaveTextContent("$900");
   expect(screen.getByTestId("leg-row-1")).toHaveTextContent("Pricing");
-  expect(screen.getByTestId("leg-row-1")).not.toHaveTextContent("$600");
+  expect(screen.getByTestId("leg-row-1")).not.toHaveTextContent("$");
 });
 
 test("the flight line keeps each time whole", () => {
@@ -271,7 +271,7 @@ test("a shared ticket with an unlisted pick or a failed check keeps its heading 
 
 test("a shared ticket being priced says Pricing once, over the rows", () => {
   const pricing = trip({
-    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "pricing", price: "1446.00" }],
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "pricing", price: null }],
   } as Partial<LegRowsTrip>);
   render(<LegRows trip={pricing} busyLegId={null} {...handlers()} />);
   expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("Pricing");

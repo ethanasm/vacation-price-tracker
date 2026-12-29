@@ -138,7 +138,7 @@ describe('LegRows', () => {
     const split = trip({
       tickets: [
         { id: 't-0', position: 0, kind: 'one_way', leg_ids: ['leg-0'], status: 'ok', price: '900.00' },
-        { id: 't-1', position: 1, kind: 'one_way', leg_ids: ['leg-1'], status: 'pricing', price: '600.00' },
+        { id: 't-1', position: 1, kind: 'one_way', leg_ids: ['leg-1'], status: 'pricing', price: null },
       ],
     });
     split.legs[1].ticket_id = 't-1';
@@ -146,7 +146,7 @@ describe('LegRows', () => {
     assert.equal(viewByTestID(r, 'ticket-price-0'), undefined);
     assert.match(textOf(byTestID(r, 'leg-row-0')[0]), /\$900/);
     assert.match(textOf(byTestID(r, 'leg-row-1')[0]), /Pricing/);
-    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-1')[0]), /\$600/);
+    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-1')[0]), /\$/);
   });
 
   it('keeps each time on the flight line whole', () => {
@@ -217,9 +217,22 @@ describe('LegRows', () => {
   });
 
   it('says Pricing once, over the rows, while the shared ticket is priced', () => {
-    const { r } = render({ trip: withTicket({ status: 'pricing', price: '1446.00' }) });
+    const { r } = render({ trip: withTicket({ status: 'pricing', price: null }) });
     assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /Pricing/);
     assert.doesNotMatch(textOf(byTestID(r, 'leg-row-0')[0]), /Pricing/);
+  });
+
+  it("shows a new pick's listed price while it is checked, and marks only the returns as updating", () => {
+    const pricing = withTicket({ status: 'pricing', price: '1446.00' });
+    pricing.legs[0].picked_key = pricing.legs[0].board.options[0].key;
+    pricing.legs[0].picked_label = 'UA837';
+    pricing.legs[1].board.stale = true;
+    const { r } = render({ trip: pricing });
+    assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /\$1,446/);
+    press(r, 'leg-row-0');
+    assert.equal(viewByTestID(r, 'leg-board-updating-0'), undefined);
+    press(r, 'leg-row-1');
+    assert.match(textOf(viewByTestID(r, 'leg-board-updating-1')), /Getting return prices for UA837/);
   });
 
   it("puts a fallback source's tag with the ticket price", () => {
