@@ -351,7 +351,7 @@ export function LegRows({
             {(state === 'failed' || state === 'pending') && ticketLegs[0] === leg.id ? (
               <View style={[styles.footer, { borderTopColor: c.line }]}>
                 <View style={styles.flex} />
-                <LinkButton label="Try again" onPress={onRetry} />
+                <LinkButton label={state === 'pending' ? 'Check now' : 'Try again'} onPress={onRetry} />
               </View>
             ) : null}
             {state === 'not_on_one_ticket' && grouping === 'split' && !ticket?.two_tickets ? (

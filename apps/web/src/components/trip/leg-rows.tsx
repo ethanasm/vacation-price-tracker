@@ -356,7 +356,7 @@ export function LegRows({
             </button>
             {(state === "failed" || state === "pending") && ticketLegs[0] === leg.id && (
               <div className="flex justify-end border-t-2 border-[var(--wf-line)] bg-[var(--wf-surface)] px-4 py-2">
-                <LinkButton onClick={onRetry}>Try again</LinkButton>
+                <LinkButton onClick={onRetry}>{state === "pending" ? "Check now" : "Try again"}</LinkButton>
               </div>
             )}
             {state === "not_on_one_ticket" && grouping === "split" && !ticket?.two_tickets && (
