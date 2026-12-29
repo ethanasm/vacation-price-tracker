@@ -42,6 +42,7 @@ STEP_PCT = 10
 
 GROQ_REQUESTS = "groq_requests"
 GROQ_SPEND = "groq_spend_usd"
+GROQ_SPEND_DAY = "groq_spend_usd_day"
 EMAILS_DAY = "resend_emails_day"
 EMAILS_MONTH = "resend_emails_month"
 
@@ -57,9 +58,11 @@ class LimitSpec:
 
 #: Every limit reported. The ``*_calls`` names are the global backstop metrics of
 #: ``app.core.quota``: those providers publish no limit, so ``cap`` is our own ceiling.
+#: ``GROQ_SPEND_DAY`` is our own too: the daily limit ``app.core.spend`` enforces.
 LIMITS: dict[str, LimitSpec] = {
     GROQ_REQUESTS: LimitSpec(scope="account"),
     GROQ_SPEND: LimitSpec(window="month", divisor=1_000_000),
+    GROQ_SPEND_DAY: LimitSpec(divisor=1_000_000),
     EMAILS_DAY: LimitSpec(),
     EMAILS_MONTH: LimitSpec(window="month"),
     "skiplagged_calls": LimitSpec(),

@@ -1,8 +1,8 @@
 """Per-user daily meters: dollars for paid APIs, calls for free providers.
 
 The rule this module enforces: one user may cost at most
-``USER_DAILY_USD_CAP`` per UTC day, summed across every paid API, and no
-budget is a pool that all users draw from. Free providers (Skiplagged, Kiwi,
+``USER_DAILY_USD_CAP`` per UTC day, summed across every paid API. The one budget
+all users draw from is the app's daily Groq limit, below. Free providers (Skiplagged, Kiwi,
 Google) cost nothing but can rate-limit or ban the server, so they get a
 per-user daily call count instead of dollars.
 
@@ -22,6 +22,10 @@ How it works:
   the user's daily call budget, plus a smaller Google share.
 - **Exempt users** (``COST_CAP_EXEMPT_EMAILS``) skip the per-user limits. Their
   usage still counts toward the global backstops.
+- **The app's Groq limit** (``GROQ_DAILY_USD_LIMIT``). Everyone's Groq spend
+  together, exempt users included, held and settled with the user's own. Groq's
+  monthly limit is shared with our other apps and stops them all when it runs
+  out, so this one stops AI here for the rest of the day instead.
 - **Global backstops.** ``paid_usd`` here and the per-provider call breakers in
   ``app.core.quota`` are sized at ``MAX_USERS`` x the per-user cap, so they
   only trip if admission or a per-user limit has failed.
@@ -34,7 +38,7 @@ How it works:
 
 Counters are the mcp-budget-governor library's (atomic Lua, UTC-day keys that
 expire on their own), under ``mcpbg:{limit}:user={id}:{YYYYMMDD}`` and
-``mcpbg:paid_usd:global:{YYYYMMDD}``.
+``mcpbg:{paid_usd|groq_usd}:global:{YYYYMMDD}``.
 
 **Adding a paid API** (for example the Phase 4 SearchAPI key): give it a price
 in :data:`MODEL_PRICES` or :data:`FLAT_CALL_PRICES` and wrap the call in
@@ -107,6 +111,9 @@ MODEL_PRICES: dict[str, ModelSpec] = {
 #: API today. SearchAPI goes here before anything reads ``SEARCHAPI_KEY``.
 FLAT_CALL_PRICES: dict[str, float] = {}
 
+#: The ``api`` name Groq calls are charged under.
+GROQ = "groq"
+
 #: Tokens the provider's chat template adds on top of the request we serialize.
 TEMPLATE_TOKEN_ALLOWANCE = 512
 
@@ -120,6 +127,7 @@ GOOGLE_PROVIDERS = frozenset({"fast_flights"})
 # Limit names. They appear in Redis keys, so renaming one resets its counter.
 USER_USD = "user_usd"
 GLOBAL_USD = "paid_usd"
+GROQ_USD = "groq_usd"
 USER_PROVIDER_CALLS = "user_provider_calls"
 USER_GOOGLE_CALLS = "user_google_calls"
 
@@ -255,6 +263,21 @@ def _global_usd_limit() -> Limit:
     )
 
 
+def _groq_usd_limit() -> Limit:
+    return Limit(
+        GROQ_USD,
+        cap=settings.groq_daily_usd_limit_micros,
+        window=Window.DAY,
+        unit=Unit.USD_MICROS,
+        breaker=True,
+        fail_mode=FailMode.CLOSED,
+    )
+
+
+def _paid_limits() -> tuple[Limit, Limit, Limit]:
+    return _user_usd_limit(), _global_usd_limit(), _groq_usd_limit()
+
+
 def _user_calls_limit() -> Limit:
     return Limit(
         USER_PROVIDER_CALLS,
@@ -300,6 +323,19 @@ def _assistant_limit_error(retry_after: int | None = None) -> DailyLimitReached:
         "assistant",
         retry_after if retry_after is not None else _seconds_to_utc_midnight(),
         "You've reached today's assistant limit. It resets at midnight UTC.",
+    )
+
+
+def ai_paused_error(retry_after: int | None = None) -> DailyLimitReached:
+    """The whole app's daily Groq limit is used up.
+
+    The same error as a user's own limit, with its own sentence: web and mobile
+    already show that sentence and the local reset time.
+    """
+    return DailyLimitReached(
+        "assistant",
+        retry_after if retry_after is not None else _seconds_to_utc_midnight(),
+        "The assistant is paused for everyone because the app reached today's AI limit.",
     )
 
 
@@ -442,7 +478,7 @@ async def _note_cap_reached(subject: Subject, source: str) -> None:
 
 async def _count_account_spend(api: str, day: str, delta_micros: int) -> None:
     """Add to the month's use of the provider's own spend limit (reporting only)."""
-    if api == "groq":
+    if api == GROQ:
         await limits.count(
             limits.GROQ_SPEND,
             delta_micros,
@@ -451,58 +487,90 @@ async def _count_account_spend(api: str, day: str, delta_micros: int) -> None:
         )
 
 
+async def _report_groq_day() -> None:
+    """Log how much of the app's daily Groq limit is used (reporting only). Never raises."""
+    try:
+        report = await _governor(_groq_usd_limit()).status()
+    except Exception as exc:
+        logger.warning(
+            "Could not read the app's daily Groq spend",
+            exc_info=exc,
+            extra={"event": "limit.usage_failed", "limit": limits.GROQ_SPEND_DAY},
+        )
+        return
+    await limits.observe(
+        limits.GROQ_SPEND_DAY, int(report[GROQ_USD]["total"]), settings.groq_daily_usd_limit_micros
+    )
+
+
 # --- Paid APIs --------------------------------------------------------------------
 
 
 @dataclass
 class PaidReservation:
-    """Worst-case cost held against the user and the global backstop."""
+    """Worst-case cost held against the user, the global backstop and, for Groq, the app's daily limit."""
 
     api: str
     subject: Subject
     amount: int
     user: Reservation | None
     backstop: Reservation
+    groq: Reservation | None = None
     #: The UTC day the reservation was taken on, and what the ledger holds for it.
     day: str = field(default_factory=utc_day)
     recorded: int = 0
 
 
 async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
-    """Hold ``estimate_micros`` against the current subject's day and the backstop.
+    """Hold ``estimate_micros`` against the current subject's day and the app-wide limits.
+
+    All or nothing: a refusal by one limit gives back what the others held.
 
     Raises:
         UnattributedSpend: no subject is bound.
-        DailyLimitReached: the estimate does not fit under the user's cap.
+        DailyLimitReached: the estimate does not fit under the user's cap, or
+            under the app's daily Groq limit.
         GlobalBudgetExceeded: the estimate does not fit under the backstop.
         MeterUnavailable: Redis cannot answer.
     """
     subject = _require_subject(api)
-    governor = _governor(_user_usd_limit(), _global_usd_limit())
-    user_reservation: Reservation | None = None
+    governor = _governor(*_paid_limits())
+    names = [] if subject.exempt else [USER_USD]
+    names.append(GLOBAL_USD)
+    if api == GROQ:
+        names.append(GROQ_USD)
+    held: dict[str, Reservation] = {}
     try:
-        if not subject.exempt:
-            user_reservation = await governor.reserve(USER_USD, estimate_micros, _context(subject))
         try:
-            backstop = await governor.reserve(GLOBAL_USD, estimate_micros)
+            for name in names:
+                held[name] = await governor.reserve(name, estimate_micros, _context(subject))
         except BaseException:
-            if user_reservation is not None:
-                await governor.settle(user_reservation, 0)
+            for reservation in held.values():
+                await governor.settle(reservation, 0)
             raise
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
     except BudgetExceeded as exc:
         logger.warning(
-            "Paid-API backstop reached; refusing %s call",
+            "Daily %s limit reached; refusing %s call",
+            exc.limit_name,
             api,
-            extra={"event": "budget.breaker_rejected", "metric": GLOBAL_USD, "api": api},
+            extra={"event": "budget.breaker_rejected", "metric": exc.limit_name, "api": api},
         )
+        if exc.limit_name == GROQ_USD:
+            await _report_groq_day()
+            raise ai_paused_error(exc.retry_after) from exc
         raise _breaker_error() from exc
     except LimitExceeded as exc:
         await _note_cap_reached(subject, api)
         raise _assistant_limit_error(exc.retry_after) from exc
     reservation = PaidReservation(
-        api=api, subject=subject, amount=estimate_micros, user=user_reservation, backstop=backstop
+        api=api,
+        subject=subject,
+        amount=estimate_micros,
+        user=held.get(USER_USD),
+        backstop=held[GLOBAL_USD],
+        groq=held.get(GROQ_USD),
     )
     await _ledger_add(subject, reservation.day, estimate_micros)
     await _count_account_spend(api, reservation.day, estimate_micros)
@@ -516,8 +584,8 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
     Never raises: the call has already happened. If Redis fails here the
     reservation stays charged, which over-counts (the estimate is a ceiling).
     """
-    governor = _governor(_user_usd_limit(), _global_usd_limit())
-    for held in (reservation.user, reservation.backstop):
+    governor = _governor(*_paid_limits())
+    for held in (reservation.user, reservation.backstop, reservation.groq):
         if held is None:
             continue
         try:
@@ -532,6 +600,8 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
     await _ledger_add(reservation.subject, reservation.day, delta)
     await _count_account_spend(reservation.api, reservation.day, delta)
     reservation.recorded = actual_micros
+    if reservation.groq is not None:
+        await _report_groq_day()
     logger.info(
         "Paid call metered",
         extra={
@@ -571,18 +641,19 @@ async def paid_call(api: str) -> AsyncIterator[PaidReservation]:
 
 
 async def ensure_paid_budget(subject: Subject) -> None:
-    """Refuse up front when the user's dollar cap or the backstop is used up.
+    """Refuse up front when the user's dollar cap or an app-wide limit is used up.
 
     A cheap read for the edge of a request, before any work. The reservation
     in :func:`reserve_paid` is still what enforces the cap.
     """
-    limits = [_global_usd_limit()] if subject.exempt else [_user_usd_limit(), _global_usd_limit()]
     try:
-        report = await _governor(*limits).status(_context(subject))
+        report = await _governor(*_paid_limits()).status(_context(subject))
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
     if report[GLOBAL_USD]["remaining"] <= 0:
         raise _breaker_error()
+    if report[GROQ_USD]["remaining"] <= 0:
+        raise ai_paused_error()
     if not subject.exempt and report[USER_USD]["remaining"] <= 0:
         await _note_cap_reached(subject, "request")
         raise _assistant_limit_error()
@@ -599,6 +670,19 @@ async def paid_backstop_tripped() -> bool:
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
     return report[GLOBAL_USD]["remaining"] <= 0
+
+
+async def groq_limit_reached() -> bool:
+    """Whether the app's daily Groq limit is used up (read-only).
+
+    Raises:
+        MeterUnavailable: Redis cannot answer.
+    """
+    try:
+        report = await _governor(_groq_usd_limit()).status()
+    except BackendUnavailable as exc:
+        raise _unavailable(exc) from exc
+    return report[GROQ_USD]["remaining"] <= 0
 
 
 async def paid_spend_today(subject: Subject) -> int:

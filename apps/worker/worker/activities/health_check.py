@@ -21,7 +21,7 @@ from app.core.config import settings
 from app.core.constants import NotificationStatus, TripStatus
 from app.core.feature_flags import list_feature_flags
 from app.core.quota import global_budget_used
-from app.core.spend import GLOBAL_USD
+from app.core.spend import GLOBAL_USD, GROQ_USD
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.notification_outbox import NotificationOutbox
@@ -402,6 +402,13 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
                 GLOBAL_USD,
                 settings.global_daily_usd_budget_micros,
                 "Paid API spend",
+                _dollars,
+            ),
+            _check_budget(
+                "groq_budget",
+                GROQ_USD,
+                settings.groq_daily_usd_limit_micros,
+                "Groq spend, whole app",
                 _dollars,
             ),
             _check_spend_yesterday(now),

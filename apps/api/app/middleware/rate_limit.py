@@ -19,6 +19,7 @@ from app.core.errors import (
     GlobalBudgetExceeded,
     MeterUnavailable,
     RateLimitExceeded,
+    problem_details_response,
 )
 from app.core.quota import (
     _seconds_to_utc_midnight,
@@ -275,6 +276,33 @@ def _meter_unavailable_response(path: str) -> Response:
     )
 
 
+async def _paid_limits_refusal(request: Request) -> Response | None:
+    """The refusal for a chat request when an app-wide dollar limit is used up or unreadable."""
+    path = request.url.path
+    try:
+        tripped = await spend.paid_backstop_tripped()
+        paused = await spend.groq_limit_reached()
+    except MeterUnavailable:
+        logger.warning(
+            "Usage meter unavailable; rejecting chat on %s",
+            path,
+            extra={"event": "spend.meter_unavailable", "path": path},
+        )
+        return _meter_unavailable_response(path)
+    if not tripped and not paused:
+        return None
+    metric = spend.GLOBAL_USD if tripped else spend.GROQ_USD
+    logger.warning(
+        "Daily %s limit reached; rejecting chat on %s",
+        metric,
+        path,
+        extra={"event": "budget.breaker_rejected", "metric": metric, "path": path},
+    )
+    if tripped:
+        return _budget_response(_seconds_to_utc_midnight(), path)
+    return problem_details_response(spend.ai_paused_error(), request)
+
+
 async def _check_daily_ceilings(request: Request, identifier: str) -> Response | None:
     """Enforce per-user daily quotas + the global budget breakers at the edge.
 
@@ -338,24 +366,10 @@ async def _check_daily_ceilings(request: Request, identifier: str) -> Response |
 
     # Global backstops (read-only gates): reject new expensive work cheaply.
     if is_chat_message:
-        try:
-            tripped = await spend.paid_backstop_tripped()
-        except MeterUnavailable:
-            logger.warning(
-                "Usage meter unavailable; rejecting chat on %s",
-                path,
-                extra={"event": "spend.meter_unavailable", "path": path},
-            )
+        refusal = await _paid_limits_refusal(request)
+        if refusal is not None:
             await _refund()
-            return _meter_unavailable_response(path)
-        if tripped:
-            logger.warning(
-                "Paid-API backstop reached; rejecting chat on %s",
-                path,
-                extra={"event": "budget.breaker_rejected", "metric": spend.GLOBAL_USD, "path": path},
-            )
-            await _refund()
-            return _budget_response(_seconds_to_utc_midnight(), path)
+            return refusal
 
     if is_refresh and await is_global_budget_tripped(
         "skiplagged_calls", settings.global_daily_provider_call_budget

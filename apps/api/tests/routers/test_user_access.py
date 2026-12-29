@@ -41,6 +41,7 @@ async def _spend(user: User, micros: int, *, exempt: bool = False) -> None:
 
 
 async def test_lists_every_account_with_todays_spend_against_the_cap(client, test_session, monkeypatch):
+    monkeypatch.setattr(settings, "groq_daily_usd_limit", 10.0)
     monkeypatch.setattr(settings, "user_daily_usd_cap", 0.5)
     monkeypatch.setattr(settings, "max_users", 10)
     monkeypatch.setattr(settings, "cost_cap_exempt_emails", ADMIN)
