@@ -51,6 +51,21 @@ function applyTheme(theme: ResolvedTheme) {
   }
 }
 
+/**
+ * Puts the saved theme on <html> without the provider, for the page that
+ * replaces the root layout (global-error). Browsers that block storage throw on
+ * the read, and that page must still show.
+ */
+export function applySavedTheme() {
+  let mode: ThemeMode = "system";
+  try {
+    mode = (localStorage.getItem(STORAGE_KEY) as ThemeMode | null) || "system";
+  } catch {
+    // Storage is blocked; follow the clock.
+  }
+  applyTheme(getResolvedTheme(mode));
+}
+
 interface ThemeProviderProps {
   children: ReactNode;
 }

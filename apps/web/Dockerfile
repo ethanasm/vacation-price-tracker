@@ -52,6 +52,10 @@ WORKDIR /app/apps/web
 ARG NEXT_PUBLIC_API_URL=https://localhost:8000
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 
+# The site's own origin, for the image address in link previews.
+ARG NEXT_PUBLIC_SITE_URL=https://localhost:3000
+ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
+
 # next/font/google downloads the font files from fonts.gstatic.com during the
 # build, and a transient fetch failure there surfaces as a hard "module not
 # found" error in the generated font CSS. Retry once so a network blip doesn't

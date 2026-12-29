@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { securityHeaders } from "./security-headers.mjs";
 
 // The workspace root, when there is one. The dev container mounts only
 // apps/web at /app, where "../.." would be "/", so fall back to Next's
@@ -7,9 +8,25 @@ import { fileURLToPath } from "node:url";
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const hasWorkspace = existsSync(`${workspaceRoot}/pnpm-workspace.yaml`);
 
+if (process.argv.includes("build") && !process.env.NEXT_PUBLIC_SITE_URL) {
+  console.warn("NEXT_PUBLIC_SITE_URL is not set: link preview images will point at https://localhost:3000.");
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: securityHeaders({
+          apiUrl: process.env.NEXT_PUBLIC_API_URL,
+          isDev: process.env.NODE_ENV === "development",
+        }),
+      },
+    ];
+  },
   // Emit a self-contained server (.next/standalone/apps/web/server.js) so the
   // prod Docker image can run it without a full node_modules install. Tracing
   // starts at the workspace root because pnpm keeps dependencies in the

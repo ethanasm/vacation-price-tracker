@@ -32,7 +32,9 @@ jobs:
             dockerfile: apps/web/Dockerfile
             # NEXT_PUBLIC_* must be baked at build time (inlined into the client
             # bundle); a runtime env var can't reach the browser.
-            build_args: NEXT_PUBLIC_API_URL=https://vacation-price-tracker.ethanasm.me
+            build_args: |
+              NEXT_PUBLIC_API_URL=https://vacation-price-tracker.ethanasm.me
+              NEXT_PUBLIC_SITE_URL=https://vacation-price-tracker.ethanasm.me
           - app: api
             context: .
             dockerfile: apps/api/Dockerfile
