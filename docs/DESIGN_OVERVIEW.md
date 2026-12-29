@@ -63,7 +63,7 @@ Sources must be free and return exact fares. None needs an API key.
 
 | Source | Client (`apps/api/app/clients/`) | Used for | Limits to know |
 |:-------|:------|:---------|:---------------|
-| Skiplagged MCP | `skiplagged.py` | All hotels; flights | Flights: up to 4 pages of 75. Hotels: the first 100 results of a search |
+| Skiplagged MCP | `skiplagged.py` | All hotels; flights | The first 100 results of a search. Its round trips are two separate tickets or name no return flight |
 | Kiwi.com MCP | `kiwi.py` | Flights | About 15 itineraries per search, no paging. Tracking merges several searches |
 | Google Flights | `fast_flights.py`, `fast_flights_parser.py` | Flights; route price insights | Unofficial page fetch. One page per query |
 | ITA Matrix | `ita_matrix.py` | Multi-city tickets | Unofficial. 20 to 55 seconds per search |
@@ -73,7 +73,7 @@ Sources must be free and return exact fares. None needs an API key.
 Flights are priced per ticket. A ticket is a set of legs bought together: `one_way`, `round_trip` or `multi_city`.
 
 - **One-way:** asks the source named by the `flight_provider` setting (`skiplagged`, `kiwi` or `fast_flights`; default `skiplagged`). A rate limit or a temporary failure moves on to the other two.
-- **Round trip:** asks Google first, whatever the setting says, because Google prices each return flight for the chosen outbound. If Google fails, or the user's daily Google share is used up, it asks Skiplagged, then Kiwi.
+- **Round trip:** asks Google first, whatever the setting says, because Google prices each return flight for the chosen outbound. If Google fails, or the user's daily Google share is used up, it asks Kiwi. Skiplagged is not asked, because it lists no round trip on one ticket with both flights named.
   Its price is one ticket's, except from Kiwi, which does not say, so that price is labeled "may be two tickets". Two one-way searches (Skiplagged, then Kiwi) find what two tickets cost, and trip detail shows that apart when it is cheaper.
 - **Multi-city:** asks ITA Matrix only. No other free source sells the same ticket, so a failure marks the ticket failed. It is never priced from separate fares.
 - **Assistant search:** asks the `flight_provider` source only. The user is there to try again.

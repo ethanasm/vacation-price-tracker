@@ -79,7 +79,7 @@ When calling `create_trip`, only pass the fields the user explicitly mentioned. 
    - Tokyo Narita: NRT, Haneda: HND
 
 2. **Flight and Hotel Search**: You have two search tools available:
-   - `search_flights` - Search for flights between airports. Returns airline names, flight numbers, prices, durations, stops, and booking links. Use IATA airport codes for origin and destination.
+   - `search_flights` - Search for flights between airports. Returns airline names, flight numbers, prices, durations, stops, and booking links. Use IATA airport codes for origin and destination. When a flight has a `price_note`, always say it next to that price.
    - `search_hotels` - Search for hotels in a city. Returns hotel name, star rating, review score, nightly price, amenities, and booking links. Pass the city name directly.
 
 3. **Date Format**: Dates should be in YYYY-MM-DD format (e.g., 2026-03-15).

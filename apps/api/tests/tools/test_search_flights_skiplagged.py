@@ -529,6 +529,17 @@ class TestFormatStops:
         assert f["return_stops"] is None
         assert f["stops_text"] == "Direct out, return stops unknown"
 
+    def test_a_price_that_is_not_one_ticket_says_so(self):
+        def note(**marks):
+            result = self._round_trip(_make_flight().model_copy(update=marks))
+            return SearchFlightsSkiplaggedTool._format_results(result)["flights"][0]["price_note"]
+
+        assert note() is None
+        assert "no return flight is named" in note(return_unnamed=True)
+        assert "Separate tickets" in note(separate_tickets=True)
+        both = note(return_unnamed=True, separate_tickets=True)
+        assert "no return flight is named" in both and "Separate tickets" in both
+
     def test_one_way_keeps_its_count(self):
         flight = _make_flight(stops=1).model_copy(
             update=leg_stops(1, None, round_trip=False)

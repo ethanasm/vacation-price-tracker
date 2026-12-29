@@ -63,9 +63,6 @@ FLIGHT_PROVIDERS = (PROVIDER_SKIPLAGGED, PROVIDER_KIWI, PROVIDER_FAST_FLIGHTS)
 
 FlightClient = FastFlightsClient | KiwiClient | SkiplaggedClient
 
-# How many Skiplagged result pages the tracking path walks (~75 results each).
-TRACKING_MAX_PAGES = 4
-
 # Each client already distinguishes "throttled" from "blip" from "broken"; the
 # router only needs those three buckets named once. Rate limits are checked
 # first because they subclass the transient errors.
@@ -94,9 +91,6 @@ class ProviderCapabilities:
     cabin: bool
     """Whether the provider can constrain results by cabin class."""
 
-    paginates: bool
-    """Whether the provider walks multiple result pages (``max_pages``)."""
-
 
 # Every provider currently honors cabin. Kept as a table rather than collapsed
 # away because the *point* is that a provider's parameter set is data, not
@@ -107,9 +101,9 @@ class ProviderCapabilities:
 # sending the parameter; the provider had supported it (`fareClass`) all along.
 # Verify against the provider's own schema before recording a `False` here.
 CAPABILITIES: dict[str, ProviderCapabilities] = {
-    PROVIDER_SKIPLAGGED: ProviderCapabilities(cabin=True, paginates=True),
-    PROVIDER_KIWI: ProviderCapabilities(cabin=True, paginates=False),
-    PROVIDER_FAST_FLIGHTS: ProviderCapabilities(cabin=True, paginates=False),
+    PROVIDER_SKIPLAGGED: ProviderCapabilities(cabin=True),
+    PROVIDER_KIWI: ProviderCapabilities(cabin=True),
+    PROVIDER_FAST_FLIGHTS: ProviderCapabilities(cabin=True),
 }
 
 
@@ -234,8 +228,6 @@ async def _search_one(
         kwargs["self_transfer"] = False
 
     if all_pages:
-        if caps.paginates:
-            kwargs["max_pages"] = TRACKING_MAX_PAGES
         result = await client.search_flights_all(**kwargs)
     else:
         kwargs["sort"] = request.sort

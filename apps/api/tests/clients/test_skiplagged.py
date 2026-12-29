@@ -14,6 +14,8 @@ from app.clients.skiplagged import (
     SkiplaggedRateLimitError,
     SkiplaggedRequestError,
 )
+from app.schemas.flight_search import FlightSearchResult
+from app.services.flight_provider import FlightSearchRequest, search_flights
 
 
 def _make_sse_response(data: dict, status_code: int = 200, session_id: str = "test-session") -> httpx.Response:
@@ -262,18 +264,18 @@ class TestSkiplaggedFlightSearch:
         assert "fareClass" not in params
 
     @pytest.mark.anyio
-    async def test_tracking_path_forwards_cabin_on_every_page(self):
-        """The worker's multi-page sweep must not lose the cabin after page 1."""
+    async def test_tracking_path_forwards_cabin(self):
+        """The worker's sweep must not lose the cabin."""
         client = SkiplaggedClient()
         client._initialized = True
         client._session_id = "test-session"
         with patch.object(client, "_call_mcp", new_callable=AsyncMock) as mock_call:
             mock_call.return_value = self._empty_page()
             await client.search_flights_all(
-                "SFO", "JFK", "2026-09-15", cabin="business", max_pages=2
+                "SFO", "JFK", "2026-09-15", cabin="business"
             )
-        for call in mock_call.call_args_list:
-            assert call.args[1]["fareClass"] == "business"
+        mock_call.assert_awaited_once()
+        assert mock_call.call_args.args[1]["fareClass"] == "business"
 
     @pytest.mark.anyio
     async def test_search_flights_all_always_excludes_hidden_city(self):
@@ -359,33 +361,59 @@ class TestSkiplaggedHotelSearch:
 
 class TestSkiplaggedPagination:
     @pytest.mark.anyio
-    async def test_search_flights_all_follows_pages(self):
+    @pytest.mark.parametrize(
+        ("asked", "sent"),
+        [((75, 0), (75, 0)), ((75, 75), (25, 75)), ((300, 0), (100, 0)), ((0, -5), (1, 0)), ((75, 100), None)],
+    )
+    async def test_a_flight_page_never_reaches_past_the_first_100_results(self, asked, sent):
+        """Skiplagged refuses the whole search when limit + offset is over 100."""
         client = SkiplaggedClient()
-        client._initialized = True
-        client._session_id = "test-session"
-        # Page 1: has more. Page 2: no more.
-        responses = [_flights_response(3, has_more=True), _flights_response(2, has_more=False)]
-        mock_post = AsyncMock(side_effect=responses)
-        with patch("app.clients.skiplagged.httpx.AsyncClient") as MockClient:
-            MockClient.return_value.__aenter__ = AsyncMock(return_value=MagicMock(post=mock_post))
-            MockClient.return_value.__aexit__ = AsyncMock(return_value=False)
-            result = await client.search_flights_all("SFO", "CDG", "2026-06-15", max_pages=4)
-        assert result.success is True
-        assert len(result.flights) == 5  # 3 + 2
+        with patch.object(client, "_call_mcp", new_callable=AsyncMock, return_value={"flights": []}) as call:
+            result = await client.search_flights("SFO", "CDG", "2026-06-15", limit=asked[0], offset=asked[1])
+        assert result.success is True and result.flights == []
+        assert [(c.args[1]["limit"], c.args[1]["offset"]) for c in call.call_args_list] == ([sent] if sent else [])
 
     @pytest.mark.anyio
-    async def test_search_flights_all_respects_max_pages(self):
+    async def test_search_flights_all_is_one_page_of_100(self):
         client = SkiplaggedClient()
-        client._initialized = True
-        client._session_id = "test-session"
-        # All pages have more, but we cap at 2
-        responses = [_flights_response(3, has_more=True), _flights_response(3, has_more=True)]
-        mock_post = AsyncMock(side_effect=responses)
-        with patch("app.clients.skiplagged.httpx.AsyncClient") as MockClient:
-            MockClient.return_value.__aenter__ = AsyncMock(return_value=MagicMock(post=mock_post))
-            MockClient.return_value.__aexit__ = AsyncMock(return_value=False)
-            result = await client.search_flights_all("SFO", "CDG", "2026-06-15", max_pages=2)
-        assert len(result.flights) == 6  # 3 + 3, stopped at max_pages
+        page = {"flights": [], "pagination": {"totalAvailable": 300, "hasMoreResults": True}}
+        with patch.object(client, "_call_mcp", new_callable=AsyncMock, return_value=page) as call:
+            await client.search_flights_all("SFO", "CDG", "2026-06-15")
+        assert [(c.args[1]["limit"], c.args[1]["offset"]) for c in call.call_args_list] == [(100, 0)]
+
+
+    @pytest.mark.anyio
+    async def test_only_tracking_leaves_out_round_trips_that_name_no_return(self):
+        client = SkiplaggedClient()
+        fare = {"id": "SFO-CDG-2026-06-15-2026-06-22-trip=AF80", "priceBasis": "from", "price": {"amount": 852}}
+        pair = {**fare, "id": f"{fare['id']},AF81", "priceBasis": "separate_tickets"}
+        search = ("SFO", "CDG", "2026-06-15", "2026-06-22")
+        with patch.object(client, "_call_mcp", new_callable=AsyncMock, return_value={"flights": [fare, pair]}):
+            tracked = await client.search_flights_all(*search)
+            chat = await client.search_flights(*search)
+        assert [f.return_unnamed for f in tracked.flights] == [False]
+        assert [f.return_unnamed for f in chat.flights] == [True, False]
+
+    @pytest.mark.anyio
+    async def test_no_exact_fare_moves_on_to_kiwi_but_no_flights_is_an_answer(self):
+        fare = {"id": "SFO-CDG-2026-06-15-2026-06-22-trip=AF80", "priceBasis": "from", "price": {"amount": 852}}
+        skiplagged, kiwi = SkiplaggedClient(), AsyncMock()
+        kiwi.search_flights_all.return_value = FlightSearchResult(
+            origin="SFO", destination="CDG", departure_date="2026-06-15", provider="kiwi"
+        )
+        request = FlightSearchRequest("SFO", "CDG", "2026-06-15", return_date="2026-06-22")
+        answered = []
+        for flights in ([fare], []):
+            with patch.object(skiplagged, "_call_mcp", new_callable=AsyncMock, return_value={"flights": flights}):
+                result = await search_flights(
+                    "skiplagged",
+                    request,
+                    client_factory=lambda name: skiplagged if name == "skiplagged" else kiwi,
+                    all_pages=True,
+                    failover=True,
+                )
+            answered.append(result.provider)
+        assert answered == ["kiwi", "skiplagged"]
 
 
 class TestSkiplaggedErrorHandling:
@@ -1030,6 +1058,31 @@ class TestSkiplaggedGlobalBudget:
         send.assert_not_called()
 
 
+@pytest.mark.anyio
+async def test_a_busy_search_waits_as_long_as_skiplagged_asks_and_tries_again():
+    """Two searches at once can get this (live, 2026-12-29); it is not a failure."""
+
+    def answer(result: dict) -> httpx.Response:
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})
+
+    busy = {"isError": True, "content": [{"type": "text", "text": "Flight search is busy right now. Try again in 1 seconds."}]}
+    client = SkiplaggedClient()
+    client._initialized = True
+    send = AsyncMock(side_effect=[answer(busy), answer({"structuredContent": {"flights": []}})])
+    with (
+        patch.object(client, "_send_request", send),
+        patch("app.clients.skiplagged.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        result = await client.search_flights("SFO", "JFK", "2027-02-11")
+        assert result.success is True
+        sleep.assert_awaited_once()
+        assert 1.0 <= sleep.call_args.args[0] <= 1.5
+
+        send.side_effect = [answer(busy)] * 3
+        with pytest.raises(SkiplaggedRateLimitError):
+            await client.search_flights("SFO", "JFK", "2027-02-11")
+
+
 class TestSkiplaggedStopsCountBothLegs:
     """An offer is nonstop only when every leg is (2026-12-10 decision)."""
 
@@ -1052,6 +1105,15 @@ class TestSkiplaggedStopsCountBothLegs:
         assert client._normalize_flight(self._flight(priceBasis="separate_tickets")).separate_tickets
         assert client._normalize_flight(self._flight(attributes=["virtual-interline"])).separate_tickets
         assert not client._normalize_flight(self._flight(priceBasis="from", attributes=["standard"])).separate_tickets
+
+    def test_a_round_trip_without_a_return_flight_is_marked(self):
+        normalize = SkiplaggedClient()._normalize_flight
+        assert normalize(self._flight(priceBasis="from"), round_trip=True).return_unnamed
+        assert not normalize(self._flight("SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81"), round_trip=True).return_unnamed
+        assert not normalize(self._flight()).return_unnamed
+        # A return the id parser can't read is still named.
+        odd = self._flight("SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF1234A", returnFlight={"layovers": 0})
+        assert not normalize(odd, round_trip=True).return_unnamed
 
     def test_connecting_return_flight_is_not_direct(self):
         data = self._flight(

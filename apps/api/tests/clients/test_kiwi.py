@@ -238,7 +238,7 @@ class TestKiwiFlightSearch:
         try:
             with patch("app.clients.kiwi.asyncio.sleep", mock_sleep):
                 result = await client.search_flights_all(
-                    "SFO", "RDM", "2026-08-22", max_pages=4, cabin="business"
+                    "SFO", "RDM", "2026-08-22", cabin="business"
                 )
         finally:
             patcher.stop()

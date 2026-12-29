@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -54,12 +56,14 @@ CABIN_CLASS_TO_FARE_CLASS = {
 }
 MAX_TRANSIENT_RETRIES = 2
 
-# `sk_hotels_search` only serves the first 100 results of a query. Its tools/list
-# schema caps `limit` at 100 and `offset` at 99, and refuses any request where
-# limit + offset exceeds 100 (confirmed live 2026-12-10).
-HOTEL_SEARCH_RESULT_CAP = 100
+# Both searches only serve the first 100 results of a query. Their tools/list
+# schemas cap `limit` at 100 and `offset` at 99, and refuse any request where
+# limit + offset exceeds 100 (hotels confirmed live 2026-12-10, flights 2026-12-29).
+SEARCH_RESULT_CAP = 100
 BASE_BACKOFF_SECONDS = 0.5
 MAX_BACKOFF_SECONDS = 4.0
+# Added to a wait Skiplagged asks for, so searches refused together do not all return together.
+RETRY_JITTER_SECONDS = 0.5
 
 
 class SkiplaggedMCPError(Exception):
@@ -78,6 +82,13 @@ class SkiplaggedTransientError(SkiplaggedRequestError):
     """Raised for transient upstream failures (5xx) that are worth retrying."""
 
 
+class SkiplaggedNoExactFareError(SkiplaggedTransientError):
+    """Raised when every fare of a tracking search is a "from" price with no return flight.
+
+    Not "no flights": another provider may price the trip, so failover must go on.
+    """
+
+
 class SkiplaggedRateLimitError(SkiplaggedTransientError):
     """Raised when Skiplagged (or its upstream fare backend) returns HTTP 429.
 
@@ -94,7 +105,13 @@ def _is_rate_limit_message(message: str | None) -> bool:
     if not message:
         return False
     lowered = message.lower()
-    return "429" in lowered or "too many requests" in lowered or "rate limit" in lowered
+    return any(sign in lowered for sign in ("429", "too many requests", "rate limit", "search is busy"))
+
+
+def _advised_wait(message: str) -> float | None:
+    """Seconds in "Flight search is busy right now. Try again in 1 seconds."."""
+    match = re.search(r"try again in (\d{1,5}) second", message, re.IGNORECASE)
+    return float(match.group(1)) if match else None
 
 
 def _separate_tickets(data: dict[str, Any]) -> bool:
@@ -376,7 +393,7 @@ class SkiplaggedClient:
                 extra={"event": "skiplagged.response.error", "error": str(error_msg)},
             )
             if _is_rate_limit_message(error_msg):
-                raise SkiplaggedRateLimitError(f"MCP error: {error_msg}")
+                raise SkiplaggedRateLimitError(f"MCP error: {error_msg}", retry_after=_advised_wait(error_msg))
             raise SkiplaggedRequestError(f"MCP error: {error_msg}")
 
         return data
@@ -468,7 +485,7 @@ class SkiplaggedClient:
             extra={"event": "skiplagged.tool.error", "error": str(message)},
         )
         if _is_rate_limit_message(message):
-            raise SkiplaggedRateLimitError(f"MCP tool error: {message}")
+            raise SkiplaggedRateLimitError(f"MCP tool error: {message}", retry_after=_advised_wait(message))
         raise SkiplaggedRequestError(f"MCP tool error: {message}")
 
     @staticmethod
@@ -494,7 +511,7 @@ class SkiplaggedClient:
         if retry_after is not None:
             if retry_after > MAX_BACKOFF_SECONDS:
                 return None
-            return retry_after
+            return retry_after + random.uniform(0, RETRY_JITTER_SECONDS)
         return min(BASE_BACKOFF_SECONDS * (2**attempt), MAX_BACKOFF_SECONDS)
 
     # -------------------------------------------------------------------------
@@ -558,7 +575,16 @@ class SkiplaggedClient:
         offset: int = 0,
         cabin: str | None = None,
     ) -> tuple[FlightSearchResult, dict[str, Any]]:
-        """Internal: search one page of flights, returning (result, pagination)."""
+        """Internal: search one page of flights, returning (result, pagination).
+
+        The window is clamped to SEARCH_RESULT_CAP, as for hotels.
+        """
+        offset = max(offset, 0)
+        if offset >= SEARCH_RESULT_CAP:
+            return self._parse_flights_response(
+                {}, origin.upper(), destination.upper(), departure_date, return_date
+            )
+        limit = max(1, min(limit, SEARCH_RESULT_CAP - offset))
         params: dict[str, Any] = {
             "origin": origin.upper(),
             "destination": destination.upper(),
@@ -620,11 +646,13 @@ class SkiplaggedClient:
         adults: int = 1,
         max_stops: str | None = None,
         sort: str = "value",
-        limit: int = 75,
-        max_pages: int = 4,
         cabin: str | None = None,
     ) -> FlightSearchResult:
-        """Search for flights across multiple pages.
+        """The tracking search: all Skiplagged serves, one page of SEARCH_RESULT_CAP.
+
+        Tracked prices must be exact, so round trips that name no return flight
+        are left out: one was $852 where the cheapest single ticket cost $1,851
+        (2026-12-29).
 
         Args:
             origin: Origin airport IATA code.
@@ -634,66 +662,35 @@ class SkiplaggedClient:
             adults: Number of adult passengers.
             max_stops: Stop filter.
             sort: Sort order.
-            limit: Results per page.
-            max_pages: Maximum number of pages to fetch.
             cabin: Cabin class, mapped to Skiplagged's `fareClass`.
 
         Returns:
-            FlightSearchResult with all flights combined.
+            FlightSearchResult with normalized flight data.
         """
-        all_flights: list[FlightSearchFlight] = []
-        offset = 0
-
-        for page in range(max_pages):
-            result, pagination = await self._search_flights_page(
-                origin=origin,
-                destination=destination,
-                departure_date=departure_date,
-                return_date=return_date,
-                adults=adults,
-                max_stops=max_stops,
-                sort=sort,
-                limit=limit,
-                offset=offset,
-                cabin=cabin,
-            )
-
-            if not result.success:
-                return FlightSearchResult(
-                    flights=all_flights,
-                    origin=origin.upper(),
-                    destination=destination.upper(),
-                    departure_date=departure_date,
-                    return_date=return_date,
-                    is_round_trip=return_date is not None,
-                    provider="skiplagged",
-                    total_results=len(all_flights),
-                    currency="USD",
-                    success=len(all_flights) > 0,
-                    error=result.error,
-                )
-
-            all_flights.extend(result.flights)
-
-            has_more = pagination.get("hasMoreResults", False)
-            if not has_more or page >= max_pages - 1:
-                break
-
-            offset += limit
-
-        return FlightSearchResult(
-            flights=all_flights,
-            origin=origin.upper(),
-            destination=destination.upper(),
+        result = await self.search_flights(
+            origin=origin,
+            destination=destination,
             departure_date=departure_date,
             return_date=return_date,
-            is_round_trip=return_date is not None,
-            provider="skiplagged",
-            total_results=len(all_flights),
-            currency="USD",
-            success=True,
-            error=None,
+            adults=adults,
+            max_stops=max_stops,
+            sort=sort,
+            limit=SEARCH_RESULT_CAP,
+            cabin=cabin,
         )
+        exact = [f for f in result.flights if not f.return_unnamed]
+        if len(exact) < len(result.flights):
+            logger.info(
+                "Left out Skiplagged round trips that name no return flight",
+                extra={
+                    "event": "skiplagged.flights.return_unnamed_dropped",
+                    "dropped": len(result.flights) - len(exact),
+                    "kept": len(exact),
+                },
+            )
+            if not exact:
+                raise SkiplaggedNoExactFareError("No Skiplagged round trip names its return flight")
+        return result.model_copy(update={"flights": exact})
 
     async def search_hotels(
         self,
@@ -746,12 +743,12 @@ class SkiplaggedClient:
     ) -> tuple[HotelSearchResult, dict[str, Any]]:
         """Internal: search one page of hotels, returning (result, pagination).
 
-        The window is clamped to HOTEL_SEARCH_RESULT_CAP so the request is never
+        The window is clamped to SEARCH_RESULT_CAP so the request is never
         one the provider refuses. An offset at or past the cap has nothing left
         to serve, so it returns an empty page without a call.
         """
         offset = max(offset, 0)
-        if offset >= HOTEL_SEARCH_RESULT_CAP:
+        if offset >= SEARCH_RESULT_CAP:
             empty = HotelSearchResult(
                 hotels=[],
                 city=city,
@@ -764,7 +761,7 @@ class SkiplaggedClient:
                 error=None,
             )
             return empty, {"hasMoreResults": False}
-        limit = max(1, min(limit, HOTEL_SEARCH_RESULT_CAP - offset))
+        limit = max(1, min(limit, SEARCH_RESULT_CAP - offset))
         params: dict[str, Any] = {
             "city": city,
             "checkin": checkin,
@@ -828,10 +825,10 @@ class SkiplaggedClient:
         """
         all_hotels: list[HotelSearchHotel] = []
         offset = 0
-        limit = max(1, min(limit, HOTEL_SEARCH_RESULT_CAP))
+        limit = max(1, min(limit, SEARCH_RESULT_CAP))
 
         for page in range(max_pages):
-            page_limit = min(limit, HOTEL_SEARCH_RESULT_CAP - offset)
+            page_limit = min(limit, SEARCH_RESULT_CAP - offset)
             try:
                 result, pagination = await self._search_hotels_page(
                     city=city,
@@ -859,7 +856,7 @@ class SkiplaggedClient:
 
             offset += page_limit
             has_more = pagination.get("hasMoreResults", False)
-            if not has_more or offset >= HOTEL_SEARCH_RESULT_CAP:
+            if not has_more or offset >= SEARCH_RESULT_CAP:
                 break
 
         return HotelSearchResult(
@@ -1041,6 +1038,7 @@ class SkiplaggedClient:
             price_display=f"${price_amount} {currency}",
             booking_link=data.get("deepLink"),
             separate_tickets=_separate_tickets(data),
+            return_unnamed=round_trip and not return_segs and not data.get("returnFlight"),
             provider="skiplagged",
             raw_data=data,
         )
@@ -1123,8 +1121,6 @@ class SkiplaggedClient:
         if not value:
             return None
 
-        import re
-
         # Strip timezone offset or Z for simple parsing
         # e.g., "2026-06-15T20:10:00-07:00" or "2026-06-16T15:50:00+02:00"
         cleaned = re.sub(r"[+-]\d{2}:\d{2}$", "", value).replace("Z", "")
@@ -1146,8 +1142,6 @@ class SkiplaggedClient:
         """Parse duration string like '10h 40m' into total minutes."""
         if not duration_str:
             return None
-
-        import re
 
         # Bound the digit quantifier to a fixed upper limit so the engine
         # cannot backtrack across an unbounded run of digits — flight

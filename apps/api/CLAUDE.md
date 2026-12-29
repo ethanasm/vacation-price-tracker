@@ -336,10 +336,19 @@ The env knobs are all in `.env.example`.
 
 | Method | Use |
 |--------|-----|
-| `search_flights()` | Single page (chat tools), up to `limit` (default 75) |
-| `search_flights_all()` | Full set for tracking, `pagination.hasMoreResults` up to `max_pages=4` (~300) |
+| `search_flights()` | Single page (chat tools), up to `limit` (default 75, clamped to the first 100 results) |
+| `search_flights_all()` | Tracking: the first 100 results in one call, all Skiplagged serves (it refuses `limit + offset` over 100) |
 | `search_hotels()` / `search_hotels_all()` | Hotels by city + check-in/out |
 | `get_hotel_details()` | Room-level data for one hotel |
+
+Every Skiplagged round trip is either two separate tickets
+(`priceBasis: "separate_tickets"`, `separate_tickets`) or a "from" price that names
+no return flight (`return_unnamed`): 864 and 416 of the 1,280 checked on
+2026-12-29. A "from" price can be far below any real fare, so
+`search_flights_all()` leaves it out, and raises
+`SkiplaggedNoExactFareError` when nothing else is left, so failover goes on. The
+chat tool labels both kinds in `price_note`. The one-ticket round-trip fallback
+asks Kiwi and not Skiplagged.
 
 Set `MOCK_SKIPLAGGED_API=true` to use `skiplagged_mock.py` in development.
 
@@ -376,7 +385,7 @@ Which provider serves flights is the `flight_provider` app setting
 **One dispatch, one request shape.** `flight_provider.search_flights(provider,
 FlightSearchRequest, client=..., all_pages=...)` is the only place that knows
 each provider's parameter set. `all_pages=True` is the worker's tracking sweep
-(`search_flights_all`, `max_pages=TRACKING_MAX_PAGES` where supported);
+(`search_flights_all`);
 `all_pages=False` is the chat tool's single page (`sort`/`limit`/`offset`). The
 `client` is passed in rather than resolved so callers keep the instance they
 hold — the chat tool's injected doubles, the worker's freshly constructed

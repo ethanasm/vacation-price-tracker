@@ -93,8 +93,8 @@ sent until it answers. The daily cron also drops users who may no longer use the
 (`get_all_user_ids_with_active_trips` filters on `may_use_app`: approved and
 admitted, logging `trips.users.not_admitted`), so an account an admin turned
 off, removed or blocked stops costing calls. Steps:
-1. `search_flights_all` via the active flight provider — Skiplagged (up to
-   `max_pages=4`, ~300 results), Kiwi (union of `COVERAGE_QUERIES` samples
+1. `search_flights_all` via the active flight provider — Skiplagged (the
+   first 100 results, all it serves), Kiwi (union of `COVERAGE_QUERIES` samples
    deduped by segment fingerprint — each stateless call returns a varying
    ~15-pairing sample that can miss whole carriers), or fast-flights (Google
    Flights scraper; one ranked page per query) — selected per-fetch by the
