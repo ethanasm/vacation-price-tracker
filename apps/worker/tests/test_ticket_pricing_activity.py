@@ -208,12 +208,12 @@ async def test_round_trip_with_an_unlisted_outbound_pick_skips_the_return_fetch(
 @pytest.mark.asyncio
 async def test_round_trip_falls_back_when_return_fetch_fails(google, searches):
     google.return_error = FastFlightsTransientError("Verifying...")
-    searches["skiplagged"] = _result(
-        [_sk_flight("UA837", "UA838", "3087"), _sk_flight("NH7", "NH8", "3300")], "skiplagged"
+    searches["kiwi"] = _result(
+        [_sk_flight("UA837", "UA838", "3087"), _sk_flight("NH7", "NH8", "3300")], "kiwi"
     )
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
-    assert (r["provider"], r["price"], r["status"]) == ("skiplagged", "3087.00", "ok")
-    assert searches["_calls"] == [("skiplagged", "2027-05-18", False)]
+    assert (r["provider"], r["price"], r["status"]) == ("kiwi", "3087.00", "ok")
+    assert searches["_calls"] == [("kiwi", "2027-05-18", False)]
 
     picked = await tp.price_ticket_activity(
         {"trip": _trip(), "ticket": _round_trip("2027-05-04:UA837", "2027-05-18:UA876")}
@@ -225,10 +225,10 @@ async def test_round_trip_falls_back_when_return_fetch_fails(google, searches):
 async def test_a_return_page_listing_outbound_flights_falls_back(google, monkeypatch, searches):
     # Google ignored the selected outbound and served the outbound list again.
     monkeypatch.setattr(google, "returns", google.outbound)
-    searches["skiplagged"] = _result([_sk_flight("UA837", "UA838", "3087")], "skiplagged")
+    searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "3087")], "kiwi")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
-    assert (r["provider"], r["price"]) == ("skiplagged", "3087.00")
-    assert searches["_calls"] == [("skiplagged", "2027-05-18", False)]
+    assert (r["provider"], r["price"]) == ("kiwi", "3087.00")
+    assert searches["_calls"] == [("kiwi", "2027-05-18", False)]
 
 
 @pytest.mark.asyncio
@@ -241,13 +241,13 @@ async def test_a_return_page_keeps_only_flights_on_the_return_leg(google, monkey
 
 
 @pytest.mark.asyncio
-async def test_fallback_moves_to_kiwi_when_skiplagged_fails(google, searches):
+async def test_fallback_asks_kiwi_and_not_skiplagged(google, searches):
     google.outbound = ParsedPage()
     # Skiplagged-shaped rows, answered under Kiwi's name: the parser is not under test here.
     searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "2999")], "kiwi")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert (r["provider"], r["price"]) == ("kiwi", "2999.00")
-    assert [c[0] for c in searches["_calls"]] == ["skiplagged", "kiwi"]
+    assert [c[0] for c in searches["_calls"]] == ["kiwi"]
 
 
 @pytest.mark.asyncio
@@ -268,9 +268,9 @@ async def test_google_timeout_falls_back(google, searches, monkeypatch):
         await asyncio.sleep(1)
 
     monkeypatch.setattr(FakeGoogle, "fetch_outbound_page", slow)
-    searches["skiplagged"] = _result([_sk_flight("UA837", "UA838", "3087")], "skiplagged")
+    searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "3087")], "kiwi")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
-    assert r["provider"] == "skiplagged"
+    assert r["provider"] == "kiwi"
 
 
 def _limit_reached(counter: str) -> spend.DailyLimitReached:
@@ -281,7 +281,7 @@ def _limit_reached(counter: str) -> spend.DailyLimitReached:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("refused", ["fetch_outbound_page", "fetch_return_page"])
-async def test_a_used_up_google_share_falls_back_to_skiplagged_then_kiwi(google, searches, monkeypatch, refused):
+async def test_a_used_up_google_share_falls_back_to_kiwi(google, searches, monkeypatch, refused):
     async def refuse(*args, **kwargs):
         raise _limit_reached(spend.USER_GOOGLE_CALLS)
 
@@ -289,7 +289,7 @@ async def test_a_used_up_google_share_falls_back_to_skiplagged_then_kiwi(google,
     searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "2999")], "kiwi")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert (r["provider"], r["price"], r["status"]) == ("kiwi", "2999.00", "ok")
-    assert [c[0] for c in searches["_calls"]] == ["skiplagged", "kiwi"]
+    assert [c[0] for c in searches["_calls"]] == ["kiwi"]
 
 
 @pytest.mark.asyncio
@@ -453,9 +453,9 @@ async def test_an_outbound_without_full_identity_falls_back(google, searches):
     nameless.segments[0].to_code = None
     unpriced = _itin("SFO", "NRT", "9", 4, None)
     google.outbound = ParsedPage(itineraries=[_itin("SFO", "NRT", "837", 4, 1600), nameless, unpriced])
-    searches["skiplagged"] = _result([_sk_flight("UA837", "UA838", "3087")], "skiplagged")
+    searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "3087")], "kiwi")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
-    assert r["provider"] == "skiplagged" and google.selected_seen == []
+    assert r["provider"] == "kiwi" and google.selected_seen == []
 
 
 @pytest.mark.asyncio
@@ -463,7 +463,7 @@ async def test_fallback_rows_without_a_key_count_as_no_flights(google, searches)
     google.return_error = FastFlightsTransientError("Verifying...")
     unkeyed = _sk_flight("UA837", "UA838", "3087")
     unkeyed.raw_data = {"id": "no-trip-marker"}
-    searches["skiplagged"] = _result([unkeyed], "skiplagged")
+    searches["kiwi"] = _result([unkeyed], "kiwi")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert r["status"] == "failed"
 
@@ -587,12 +587,11 @@ async def test_a_removed_return_leaves_the_open_fares(google, searches):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["skiplagged", "kiwi"])
-async def test_a_fallback_saves_every_pair_it_listed(google, searches, provider):
+async def test_a_fallback_saves_every_pair_it_listed(google, searches):
     google.outbound = ParsedPage()
-    searches[provider] = _result([_sk_flight("UA837", "UA838", "3087"), _sk_flight("NH7", "NH8", "3300")], provider)
+    searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "3087"), _sk_flight("NH7", "NH8", "3300")], "kiwi")
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
-    assert r["provider"] == provider
+    assert r["provider"] == "kiwi"
     assert r["fares"]["2027-05-04:NH7|2027-05-18:NH8"] == "3300"
     assert r["fares"]["2027-05-04:NH7|-"] == "3300" and r["fares"][""] == "3087"
 
@@ -630,7 +629,7 @@ async def test_the_no_pick_fare_follows_the_airline_preference(google, monkeypat
 @pytest.mark.asyncio
 async def test_a_fallback_no_pick_fare_leaves_out_a_removed_return(google, searches):
     google.outbound = ParsedPage()
-    searches["skiplagged"] = _result([_sk_flight("UA837", "UA838", "3087"), _sk_flight("UA837", "UA9", "3300")], "skiplagged")
+    searches["kiwi"] = _result([_sk_flight("UA837", "UA838", "3087"), _sk_flight("UA837", "UA9", "3300")], "kiwi")
     trip = _trip(excluded_flight_keys=["f1:2027-05-04:UA837|2027-05-18:UA838"])
     r = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip("2027-05-04:UA837", "2027-05-18:UA9")})
     assert r["fares"][""] == "3300"
@@ -750,7 +749,7 @@ async def test_the_fallback_asks_for_one_ticket(google, searches, monkeypatch):
     monkeypatch.setattr(tp, "run_flight_search", fake_search)
     r = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert r["status"] == "failed" and all(one_ticket for _, _, one_ticket in asked)
-    assert {(p, rt) for p, rt, _ in asked} >= {("skiplagged", True), ("kiwi", True)}
+    assert {p for p, round_trip, _ in asked if round_trip} == {"kiwi"}
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,8 @@ from app.clients.skiplagged import (
     SkiplaggedRateLimitError,
     SkiplaggedRequestError,
 )
+from app.schemas.flight_search import FlightSearchResult
+from app.services.flight_provider import FlightSearchRequest, search_flights
 
 
 def _make_sse_response(data: dict, status_code: int = 200, session_id: str = "test-session") -> httpx.Response:
@@ -272,8 +274,8 @@ class TestSkiplaggedFlightSearch:
             await client.search_flights_all(
                 "SFO", "JFK", "2026-09-15", cabin="business"
             )
-        for call in mock_call.call_args_list:
-            assert call.args[1]["fareClass"] == "business"
+        mock_call.assert_awaited_once()
+        assert mock_call.call_args.args[1]["fareClass"] == "business"
 
     @pytest.mark.anyio
     async def test_search_flights_all_always_excludes_hidden_city(self):
@@ -391,6 +393,27 @@ class TestSkiplaggedPagination:
             chat = await client.search_flights(*search)
         assert [f.return_unnamed for f in tracked.flights] == [False]
         assert [f.return_unnamed for f in chat.flights] == [True, False]
+
+    @pytest.mark.anyio
+    async def test_no_exact_fare_moves_on_to_kiwi_but_no_flights_is_an_answer(self):
+        fare = {"id": "SFO-CDG-2026-06-15-2026-06-22-trip=AF80", "priceBasis": "from", "price": {"amount": 852}}
+        skiplagged, kiwi = SkiplaggedClient(), AsyncMock()
+        kiwi.search_flights_all.return_value = FlightSearchResult(
+            origin="SFO", destination="CDG", departure_date="2026-06-15", provider="kiwi"
+        )
+        request = FlightSearchRequest("SFO", "CDG", "2026-06-15", return_date="2026-06-22")
+        answered = []
+        for flights in ([fare], []):
+            with patch.object(skiplagged, "_call_mcp", new_callable=AsyncMock, return_value={"flights": flights}):
+                result = await search_flights(
+                    "skiplagged",
+                    request,
+                    client_factory=lambda name: skiplagged if name == "skiplagged" else kiwi,
+                    all_pages=True,
+                    failover=True,
+                )
+            answered.append(result.provider)
+        assert answered == ["kiwi", "skiplagged"]
 
 
 class TestSkiplaggedErrorHandling:
@@ -1051,8 +1074,13 @@ async def test_a_busy_search_waits_as_long_as_skiplagged_asks_and_tries_again():
         patch("app.clients.skiplagged.asyncio.sleep", new_callable=AsyncMock) as sleep,
     ):
         result = await client.search_flights("SFO", "JFK", "2027-02-11")
-    assert result.success is True
-    sleep.assert_awaited_once_with(1.0)
+        assert result.success is True
+        sleep.assert_awaited_once()
+        assert 1.0 <= sleep.call_args.args[0] <= 1.5
+
+        send.side_effect = [answer(busy)] * 3
+        with pytest.raises(SkiplaggedRateLimitError):
+            await client.search_flights("SFO", "JFK", "2027-02-11")
 
 
 class TestSkiplaggedStopsCountBothLegs:
@@ -1083,6 +1111,9 @@ class TestSkiplaggedStopsCountBothLegs:
         assert normalize(self._flight(priceBasis="from"), round_trip=True).return_unnamed
         assert not normalize(self._flight("SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF81"), round_trip=True).return_unnamed
         assert not normalize(self._flight()).return_unnamed
+        # A return the id parser can't read is still named.
+        odd = self._flight("SFO-CDG-2026-06-15-2026-06-22-trip=AF80,AF1234A", returnFlight={"layovers": 0})
+        assert not normalize(odd, round_trip=True).return_unnamed
 
     def test_connecting_return_flight_is_not_direct(self):
         data = self._flight(

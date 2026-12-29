@@ -196,8 +196,9 @@ class SearchFlightsSkiplaggedTool(BaseTool):
 
 def _price_note(flight: FlightSearchFlight) -> str | None:
     """What the user must know before reading ``price`` as one ticket's fare."""
+    notes = []
     if flight.return_unnamed:
-        return "Starting price only: no return flight is named, so the round trip can cost much more"
+        notes.append("Starting price only: no return flight is named, so the round trip can cost much more")
     if flight.separate_tickets:
-        return "Separate tickets added together, not one ticket"
-    return None
+        notes.append("Separate tickets added together, not one ticket")
+    return ". ".join(notes) or None

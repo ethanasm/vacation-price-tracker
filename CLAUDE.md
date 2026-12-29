@@ -139,10 +139,11 @@ in; the chat search does not** — the worker runs unattended overnight, while a
 chat user is right there and can ask again. The answering provider lands on
 `FlightSearchResult.provider` → `price_snapshots.provider`, so a failover is
 visible in the price history rather than looking like the market moved (and
-`evaluate_notifications_activity` suppresses the drop comparison across it). The clients are interface-compatible on their *results*
-but not their *inputs* (`CAPABILITIES` records the gaps; today all
-three honor cabin, so there are none), and such gaps are silent at the client boundary — a dropped constraint returns a price for a
-different question rather than an error. A constraint the active provider
+`evaluate_notifications_activity` suppresses the drop comparison across it).
+The clients are interface-compatible on their *results* but not their *inputs*
+(`CAPABILITIES` records the gaps; today all three honor cabin, so there are
+none), and such gaps are silent at the client boundary — a dropped constraint
+returns a price for a different question rather than an error. A constraint the active provider
 cannot honor is therefore logged as `flight_provider.constraint_dropped`
 (WARNING). Add a new provider's parameter set to `CAPABILITIES`, not to a call
 site.
@@ -163,7 +164,8 @@ legs, tickets and picks stay stored, unused, until it is turned back on.
   `flight_provider` says: the round-trip page prices outbounds `from`, and the
   return list for the chosen outbound (picked, else the cheapest) prices each
   return as the round-trip total. When Google fails it falls back to
-  Skiplagged, then Kiwi. Every price is a fare listed for exactly those
+  Kiwi, not Skiplagged, whose round trips are two tickets or name no return
+  flight. Every price is a fare listed for exactly those
   flights; a pick that is not listed is `pick_not_found`, never estimated.
 - **A round trip's price is one ticket.** Google and Skiplagged mix in two
   one-way tickets added together, often $65 to $190 less and not sold as a round

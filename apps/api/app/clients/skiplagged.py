@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -61,6 +62,8 @@ MAX_TRANSIENT_RETRIES = 2
 SEARCH_RESULT_CAP = 100
 BASE_BACKOFF_SECONDS = 0.5
 MAX_BACKOFF_SECONDS = 4.0
+# Added to a wait Skiplagged asks for, so searches refused together do not all return together.
+RETRY_JITTER_SECONDS = 0.5
 
 
 class SkiplaggedMCPError(Exception):
@@ -77,6 +80,13 @@ class SkiplaggedRequestError(SkiplaggedMCPError):
 
 class SkiplaggedTransientError(SkiplaggedRequestError):
     """Raised for transient upstream failures (5xx) that are worth retrying."""
+
+
+class SkiplaggedNoExactFareError(SkiplaggedTransientError):
+    """Raised when every fare of a tracking search is a "from" price with no return flight.
+
+    Not "no flights": another provider may price the trip, so failover must go on.
+    """
 
 
 class SkiplaggedRateLimitError(SkiplaggedTransientError):
@@ -383,7 +393,7 @@ class SkiplaggedClient:
                 extra={"event": "skiplagged.response.error", "error": str(error_msg)},
             )
             if _is_rate_limit_message(error_msg):
-                raise SkiplaggedRateLimitError(f"MCP error: {error_msg}")
+                raise SkiplaggedRateLimitError(f"MCP error: {error_msg}", retry_after=_advised_wait(error_msg))
             raise SkiplaggedRequestError(f"MCP error: {error_msg}")
 
         return data
@@ -501,7 +511,7 @@ class SkiplaggedClient:
         if retry_after is not None:
             if retry_after > MAX_BACKOFF_SECONDS:
                 return None
-            return retry_after
+            return retry_after + random.uniform(0, RETRY_JITTER_SECONDS)
         return min(BASE_BACKOFF_SECONDS * (2**attempt), MAX_BACKOFF_SECONDS)
 
     # -------------------------------------------------------------------------
@@ -668,7 +678,19 @@ class SkiplaggedClient:
             limit=SEARCH_RESULT_CAP,
             cabin=cabin,
         )
-        return result.model_copy(update={"flights": [f for f in result.flights if not f.return_unnamed]})
+        exact = [f for f in result.flights if not f.return_unnamed]
+        if len(exact) < len(result.flights):
+            logger.info(
+                "Left out Skiplagged round trips that name no return flight",
+                extra={
+                    "event": "skiplagged.flights.return_unnamed_dropped",
+                    "dropped": len(result.flights) - len(exact),
+                    "kept": len(exact),
+                },
+            )
+            if not exact:
+                raise SkiplaggedNoExactFareError("No Skiplagged round trip names its return flight")
+        return result.model_copy(update={"flights": exact})
 
     async def search_hotels(
         self,
@@ -1016,7 +1038,7 @@ class SkiplaggedClient:
             price_display=f"${price_amount} {currency}",
             booking_link=data.get("deepLink"),
             separate_tickets=_separate_tickets(data),
-            return_unnamed=round_trip and not return_segs,
+            return_unnamed=round_trip and not return_segs and not data.get("returnFlight"),
             provider="skiplagged",
             raw_data=data,
         )

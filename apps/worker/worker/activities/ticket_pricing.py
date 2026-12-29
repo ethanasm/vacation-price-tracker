@@ -5,9 +5,9 @@ trip-level fetch does. A round trip asks Google first: the round-trip page
 lists outbounds priced ``from``, and the return list for the chosen outbound
 prices each return as the round-trip ``total``. When Google fails (a block, a
 timeout, an empty page, the owner's daily Google share used up) the ticket
-falls back to Skiplagged, then Kiwi, whose priced pairs are grouped into the
-same boards. A round trip is priced as one ticket: Google is asked to hide
-fares made of two one-way tickets, and Skiplagged's are left out. Beside it,
+falls back to Kiwi, whose priced pairs are grouped into the same boards. A
+round trip is priced as one ticket: Google is asked to hide fares made of two
+one-way tickets, and Kiwi to leave out self-transfers. Beside it,
 both legs are searched one-way (Skiplagged, then Kiwi, never Google, whose
 daily calls are few) for what the flights cost on two tickets. Every price is a fare listed for exactly those flights; a pick
 that is not listed is ``pick_not_found``.
@@ -88,7 +88,7 @@ logger = logging.getLogger(__name__)
 GOOGLE_PHASE_TIMEOUT_SECONDS = 45
 # The two one-way searches run beside it and must not hold up a price: each source gets this long.
 TWO_TICKETS_TIMEOUT_SECONDS = 10
-FALLBACK_PROVIDERS = (PROVIDER_SKIPLAGGED, PROVIDER_KIWI)
+TWO_TICKETS_PROVIDERS = (PROVIDER_SKIPLAGGED, PROVIDER_KIWI)
 MOCK_PROVIDER = "skiplagged_mock"
 _PROVIDER_ERRORS = (SkiplaggedMCPError, KiwiMCPError, FastFlightsError)
 
@@ -274,6 +274,7 @@ def _is_return(option: LegOption, outbound: LegOption, ret_leg: LegData) -> bool
 
 
 async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> Priced:
+    """Kiwi's round trips. Skiplagged is not asked: it lists none on one ticket with both flights named."""
     request = _request(
         trip,
         out_leg["origin"],
@@ -283,38 +284,36 @@ async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: Leg
         one_ticket=True,
     )
     excluded = _excluded(trip)
-    for provider in FALLBACK_PROVIDERS:
-        try:
-            result = await run_flight_search(
-                provider, request, client_factory=_client_for, all_pages=True, failover=False
-            )
-        except _PROVIDER_ERRORS as exc:
-            logger.warning(
-                "Round-trip fallback provider failed",
-                exc_info=exc,
-                extra={
-                    "event": "activity.price_ticket.fallback_failed",
-                    "trip_id": trip["trip_id"],
-                    "provider": provider,
-                },
-            )
-            continue
-        dicts = _filter_flights([_flight_to_offer_dict(f) for f in result.flights], trip["flight_prefs"])
-        offers = [o for i, d in enumerate(dicts) if (o := _keyed_flight_offer(d, i, {})) is not None]
-        outbound, returns = boards_from_combinations(offers, out_leg["picked_key"])
-        gone = excluded_leg_keys(excluded, out_leg["position"], None)
-        out_board = build_board(outbound, keep=out_leg["picked_key"], excluded=gone)
-        if not out_board:
-            continue
-        assumed = returns[0]["assumes"].get("0") if returns else None
-        ret_board = build_board(
-            returns, keep=ret_leg["picked_key"], excluded=excluded_leg_keys(excluded, ret_leg["position"], assumed)
+    try:
+        result = await run_flight_search(
+            PROVIDER_KIWI, request, client_factory=_client_for, all_pages=True, failover=False
         )
-        price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], result.provider)
-        fares = combination_fares(offers, removed_returns(excluded))
-        fares.update(cheapest_open_fare(out_board, fares, gone))
-        return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
-    return failed_price(_picks_key([out_leg, ret_leg])), [], {}
+    except _PROVIDER_ERRORS as exc:
+        logger.warning(
+            "Round-trip fallback provider failed",
+            exc_info=exc,
+            extra={
+                "event": "activity.price_ticket.fallback_failed",
+                "trip_id": trip["trip_id"],
+                "provider": PROVIDER_KIWI,
+            },
+        )
+        return failed_price(_picks_key([out_leg, ret_leg])), [], {}
+    dicts = _filter_flights([_flight_to_offer_dict(f) for f in result.flights], trip["flight_prefs"])
+    offers = [o for i, d in enumerate(dicts) if (o := _keyed_flight_offer(d, i, {})) is not None]
+    outbound, returns = boards_from_combinations(offers, out_leg["picked_key"])
+    gone = excluded_leg_keys(excluded, out_leg["position"], None)
+    out_board = build_board(outbound, keep=out_leg["picked_key"], excluded=gone)
+    if not out_board:
+        return failed_price(_picks_key([out_leg, ret_leg])), [], {}
+    assumed = returns[0]["assumes"].get("0") if returns else None
+    ret_board = build_board(
+        returns, keep=ret_leg["picked_key"], excluded=excluded_leg_keys(excluded, ret_leg["position"], assumed)
+    )
+    price = price_round_trip(out_board, ret_board, out_leg["picked_key"], ret_leg["picked_key"], result.provider)
+    fares = combination_fares(offers, removed_returns(excluded))
+    fares.update(cheapest_open_fare(out_board, fares, gone))
+    return price, [(out_leg["leg_id"], out_board), (ret_leg["leg_id"], ret_board)], fares
 
 
 async def _price_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> Priced:
@@ -356,7 +355,7 @@ async def _both_one_ways(trip: TripDetails, legs: Sequence[LegData], provider: s
 
 async def _two_tickets(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> dict[str, Any] | None:
     """Both legs' one-way fares from one source, or None. Best effort: the ticket is priced without it."""
-    for provider in FALLBACK_PROVIDERS:
+    for provider in TWO_TICKETS_PROVIDERS:
         try:
             outbound, returns = await asyncio.wait_for(
                 _both_one_ways(trip, (out_leg, ret_leg), provider), timeout=TWO_TICKETS_TIMEOUT_SECONDS

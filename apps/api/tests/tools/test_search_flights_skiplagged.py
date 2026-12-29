@@ -537,6 +537,8 @@ class TestFormatStops:
         assert note() is None
         assert "no return flight is named" in note(return_unnamed=True)
         assert "Separate tickets" in note(separate_tickets=True)
+        both = note(return_unnamed=True, separate_tickets=True)
+        assert "no return flight is named" in both and "Separate tickets" in both
 
     def test_one_way_keeps_its_count(self):
         flight = _make_flight(stops=1).model_copy(

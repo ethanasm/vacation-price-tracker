@@ -345,9 +345,10 @@ Every Skiplagged round trip is either two separate tickets
 (`priceBasis: "separate_tickets"`, `separate_tickets`) or a "from" price that names
 no return flight (`return_unnamed`): 864 and 416 of the 1,280 checked on
 2026-12-29. A "from" price can be far below any real fare, so
-`search_flights_all()` leaves it out, and the chat tool labels
-both kinds in `price_note`. A one-ticket round trip therefore never gets its
-price from Skiplagged; the fallback moves on to Kiwi.
+`search_flights_all()` leaves it out, and raises
+`SkiplaggedNoExactFareError` when nothing else is left, so failover goes on. The
+chat tool labels both kinds in `price_note`. The one-ticket round-trip fallback
+asks Kiwi and not Skiplagged.
 
 Set `MOCK_SKIPLAGGED_API=true` to use `skiplagged_mock.py` in development.
 
