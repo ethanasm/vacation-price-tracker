@@ -6,6 +6,14 @@
 # from showbook's dependabot.yml, because apps/mobile is the same Expo SDK 58 /
 # React Native 0.88.2 / React 19.3.0 stack and hits the same partial-SDK-bump
 # native-init crash class if these packages move independently.
+#
+# Routine (minor and patch) updates arrive as one weekly PR per language: the
+# `javascript` and `python` groups. Major versions get their own PRs, and so do
+# the package families that must move together (Radix, Expo). Dependabot raises
+# the majors it left out of a group once that group's PR is merged or closed,
+# so an open bundle can hide a waiting major. A package with a major available
+# gets only the major PR, not its minor or patch updates, until that major is
+# merged or held with an `ignore` rule.
 version: 2
 updates:
   # ---- JS / TS: root pnpm workspace (apps/web, apps/mobile, apps/worker JS) ----
@@ -26,15 +34,6 @@ updates:
         applies-to: security-updates
         patterns:
           - "@radix-ui/*"
-      dev-dependencies:
-        dependency-type: "development"
-        # babel-preset-expo / eslint-config-expo are devDependencies, but their
-        # majors track the Expo SDK major and MUST move with the expo-sdk group
-        # below. Dependabot assigns each dependency to the FIRST matching group
-        # in definition order, so exclude them here to keep them in expo-sdk.
-        exclude-patterns:
-          - "babel-preset-expo"
-          - "eslint-config-expo"
       expo-sdk:
         # The Expo SDK is a tightly-coupled set: every expo-* / @expo/* runtime
         # package compiles against the expo-modules-core major inside the
@@ -55,6 +54,47 @@ updates:
           - "@react-native-community/*"
           - "babel-preset-expo"
           - "eslint-config-expo"
+      # Majors are raised one package at a time, which breaks packages that must
+      # share a major. These groups keep each such family in one major PR.
+      nx-major:
+        patterns:
+          - "nx"
+          - "@nx/*"
+        update-types:
+          - "major"
+      jest-major:
+        patterns:
+          - "jest"
+          - "jest-*"
+          - "@types/jest"
+        update-types:
+          - "major"
+      tailwind-major:
+        patterns:
+          - "tailwindcss"
+          - "@tailwindcss/postcss"
+        update-types:
+          - "major"
+      javascript:
+        # Everything else, runtime and dev. Keep exclude-patterns equal to the
+        # radix-ui and expo-sdk patterns above, so those families never split
+        # between two PRs.
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "@radix-ui/*"
+          - "expo"
+          - "expo-*"
+          - "@expo/*"
+          - "react-native"
+          - "react-native-*"
+          - "@react-native/*"
+          - "@react-native-community/*"
+          - "babel-preset-expo"
+          - "eslint-config-expo"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # Block SDK-major bumps on the Expo packages themselves. The natives
       # below are fully ignored, so without this an expo-* major (SDK 58, 59,
@@ -133,8 +173,16 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
-      python-dev:
-        dependency-type: "development"
+      python:
+        patterns:
+          - "*"
+        # A fast-flights bump needs a manual live check that CI does not run
+        # (apps/api/scripts/check_selected_outbound.py), so it gets its own PR.
+        exclude-patterns:
+          - "fast-flights"
+        update-types:
+          - "minor"
+          - "patch"
 
   # ---- Container base images (one Dockerfile per service) ----
   - package-ecosystem: "docker"
