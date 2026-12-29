@@ -12,6 +12,7 @@ import pytest
 from app.core import observability
 from app.core.config import settings
 from app.metrics import activity, database, log, query, reporter, system, usage
+from sqlalchemy.exc import IntegrityError
 
 MB = 1024 * 1024
 
@@ -184,7 +185,7 @@ async def test_queries_are_tagged_and_time_limited(monkeypatch):
     await query.ping()
 
     sent = [str(call.args[0]) for call in connection.execute.await_args_list]
-    assert sent == ["SET LOCAL statement_timeout = 5000", "SELECT a /* metrics */", "SELECT 1 /* metrics */"]
+    assert sent == ["SET LOCAL statement_timeout = 5000", "SELECT a /* metrics */", "SELECT true /* metrics */"]
 
 
 # --- database ----------------------------------------------------------------
@@ -195,6 +196,7 @@ def postgres(monkeypatch):
     """Canned answers by statement; an exception is raised instead of returned."""
     answers = {
         database.STATEMENTS_SQL: [{"queries": 100, "exec_ms": 1000.0}],
+        database.STATEMENTS_BY_ID_SQL: [],
         database.SIZE_SQL: [{"size": 20 * MB}],
         database.MEMORY_SQL: [{"current": f"{90 * MB}\n", "stat": f"anon 5\ninactive_file {30 * MB}\n"}],
         database.CONNECTIONS_SQL: [{"connections": 12, "max_connections": 100}],
@@ -221,27 +223,27 @@ def db_sampler():
 
 @pytest.mark.asyncio
 async def test_db_stats_logs_growth_since_the_last_sample(postgres, db_sampler, events):
-    await db_sampler.sample()
+    await db_sampler.sample(hourly=False)
     first = events("db.stats")[0]
     assert first.pop("ping_ms") >= 0
     assert first == {"size_mb": 20.0, "memory_mb": 60.0, "connections": 12, "max_connections": 100}
 
     postgres.answers[database.STATEMENTS_SQL] = [{"queries": 150, "exec_ms": 1100.5}]
     postgres.answers[database.CACHE_SQL] = [{"hit": 1090, "read": 110}]
-    await db_sampler.sample()
+    await db_sampler.sample(hourly=False)
     second = events("db.stats")[1]
     assert (second["queries"], second["exec_ms"], second["cache_hit_pct"]) == (50, 100.5, 90.0)
 
 
 @pytest.mark.asyncio
 async def test_db_stats_skips_a_counter_that_went_down(postgres, db_sampler, events):
-    await db_sampler.sample()
+    await db_sampler.sample(hourly=False)
     postgres.answers[database.STATEMENTS_SQL] = [{"queries": 5, "exec_ms": 3.0}]
-    await db_sampler.sample()  # Also no block was read since, so no hit rate.
+    await db_sampler.sample(hourly=False)  # Also no block was read since, so no hit rate.
     assert not {"queries", "exec_ms", "cache_hit_pct"} & set(events("db.stats")[1])
 
     postgres.answers[database.STATEMENTS_SQL] = [{"queries": 9, "exec_ms": 7.0}]
-    await db_sampler.sample()
+    await db_sampler.sample(hourly=False)
     assert events("db.stats")[2]["queries"] == 4
 
 
@@ -249,7 +251,7 @@ async def test_db_stats_skips_a_counter_that_went_down(postgres, db_sampler, eve
 async def test_db_stats_survives_failed_readings(postgres, db_sampler, events, failures):
     postgres.answers[database.STATEMENTS_SQL] = RuntimeError("not preloaded")
     postgres.answers[database.MEMORY_SQL] = [{"current": None, "stat": None}]
-    await db_sampler.sample()
+    await db_sampler.sample(hourly=False)
     assert set(events("db.stats")[0]) == {"ping_ms", "size_mb", "connections", "max_connections"}
     assert failures() == ["db_queries"]
 
@@ -259,14 +261,14 @@ async def test_nothing_is_logged_while_the_database_is_down(postgres, db_sampler
     monkeypatch.setattr(query, "ping", AsyncMock(side_effect=OSError("down")))
     for sql in postgres.answers:
         postgres.answers[sql] = OSError("down")
-    await db_sampler.sample()
+    await db_sampler.sample(hourly=False)
     assert events("db.stats") == []
 
 
 @pytest.mark.asyncio
 async def test_connections_warning(postgres, db_sampler, events):
     postgres.answers[database.CONNECTIONS_SQL] = [{"connections": 85, "max_connections": 100}]
-    await db_sampler.sample()
+    await db_sampler.sample(hourly=False)
     assert events("system.warning") == [{"kind": "db_connections", "used_pct": 85.0, "limit": 80}]
 
 
@@ -277,7 +279,7 @@ def _statements(**by_id):
 @pytest.mark.asyncio
 async def test_slow_queries_rank_by_time_since_the_last_call(postgres, db_sampler, events):
     postgres.answers[database.STATEMENTS_BY_ID_SQL] = _statements(q1=(10, 9000.0), q2=(1, 1.0), q3=(50, 50.0))
-    await db_sampler.sample_slow_queries()
+    await db_sampler.sample(hourly=True)
     assert events("db.slow_query") == []
 
     # q1 did not run again, q3 was reset, q4 is new.
@@ -288,7 +290,7 @@ async def test_slow_queries_rank_by_time_since_the_last_call(postgres, db_sample
         {"queryid": 4, "query": "SELECT 'it''s me@example.com', $1, \"col\"" + "x" * 400},
         {"queryid": 2, "query": "UPDATE t SET a = 'cut off"},
     ]
-    await db_sampler.sample_slow_queries()
+    await db_sampler.sample(hourly=True)
 
     slow = events("db.slow_query")
     assert postgres.asked[-1][1] == {"ids": [4, 2, 5]}
@@ -299,13 +301,27 @@ async def test_slow_queries_rank_by_time_since_the_last_call(postgres, db_sample
 
 
 @pytest.mark.asyncio
+async def test_slow_queries_start_as_soon_as_the_extension_answers(postgres, db_sampler, events):
+    postgres.answers[database.STATEMENTS_BY_ID_SQL] = RuntimeError("no extension yet")
+    await db_sampler.sample(hourly=True)
+    postgres.answers[database.STATEMENTS_BY_ID_SQL] = _statements(q1=(1, 1.0))
+    await db_sampler.sample(hourly=False)
+    postgres.answers[database.STATEMENTS_BY_ID_SQL] = _statements(q1=(3, 5.0))
+    postgres.answers[database.STATEMENT_TEXT_SQL] = [{"queryid": 1, "query": "q1"}]
+    await db_sampler.sample(hourly=False)
+    assert events("db.slow_query") == []
+    await db_sampler.sample(hourly=True)
+    assert events("db.slow_query") == [{"query": "q1", "calls": 2, "total_ms": 4.0, "avg_ms": 2.0}]
+
+
+@pytest.mark.asyncio
 async def test_slow_queries_stop_at_ten(postgres, db_sampler, events):
     postgres.answers[database.STATEMENTS_BY_ID_SQL] = []
-    await db_sampler.sample_slow_queries()
-    await db_sampler.sample_slow_queries()
+    await db_sampler.sample(hourly=True)
+    await db_sampler.sample(hourly=True)
     postgres.answers[database.STATEMENTS_BY_ID_SQL] = _statements(**{f"q{i}": (1, float(i)) for i in range(1, 15)})
     postgres.answers[database.STATEMENT_TEXT_SQL] = [{"queryid": i, "query": f"q{i}"} for i in range(1, 15)]
-    await db_sampler.sample_slow_queries()
+    await db_sampler.sample(hourly=True)
     assert [s["query"] for s in events("db.slow_query")] == [f"q{i}" for i in range(14, 4, -1)]
 
 
@@ -415,6 +431,19 @@ async def test_activity_failure_pauses_then_retries(activity_db, monkeypatch, fa
 
 
 @pytest.mark.asyncio
+async def test_activity_of_a_deleted_user_is_dropped_quietly(activity_db, failures):
+    """The database error names the user id, and other users must not be paused."""
+    activity_db.execute.side_effect = IntegrityError("INSERT", {}, Exception("Key (user_id)=(...)"))
+    activity_log = activity.ActivityLog()
+    activity_log.record(uuid.uuid4())
+    await _settle(activity_log)
+    activity_log.record(uuid.uuid4())
+    await _settle(activity_log)
+    assert activity_db.execute.await_count == 2
+    assert failures() == []
+
+
+@pytest.mark.asyncio
 async def test_activity_is_off_outside_production(activity_db, monkeypatch):
     monkeypatch.setattr(settings, "environment", "development")
     activity_log = activity.ActivityLog()
@@ -453,8 +482,7 @@ async def test_reporter_samples_users_at_startup_and_hourly(ticks, monkeypatch):
         await metrics.run()
     assert ticks == [300] * 13
     assert metrics._system.sample.call_count == 13
-    assert metrics._database.sample.await_count == 13
-    assert metrics._database.sample_slow_queries.await_count == 2
+    assert [c.kwargs["hourly"] for c in metrics._database.sample.await_args_list] == [True] + [False] * 11 + [True]
     assert usage.sample.await_count == 2
 
 

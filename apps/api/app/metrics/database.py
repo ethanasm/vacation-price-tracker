@@ -112,8 +112,8 @@ class DatabaseSampler:
             return {}
         return {"cache_hit_pct": round(grown["hit"] / blocks * 100, 2)}
 
-    async def sample(self) -> None:
-        """Log one ``db.stats`` line, unless nothing could be read."""
+    async def sample(self, *, hourly: bool) -> None:
+        """Log one ``db.stats`` line, unless nothing could be read, and ``db.slow_query`` hourly."""
         fields: dict[str, Any] = {}
         for name, reading in (
             ("db_ping", self._ping),
@@ -126,8 +126,13 @@ class DatabaseSampler:
             fields |= await self._readings.aread(name, reading)
         if fields:
             emit("db.stats", fields)
+        # Without a starting point, take it at the first sample that can: right
+        # after a deploy the extension may not be there yet.
+        if hourly or self._statements is None:
+            await self._readings.aread("db_slow_queries", self._slow_queries)
 
     async def _slow_queries(self) -> dict[str, Any]:
+        """Log the statements that used the most time since the last call."""
         rows = await query.fetch(STATEMENTS_BY_ID_SQL)
         now = {row["queryid"]: (row["calls"], row["total_ms"]) for row in rows}
         last, self._statements = self._statements, now
@@ -156,7 +161,3 @@ class DatabaseSampler:
                 },
             )
         return {}
-
-    async def sample_slow_queries(self) -> None:
-        """Log the statements that used the most time since the last call."""
-        await self._readings.aread("db_slow_queries", self._slow_queries)

@@ -11,6 +11,7 @@ import uuid
 from datetime import UTC, date, datetime
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
@@ -51,6 +52,9 @@ class ActivityLog:
             async with AsyncSessionLocal() as session:
                 await session.execute(INSERT_SQL, {"user_id": user_id, "day": day})
                 await session.commit()
+        except IntegrityError:
+            # The account was deleted in the meantime. Not logged: Postgres names the user id.
+            return
         except Exception as exc:
             if day == self._day:
                 self._seen.discard(user_id)

@@ -33,4 +33,6 @@ async def fetch_one(sql: str, params: Mapping[str, Any] | None = None) -> Mappin
 async def ping() -> None:
     """The shortest round trip an app request could make, waiting for a connection included."""
     async with asyncio.timeout(TOTAL_TIMEOUT_SECONDS), async_engine.connect() as connection:
-        await connection.execute(text(f"SELECT 1 {TAG}"))
+        # Not ``SELECT 1``: Postgres ignores comments when it groups statements, so
+        # that would share an entry with the readiness probe's.
+        await connection.execute(text(f"SELECT true {TAG}"))

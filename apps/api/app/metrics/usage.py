@@ -2,6 +2,7 @@
 
 ``_1d``, ``_7d`` and ``_30d`` are UTC calendar days with today included, not a
 rolling 24 hours: activity is stored by day, and Showbook counts the same way.
+``total`` counts what is stored now, so deleted trips and trimmed chats are not in it.
 """
 
 from __future__ import annotations

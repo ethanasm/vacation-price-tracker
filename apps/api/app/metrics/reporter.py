@@ -29,9 +29,8 @@ class MetricsReporter:
         self._system.sample()
         if self._database is None:
             return
-        await self._database.sample()
+        await self._database.sample(hourly=hourly)
         if hourly:
-            await self._database.sample_slow_queries()
             await usage.sample(self._readings)
 
     async def run(self) -> None:
