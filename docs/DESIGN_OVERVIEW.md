@@ -73,11 +73,11 @@ Sources must be free and return exact fares. None needs an API key.
 Flights are priced per ticket. A ticket is a set of legs bought together: `one_way`, `round_trip` or `multi_city`.
 
 - **One-way:** asks the source named by the `flight_provider` setting (`skiplagged`, `kiwi` or `fast_flights`; default `skiplagged`). A rate limit or a temporary failure moves on to the other two.
-- **Round trip:** asks Google first, whatever the setting says, because Google prices each return flight for the chosen outbound. If Google fails, it asks Skiplagged, then Kiwi.
+- **Round trip:** asks Google first, whatever the setting says, because Google prices each return flight for the chosen outbound. If Google fails, it asks Skiplagged, then Kiwi. A used-up daily Google share is not treated as a Google failure here: the ticket fails for that check.
 - **Multi-city:** asks ITA Matrix only. No other free source sells the same ticket, so a failure marks the ticket failed. It is never priced from separate fares.
 - **Assistant search:** asks the `flight_provider` source only. The user is there to try again.
 
-With the `multi_city_trips` flag off, multi-city flights pause. Other trips are priced with one trip-level search through `flight_provider`, with fallback.
+This is the default, with the `multi_city_trips` flag on. With it off, multi-city flights pause while the hotel keeps updating, flights can't be picked, and other trips (round trips included) are priced with one trip-level search through `flight_provider`, with fallback.
 
 The rules live in `services/flight_provider.py` (choice and fallback, using [`provider-router`](https://pypi.org/project/provider-router/)), `worker/activities/ticket_pricing.py` (one-way and round trip) and `worker/activities/matrix_pricing.py` (multi-city).
 
@@ -93,13 +93,13 @@ The worker lists hotels for the stay dates, then loads room details for the 20 c
 
 - Each user has a daily budget of provider calls, with a smaller share for Google. Scheduled checks count against the trip owner's budget.
 - Paid APIs (today only Groq) are capped per user per day by `USER_DAILY_USD_CAP`. Each call reserves its worst-case cost before it is sent.
-- Reaching a spending limit stops the request. It never moves on to another source, except when only the user's Google share is used up.
+- Reaching a spending limit stops the request. It does not move on to another source. The one exception: a one-way or trip-level search does when only the user's Google share is used up.
 - If Redis cannot be read, calls that cost money or provider budget are refused.
 - Provider search results are not cached. Only Google's route insights are, for 24 hours.
 
 ## 3. How a price check runs
 
-`PriceCheckWorkflow` starts from the daily schedule, a refresh, or a new trip.
+`PriceCheckWorkflow` starts from the daily schedule, a refresh, a new trip, or a change to one: a new flight pick or ticket grouping, resuming it, or undoing a purchase.
 
 1. Load the trip. Skip the check if its owner has too little provider budget left today.
 2. At the same time: price each flight ticket, fetch hotels, and ask Google for the route's typical fares (one-way and round trips only; best effort).
@@ -107,7 +107,7 @@ The worker lists hotels for the stay dates, then loads room details for the 20 c
 4. Save one `price_snapshots` row, plus a price, the fares found and a flight list for each ticket. If flights or hotels failed, the other side is still saved. If every fetch failed, nothing is saved.
 5. If the user changed a pick during the check, price the new picks.
 6. Start loading lists for multi-city legs in the background, so they are usually ready when opened.
-7. Compare with the trip's alert rule. A drop is written to `notification_outbox`; push goes out now and email with the daily digest.
+7. Compare with the trip's alert rule. When an alert channel is on, a drop is written to `notification_outbox`; push goes out now and email with the daily digest. The `email_notifications` and `push_notifications` flags both start off.
 8. Start a `FareSweepWorkflow` for tickets whose other combinations were not all listed.
 
 Temporal retries temporary failures. The web app's open event stream picks up the new snapshot by reading the database every few seconds.
@@ -115,16 +115,16 @@ Temporal retries temporary failures. The web app's open event stream picks up th
 ### Comparing like with like
 
 - A snapshot carries a key for the exact flights it priced (`flight_basis_key`) and the source it came from (`provider`).
-- Alerts, verdicts and charts compare a day only with days that found a fare for the same flights. Missing days are left out, never estimated.
-- "Any drop" alerts skip a check whose source differs from the one before. Threshold alerts compare the new price with the threshold only.
+- Alerts, verdicts and charts compare a day only with days that found a fare for the same flights. Missing days are left out, never estimated. Hotel-only alerts ignore the flights.
+- "Any drop" alerts skip a check whose source differs from the one before. Threshold alerts compare the new price with the threshold only, and repeat only if the price falls further or has since gone back above it.
 - Because every listed fare is saved (`snapshot_ticket_fares`), a newly picked flight shows its earlier prices right away.
 
 ## 4. Filtering
 
-Applied in the worker after fetching, in `worker/activities/price_check.py`:
+Applied in the worker after fetching. Hotels and trip-level flight searches are filtered in `worker/activities/price_check.py`, tickets in `ticket_pricing.py` and `matrix_pricing.py`.
 
-- **Airlines:** keeps flights with a leg on one of the chosen airlines.
-- **Room types and views:** matched against room titles. Views are also matched against the hotel's amenities and description.
+- **Airlines:** keeps flights that use one of the chosen airlines. A multi-city ticket needs one on every leg.
+- **Room types and views:** matched against room titles. Views are also matched against the hotel's amenities.
 - **Star rating:** drops hotels below the minimum, and hotels with no rating when a minimum is set.
 
 Skiplagged has no room type or view filter. Skiplagged and Kiwi do accept airline filters, which the app does not send yet. Stops and cabin are passed to the source.

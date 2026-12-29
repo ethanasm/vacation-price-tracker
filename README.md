@@ -71,7 +71,7 @@ flowchart LR
     worker --> alerts[Resend, Expo Push]
 ```
 
-1. A daily schedule, a refresh button or the assistant starts a price check for a trip.
+1. A daily schedule, a refresh, the assistant or a change to the trip (such as a new flight pick) starts a price check.
 2. The worker prices the trip's flights ticket by ticket and its hotels side by side, filters them by your preferences, and saves one price snapshot. If one side fails, the other is still saved.
 3. It compares the new price with your threshold and with earlier checks of the same flights. A push goes out right away, and emails go out once a day as a digest.
 4. Every fare the check found is kept, so a flight you pick later already has a history.
@@ -89,18 +89,18 @@ Every source is free and returns real listed fares. Nothing is estimated, and no
 | Google Flights | Flights; typical fares for a route | [`fast-flights`](https://pypi.org/project/fast-flights/) page fetcher with our own parser (unofficial) |
 | [ITA Matrix](https://matrix.itasoftware.com) | Multi-city tickets | The endpoint its own web page calls (unofficial) |
 
-Which flight source is asked depends on the ticket:
+Which flight source is asked depends on the ticket. This is the default, with the `multi_city_trips` flag on:
 
 | Ticket | First choice | If it fails |
 |:-------|:-------------|:------------|
 | One-way | The `flight_provider` setting (Skiplagged by default) | The other two flight sources, in turn |
-| Round trip | Google Flights | Skiplagged, then Kiwi.com |
+| Round trip | Google Flights | Skiplagged, then Kiwi.com. If you've used up your daily Google calls, the ticket fails for that check |
 | Multi-city | ITA Matrix | Nothing else sells the same ticket, so it is marked failed |
 
 - **Switching source.** An admin changes `flight_provider` (`skiplagged`, `kiwi` or `fast_flights`) in Settings, with no redeploy. The assistant's flight search uses it too, without falling back.
 - **Whose price it is.** Each snapshot records its source. "Any drop" alerts skip a check whose source changed, because that difference is not a price drop.
 - **Limits.** Each user has a daily budget of provider calls, and one user's paid API use (today only Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default.
-- **Turning multi-city off.** The `multi_city_trips` feature flag controls ITA Matrix and the multi-city screens. It is on by default.
+- **Turning multi-city off.** With the `multi_city_trips` flag off, multi-city trips keep updating only their hotel, picking flights is unavailable, and round trips follow the one-way row.
 
 ### What the assistant can do
 
@@ -136,7 +136,7 @@ The worker bootstraps two daily Temporal schedules on startup (UTC):
 | Cron (env) | Default | Job |
 |:-----------|:--------|:----|
 | `DAILY_REFRESH_CRON` | `0 6 * * *` | Refresh all active trips, then send per-user price-drop digests. |
-| `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
+| `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. This also runs at the end of each daily refresh; the schedule is the fallback. |
 
 See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
 
@@ -200,7 +200,7 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    pnpm web:dev
    ```
 
-   **Fallback to HTTP (if needed):**
+   **Fallback to HTTP (if needed):** first set `FRONTEND_URL=http://localhost:3000` and `BACKEND_URL=http://localhost:8000` in `.env`, and `NEXT_PUBLIC_API_URL=http://localhost:8000` in the web server's environment.
    ```bash
    pnpm api:dev:http  # API on http://localhost:8000
    pnpm web:dev:http  # Web on http://localhost:3000
@@ -211,6 +211,8 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    - API: `https://localhost:8000`
    - API Docs: `https://localhost:8000/docs`
    - Temporal UI: `http://localhost:8080`
+
+9. **Turn on alerts (optional):** email and push start switched off. List your address in `ADMIN_EMAILS`, then turn on `email_notifications` or `push_notifications` in Settings. Email also needs `RESEND_API_KEY`; without it, sends are only logged.
 
 ## Development
 
@@ -237,10 +239,10 @@ End-to-end tests live in `apps/web/e2e/` and run against the full Docker stack. 
 docker compose up -d
 
 # Run all E2E tests
-pnpm web:test:e2e
+pnpm --filter vacation-price-tracker-web test:e2e
 
 # Interactive UI mode
-pnpm web:test:e2e:ui
+pnpm --filter vacation-price-tracker-web test:e2e:ui
 ```
 
 #### Full Verification
@@ -266,8 +268,9 @@ pnpm --filter vacation-price-tracker-web audit --prod
 ```
 
 #### Code Quality (SonarQube)
+`pnpm sonar:verify` checks that coverage reports map onto the source files. Add `--scan` (needs `SONAR_TOKEN`) to run the full quality gate.
 ```bash
-pnpm sonar
+pnpm sonar:verify
 ```
 
 #### Local Code Review (mcp-review) — Optional
