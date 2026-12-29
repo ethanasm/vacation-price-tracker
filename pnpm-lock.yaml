@@ -68,7 +68,7 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.1: '>=7.1.1 <8'
   node-forge@<1.5.0: '>=1.5.0 <2'
   css-what@<8.1.0: '>=8.1.0 <9'
-  css-select@<7.0.0: '>=7.0.0 <8'
+  react-native-svg>css-select: '>=7.0.0 <8'
   domutils@<4.1.0: '>=4.1.0 <5'
   parse5@>=7.0.0 <8.1.1: '>=8.1.1 <9'
 
