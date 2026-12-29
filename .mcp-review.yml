@@ -35,7 +35,7 @@ conventions:
   - "Use Conventional Commits with scopes: feat(api), fix(web), refactor(worker), etc."
   - "TypeScript files use kebab-case; Python modules use snake_case"
   - "React components use PascalCase; hooks use camelCase with 'use' prefix"
-  - "Guard Amadeus API calls — free tier is 2,000 calls/month shared across flights and hotels"
+  - "Charge every flight and hotel provider call to the user's daily budget (app/core/spend.py) before sending it"
   - "Groq chat is rate-limited to 10 messages/min per user; enforce server-side"
   - "Never expose API keys or secrets in frontend code or error responses"
   - "Temporal activities must be idempotent and handle retries gracefully"

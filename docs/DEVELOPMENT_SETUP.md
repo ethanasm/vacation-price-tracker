@@ -318,9 +318,10 @@ See `.env.example` for all available configuration options.
 - `REDIS_URL` - Redis connection
 - `SECRET_KEY` - JWT signing key (generate with `openssl rand -hex 32`)
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` - OAuth credentials
-- `AMADEUS_API_KEY` / `AMADEUS_API_SECRET` - Hotel data API
+- `GROQ_API_KEY` - the assistant
+
+Flight and hotel sources need no keys.
 
 **Optional:**
-- `GROQ_API_KEY` - LLM chat (Phase 2)
-- `KIWI_API_KEY` - Flight data (free tier works without)
-- `SEARCHAPI_KEY` - Date optimizer (Phase 4)
+- `MOCK_SKIPLAGGED_API=true` - mock prices instead of live ones
+- `RESEND_API_KEY` - price-drop emails (without it, sends are only logged)
