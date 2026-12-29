@@ -172,26 +172,27 @@ def add_fares(row: Mapping[str, str], fares: Mapping[str, str], search: str) -> 
     return {**merge_fares(known, fares), SEARCH: search}
 
 
-async def _current_search(session: AsyncSession, trip_id: uuid.UUID) -> str:
-    """The trip's search as it is now, as the worker's ``load_trip_details`` reads it."""
-    adults, prefs = (
-        await session.execute(
-            select(Trip.adults, TripFlightPrefs)
-            .outerjoin(TripFlightPrefs, TripFlightPrefs.trip_id == Trip.id)  # type: ignore[arg-type]
-            .where(Trip.id == trip_id)  # type: ignore[arg-type]
-        )
-    ).one()
-    if prefs is None:
-        return search_digest(adults, {})
-    return search_digest(
-        adults,
-        {
-            "cabin": prefs.cabin.value,
-            "stops_mode": prefs.stops_mode.value,
-            "max_stops": prefs.max_stops,
-            "airlines": prefs.airlines,
-        },
+async def current_searches(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """Each trip's search as it is now, as the worker's ``load_trip_details`` reads it."""
+    if not trip_ids:
+        return {}
+    rows = await session.execute(
+        select(Trip.id, Trip.adults, TripFlightPrefs)
+        .outerjoin(TripFlightPrefs, TripFlightPrefs.trip_id == Trip.id)  # type: ignore[arg-type]
+        .where(Trip.id.in_(trip_ids))  # type: ignore[attr-defined]
     )
+    return {trip_id: search_digest(adults, _prefs(prefs)) for trip_id, adults, prefs in rows.all()}
+
+
+def _prefs(prefs: TripFlightPrefs | None) -> dict[str, Any]:
+    if prefs is None:
+        return {}
+    return {
+        "cabin": prefs.cabin.value,
+        "stops_mode": prefs.stops_mode.value,
+        "max_stops": prefs.max_stops,
+        "airlines": prefs.airlines,
+    }
 
 
 @dataclass(frozen=True)
@@ -221,7 +222,8 @@ class CurrentFares:
 async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares:
     if not shape.tickets:
         return CurrentFares()
-    search = await _current_search(session, shape.tickets[0].trip_id)
+    trip_id = shape.tickets[0].trip_id
+    search = (await current_searches(session, [trip_id]))[trip_id]
     total: dict[uuid.UUID, Decimal | None] | None = None
     other: dict[uuid.UUID, str] = {}
     for ticket in shape.tickets:
