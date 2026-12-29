@@ -19,7 +19,7 @@
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
-    "@assistant-ui/react": "0.15.28",
+    "@assistant-ui/react": "0.16.0",
     "@radix-ui/react-alert-dialog": "^1.2.8",
     "@radix-ui/react-checkbox": "^1.4.8",
     "@radix-ui/react-context-menu": "^2.5.3",
@@ -34,7 +34,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
-    "lucide-react": "^1.46.0",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "next-themes": "^0.4.6",
     "react": "19.3.0",
