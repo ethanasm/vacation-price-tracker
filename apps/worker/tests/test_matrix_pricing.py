@@ -848,11 +848,55 @@ async def test_mock_mode_lists_one_way_fares_without_the_network(board_db, fake,
     assert one_way.calls == [] and row.offers and {o["price_kind"] for o in row.offers} == {"one_way"}
 
 
-async def test_a_complete_board_is_not_searched_again(board_db, fake):
-    trip_id, out_id, _ = await _multi_city_trip(board_db)
-    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
-    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead": True})
+async def _newest_snapshot(factory) -> str:
+    from app.models.price_snapshot import PriceSnapshot
+    from sqlalchemy import select
+
+    async with factory() as session:
+        return str((await session.execute(select(PriceSnapshot.id))).scalars().one())
+
+
+async def _pick(factory, leg_id: str, key: str) -> None:
+    from app.models.trip_leg import TripLeg
+
+    async with factory() as session:
+        leg = await session.get(TripLeg, uuid.UUID(leg_id))
+        leg.picked_key = key
+        await session.commit()
+
+
+async def test_a_board_complete_for_the_current_picks_is_not_searched_again(board_db, fake):
+    trip_id, out_id, ret_id = await _multi_city_trip(board_db)
+    load = {"trip_id": trip_id, "leg_id": out_id}
+    await mp.load_leg_board_activity(load)
+    await mp.load_leg_board_activity(load)
     assert len(fake.calls) == 1
+    # Another leg's new pick makes the list out of date, so it is searched again.
+    await _pick(board_db, ret_id, "2027-05-18:UA34")
+    await mp.load_leg_board_activity(load)
+    assert len(fake.calls) == 2 and fake.calls[1]["slices"][1].route == "UA34"
+
+
+async def test_rows_for_picks_that_changed_during_the_search_are_dropped(board_db, fake, monkeypatch, caplog):
+    trip_id, out_id, ret_id = await _multi_city_trip(board_db)
+    search = fake.search
+
+    async def picked_meanwhile(*args, **kwargs):
+        await _pick(board_db, ret_id, "2027-05-18:UA34")
+        return await search(*args, **kwargs)
+
+    monkeypatch.setattr(fake, "search", picked_meanwhile)
+    with caplog.at_level(logging.INFO):
+        await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
+    (row,) = await _board_row(board_db, out_id)
+    assert row.partial is True and row.offers == [{"key": OUT_PICK, "price": "1476.59"}]
+    assert "activity.load_leg_board.picks_changed" in [getattr(r, "event", None) for r in caplog.records]
+
+
+async def test_a_load_ahead_of_an_older_snapshot_does_nothing(board_db, fake):
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead_of": str(uuid.uuid4())})
+    assert fake.calls == []
 
 
 @pytest.mark.parametrize(("spare", "searches"), [(-1, 0), (0, 1)])
@@ -862,6 +906,18 @@ async def test_a_load_ahead_leaves_the_owner_their_daily_price_check(board_db, f
     remaining = AsyncMock(return_value=spend.PRICE_CHECK_CALLS + spare)
     monkeypatch.setattr(mp.spend, "provider_calls_remaining", remaining)
     trip_id, out_id, _ = await _multi_city_trip(board_db)
-    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead": True})
+    snapshot_id = await _newest_snapshot(board_db)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead_of": snapshot_id})
     (row,) = await _board_row(board_db, out_id)
     assert len(fake.calls) == searches and row.partial is (searches == 0)
+
+
+async def test_a_load_ahead_stops_when_the_meter_is_unreadable(board_db, fake, monkeypatch):
+    from app.core.errors import MeterUnavailable
+
+    monkeypatch.setattr(mp.spend, "provider_calls_remaining", AsyncMock(side_effect=MeterUnavailable("down")))
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    snapshot_id = await _newest_snapshot(board_db)
+    with pytest.raises(ApplicationError):
+        await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead_of": snapshot_id})
+    assert fake.calls == []

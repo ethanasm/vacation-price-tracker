@@ -471,6 +471,17 @@ def boards_from_solutions(
     return boards
 
 
+def board_answers_picks(offers: object, picks: Sequence[str | None], index: int) -> bool:
+    """Whether a leg's one-ticket fares were searched with the other legs' picks as they are now."""
+    assumes = {str(i): key for i, key in enumerate(picks) if i != index and key}
+    rows = offers if isinstance(offers, list) else []
+    return all(
+        option.get("assumes", {}) == assumes
+        for option in rows
+        if isinstance(option, dict) and option.get("price_kind") == "total"
+    )
+
+
 def _plane_minutes(option: Mapping[str, Any]) -> tuple[str, str, str, str]:
     """A plane across sources: its ends, and its local times to the minute.
 

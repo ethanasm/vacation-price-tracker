@@ -45,6 +45,7 @@ from app.services.ticket_pricing import (
     PriceKind,
     TicketPrice,
     attach_segments,
+    board_answers_picks,
     boards_from_solutions,
     build_board,
     excluded_leg_keys,
@@ -342,7 +343,8 @@ class _BoardTarget:
     ticket_id: str
     legs: list[LegData]
     index: int
-    partial: bool
+    # Its one-ticket fares are all listed, for the other legs' picks as they are now.
+    complete: bool
 
     @property
     def leg(self) -> LegData:
@@ -387,7 +389,6 @@ async def _board_target(trip_id: str, leg_id: str) -> _BoardTarget | None:
         row = await session.get(SnapshotLegOffers, (snapshot_id, leg.id)) if snapshot_id is not None else None
         if snapshot_id is None or row is None:
             return None
-        partial = bool(row.partial)
         legs: list[LegData] = [
             {
                 "leg_id": str(item.id),
@@ -400,7 +401,8 @@ async def _board_target(trip_id: str, leg_id: str) -> _BoardTarget | None:
             for item in ticket_legs
         ]
     index = next(i for i, item in enumerate(legs) if item["leg_id"] == leg_id)
-    return _BoardTarget(snapshot_id, str(ticket.id), legs, index, partial)
+    complete = not row.partial and board_answers_picks(row.offers, [item["picked_key"] for item in legs], index)
+    return _BoardTarget(snapshot_id, str(ticket.id), legs, index, complete)
 
 
 async def _merge_board(
@@ -409,7 +411,9 @@ async def _merge_board(
     """Merge one search's rows into the leg's board under a row lock, and return the board's size.
 
     ``complete`` (the Matrix search) clears ``partial``; the one-way search
-    leaves it, so clients keep waiting for the one-ticket prices.
+    leaves it, so clients keep waiting for the one-ticket prices. Rows
+    searched for picks that have since changed are dropped: the board would
+    pass for complete at the wrong picks' prices.
     """
     search = _search_key(target.ticket_id, target.legs, trip, target.index)
     async with AsyncSessionLocal() as session:
@@ -425,6 +429,29 @@ async def _merge_board(
         ).scalar_one_or_none()
         if row is None:  # pragma: no cover - pruned between the reads; nothing to write over
             return 0
+        picks = dict(
+            (
+                await session.execute(
+                    select(TripLeg.id, TripLeg.picked_key).where(  # type: ignore[call-overload]
+                        TripLeg.ticket_id == uuid.UUID(target.ticket_id), TripLeg.retired_at.is_(None)
+                    )
+                )
+            ).all()
+        )
+        if any(
+            picks.get(uuid.UUID(item["leg_id"])) != item["picked_key"]
+            for i, item in enumerate(target.legs)
+            if i != target.index
+        ):
+            logger.info(
+                "Leg board rows dropped; the picks changed during the search",
+                extra={
+                    "event": "activity.load_leg_board.picks_changed",
+                    "leg_id": target.leg["leg_id"],
+                    "price_kind": kind,
+                },
+            )
+            return len(row.offers) if isinstance(row.offers, list) else 0
         existing = [o for o in row.offers if isinstance(o, dict)] if isinstance(row.offers, list) else []
         board = merge_leg_board(existing, incoming, kind=kind, search=search, keep=target.leg["picked_key"])
         row.offers = board
@@ -443,17 +470,24 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
     open. Its rows join the one-way search's (``load_leg_board_one_way_activity``,
     run beside it), and the board is complete. No board to fill, or a failed
     search: the board is left as it is, still partial, so the user can retry.
-    A board that is already complete is not searched again. A load ahead of
-    time (``ahead``) leaves the owner the calls their daily price check needs.
+    A board already complete for the current picks is not searched again. A
+    load ahead of time (``ahead_of``) stops when its snapshot is no longer the
+    newest, and leaves the owner the calls their daily price check needs.
     """
     trip_id, leg_id = payload["trip_id"], payload["leg_id"]
     target = await _board_target(trip_id, leg_id)
-    if target is None or not target.partial:
+    if target is None or target.complete:
+        return
+    ahead_of = payload.get("ahead_of")
+    if ahead_of and str(target.snapshot_id) != ahead_of:
         return
     picks = target.pins()
     trip = await load_trip_details(trip_id)
-    if payload.get("ahead") and not settings.mock_skiplagged_api:
-        remaining = await spend.provider_calls_remaining(await _owner_subject(trip))
+    if ahead_of and not settings.mock_skiplagged_api:
+        try:
+            remaining = await spend.provider_calls_remaining(await _owner_subject(trip))
+        except BUDGET_STOP_ERRORS as exc:
+            raise _budget_application_error(exc) from exc
         if remaining is not None and remaining < spend.PRICE_CHECK_CALLS:
             logger.info(
                 "Leg board not loaded ahead of time",

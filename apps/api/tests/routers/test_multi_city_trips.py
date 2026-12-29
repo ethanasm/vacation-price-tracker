@@ -216,6 +216,36 @@ async def test_board_load_starts_the_workflow(api, test_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("partial", "assumes", "started"),
+    [(False, {}, 0), (True, {}, 1), (False, {"0": "2027-05-04:UA837"}, 1)],
+    ids=["complete", "partial", "complete for other picks"],
+)
+async def test_board_load_searches_only_a_board_not_complete(api, test_session, monkeypatch, partial, assumes, started):
+    trigger = AsyncMock()
+    monkeypatch.setattr(trip_legs_module, "trigger_leg_board_workflow", trigger)
+    trip = await _create(api, test_session)
+    snapshot = await _snapshot(test_session, trip)
+    leg_id = trip["legs"][1]["id"]
+    option = {"key": "2027-05-18:UA34", "price": "900", "price_kind": "total", "assumes": assumes}
+    test_session.add(
+        SnapshotLegOffers(
+            snapshot_id=snapshot.id,
+            leg_id=uuid.UUID(leg_id),
+            trip_id=snapshot.trip_id,
+            created_at=snapshot.created_at,
+            offers=[option],
+            partial=partial,
+        )
+    )
+    await test_session.commit()
+
+    response = api.post(f"/v1/trips/{trip['id']}/legs/{leg_id}/board")
+
+    assert response.status_code == 202 and trigger.await_count == started
+
+
+@pytest.mark.asyncio
 async def test_board_load_is_only_for_a_multi_city_leg(api, test_session, monkeypatch):
     monkeypatch.setattr(trip_legs_module, "trigger_leg_board_workflow", AsyncMock())
     await _signed_in(api, test_session, "rt-board@example.com")

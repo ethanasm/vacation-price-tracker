@@ -6,7 +6,7 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
+from temporalio.exceptions import ApplicationError
 
 from worker.types import FetchResult, PriceCheckResult, PriceTicketResult, TicketData, TripDetails
 from worker.wf_logging import wf_logger
@@ -184,7 +184,7 @@ class PriceCheckWorkflow:
             return result
 
         if use_tickets:
-            await self._load_boards_ahead(trip_id)
+            await self._load_boards_ahead(trip_id, snapshot_id)
 
         # Evaluate notification rules against the new snapshot. Idempotent on
         # snapshot_id, so this activity is safe to retry (unlike save_snapshot).
@@ -332,7 +332,7 @@ class PriceCheckWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
 
-    async def _load_boards_ahead(self, trip_id: str) -> None:
+    async def _load_boards_ahead(self, trip_id: str, snapshot_id: str) -> None:
         """Start listing the alternatives of each leg Matrix priced with its pick pinned.
 
         One search per leg, side by side, that this run does not wait for: the
@@ -346,18 +346,12 @@ class PriceCheckWorkflow:
         if not leg_ids or not workflow.patched("leg-boards-ahead-v1"):
             return
         for leg_id in leg_ids:
-            try:
-                await workflow.start_child_workflow(
-                    LegBoardWorkflow.run,
-                    {"trip_id": trip_id, "leg_id": leg_id, "ahead": True},
-                    id=leg_board_ahead_workflow_id(leg_id),
-                    parent_close_policy=workflow.ParentClosePolicy.ABANDON,
-                )
-            except WorkflowAlreadyStartedError:
-                wf_logger(logger).info(
-                    "Leg board already loading",
-                    extra={"event": "workflow.price_check.board_ahead_running", "trip_id": trip_id, "leg_id": leg_id},
-                )
+            await workflow.start_child_workflow(
+                LegBoardWorkflow.run,
+                {"trip_id": trip_id, "leg_id": leg_id, "ahead_of": snapshot_id},
+                id=leg_board_ahead_workflow_id(leg_id, snapshot_id),
+                parent_close_policy=workflow.ParentClosePolicy.ABANDON,
+            )
 
     async def _reprice_changed_picks(
         self,

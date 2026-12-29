@@ -158,8 +158,8 @@ only skips it, and it is skipped when the owner has fewer than
 `PRICE_CHECK_CALLS` calls left, so opening legs never costs the daily price
 check. Then, on the Matrix queue, `load_leg_board_activity` runs one Matrix
 search with that leg open and the others pinned to their picks; its rows are
-one-ticket `total`s and complete the board. Matrix always lands last, so the
-board is never marked complete before both have written. A flight Matrix
+one-ticket `total`s and complete the board. Rows searched for
+picks that changed meanwhile are dropped, one-way and Matrix alike. A flight Matrix
 prices is listed once, at its total; each kind is capped at
 `BOARD_MAX_OPTIONS` on its own, so a full Matrix list never pushes out the
 one-way rows. Matrix drops a flight with the same fare and first flight as
@@ -180,12 +180,13 @@ took 0.4s live for 15 solutions after a 43s search). Past that, or with too
 little of the activity left, the board is written with the search's times.
 
 After it saves, `PriceCheckWorkflow` starts a `LegBoardWorkflow` for every
-leg Matrix priced with its pick pinned (`ahead: true`, id
-`leg-board-ahead-{leg_id}`, abandoned so the price check doesn't wait;
+leg Matrix priced with its pick pinned (`ahead_of`, that
+snapshot; id `leg-board-ahead-{leg_id}-{snapshot_id}`, abandoned so the price check doesn't wait;
 `workflow.patched("leg-boards-ahead-v1")`), so the list is usually there when
 the leg is opened. It runs the Matrix search alone (Google's daily calls are
-few, and opening the leg asks for them), skips a board the save already
-completed, and is skipped when the owner has fewer than `PRICE_CHECK_CALLS`
+few, and opening the leg asks for them), queues behind the searches someone
+waits for (`AHEAD_PRIORITY`), does nothing for a board already complete or a
+snapshot no longer the newest, and is skipped when the owner has fewer than `PRICE_CHECK_CALLS`
 calls left. Opening the leg while it runs starts the usual load beside it.
 
 `LegOneWayWorkflow` (same module, id `leg-one-way-{ticket_id}`, started by
