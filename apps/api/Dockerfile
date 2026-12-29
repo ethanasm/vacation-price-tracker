@@ -38,7 +38,7 @@ FROM base AS production
 COPY pyproject.toml uv.lock ./
 # Install the exact versions in uv.lock, the ones CI tested. A plain
 # `uv pip install -e .` ignores the lock and takes the newest release of everything.
-RUN uv export --frozen --no-emit-project --quiet -o /tmp/requirements.txt \
+RUN uv export --frozen --no-dev --no-emit-project --quiet -o /tmp/requirements.txt \
     && uv pip install --system -r /tmp/requirements.txt \
     && uv pip install --system --no-deps -e . \
     && rm /tmp/requirements.txt

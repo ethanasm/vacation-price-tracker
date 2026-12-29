@@ -37,7 +37,7 @@ async def test_unsubscribe_valid_token_disables_emails(client, test_session):
 
 @pytest.mark.asyncio
 async def test_unsubscribe_head_request_changes_nothing(client, test_session):
-    """Mail scanners probe links with HEAD, and newer FastAPI answers HEAD on GET routes."""
+    """Mail scanners probe links with HEAD, and FastAPI 0.170 and later answers HEAD on GET routes."""
     user = await _create_user(test_session)
     token = make_unsubscribe_token(str(user.id))
 
