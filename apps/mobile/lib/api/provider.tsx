@@ -1,6 +1,6 @@
 /**
- * Creates the REST client once and binds its getToken/refresh to useAuth(),
- * via refs so the client isn't recreated on every token change. P3 screens
+ * Creates the REST client once and binds its getToken/refresh to useAuth().
+ * `getToken` is stable and always current; `refresh` goes through a ref. P3 screens
  * call useApiClient().listTrips() etc.
  */
 import React from 'react';
@@ -12,22 +12,18 @@ import { createApiClient, type ApiClient } from './client';
 const ApiClientContext = React.createContext<ApiClient | null>(null);
 
 export function ApiClientProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
-  const { token, refresh } = useAuth();
-  const tokenRef = React.useRef<string | null>(token);
+  const { getToken, refresh } = useAuth();
   const refreshRef = React.useRef(refresh);
-  React.useEffect(() => {
-    tokenRef.current = token;
-  }, [token]);
   React.useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh]);
 
   const [client] = React.useState<ApiClient>(() => {
     // Bind telemetry to the same session so relayed events carry the user.
-    configureTelemetry({ getToken: () => tokenRef.current });
+    configureTelemetry({ getToken });
     return createApiClient({
       baseUrl: API_URL,
-      getToken: () => tokenRef.current,
+      getToken,
       refresh: () => refreshRef.current(),
     });
   });

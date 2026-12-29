@@ -1055,3 +1055,29 @@ test('refreshTrip carries the price check limit and its retry_after', async () =
     (err: unknown) => err instanceof ApiError && err.limit === 'price_checks' && err.retryAfter === 7200,
   );
 });
+
+test('the device token is registered with POST and removed with DELETE, both with a body', async () => {
+  const seen: { url: string; method?: string; body: unknown; auth: string | null }[] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seen.push({
+        url: String(url),
+        method: init?.method,
+        body: JSON.parse(String(init?.body)),
+        auth: new Headers(init?.headers).get('authorization'),
+      });
+      return init?.method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse({});
+    },
+  });
+  const body = { expo_push_token: 'ExponentPushToken[a]', platform: 'ios' };
+  await client.registerDeviceToken(body);
+  await client.unregisterDeviceToken(body);
+  const url = 'https://api.test/v1/notifications/device-token';
+  assert.deepEqual(seen, [
+    { url, method: 'POST', body, auth: 'Bearer jwt' },
+    { url, method: 'DELETE', body, auth: 'Bearer jwt' },
+  ]);
+});

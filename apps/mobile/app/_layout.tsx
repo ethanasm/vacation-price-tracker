@@ -1,24 +1,24 @@
 /**
  * Root layout — provider chain for the whole app.
  *   GestureHandlerRootView → SafeAreaProvider → ThemeProvider → AuthProvider
- *   → QueryClientProvider → ApiClientProvider → Stack
+ *   → QueryClientProvider → ApiClientProvider → PushRegistrationProvider → Stack
  * Fonts are loaded before the first paint (splash held up). The auth gate
  * redirects signed-out users to (auth)/sign-in.
  */
 import React from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import * as Notifications from 'expo-notifications';
 
 import { ThemeProvider } from '@/lib/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { useAppFonts } from '@/lib/fonts';
 import { ApiClientProvider } from '@/lib/api/provider';
-import { configureNotificationHandler, DISMISS_ACTION_ID } from '@/lib/notifications';
+import { configureNotificationHandler } from '@/lib/notifications';
+import { NotificationTapHandler, PushRegistrationProvider } from '@/components/push-registration';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -43,6 +43,7 @@ export default function RootLayout(): React.JSX.Element | null {
           <AuthProvider>
             <Providers>
               <AuthGate />
+              <NotificationTapHandler />
               {/* Dark content in both schemes: the status bar sits over the
                   yellow sign band, which keeps its light colours in dark. A
                   fixed style, deliberately not "auto" (which would follow the
@@ -60,7 +61,9 @@ function Providers({ children }: { children: React.ReactNode }): React.JSX.Eleme
   const [queryClient] = React.useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
-      <ApiClientProvider>{children}</ApiClientProvider>
+      <ApiClientProvider>
+        <PushRegistrationProvider>{children}</PushRegistrationProvider>
+      </ApiClientProvider>
     </QueryClientProvider>
   );
 }
@@ -73,27 +76,26 @@ function AuthGate(): React.JSX.Element {
   const { user, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   React.useEffect(() => {
     if (isLoading) return;
     const inAuthGroup = segments[0] === '(auth)';
     if (!user && !inAuthGroup) {
+      // replace() alone swaps only the top screen, leaving this account's
+      // screens under the next one's, a swipe back away.
+      if (router.canDismiss()) router.dismissAll();
       router.replace('/(auth)/sign-in');
     } else if (user && inAuthGroup) {
       router.replace('/(tabs)');
     }
   }, [user, isLoading, segments, router]);
 
-  // Tapping a price-drop notification (or its Android "View trip" action)
-  // deep-links into that trip; the "Dismiss" action just clears the card.
+  // However the session ended, the next account must not see its cached trips.
+  const signedOut = !isLoading && !user;
   React.useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      if (response.actionIdentifier === DISMISS_ACTION_ID) return;
-      const tripId = response.notification.request.content.data?.tripId;
-      if (typeof tripId === 'string' && tripId) router.push(`/trip/${tripId}`);
-    });
-    return () => sub.remove();
-  }, [router]);
+    if (signedOut) queryClient.clear();
+  }, [signedOut, queryClient]);
 
   return (
     <Stack screenOptions={{ headerShown: false, gestureEnabled: true }}>

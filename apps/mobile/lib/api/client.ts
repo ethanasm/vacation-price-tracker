@@ -38,6 +38,8 @@ export type PurchaseCreate = components['schemas']['PurchaseCreate'];
 /** How the trip's alert applies now that a side is bought (read-time, display only). */
 export type AlertAdjustment = components['schemas']['AlertAdjustment'];
 
+export type DeviceTokenRegister = components['schemas']['DeviceTokenRegister'];
+
 export type InsightsResponse = components['schemas']['InsightsResponse'];
 export type TripInsight = components['schemas']['TripInsight'];
 export type SideInsight = components['schemas']['SideInsight'];
@@ -97,6 +99,10 @@ export interface ApiClient {
   loadLegBoard(tripId: string, legId: string): Promise<void>;
   /** List the one-way fares of every leg on this multi-city leg's ticket (202, in the background). */
   loadLegOneWay(tripId: string, legId: string): Promise<void>;
+  /** Register this device's Expo push token for the signed-in user (upsert). */
+  registerDeviceToken(body: DeviceTokenRegister): Promise<void>;
+  /** Stop pushes to this device; a no-op when it isn't registered. */
+  unregisterDeviceToken(body: DeviceTokenRegister): Promise<void>;
   /** Permanently delete the signed-in account and everything tied to it. */
   deleteAccount(): Promise<void>;
   listFeatureFlags(): Promise<FeatureFlagItem[]>;
@@ -225,6 +231,17 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     const res = await request(path, init);
     await ensureOk(res, path);
     return (await res.json()) as T;
+  }
+
+  /** POST registers, DELETE unregisters; both take the same body. */
+  async function deviceToken(method: 'POST' | 'DELETE', body: DeviceTokenRegister): Promise<void> {
+    const path = '/v1/notifications/device-token';
+    const res = await request(path, {
+      method,
+      headers: buildHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    await ensureOk(res, path);
   }
 
   /** A pick or grouping change answers with the whole trip detail, re-priced. */
@@ -445,6 +462,14 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       const path = `/v1/trips/${encodeURIComponent(tripId)}/legs/${encodeURIComponent(legId)}/one-way`;
       const res = await request(path, { method: 'POST', headers: buildHeaders() });
       await ensureOk(res, path);
+    },
+
+    async registerDeviceToken(body) {
+      await deviceToken('POST', body);
+    },
+
+    async unregisterDeviceToken(body) {
+      await deviceToken('DELETE', body);
     },
 
     async deleteAccount() {

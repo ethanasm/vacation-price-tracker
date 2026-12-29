@@ -91,3 +91,18 @@ async def test_update_preferences_empty_body_changes_nothing(client_with_csrf, t
     body = response.json()
     assert body["email_notifications_enabled"] is True
     assert body["push_notifications_enabled"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_me_exposes_push_notifications_enabled(client_with_csrf, test_session, enabled):
+    """The mobile Settings toggle reads its state from here."""
+    user = await _create_user(test_session)
+    user.push_notifications_enabled = enabled
+    test_session.add(user)
+    await test_session.commit()
+    _authorize(client_with_csrf, user)
+
+    response = client_with_csrf.get("/v1/auth/me")
+
+    assert response.json()["push_notifications_enabled"] is enabled
