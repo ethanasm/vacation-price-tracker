@@ -846,3 +846,22 @@ async def test_mock_mode_lists_one_way_fares_without_the_network(board_db, fake,
     await mp.load_leg_board_one_way_activity({"trip_id": trip_id, "leg_id": ret_id})
     (row,) = await _board_row(board_db, ret_id)
     assert one_way.calls == [] and row.offers and {o["price_kind"] for o in row.offers} == {"one_way"}
+
+
+async def test_a_complete_board_is_not_searched_again(board_db, fake):
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id})
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead": True})
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize(("spare", "searches"), [(-1, 0), (0, 1)])
+async def test_a_load_ahead_leaves_the_owner_their_daily_price_check(board_db, fake, monkeypatch, spare, searches):
+    from app.core import spend
+
+    remaining = AsyncMock(return_value=spend.PRICE_CHECK_CALLS + spare)
+    monkeypatch.setattr(mp.spend, "provider_calls_remaining", remaining)
+    trip_id, out_id, _ = await _multi_city_trip(board_db)
+    await mp.load_leg_board_activity({"trip_id": trip_id, "leg_id": out_id, "ahead": True})
+    (row,) = await _board_row(board_db, out_id)
+    assert len(fake.calls) == searches and row.partial is (searches == 0)

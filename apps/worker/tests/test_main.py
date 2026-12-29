@@ -144,7 +144,7 @@ async def test_the_default_role_serves_both_queues(monkeypatch):
 
     queues, matrix, schedules = await _run_role(monkeypatch, "all")
     assert queues == [worker_main.settings.temporal_task_queue, MATRIX_TASK_QUEUE]
-    assert matrix["max_concurrent_activities"] == 1
+    assert matrix["max_concurrent_activities"] == 4
     assert matrix["activities"] == [price_multi_city_ticket_activity, load_leg_board_activity]
     assert "workflows" not in matrix and schedules == ["refresh", "health"]
 
@@ -172,7 +172,7 @@ async def test_the_matrix_role_serves_only_matrix_and_creates_no_schedules(monke
     from worker.queues import MATRIX_TASK_QUEUE
 
     queues, matrix, schedules = await _run_role(monkeypatch, "matrix")
-    assert queues == [MATRIX_TASK_QUEUE] and matrix["max_concurrent_activities"] == 1
+    assert queues == [MATRIX_TASK_QUEUE] and matrix["max_concurrent_activities"] == 4
     assert schedules == []
 
 

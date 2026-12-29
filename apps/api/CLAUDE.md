@@ -452,6 +452,8 @@ text carries Matrix's own reason. Each search is charged with
 `charge_provider_call("matrix")` before it is sent (per-user
 `PROVIDER_DAILY_CALLS_PER_USER`, then the global `matrix_calls` backstop); a
 refusal raises the spend error, not `MatrixError`.
+One page lists up to `MATRIX_PAGE_SIZE` (500) solutions: a three-flight trip had
+276, and a page of 100 dropped whole flights from the boards.
 A search lists only each slice's first departure and last arrival. Each
 flight's own airports, local times and duration come from Matrix's booking
 details: `POST /v1/summarize` with the `bookingDetails` summarizer, the

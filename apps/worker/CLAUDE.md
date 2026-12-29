@@ -128,8 +128,14 @@ Auto-expires trips past their travel dates (`expire_past_trips`).
 ### ITA Matrix queue and LegBoardWorkflow
 Multi-city tickets are priced by ITA Matrix (see `apps/api/CLAUDE.md`). Its
 activities run on their own task queue, `{TEMPORAL_TASK_QUEUE}-matrix`
-(`worker/queues.py`), served by one worker with one activity slot, so the
-server sends Matrix one search at a time. `WORKER_ROLE` picks what a worker
+(`worker/queues.py`), served by one worker with `MATRIX_MAX_SEARCHES`
+(4) activity slots, so the server sends Matrix at most four searches at once.
+A search takes 20 to 55 seconds whatever it asks for: one exact flight pair
+takes as long as an open trip, and changing request options made no clear
+difference (2026-12-29). Four sent together did not slow each other. So speed comes
+from searching side by side and before the user asks. A wide search can't stand
+in for a pinned one: on a three-flight trip it listed the same flights at
+$4,585 that the pinned search sold for $3,462. `WORKER_ROLE` picks what a worker
 process serves: `all` (dev and tests), `main` (everything but Matrix) or
 `matrix` (the Matrix queue only). Production runs both: `worker` with `main`,
 and `worker-matrix` with `matrix` on the **host network**, reaching Postgres,
@@ -169,9 +175,18 @@ either Matrix search the activity makes one more, best-effort call for the
 booking details of the solutions behind the board's options, so each flight
 carries its own airports and times (`_with_segments` in
 `activities/matrix_pricing.py`). That call shares the search's activity and so
-holds the one Matrix slot, but for at most `DETAILS_TIMEOUT_SECONDS` (5s; it
+holds its Matrix slot, but for at most `DETAILS_TIMEOUT_SECONDS` (5s; it
 took 0.4s live for 15 solutions after a 43s search). Past that, or with too
 little of the activity left, the board is written with the search's times.
+
+After it saves, `PriceCheckWorkflow` starts a `LegBoardWorkflow` for every
+leg Matrix priced with its pick pinned (`ahead: true`, id
+`leg-board-ahead-{leg_id}`, abandoned so the price check doesn't wait;
+`workflow.patched("leg-boards-ahead-v1")`), so the list is usually there when
+the leg is opened. It runs the Matrix search alone (Google's daily calls are
+few, and opening the leg asks for them), skips a board the save already
+completed, and is skipped when the owner has fewer than `PRICE_CHECK_CALLS`
+calls left. Opening the leg while it runs starts the usual load beside it.
 
 `LegOneWayWorkflow` (same module, id `leg-one-way-{ticket_id}`, started by
 `POST /v1/trips/{id}/legs/{leg}/one-way`) runs `load_leg_board_one_way_activity`

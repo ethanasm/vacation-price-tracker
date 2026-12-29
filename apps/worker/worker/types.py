@@ -79,6 +79,8 @@ class LegBoardData(TypedDict):
 class LoadLegBoardInput(TypedDict):
     trip_id: str
     leg_id: str
+    # True when a price check loads the board before anyone opens the leg.
+    ahead: NotRequired[bool]
 
 
 class LoadLegOneWayInput(TypedDict):

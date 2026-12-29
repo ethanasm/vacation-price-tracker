@@ -1,15 +1,16 @@
 """Multi-city tickets, priced by ITA Matrix.
 
 These activities run on the Matrix task queue (``worker.queues``), served by
-one worker with one activity slot, so the server sends Matrix one search at a
-time. In production that worker runs in its own container on the host's
-network: Matrix keeps a connection silent for up to a minute while it searches,
-and the Docker bridge on the WSL host drops connections that sit idle that long.
+one worker with ``MATRIX_MAX_SEARCHES`` activity slots, so the server sends
+Matrix only a few searches at once. In production that worker runs in its own
+container on the host's network: Matrix keeps a connection silent for up to a
+minute while it searches, and the Docker bridge on the WSL host drops
+connections that sit idle that long.
 
 ``price_multi_city_ticket_activity`` prices a ticket from one search with the
 picked legs pinned. ``load_leg_board_activity`` lists a leg's alternatives,
-which that search could not (a pinned leg has one option), when the user opens
-the leg.
+which that search could not (a pinned leg has one option): right after the
+price check, and when the user opens a leg that is still partial.
 
 After either search, one more call asks Matrix for the booking details of the
 solutions behind the boards' options, so every flight on a board carries its
@@ -165,7 +166,7 @@ async def _with_segments(
     as the search listed them. Nothing is asked in mock mode. The call shares
     the search's activity, so it is cut off before that activity's limit: a
     slow details call must not cost the price the search already found, and
-    it holds the one Matrix slot for at most a few seconds.
+    it holds its Matrix slot for at most a few seconds.
     """
     if settings.mock_skiplagged_api or not solutions:
         return list(solutions)
@@ -341,6 +342,7 @@ class _BoardTarget:
     ticket_id: str
     legs: list[LegData]
     index: int
+    partial: bool
 
     @property
     def leg(self) -> LegData:
@@ -382,8 +384,10 @@ async def _board_target(trip_id: str, leg_id: str) -> _BoardTarget | None:
                 .limit(1)
             )
         ).scalar_one_or_none()
-        if snapshot_id is None or await session.get(SnapshotLegOffers, (snapshot_id, leg.id)) is None:
+        row = await session.get(SnapshotLegOffers, (snapshot_id, leg.id)) if snapshot_id is not None else None
+        if snapshot_id is None or row is None:
             return None
+        partial = bool(row.partial)
         legs: list[LegData] = [
             {
                 "leg_id": str(item.id),
@@ -396,7 +400,7 @@ async def _board_target(trip_id: str, leg_id: str) -> _BoardTarget | None:
             for item in ticket_legs
         ]
     index = next(i for i, item in enumerate(legs) if item["leg_id"] == leg_id)
-    return _BoardTarget(snapshot_id, str(ticket.id), legs, index)
+    return _BoardTarget(snapshot_id, str(ticket.id), legs, index, partial)
 
 
 async def _merge_board(
@@ -439,13 +443,27 @@ async def load_leg_board_activity(payload: LoadLegBoardInput) -> None:
     open. Its rows join the one-way search's (``load_leg_board_one_way_activity``,
     run beside it), and the board is complete. No board to fill, or a failed
     search: the board is left as it is, still partial, so the user can retry.
+    A board that is already complete is not searched again. A load ahead of
+    time (``ahead``) leaves the owner the calls their daily price check needs.
     """
     trip_id, leg_id = payload["trip_id"], payload["leg_id"]
     target = await _board_target(trip_id, leg_id)
-    if target is None:
+    if target is None or not target.partial:
         return
     picks = target.pins()
     trip = await load_trip_details(trip_id)
+    if payload.get("ahead") and not settings.mock_skiplagged_api:
+        remaining = await spend.provider_calls_remaining(await _owner_subject(trip))
+        if remaining is not None and remaining < spend.PRICE_CHECK_CALLS:
+            logger.info(
+                "Leg board not loaded ahead of time",
+                extra={
+                    "event": "activity.load_leg_board.ahead_skipped",
+                    "trip_id": trip_id,
+                    "reason": "price_check_reserve",
+                },
+            )
+            return
     try:
         solutions = await _search(trip, target.legs, picks)
     except BUDGET_STOP_ERRORS as exc:

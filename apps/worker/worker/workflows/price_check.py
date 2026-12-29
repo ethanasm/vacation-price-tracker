@@ -6,7 +6,7 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
 
 from worker.types import FetchResult, PriceCheckResult, PriceTicketResult, TicketData, TripDetails
 from worker.wf_logging import wf_logger
@@ -35,6 +35,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from worker.activities.ticket_pricing import price_ticket_activity
     from worker.queues import MATRIX_TASK_QUEUE, MATRIX_TICKET_DEADLINE
+    from worker.workflows.leg_board import LegBoardWorkflow, leg_board_ahead_workflow_id
 
 # Route insights go through FastFlightsClient._fetch_page: up to 3 Google
 # fetches, each capped by FETCH_TIMEOUT_SECONDS (10s), with 1s + 2s backoff
@@ -182,6 +183,9 @@ class PriceCheckWorkflow:
             )
             return result
 
+        if use_tickets:
+            await self._load_boards_ahead(trip_id)
+
         # Evaluate notification rules against the new snapshot. Idempotent on
         # snapshot_id, so this activity is safe to retry (unlike save_snapshot).
         await workflow.execute_activity(
@@ -327,6 +331,33 @@ class PriceCheckWorkflow:
             start_to_close_timeout=PRICE_TICKET_TIMEOUT,
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
+
+    async def _load_boards_ahead(self, trip_id: str) -> None:
+        """Start listing the alternatives of each leg Matrix priced with its pick pinned.
+
+        One search per leg, side by side, that this run does not wait for: the
+        user finds the list filled instead of waiting up to a minute for it.
+        The load itself skips a board the save already completed.
+        """
+        leg_ids = [
+            board["leg_id"] for result in self._ticket_results for board in result["boards"] if board.get("partial")
+        ]
+        # Patched: asked only with a partial board, which only Matrix tickets have.
+        if not leg_ids or not workflow.patched("leg-boards-ahead-v1"):
+            return
+        for leg_id in leg_ids:
+            try:
+                await workflow.start_child_workflow(
+                    LegBoardWorkflow.run,
+                    {"trip_id": trip_id, "leg_id": leg_id, "ahead": True},
+                    id=leg_board_ahead_workflow_id(leg_id),
+                    parent_close_policy=workflow.ParentClosePolicy.ABANDON,
+                )
+            except WorkflowAlreadyStartedError:
+                wf_logger(logger).info(
+                    "Leg board already loading",
+                    extra={"event": "workflow.price_check.board_ahead_running", "trip_id": trip_id, "leg_id": leg_id},
+                )
 
     async def _reprice_changed_picks(
         self,

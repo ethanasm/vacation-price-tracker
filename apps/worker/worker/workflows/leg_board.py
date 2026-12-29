@@ -1,9 +1,11 @@
 """List a multi-city leg's alternatives when the user opens it.
 
 LegBoardWorkflow fills one partial leg: its one-way fares, then Matrix's one-ticket
-totals. LegOneWayWorkflow lists the one-way fares of a ticket's legs whose boards
-have none yet, so every leg shows the flights sold separately beside the ones on
-one ticket, and their separate-ticket totals can be counted.
+totals. After a price check it also runs ahead of time for each leg left partial
+(``ahead``), with the Matrix search alone, so opening the leg seldom waits.
+LegOneWayWorkflow lists the one-way fares of a ticket's legs whose boards have
+none yet, so every leg shows the flights sold separately beside the ones on one
+ticket, and their separate-ticket totals can be counted.
 """
 
 from __future__ import annotations
@@ -32,14 +34,21 @@ def leg_board_workflow_id(leg_id: str) -> str:
     return f"leg-board-{leg_id}"
 
 
+def leg_board_ahead_workflow_id(leg_id: str) -> str:
+    """A load ahead of time: its own id, so opening the leg meanwhile still lists its one-way fares at once."""
+    return f"leg-board-ahead-{leg_id}"
+
+
 @workflow.defn
 class LegBoardWorkflow:
     @workflow.run
     async def run(self, payload: LoadLegBoardInput) -> None:
         # Patched: runs started before the one-way search replay the Matrix search alone.
-        if workflow.patched("leg-board-one-way-v1"):
+        # A load ahead of time skips it too: opening the leg asks for those
+        # (LegOneWayWorkflow, seconds), and Google's daily calls are few.
+        if not payload.get("ahead") and workflow.patched("leg-board-one-way-v1"):
             # The leg's one-way fares first (seconds, on this queue), so the
-            # Matrix search (up to a minute, one at a time on its own queue)
+            # Matrix search (up to a minute, on its own queue)
             # always lands last and its rows complete the board.
             try:
                 await workflow.execute_activity(

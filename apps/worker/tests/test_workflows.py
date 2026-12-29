@@ -1211,3 +1211,83 @@ async def test_one_legs_failed_one_way_search_does_not_stop_the_others(monkeypat
     monkeypatch.setattr(leg_board_module.workflow, "logger", logging.getLogger("leg-one-way-test"))
     await LegOneWayWorkflow().run({"trip_id": "t", "leg_ids": ["l1", "l2"]})
     assert ran == ["l2"]
+
+
+def _partial_boards_run(monkeypatch, *, patched=True, running=()):
+    """A price check whose multi-city ticket left two legs partial; returns the board loads it started."""
+    import worker.workflows.price_check as price_check_module
+    from temporalio.exceptions import WorkflowAlreadyStartedError
+    from worker.activities.matrix_pricing import price_multi_city_ticket_activity
+
+    captured: dict = {}
+    trip = _ticket_trip(tickets=[_ticket("t-1", "multi_city"), _ticket("t-2")])
+    activities = _multi_city_activities([trip, trip], captured)
+    boards = [
+        {"leg_id": "leg-a", "offers": [{"key": "k"}], "partial": True},
+        {"leg_id": "leg-b", "offers": [{"key": "k"}, {"key": "j"}], "partial": False},
+        {"leg_id": "leg-c", "offers": [{"key": "k"}], "partial": True},
+    ]
+    activities.handlers[price_multi_city_ticket_activity] = lambda *_a, **_k: {
+        **_ticket_result("t-1"),
+        "boards": boards,
+    }
+    started: list = []
+
+    async def start(_run, payload, **kwargs):
+        if payload["leg_id"] in running:
+            raise WorkflowAlreadyStartedError(kwargs["id"], "LegBoardWorkflow")
+        started.append((payload, kwargs))
+
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", activities)
+    monkeypatch.setattr(price_check_module.workflow, "start_child_workflow", start)
+    monkeypatch.setattr(
+        price_check_module.workflow, "patched", lambda patch_id: patched or patch_id != "leg-boards-ahead-v1"
+    )
+    return started, captured
+
+
+@pytest.mark.asyncio
+async def test_a_price_check_loads_partial_leg_boards_ahead(monkeypatch):
+    from temporalio import workflow
+
+    started, captured = _partial_boards_run(monkeypatch)
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert [payload for payload, _ in started] == [
+        {"trip_id": "trip-tickets", "leg_id": "leg-a", "ahead": True},
+        {"trip_id": "trip-tickets", "leg_id": "leg-c", "ahead": True},
+    ]
+    assert [kwargs["id"] for _, kwargs in started] == ["leg-board-ahead-leg-a", "leg-board-ahead-leg-c"]
+    # The loads outlive the price check, which does not wait for them.
+    assert all(k["parent_close_policy"] == workflow.ParentClosePolicy.ABANDON for _, k in started)
+    assert captured["evaluations"] == ["snap-1"]
+
+
+@pytest.mark.asyncio
+async def test_a_board_already_loading_ahead_does_not_stop_the_others(monkeypatch):
+    started, captured = _partial_boards_run(monkeypatch, running=("leg-a",))
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert [payload["leg_id"] for payload, _ in started] == ["leg-c"] and captured["evaluations"] == ["snap-1"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_from_before_boards_loaded_ahead_starts_none(monkeypatch):
+    started, _ = _partial_boards_run(monkeypatch, patched=False)
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert started == []
+
+
+@pytest.mark.asyncio
+async def test_a_board_loaded_ahead_runs_the_matrix_search_alone(monkeypatch):
+    import worker.workflows.leg_board as leg_board_module
+    from worker.activities.matrix_pricing import load_leg_board_activity
+    from worker.workflows.leg_board import LegBoardWorkflow
+
+    ran = []
+
+    async def fake(activity, _payload, **_kwargs):
+        ran.append(activity)
+
+    monkeypatch.setattr(leg_board_module.workflow, "execute_activity", fake)
+    monkeypatch.setattr(leg_board_module.workflow, "patched", lambda _id: True)
+    await LegBoardWorkflow().run({"trip_id": "t", "leg_id": "l", "ahead": True})
+    assert ran == [load_leg_board_activity]
