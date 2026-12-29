@@ -12,6 +12,7 @@ from app.clients.fast_flights import FastFlightsClient, fast_flights_client
 from app.clients.kiwi import KiwiClient, kiwi_client
 from app.clients.skiplagged import SkiplaggedClient, skiplagged_client
 from app.core.app_settings import AppSettings, set_app_setting
+from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
 from app.services.flight_provider import (
     CAPABILITIES,
     FLIGHT_PROVIDERS,
@@ -136,6 +137,30 @@ def test_dropped_constraint_names_are_code_defined_not_request_values():
     with patch.dict(CAPABILITIES, {"incapable": incapable}):
         injected = _request(cabin="business\nWARNING fake log line")
         assert dropped_constraints("incapable", injected) == ("cabin",)
+
+
+@pytest.mark.anyio
+async def test_one_ticket_leaves_out_fares_marked_as_several():
+    def flight(separate: bool) -> FlightSearchFlight:
+        return FlightSearchFlight(
+            departure_airport="SFO", arrival_airport="JFK", price_amount="100", provider="skiplagged", separate_tickets=separate
+        )
+
+    class Client:
+        asked: dict = {}
+
+        async def search_flights(self, **kwargs):
+            Client.asked = kwargs
+            return FlightSearchResult(
+                flights=[flight(True), flight(False)], origin="SFO", destination="JFK", departure_date="2026-09-01", provider="x"
+            )
+
+    for provider in (PROVIDER_SKIPLAGGED, PROVIDER_KIWI):
+        result = await search_flights(provider, _request(one_ticket=True), client_factory=lambda _n: Client())
+        assert [f.separate_tickets for f in result.flights] == [False]
+        # Kiwi does not mark them, so it is asked to leave self-transfers out.
+        assert Client.asked.get("self_transfer") is (False if provider == PROVIDER_KIWI else None)
+    assert len((await search_flights(PROVIDER_KIWI, _request(), client_factory=lambda _n: Client())).flights) == 2
 
 
 def test_dispatch_kwargs_bind_against_every_real_client_signature():

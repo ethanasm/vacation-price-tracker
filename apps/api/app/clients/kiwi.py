@@ -405,6 +405,7 @@ class KiwiClient:
         limit: int = 75,
         offset: int = 0,
         cabin: str | None = None,
+        self_transfer: bool = True,
     ) -> FlightSearchResult:
         """Search for flights via the Kiwi MCP.
 
@@ -422,6 +423,7 @@ class KiwiClient:
             offset: Pagination offset (client-side slice).
             cabin: CabinClass value ("economy", "premium_economy", "business",
                 "first"); mapped to Kiwi's M/W/C/F codes.
+            self_transfer: False leaves out connections made of separate tickets.
 
         Returns:
             FlightSearchResult with normalized flight data (provider="kiwi").
@@ -439,6 +441,8 @@ class KiwiClient:
         kiwi_cabin = CABIN_CLASS_TO_KIWI.get(cabin or "")
         if kiwi_cabin:
             params["cabinClass"] = kiwi_cabin
+        if not self_transfer:
+            params["allow_self_transfer"] = False
 
         try:
             response = await self._call_mcp("search-flight", params)
@@ -500,6 +504,7 @@ class KiwiClient:
         limit: int = 100,
         max_pages: int = 4,  # noqa: ARG002 - interface compatibility; Kiwi has no pagination
         cabin: str | None = None,
+        self_transfer: bool = True,
     ) -> FlightSearchResult:
         """Search for flights (full set for tracking).
 
@@ -535,6 +540,7 @@ class KiwiClient:
                     limit=limit,
                     offset=0,
                     cabin=cabin,
+                    self_transfer=self_transfer,
                 )
             except KiwiMCPError:
                 # A coverage/retry query failing must not discard pairings an

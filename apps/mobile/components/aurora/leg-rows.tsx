@@ -24,6 +24,8 @@ import {
   shownOption,
   ticketHeading,
   ticketPriceShown,
+  TRACK_TWO_TICKETS_TEXT,
+  twoTicketNote,
   type FlightSegment,
   type LegOption,
   type LegRowState,
@@ -233,19 +235,42 @@ export function LegRows({
       {shared.map(({ ticket, price }) => {
         const heading = ticketHeading(ticket, legs);
         const tag = price && price !== 'Pricing' ? providerTag(ticket) : null;
+        const two = twoTicketNote(ticket, formatMoneyString, airlineName);
         return (
-          <View
-            key={ticket.id}
-            testID={`ticket-price-${ticket.position}`}
-            accessible
-            accessibilityLabel={[heading, price, tag].filter(Boolean).join(', ')}
-            style={styles.ticket}
-          >
-            <Text style={[styles.small, styles.flex, muted]}>{heading}</Text>
-            {price ? (
-              <View style={styles.ticketPrice}>
-                <Text style={[styles.amount, price === 'Pricing' ? muted : strong]}>{price}</Text>
-                {tag ? <Text style={[styles.small, muted]}>{tag}</Text> : null}
+          <View key={ticket.id} style={styles.list}>
+            <View
+              testID={`ticket-price-${ticket.position}`}
+              accessible
+              accessibilityLabel={[heading, price, tag].filter(Boolean).join(', ')}
+              style={styles.ticket}
+            >
+              <Text style={[styles.small, styles.flex, muted]}>{heading}</Text>
+              {price ? (
+                <View style={styles.ticketPrice}>
+                  <Text style={[styles.amount, price === 'Pricing' ? muted : strong]}>{price}</Text>
+                  {tag ? <Text style={[styles.small, muted]}>{tag}</Text> : null}
+                </View>
+              ) : null}
+            </View>
+            {two ? (
+              <View
+                testID={`two-tickets-${ticket.position}`}
+                style={[
+                  styles.frame,
+                  styles.twoTickets,
+                  { borderColor: c.line, borderRadius: tokens.radius.panel, backgroundColor: c.surface },
+                ]}
+              >
+                <View accessible accessibilityLabel={`${two.headline}. ${two.detail}`}>
+                  <Text style={[styles.body, strong]}>{two.headline}</Text>
+                  <Text style={[styles.small, muted]}>{two.detail}</Text>
+                </View>
+                <LinkButton
+                  testID={`track-two-tickets-${ticket.position}`}
+                  label={TRACK_TWO_TICKETS_TEXT}
+                  disabled={busyLegId !== null}
+                  onPress={() => onGrouping(two.legId, true)}
+                />
               </View>
             ) : null}
           </View>
@@ -329,7 +354,7 @@ export function LegRows({
                 <LinkButton label="Try again" onPress={onRetry} />
               </View>
             ) : null}
-            {state === 'not_on_one_ticket' && grouping === 'split' ? (
+            {state === 'not_on_one_ticket' && grouping === 'split' && !ticket?.two_tickets ? (
               <View style={[styles.footer, { borderTopColor: c.line }]}>
                 <View style={styles.flex} />
                 <LinkButton
@@ -533,6 +558,7 @@ const styles = StyleSheet.create({
   optionLogo: { width: 52 },
   ticket: { flexDirection: 'row', alignItems: 'baseline', gap: 16, paddingHorizontal: 2 },
   ticketPrice: { alignItems: 'flex-end' },
+  twoTickets: { alignItems: 'flex-start', gap: 8, paddingHorizontal: 14, paddingVertical: 12 },
   flex: { flex: 1 },
   body: { fontSize: 15, lineHeight: 20 },
   small: { fontSize: 13.5, lineHeight: 18 },

@@ -29,6 +29,7 @@ import {
   providerTag,
   ticketHeading,
   ticketPriceShown,
+  twoTicketNote,
   pricingListText,
   shownBasisKey,
   withPick,
@@ -135,7 +136,7 @@ test("price column labels", () => {
 
 test("provider tag names a fallback source on a round trip", () => {
   assert.equal(providerTag(ticket({ provider: "skiplagged" })), "via Skiplagged today");
-  assert.equal(providerTag(ticket({ provider: "kiwi" })), "via Kiwi today");
+  assert.equal(providerTag(ticket({ provider: "kiwi" })), "via Kiwi today, may be two tickets");
   assert.equal(providerTag(ticket({ provider: "fast_flights" })), null);
   assert.equal(providerTag(ticket({ provider: null })), null);
   assert.equal(providerTag(ticket({ kind: "one_way", provider: "skiplagged" })), null);
@@ -556,4 +557,38 @@ test("the verdict and chart keep the last flights until the new pick has a check
   assert.equal(shownBasisKey(history, "new", "old", false), "new");
   assert.equal(shownBasisKey(history, "new", null, true), "new");
   assert.equal(shownBasisKey(history, null, "old", true), null);
+});
+
+const twoTickets = {
+  total: "1162",
+  savings: "191",
+  flights: [
+    { leg_id: "leg-0", key: "a", label: "BA284", price: "563", carriers: ["BA"] },
+    { leg_id: "leg-1", key: "b", label: "BA285", price: "599", carriers: [] },
+  ],
+};
+
+test("two cheaper tickets are named with their prices and what they save", () => {
+  const note = (over: Partial<TripTicketOut>) =>
+    twoTicketNote(ticket(over), (amount) => `$${amount}`, (code) => (code === "BA" ? "British Airways" : code));
+  assert.deepEqual(note({ two_tickets: twoTickets }), {
+    headline: "$191 less on two tickets: $1162",
+    detail: "British Airways BA284 for $563 and BA285 for $599, each booked one-way",
+    legId: "leg-1",
+  });
+  assert.deepEqual(note({ two_tickets: { ...twoTickets, savings: null } })?.headline, "$1162 on two tickets");
+  assert.deepEqual(note({}), null);
+});
+
+test("picked flights sold only on two tickets are not called missing", () => {
+  const gone = leg({ picked_key: "k", board: boardWithout("k") });
+  const unsold = ticket({ status: "pick_not_found", two_tickets: twoTickets });
+  assert.deepEqual(legRowState(gone, unsold, false), "not_on_one_ticket");
+  assert.deepEqual(legRowState(gone, { ...unsold, two_tickets: null }, false), "pick_not_listed");
+});
+
+test("a Kiwi round trip is not called one ticket", () => {
+  const legs = [leg(), leg({ id: "leg-1", origin: "NRT", destination: "SFO" })];
+  assert.deepEqual(ticketHeading(ticket({ provider: "kiwi" }), legs), "Both flights");
+  assert.deepEqual(ticketHeading(ticket({ provider: "fast_flights" }), legs), "One ticket for both flights");
 });

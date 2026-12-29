@@ -584,6 +584,25 @@ class TripLegDetail(TripLegOut):
 TicketStatus = Literal["ok", "pick_not_found", "failed", "paused", "pricing", "pending"]
 
 
+class TwoTicketFlight(BaseModel):
+    """One flight of a round trip on its own one-way ticket."""
+
+    leg_id: uuid.UUID
+    key: str
+    label: str
+    price: Decimal
+    carriers: list[str] = Field(default_factory=list)
+
+
+class TwoTicketFare(BaseModel):
+    """What a round trip's flights cost as two one-way tickets, from the newest check."""
+
+    total: Decimal
+    # What the two tickets save against the one ticket; None when it has no price.
+    savings: Decimal | None = None
+    flights: list[TwoTicketFlight]
+
+
 class TripTicketOut(BaseModel):
     """One ticket of a trip and its price today.
 
@@ -592,6 +611,10 @@ class TripTicketOut(BaseModel):
     ``pending``: no check has priced
     tickets for this trip yet. Otherwise the status of the newest check that
     priced the current flights, or ``failed`` when none did.
+
+    A round trip's ``price`` is for one ticket. ``two_tickets`` is present only
+    when two one-way tickets for the current picks (the cheapest flight where
+    nothing is picked) cost less, or when no one ticket has these flights.
     """
 
     id: uuid.UUID
@@ -604,6 +627,7 @@ class TripTicketOut(BaseModel):
     provider: str | None = None
     priced_at: datetime | None = None
     status: TicketStatus
+    two_tickets: TwoTicketFare | None = None
 
 
 class HotelOffer(BaseModel):

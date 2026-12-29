@@ -27,7 +27,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
-from app.models.trip_leg import TripLeg
+from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
@@ -40,6 +40,7 @@ from app.services.flight_provider import (
 from app.services.flight_provider import search_flights as run_flight_search
 from app.services.ticket_pricing import merge_leg_board, with_one_way_fares
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
+from app.services.two_tickets import one_ticket_insights
 from sqlalchemy import delete, func, tuple_
 from sqlmodel import select
 from temporalio import activity
@@ -1027,6 +1028,7 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
         else:
             # Flight options live in the leg boards on this path.
             raw_flights = {key: raw_flights.get(key) for key in ("provider", "total_results")}
+            raw_data["two_tickets"] = {r["ticket_id"]: r["two_tickets"] for r in ticket_results if r.get("two_tickets")}
         raw_data["flights"] = raw_flights
         raw_hotels = dict(raw_data.get("hotels") or {})
         raw_hotels["data"] = hotel_items
@@ -1045,7 +1047,7 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
             hotel_price=hotel_price,
             total_price=total_price,
             raw_data=raw_data,
-            route_insights=payload.get("route_insights"),
+            route_insights=await _route_insights_for(session, payload.get("route_insights"), ticket_results),
             provider=provider if isinstance(provider, str) else None,
             flight_basis_key=basis_key,
         )
@@ -1067,6 +1069,18 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
             },
         )
         return str(snapshot.id)
+
+
+async def _route_insights_for(
+    session: Any, insights: dict[str, Any] | None, ticket_results: list[PriceTicketResult] | None
+) -> dict[str, Any] | None:
+    """The run's route insights, checked against the one-ticket price when the trip is one round trip."""
+    if insights is None or not ticket_results or len(ticket_results) != 1:
+        return insights
+    ticket = await session.get(TripTicket, uuid.UUID(ticket_results[0]["ticket_id"]))
+    if ticket is None or ticket.kind != "round_trip":
+        return insights
+    return one_ticket_insights(insights, _to_decimal(ticket_results[0].get("cheapest_price")))
 
 
 def _aware(dt: datetime) -> datetime:

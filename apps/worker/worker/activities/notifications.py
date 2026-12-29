@@ -32,7 +32,7 @@ from app.services.excluded_offers import Exclusions, load_trip_exclusions
 from app.services.insights import priced_nights, recorded_stay
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
-from app.services.ticket_fares import current_fares, same_search
+from app.services.ticket_fares import current_fares, one_ticket_since, same_search
 from app.services.trip_legs import flight_basis_key, load_live
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
@@ -220,6 +220,32 @@ async def _fare_for_same_flights(
     return None if snapshot.id in checks.other_search else checks.found.get(previous.id)
 
 
+async def _restate_last_alert(
+    session, snapshot: PriceSnapshot, rule: NotificationRule, threshold_type: ThresholdType, price: Decimal
+) -> None:
+    """Restate the last alert at today's price when it was about a round trip that could be two tickets.
+
+    The alert may have named two tickets' lower total. Left alone, no one-ticket
+    price would alert until it beat that; cleared, today's would alert again
+    although nothing moved. The check the alert was about decides, not the last
+    one, so a check without a price in between changes nothing.
+    """
+    if threshold_type == ThresholdType.HOTEL_TOTAL or rule.last_notified_price is None:
+        return
+    query = select(PriceSnapshot.id).where(
+        PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at
+    )
+    if rule.last_notified_at is not None:
+        query = query.where(PriceSnapshot.created_at <= rule.last_notified_at)
+    alerted = (await session.execute(query.order_by(PriceSnapshot.created_at.desc()).limit(1))).scalar_one_or_none()
+    if alerted is None or not await one_ticket_since(session, alerted, snapshot.id):
+        return
+    rule.last_notified_price = max(price, rule.last_notified_price)
+    rule.last_notified_at = snapshot.created_at
+    session.add(rule)
+    await session.commit()
+
+
 async def _crossed_threshold(session, rule: NotificationRule, price: Decimal, threshold_value: Decimal) -> bool:
     """Threshold mode: at or under the threshold, deduped against the last alert.
 
@@ -321,6 +347,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         same_flights = await _fare_for_same_flights(session, snapshot, previous)
         previous_price = _comparable_previous_price(snapshot, previous, threshold_type, exclusions, same_flights)
 
+        await _restate_last_alert(session, snapshot, rule, threshold_type, price)
         if effective.notify_without_threshold:
             # "Notify on any drop" — alert whenever the price falls vs the
             # previous snapshot, independent of the threshold. The daily digest

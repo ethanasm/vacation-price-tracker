@@ -14,7 +14,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs
-from app.services.ticket_fares import search_digest
+from app.services.ticket_fares import search_digest, ticket_search
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from test_matrix_pricing import OUT_PICK, FakeMatrix, _multi_city_trip
@@ -25,7 +25,8 @@ from worker.activities import fare_store
 from worker.activities import matrix_pricing as mp
 from worker.activities import price_check as pc
 
-SEARCH = search_digest(1, {})
+SEARCH = ticket_search(search_digest(1, {}), "round_trip")
+MULTI_CITY_SEARCH = search_digest(1, {})
 OUTBOUNDS = [f"2027-05-04:UA{n}" for n in (1, 2, 3, 4)]
 
 
@@ -276,7 +277,7 @@ async def _checked_multi_city(db) -> dict:
                 snapshot_id=snapshot.id,
                 ticket_id=ticket.id,
                 trip_id=snapshot.trip_id,
-                fares={"search": SEARCH, f"{OUT_PICK}|-": "1"},
+                fares={"search": MULTI_CITY_SEARCH, f"{OUT_PICK}|-": "1"},
             )
         )
         await session.commit()
@@ -300,7 +301,7 @@ async def test_a_failed_open_search_leaves_the_checks_fares(db, matrix, redis):
     sweep = await _checked_multi_city(db)
     matrix.error = RuntimeError("down")
     await fh.price_open_ticket_activity(sweep)
-    assert await _fares(db, sweep) == {"search": SEARCH, f"{OUT_PICK}|-": "1"}
+    assert await _fares(db, sweep) == {"search": MULTI_CITY_SEARCH, f"{OUT_PICK}|-": "1"}
     # A failed search does not use up the day.
     matrix.error = None
     await fh.price_open_ticket_activity(sweep)
@@ -420,7 +421,9 @@ async def test_a_return_the_airline_preference_skips_still_counts_as_asked(db, g
         await session.commit()
     payload = _ticket_payload(trip_id, ticket_id, leg_ids)
     payload["ticket_results"][0]["boards"][0]["offers"] = [_outbound(OUTBOUNDS[0])]
-    payload["ticket_results"][0]["fares"] = {"search": search_digest(1, {"airlines": ["ua"]})}
+    payload["ticket_results"][0]["fares"] = {
+        "search": ticket_search(search_digest(1, {"airlines": ["ua"]}), "round_trip")
+    }
     snapshot_id = await pc.save_snapshot_activity(payload)
     sweep = {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id, "kind": "round_trip"}
     google.pages = {"1": ParsedPage(itineraries=[_itin("NRT", "SFO", "8", 18, 900, "NH")])}

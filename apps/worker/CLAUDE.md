@@ -204,13 +204,26 @@ board still lists them. On a picked leg's board (the pick alone, kept list
 or not) the pick's new row takes the same fare (`with_one_way_fares`), since
 the other leg's two-ticket totals add it.
 
+### What two tickets cost (`_two_tickets` in `activities/ticket_pricing.py`)
+A round trip is priced as one ticket. Beside that search, the activity asks for
+its two one-way lists from one source (Skiplagged, then Kiwi, never Google), and
+the check saves them in `price_snapshots.raw_data["two_tickets"][ticket_id]`.
+Trip detail pairs them for the current picks when it is read, so a new pick needs
+no new search. It is best effort: a failure, a spend stop or 10 seconds a
+source (`TWO_TICKETS_TIMEOUT_SECONDS`) leaves the note out and never costs the ticket
+its price. Google's price level counts two-ticket fares, so the save drops "low"
+unless the one-ticket price reaches the typical range's low end. The first
+priced check after an alert about a round trip priced the old way restates the
+rule's `last_notified_price` at the new price (`_restate_last_alert`), so the switch neither alerts nor hides a drop.
+
 ### Fares for every combination (FareSweepWorkflow)
 A check prices the current picks but saves every fare its searches listed, as
 one `snapshot_ticket_fares` row per ticket: a picks key (each leg's pick joined
 by `|`, `-` for an open leg, empty for no picks) to its fare. Trip detail,
 insights and the drop comparison read earlier checks at the current picks' fare
 from there, so a new pick has a history (`app/services/ticket_fares.py`). The
-`search` entry is a digest of the travelers, cabin, stops and airlines: an edit
+`search` entry is a digest of the travelers, cabin, stops and airlines, with the
+one-ticket mark on a round trip: an edit
 to those keeps the ticket and its picks, so rows are read and added to only for
 the same search, and only within six hours of the check (`fare_store.py`).
 

@@ -6,7 +6,10 @@ lists outbounds priced ``from``, and the return list for the chosen outbound
 prices each return as the round-trip ``total``. When Google fails (a block, a
 timeout, an empty page, the owner's daily Google share used up) the ticket
 falls back to Skiplagged, then Kiwi, whose priced pairs are grouped into the
-same boards. Every price is a fare listed for exactly those flights; a pick
+same boards. A round trip is priced as one ticket: Google is asked to hide
+fares made of two one-way tickets, and Skiplagged's are left out. Beside it,
+both legs are searched one-way (Skiplagged, then Kiwi, never Google, whose
+daily calls are few) for what the flights cost on two tickets. Every price is a fare listed for exactly those flights; a pick
 that is not listed is ``pick_not_found``.
 
 Never raises for a provider failure: the ticket comes back ``failed`` with no
@@ -50,6 +53,7 @@ from app.services.ticket_fares import (
     removed_returns,
     return_fares,
     search_digest,
+    ticket_search,
     with_ticket_price,
 )
 from app.services.ticket_pricing import (
@@ -65,6 +69,7 @@ from app.services.ticket_pricing import (
     price_one_way,
     price_round_trip,
 )
+from app.services.two_tickets import one_way_list
 from temporalio import activity
 
 from worker.activities.price_check import (
@@ -81,6 +86,8 @@ logger = logging.getLogger(__name__)
 
 # The Google phase of a round trip: two page fetches, the return with one retry.
 GOOGLE_PHASE_TIMEOUT_SECONDS = 45
+# The two one-way searches run beside it and must not hold up a price: each source gets this long.
+TWO_TICKETS_TIMEOUT_SECONDS = 10
 FALLBACK_PROVIDERS = (PROVIDER_SKIPLAGGED, PROVIDER_KIWI)
 MOCK_PROVIDER = "skiplagged_mock"
 _PROVIDER_ERRORS = (SkiplaggedMCPError, KiwiMCPError, FastFlightsError)
@@ -98,9 +105,9 @@ def _cents(amount: Decimal | None) -> str | None:
     return str(amount.quantize(Decimal("0.01"))) if amount is not None else None
 
 
-def trip_search(trip: TripDetails) -> str:
-    """The search the trip's fares answer (``search_digest``)."""
-    return search_digest(trip["adults"], trip["flight_prefs"])
+def trip_search(trip: TripDetails, kind: str) -> str:
+    """The search the fares of the trip's ticket of this ``kind`` answer (``ticket_search``)."""
+    return ticket_search(search_digest(trip["adults"], trip["flight_prefs"]), kind)
 
 
 def _result(
@@ -117,7 +124,7 @@ def _result(
         "boards": [
             {"leg_id": leg_id, "offers": [dict(o) for o in offers], "partial": False} for leg_id, offers in boards
         ],
-        "fares": {**with_ticket_price(fares, price), SEARCH: trip_search(trip)},
+        "fares": {**with_ticket_price(fares, price), SEARCH: trip_search(trip, ticket["kind"])},
     }
 
 
@@ -135,7 +142,9 @@ def _airline_filter(options: list[LegOption], trip: TripDetails) -> list[LegOpti
     return [o for o in options if airlines.intersection(c.upper() for c in o["carriers"])]
 
 
-def _request(trip: TripDetails, origin: str, destination: str, depart: str, ret: str | None) -> FlightSearchRequest:
+def _request(
+    trip: TripDetails, origin: str, destination: str, depart: str, ret: str | None, *, one_ticket: bool = False
+) -> FlightSearchRequest:
     return FlightSearchRequest(
         origin=origin,
         destination=destination,
@@ -144,6 +153,7 @@ def _request(trip: TripDetails, origin: str, destination: str, depart: str, ret:
         adults=trip["adults"],
         max_stops=_trip_max_stops(trip),
         cabin=trip["flight_prefs"].get("cabin"),
+        one_ticket=one_ticket,
     )
 
 
@@ -264,7 +274,14 @@ def _is_return(option: LegOption, outbound: LegOption, ret_leg: LegData) -> bool
 
 
 async def _fallback_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> Priced:
-    request = _request(trip, out_leg["origin"], out_leg["destination"], out_leg["depart_date"], ret_leg["depart_date"])
+    request = _request(
+        trip,
+        out_leg["origin"],
+        out_leg["destination"],
+        out_leg["depart_date"],
+        ret_leg["depart_date"],
+        one_ticket=True,
+    )
     excluded = _excluded(trip)
     for provider in FALLBACK_PROVIDERS:
         try:
@@ -316,6 +333,65 @@ async def _price_round_trip(trip: TripDetails, out_leg: LegData, ret_leg: LegDat
             },
         )
     return await _fallback_round_trip(trip, out_leg, ret_leg)
+
+
+async def _one_way_fares_of(trip: TripDetails, leg: LegData, provider: str) -> list[dict]:
+    """One leg's one-way fares, on one ticket each, from one page of ``provider``."""
+    request = _request(trip, leg["origin"], leg["destination"], leg["depart_date"], None, one_ticket=True)
+    result = await run_flight_search(provider, request, client_factory=_client_for)
+    offers = _filter_flights([_flight_to_offer_dict(f) for f in result.flights], trip["flight_prefs"])
+    options = [o for o in (option_from_flight(offer, price_kind="one_way") for offer in offers) if o is not None]
+    return one_way_list(options)
+
+
+async def _both_one_ways(trip: TripDetails, legs: Sequence[LegData], provider: str) -> list[list[dict]]:
+    """Both legs' lists; when one search fails the other is stopped, so it spends nothing more."""
+    searches = [asyncio.create_task(_one_way_fares_of(trip, leg, provider)) for leg in legs]
+    try:
+        return await asyncio.gather(*searches)
+    finally:
+        for search in searches:
+            search.cancel()
+
+
+async def _two_tickets(trip: TripDetails, out_leg: LegData, ret_leg: LegData) -> dict[str, Any] | None:
+    """Both legs' one-way fares from one source, or None. Best effort: the ticket is priced without it."""
+    for provider in FALLBACK_PROVIDERS:
+        try:
+            outbound, returns = await asyncio.wait_for(
+                _both_one_ways(trip, (out_leg, ret_leg), provider), timeout=TWO_TICKETS_TIMEOUT_SECONDS
+            )
+        except (*_PROVIDER_ERRORS, TimeoutError) as exc:
+            logger.warning(
+                "One-way fares for two tickets failed",
+                extra={
+                    "event": "activity.price_ticket.two_tickets_failed",
+                    "trip_id": trip["trip_id"],
+                    "provider": provider,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            continue
+        if outbound and returns:
+            search = search_digest(trip["adults"], trip["flight_prefs"])
+            return {"search": search, "provider": provider, "outbound": outbound, "return": returns}
+    return None
+
+
+async def _two_tickets_or_none(trip: TripDetails, legs: Sequence[LegData]) -> dict[str, Any] | None:
+    """``_two_tickets``, but whatever goes wrong, the one ticket still gets its price."""
+    try:
+        return await _two_tickets(trip, legs[0], legs[1])
+    except Exception as exc:  # noqa: BLE001 - a spent budget stops the ticket's own search, not this one
+        logger.warning(
+            "No two-ticket fares for this check",
+            extra={
+                "event": "activity.price_ticket.two_tickets_failed",
+                "trip_id": trip["trip_id"],
+                "error_type": type(exc).__name__,
+            },
+        )
+        return None
 
 
 # --------------------------------------------------------------------------
@@ -412,9 +488,14 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
     """
     trip, ticket = payload["trip"], payload["ticket"]
     legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
+    beside: asyncio.Task[dict[str, Any] | None] | None = None
+    two_tickets: dict[str, Any] | None = None
     try:
         with spend.bill_to(await _owner_subject(trip)):
+            if ticket["kind"] == "round_trip" and len(legs) == 2 and not settings.mock_skiplagged_api:
+                beside = asyncio.create_task(_two_tickets_or_none(trip, legs))
             price, boards, fares = await _price_ticket(trip, ticket, legs)
+            two_tickets = await beside if beside is not None else None
     except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
     except Exception as exc:  # noqa: BLE001 - one ticket's failure must not sink the run
@@ -428,6 +509,9 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
             },
         )
         price, boards, fares = failed_price(_picks_key(legs)), [], {}
+    finally:
+        if beside is not None and not beside.done():
+            beside.cancel()
     if price.status == "failed":
         boards, fares = [], {}
     logger.info(
@@ -440,4 +524,7 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
             "kind": ticket["kind"],
         },
     )
-    return _result(trip, ticket, price, boards, fares)
+    result = _result(trip, ticket, price, boards, fares)
+    if two_tickets is not None:
+        result["two_tickets"] = two_tickets
+    return result

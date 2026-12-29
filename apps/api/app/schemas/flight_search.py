@@ -58,6 +58,11 @@ class FlightSearchFlight(BaseModel):
     # Booking
     booking_link: str | None = Field(default=None, description="Deep link for booking")
 
+    separate_tickets: bool = Field(
+        default=False,
+        description="The provider says this price is several tickets added up (a round trip as two one-ways, say)",
+    )
+
     # Provider metadata
     provider: str = Field(description="Data source provider (e.g., 'skiplagged')")
     raw_data: dict | None = Field(default=None, description="Original response data for debugging")

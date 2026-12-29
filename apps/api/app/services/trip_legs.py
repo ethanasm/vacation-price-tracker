@@ -152,9 +152,26 @@ def picks_key(legs: Sequence[TripLeg]) -> str:
     return "|".join(leg.picked_key or "-" for leg in ordered)
 
 
-def flight_basis_key(shape: TripShape) -> str:
-    """Hash of the live tickets and their picks: the flights question a check priced."""
-    lines = [f"{ticket.id}:{picks_key(shape.legs_of(ticket.id))}" for ticket in shape.tickets]
+# Round trips were first priced from a Google page that mixes in two one-way
+# tickets; since 2026-12-29 they are priced as one ticket. The mark on their
+# basis key and on their fares' search keeps the two kinds of price apart.
+ONE_TICKET_MARK = ":one-ticket"
+
+
+def pricing_mark(kind: str) -> str:
+    return ONE_TICKET_MARK if kind == "round_trip" else ""
+
+
+def flight_basis_key(shape: TripShape, *, one_ticket: bool = True) -> str:
+    """Hash of the live tickets and their picks: the flights question a check priced.
+
+    ``one_ticket=False`` gives the key checks had before round trips were
+    priced as one ticket.
+    """
+    lines = [
+        f"{ticket.id}:{picks_key(shape.legs_of(ticket.id))}{pricing_mark(ticket.kind) if one_ticket else ''}"
+        for ticket in shape.tickets
+    ]
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 

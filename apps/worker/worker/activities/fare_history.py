@@ -167,7 +167,7 @@ async def _returns_for(
 async def _sweep_returns(
     trip: TripDetails, legs: list[LegData], snapshot_id: uuid.UUID, ticket_id: uuid.UUID
 ) -> dict[str, Any]:
-    search = trip_search(trip)
+    search = trip_search(trip, "round_trip")
     outbounds = await _outbounds_to_price(snapshot_id, ticket_id, legs[0]["leg_id"], search)
     if not outbounds:
         return {"wanted": 0, "priced": 0, "stopped": None}
@@ -240,7 +240,7 @@ async def price_open_ticket_activity(payload: FareSweepInput) -> None:
     if legs is None or settings.mock_skiplagged_api:
         return
     extra = {"trip_id": payload["trip_id"]}
-    search = trip_search(trip)
+    search = trip_search(trip, "multi_city")
     once = f"fare-sweep:open:{payload['ticket_id']}:{search}:{_midnight().date().isoformat()}"
     try:
         remaining = await spend.provider_calls_remaining(await _owner_subject(trip))

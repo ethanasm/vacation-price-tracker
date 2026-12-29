@@ -2142,6 +2142,10 @@ export interface components {
          *     ``pending``: no check has priced
          *     tickets for this trip yet. Otherwise the status of the newest check that
          *     priced the current flights, or ``failed`` when none did.
+         *
+         *     A round trip's ``price`` is for one ticket. ``two_tickets`` is present only
+         *     when two one-way tickets for the current picks (the cheapest flight where
+         *     nothing is picked) cost less, or when no one ticket has these flights.
          */
         TripTicketOut: {
             /**
@@ -2170,6 +2174,7 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "pick_not_found" | "failed" | "paused" | "pricing" | "pending";
+            two_tickets?: components["schemas"]["TwoTicketFare"] | null;
         };
         /**
          * TripUpdate
@@ -2199,6 +2204,37 @@ export interface components {
             notification_prefs?: components["schemas"]["NotificationPrefs-Input"] | null;
             /** Legs */
             legs?: components["schemas"]["LegIn"][] | null;
+        };
+        /**
+         * TwoTicketFare
+         * @description What a round trip's flights cost as two one-way tickets, from the newest check.
+         */
+        TwoTicketFare: {
+            /** Total */
+            total: string;
+            /** Savings */
+            savings?: string | null;
+            /** Flights */
+            flights: components["schemas"]["TwoTicketFlight"][];
+        };
+        /**
+         * TwoTicketFlight
+         * @description One flight of a round trip on its own one-way ticket.
+         */
+        TwoTicketFlight: {
+            /**
+             * Leg Id
+             * Format: uuid
+             */
+            leg_id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Price */
+            price: string;
+            /** Carriers */
+            carriers?: string[];
         };
         /** UserAccessItem */
         UserAccessItem: {

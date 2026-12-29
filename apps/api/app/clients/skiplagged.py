@@ -97,6 +97,11 @@ def _is_rate_limit_message(message: str | None) -> bool:
     return "429" in lowered or "too many requests" in lowered or "rate limit" in lowered
 
 
+def _separate_tickets(data: dict[str, Any]) -> bool:
+    """Whether Skiplagged says a fare is several tickets: two one-ways, or a self-transfer between airlines."""
+    return data.get("priceBasis") == "separate_tickets" or "virtual-interline" in (data.get("attributes") or [])
+
+
 class SkiplaggedClient:
     """Client for Skiplagged hosted MCP server."""
 
@@ -1035,6 +1040,7 @@ class SkiplaggedClient:
             price_currency=currency,
             price_display=f"${price_amount} {currency}",
             booking_link=data.get("deepLink"),
+            separate_tickets=_separate_tickets(data),
             provider="skiplagged",
             raw_data=data,
         )

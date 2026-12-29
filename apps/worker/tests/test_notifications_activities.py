@@ -1191,3 +1191,54 @@ async def test_an_alert_about_other_nights_does_not_mute_a_threshold(session_fac
     )
 
     assert await wn.evaluate_notifications_activity(str(now)) is alerts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("saved", [True, False], ids=["old fares saved", "check from before fares were saved"])
+@pytest.mark.parametrize("failed_first", [False, True])
+@pytest.mark.parametrize("any_drop", [False, True])
+async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_factory, any_drop, failed_first, saved):
+    """The last alert named two tickets' $1,162 (and a $100 hotel); one ticket then costs $1,353 with nothing moved."""
+    from app.models.snapshot_ticket import SnapshotTicketFares
+    from app.services.ticket_fares import ticket_search
+    from app.services.trip_legs import ensure_trip_legs, flight_basis_key
+
+    _, trip_id = await _seed_trip(
+        session_factory,
+        threshold=Decimal("1500"),
+        notify_without_threshold=any_drop,
+        last_notified_price=Decimal("1262"),
+    )
+    async with session_factory() as session:
+        trip = await session.get(Trip, trip_id)
+        trip.return_date = datetime(2026, 12, 8).date()
+        trip.is_round_trip = True
+        shape = await ensure_trip_legs(session, trip)
+        ticket_id = shape.tickets[0].id
+        rule = (await session.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))).scalar_one()
+        rule.last_notified_at = BASE_TIME + timedelta(minutes=1)
+        await session.commit()
+        old, new = flight_basis_key(shape, one_ticket=False), flight_basis_key(shape)
+    assert old != new
+    checks = [(1162, old, "one_way"), (1353, new, "round_trip"), (1250, new, "round_trip")]
+    if failed_first:
+        checks.insert(1, (None, new, "round_trip"))
+    alerted = []
+    for day, (fare, key, kind) in enumerate(checks):
+        sid = await _add_snapshot(
+            session_factory,
+            trip_id,
+            total=None if fare is None else fare + 100,
+            flight=fare,
+            hotel=100,
+            created_at=BASE_TIME + timedelta(days=day),
+        )
+        async with session_factory() as session:
+            (await session.get(PriceSnapshot, sid)).flight_basis_key = key
+            if day or saved:
+                fares = {"search": ticket_search("s", kind), **({} if fare is None else {"": str(fare)})}
+                session.add(SnapshotTicketFares(snapshot_id=sid, ticket_id=ticket_id, trip_id=trip_id, fares=fares))
+            await session.commit()
+        if day:
+            alerted.append(await wn.evaluate_notifications_activity(str(sid)))
+    assert alerted == [False] * (len(alerted) - 1) + [True]

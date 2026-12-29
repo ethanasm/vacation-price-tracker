@@ -29,7 +29,7 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs
 from app.schemas.trip import FlightOffer
 from app.services.ticket_pricing import LegOption, TicketPrice, choose_outbound, honors_picks, round_trip_pairs
-from app.services.trip_legs import TripShape, picks_key
+from app.services.trip_legs import ONE_TICKET_MARK, TripShape, picks_key, pricing_mark
 
 Fares = dict[str, str]
 OPEN = "-"
@@ -164,6 +164,11 @@ def search_digest(adults: int, prefs: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(search, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def ticket_search(search: str, kind: str) -> str:
+    """The search one ticket's fares answer: the trip's, marked when it is a round trip priced as one ticket."""
+    return f"{search}{pricing_mark(kind)}"
+
+
 def add_fares(row: Mapping[str, str], fares: Mapping[str, str], search: str) -> Fares | None:
     """A saved row with more fares, or None when the row answers another search."""
     if row.get(SEARCH, search) != search:
@@ -208,6 +213,8 @@ class CurrentFares:
 
     fares: Mapping[uuid.UUID, Decimal | None] = field(default_factory=dict)
     other_search: Mapping[uuid.UUID, str] = field(default_factory=dict)
+    # The trip's search as it is now (``search_digest``).
+    search: str | None = None
 
     @property
     def found(self) -> dict[uuid.UUID, Decimal]:
@@ -237,7 +244,7 @@ async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares
         found: dict[uuid.UUID, Decimal | None] = {}
         for sid, value, answered in rows.all():
             # A ticket that failed outright names no search, and found nothing.
-            if answered not in (None, search):
+            if answered not in (None, ticket_search(search, ticket.kind)):
                 other[sid] = answered
             else:
                 found[sid] = None if value is None else Decimal(value).quantize(_CENTS)
@@ -245,18 +252,41 @@ async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares
             total = found
         else:
             total = {sid: _plus(total[sid], price) for sid, price in found.items() if sid in total}
-    return CurrentFares({sid: fare for sid, fare in (total or {}).items() if sid not in other}, other)
+    return CurrentFares({sid: fare for sid, fare in (total or {}).items() if sid not in other}, other, search)
 
 
 def _plus(a: Decimal | None, b: Decimal | None) -> Decimal | None:
     return None if a is None or b is None else a + b
 
 
-async def same_search(session: AsyncSession, first: uuid.UUID, second: uuid.UUID) -> bool:
-    """Whether two checks asked for the same travelers, cabin, stops and airlines, as far as is known."""
+async def _searches(session: AsyncSession, snapshot_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    """Each ticket's search in one check, where it is known."""
     rows = await session.execute(
-        select(SnapshotTicketFares.fares[SEARCH].as_string()).where(  # type: ignore[index]
-            SnapshotTicketFares.snapshot_id.in_([first, second])  # type: ignore[attr-defined]
+        select(SnapshotTicketFares.ticket_id, SnapshotTicketFares.fares[SEARCH].as_string()).where(  # type: ignore[index]
+            SnapshotTicketFares.snapshot_id == snapshot_id
         )
     )
-    return len({value for value in rows.scalars().all() if value is not None}) <= 1
+    return {ticket_id: value for ticket_id, value in rows.all() if value is not None}
+
+
+async def same_search(session: AsyncSession, first: uuid.UUID, second: uuid.UUID) -> bool:
+    """Whether two checks asked for the same travelers, cabin, stops and airlines, as far as is known.
+
+    And priced each round trip the same way: before and after they were priced
+    as one ticket are two different questions.
+    """
+    before, after = await _searches(session, first), await _searches(session, second)
+    if len({value.removesuffix(ONE_TICKET_MARK) for value in (*before.values(), *after.values())}) > 1:
+        return False
+    return all(before[ticket] == after[ticket] for ticket in before.keys() & after.keys())
+
+
+async def one_ticket_since(session: AsyncSession, before: uuid.UUID, now: uuid.UUID) -> bool:
+    """Whether ``now`` prices a round trip as one ticket and ``before``, an earlier check, did not.
+
+    A ``before`` without saved fares is older than they are, so older than one-ticket pricing.
+    """
+    old, new = await _searches(session, before), await _searches(session, now)
+    return any(v.endswith(ONE_TICKET_MARK) for v in new.values()) and not any(
+        v.endswith(ONE_TICKET_MARK) for v in old.values()
+    )

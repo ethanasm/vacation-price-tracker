@@ -35,7 +35,21 @@ def test_tfs_appends_one_field_4_entry_per_flight():
     info = Info.FromString(raw)
     assert len(info.data) == 2 and info.trip == query.trip
     assert raw.count(b"\x2a\x02AS") == 1 and raw.count(b"\x2a\x02JL") == 1
-    assert raw.endswith(Info(seat=query.seat, trip=query.trip, passengers=query.passengers).SerializeToString())
+    rest = Info(
+        seat=query.seat, trip=query.trip, passengers=query.passengers, hide_separate_and_self_transfer=True
+    )
+    assert raw.endswith(rest.SerializeToString())
+
+
+def test_a_round_trip_and_its_returns_leave_out_separate_tickets():
+    query = _query()
+    assert query.pb().hide_separate_and_self_transfer
+    assert Info.FromString(b64decode(selected_outbound_tfs(query, SELECTED))).hide_separate_and_self_transfer
+    client = FastFlightsClient()
+    one_way = client._build_query("SMF", "NRT", "2027-05-04", None, 1, None, None)
+    insights = client._build_query("SMF", "NRT", "2027-05-04", "2027-05-18", 1, None, None, one_ticket=False)
+    assert not one_way.pb().hide_separate_and_self_transfer
+    assert not insights.pb().hide_separate_and_self_transfer
 
 
 def test_second_leg_bytes_are_untouched():
