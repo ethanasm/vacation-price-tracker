@@ -103,14 +103,16 @@ def effective_alert(rule: _Rule | None, trip: _Trip, bought: Iterable[BoughtSide
 
     None when there is no rule or its email is off (no adjustment to show).
     ``trip``'s tracking flags are as stored; a bought side counts as untracked
-    either way.
+    either way. A price of 0 means none was set, so the alert is on any drop:
+    no price can fall to $0, and an alert left on must be able to fire.
     """
     if rule is None or not rule.email_enabled:
         return None
+    any_drop = rule.notify_without_threshold or rule.threshold_value <= 0
     unchanged = EffectiveAlert(
         threshold_type=rule.threshold_type,
         threshold_value=rule.threshold_value,
-        notify_without_threshold=rule.notify_without_threshold,
+        notify_without_threshold=any_drop,
         reason=None,
     )
     by_kind = {side.kind: side for side in bought}
@@ -131,7 +133,7 @@ def effective_alert(rule: _Rule | None, trip: _Trip, bought: Iterable[BoughtSide
     if rule.threshold_type == ThresholdType.TRIP_TOTAL and len(by_kind) == 1:
         [(kind, side)] = by_kind.items()
         other_type = _SIDE_TYPE["hotel" if kind == "flight" else "flight"]
-        if rule.notify_without_threshold:
+        if any_drop:
             return EffectiveAlert(
                 threshold_type=other_type,
                 threshold_value=rule.threshold_value,

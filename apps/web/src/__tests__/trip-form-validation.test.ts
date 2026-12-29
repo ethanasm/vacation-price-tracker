@@ -150,8 +150,9 @@ describe("field validation helpers", () => {
   });
 
   it("validates threshold values", () => {
-    expect(validateThresholdValue("")).toBe("Enter a valid price threshold");
-    expect(validateThresholdValue("0")).toBe("Enter a valid price threshold");
+    expect(validateThresholdValue("")).toBeUndefined();
+    expect(validateThresholdValue("0")).toBe("Enter a price above $0, or leave it blank");
+    expect(validateThresholdValue("abc")).toBe("Enter a price above $0, or leave it blank");
     expect(validateThresholdValue("2500")).toBeUndefined();
   });
 });
@@ -167,7 +168,7 @@ describe("validateTripForm and hasErrors", () => {
       returnDate: undefined,
       notificationPrefs: {
         ...baseTripFormData.notificationPrefs,
-        thresholdValue: "",
+        thresholdValue: "0",
         emailEnabled: true,
       },
     });
@@ -212,7 +213,7 @@ describe("validateTripForm and hasErrors", () => {
       ...baseTripFormData,
       notificationPrefs: {
         ...baseTripFormData.notificationPrefs,
-        thresholdValue: "",
+        thresholdValue: "0",
         emailEnabled: false,
       },
     });
@@ -225,7 +226,7 @@ describe("validateTripForm and hasErrors", () => {
       ...baseTripFormData,
       notificationPrefs: {
         ...baseTripFormData.notificationPrefs,
-        thresholdValue: "",
+        thresholdValue: "0",
         emailEnabled: true,
       },
     });

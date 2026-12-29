@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
-import { addDays, parseISO } from "date-fns";
+import { parseISO } from "date-fns";
 import type {
   TripFormData,
   TripFormErrors,
@@ -25,6 +25,7 @@ import {
   MIN_STAR_RATING_ANY,
 } from "../../components/trip-form/constants";
 import type { TripDetail, CabinClass, StopsMode, RoomSelectionMode, ThresholdType } from "../api";
+import { hotelOccupancy, placeForAirport, suggestTripName } from "../trip-suggestions";
 import { boughtSides, syncFormPurchases } from "../purchases";
 
 export interface GetPayloadOptions {
@@ -98,8 +99,8 @@ const getDefaultFormData = (): TripFormData => ({
   destinationCode: "",
   tripType: "round_trip",
   isRoundTrip: true,
-  departDate: addDays(new Date(), 1),
-  returnDate: addDays(new Date(), 8),
+  departDate: undefined,
+  returnDate: undefined,
   legs: [],
   adults: "1",
 
@@ -117,7 +118,7 @@ const getDefaultFormData = (): TripFormData => ({
   // Hotel preferences
   hotelPrefs: {
     rooms: "1",
-    adultsPerRoom: "2",
+    adultsPerRoom: "1",
     city: "",
     roomSelectionMode: "cheapest",
     roomTypes: [],
@@ -129,13 +130,20 @@ const getDefaultFormData = (): TripFormData => ({
   notificationPrefs: {
     thresholdType: "trip_total",
     thresholdValue: "",
-    emailEnabled: false,
+    emailEnabled: true,
   },
 
   // Section collapse state
   flightPrefsOpen: false,
   hotelPrefsOpen: false,
 });
+
+/** The saved alert price, blank when the alert is on any drop (0 means no price was set). */
+function savedAlertPrice(prefs: TripDetail["notification_prefs"]): string {
+  if (!prefs || prefs.notify_without_threshold) return "";
+  const price = Number.parseFloat(prefs.threshold_value);
+  return price > 0 ? String(price) : "";
+}
 
 /**
  * Convert a TripDetail from the API to TripFormData for form initialization.
@@ -203,8 +211,8 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
 
     notificationPrefs: {
       thresholdType: trip.notification_prefs?.threshold_type ?? "trip_total",
-      thresholdValue: trip.notification_prefs?.threshold_value ?? "",
-      emailEnabled: trip.notification_prefs?.email_enabled ?? false,
+      thresholdValue: savedAlertPrice(trip.notification_prefs),
+      emailEnabled: trip.notification_prefs?.email_enabled ?? true,
     },
 
     flightPrefsOpen: hasFlightPrefs,
@@ -227,8 +235,50 @@ const parseNumber = (value: string, fallback: number): number => {
   return Number.isNaN(parsed) ? fallback : parsed;
 };
 
+/**
+ * Rooms for a new number of travelers. They follow it until someone picks
+ * their own: rooms that aren't what the old number would give are a choice.
+ */
+function roomsForTravelers(data: TripFormData, adults: string): TripFormData["hotelPrefs"] {
+  const before = hotelOccupancy(parseNumber(data.adults, 1));
+  const { rooms, adultsPerRoom } = data.hotelPrefs;
+  if (rooms !== String(before.rooms) || adultsPerRoom !== String(before.adultsPerRoom)) return data.hotelPrefs;
+  const now = hotelOccupancy(parseNumber(adults, 1));
+  return { ...data.hotelPrefs, rooms: String(now.rooms), adultsPerRoom: String(now.adultsPerRoom) };
+}
+
+/** The trip name and hotel city the form last filled in itself. */
+interface Autofilled {
+  name: string;
+  city: string;
+}
+
+/**
+ * The form with its name and hotel city filled in from the destination and
+ * dates. Only an empty field or the form's own last fill is replaced, and
+ * never one the traveler has typed in (even to clear it).
+ */
+function autofill(data: TripFormData, last: Autofilled, typed: { name: boolean; city: boolean }): Autofilled {
+  const first = data.legs[0];
+  const multiCity = data.tripType === "multi_city";
+  const place = placeForAirport((multiCity ? first?.destination : data.destinationCode) ?? "");
+  if (!place) return { name: data.name, city: data.hotelPrefs.city };
+  const depart = multiCity ? first?.date : data.departDate;
+  let returns: Date | undefined;
+  if (multiCity) returns = data.legs[data.legs.length - 1]?.date;
+  else if (data.isRoundTrip) returns = data.returnDate;
+  const fill = (current: string, lastFill: string, wasTyped: boolean, value: string) =>
+    !wasTyped && (current === "" || current === lastFill) ? value : current;
+  return {
+    name: fill(data.name, last.name, typed.name, suggestTripName(place, depart, returns)),
+    city: fill(data.hotelPrefs.city, last.city, typed.city, place),
+  };
+}
+
 export function useTripForm(
-  initialData?: Partial<TripFormData>
+  initialData?: Partial<TripFormData>,
+  /** Fill in the trip name and hotel city from the destination (creating a trip, not editing one). */
+  { fillFromDestination = false }: { fillFromDestination?: boolean } = {}
 ): UseTripFormReturn {
   const [formData, setFormData] = useState<TripFormData>(() => ({
     ...getDefaultFormData(),
@@ -241,6 +291,21 @@ export function useTripForm(
   const formDataRef = useRef(formData);
   formDataRef.current = formData;
 
+  const autofilled = useRef<Autofilled>({ name: "", city: "" });
+  const typed = useRef({ name: Boolean(initialData?.name), city: Boolean(initialData?.hotelPrefs?.city) });
+  useEffect(() => {
+    if (!fillFromDestination) return;
+    const filled = autofill(formData, autofilled.current, typed.current);
+    if (filled.name === formData.name && filled.city === formData.hotelPrefs.city) return;
+    if (filled.name !== formData.name) autofilled.current.name = filled.name;
+    if (filled.city !== formData.hotelPrefs.city) autofilled.current.city = filled.city;
+    setFormData((prev) => ({
+      ...prev,
+      name: filled.name,
+      hotelPrefs: { ...prev.hotelPrefs, city: filled.city },
+    }));
+  }, [fillFromDestination, formData]);
+
   const touch = useCallback((field: keyof TripFormTouched) => {
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
   }, []);
@@ -249,6 +314,7 @@ export function useTripForm(
   const setName = useCallback(
     (value: string) => {
       touch("name");
+      typed.current.name = true;
       setFormData((prev) => ({ ...prev, name: value }));
     },
     [touch]
@@ -358,13 +424,15 @@ export function useTripForm(
   );
   const setReturnDate = useCallback(
     (value: Date | undefined) => {
-      touch("returnDate");
+      // Cleared mid-pick, while the calendar is asking for a new return.
+      if (value) touch("returnDate");
       setFormData((prev) => ({ ...prev, returnDate: value }));
     },
     [touch]
   );
   const setAdults = useCallback(
-    (value: string) => setFormData((prev) => ({ ...prev, adults: value })),
+    (value: string) =>
+      setFormData((prev) => ({ ...prev, adults: value, hotelPrefs: roomsForTravelers(prev, value) })),
     []
   );
   const setTrackFlights = useCallback(
@@ -418,6 +486,7 @@ export function useTripForm(
   const setCity = useCallback(
     (value: string) => {
       touch("hotelCity");
+      typed.current.city = true;
       setFormData((prev) => ({
         ...prev,
         hotelPrefs: { ...prev.hotelPrefs, city: value },
@@ -613,6 +682,10 @@ export function useTripForm(
     allTouchedRef.current = true;
     const newErrors = validateTripForm(formData);
     setErrors(newErrors);
+    // A problem inside a closed section can't be seen or fixed.
+    if (newErrors.hotelCity || newErrors.hotelDates) {
+      setFormData((prev) => ({ ...prev, hotelPrefsOpen: true }));
+    }
     return !hasErrors(newErrors);
   }, [formData]);
 
@@ -622,6 +695,8 @@ export function useTripForm(
     setTouched({});
     setTouchedLegs(new Set());
     allTouchedRef.current = false;
+    autofilled.current = { name: "", city: "" };
+    typed.current = { name: false, city: false };
   }, []);
 
   const getPayload = useCallback((options: GetPayloadOptions = {}): TripPayload => {
@@ -632,9 +707,9 @@ export function useTripForm(
       trackFlights,
       trackHotels,
     } = formData;
-    const thresholdValue = notificationPrefs.emailEnabled
-      ? Number.parseFloat(notificationPrefs.thresholdValue)
-      : 0;
+    // Kept while the alert is off, so turning it back on finds the price again.
+    const alertPrice = Number.parseFloat(notificationPrefs.thresholdValue);
+    const hasAlertPrice = Number.isFinite(alertPrice) && alertPrice > 0;
     const multiCity = formData.tripType === "multi_city";
     const code = (value: string) => value.trim().toUpperCase();
     const origin = code(formData.originAirport);
@@ -715,8 +790,8 @@ export function useTripForm(
         : null,
       notification_prefs: {
         threshold_type: notificationPrefs.thresholdType as ThresholdType,
-        threshold_value: Number.isFinite(thresholdValue) ? thresholdValue : 0,
-        notify_without_threshold: false,
+        threshold_value: hasAlertPrice ? alertPrice : 0,
+        notify_without_threshold: !hasAlertPrice,
         email_enabled: notificationPrefs.emailEnabled,
       },
     };

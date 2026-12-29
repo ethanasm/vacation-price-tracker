@@ -12,6 +12,7 @@ import {
   NotificationSection,
   RemovedOffersSection,
 } from "../../../../components/trip-form";
+import { FormProblems, focusFirstProblem } from "../../../../components/trip-form/form-problems";
 import { useRevealHotelCity } from "../../../../components/trip-form/hotel-prefs-section";
 import { stayDates } from "../../../../components/trip-form/validation";
 import { useFeatures } from "../../../../context/FeaturesContext";
@@ -36,12 +37,13 @@ export default function EditTripPage({
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showProblems, setShowProblems] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [undoingPurchaseId, setUndoingPurchaseId] = useState<string | null>(null);
 
   // Initialize form with empty state; will be populated after loading trip
-  const { formData, setters, errors, isValid, validate, getPayload } = useTripForm();
+  const { formData, setters, errors, validate, getPayload } = useTripForm();
   const features = useFeatures();
   const stay = stayDates(formData);
   useRevealHotelCity({
@@ -168,11 +170,12 @@ export default function EditTripPage({
     return api.locations.search(query);
   }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (!validate()) {
-      toast.error("Please fix the errors before submitting");
+      setShowProblems(true);
+      focusFirstProblem(e.currentTarget);
       return;
     }
 
@@ -327,6 +330,7 @@ export default function EditTripPage({
             trackEnabled={formData.trackHotels}
             rooms={formData.hotelPrefs.rooms}
             adultsPerRoom={formData.hotelPrefs.adultsPerRoom}
+            travelers={formData.adults}
             city={formData.hotelPrefs.city}
             cityError={errors.hotelCity}
             roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
@@ -377,6 +381,7 @@ export default function EditTripPage({
 
           {/* Actions */}
           <div className={styles.actions}>
+            <FormProblems errors={errors} show={showProblems} />
             <Button
               type="button"
               variant="outline"
@@ -385,7 +390,7 @@ export default function EditTripPage({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting || !isValid}>
+            <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? "Saving..." : "Save Changes"}
             </Button>
           </div>

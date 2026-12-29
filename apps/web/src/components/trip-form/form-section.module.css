@@ -112,3 +112,27 @@
   color: var(--wf-ink);
   cursor: pointer;
 }
+
+/* Beside the submit button after a try that didn't pass. */
+.formProblems {
+  flex: 1 1 220px;
+  margin: 0;
+  align-self: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--wf-stop);
+}
+
+/* Worth a second look, but it doesn't stop the form. */
+.fieldWarning {
+  margin: 0;
+  padding: 10px 12px;
+  border: 2px solid var(--wf-ink);
+  border-radius: var(--wf-radius-control);
+  background: var(--wf-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--wf-ink);
+}

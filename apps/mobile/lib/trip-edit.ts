@@ -5,7 +5,16 @@
  * is locked by unit tests under the lib/** coverage gate.
  */
 import type { components } from './api/types';
-import { legsPayload, routeFromLegs, tripTypeOfLegs, type FlightLegRow, type TripType } from './trip-form';
+import {
+  alertPayload,
+  hotelOccupancy,
+  legsPayload,
+  routeFromLegs,
+  tripTypeOfLegs,
+  type AlertForm,
+  type FlightLegRow,
+  type TripType,
+} from './trip-form';
 
 type TripDetail = components['schemas']['TripDetail'];
 type TripUpdate = components['schemas']['TripUpdate'];
@@ -30,15 +39,38 @@ export interface TripEditForm {
   nonStopOnly: boolean;
   hotelEnabled: boolean;
   hotelCity: string;
-  threshold: string;
+  alert: AlertForm;
 }
 
-/** Seed the threshold field: blank when the trip notifies on every refresh. */
-export function seedThreshold(trip: TripDetail): string {
+/** The saved alert as the card shows it: a blank price when any drop alerts. */
+export function seedAlert(trip: Pick<TripDetail, 'notification_prefs'>): AlertForm {
   const prefs = trip.notification_prefs;
-  if (!prefs || prefs.notify_without_threshold) return '';
-  const value = Number.parseFloat(prefs.threshold_value);
-  return Number.isFinite(value) && value > 0 ? String(value) : '';
+  const value = prefs && !prefs.notify_without_threshold ? Number.parseFloat(prefs.threshold_value) : 0;
+  return {
+    enabled: prefs?.email_enabled ?? true,
+    type: prefs?.threshold_type ?? 'trip_total',
+    price: value > 0 ? String(value) : '',
+  };
+}
+
+/**
+ * The hotel rooms an edit saves. They follow the number of travelers until
+ * someone picks their own (on web, which has the room fields), and then they
+ * stay, unless they no longer fit everyone.
+ */
+export function editedRooms(
+  trip: Pick<TripDetail, 'adults' | 'hotel_prefs'>,
+  adults: number,
+): { rooms: number; adultsPerRoom: number } {
+  const saved = trip.hotel_prefs;
+  const suggested = hotelOccupancy(adults);
+  if (!saved) return suggested;
+  const before = hotelOccupancy(trip.adults);
+  const rooms = saved.rooms ?? 1;
+  const adultsPerRoom = saved.adults_per_room ?? 2;
+  const chosen = rooms !== before.rooms || adultsPerRoom !== before.adultsPerRoom;
+  const sameTravelers = adults === trip.adults;
+  return sameTravelers || (chosen && rooms * adultsPerRoom >= adults) ? { rooms, adultsPerRoom } : suggested;
 }
 
 /**
@@ -86,9 +118,8 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
   // validation already rejects a round trip without a return date.
   const multiCity = form.tripType === 'multi_city';
   const isRoundTrip = form.tripType === 'round_trip' && form.isRoundTrip && form.returnDate.trim().length > 0;
-  const thresholdValue = Number.parseFloat(form.threshold);
-  const hasThreshold = Number.isFinite(thresholdValue) && thresholdValue > 0;
-  const existingNotify = trip.notification_prefs;
+  // API bounds: 1–9 adults.
+  const adults = Math.min(9, Math.max(1, Number.parseInt(form.adults, 10) || 1));
 
   // Every edit sends its flights as legs, so a route change never reaches the
   // server's old-build refusal. Unchanged Multi-city legs are the exception:
@@ -111,16 +142,10 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
   const body: TripUpdate = {
     name: form.name.trim(),
     ...(keepRoute ? {} : { ...route, legs }),
-    // API bounds: 1–9 adults.
-    adults: Math.min(9, Math.max(1, Number.parseInt(form.adults, 10) || 1)),
+    adults,
     track_flights: form.flightEnabled,
     track_hotels: form.hotelEnabled,
-    notification_prefs: {
-      threshold_type: existingNotify?.threshold_type ?? 'trip_total',
-      threshold_value: hasThreshold ? thresholdValue : 0,
-      notify_without_threshold: !hasThreshold,
-      email_enabled: existingNotify?.email_enabled ?? true,
-    },
+    notification_prefs: alertPayload(form.alert),
   };
   if (form.flightEnabled) {
     const existing = trip.flight_prefs;
@@ -139,9 +164,10 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
   }
   if (form.hotelEnabled) {
     const existing = trip.hotel_prefs;
+    const { rooms, adultsPerRoom } = editedRooms(trip, adults);
     body.hotel_prefs = {
-      rooms: existing?.rooms ?? 1,
-      adults_per_room: existing?.adults_per_room ?? 2,
+      rooms,
+      adults_per_room: adultsPerRoom,
       city: form.hotelCity.trim(),
       room_selection_mode: existing?.room_selection_mode ?? 'cheapest',
       preferred_room_types: existing?.preferred_room_types ?? [],

@@ -311,6 +311,8 @@ class CreateTripTool(BaseTool):
 
         threshold = args.get("notification_threshold")
         prefs["threshold_value"] = Decimal(str(threshold)) if threshold is not None else Decimal("0")
+        # No price asked for: alert on any drop, as the trip forms do.
+        prefs["notify_without_threshold"] = prefs["threshold_value"] <= 0
 
         if "threshold_type" in args and args["threshold_type"]:
             type_str = str(args["threshold_type"]).lower()

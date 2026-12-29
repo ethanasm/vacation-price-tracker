@@ -67,6 +67,8 @@ export interface HotelPrefsSectionProps {
   trackEnabled?: boolean;
   rooms: string;
   adultsPerRoom: string;
+  /** The trip's travelers, to say when the rooms don't fit them. */
+  travelers: string;
   city?: string;
   cityError?: string;
   roomSelectionMode: string;
@@ -95,6 +97,7 @@ export function HotelPrefsSection({
   trackEnabled = true,
   rooms,
   adultsPerRoom,
+  travelers,
   city = "",
   cityError,
   roomSelectionMode,
@@ -116,6 +119,8 @@ export function HotelPrefsSection({
   stay,
 }: HotelPrefsSectionProps) {
   const disabled = !trackEnabled;
+  const fits = Number(rooms) * Number(adultsPerRoom);
+  const tooSmall = trackEnabled && fits < Number(travelers);
   return (
     <CollapsibleSection
       title="Hotel Preferences"
@@ -154,7 +159,7 @@ export function HotelPrefsSection({
             disabled={disabled}
             aria-invalid={Boolean(cityError)}
           />
-          {cityError && <span className={shared.fieldError}>{cityError}</span>}
+          {cityError && <span className={shared.fieldError} data-field-error>{cityError}</span>}
           <span className={shared.fieldHint}>
             Used instead of the destination airport when searching for hotels.
           </span>
@@ -191,7 +196,7 @@ export function HotelPrefsSection({
                 </div>
               </div>
             </div>
-            {stay.error && <span className={shared.fieldError}>{stay.error}</span>}
+            {stay.error && <span className={shared.fieldError} data-field-error>{stay.error}</span>}
           </div>
         )}
         <div className={shared.gridThree}>
@@ -249,6 +254,11 @@ export function HotelPrefsSection({
             </Select>
           </div>
         </div>
+        {tooSmall && (
+          <p role="status" className={shared.fieldWarning}>
+            These rooms fit {fits} of your {travelers} travelers. Add a room, or more adults per room.
+          </p>
+        )}
         <div className={shared.gridTwo}>
           <div className={shared.field}>
             <Label className={shared.fieldLabel}>Preferred Room Types</Label>

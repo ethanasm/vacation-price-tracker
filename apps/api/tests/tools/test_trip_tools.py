@@ -27,6 +27,7 @@ from app.tools import (
     get_all_trip_tools,
     get_trip_tool,
 )
+from sqlalchemy import select
 
 from tests.test_models import set_test_timestamps
 
@@ -376,6 +377,9 @@ async def test_create_trip_no_notification_threshold(test_session):
     result = await tool.execute(args, str(user.id), test_session)
 
     assert result.success is True
+    rule = (await test_session.execute(select(NotificationRule))).scalars().one()
+    assert rule.email_enabled is True
+    assert rule.notify_without_threshold is True
 
 
 # =============================================================================
@@ -640,6 +644,32 @@ async def test_set_notification_update_existing(test_session):
     assert result.success is True
     assert result.data["threshold_value"] == 2000.0
     assert result.data["threshold_type"] == "flight_total"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("price", "any_drop"), [(900, False), (0, True)])
+async def test_set_notification_turns_the_alert_on(test_session, price, any_drop):
+    """A price replaces an any-drop alert that was off; 0 means any drop."""
+    user = await create_test_user(test_session, "alert-on@example.com")
+    trip = await create_test_trip(test_session, user.id, "Alert On Trip")
+    rule = NotificationRule(
+        trip_id=trip.id,
+        threshold_type=ThresholdType.TRIP_TOTAL,
+        threshold_value=Decimal("0"),
+        notify_without_threshold=not any_drop,
+        email_enabled=False,
+    )
+    test_session.add(rule)
+    await test_session.commit()
+
+    result = await SetNotificationTool().execute(
+        {"trip_id": str(trip.id), "threshold_value": price}, str(user.id), test_session
+    )
+
+    await test_session.refresh(rule)
+    assert rule.email_enabled is True
+    assert rule.notify_without_threshold is any_drop
+    assert ("drops at all" in result.data["message"]) is any_drop
 
 
 @pytest.mark.asyncio

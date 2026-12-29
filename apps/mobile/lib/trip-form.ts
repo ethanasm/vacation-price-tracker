@@ -475,6 +475,65 @@ export function adjustReturnDate(
   return preserved;
 }
 
+/** "7 nights" between two dates, or '' without a stay of at least one. */
+export function nightsLabel(departIso: string, returnIso: string): string {
+  const nights = diffDaysIso(departIso, returnIso) ?? 0;
+  if (nights < 1) return '';
+  return nights === 1 ? '1 night' : `${nights} nights`;
+}
+
+export type DateStep = 'depart' | 'return';
+
+/**
+ * One tap in the round-trip calendar (web's pickTripDate). Departure first,
+ * then return. A departure moved past the return keeps the trip's length; a
+ * day on or before the departure, tapped as the return, is a new departure.
+ * `next` is what the calendar asks for now, or null when both dates are in.
+ */
+export function pickTripDate(
+  step: DateStep,
+  iso: string,
+  departDate: string,
+  returnDate: string,
+  maxIso: string,
+): { departDate: string; returnDate: string; next: DateStep | null } {
+  if (step === 'return') {
+    if (departDate && iso > departDate) return { departDate, returnDate: iso, next: null };
+    return { departDate: iso, returnDate: '', next: 'return' };
+  }
+  return { departDate: iso, returnDate: adjustReturnDate(departDate, iso, returnDate, maxIso), next: 'return' };
+}
+
+export type AlertType = 'trip_total' | 'flight_total' | 'hotel_total';
+
+/** The alert card's fields. */
+export interface AlertForm {
+  enabled: boolean;
+  type: AlertType;
+  /** Dollars as typed; blank alerts on any drop. */
+  price: string;
+}
+
+/** A new trip's alert: on, for any drop in the total. */
+export const DEFAULT_ALERT: AlertForm = { enabled: true, type: 'trip_total', price: '' };
+
+/** The alert card as the API's `notification_prefs`. A price is kept while the alert is off. */
+export function alertPayload(alert: AlertForm): {
+  threshold_type: AlertType;
+  threshold_value: number;
+  notify_without_threshold: boolean;
+  email_enabled: boolean;
+} {
+  const price = Number.parseFloat(alert.price);
+  const hasPrice = Number.isFinite(price) && price > 0;
+  return {
+    threshold_type: alert.type,
+    threshold_value: hasPrice ? price : 0,
+    notify_without_threshold: !hasPrice,
+    email_enabled: alert.enabled,
+  };
+}
+
 /**
  * Hotel occupancy derived from the trip's traveler count instead of a
  * hardcoded 2-adult double: as few rooms as the API's 4-adults-per-room cap
@@ -488,9 +547,8 @@ export function hotelOccupancy(adults: number): { rooms: number; adultsPerRoom: 
   return { rooms, adultsPerRoom: Math.ceil(total / rooms) };
 }
 
-/** Human summary of hotelOccupancy: "1 room · 2 adults", "2 rooms · 4 adults each". */
-export function describeHotelOccupancy(adults: number): string {
-  const { rooms, adultsPerRoom } = hotelOccupancy(adults);
+/** Human summary of rooms: "1 room · 2 adults", "2 rooms · 4 adults each". */
+export function describeRooms({ rooms, adultsPerRoom }: { rooms: number; adultsPerRoom: number }): string {
   const roomsLabel = rooms === 1 ? '1 room' : `${rooms} rooms`;
   const adultsLabel = adultsPerRoom === 1 ? '1 adult' : `${adultsPerRoom} adults${rooms > 1 ? ' each' : ''}`;
   return `${roomsLabel} · ${adultsLabel}`;

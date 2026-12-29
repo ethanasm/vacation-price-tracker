@@ -1524,18 +1524,18 @@ export interface components {
             threshold_type: components["schemas"]["ThresholdType"];
             /**
              * Threshold Value
-             * @description Price threshold for notifications
+             * @description Alert at or below this price; 0 means no price was set, so any drop alerts
              */
             threshold_value: number | string;
             /**
              * Notify Without Threshold
-             * @description Send notification on every refresh regardless of threshold
+             * @description Alert on any drop since the last check, ignoring threshold_value
              * @default false
              */
             notify_without_threshold: boolean;
             /**
              * Email Enabled
-             * @description Enable email notifications
+             * @description Whether the alert is on, by email and push
              * @default true
              */
             email_enabled: boolean;
@@ -1552,18 +1552,18 @@ export interface components {
             threshold_type: components["schemas"]["ThresholdType"];
             /**
              * Threshold Value
-             * @description Price threshold for notifications
+             * @description Alert at or below this price; 0 means no price was set, so any drop alerts
              */
             threshold_value: string;
             /**
              * Notify Without Threshold
-             * @description Send notification on every refresh regardless of threshold
+             * @description Alert on any drop since the last check, ignoring threshold_value
              * @default false
              */
             notify_without_threshold: boolean;
             /**
              * Email Enabled
-             * @description Enable email notifications
+             * @description Whether the alert is on, by email and push
              * @default true
              */
             email_enabled: boolean;

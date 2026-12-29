@@ -31,14 +31,14 @@ export interface TripFormSeed {
 export type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
 const CABINS: readonly Cabin[] = ['economy', 'premium_economy', 'business', 'first'];
 
-/** The plain form: out tomorrow, back a week later. */
-export function defaultTripFormSeed(today: string): TripFormSeed {
+/** The plain form. Its dates are empty: a made-up date gets priced by mistake. */
+export function defaultTripFormSeed(): TripFormSeed {
   return {
     name: '',
     origin: '',
     destination: '',
-    departDate: addDaysIso(today, 1),
-    returnDate: addDaysIso(today, 1 + DEFAULT_NIGHTS),
+    departDate: '',
+    returnDate: '',
     adults: '1',
     roundTrip: true,
     cabin: 'economy',
@@ -66,10 +66,11 @@ function dateWithin(value: unknown, min: string, max: string): string {
  * language model, so anything the form could not hold keeps its default.
  */
 export function chatTripFormSeed(prefilled: Record<string, unknown>, today: string): TripFormSeed {
-  const seed = defaultTripFormSeed(today);
+  const seed = defaultTripFormSeed();
   const max = addDaysIso(today, MAX_DATE_DAYS_OUT);
-  const departDate = dateWithin(prefilled.depart_date, today, max) || seed.departDate;
-  const weekLater = addDaysIso(departDate, DEFAULT_NIGHTS);
+  const departDate = dateWithin(prefilled.depart_date, today, max);
+  // A departure with no return gets a week, to change if it's wrong.
+  const weekLater = departDate ? addDaysIso(departDate, DEFAULT_NIGHTS) : '';
   const adults = Number(prefilled.adults);
   return {
     name: text(prefilled.name).slice(0, 100),
@@ -77,7 +78,7 @@ export function chatTripFormSeed(prefilled: Record<string, unknown>, today: stri
     destination: airportCode(prefilled.destination_code),
     departDate,
     returnDate:
-      dateWithin(prefilled.return_date, addDaysIso(departDate, 1), max) || (weekLater <= max ? weekLater : ''),
+      dateWithin(prefilled.return_date, addDaysIso(departDate || today, 1), max) || (weekLater <= max ? weekLater : ''),
     adults: Number.isInteger(adults) && adults >= 1 && adults <= 9 ? String(adults) : seed.adults,
     roundTrip: prefilled.is_round_trip !== false,
     cabin: CABINS.find((cabin) => cabin === prefilled.cabin) ?? seed.cabin,

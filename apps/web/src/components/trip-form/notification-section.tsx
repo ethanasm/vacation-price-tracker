@@ -20,6 +20,7 @@ import styles from "./notification-section.module.css";
 export interface NotificationSectionProps {
   thresholdType: string;
   thresholdValue: string;
+  /** Whether the alert is on (`email_enabled`, which gates push too). */
   emailEnabled: boolean;
   /** Why the alert works differently now a side is bought (API copy, shown verbatim). */
   adjustmentReason?: string | null;
@@ -39,76 +40,77 @@ export function NotificationSection({
   onThresholdValueChange,
   onEmailEnabledChange,
 }: NotificationSectionProps) {
-  const emailId = useId();
+  const id = useId();
   return (
     <section className={shared.section}>
       <div className={shared.sectionHeader}>
         <h2 className={shared.sectionTitle}>Price Alerts</h2>
       </div>
       <div className={shared.sectionContent}>
-        <div className={shared.gridTwo}>
-          <div className={shared.field}>
-            <Label className={shared.fieldLabel}>Alert me when</Label>
-            <Select value={thresholdType} onValueChange={onThresholdTypeChange}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {THRESHOLD_TYPES.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>
-                    {t.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className={shared.field}>
-            <Label className={shared.fieldLabel}>Drops below</Label>
-            <div className={styles.currencyInput}>
-              <span className={styles.currencySymbol}>$</span>
-              <Input
-                type="number"
-                placeholder="2000"
-                value={thresholdValue}
-                onChange={(e) => onThresholdValueChange(e.target.value)}
-                min={0}
-                step={0.01}
-              />
+        <div className={shared.toggleRow}>
+          <Switch
+            id={`${id}-switch`}
+            checked={emailEnabled}
+            onCheckedChange={onEmailEnabledChange}
+            aria-labelledby={`${id}-label`}
+          />
+          <Label id={`${id}-label`} htmlFor={`${id}-switch`} className={shared.toggleText}>
+            Tell me when the price drops
+          </Label>
+        </div>
+
+        {emailEnabled && (
+          <>
+            <div className={shared.gridTwo}>
+              <div className={shared.field}>
+                <Label className={shared.fieldLabel}>Price to watch</Label>
+                <Select value={thresholdType} onValueChange={onThresholdTypeChange}>
+                  <SelectTrigger aria-label="Price to watch">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {THRESHOLD_TYPES.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>
+                        {t.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className={shared.field}>
+                <Label className={shared.fieldLabel} htmlFor={`${id}-price`}>
+                  Alert me below (optional)
+                </Label>
+                <div className={styles.currencyInput}>
+                  <span className={styles.currencySymbol}>$</span>
+                  <Input
+                    id={`${id}-price`}
+                    type="number"
+                    placeholder="Any drop"
+                    value={thresholdValue}
+                    onChange={(e) => onThresholdValueChange(e.target.value)}
+                    min={0}
+                    step={0.01}
+                    aria-describedby={`${id}-hint`}
+                  />
+                </div>
+                {errors.thresholdValue && (
+                  <span className={shared.fieldError} data-field-error>{errors.thresholdValue}</span>
+                )}
+                <span id={`${id}-hint`} className={shared.fieldHint}>
+                  Leave blank to hear about any drop.
+                </span>
+              </div>
             </div>
-            {errors.thresholdValue && (
-              <span className={shared.fieldError}>{errors.thresholdValue}</span>
+
+            {adjustmentReason && (
+              <p className={styles.adjustmentReason} data-testid="alert-adjustment-reason">
+                <Bell className={styles.adjustmentIcon} aria-hidden="true" />
+                {adjustmentReason}
+              </p>
             )}
-          </div>
-        </div>
-
-        {adjustmentReason && (
-          <p className={styles.adjustmentReason} data-testid="alert-adjustment-reason">
-            <Bell className={styles.adjustmentIcon} aria-hidden="true" />
-            {adjustmentReason}
-          </p>
+          </>
         )}
-
-        <div>
-          <div className={shared.toggleRow}>
-            <Switch
-              id={`${emailId}-switch`}
-              checked={emailEnabled}
-              onCheckedChange={onEmailEnabledChange}
-              aria-labelledby={`${emailId}-label`}
-              aria-describedby={`${emailId}-hint`}
-            />
-            <Label
-              id={`${emailId}-label`}
-              htmlFor={`${emailId}-switch`}
-              className={shared.toggleText}
-            >
-              Email Notifications
-            </Label>
-          </div>
-          <span id={`${emailId}-hint`} className={`${shared.fieldHint} ${styles.emailHint}`}>
-            Get notified via email when prices drop
-          </span>
-        </div>
       </div>
     </section>
   );

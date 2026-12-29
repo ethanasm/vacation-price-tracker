@@ -28,7 +28,7 @@ jest.mock("../components/ui/select", () => ({
   }) => <div data-value={value}>{children}</div>,
 }));
 
-const renderNotification = (errors: TripFormErrors) => {
+const renderNotification = (errors: TripFormErrors, emailEnabled = true) => {
   const handlers = {
     onThresholdTypeChange: jest.fn(),
     onThresholdValueChange: jest.fn(),
@@ -39,7 +39,7 @@ const renderNotification = (errors: TripFormErrors) => {
     <NotificationSection
       thresholdType={baseTripFormData.notificationPrefs.thresholdType}
       thresholdValue={baseTripFormData.notificationPrefs.thresholdValue}
-      emailEnabled={baseTripFormData.notificationPrefs.emailEnabled}
+      emailEnabled={emailEnabled}
       errors={errors}
       onThresholdTypeChange={handlers.onThresholdTypeChange}
       onThresholdValueChange={handlers.onThresholdValueChange}
@@ -55,10 +55,18 @@ describe("NotificationSection", () => {
     renderNotification(emptyTripFormErrors);
 
     expect(screen.getByText("Price Alerts")).toBeInTheDocument();
-    expect(screen.getByText("Alert me when")).toBeInTheDocument();
-    expect(screen.getByText("Drops below")).toBeInTheDocument();
-    expect(screen.getByText("Email Notifications")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Tell me when the price drops" })).toBeChecked();
+    expect(screen.getByText("Price to watch")).toBeInTheDocument();
+    expect(screen.getByLabelText("Alert me below (optional)")).toHaveValue(1000);
     expect(screen.queryByText(/sms/i)).not.toBeInTheDocument();
+  });
+
+  it("hides the price while the alert is off, and turns it on", () => {
+    const handlers = renderNotification(emptyTripFormErrors, false);
+
+    expect(screen.queryByLabelText("Alert me below (optional)")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Tell me when the price drops" }));
+    expect(handlers.onEmailEnabledChange).toHaveBeenCalledWith(true);
   });
 
   it("shows threshold validation errors", () => {
@@ -72,7 +80,7 @@ describe("NotificationSection", () => {
   it("updates the threshold value", () => {
     const handlers = renderNotification(emptyTripFormErrors);
 
-    fireEvent.change(screen.getByPlaceholderText("2000"), {
+    fireEvent.change(screen.getByPlaceholderText("Any drop"), {
       target: { value: "2500" },
     });
 
