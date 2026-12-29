@@ -1,7 +1,7 @@
 import uuid
 from datetime import date
 
-from sqlalchemy import JSON, Column, Date, ForeignKey
+from sqlalchemy import JSON, Boolean, Column, Date, ForeignKey, false
 from sqlmodel import Field, SQLModel
 
 from app.core.constants import CabinClass, RoomSelectionMode, StopsMode
@@ -36,6 +36,14 @@ class TripFlightPrefs(SQLModel, table=True):
     cabin: CabinClass = Field(
         default=CabinClass.ECONOMY,
         sa_column=varchar_enum(CabinClass, server_default="economy"),
+    )
+    # Which fares may price the trip (``services/fare_rules``). Off: the cheapest
+    # fare an airline sells with a seat included.
+    include_basic_fares: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default=false())
+    )
+    include_agency_fares: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default=false())
     )
 
 

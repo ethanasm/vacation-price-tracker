@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Literal, Protocol
@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core.app_settings import SEARCHAPI, price_source
 from app.models.trip import Trip
 from app.models.trip_leg import TripLeg, TripTicket
 
@@ -55,6 +56,8 @@ class TripShape:
 
     legs: list[TripLeg]
     tickets: list[TripTicket]
+    # ``SEARCHAPI`` when it prices the trip now, else None.
+    source: str | None = None
 
     def legs_of(self, ticket_id: uuid.UUID) -> list[TripLeg]:
         return [leg for leg in self.legs if leg.ticket_id == ticket_id]
@@ -158,21 +161,31 @@ def picks_key(legs: Sequence[TripLeg]) -> str:
 ONE_TICKET_MARK = ":one-ticket"
 
 
-def pricing_mark(kind: str) -> str:
+# SearchApi prices the fare a trip's settings ask for, not the lowest one any
+# seller lists, so its prices are a series of their own for every ticket.
+SEARCHAPI_MARK = f":{SEARCHAPI}"
+
+
+def pricing_mark(kind: str, source: str | None = None) -> str:
+    if source == SEARCHAPI:
+        return SEARCHAPI_MARK
     return ONE_TICKET_MARK if kind == "round_trip" else ""
 
 
-def flight_basis_key(shape: TripShape, *, one_ticket: bool = True) -> str:
-    """Hash of the live tickets and their picks: the flights question a check priced.
-
-    ``one_ticket=False`` gives the key checks had before round trips were
-    priced as one ticket.
-    """
-    lines = [
-        f"{ticket.id}:{picks_key(shape.legs_of(ticket.id))}{pricing_mark(ticket.kind) if one_ticket else ''}"
-        for ticket in shape.tickets
-    ]
+def _basis_key(shape: TripShape, mark: Callable[[str], str]) -> str:
+    lines = [f"{ticket.id}:{picks_key(shape.legs_of(ticket.id))}{mark(ticket.kind)}" for ticket in shape.tickets]
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def flight_basis_key(shape: TripShape) -> str:
+    """Hash of the live tickets and their picks: the flights question a check prices now."""
+    return _basis_key(shape, lambda kind: pricing_mark(kind, shape.source))
+
+
+def earlier_basis_keys(shape: TripShape) -> set[str]:
+    """The keys checks of these same flights had when they were priced another way."""
+    earlier = {_basis_key(shape, lambda _: ""), _basis_key(shape, pricing_mark)}
+    return earlier - {flight_basis_key(shape)}
 
 
 async def load_live(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, TripShape]:
@@ -201,11 +214,13 @@ async def load_live(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> dic
         .scalars()
         .all()
     )
+    source = await price_source(session)
     shapes: dict[uuid.UUID, TripShape] = {}
     for trip_id in {leg.trip_id for leg in legs}:
         shapes[trip_id] = TripShape(
             legs=[leg for leg in legs if leg.trip_id == trip_id],
             tickets=[t for t in tickets if t.trip_id == trip_id],
+            source=source,
         )
     return shapes
 

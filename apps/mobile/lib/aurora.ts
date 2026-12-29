@@ -444,6 +444,7 @@ export const PROVIDER_META: Record<string, { label: string }> = {
   skiplagged: { label: 'Skiplagged' },
   kiwi: { label: 'Kiwi' },
   fast_flights: { label: 'Fast Flights' },
+  searchapi: { label: 'SearchApi' },
 };
 
 export interface ChartSeriesOptions {

@@ -1,0 +1,292 @@
+"""SearchApi client against trimmed real answers."""
+
+import json
+from contextlib import asynccontextmanager
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+from app.clients import searchapi
+from app.clients.searchapi import (
+    FlightQuery,
+    SearchApiClient,
+    SearchApiNotConfigured,
+    SearchApiRateLimitError,
+    SearchApiRequestError,
+    SearchApiTransientError,
+    Slice,
+    insights_json,
+    parse_flight_list,
+    parse_rooms,
+    parse_sellers,
+    ticket_query,
+)
+from app.core.config import settings
+from app.core.errors import GlobalBudgetExceeded
+
+REAL_CLIENT = httpx.AsyncClient
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "searchapi"
+
+
+def load(name: str) -> dict:
+    return json.loads((FIXTURES / f"{name}.json").read_text())
+
+
+class Wire:
+    """Answers requests in order and records what was asked and charged."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.requests: list[httpx.Request] = []
+        self.charged = self.refunded = 0
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer if isinstance(answer, tuple) else (200, answer)
+        return httpx.Response(status, **({"json": body} if isinstance(body, dict) else {"text": body}))
+
+    @property
+    def params(self) -> dict[str, str]:
+        return dict(self.requests[-1].url.params)
+
+
+@pytest.fixture
+def wire(monkeypatch):
+    def make(*answers, within=True):
+        wire = Wire(*answers)
+        real = REAL_CLIENT
+
+        @asynccontextmanager
+        async def paid_call(api):
+            assert api == "searchapi"
+            wire.charged += 1
+            try:
+                yield
+            except BaseException:
+                wire.refunded += 1
+                raise
+
+        async def budget(metric, amount, limit):
+            assert (metric, amount, limit) == ("searchapi_searches", 1, settings.searchapi_daily_searches)
+            return within, 1
+
+        async def no_wait(_seconds):
+            return None
+
+        monkeypatch.setattr(settings, "searchapi_key", "test-key")
+        monkeypatch.setattr(searchapi.spend, "paid_call", paid_call)
+        monkeypatch.setattr(searchapi, "incr_and_check_global_budget", budget)
+        monkeypatch.setattr(searchapi.asyncio, "sleep", no_wait)
+        monkeypatch.setattr(
+            searchapi.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(wire.handle), **kw)
+        )
+        return wire
+
+    return make
+
+
+ROUND_TRIP = FlightQuery("round_trip", (Slice("SFO", "LHR", "2027-06-10"), Slice("LHR", "SFO", "2027-06-20")), adults=2)
+
+
+def test_a_round_trip_search_asks_for_one_ticket_and_the_whole_party():
+    assert ROUND_TRIP.params() == {
+        "engine": "google_flights",
+        "flight_type": "round_trip",
+        "currency": "USD",
+        "adults": "2",
+        "travel_class": "economy",
+        "sort_by": "price",
+        "departure_id": "SFO",
+        "arrival_id": "LHR",
+        "outbound_date": "2027-06-10",
+        "return_date": "2027-06-20",
+        "separate_tickets": "1",
+    }
+
+
+def test_a_multi_city_search_carries_every_leg_and_the_trips_settings():
+    legs = [("SFO", "MUC", "2027-08-25"), ("VIE", "BOS", "2027-09-09")]
+    query = ticket_query("multi_city", legs, adults=2, cabin="business", max_stops="none", airlines=["ua", "LH"])
+    params = query.params()
+    assert json.loads(params["multi_city_json"])[1] == {
+        "departure_id": "VIE",
+        "arrival_id": "BOS",
+        "outbound_date": "2027-09-09",
+    }
+    assert (params["travel_class"], params["stops"], params["included_airlines"]) == ("business", "nonstop", "LH,UA")
+    # Google has the basic filter for economy only.
+    assert "exclude_basic_economy" not in params
+    assert "departure_id" not in params
+
+
+def test_basic_economy_is_left_out_of_economy_lists_unless_the_trip_wants_it():
+    leg = [("SFO", "BOS", "2027-08-25")]
+    asked = ticket_query("one_way", leg, adults=1, cabin=None, max_stops=None)
+    wanted = ticket_query("one_way", leg, adults=1, cabin=None, max_stops=None, exclude_basic=False)
+    assert asked.params()["exclude_basic_economy"] == "true"
+    assert "exclude_basic_economy" not in wanted.params()
+
+
+def test_a_flight_list_keeps_local_times_designators_and_tokens():
+    found = parse_flight_list(load("rt0"))
+    first = found.itineraries[0]
+    assert (first.price, first.token, len(first.segments)) == (Decimal(1158), "rt0-0", 2)
+    assert first.segments[0].designator == "TP236" and first.segments[0].carrier == "TP"
+    assert first.segments[0].departure.startswith("2027-06-10T")
+    assert found.lowest == Decimal(1158)
+    assert found.page_url.startswith("https://www.google.com/travel/")
+
+
+def test_malformed_rows_are_unknown_not_errors():
+    found = parse_flight_list(
+        {
+            "best_flights": [
+                {"flights": [{"flight_number": "nonsense", "departure_airport": {"date": "x"}, "duration": -1}], "price": "?"},
+                {"flights": []},
+                "junk",
+            ],
+            "airlines": {"airlines": [{"name": None}]},
+            "search_metadata": {"request_url": "javascript:alert(1)"},
+        }
+    )
+    [only] = found.itineraries
+    assert only.price is None and only.token is None and found.lowest is None and found.page_url is None
+    assert only.segments[0].designator is None and only.segments[0].departure is None
+    assert parse_sellers({"booking_options": [{"book_with": "X"}, {"price": 5}]}).fares == ()
+
+
+async def test_a_search_is_charged_and_sends_the_key_only_in_the_header(wire):
+    sent = wire(load("rt0"))
+    found = await SearchApiClient().list_flights(ROUND_TRIP, "tok")
+    assert len(found.itineraries) == 5 and sent.charged == 1 and sent.refunded == 0
+    assert sent.params["departure_token"] == "tok"
+    assert sent.requests[0].headers["authorization"] == "Bearer test-key"
+    assert "test-key" not in str(sent.requests[0].url)
+
+
+async def test_no_flights_is_an_empty_list(wire):
+    sent = wire(load("no-results"), load("no-results"))
+    assert (await SearchApiClient().list_flights(ROUND_TRIP)).itineraries == ()
+    assert sent.charged == 2
+
+
+async def test_a_wrong_no_results_answer_is_asked_again(wire):
+    wire(load("no-results"), load("rt0"))
+    assert (await SearchApiClient().list_flights(ROUND_TRIP)).itineraries
+
+
+async def test_a_blip_is_retried_and_each_try_is_metered(wire):
+    sent = wire((503, "busy"), httpx.ReadTimeout("slow"), load("mc3-book"))
+    sellers = await SearchApiClient().list_sellers(ROUND_TRIP, "tok")
+    assert sellers.fares and sent.params["booking_token"] == "tok"
+    assert (sent.charged, sent.refunded) == (3, 2)
+
+
+@pytest.mark.parametrize(
+    ("answers", "error", "tries"),
+    [
+        ([(429, {"error": "slow down"})], SearchApiRateLimitError, 1),
+        ([(401, {"error": "key"})], SearchApiRequestError, 1),
+        ([(400, {"error": "Invalid outbound_date"})], SearchApiRequestError, 1),
+        ([(500, "x")] * 3, SearchApiTransientError, 3),
+        ([(200, "<html>")] * 3, SearchApiTransientError, 3),
+        ([{"error": "Google could not be read"}] * 3, SearchApiTransientError, 3),
+    ],
+)
+async def test_failures_are_typed_and_never_carry_the_key(wire, answers, error, tries, caplog):
+    sent = wire(*answers)
+    with pytest.raises(error) as caught:
+        await SearchApiClient().list_flights(ROUND_TRIP)
+    assert len(sent.requests) == tries
+    assert "test-key" not in str(caught.value) and "test-key" not in caplog.text
+
+
+async def test_nothing_is_sent_past_the_apps_daily_limit_or_without_a_key(wire, monkeypatch):
+    sent = wire(within=False)
+    with pytest.raises(GlobalBudgetExceeded):
+        await SearchApiClient().list_flights(ROUND_TRIP)
+    monkeypatch.setattr(settings, "searchapi_key", "")
+    with pytest.raises(SearchApiNotConfigured):
+        await SearchApiClient().list_flights(ROUND_TRIP)
+    assert sent.requests == [] and sent.charged == sent.refunded  # Refused, so it costs the user nothing.
+
+
+async def test_the_shared_search_shape_prices_round_trips_at_the_total(wire):
+    sent = wire(load("rt0"))
+    args = {"origin": "SFO", "destination": "LHR", "departure_date": "2027-06-10", "return_date": "2027-06-20"}
+    result = await SearchApiClient().search_flights_all(**args, adults=2, cabin="economy", sort="duration", limit=3)
+    assert (result.provider, result.is_round_trip, result.total_results, len(result.flights)) == ("searchapi", True, 5, 3)
+    durations = [f.duration_minutes for f in result.flights]
+    assert durations == sorted(durations) and sent.params["return_date"] == "2027-06-20"
+    raw = result.flights[0].raw_data
+    assert raw["provider"] == "searchapi" and raw["round_trip_total"] is True and raw["segments"][0]["flightNumber"]
+    assert result.flights[0].booking_link.startswith("https://www.google.com/travel/")
+
+
+async def test_a_one_way_in_the_shared_shape_skips_unpriced_flights(wire):
+    page = load("ow0")
+    page["other_flights"][0].pop("price")
+    wire(page)
+    result = await SearchApiClient().search_flights(origin="SFO", destination="JFK", departure_date="2027-02-11")
+    listed = len(page["best_flights"]) + len(page["other_flights"])
+    assert result.total_results == listed - 1 and result.is_round_trip is False
+
+
+async def test_insights_allow_separate_tickets_since_google_needs_that(wire):
+    sent = wire({"price_insights": {"lowest_price": 1415, "price_level": "low", "typical_price_range": {"low_price": 1650, "high_price": 2500}}})
+    raw = await SearchApiClient().fetch_insights(ROUND_TRIP)
+    assert "separate_tickets" not in sent.params
+    assert insights_json(raw) == {
+        "price_level": "low",
+        "price_level_code": None,
+        "lowest_price": 1415,
+        "typical_low": 1650,
+        "typical_high": 2500,
+        "history": [],
+    }
+    assert insights_json(None) is None and insights_json({"price_level": "odd"}) is None
+
+
+HOTEL_ARGS = {"city": "Lisbon", "checkin": "2027-06-10", "checkout": "2027-06-20"}
+
+
+async def test_hotels_leave_out_rentals_and_repeats_and_use_the_stay_total(wire):
+    page = load("hotels")
+    rental = [p for p in page["properties"] if p["type"] != "hotel"]
+    sent = wire(page, {**page, "pagination": {}})
+    result = await SearchApiClient().search_hotels(**HOTEL_ARGS, min_stars=4, max_pages=3, sort="price")
+    assert rental and result.total_results == len(page["properties"]) - len(rental)
+    totals = [h.price_total for h in result.hotels]
+    assert totals == sorted(totals) and result.error is None
+    assert len(sent.requests) == 2 and sent.params["next_page_token"] == "page-2"
+    assert (sent.params["hotel_class"], sent.params["property_type"]) == ("4,5", "hotel")
+
+
+async def test_a_failed_later_hotel_page_keeps_the_first_and_says_so(wire):
+    wire(load("hotels"), (429, {}))
+    result = await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=2, limit=1)
+    assert len(result.hotels) == 1 and result.error
+    wire((429, {}))
+    with pytest.raises(SearchApiRateLimitError):
+        await SearchApiClient().search_hotels(**HOTEL_ARGS)
+
+
+async def test_rooms_come_with_stay_totals_cheapest_first(wire):
+    sent = wire(load("rooms"))
+    rooms = await SearchApiClient().list_rooms(hotel_id="hotel-1", checkin="2027-06-10", checkout="2027-06-17")
+    assert "Deluxe Ocean View King 1 king bed · Breakfast included" in {r.title for r in rooms}
+    assert rooms[0].price_total <= Decimal(2624)
+    assert [r.price_total for r in rooms] == sorted(r.price_total for r in rooms)
+    assert sent.params["engine"] == "google_hotels_property"
+
+
+def test_a_room_two_sellers_list_is_kept_once_at_its_lower_price():
+    def offer(price):
+        return {"rooms": [{"name": "Suite", "total_price": {"extracted_price": price}}, {"name": "No price"}]}
+
+    [room] = parse_rooms({"property": {"featured_offers": [offer(300), offer(250), offer(280)]}})
+    assert room.price_total == Decimal(250)

@@ -30,3 +30,17 @@
 .cabinChip:disabled {
   cursor: not-allowed;
 }
+
+/* A fare setting: its name and what it means, with the switch at the right. */
+.fareRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 4px 0;
+}
+
+.fareText {
+  min-width: 0;
+}

@@ -15,16 +15,15 @@ These can stop a release, so settle them before the rest.
 
   | Source | Used for | Permission today |
   | --- | --- | --- |
+  | SearchApi | All flights and hotels, once `flight_provider` is `searchapi` | None found. It is a paid API that returns Google Flights and Google Hotels results, and paying for it does not settle Google's rights. |
   | Google Flights (`fast-flights`) | Round trips first, and any flight search when it is the chosen provider | None. Google offers no public flight search API. |
   | Skiplagged | All hotels, and flights | None. Its [terms](https://skiplagged.com/terms) ban public display and commercial use, and automated access without written permission. They do not mention its [MCP server](https://skiplagged.github.io/mcp), which is free and needs no key. |
   | Kiwi.com | Flights | None. Its [terms](https://www.kiwi.com/en/pages/content/terms/) grant no license and ban commercial use. They do not mention its MCP server. |
   | ITA Matrix | Multi-city tickets | None. Left out of the App Store version (next section). |
 
-  Both sets of terms were read on December 29, 2026. Get written permission from
-  Skiplagged and Kiwi.com and keep it. Ask Skiplagged first: hotels have no other
-  source. Decide whether the App Store version runs without Google Flights. That
-  needs code: round trips ask Google first whatever `flight_provider` says, and
-  failover can reach it too.
+  The rows below SearchApi are the earlier sources, which are being removed. Both
+  sets of terms were read on December 29, 2026. Ask SearchApi in writing
+  whether an app may show its results to the public, and keep the answer.
 - [ ] **Airline logos and hotel photos.** Logos load from Kiwi.com's image server
   and photos from the hotel search results. Guideline 5.2.1 bars protected
   material used without permission. Confirm the rights, or show plain airline
@@ -85,8 +84,7 @@ These can stop a release, so settle them before the rest.
   (checked December 29, 2026).
 - [ ] The contact is a personal address. Tiny Transit uses one on the app's
   domain; consider the same here, and check that mail to it arrives.
-- [ ] Add ITA Matrix to the privacy policy and terms. Both list the price sources
-  and leave it out, although multi-city searches go to it.
+- [x] The privacy policy and terms name the price sources, SearchApi included.
 - [ ] Read the privacy, terms and account deletion pages in full, against what the
   release build does. Decide whether to keep the promise of 30-day answers to
   deletion emails.

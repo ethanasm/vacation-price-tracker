@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from app.clients.fast_flights_parser import ParsedItinerary, ParsedPage
 from app.clients.ita_matrix import MatrixLeg, MatrixSegment, MatrixSlice, MatrixSolution, route_code
@@ -26,7 +26,7 @@ from app.services.offers import _keyed_flight_offer, _leg_key
 BOARD_MAX_OPTIONS = 40
 PriceKind = Literal["one_way", "from", "total"]
 Basis = Literal["picked", "cheapest"]
-Status = Literal["ok", "pick_not_found", "failed"]
+Status = Literal["ok", "pick_not_found", "no_fare", "failed"]
 MATRIX_PROVIDER = "ita_matrix"
 
 
@@ -43,6 +43,7 @@ class LegOption(TypedDict):
     stop_airports: list[str]
     carriers: list[str]
     segments: list[dict]  # FlightSegment fields
+    priced: NotRequired[bool]  # the ticket price is for this flight
 
 
 @dataclass(frozen=True)

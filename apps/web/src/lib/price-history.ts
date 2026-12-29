@@ -82,7 +82,7 @@ export interface DailyPricePoint {
   selectedHotel?: number;
   /**
    * Flight provider the day's plotted snapshot was taken from
-   * ("skiplagged" / "kiwi" / "fast_flights"; null on rows predating the marker).
+   * ("skiplagged" / "kiwi" / "fast_flights" / "searchapi"; null on rows predating the marker).
    */
   provider: string | null;
 }
@@ -96,6 +96,7 @@ export const PROVIDER_META: Record<string, { label: string }> = {
   skiplagged: { label: "Skiplagged" },
   kiwi: { label: "Kiwi" },
   fast_flights: { label: "Fast Flights" },
+  searchapi: { label: "SearchApi" },
 };
 
 interface AggregateOptions {

@@ -28,6 +28,8 @@ export interface TripEditForm {
   flightEnabled: boolean;
   cabin: CabinClass;
   nonStopOnly: boolean;
+  includeBasicFares: boolean;
+  includeAgencyFares: boolean;
   hotelEnabled: boolean;
   hotelCity: string;
   threshold: string;
@@ -135,6 +137,8 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
           : 'any',
       max_stops: existing?.max_stops ?? null,
       cabin: form.cabin,
+      include_basic_fares: form.includeBasicFares,
+      include_agency_fares: form.includeAgencyFares,
     };
   }
   if (form.hotelEnabled) {

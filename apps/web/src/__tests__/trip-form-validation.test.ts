@@ -27,7 +27,7 @@ function baseFormData(overrides: Partial<TripFormData> = {}): TripFormData {
     adults: "1",
     trackFlights: true,
     trackHotels: true,
-    flightPrefs: { cabin: "economy", stopsMode: "any", airlines: [] },
+    flightPrefs: { cabin: "economy", stopsMode: "any", airlines: [], includeBasicFares: false, includeAgencyFares: false },
     hotelPrefs: {
       rooms: "1",
       adultsPerRoom: "2",

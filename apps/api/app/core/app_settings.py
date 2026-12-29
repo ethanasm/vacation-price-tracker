@@ -16,6 +16,9 @@ from sqlmodel import select
 
 from app.models.app_setting import AppSetting
 
+# The ``flight_provider`` value that serves every flight, multi-city trip and hotel from SearchApi.
+SEARCHAPI = "searchapi"
+
 
 class AppSettings:
     """Known setting names (namespace only)."""
@@ -34,9 +37,9 @@ class AppSettingSpec:
 KNOWN_SETTINGS: tuple[AppSettingSpec, ...] = (
     AppSettingSpec(
         AppSettings.FLIGHT_PROVIDER,
-        "Which provider serves flight searches (hotels stay on Skiplagged).",
+        "Which source prices trips. SearchApi serves flights and hotels; with the others, hotels come from Skiplagged.",
         "skiplagged",
-        ("skiplagged", "kiwi", "fast_flights"),
+        ("skiplagged", "kiwi", "fast_flights", SEARCHAPI),
     ),
 )
 
@@ -81,6 +84,11 @@ async def get_app_setting(session: AsyncSession, name: str) -> str:
     if spec is not None:
         return spec.default
     return row.value if row is not None else ""
+
+
+async def price_source(session: AsyncSession) -> str | None:
+    """``SEARCHAPI`` when it is the source of every price, else None (the older providers)."""
+    return SEARCHAPI if await get_app_setting(session, AppSettings.FLIGHT_PROVIDER) == SEARCHAPI else None
 
 
 async def list_app_settings(session: AsyncSession) -> list[dict]:

@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 // change to this page (and to LEGAL_LAST_UPDATED). Sources: routers/auth.py
 // (Google scope, cookies), core/prompts.py (what the chat sends to Groq),
 // core/telemetry.py + the clients (Langfuse), core/observability.py (Axiom),
-// clients/{skiplagged,kiwi,fast_flights}.py (search parameters),
+// clients/{searchapi,skiplagged,kiwi,fast_flights,ita_matrix}.py (search parameters),
 // worker activities/notifications.py (Resend, Expo push),
 // services/account_deletion.py (deletion).
 export default function PrivacyPage() {
@@ -43,7 +43,8 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Your trips.</strong> The trips you create: name, airports, dates, number of
-          travelers, flight preferences (airlines, cabin, stops), hotel preferences (city, rooms,
+          travelers, flight preferences (airlines, cabin, stops, which
+          fares to include), hotel preferences (city, rooms,
           star rating, room types, views), your price targets, whether a trip is paused, offers you
           removed, and purchases you mark as bought (price, date and a label).
         </li>
@@ -111,11 +112,15 @@ export default function PrivacyPage() {
           are recorded there too.
         </li>
         <li>
-          <strong>Skiplagged, Kiwi.com and Google Flights (prices).</strong> To price a trip we
-          send a search: airports, dates, number of travelers, cabin and stops for flights; city,
-          dates, rooms and guests for hotels. Searches come from our server, not your device, and
-          carry no name, email address or account ID. Flights come from one of the three; hotels
-          come from Skiplagged.
+          <strong>SearchApi (prices).</strong> SearchApi looks up Google Flights and Google Hotels
+          for us. To price a trip we send a search: airports, dates, number of travelers, cabin,
+          stops, preferred airlines, whether to leave out basic fares and the flights you picked;
+          city, dates, guests and minimum star rating for hotels. Searches come from our server, not your device, and carry no name, email address or account ID.
+        </li>
+        <li>
+          <strong>Skiplagged, Kiwi.com, Google Flights and ITA Matrix (prices).</strong> The
+          sources we used before SearchApi, which we are phasing out. While one is in use it gets
+          the same kind of search, also without a name, email address or account ID.
         </li>
         <li>
           <strong>Resend (email).</strong> Sends price alerts to your email address. The email

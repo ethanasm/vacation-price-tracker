@@ -1,13 +1,17 @@
 import logging
 import uuid
 from datetime import UTC, date, datetime
+from typing import Any
 
 from app.core.admission import may_use_app
+from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
 from app.core.telemetry import langfuse_context, observe
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
+from app.models.price_snapshot import PriceSnapshot
+from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
@@ -141,6 +145,56 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
         output={"user_count": len(user_ids)},
     )
     return user_ids
+
+
+@activity.defn
+async def get_trips_to_retry() -> list[str]:
+    """Trips of admitted users whose newest check since midnight UTC failed on a side, or that had none.
+
+    A check that ran and found the picked flights unlisted, or sold only at
+    fares the trip leaves out, did not fail.
+    """
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    async with AsyncSessionLocal() as session:
+        if await price_source(session) != SEARCHAPI:
+            return []  # The other sources fall back to each other instead.
+        rows = (
+            await session.execute(
+                select(Trip.id, User.email, User.approved)
+                .join(User, User.id == Trip.user_id)
+                .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
+            )
+        ).all()
+        trip_ids = [trip_id for trip_id, email, approved in rows if may_use_app(email=email, approved=approved)]
+        retry = [str(trip_id) for trip_id in trip_ids if await _check_failed(session, trip_id, midnight)]
+    logger.info(
+        "Found %d trips to check again",
+        len(retry),
+        extra={"event": "trips.retry.ok", "count": len(retry)},
+    )
+    return retry
+
+
+async def _check_failed(session: Any, trip_id: uuid.UUID, since: datetime) -> bool:
+    newest = (
+        await session.execute(
+            select(PriceSnapshot.id, PriceSnapshot.raw_data["errors"])
+            .where(PriceSnapshot.trip_id == trip_id, PriceSnapshot.created_at >= since)
+            .order_by(PriceSnapshot.created_at.desc())
+            .limit(1)
+        )
+    ).first()
+    if newest is None:
+        return True
+    snapshot_id, errors = newest
+    if isinstance(errors, dict) and any(errors.values()):
+        return True
+    failed = await session.execute(
+        select(SnapshotTicketPrice.ticket_id)
+        .where(SnapshotTicketPrice.snapshot_id == snapshot_id, SnapshotTicketPrice.status == "failed")
+        .limit(1)
+    )
+    return failed.first() is not None
 
 
 @activity.defn
