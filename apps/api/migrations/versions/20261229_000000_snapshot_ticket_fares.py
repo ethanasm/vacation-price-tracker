@@ -44,6 +44,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("snapshot_id", "ticket_id"),
     )
     op.create_index("ix_snapshot_ticket_fares_ticket_created", "snapshot_ticket_fares", ["ticket_id", "created_at"])
+    op.create_index("ix_snapshot_ticket_fares_trip_id", "snapshot_ticket_fares", ["trip_id"])
 
 
 def downgrade() -> None:

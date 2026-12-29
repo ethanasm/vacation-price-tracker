@@ -340,7 +340,6 @@ def test_user_approved_migration_adds_and_drops_column() -> None:
             assert "approved" not in {c["name"] for c in sa.inspect(conn).get_columns("users")}
 
 
-
 def test_snapshot_ticket_fares_migration_creates_and_drops_table() -> None:
     """Run 020's upgrade/downgrade against a throwaway SQLite database."""
     import importlib.util
@@ -368,8 +367,16 @@ def test_snapshot_ticket_fares_migration_creates_and_drops_table() -> None:
             assert pk == ["snapshot_id", "ticket_id"]
             fares = {c["name"]: c for c in inspector.get_columns("snapshot_ticket_fares")}["fares"]
             assert fares["nullable"] is False
-            assert "ix_snapshot_ticket_fares_ticket_created" in {
-                i["name"] for i in inspector.get_indexes("snapshot_ticket_fares")
+            indexes = {i["name"] for i in inspector.get_indexes("snapshot_ticket_fares")}
+            assert {"ix_snapshot_ticket_fares_ticket_created", "ix_snapshot_ticket_fares_trip_id"} <= indexes
+            foreign = {
+                (fk["constrained_columns"][0], fk["referred_table"], fk["options"].get("ondelete"))
+                for fk in inspector.get_foreign_keys("snapshot_ticket_fares")
+            }
+            assert foreign == {
+                ("snapshot_id", "price_snapshots", "CASCADE"),
+                ("ticket_id", "trip_tickets", "CASCADE"),
+                ("trip_id", "trips", "CASCADE"),
             }
             module.downgrade()
             assert "snapshot_ticket_fares" not in sa.inspect(conn).get_table_names()
