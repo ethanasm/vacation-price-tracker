@@ -43,6 +43,8 @@ BASE_URL = "https://www.searchapi.io/api/v1/search"
 REQUEST_TIMEOUT_SECONDS = 60.0
 MAX_TRANSIENT_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 1.5
+# "No results" is sometimes wrong: seen 2026-12-29 for a trip that listed 13 flights a minute later.
+EMPTY_RETRY_SECONDS = 4.0
 
 TicketKind = Literal["one_way", "round_trip", "multi_city"]
 
@@ -422,6 +424,18 @@ class SearchApiClient:
         return data
 
     async def _get(self, params: Mapping[str, str]) -> dict[str, Any]:
+        """An answer to one search. "No results" is asked once more before it is believed."""
+        data = await self._ask(params)
+        if data.get("error"):
+            await asyncio.sleep(EMPTY_RETRY_SECONDS)
+            data = await self._ask(params)
+            logger.info(
+                "SearchApi found nothing, so it was asked again",
+                extra={"event": "searchapi.empty_retry", "engine": params["engine"], "found": not data.get("error")},
+            )
+        return data
+
+    async def _ask(self, params: Mapping[str, str]) -> dict[str, Any]:
         engine = params["engine"]
         for attempt in range(MAX_TRANSIENT_RETRIES + 1):
             try:

@@ -169,8 +169,14 @@ async def test_a_search_is_charged_and_sends_the_key_only_in_the_header(wire):
 
 
 async def test_no_flights_is_an_empty_list(wire):
-    wire(load("no-results"))
+    sent = wire(load("no-results"), load("no-results"))
     assert (await SearchApiClient().list_flights(ROUND_TRIP)).itineraries == ()
+    assert sent.charged == 2
+
+
+async def test_a_wrong_no_results_answer_is_asked_again(wire):
+    wire(load("no-results"), load("rt0"))
+    assert (await SearchApiClient().list_flights(ROUND_TRIP)).itineraries
 
 
 async def test_a_blip_is_retried_and_each_try_is_metered(wire):
