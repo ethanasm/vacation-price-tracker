@@ -6,6 +6,8 @@ import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib
 import { formatShortDate } from '@/lib/pair-verdict';
 import {
   carrierNames,
+  fareText,
+  listNote,
   groupingAction,
   itinerarySteps,
   layoverText,
@@ -86,7 +88,7 @@ const keepWhole = (text: string): string => text.replaceAll(' ', '\u00A0');
  */
 function showsFlight(leg: TripLegDetail, state: LegRowState): boolean {
   if (state === 'bought') return Boolean(leg.picked_key);
-  return !['pending', 'no_price', 'failed', 'pick_not_listed', 'not_on_one_ticket', 'stale_return'].includes(state);
+  return !['pending', 'no_price', 'no_fare', 'failed', 'pick_not_listed', 'not_on_one_ticket', 'stale_return'].includes(state);
 }
 
 function detailParts(leg: TripLegDetail, state: LegRowState): string[] {
@@ -236,15 +238,23 @@ export function LegRows({
         const heading = ticketHeading(ticket, legs);
         const tag = price && price !== 'Pricing' ? providerTag(ticket) : null;
         const two = twoTicketNote(ticket, formatMoneyString, airlineName);
+        const fare = fareText(ticket, formatMoneyString);
         return (
           <View key={ticket.id} style={styles.list}>
             <View
               testID={`ticket-price-${ticket.position}`}
               accessible
-              accessibilityLabel={[heading, price, tag].filter(Boolean).join(', ')}
+              accessibilityLabel={[heading, price, fare, tag].filter(Boolean).join(', ')}
               style={styles.ticket}
             >
-              <Text style={[styles.small, styles.flex, muted]}>{heading}</Text>
+              <View style={styles.flex}>
+                <Text style={[styles.small, muted]}>{heading}</Text>
+                {fare ? (
+                  <Text testID={`ticket-fare-${ticket.position}`} style={[styles.small, muted]}>
+                    {fare}
+                  </Text>
+                ) : null}
+              </View>
               {price ? (
                 <View style={styles.ticketPrice}>
                   <Text style={[styles.amount, price === 'Pricing' ? muted : strong]}>{price}</Text>
@@ -286,6 +296,8 @@ export function LegRows({
         const summary = rowSummary(leg, state, outbound?.picked_label, carrierNames(carriers, airlineName));
         const detail = detailParts(leg, state);
         const price = !flightsBought && priceOnRow(ticket) ? priceText(ticketPriceShown(ticket, [state]), ticket?.price) : null;
+        const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatMoneyString) : null;
+        const note = listNote(ticket);
         const canOpen = state !== 'bought';
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -312,7 +324,7 @@ export function LegRows({
             <Pressable
               testID={`leg-row-${leg.position}`}
               accessibilityRole="button"
-              accessibilityLabel={`${weekday(leg.depart_date)} ${date}, ${leg.origin} to ${leg.destination}. ${[summary, ...detail].join(', ')}${price ? `. ${price}` : ''}`}
+              accessibilityLabel={`${weekday(leg.depart_date)} ${date}, ${leg.origin} to ${leg.destination}. ${[summary, ...detail].join(', ')}${price ? `. ${price}` : ''}${fare ? `. ${fare}` : ''}`}
               accessibilityState={{ expanded: open, disabled: !canOpen }}
               onPress={() => {
                 if (!canOpen) return;
@@ -337,6 +349,11 @@ export function LegRows({
                   <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{summary}</Text>
                   {detail.map((part) => `, ${keepWhole(part)}`).join('')}
                 </Text>
+                {fare ? (
+                  <Text testID={`leg-fare-${leg.position}`} style={[styles.small, muted]}>
+                    {fare}
+                  </Text>
+                ) : null}
               </View>
               {price ? <Text style={[styles.body, price === 'Pricing' ? muted : strong]}>{price}</Text> : null}
               {canOpen ? (
@@ -395,6 +412,7 @@ export function LegRows({
                       <LinkButton label="Try again" onPress={() => onRetryBoard?.(leg.id)} />
                     </View>
                   ) : null}
+                  {note && options.length > 0 ? <Text style={[styles.small, styles.empty, muted]}>{note}</Text> : null}
                   {groups.map((group) => (
                     <View
                       key={group.label}

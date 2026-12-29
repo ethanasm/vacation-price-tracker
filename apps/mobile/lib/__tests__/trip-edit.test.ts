@@ -32,7 +32,7 @@ function makeTrip(overrides: Partial<TripDetail> = {}): TripDetail {
       airlines: ['UA', 'AS'],
       stops_mode: '1-stop',
       max_stops: 1,
-      cabin: 'economy',
+      cabin: 'economy', include_basic_fares: false, include_agency_fares: false
     },
     hotel_prefs: {
       rooms: 2,
@@ -70,6 +70,8 @@ function seededForm(overrides: Partial<TripEditForm> = {}): TripEditForm {
     flightEnabled: true,
     cabin: 'economy',
     nonStopOnly: false,
+    includeBasicFares: false,
+    includeAgencyFares: false,
     hotelEnabled: true,
     hotelCity: 'Maui',
     threshold: '1500',
@@ -84,7 +86,7 @@ test('a rename-only edit preserves every pref field the form does not expose', (
     airlines: ['UA', 'AS'],
     stops_mode: '1-stop', // saved 1-stop NOT collapsed to 'any'
     max_stops: 1,
-    cabin: 'economy',
+    cabin: 'economy', include_basic_fares: false, include_agency_fares: false
   });
   assert.deepEqual(body.hotel_prefs, {
     rooms: 2,
@@ -110,7 +112,7 @@ test('nonstop toggle: on wins; off restores a saved non-nonstop mode; off over s
   assert.equal(buildTripUpdate(trip, seededForm({ nonStopOnly: true })).flight_prefs?.stops_mode, 'nonstop');
   assert.equal(buildTripUpdate(trip, seededForm({ nonStopOnly: false })).flight_prefs?.stops_mode, '1-stop');
   const nonstopTrip = makeTrip({
-    flight_prefs: { airlines: [], stops_mode: 'nonstop', max_stops: null, cabin: 'economy' },
+    flight_prefs: { airlines: [], stops_mode: 'nonstop', max_stops: null, cabin: 'economy', include_basic_fares: false, include_agency_fares: false },
   });
   assert.equal(buildTripUpdate(nonstopTrip, seededForm({ nonStopOnly: false })).flight_prefs?.stops_mode, 'any');
 });
@@ -126,7 +128,7 @@ test('disabled sections omit their prefs object so saved prefs survive a re-enab
 test('a trip without saved prefs gets the create-form defaults', () => {
   const bare = makeTrip({ flight_prefs: null, hotel_prefs: null, notification_prefs: null });
   const body = buildTripUpdate(bare, seededForm({ threshold: '' }));
-  assert.deepEqual(body.flight_prefs, { airlines: [], stops_mode: 'any', max_stops: null, cabin: 'economy' });
+  assert.deepEqual(body.flight_prefs, { airlines: [], stops_mode: 'any', max_stops: null, cabin: 'economy', include_basic_fares: false, include_agency_fares: false });
   assert.deepEqual(body.hotel_prefs, {
     rooms: 1,
     adults_per_room: 2,

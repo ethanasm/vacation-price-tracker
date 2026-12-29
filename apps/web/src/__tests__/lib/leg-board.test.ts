@@ -20,6 +20,8 @@ import {
   priceOnRow,
   providerTag,
   ticketHeading,
+  fareText,
+  listNote,
   ticketPriceShown,
   twoTicketNote,
   pricingListText,
@@ -547,4 +549,53 @@ test("a Kiwi round trip is not called one ticket", () => {
   const legs = [leg(), leg({ id: "leg-1", origin: "NRT", destination: "SFO" })];
   expect(ticketHeading(ticket({ provider: "kiwi" }), legs)).toBe("Both flights");
   expect(ticketHeading(ticket({ provider: "fast_flights" }), legs)).toBe("One ticket for both flights");
+});
+
+describe("SearchApi tickets", () => {
+  const usd = (amount: string) => `$${amount}`;
+  const fare = { seller: "United", name: "Business", seat: "free" as const, basic: false, sold_by_airline: true };
+
+  test("the fare names its seller and whether a seat is included", () => {
+    expect(fareText(ticket({ fare }), usd)).toBe("United Business, seat selection included");
+    expect(fareText(ticket({ fare: { ...fare, name: null, seat: "unknown" } }), usd)).toBe("United, seat selection not listed");
+    expect(fareText(ticket({ fare: { ...fare, name: "Base Business", seat: "fee" } }), usd)).toBe(
+      "United Base Business, seat selection costs extra",
+    );
+    expect(fareText(ticket({ status: "failed", fare }), usd)).toBeNull();
+    expect(fareText(ticket(), usd)).toBeNull();
+    expect(fareText(undefined, usd)).toBeNull();
+  });
+
+  test("a ticket with no allowed fare says what was left out and which setting adds it", () => {
+    const basic = { ...fare, name: "Basic Economy", seat: "fee" as const, basic: true, left_out_price: "880" };
+    expect(fareText(ticket({ status: "no_fare", price: null, fare: basic }), usd)).toBe(
+      "Only basic fares today: United Basic Economy for $880. To track it, include basic fares in Flight Preferences",
+    );
+    const agency = { ...basic, seller: "eDreams", name: null, sold_by_airline: false, left_out_price: null };
+    expect(fareText(ticket({ status: "no_fare", price: null, fare: agency }), usd)).toBe(
+      "Only travel agencies sell this today: eDreams. To track it, include travel agencies in Flight Preferences",
+    );
+  });
+
+  test("an unpicked row with no allowed fare says so; a picked one keeps its flight", () => {
+    const none = ticket({ status: "no_fare", price: null });
+    expect(legRowState(leg(), none, false)).toBe("no_fare");
+    expect(rowSummary(leg(), "no_fare")).toBe("No price for your fare settings today");
+    expect(legRowState(leg({ picked_key: "k", picked_label: "k" }), none, false)).toBe("picked");
+  });
+
+  test("the cheapest row shows the flight the price is for, not the lowest listed one", () => {
+    const priced = leg({ board: board(["k", "j"]) });
+    priced.board!.options![1].priced = true;
+    expect(shownOption(priced)?.key).toBe("j");
+    expect(rowSummary(priced, "cheapest")).toBe("Cheapest today: j");
+  });
+
+  test("lists say their prices are the lowest from any seller", () => {
+    expect(listNote(ticket({ provider: "searchapi" }))).toMatch(/^Lowest price from any seller/);
+    expect(listNote(ticket({ provider: "kiwi" }))).toBeNull();
+    const multi = ticket({ kind: "multi_city", provider: "searchapi" });
+    expect(priceColumnLabel(multi, leg(), board(["k"]))).toBe("One ticket from");
+    expect(providerTag(ticket({ kind: "round_trip", provider: "searchapi" }))).toBeNull();
+  });
 });

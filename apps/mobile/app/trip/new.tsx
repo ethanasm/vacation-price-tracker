@@ -39,6 +39,7 @@ import type { TripCreate } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { makeIdempotencyKey } from '@/lib/aurora';
 import { type Cabin, chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
+import { FARE_SETTINGS } from '@/lib/fare-settings';
 import { findAirportByCode } from '@/lib/locations';
 import {
   MAX_DATE_DAYS_OUT,
@@ -138,6 +139,8 @@ export default function NewTripScreen(): React.JSX.Element {
   const [flightExpanded, setFlightExpanded] = React.useState(false);
   const [cabin, setCabin] = React.useState<Cabin>(seed.cabin);
   const [nonStopOnly, setNonStopOnly] = React.useState(seed.nonStopOnly);
+  const [includeBasicFares, setIncludeBasicFares] = React.useState(seed.includeBasicFares);
+  const [includeAgencyFares, setIncludeAgencyFares] = React.useState(seed.includeAgencyFares);
 
   const [hotelEnabled, setHotelEnabled] = React.useState(true);
   const [hotelCity, setHotelCity] = React.useState(seed.hotelCity);
@@ -286,7 +289,12 @@ export default function NewTripScreen(): React.JSX.Element {
         track_flights: flightEnabled,
         track_hotels: hotelEnabled,
         flight_prefs: flightEnabled
-          ? { stops_mode: nonStopOnly ? 'nonstop' : 'any', cabin }
+          ? {
+              stops_mode: nonStopOnly ? 'nonstop' : 'any',
+              cabin,
+              include_basic_fares: includeBasicFares,
+              include_agency_fares: includeAgencyFares,
+            }
           : null,
         hotel_prefs: hotelEnabled
           ? {
@@ -371,7 +379,9 @@ export default function NewTripScreen(): React.JSX.Element {
       !flightEnabled ||
       !hotelEnabled ||
       cabin !== seed.cabin ||
-      nonStopOnly !== seed.nonStopOnly
+      nonStopOnly !== seed.nonStopOnly ||
+      includeBasicFares !== seed.includeBasicFares ||
+      includeAgencyFares !== seed.includeAgencyFares
     );
   }
 
@@ -555,6 +565,8 @@ export default function NewTripScreen(): React.JSX.Element {
                 <SegmentedControl options={CABIN_OPTIONS} value={cabin} onChange={setCabin} testID="create-trip-cabin" />
                 <View style={{ height: 6 }} />
                 <ToggleRow title="Non-stop only" subtitle="Only track non-stop flights" value={nonStopOnly} onValueChange={setNonStopOnly} testID="create-trip-nonstop" />
+                <ToggleRow title={FARE_SETTINGS.basic.title} subtitle={FARE_SETTINGS.basic.hint} value={includeBasicFares} onValueChange={setIncludeBasicFares} testID="create-trip-basic-fares" />
+                <ToggleRow title={FARE_SETTINGS.agencies.title} subtitle={FARE_SETTINGS.agencies.hint} value={includeAgencyFares} onValueChange={setIncludeAgencyFares} testID="create-trip-agency-fares" />
               </CollapsibleSection>
               {errors.tracking ? (
                 <Text testID="create-trip-tracking-error" style={[styles.errorText, { color: c.stop, fontFamily: tokens.font[700], marginTop: 6 }]}>

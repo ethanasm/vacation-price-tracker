@@ -15,7 +15,6 @@ from app.clients.skiplagged import SkiplaggedClient, skiplagged_client
 from app.core.app_settings import AppSettings, set_app_setting
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult
 from app.services.flight_provider import (
-    failover_order,
     CAPABILITIES,
     FLIGHT_PROVIDERS,
     PROVIDER_FAST_FLIGHTS,
@@ -25,6 +24,7 @@ from app.services.flight_provider import (
     ProviderCapabilities,
     capabilities_for,
     dropped_constraints,
+    failover_order,
     get_flight_client,
     get_flight_provider_name,
     search_flights,

@@ -564,6 +564,9 @@ class LegOptionOut(BaseModel):
     segments: list[FlightSegment] = Field(default_factory=list)
     one_way_price: Decimal | None = None
     separate_total: Decimal | None = None
+    # The ticket's price is for this flight. With nothing picked it can differ from the
+    # first row: the lowest listed price may be a fare the trip leaves out.
+    priced: bool | None = None
 
 
 class LegBoard(BaseModel):

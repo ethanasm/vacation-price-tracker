@@ -479,6 +479,8 @@ describe("tripDetailToFormData", () => {
         stops_mode: "nonstop",
         max_stops: null,
         airlines: ["UA", "DL"],
+        include_basic_fares: true,
+        include_agency_fares: false,
       },
     };
 
@@ -486,6 +488,8 @@ describe("tripDetailToFormData", () => {
 
     expect(formData.flightPrefs.cabin).toBe("business");
     expect(formData.flightPrefs.stopsMode).toBe("nonstop");
+    expect(formData.flightPrefs.includeBasicFares).toBe(true);
+    expect(formData.flightPrefs.includeAgencyFares).toBe(false);
     expect(formData.flightPrefs.airlines).toEqual(["UA", "DL"]);
     expect(formData.flightPrefsOpen).toBe(true);
   });
