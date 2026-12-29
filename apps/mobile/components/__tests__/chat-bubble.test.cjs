@@ -21,6 +21,9 @@ const texts = (r) => r.root.findAllByType('rn-text').map((n) => [].concat(n.prop
 it('draws a table by column, with no pipes left', () => {
   const r = render({ role: 'assistant', text: 'Flights:\n\n| Leg | Route |\n|---|---|\n| 1 | SFO → BER |\n| 2 | MUC → SFO |' });
   assert.deepEqual(texts(r), ['Flights:', 'Leg', '1', '2', 'Route', 'SFO → BER', 'MUC → SFO']);
+  const label = (text) => r.root.findAllByType('rn-text').find((n) => [].concat(n.props.children).join('') === text).props.accessibilityLabel;
+  assert.equal(label('MUC → SFO'), '2, Route: MUC → SFO');
+  assert.equal(label('Route'), undefined);
   assert.equal(r.root.findAll((n) => n.type === 'rn-scrollview' && n.props.testID === 'chat-table').length, 1);
 });
 

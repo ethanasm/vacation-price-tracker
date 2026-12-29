@@ -34,17 +34,20 @@ it("draws a wide table in a box that scrolls", () => {
     </Table>
   );
   expect(screen.getByRole("columnheader", { name: "Leg" })).toBeInTheDocument();
-  expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+  const box = screen.getByRole("region", { name: "Table" });
+  expect(box).toHaveClass("overflow-x-auto");
+  expect(box).toHaveAttribute("tabindex", "0");
 });
 
-it("keeps a date on one line and lets longer text wrap", () => {
+it("keeps a date on one line, wraps longer text, and keeps the column alignment", () => {
   render(<ChatMessage message={message} />);
-  const { td: Td } = mockProps.components as Record<string, React.ElementType>;
+  const { td: Td, th: Th } = mockProps.components as Record<string, React.ElementType>;
   render(
     <table>
       <tbody>
         <tr>
-          <Td>2027-08-20</Td>
+          <Th style={{ textAlign: "right" }}>Price</Th>
+          <Td style={{ textAlign: "right" }}>2027-08-20</Td>
           <Td>San Francisco to Berlin</Td>
           <Td>
             <strong>SFO to BER</strong>
@@ -54,6 +57,8 @@ it("keeps a date on one line and lets longer text wrap", () => {
     </table>
   );
   expect(screen.getByRole("cell", { name: "2027-08-20" })).toHaveClass("whitespace-nowrap");
+  expect(screen.getByRole("cell", { name: "2027-08-20" })).toHaveStyle({ textAlign: "right" });
+  expect(screen.getByText("Price")).toHaveStyle({ textAlign: "right" });
   expect(screen.getByRole("cell", { name: "San Francisco to Berlin" })).not.toHaveClass("whitespace-nowrap");
   expect(screen.getByRole("cell", { name: "SFO to BER" })).not.toHaveClass("whitespace-nowrap");
 });

@@ -433,15 +433,29 @@ async def test_created_trip_spells_out_what_was_saved(test_session):
     args = {"origin_airport": "SFO", "destination_code": "SEA", "depart_date": depart.isoformat(), "adults": 2}
 
     round_trip = await CreateTripTool().execute(
-        {**args, "name": "Back again", "return_date": (depart + timedelta(days=7)).isoformat()},
+        {
+            **args,
+            "name": "Back again",
+            "return_date": (depart + timedelta(days=7)).isoformat(),
+            "track_hotels": True,
+            "hotel_prefs": {"city": "Tacoma", "rooms": 2},
+            "flight_prefs": {"cabin": "business", "stops_mode": "nonstop"},
+        },
         str(user.id),
         test_session,
     )
     one_way = await CreateTripTool().execute(
-        {**args, "name": "Gone", "is_round_trip": False}, str(user.id), test_session
+        {**args, "name": "Gone", "is_round_trip": False, "track_hotels": False, "hotel_prefs": {"city": "Tacoma"}},
+        str(user.id),
+        test_session,
     )
 
-    assert round_trip.data["depart_date"] == depart.isoformat()
-    assert round_trip.data["return_date"] == (depart + timedelta(days=7)).isoformat()
-    assert (round_trip.data["trip_type"], round_trip.data["adults"]) == ("round trip", 2)
-    assert (one_way.data["trip_type"], one_way.data["return_date"]) == ("one-way", None)
+    saved = round_trip.data["saved"]
+    assert (saved["depart_date"], saved["return_date"]) == (depart.isoformat(), (depart + timedelta(days=7)).isoformat())
+    assert (saved["is_round_trip"], saved["adults"]) == (True, 2)
+    assert (saved["hotel_prefs"]["city"], saved["hotel_prefs"]["rooms"]) == ("Tacoma", 2)
+    assert (saved["flight_prefs"]["cabin"], saved["flight_prefs"]["stops_mode"]) == ("business", "nonstop")
+    gone = one_way.data["saved"]
+    assert gone["is_round_trip"] is False
+    assert "return_date" not in gone
+    assert "hotel_prefs" not in gone  # not tracked, so not saved

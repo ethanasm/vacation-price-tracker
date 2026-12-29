@@ -6,10 +6,11 @@ const plain = (spans: { text: string }[]): string => spans.map((s) => s.text).jo
 
 test('parses the table the assistant wrote for a trip', () => {
   const [intro, table, outro] = parseMarkdown(
-    "Here's your trip:\n\n| Leg | From → To | Date |\n|-----|:---------:|------|\n| 1 | **SFO → BER** | 2027-08-20 |\n| 2 | MUC → SFO |\n\nDone.",
+    "Here's your trip:\n\n| Leg | From → To | Date |\n|-----|:---------:|-----:|\n| 1 | **SFO → BER** | 2027-08-20 |\n| 2 | MUC → SFO |\n\nDone.",
   );
   assert.equal(intro.type, 'paragraph');
   assert.ok(table.type === 'table');
+  assert.deepEqual(table.align, ['left', 'center', 'right']);
   assert.deepEqual(table.header.map(plain), ['Leg', 'From → To', 'Date']);
   assert.deepEqual(table.rows.map((r) => r.map(plain)), [['1', 'SFO → BER', '2027-08-20'], ['2', 'MUC → SFO', '']]);
   assert.deepEqual(table.rows[0][1], [{ text: 'SFO → BER', bold: true }]);
@@ -63,6 +64,29 @@ test('styles inline text, nested included', () => {
   ]);
 });
 
+test('draws bold inside italic, and bold across a line break', () => {
+  assert.deepEqual(parseInline('*Prices are for **2 adults** in economy.*'), [
+    { text: 'Prices are for ', italic: true },
+    { text: '2 adults', bold: true, italic: true },
+    { text: ' in economy.', italic: true },
+  ]);
+  assert.deepEqual(parseInline('**one\ntwo** x'), [{ text: 'one\ntwo', bold: true }, { text: ' x' }]);
+});
+
+test('links bare addresses, titles and parentheses', () => {
+  assert.deepEqual(parseInline('Book at https://x.test/a?b=1.'), [
+    { text: 'Book at ' },
+    { text: 'https://x.test/a?b=1', href: 'https://x.test/a?b=1' },
+    { text: '.' },
+  ]);
+  assert.deepEqual(parseInline('[a](https://x.test/c_(d)) [b](https://x.test "T")'), [
+    { text: 'a', href: 'https://x.test/c_(d)' },
+    { text: ' ' },
+    { text: 'b', href: 'https://x.test' },
+  ]);
+  assert.deepEqual(parseInline('**https://x.test/a**'), [{ text: 'https://x.test/a', href: 'https://x.test/a', bold: true }]);
+});
+
 test('leaves alone what is not markup', () => {
   for (const text of ['2 * 3 * 4', 'create_trip_now', '~$500 to ~$700', 'half **streamed', '[x](javascript:alert(1))']) {
     assert.deepEqual(parseInline(text), [{ text }], text);
@@ -73,6 +97,8 @@ test('leaves alone what is not markup', () => {
 
 test('a long run of markers parses quickly', () => {
   const started = Date.now();
+  parseMarkdown('https://' + 'a.'.repeat(5000) + ' [a](https://' + '(a'.repeat(2000));
+  parseMarkdown('**a'.repeat(3000) + '\n' + '*a**b'.repeat(2000));
   parseMarkdown('*'.repeat(5000) + '[a'.repeat(2000) + '| '.repeat(2000));
   assert.ok(Date.now() - started < 1000);
 });

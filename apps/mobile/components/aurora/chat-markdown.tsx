@@ -16,6 +16,8 @@ export function ChatMarkdown({ text }: { text: string }): React.JSX.Element {
   );
 }
 
+const plain = (spans: MarkdownSpan[]): string => spans.map((span) => span.text).join('');
+
 type Tokens = ReturnType<typeof useTheme>['tokens'];
 
 function drawSpans(spans: MarkdownSpan[], tokens: Tokens): React.ReactNode[] {
@@ -29,7 +31,8 @@ function drawSpans(spans: MarkdownSpan[], tokens: Tokens): React.ReactNode[] {
         onPress={href ? () => void Linking.openURL(href).catch(() => undefined) : undefined}
         style={[
           span.bold && { fontFamily: tokens.font[800] },
-          span.italic && styles.italic,
+          // iOS doesn't slant an upright font, so italics are a font of their own.
+          span.italic && { fontFamily: span.bold ? 'Overpass_800ExtraBold_Italic' : 'Overpass_500Medium_Italic' },
           span.code && { backgroundColor: tokens.color.soft },
           href ? { color: tokens.color.blue, textDecorationLine: 'underline' } : null,
         ]}
@@ -74,10 +77,16 @@ function Block({ block }: { block: MarkdownBlock }): React.JSX.Element {
                 <Text
                   key={row}
                   numberOfLines={1}
+                  // Read column by column, a cell needs its row and column named.
+                  accessibilityLabel={
+                    row > 0 && column > 0
+                      ? `${plain(block.rows[row - 1][0])}, ${plain(title)}: ${plain(cell)}`
+                      : undefined
+                  }
                   style={[
                     body,
                     styles.cell,
-                    { borderColor: c.soft },
+                    { borderColor: c.soft, textAlign: block.align[column] },
                     row === 0 && { fontFamily: tokens.font[800], borderBottomWidth: 2 },
                   ]}
                 >
@@ -99,7 +108,6 @@ function Block({ block }: { block: MarkdownBlock }): React.JSX.Element {
 
 const styles = StyleSheet.create({
   blocks: { gap: 6 },
-  italic: { fontStyle: 'italic' },
   item: { flexDirection: 'row', gap: 8 },
   itemText: { flexShrink: 1 },
   code: { paddingHorizontal: 8, paddingVertical: 6 },

@@ -916,6 +916,56 @@ describe("useSSE", () => {
       expect(mockPush).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["the network fails", async () => Promise.reject(new Error("offline"))],
+      ["the server has a passing error", async () => ({ ok: false, status: 503 })],
+    ])("retries instead of signing out when %s during the renewal", async (_, refresh) => {
+      mockPush.mockClear();
+      mockFetch.mockImplementation((url: string) =>
+        url.endsWith("/v1/auth/refresh") ? refresh() : Promise.resolve({ ok: false, status: 401 })
+      );
+
+      renderHook(() => useSSE({ maxReconnectAttempts: 3, reconnectDelay: 100 }));
+      await act(async () => {
+        MockEventSource.getLatest()?.simulateError();
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(100);
+      });
+
+      expect(MockEventSource.instances).toHaveLength(2);
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["disconnect, renewed", "disconnect", { ok: true, status: 200 }],
+      ["unmount, refused", "unmount", { ok: false, status: 401 }],
+    ] as const)("ignores a renewal that ends after %s", async (_, how, outcome) => {
+      mockPush.mockClear();
+      let finish: (response: unknown) => void = () => undefined;
+      mockFetch.mockImplementation((url: string) =>
+        url.endsWith("/v1/auth/refresh")
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : Promise.resolve({ ok: false, status: 401 })
+      );
+
+      const { result, unmount } = renderHook(() => useSSE({ maxReconnectAttempts: 3, reconnectDelay: 100 }));
+      await act(async () => {
+        MockEventSource.getLatest()?.simulateError();
+      });
+      act(() => (how === "unmount" ? unmount() : result.current.disconnect()));
+      await act(async () => {
+        finish(outcome);
+        await jest.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(MockEventSource.instances).toHaveLength(1);
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(result.current.connectionState).not.toBe("error");
+    });
+
     it("handles network error in auth check by continuing to reconnect", async () => {
       mockFetch.mockRejectedValue(new Error("Network error"));
 

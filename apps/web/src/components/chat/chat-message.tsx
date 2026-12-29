@@ -32,16 +32,25 @@ function formatTime(date: Date): string {
 const REMARK_PLUGINS: Options["remarkPlugins"] = [[remarkGfm, { singleTilde: false }]];
 
 const MARKDOWN_COMPONENTS: Components = {
-  // A wide table scrolls inside the bubble.
+  // A wide table scrolls inside the bubble, by keyboard too.
   table: ({ children }) => (
-    <div className="my-2 overflow-x-auto">
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll area needs focus to be scrolled by keyboard
+    <section aria-label="Table" tabIndex={0} className="my-2 overflow-x-auto">
       <table className="!my-0 text-[13.5px]">{children}</table>
-    </div>
+    </section>
   ),
-  th: ({ children }) => <th className="whitespace-nowrap text-left text-inherit">{children}</th>,
+  // `style` carries the column's alignment.
+  th: ({ children, style }) => (
+    <th style={style} className="whitespace-nowrap text-left text-inherit">{children}</th>
+  ),
   // One word stays on one line: a browser would break 2027-08-20 at its hyphens.
-  td: ({ children }) => (
-    <td className={typeof children === "string" && !/\s/.test(children) ? "whitespace-nowrap" : undefined}>{children}</td>
+  td: ({ children, style }) => (
+    <td
+      style={style}
+      className={typeof children === "string" && !/\s/.test(children) ? "whitespace-nowrap" : undefined}
+    >
+      {children}
+    </td>
   ),
 };
 

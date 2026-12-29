@@ -16,11 +16,13 @@ export interface MarkdownSpan {
   href?: string;
 }
 
+export type ColumnAlign = 'left' | 'center' | 'right';
+
 export type MarkdownBlock =
   | { type: 'paragraph'; spans: MarkdownSpan[] }
   | { type: 'heading'; spans: MarkdownSpan[] }
   | { type: 'item'; marker: string; depth: number; spans: MarkdownSpan[] }
-  | { type: 'table'; header: MarkdownSpan[][]; rows: MarkdownSpan[][][] }
+  | { type: 'table'; align: ColumnAlign[]; header: MarkdownSpan[][]; rows: MarkdownSpan[][][] }
   | { type: 'code'; text: string };
 
 const HEADING = /^#{1,6}\s+(.+)$/;
@@ -29,16 +31,18 @@ const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const FENCE = /^\s*```/;
 const TABLE_DIVIDER_CELL = /^:?-+:?$/;
 
-// In order: an escaped character, code, a link, bold, italic. `_` only counts
+// In order: an escaped character, code, a link (with an optional title), a bare
+// web address, bold, italic. `_` only counts
 // at word edges, so tool_names and snake_case stay whole.
 const INLINE = new RegExp(
   [
     String.raw`\\([\\\x60*_{}[\]()#+\-.!|~$])`,
     String.raw`\x60([^\x60]+)\x60`,
-    String.raw`\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)`,
-    String.raw`\*\*(?=\S)([^\n]+?)\*\*(?!\*)`,
+    String.raw`\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)`,
+    String.raw`\b(https?:\/\/[^\s<>|*\x60]*[^\s<>|*\x60.,;:!?'")\]])`,
+    String.raw`\*\*(?=\S)([^]+?)\*\*(?!\*)`,
     String.raw`\b__(?=\S)([^\n]+?)__\b`,
-    String.raw`\*(?=[^\s*])([^*\n]+)\*`,
+    String.raw`\*(?=[^\s*])((?:\*\*[^*\n]+\*\*|[^*\n])+)(?<!\s)\*(?!\*)`,
     String.raw`\b_(?=[^\s_])([^_\n]+)_\b`,
   ].join('|'),
 );
@@ -59,12 +63,13 @@ export function parseInline(source: string, style: Omit<MarkdownSpan, 'text'> = 
     const match = INLINE.exec(rest);
     if (!match) break;
     if (match.index > 0) add({ ...style, text: rest.slice(0, match.index) });
-    const [whole, escaped, code, label, href, strong, strongAlt, em, emAlt] = match;
+    const [whole, escaped, code, label, href, address, strong, strongAlt, em, emAlt] = match;
     const bold = strong ?? strongAlt;
     const italic = em ?? emAlt;
     if (escaped) add({ ...style, text: escaped });
     else if (code) add({ ...style, text: code, code: true });
     else if (label) parseInline(label, { ...style, href }).forEach(add);
+    else if (address) add({ ...style, text: address, href: address });
     else if (bold) parseInline(bold, { ...style, bold: true }).forEach(add);
     else parseInline(italic, { ...style, italic: true }).forEach(add);
     rest = rest.slice(match.index + whole.length);
@@ -83,6 +88,11 @@ function isTableStart(line: string, next: string | undefined): boolean {
   if (next === undefined || !line.includes('|') || !next.includes('-')) return false;
   const divider = cells(next);
   return divider.length === cells(line).length && divider.every((cell) => TABLE_DIVIDER_CELL.test(cell));
+}
+
+function columnAlign(divider: string): ColumnAlign {
+  if (!divider.endsWith(':')) return 'left';
+  return divider.startsWith(':') ? 'center' : 'right';
 }
 
 export function parseMarkdown(source: string): MarkdownBlock[] {
@@ -105,6 +115,7 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
     }
     if (isTableStart(line, lines[i + 1])) {
       endParagraph();
+      const align = cells(lines[i + 1]).map(columnAlign);
       const header = cells(line).map((cell) => parseInline(cell));
       const rows: MarkdownSpan[][][] = [];
       for (i += 2; i < lines.length && lines[i].includes('|'); i += 1) {
@@ -113,7 +124,7 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
         rows.push(header.map((_, column) => parseInline(row[column] ?? '')));
       }
       i -= 1;
-      blocks.push({ type: 'table', header, rows });
+      blocks.push({ type: 'table', align, header, rows });
       continue;
     }
     if (!line.trim() || RULE.test(line)) {
