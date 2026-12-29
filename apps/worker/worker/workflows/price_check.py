@@ -35,6 +35,7 @@ with workflow.unsafe.imports_passed_through():
         filter_results_activity,
         load_trip_details,
         save_snapshot_activity,
+        snapshot_side_prices,
     )
     from worker.activities.ticket_pricing import price_ticket_activity
     from worker.queues import MATRIX_TASK_QUEUE, MATRIX_TICKET_DEADLINE
@@ -86,6 +87,7 @@ class PriceCheckWorkflow:
         # no marker.
         use_tickets = _on_ticket_path(trip) and workflow.patched("ticket-pricing-v1")
         self._ticket_results: list[PriceTicketResult] = []
+        self._priced = False
 
         tasks = self._fetch_tasks(trip, use_tickets)
 
@@ -174,6 +176,7 @@ class PriceCheckWorkflow:
             "snapshot_id": snapshot_id,
             "flight_error": normalized_flight["error"],
             "hotel_error": normalized_hotel["error"],
+            "priced": self._priced,
         }
 
         # No snapshot: both sides were skipped (bought or untracked, or hotels
@@ -283,6 +286,8 @@ class PriceCheckWorkflow:
         if use_tickets:
             payload["ticket_results"] = self._ticket_results
             payload["flight_basis_key"] = trip.get("flight_basis_key")
+        prices = snapshot_side_prices(filtered["flights"], filtered["hotels"], payload.get("ticket_results"))
+        self._priced = any(price is not None for price in prices)
         return await workflow.execute_activity(
             save_snapshot_activity,
             payload,

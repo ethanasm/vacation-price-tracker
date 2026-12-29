@@ -86,6 +86,16 @@ def spend_backend(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def limit_store(monkeypatch):
+    """Keep the outside-limit counts in memory, from zero per test."""
+    import app.core.limits as limits_module
+
+    store = limits_module.MemoryUsageStore()
+    monkeypatch.setattr(limits_module, "_store", store)
+    return store
+
+
+@pytest.fixture(autouse=True)
 def _owner_lookup_without_db(monkeypatch):
     """Resolve a trip's owner without a database for payloads that carry no ``user_id``.
 

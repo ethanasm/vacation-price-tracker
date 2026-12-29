@@ -65,7 +65,7 @@ async def _fake_send_user_digest(_user_id: str) -> dict:
 
 
 @activity.defn(name="run_health_check_activity")
-async def _fake_run_health_check() -> dict:
+async def _fake_run_health_check(_refresh_summary: dict | None = None) -> dict:
     """Stub activity — registered so RunHealthCheckWorkflow stays sandbox-valid."""
     return {"status": "ok", "sent": 0, "skipped": True, "ok": 0, "warn": 0, "fail": 0, "unknown": 0}
 
@@ -189,4 +189,13 @@ async def test_schedule_trigger_runs_configured_workflow(monkeypatch):
                 run_id=action.action.first_execution_run_id,
             )
             result = await wf_handle.result(rpc_timeout=timedelta(seconds=30))
-            assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0}
+            assert result == {
+                "users_total": 0,
+                "users_successful": 0,
+                "users_failed": 0,
+                "trips_total": 0,
+                "trips_priced": 0,
+                "trips_empty": 0,
+                "trips_failed": 0,
+                "trips_skipped": 0,
+            }

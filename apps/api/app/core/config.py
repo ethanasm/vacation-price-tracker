@@ -165,6 +165,14 @@ class Settings(BaseSettings):
     # pick has a price history (0 turns it off). Each is one Google call.
     pair_sweep_outbounds: int = 20
 
+    # Outside account limits, for the percent-used log lines (app.core.limits).
+    # They refuse nothing. Match them to what each console shows; 0 means the
+    # account has no such limit. Groq's daily request limit is read from its
+    # responses, so it has no setting.
+    groq_monthly_usd_limit: float = 50.0
+    resend_daily_email_limit: int = 100
+    resend_monthly_email_limit: int = 3000
+
     # Observability
     otel_exporter_otlp_endpoint: str = "http://localhost:4317"
     log_level: str = "INFO"

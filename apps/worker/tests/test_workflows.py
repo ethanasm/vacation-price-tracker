@@ -111,6 +111,7 @@ async def test_price_check_workflow_persists_partial_snapshot_when_one_side_fail
 
     assert result["success"] is True
     assert result["snapshot_id"] == "snapshot-partial"
+    assert result["priced"] is True
     # Flights succeeded; hotels degraded to an empty result carrying the error.
     assert captured["filter"]["flight_result"] == flight_result
     assert captured["filter"]["hotel_result"]["offers"] == []
@@ -203,6 +204,33 @@ async def test_refresh_all_trips_workflow(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refresh_all_counts_priced_and_skipped_trips(monkeypatch):
+    """A finished check is not always a priced trip: it may be out of budget or have nothing to price."""
+    import worker.workflows.refresh_all_trips as refresh_module
+
+    results = {
+        "priced": {"success": True, "snapshot_id": "s-1", "priced": True},
+        "older-worker": {"success": True, "snapshot_id": "s-2"},
+        "no-fares": {"success": True, "snapshot_id": "s-3", "priced": False},
+        "nothing-tracked": {"success": True, "snapshot_id": None},
+        "out-of-budget": {"success": False, "snapshot_id": None, "skipped": "provider_budget"},
+    }
+
+    async def fake_execute_activity(activity, *_args, **_kwargs):
+        return list(results) if activity is refresh_module.get_active_trips else True
+
+    async def fake_execute_child_workflow(_name, trip_id, *, id=None):
+        return results[trip_id]
+
+    monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
+    monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
+    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w"))
+
+    result = await RefreshAllTripsWorkflow().run("user-1")
+    assert result == {"total": 5, "successful": 5, "failed": 0, "priced": 2, "empty": 1, "skipped": 1}
+
+
+@pytest.mark.asyncio
 async def test_refresh_all_trips_returns_empty(monkeypatch):
     import worker.workflows.refresh_all_trips as refresh_module
 
@@ -220,7 +248,7 @@ async def test_refresh_all_trips_returns_empty(monkeypatch):
     workflow = RefreshAllTripsWorkflow()
     result = await workflow.run("user-2")
 
-    assert result == {"total": 0, "successful": 0, "failed": 0}
+    assert result == {"total": 0, "successful": 0, "failed": 0, "priced": 0, "empty": 0, "skipped": 0}
     assert cleared == ["user-2"]
 
 
@@ -300,7 +328,7 @@ async def test_price_check_workflow_returns_early_when_nothing_was_saved(monkeyp
 
     result = await PriceCheckWorkflow().run("trip-booked")
 
-    assert result == {"success": True, "snapshot_id": None, "flight_error": None, "hotel_error": None}
+    assert result == {"success": True, "snapshot_id": None, "flight_error": None, "hotel_error": None, "priced": False}
     assert called == [load_trip_details, filter_results_activity, save_snapshot_activity]
 
 
@@ -1373,3 +1401,42 @@ async def test_a_run_from_before_the_sweep_starts_none(monkeypatch):
     started = _sweep_run(monkeypatch, _swept_results(), patched=False)
     await PriceCheckWorkflow().run("trip-tickets")
     assert started == []
+
+
+@pytest.mark.asyncio
+async def test_refresh_counts_no_trip_as_priced_when_every_snapshot_has_no_price(monkeypatch):
+    """Sources that answer with no fares save a snapshot, but nothing was priced."""
+    import worker.workflows.price_check as price_check_module
+    import worker.workflows.refresh_all_trips as refresh_module
+
+    trip = {
+        "track_flights": True,
+        "track_hotels": True,
+        "flight_prefs": {"airlines": []},
+        "hotel_prefs": {"preferred_room_types": [], "preferred_views": []},
+    }
+
+    async def fake_execute_activity(activity, *args, **_kwargs):
+        if activity is load_trip_details:
+            return {"trip_id": args[0], **trip}
+        if activity in (fetch_flights_activity, fetch_hotels_activity):
+            return {"offers": [], "raw": {}, "error": None}
+        if activity is filter_results_activity:
+            return {"flights": [], "hotels": [], "raw_data": {}}
+        if activity is save_snapshot_activity:
+            return f"snap-{args[0]['trip_id']}"
+        if activity is refresh_module.get_active_trips:
+            return ["trip-1", "trip-2"]
+        return None
+
+    async def fake_execute_child_workflow(_name, trip_id, **_kwargs):
+        return await PriceCheckWorkflow().run(trip_id)
+
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", fake_execute_activity)
+    monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
+    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w"))
+
+    result = await refresh_module.RefreshAllTripsWorkflow().run("user-1")
+
+    assert result["total"] == result["successful"] == result["empty"] == 2
+    assert result["priced"] == 0

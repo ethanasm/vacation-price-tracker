@@ -105,6 +105,22 @@ class CacheKeys:
         """Set of user ids refused at their daily dollar cap on one UTC day."""
         return f"spend:capped:{day}"
 
+    # Outside account limits (app.core.limits). period is "2026-12-29" or "2026-12".
+    @staticmethod
+    def limit_used(period: str) -> str:
+        """Hash of limit name to use in one period. Reporting only."""
+        return f"limits:used:{period}"
+
+    @staticmethod
+    def limit_cap(period: str) -> str:
+        """Hash of limit name to its cap in one period."""
+        return f"limits:cap:{period}"
+
+    @staticmethod
+    def limit_logged(period: str) -> str:
+        """Set of the limit lines already logged in one period."""
+        return f"limits:logged:{period}"
+
     # Home page insights
     @staticmethod
     def insights_memo(trip_id: str, removed_digest: str) -> str:
@@ -143,5 +159,6 @@ class CacheTTL:
     REFRESH_LOCK = 1800  # 30 minutes; also the per-trip manual refresh cooldown
     ROUTE_INSIGHTS = 86400  # 24 hours: Google's insights for a query change daily at most
     SPEND_LEDGER = 86400 * 3  # yesterday's spend must outlive the next morning's summary
+    LIMIT_USAGE = 86400 * 35  # a month's use must outlive its closing line on the 1st
     AUDIT_LOG_RETENTION = 86400 * 90  # 90 days
     DAILY_QUOTA_MIN_TTL = 60  # floor for the seconds-to-midnight day-bucket TTL

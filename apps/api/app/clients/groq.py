@@ -10,14 +10,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import tiktoken
-from groq import APIConnectionError, APIError, AsyncGroq, RateLimitError
+from groq import APIConnectionError, APIError, AsyncGroq, DefaultAsyncHttpxClient, RateLimitError
 
-from app.core import spend
+from app.core import limits, spend
 from app.core.config import settings
 from app.core.telemetry import langfuse_context, observe
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
+    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -245,8 +247,17 @@ class GroqClient:
         if self._client is None:
             if not self._api_key:
                 raise GroqAuthError("Groq API key is not configured")
-            self._client = AsyncGroq(api_key=self._api_key)
+            self._client = AsyncGroq(
+                api_key=self._api_key,
+                # A response hook sees every attempt, the SDK's own retries and
+                # refusals included, and runs before a stream's first chunk.
+                http_client=DefaultAsyncHttpxClient(event_hooks={"response": [self._record_request_limit]}),
+            )
         return self._client
+
+    async def _record_request_limit(self, response: httpx.Response) -> None:
+        """Log how much of the account's daily request limit is used."""
+        await limits.observe_groq_headers(response.headers, self._model)
 
     def _calculate_delay(self, attempt: int, retry_after: float | None = None) -> float:
         """

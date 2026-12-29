@@ -349,6 +349,18 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "skiplagged.request.f
   `['fields']['key']`. Errors go through an allowlist `serialize_err` so a wild
   error shape can't blow up `err.*`. See
   `docs/specs/operations/axiom-map-fields.md`.
+- **Shared dashboard events.** Showbook logs the same three with the same field
+  names, and one dashboard charts both apps, so change a name in both repos.
+  `http.request` (info, one per API request, `middleware/request_log.py`):
+  `method`, `route` (the template, never the raw path), `status`, `duration_ms`
+  (to the first byte), `user_id`; probes and preflights are skipped.
+  `limit.usage` (info) and `limit.warning` (warn, at 80%, once per period) say how
+  much of an outside account limit is used: `limit`, `used`, `cap`, `pct`,
+  `window`, `period`, `scope` (`core/limits.py`). Don't rename `spend.paid_call`'s
+  fields either.
+- **Don't add email addresses to log lines or error text.** Log `user_id`. Error
+  text counts: it ships as `err.message`. The sign-in and sign-out lines in
+  `routers/auth.py` still carry one, which the privacy page discloses.
 - Clients never write to Axiom directly — the browser
   (`apps/web/src/lib/telemetry.ts`) and the Expo app
   (`apps/mobile/lib/telemetry.ts`) relay best-effort events to

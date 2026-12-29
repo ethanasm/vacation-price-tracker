@@ -9,6 +9,8 @@ from worker.workflows.scheduled_refresh import (
     ScheduledRefreshAllUsersWorkflow,
 )
 
+NO_TRIPS = {"trips_total": 0, "trips_priced": 0, "trips_empty": 0, "trips_failed": 0, "trips_skipped": 0}
+
 
 def _patch_workflow(monkeypatch, module, *, run_id, execute_child, start_child):
     async def fake_execute_activity(_activity, *_args, **_kwargs):
@@ -41,7 +43,9 @@ async def test_scheduled_refresh_fans_out_then_sends_digest(monkeypatch):
         refresh_child_ids.append(id or "")
         if args[0] == "user-3":
             raise RuntimeError("child boom")
-        return {"total": 1, "successful": 1, "failed": 0}
+        if args[0] == "user-4":  # finished by a worker from before the priced count
+            return {"total": 1, "successful": 1, "failed": 0}
+        return {"total": 4, "successful": 3, "failed": 1, "priced": 1, "empty": 1, "skipped": 1}
 
     async def fake_start_child_workflow(name, *args, id=None, **_kwargs):
         health_starts.append((name, args[0], id))
@@ -72,6 +76,11 @@ async def test_scheduled_refresh_fans_out_then_sends_digest(monkeypatch):
                 "users_total": 4,
                 "users_successful": 3,
                 "users_failed": 1,
+                "trips_total": 9,
+                "trips_priced": 3,
+                "trips_empty": 2,
+                "trips_failed": 2,
+                "trips_skipped": 2,
                 "digests": {"users_total": 4, "sent": 3, "skipped": 1},
             },
             "health-check-run-xyz",
@@ -109,7 +118,7 @@ async def test_scheduled_refresh_still_sends_digest_when_no_users(monkeypatch):
     result = await ScheduledRefreshAllUsersWorkflow().run()
 
     # The digest still drains any straggler outbox rows even with no active trips.
-    assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0}
+    assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0, **NO_TRIPS}
     assert digest_calls == [(SEND_DAILY_DIGESTS_WORKFLOW_NAME, "daily-digest-run-1")]
     assert health_starts[0]["digests"] == {"users_total": 0, "sent": 0, "skipped": 0}
 
@@ -141,9 +150,9 @@ async def test_scheduled_refresh_swallows_digest_failure(monkeypatch):
 
     # A digest dispatch failure must not fail the refresh run.
     result = await ScheduledRefreshAllUsersWorkflow().run()
-    assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0}
+    assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0, **NO_TRIPS}
     # The health check still chains — without a digests key.
-    assert health_starts == [{"users_total": 0, "users_successful": 0, "users_failed": 0}]
+    assert health_starts == [{"users_total": 0, "users_successful": 0, "users_failed": 0, **NO_TRIPS}]
 
 
 @pytest.mark.asyncio
@@ -171,4 +180,4 @@ async def test_scheduled_refresh_swallows_health_dispatch_failure(monkeypatch):
     # The 07:00 cron fallback still exists — a health dispatch failure must
     # not fail the refresh run.
     result = await ScheduledRefreshAllUsersWorkflow().run()
-    assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0}
+    assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0, **NO_TRIPS}

@@ -620,3 +620,47 @@ async def test_the_digest_email_names_spenders_and_the_log_does_not(configured, 
     logged = [r.getMessage() for r in caplog.records if getattr(r, "event", "") == "health.check.spend_yesterday.ok"]
     assert logged == ["Health check spend_yesterday: ok — Paid spend yesterday: $0.42 across 1 user. 1 hit the cap."]
     assert not any("spender@example.com" in r.getMessage() for r in caplog.records)
+
+
+# --- A refresh that ran but priced nothing ------------------------------------------
+
+
+def _refresh(**counts) -> dict:
+    base = {"users_total": 1, "users_successful": 1, "users_failed": 0}
+    return {**base, "trips_total": 0, "trips_priced": 0, "trips_empty": 0, "trips_failed": 0, "trips_skipped": 0, **counts}
+
+
+@pytest.mark.parametrize(
+    ("summary", "status"),
+    [
+        (_refresh(trips_total=2, trips_failed=2), "fail"),
+        (_refresh(trips_total=2, trips_skipped=2), "fail"),
+        (_refresh(trips_total=2, trips_empty=2), "fail"),
+        (_refresh(users_successful=0, users_failed=1), "fail"),
+        (_refresh(trips_total=2, trips_priced=1, trips_failed=1), "ok"),
+        # Nothing to price is not a failure: every trip bought, or no trips at all.
+        (_refresh(trips_total=2), "ok"),
+        (_refresh(users_total=0, users_successful=0), "ok"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_refresh_run_fails_when_no_trip_was_priced(summary, status):
+    """Every trip failed for 12 nights in December 2026 while this check said ok."""
+    assert (await hc._refresh_run_check(None, summary))["status"] == status
+
+    client = _temporal_client(recent_actions=[_action()], wf_result=summary)
+    assert (await hc._refresh_run_check(client, None))["status"] == status
+
+
+@pytest.mark.asyncio
+async def test_health_check_logs_yesterdays_limit_totals(configured, monkeypatch, caplog):
+    from app.core import limits
+
+    caplog.set_level("INFO")
+    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    await _seed(configured, snapshots_24h=1)
+    await limits.count(limits.EMAILS_DAY, 7, 100, now=NOW - timedelta(days=1))
+    await hc.run_health_check_activity()
+
+    closing = [r for r in caplog.records if getattr(r, "event", None) == "limit.usage" and r.final]
+    assert [(r.limit, r.used) for r in closing if r.window == "day"] == [("resend_emails_day", 7)]

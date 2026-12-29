@@ -79,7 +79,7 @@ class TestGenerateTitle:
     async def test_generates_title_from_conversation(self):
         """Test that a title is generated from user/assistant exchange."""
         with patch("app.clients.groq.GroqClient") as mock_client_class:
-            mock_client = MagicMock()
+            mock_client = MagicMock(close=AsyncMock())
 
             async def mock_chat(*args, **kwargs):
                 yield GroqChatChunk(content="Hawaii Trip Planning")
@@ -94,12 +94,13 @@ class TestGenerateTitle:
             )
 
             assert title == "Hawaii Trip Planning"
+            mock_client.close.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_strips_quotes_from_title(self):
         """Test that quotes are stripped from generated titles."""
         with patch("app.clients.groq.GroqClient") as mock_client_class:
-            mock_client = MagicMock()
+            mock_client = MagicMock(close=AsyncMock())
 
             async def mock_chat(*args, **kwargs):
                 yield GroqChatChunk(content='"Planning a Beach Vacation"')
@@ -119,7 +120,7 @@ class TestGenerateTitle:
     async def test_truncates_long_titles(self):
         """Test that titles longer than 255 chars are truncated."""
         with patch("app.clients.groq.GroqClient") as mock_client_class:
-            mock_client = MagicMock()
+            mock_client = MagicMock(close=AsyncMock())
             long_title = "A" * 300
 
             async def mock_chat(*args, **kwargs):
@@ -141,7 +142,7 @@ class TestGenerateTitle:
     async def test_returns_fallback_on_error(self):
         """Test that a fallback title is returned when LLM fails."""
         with patch("app.clients.groq.GroqClient") as mock_client_class:
-            mock_client = MagicMock()
+            mock_client = MagicMock(close=AsyncMock())
 
             async def mock_chat(*args, **kwargs):
                 raise Exception("LLM error")
@@ -157,12 +158,13 @@ class TestGenerateTitle:
 
             # Should get a fallback title from the user message
             assert "Plan" in title or "trip" in title
+            mock_client.close.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_uses_correct_temperature_and_max_tokens(self):
         """Test that LLM is called with correct parameters."""
         with patch("app.clients.groq.GroqClient") as mock_client_class:
-            mock_client = MagicMock()
+            mock_client = MagicMock(close=AsyncMock())
             captured_kwargs = {}
 
             async def mock_chat(*args, **kwargs):
@@ -185,7 +187,7 @@ class TestGenerateTitle:
     async def test_truncates_long_assistant_response(self):
         """Test that long assistant responses are truncated in prompt."""
         with patch("app.clients.groq.GroqClient") as mock_client_class:
-            mock_client = MagicMock()
+            mock_client = MagicMock(close=AsyncMock())
             captured_messages = []
 
             async def mock_chat(messages, *args, **kwargs):

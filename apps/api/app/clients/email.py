@@ -8,9 +8,11 @@ is safe to run in dev/CI without credentials.
 """
 
 import logging
+import re
 
 import httpx
 
+from app.core import limits
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -21,6 +23,18 @@ DEFAULT_TIMEOUT_SECONDS = 15.0
 # Sender domains that must never be used for real sends — the defaults shipped in
 # the env templates. Mirrors showbook's EMAIL_FROM placeholder guard.
 _PLACEHOLDER_SENDER_FRAGMENTS = ("yourdomain.com", "example.com")
+
+_EMAIL_ADDRESS = re.compile(r"[^\s@<>\"'(),;:]+@[^\s@<>\"'(),;:]+")
+_MAX_ERROR_BODY_CHARS = 500
+
+
+def _without_addresses(text: str) -> str:
+    """Resend's error text with every email address removed.
+
+    Send errors are logged, and the logs go to Axiom. Resend quotes addresses in
+    some refusals, so leaving our own ``to`` out of the message is not enough.
+    """
+    return _EMAIL_ADDRESS.sub("[email]", text)[:_MAX_ERROR_BODY_CHARS]
 
 
 class EmailError(Exception):
@@ -88,11 +102,12 @@ class ResendClient:
         ``{"dry_run": True}`` marker when no API key is configured.
         """
         self._guard_sender()
+        recipients = 1 if isinstance(to, str) else len(to)
 
         if self.dry_run:
             logger.info(
-                "Email dry-run (no RESEND_API_KEY): would send to=%s subject=%r (%d bytes html)",
-                to,
+                "Email dry-run (no RESEND_API_KEY): would send to %d recipient(s) subject=%r (%d bytes html)",
+                recipients,
                 subject,
                 len(html),
             )
@@ -117,12 +132,13 @@ class ResendClient:
                     RESEND_API_URL, json=payload, headers=request_headers
                 )
                 response.raise_for_status()
-                return response.json()
-        except httpx.HTTPStatusError as exc:  # pragma: no cover - network error path
-            body = exc.response.text
+                result = response.json()
+        except httpx.HTTPStatusError as exc:
             raise EmailSendError(
-                f"Resend rejected send to {to}: {exc.response.status_code} {body}",
+                f"Resend rejected send: {exc.response.status_code} {_without_addresses(exc.response.text)}",
                 status_code=exc.response.status_code,
             ) from exc
-        except httpx.HTTPError as exc:  # pragma: no cover - network error path
-            raise EmailSendError(f"Resend request failed for {to}: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise EmailSendError(f"Resend request failed: {_without_addresses(str(exc))}") from exc
+        await limits.count_emails(recipients)
+        return result

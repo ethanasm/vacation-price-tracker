@@ -912,6 +912,14 @@ async def _is_healthy_duplicate(session: Any, recent_snapshot: PriceSnapshot, pa
     return False
 
 
+def snapshot_side_prices(
+    flights: list[dict[str, Any]], hotels: list[dict[str, Any]], ticket_results: list[Any] | None
+) -> tuple[Decimal | None, Decimal | None]:
+    """The flight and hotel price a snapshot of these results gets. Pure: workflow code calls it too."""
+    flight_price = _ticket_flight_price(ticket_results) if ticket_results is not None else _extract_min_price(flights)
+    return flight_price, _extract_min_price(hotels)
+
+
 @activity.defn
 async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
     """Save the run's snapshot and return its id.
@@ -956,10 +964,7 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
         ticket_results = payload.get("ticket_results")
         flight_items = payload["flights"]
         hotel_items = payload["hotels"]
-        flight_price = (
-            _ticket_flight_price(ticket_results) if ticket_results is not None else _extract_min_price(flight_items)
-        )
-        hotel_price = _extract_min_price(hotel_items)
+        flight_price, hotel_price = snapshot_side_prices(flight_items, hotel_items, ticket_results)
         flight_priced = len(_priced_values(flight_items))
         hotel_priced = len(_priced_values(hotel_items))
 

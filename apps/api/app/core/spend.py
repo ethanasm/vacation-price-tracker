@@ -72,6 +72,7 @@ from mcp_budget_governor import (
     usd,
 )
 
+from app.core import limits
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.errors import AppError, DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
@@ -439,6 +440,17 @@ async def _note_cap_reached(subject: Subject, source: str) -> None:
         )
 
 
+async def _count_account_spend(api: str, day: str, delta_micros: int) -> None:
+    """Add to the month's use of the provider's own spend limit (reporting only)."""
+    if api == "groq":
+        await limits.count(
+            limits.GROQ_SPEND,
+            delta_micros,
+            round(settings.groq_monthly_usd_limit * 1_000_000),
+            now=datetime.strptime(day, "%Y%m%d").replace(tzinfo=UTC),
+        )
+
+
 # --- Paid APIs --------------------------------------------------------------------
 
 
@@ -493,6 +505,7 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
         api=api, subject=subject, amount=estimate_micros, user=user_reservation, backstop=backstop
     )
     await _ledger_add(subject, reservation.day, estimate_micros)
+    await _count_account_spend(api, reservation.day, estimate_micros)
     reservation.recorded = estimate_micros
     return reservation
 
@@ -515,7 +528,9 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
                 exc_info=exc,
                 extra={"event": "spend.settle_failed", "api": reservation.api, "limit": held.limit_name},
             )
-    await _ledger_add(reservation.subject, reservation.day, actual_micros - reservation.recorded)
+    delta = actual_micros - reservation.recorded
+    await _ledger_add(reservation.subject, reservation.day, delta)
+    await _count_account_spend(reservation.api, reservation.day, delta)
     reservation.recorded = actual_micros
     logger.info(
         "Paid call metered",

@@ -49,6 +49,7 @@ from mcp_budget_governor import (
 )
 from mcp_budget_governor import keys as governor_keys
 
+from app.core import limits
 from app.core.cache_keys import CacheTTL
 from app.db.redis import redis_client
 
@@ -188,6 +189,8 @@ async def incr_and_check_global_budget(
                 "limit": limit,
             },
         )
+    if metric in limits.LIMITS:
+        await limits.observe(metric, result.total, limit, now=now)
     return result.within, result.total
 
 

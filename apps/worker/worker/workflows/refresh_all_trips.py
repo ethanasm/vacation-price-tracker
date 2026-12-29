@@ -26,6 +26,9 @@ class RefreshResult(TypedDict):
     total: int
     successful: int
     failed: int
+    priced: int  # saved a snapshot with a price
+    empty: int  # saved a snapshot, but no source listed a price
+    skipped: int  # the owner's daily call budget was used up
 
 
 @workflow.defn
@@ -34,6 +37,9 @@ class RefreshAllTripsWorkflow:
         self._total = 0
         self._successful = 0
         self._failed = 0
+        self._priced = 0
+        self._empty = 0
+        self._skipped = 0
         self._in_progress = 0
 
     @workflow.query
@@ -57,7 +63,7 @@ class RefreshAllTripsWorkflow:
 
             self._total = len(trip_ids)
             if not trip_ids:
-                return {"total": 0, "successful": 0, "failed": 0}
+                return {"total": 0, "successful": 0, "failed": 0, "priced": 0, "empty": 0, "skipped": 0}
 
             for start in range(0, len(trip_ids), MAX_PARALLEL_PRICE_CHECKS):
                 batch = trip_ids[start : start + MAX_PARALLEL_PRICE_CHECKS]
@@ -74,12 +80,18 @@ class RefreshAllTripsWorkflow:
                     "total": self._total,
                     "successful": self._successful,
                     "failed": self._failed,
+                    "priced": self._priced,
+                    "empty": self._empty,
+                    "skipped": self._skipped,
                 },
             )
             return {
                 "total": self._total,
                 "successful": self._successful,
                 "failed": self._failed,
+                "priced": self._priced,
+                "empty": self._empty,
+                "skipped": self._skipped,
             }
         finally:
             # Release the refresh lock when the run ends, if this run holds it.
@@ -100,12 +112,20 @@ class RefreshAllTripsWorkflow:
     async def _run_child(self, trip_id: str) -> None:
         self._in_progress += 1
         try:
-            await workflow.execute_child_workflow(
+            result = await workflow.execute_child_workflow(
                 PRICE_CHECK_WORKFLOW_NAME,
                 trip_id,
                 id=self._child_workflow_id(trip_id),
             )
             self._successful += 1
+            if result.get("skipped"):
+                self._skipped += 1
+            elif result.get("snapshot_id"):
+                # A check finished by a worker from before the flag counts as priced.
+                if result.get("priced", True):
+                    self._priced += 1
+                else:
+                    self._empty += 1
         except Exception as exc:
             # workflow.logger (not a module logger) so replays don't re-fire the
             # event — a retried workflow task was re-logging every prior child
