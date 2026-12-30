@@ -149,7 +149,7 @@ async def _seed(factory, *, snapshots_24h=1, error_trips=0, failed_outbox=0):
 async def test_sends_digest_to_admins(configured, monkeypatch):
     fake = _FakeResend()
     monkeypatch.setattr(hc.settings, "health_email_cc", "alerts@example.com")
-    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: fake)
     await _seed(configured, snapshots_24h=3)
 
     result = await hc.run_health_check_activity()
@@ -165,9 +165,28 @@ async def test_sends_digest_to_admins(configured, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("setting", "sender"), [("health@example.com", "health@example.com"), ("", None)])
+async def test_digest_can_have_its_own_sender(configured, monkeypatch, setting, sender):
+    senders = []
+
+    def client(from_address=None):
+        senders.append(from_address)
+        return _FakeResend()
+
+    monkeypatch.setattr(hc.settings, "health_email_from", setting)
+    monkeypatch.setattr(hc, "ResendClient", client)
+    await _seed(configured, snapshots_24h=3)
+
+    await hc.run_health_check_activity()
+
+    # None leaves the client on EMAIL_FROM.
+    assert senders == [sender]
+
+
+@pytest.mark.asyncio
 async def test_skips_when_no_admins(configured, monkeypatch):
     fake = _FakeResend()
-    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: fake)
     monkeypatch.setattr(hc.settings, "admin_emails", "")
     await _seed(configured)
 
@@ -181,7 +200,7 @@ async def test_skips_when_no_admins(configured, monkeypatch):
 @pytest.mark.asyncio
 async def test_no_snapshots_is_fail(configured, monkeypatch):
     fake = _FakeResend()
-    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: fake)
     await _seed(configured, snapshots_24h=0)
 
     result = await hc.run_health_check_activity()
@@ -193,7 +212,7 @@ async def test_no_snapshots_is_fail(configured, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_email_failure_is_swallowed(configured, monkeypatch):
-    monkeypatch.setattr(hc, "ResendClient", lambda: _BoomResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _BoomResend())
     await _seed(configured)
 
     result = await hc.run_health_check_activity()
@@ -208,7 +227,7 @@ async def test_email_idempotency_conflict_is_benign(configured, monkeypatch, cap
     409 Resend answers with must log as info, not a daily ERROR."""
     import logging
 
-    monkeypatch.setattr(hc, "ResendClient", lambda: _DuplicateKeyResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _DuplicateKeyResend())
     await _seed(configured)
 
     with caplog.at_level(logging.INFO):
@@ -222,7 +241,7 @@ async def test_email_idempotency_conflict_is_benign(configured, monkeypatch, cap
 @pytest.mark.asyncio
 async def test_redis_down_marks_fail(configured, monkeypatch):
     monkeypatch.setattr(hc, "redis_client", _FakeRedis(ping_ok=False))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured)
 
     result = await hc.run_health_check_activity()
@@ -242,7 +261,7 @@ async def test_budget_warn_threshold(configured, monkeypatch):
     monkeypatch.setattr(hc.settings, "max_users", 10)
     monkeypatch.setattr(hc.settings, "user_daily_usd_cap", 1.0)
     monkeypatch.setattr(hc, "global_budget_used", _used(paid_usd=9_000_000))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
     result = await hc.run_health_check_activity()
@@ -280,7 +299,7 @@ async def test_error_volume_check_uses_axiom(configured, monkeypatch):
     monkeypatch.setattr(hc.settings, "axiom_dataset", "ds")
     query_count = AsyncMock(return_value=150)
     monkeypatch.setattr(hc, "query_count", query_count)
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
     result = await hc.run_health_check_activity()
@@ -291,7 +310,7 @@ async def test_error_volume_check_uses_axiom(configured, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_error_trips_and_failed_notifications_warn(configured, monkeypatch):
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2, error_trips=2, failed_outbox=1)
 
     result = await hc.run_health_check_activity()
@@ -303,7 +322,7 @@ async def test_error_trips_and_failed_notifications_warn(configured, monkeypatch
 async def test_budget_fail_when_over_ceiling(configured, monkeypatch):
     monkeypatch.setattr(hc.settings, "searchapi_daily_searches", 100)
     monkeypatch.setattr(hc, "global_budget_used", _used(searchapi_searches=100))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
     result = await hc.run_health_check_activity()
@@ -317,7 +336,7 @@ async def test_error_volume_levels(configured, monkeypatch, count, expected):
     monkeypatch.setattr(hc.settings, "axiom_org_id", "org")
     monkeypatch.setattr(hc.settings, "axiom_dataset", "ds")
     monkeypatch.setattr(hc, "query_count", AsyncMock(return_value=count))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
     result = await hc.run_health_check_activity()
@@ -347,7 +366,7 @@ def _action():
 @pytest.mark.asyncio
 async def test_refresh_run_no_actions_warn(configured, monkeypatch):
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=_temporal_client(recent_actions=[])))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
     assert result["status"] == "warn"
@@ -360,7 +379,7 @@ async def test_refresh_run_completed_with_failures_warn(configured, monkeypatch)
         wf_result={"users_total": 3, "users_successful": 2, "users_failed": 1},
     )
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=client))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
     assert result["status"] == "warn"
@@ -370,7 +389,7 @@ async def test_refresh_run_completed_with_failures_warn(configured, monkeypatch)
 async def test_refresh_run_failed_status_is_fail(configured, monkeypatch):
     client = _temporal_client(recent_actions=[_action()], wf_status="FAILED")
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=client))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
     assert result["status"] == "fail"
@@ -391,7 +410,7 @@ async def test_refresh_run_still_running_is_warn(configured, monkeypatch):
     RUNNING for 11 days and read as ok here)."""
     client = _temporal_client(recent_actions=[_action()], wf_status="RUNNING")
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=client))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     assert (await hc.run_health_check_activity())["status"] == "warn"
 
@@ -411,7 +430,7 @@ async def test_refresh_run_uses_chained_summary(configured, monkeypatch):
     outcome) instead of reading Temporal schedule history."""
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=_schedule_averse_client()))
     fake = _FakeResend()
-    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: fake)
     await _seed(configured, snapshots_24h=2)
 
     summary = {
@@ -432,7 +451,7 @@ async def test_refresh_run_uses_chained_summary(configured, monkeypatch):
 @pytest.mark.asyncio
 async def test_refresh_run_chained_summary_with_failures_is_warn(configured, monkeypatch):
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=_schedule_averse_client()))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
     summary = {"users_total": 3, "users_successful": 2, "users_failed": 1}
@@ -445,7 +464,7 @@ async def test_refresh_run_chained_summary_with_failures_is_warn(configured, mon
 async def test_refresh_run_completed_non_dict_result(configured, monkeypatch):
     client = _temporal_client(recent_actions=[_action()], wf_status="COMPLETED", wf_result=None)
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=client))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     assert (await hc.run_health_check_activity())["status"] == "ok"
 
@@ -453,7 +472,7 @@ async def test_refresh_run_completed_non_dict_result(configured, monkeypatch):
 @pytest.mark.asyncio
 async def test_temporal_down_marks_fail_and_refresh_unknown(configured, monkeypatch):
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=None))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
     assert result["status"] == "fail"  # temporal check fails
@@ -463,7 +482,7 @@ async def test_temporal_down_marks_fail_and_refresh_unknown(configured, monkeypa
 @pytest.mark.asyncio
 async def test_db_check_errors_handled(configured, monkeypatch):
     monkeypatch.setattr(hc, "AsyncSessionLocal", lambda: _BoomSession())
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     result = await hc.run_health_check_activity()
     assert result["status"] == "fail"  # database/data_freshness/etc. all fail gracefully
 
@@ -474,7 +493,7 @@ async def test_budget_read_error_is_unknown(configured, monkeypatch):
         raise RuntimeError("redis get boom")
 
     monkeypatch.setattr(hc, "global_budget_used", read_fails)
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
     assert result["unknown"] >= 3  # every budget check → unknown
@@ -486,7 +505,7 @@ async def test_error_volume_query_failure_is_unknown(configured, monkeypatch):
     monkeypatch.setattr(hc.settings, "axiom_org_id", "org")
     monkeypatch.setattr(hc.settings, "axiom_dataset", "ds")
     monkeypatch.setattr(hc, "query_count", AsyncMock(return_value=None))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
     assert result["unknown"] >= 1
@@ -514,7 +533,7 @@ async def test_refresh_run_from_temporal_history(configured, monkeypatch):
         get_workflow_handle=lambda *_a, **_k: wf,
     )
     monkeypatch.setattr(hc, "_connect_temporal", AsyncMock(return_value=client))
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
     result = await hc.run_health_check_activity()
@@ -609,7 +628,7 @@ async def test_spend_summary_is_unknown_when_the_ledger_cannot_be_read(configure
 @pytest.mark.asyncio
 async def test_the_digest_email_names_spenders_and_the_log_does_not(configured, monkeypatch, caplog):
     fake = _FakeResend()
-    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: fake)
     await _seed(configured, snapshots_24h=2)
     [spender] = await _spend_users(configured, "spender@example.com")
     await _ledger_day(datetime.now(UTC) - timedelta(days=1), {str(spender.id): 420_000}, capped=(str(spender.id),))
@@ -661,7 +680,7 @@ async def test_health_check_logs_yesterdays_limit_totals(configured, monkeypatch
     from app.core import limits
 
     caplog.set_level("INFO")
-    monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=1)
     await limits.count(limits.EMAILS_DAY, 7, 100, now=NOW - timedelta(days=1))
     await hc.run_health_check_activity()
@@ -708,7 +727,7 @@ async def test_groq_budget_says_when_the_limit_is_zero_or_unreadable(monkeypatch
 @pytest.mark.asyncio
 async def test_the_digest_includes_the_groq_limit(configured, monkeypatch):
     fake = _FakeResend()
-    monkeypatch.setattr(hc, "ResendClient", lambda: fake)
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: fake)
 
     await hc.run_health_check_activity()
 

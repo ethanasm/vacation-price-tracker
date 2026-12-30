@@ -499,7 +499,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             run_at=now.strftime("%Y-%m-%d %H:%M UTC"),
             app_url=settings.frontend_url.rstrip("/"),
         )
-        await ResendClient().send(
+        await ResendClient(from_address=settings.health_email_from or None).send(
             to=recipients,
             cc=settings.health_email_cc_list,
             subject=subject,

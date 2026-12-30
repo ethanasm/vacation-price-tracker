@@ -121,7 +121,7 @@ The worker bootstraps two daily Temporal schedules on startup (UTC):
 | Cron (env) | Default | Job |
 |:-----------|:--------|:----|
 | `DAILY_REFRESH_CRON` | `0 6 * * *` | Refresh all active trips, then send per-user price-drop digests. |
-| `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`, with a copy to `HEALTH_EMAIL_CC` if set. This also runs at the end of each daily refresh; the schedule is the fallback. |
+| `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`, with a copy to `HEALTH_EMAIL_CC` and from `HEALTH_EMAIL_FROM` if set. This also runs at the end of each daily refresh; the schedule is the fallback. |
 
 See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
 
