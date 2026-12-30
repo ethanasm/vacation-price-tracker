@@ -29,11 +29,18 @@ from app.schemas.trip import (
     TripTicketOut,
 )
 from app.services.offers import flight_offer_key
-from app.services.ticket_fares import CurrentFares, current_fares
+from app.services.ticket_fares import CurrentFares, current_fares, fares_since, join_picks
 from app.services.trip_legs import TripShape, earlier_basis_keys, flight_basis_key
 
-# A change this recent is still being priced: its ticket reads "Pricing".
+# A change this recent is still being priced: its ticket reads "Pricing". Used when Temporal can't say.
 PRICING_GRACE_SECONDS = 180
+# A change reads "Pricing" this long even with no check running: one may be about to start.
+CHECK_START_SECONDS = 15
+# The longest a check of a change is waited for.
+CHECK_LIMIT_SECONDS = 600
+# How long a looked-up fare stands on a list. The sweep looks up most of them once a day, minutes
+# after the daily check; the spare hour covers the gap until the next one.
+KNOWN_FARE_AGE = timedelta(hours=25)
 
 _KNOWN_STATUSES = frozenset({"ok", "pick_not_found", "no_fare", "failed", "paused"})
 
@@ -188,16 +195,32 @@ def _series(
     return current, min(found, default=None)
 
 
-def _being_priced(shape: TripShape, checked_at: datetime | None, now: datetime) -> bool:
+def _changed_at(shape: TripShape) -> datetime | None:
+    """When the trip's flights last changed: a pick, or how they are booked."""
+    picked = [_aware(leg.picked_at) for leg in shape.legs if leg.picked_at is not None]
+    return max([*picked, *(_aware(ticket.created_at) for ticket in shape.tickets)], default=None)
+
+
+def recently_changed(shape: TripShape, now: datetime) -> bool:
+    """Whether a change may still wait for its check, so it is worth asking if one runs."""
+    changed = _changed_at(shape)
+    return changed is not None and now - changed <= timedelta(seconds=CHECK_LIMIT_SECONDS)
+
+
+def _being_priced(shape: TripShape, checked_at: datetime | None, now: datetime, running: bool | None) -> bool:
     """Whether a recent change still waits for its check.
+
+    ``running`` says if a check was running before the snapshots were read, None
+    when unknown. One that ended without a snapshot failed, so the wait is over.
 
     A check prices every ticket together, so the whole trip waits at once.
     ``checked_at`` is the newest check of the current flights. One from before
     the last pick (the trip went back to flights it had earlier) does not count.
     """
     picked = [_aware(leg.picked_at) for leg in shape.legs if leg.picked_at is not None]
-    changes = picked + [_aware(ticket.created_at) for ticket in shape.tickets]
-    if not changes or now - max(changes) > timedelta(seconds=PRICING_GRACE_SECONDS):
+    limit = {True: CHECK_LIMIT_SECONDS, False: CHECK_START_SECONDS, None: PRICING_GRACE_SECONDS}[running]
+    changed = _changed_at(shape)
+    if changed is None or now - changed > timedelta(seconds=limit):
         return False
     return checked_at is None or (bool(picked) and checked_at < max(picked))
 
@@ -285,6 +308,26 @@ def _board(
     )
 
 
+def _with_known_fares(
+    board: LegBoard, raw: Any, leg: TripLeg, ticket_legs: list[TripLeg], known: dict[str, Decimal]
+) -> list[LegOptionOut]:
+    """The board's options, each with the ticket's fare if it was looked up with the other legs as they are.
+
+    An open earlier leg counts as the flight the list was made for. A fare under
+    the option's listed price is older than the list, so it is not used.
+    """
+    if board.stale:
+        return board.options
+    index = next(i for i, item in enumerate(ticket_legs) if item.id == leg.id)
+    picks = [item.picked_key or (_assumed_key(raw, i) if i < index else None) for i, item in enumerate(ticket_legs)]
+    options: list[LegOptionOut] = []
+    for option in board.options:
+        fare = known.get(join_picks([*picks[:index], option.key, *picks[index + 1 :]]))
+        current = fare is not None and fare >= option.price
+        options.append(option.model_copy(update={"fare_price": fare}) if current else option)
+    return options
+
+
 async def _separated_from_price(
     session: AsyncSession, trip: Trip, shape: TripShape, tickets: list[TripTicketOut]
 ) -> Decimal | None:
@@ -311,9 +354,18 @@ async def _separated_from_price(
 
 
 async def load_ticket_view(
-    session: AsyncSession, trip: Trip, shape: TripShape, *, flag_on: bool, now: datetime
+    session: AsyncSession,
+    trip: Trip,
+    shape: TripShape,
+    *,
+    flag_on: bool,
+    now: datetime,
+    check_running: bool | None = None,
 ) -> TicketView:
-    """The legs, tickets and series facts trip detail shows for ``trip``."""
+    """The legs, tickets and series facts trip detail shows for ``trip``.
+
+    ``check_running`` must have been read before this is called (see ``_being_priced``).
+    """
     legs = [TripLegDetail.model_validate(leg) for leg in shape.legs]
     if not flag_on:
         return TicketView(legs, [], None, None, None, [])
@@ -321,7 +373,7 @@ async def load_ticket_view(
     key = flight_basis_key(shape)
     history = (
         await session.execute(
-            select(PriceSnapshot.id, PriceSnapshot.created_at, PriceSnapshot.flight_basis_key)
+            select(PriceSnapshot.id, PriceSnapshot.created_at, PriceSnapshot.flight_basis_key, PriceSnapshot.provider)
             .where(PriceSnapshot.trip_id == trip.id)
             .order_by(PriceSnapshot.created_at.desc())  # type: ignore[attr-defined]
         )
@@ -334,21 +386,38 @@ async def load_ticket_view(
         rows = {row.ticket_id: row for row in found.scalars().all()}
     unpriced = _unpriced_status(shape, history)
     checked_at = next((_aware(row.created_at) for row in history if row.id == current_id), None)
-    pricing = _being_priced(shape, checked_at, now)
+    pricing = _being_priced(shape, checked_at, now, check_running)
     tickets = [_status(t, rows.get(t.id), shape, unpriced=unpriced, pricing=pricing) for t in shape.tickets]
 
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None
+    newer = fares.found.get(history[0].id) if history and len(tickets) == 1 else None
     for out in tickets:
         # Lists from another search, or from before SearchApi, are not this ticket's price.
-        if out.status == "pricing" and history and history[0].id not in fares.other_search:
+        if not history or history[0].id in fares.other_search:
+            continue
+        # A ticket without a price of its own still shows the newest check's lists.
+        out.provider = out.provider or history[0].provider
+        if out.status == "pricing":
             # The lists show the lowest price from any seller, so only a fare already looked up counts.
-            out.price = fares.found.get(history[0].id) if len(tickets) == 1 else None
+            out.price = newer
+        elif newer is not None and current_id is not None and current_id != history[0].id:
+            # Back to flights an older check was made for, and the newest check found them too.
+            out.status, out.price, out.priced_at, out.fare = "ok", newer, history[0].created_at, None
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
+    known = {
+        ticket.id: await fares_since(session, ticket.id, fares.search, now - KNOWN_FARE_AGE) for ticket in shape.tickets
+    }
     for leg, out in zip(shape.legs, legs, strict=True):
         out.board = _board(stored.get(leg.id), leg, shape, stored, newest_at)
         if out.board is not None:
+            out.board.options = _with_known_fares(
+                out.board, stored[leg.id].offers, leg, shape.legs_of(leg.ticket_id), known.get(leg.ticket_id, {})
+            )
+            if pricing or not history or current_id != history[0].id:
+                # The list's check priced other picks than the ticket's price is for.
+                out.board.options = [option.model_copy(update={"priced": None}) for option in out.board.options]
             boards[leg.id] = out.board.options
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
 

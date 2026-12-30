@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from datetime import timedelta
@@ -55,6 +56,28 @@ async def start_refresh_all_workflow(user_id: uuid.UUID, refresh_group_id: str) 
         id=refresh_group_id,
         task_queue=settings.temporal_task_queue,
     )
+
+
+# Trip detail waits this long at most to hear if a check is running.
+STATE_TIMEOUT_SECONDS = 2.0
+
+
+async def price_check_running(trip_id: uuid.UUID) -> bool | None:
+    """Whether the trip's newest price check is still running; None when Temporal can't say."""
+    try:
+        handle = get_temporal_client().get_workflow_handle(f"price-check-{trip_id}")
+        # ``rpc_timeout`` would limit each of the SDK's own retries, not the whole wait.
+        async with asyncio.timeout(STATE_TIMEOUT_SECONDS):
+            status = (await handle.describe()).status
+    except Exception as exc:
+        logger.info(
+            "Could not read the price check's state",
+            extra={"event": "temporal.price_check_state.unknown", "error_type": type(exc).__name__},
+        )
+        return None
+    if not isinstance(status, temporal_client.WorkflowExecutionStatus):
+        return None
+    return status == temporal_client.WorkflowExecutionStatus.RUNNING
 
 
 async def get_refresh_progress(refresh_group_id: str) -> dict:

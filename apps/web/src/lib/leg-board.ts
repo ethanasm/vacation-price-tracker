@@ -94,24 +94,22 @@ export function rowSummary(
   }
 }
 
-/** The open list's line while its ticket is priced for a new pick. */
-export const PRICING_LIST_TEXT = "Getting prices with your new pick. This takes up to a minute";
+/** A check slower than this says so. Most take 15 to 30 seconds. */
+export const SLOW_PRICING_MS = 45_000;
+export const SLOW_PRICING_TEXT = "This check is taking longer than usual. Prices show here when it finishes";
 
 /**
- * The open list's line while its prices are out of date for a new pick, or null
- * when they still hold. A multi-city total depends on every other pick. A round
- * trip's returns depend only on the outbound, and its outbounds and a one-way
- * ticket's flights on nothing else, so those lists stay as they are.
+ * The open list's line while it is out of date for a new pick, or null when it
+ * still holds. A list depends only on the flights before it on its ticket, so
+ * picking from the last list, or from the only one, changes none.
  */
 export function pricingListText(
   leg: TripLegDetail,
   ticket: TripTicketOut | undefined,
   outboundLabel?: string | null,
 ): string | null {
-  if (ticket?.status !== "pricing") return null;
-  if (ticket.kind === "multi_city") return PRICING_LIST_TEXT;
-  if (!leg.board?.stale) return null;
-  return `Getting return prices for ${outboundLabel ?? "your new pick"}. This takes a few seconds`;
+  if (ticket?.status !== "pricing" || !leg.board?.stale) return null;
+  return `Getting prices with ${outboundLabel ?? "your new pick"}. This usually takes under 30 seconds`;
 }
 
 /**
@@ -144,16 +142,39 @@ export function shownBasisKey(
   return history.some((snapshot) => snapshot.flight_basis_key === current) ? current : settled;
 }
 
-/** What an option's price means on this leg. */
+/** What an option's price means on this leg. SearchApi's rows say "from" themselves (see `optionPrice`). */
 export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, board: LegBoard | null): string {
+  const from = ticket.provider === "searchapi" ? "" : " from";
   if (ticket.kind === "one_way") return "Price";
   if (ticket.kind === "round_trip") {
-    if ((ticket.leg_ids ?? [])[0] === leg.id) return "Round trip from";
+    if ((ticket.leg_ids ?? [])[0] === leg.id) return `Round trip${from}`;
     return board?.assumes_label ? `Round trip total with ${board.assumes_label}` : "Round trip total";
   }
   // A multi-city ticket is listed flight by flight, each priced with the ones before it.
-  if ((board?.options ?? [])[0]?.price_kind === "from") return "One ticket from";
+  if ((board?.options ?? [])[0]?.price_kind === "from") return `One ticket${from}`;
   return "Total with your other flights";
+}
+
+/**
+ * An option's price as its row shows it: the ticket at a fare the trip's
+ * settings allow. The flight the ticket's price is for shows that price, so the
+ * pick and the total agree; another flight shows its fare when it was looked up.
+ * Otherwise all that is known is the lowest price from any seller, which the
+ * settings may leave out, so it reads "from". While a pick is saving, the
+ * ticket's price is still the last pick's.
+ */
+export function optionPrice(
+  option: LegOption,
+  leg: TripLegDetail,
+  ticket: TripTicketOut | undefined,
+  saving: boolean,
+): { price: string; from: boolean } {
+  const tracked = leg.picked_key ? option.key === leg.picked_key : option.priced === true;
+  const priced = ticket?.status === "ok" || ticket?.status === "pricing";
+  if (ticket?.provider !== "searchapi") return { price: option.price, from: false };
+  if (tracked && priced && !saving && ticket.price != null) return { price: ticket.price, from: false };
+  if (option.fare_price != null) return { price: option.fare_price, from: false };
+  return { price: option.price, from: true };
 }
 
 /** "12 flights", over an open list. */
@@ -192,7 +213,7 @@ export function flightSeries<T extends { flight_basis_key?: string | null }>(
 /**
  * Any ticket being priced after a change: the page polls until none is. A
  * "pending" ticket has never been priced and may wait for the daily run, so it
- * is not polled; "pricing" ends when the server's grace period does.
+ * is not polled; "pricing" ends with its check.
  */
 export function isPricing(tickets: TripTicketOut[]): boolean {
   return tickets.some((ticket) => ticket.status === "pricing");
@@ -406,6 +427,22 @@ const SEAT_TEXT: Record<string, string> = {
   unknown: "seat selection not listed",
 };
 
+const LEFT_OUT_SEAT: Record<string, string> = {
+  fee: "where seat selection costs extra",
+  none: "which has no seat selection",
+};
+
+/** The cheaper fare a priced ticket's settings leave out, and why: ". Your settings leave out United Base First for $2,756, where seat selection costs extra". */
+function leftOutText(fare: NonNullable<TripTicketOut["fare"]>, money: (amount: string) => string): string {
+  if (fare.left_out_price == null) return "";
+  const other = fare.left_out;
+  // Checks before 2026-12-30 saved only its price.
+  if (!other) return `. Your settings leave out a ${money(fare.left_out_price)} fare`;
+  const name = [other.seller, other.name].filter(Boolean).join(" ");
+  const why = other.sold_by_airline === false ? "a travel agency's fare" : (LEFT_OUT_SEAT[other.seat ?? "unknown"] ?? "a basic fare");
+  return `. Your settings leave out ${name} for ${money(fare.left_out_price)}, ${why}`;
+}
+
 /**
  * Who sells a ticket at its price and whether choosing a seat is part of it:
  * "United Business, seat selection included". A ticket with no fare the trip's
@@ -423,15 +460,18 @@ export function fareText(ticket: TripTicketOut | undefined, money: (amount: stri
     return `No fare fits your settings today. The cheapest left out is ${name}${price}. To track it, include ${settings} in Flight Preferences`;
   }
   if (ticket.status !== "ok") return null;
-  const cheaper = fare.left_out_price == null ? "" : `. Your settings leave out a ${money(fare.left_out_price)} fare`;
-  return `${name}, ${SEAT_TEXT[fare.seat ?? "unknown"]}${cheaper}`;
+  return `${name}, ${SEAT_TEXT[fare.seat ?? "unknown"]}${leftOutText(fare, money)}`;
 }
 
 /**
- * The note over an open list whose prices are each flight's lowest from any
- * seller: the fare settings apply once a flight is picked. Null for other sources.
+ * The note over an open list with a "from" price: it is the flight's lowest from
+ * any seller, and the fare settings apply once it is picked. Null when no row says "from". A list
+ * whose new prices failed says that instead.
  */
-export function listNote(ticket: TripTicketOut | undefined): string | null {
-  if (ticket?.provider !== "searchapi") return null;
-  return "Lowest price from any seller. Pick a flight to get its price for your fare settings.";
+export function listNote(leg: TripLegDetail, ticket: TripTicketOut | undefined, saving: boolean): string | null {
+  if (ticket?.status === "failed" && leg.board?.stale) {
+    return "Couldn't get prices with your new pick. These are from before it.";
+  }
+  if (!(leg.board?.options ?? []).some((option) => optionPrice(option, leg, ticket, saving).from)) return null;
+  return "“From” is the lowest price from any seller. Pick a flight to see its price for your fare settings.";
 }
