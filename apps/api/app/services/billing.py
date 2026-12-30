@@ -43,6 +43,8 @@ STORES = ("app_store", "stripe")
 #: How long a record may go unread, and how long after its end one is still asked about.
 RECHECK_AFTER = timedelta(hours=20)
 RECHECK_UNTIL = timedelta(days=2)
+#: A payment page closes after a day. A subscription that began later than this after it wasn't bought there.
+CHECKOUT_LASTS = timedelta(days=2)
 #: Apple's "Hide My Email" addresses only deliver mail from senders registered with Apple.
 PRIVATE_EMAIL = "@privaterelay.appleid.com"
 
@@ -82,6 +84,15 @@ async def _our_products(reported: dict[str, dict[str, Any]]) -> set[str]:
     return ours
 
 
+def _withdrawal_ends(start: datetime) -> datetime:
+    """The end of the 14 days. The day of ``start`` doesn't count, and the last one counts whole.
+
+    One day more than that in UTC, so it is over everywhere in the EU. The apps show the UTC date.
+    """
+    last_day = start.astimezone(UTC) + timedelta(days=plans.WITHDRAWAL_DAYS + 1)
+    return last_day.replace(hour=23, minute=59, second=59, microsecond=0)
+
+
 def _apply(row: Subscription, details: dict[str, Any], *, now: datetime) -> None:
     """Overwrite ``row`` with what RevenueCat reports."""
     expires = datetime.fromisoformat(details["expires_date"])
@@ -97,7 +108,7 @@ def _apply(row: Subscription, details: dict[str, Any], *, now: datetime) -> None
         on_trial = details.get("period_type") == "trial"
         if row.is_trial and not on_trial and row.store == "stripe":
             # The first payment after the trial just came in, so 14 new days to withdraw start.
-            row.withdraw_until = now + timedelta(days=plans.WITHDRAWAL_DAYS)
+            row.withdraw_until = _withdrawal_ends(datetime.fromisoformat(details["purchase_date"]))
         row.is_trial = on_trial
         row.period_started_at = datetime.fromisoformat(details["purchase_date"])
         if failing is not None:
@@ -372,15 +383,18 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
 
 
 async def _remember_sale(session: AsyncSession, user_id: uuid.UUID, checkout: dict[str, Any]) -> None:
-    """Keep what only the checkout says: the currency, the country, and when the 14 days began."""
+    """Keep what only the checkout says: the currency and the country. The first 14 days start too."""
     row = await _web_row(session, user_id)
-    if row is None:
+    if row is None or not row.will_renew or as_utc(row.expires_at) <= datetime.now(UTC):
         return
-    row.currency = checkout.get("currency")
+    started = as_utc(row.period_started_at)
+    if abs(started - datetime.fromtimestamp(checkout["created"], UTC)) > CHECKOUT_LASTS:
+        # An old success page or a repeated event: another purchase, or this one's later months.
+        return
+    currency = checkout.get("currency")
+    row.currency = currency if currency in plans.PRICES else None
     row.country = ((checkout.get("customer_details") or {}).get("address") or {}).get("country")
-    ends = datetime.fromtimestamp(checkout["created"], UTC) + timedelta(days=plans.WITHDRAWAL_DAYS)
-    if row.will_renew and (row.withdraw_until is None or as_utc(row.withdraw_until) < ends):
-        row.withdraw_until = ends
+    row.withdraw_until = _withdrawal_ends(started)
     await session.commit()
 
 
@@ -424,16 +438,17 @@ def can_withdraw_until(row: Subscription, now: datetime) -> datetime | None:
     """Until when this subscription can be withdrawn from, or None. Apple handles its own."""
     if row.store != "stripe" or row.withdraw_until is None or as_utc(row.withdraw_until) <= now:
         return None
-    # The billing address decides. Without one, what they pay in does: only the EU and the UK have those.
-    paid_in = plans.currency_for(row.country) if row.country else row.currency
-    return as_utc(row.withdraw_until) if paid_in in ("eur", "gbp") else None
+    # By billing address, or by the page they bought from: euros and pounds come with the promise.
+    europe = {plans.currency_for(row.country), row.currency} & {"eur", "gbp"}
+    return as_utc(row.withdraw_until) if europe else None
 
 
 async def withdraw(session: AsyncSession, user_id: uuid.UUID) -> None:
     """End the website subscription now, give the last payment back, and confirm it by email.
 
-    The money goes back first: until the subscription is cancelled it is still
-    listed, so trying again after a failure finds it, and nothing is refunded twice.
+    The money goes back first, so nobody is left cancelled and unpaid. Stripe
+    refunds nothing twice, and a try that failed after the cancellation finds the
+    ended subscription again.
 
     Raises:
         NothingToWithdraw: the 14 days are over, or never applied.
@@ -446,13 +461,21 @@ async def withdraw(session: AsyncSession, user_id: uuid.UUID) -> None:
     now = datetime.now(UTC)
     if user is None or not user.stripe_customer_id or row is None or can_withdraw_until(row, now) is None:
         raise NothingToWithdraw()
+    everything = await stripe.subscriptions(user.stripe_customer_id, ended=True)
+    running = [found for found in everything if found["status"] not in stripe.OVER]
+    mine = running or sorted(everything, key=lambda found: found["created"])[-1:]
+    if not mine:
+        raise BillingUnavailable()
     refunded = False
-    for subscription in await stripe.subscriptions(user.stripe_customer_id):
+    for subscription in mine:
         for payment in await stripe.last_payments(subscription["id"]):
             await stripe.refund(payment)
             refunded = True
-        await stripe.cancel(subscription["id"])
+        if subscription["status"] not in stripe.OVER:
+            await stripe.cancel(subscription["id"])
     _end(row, now)
+    # Read, as far as the recheck goes: RevenueCat may not know yet, and would open the account again.
+    row.updated_at = now
     email = user.email
     await session.commit()
     logger.info(
@@ -460,11 +483,19 @@ async def withdraw(session: AsyncSession, user_id: uuid.UUID) -> None:
         extra={"event": "billing.withdrawn", "user_id": str(user_id), "refunded": refunded},
     )
     try:
+        # Makes RevenueCat look at Stripe again.
+        await revenuecat.record_stripe_purchase(str(user_id), mine[0]["id"])
+    except BillingUnavailable:
+        logger.warning(
+            "RevenueCat wasn't told about a withdrawal",
+            extra={"event": "billing.withdrawn.not_told", "user_id": str(user_id)},
+        )
+    try:
         await ResendClient().send(
             to=email,
             subject="You withdrew from your Price Tracker subscription",
             html=render_withdrawal(at=now, refunded=refunded, site=_site()),
-            idempotency_key=f"withdrawal-{user_id}-{now:%Y%m%d}",
+            idempotency_key=f"withdrawal-{mine[0]['id']}",
         )
     except EmailError as exc:
         # The law asks for this email, so somebody has to send it by hand.

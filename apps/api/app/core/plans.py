@@ -16,8 +16,9 @@ Currency = Literal["usd", "eur", "gbp"]
 #: A month, by currency. Checkout refuses to start unless Stripe's price says exactly the same.
 #: Tax comes on top in dollars and is inside the others, as EU and UK law asks.
 PRICES: dict[Currency, float] = {"usd": 4.99, "eur": 5.99, "gbp": 4.99}
+#: The 27, then the parts of France and Finland that are in the EU under a country code of their own.
 EU_COUNTRIES = frozenset(
-    "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split()
+    "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK GF GP MF MQ RE YT AX".split()
 )
 #: Days someone in the EU or the UK can end the contract and get the money back.
 WITHDRAWAL_DAYS = 14

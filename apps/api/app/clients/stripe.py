@@ -27,6 +27,10 @@ TIMEOUT_SECONDS = 15.0
 #: Subscriptions in these states can still charge someone.
 RUNNING = ("trialing", "active")
 UNPAID = ("past_due", "unpaid", "incomplete", "paused")
+#: Nothing more can happen to these.
+OVER = ("canceled", "incomplete_expired")
+#: Kinds of invoice payment that a refund can name.
+REFUNDABLE = ("payment_intent", "charge")
 
 
 class StripeRefused(BillingUnavailable):
@@ -120,28 +124,36 @@ async def expire_open_checkouts(customer: str) -> None:
                 raise
 
 
-async def subscriptions(customer: str) -> list[dict[str, Any]]:
-    """The customer's subscriptions that have not ended."""
-    return (await _call("GET", "subscriptions", {"customer": customer, "limit": 100}))["data"]
+async def subscriptions(customer: str, *, ended: bool = False) -> list[dict[str, Any]]:
+    """The customer's subscriptions that have not ended, or with ``ended`` all of them."""
+    params = {"customer": customer, "limit": 100} | ({"status": "all"} if ended else {})
+    return (await _call("GET", "subscriptions", params))["data"]
 
 
-async def last_payments(subscription_id: str) -> list[str]:
-    """What paid the subscription's newest invoice. Empty for a trial's, which is for nothing."""
+async def last_payments(subscription_id: str) -> list[dict[str, str]]:
+    """What paid the subscription's newest invoice, as ``refund`` takes it. Empty for a trial's, which is for nothing.
+
+    Raises:
+        BillingUnavailable: money came in, by a way that can't be refunded here.
+    """
     params = {"subscription": subscription_id, "limit": 1, "expand": ["data.payments"]}
     invoices = (await _call("GET", "invoices", params))["data"]
-    return [
-        found["payment"]["payment_intent"]
-        for invoice in invoices
-        if invoice["amount_paid"] > 0
-        for found in invoice["payments"]["data"]
-        if found["status"] == "paid" and found["payment"]["type"] == "payment_intent"
-    ]
+    payments: list[dict[str, str]] = []
+    for invoice in invoices:
+        if invoice["amount_paid"] <= 0:
+            continue
+        paid = [found["payment"] for found in invoice["payments"]["data"] if found["status"] == "paid"]
+        if not paid or any(payment["type"] not in REFUNDABLE for payment in paid):
+            logger.error("A payment can't be refunded here", extra={"event": "billing.refund.unknown_payment"})
+            raise BillingUnavailable()
+        payments += [{payment["type"]: payment[payment["type"]]} for payment in paid]
+    return payments
 
 
-async def refund(payment_intent: str) -> None:
+async def refund(payment: dict[str, str]) -> None:
     """Give all of it back. Given back already is fine."""
     try:
-        await _call("POST", "refunds", {"payment_intent": payment_intent, "reason": "requested_by_customer"})
+        await _call("POST", "refunds", {**payment, "reason": "requested_by_customer"})
     except StripeRefused as exc:
         if exc.code != "charge_already_refunded":
             raise

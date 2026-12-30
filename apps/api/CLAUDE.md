@@ -304,7 +304,8 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
 - **EU and UK** (`core/plans.py`): Cloudflare's country header picks euros or pounds, with VAT
   inside the price. Checkout refuses to start unless Stripe's price has exactly the amount and
   tax setting we show. `billing.withdraw` ends the contract at once with the last payment back,
-  for 14 days from subscribing and from the first payment, by the billing address's country.
+  for 14 days from subscribing and from the first payment, for anyone with a billing address
+  there or who pays in euros or pounds.
 - **Deleting an account cancels its Stripe subscription first**, and deletes nothing if
   that fails or payments are off. A checkout paid meanwhile is cancelled when it finishes.
   Only the owner can cancel one bought from Apple.

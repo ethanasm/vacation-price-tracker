@@ -45,7 +45,7 @@ export function inEurope(plan: Plan): boolean {
 
 /** Settings, beside an Apple subscription in the EU and the UK. Apple does this part itself. */
 export const APPLE_WITHDRAWAL =
-  'To withdraw from it in the first 14 days, open Purchase History in your Apple account.';
+  'To withdraw from it within 14 days of subscribing, or of your first payment, open Purchase History in your Apple account.';
 
 export interface Offer {
   title: string;
