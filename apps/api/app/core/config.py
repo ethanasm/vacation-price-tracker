@@ -173,6 +173,8 @@ class Settings(BaseSettings):
     # Emails (comma-separated) exempt from the per-user caps below and above.
     # Their usage still counts toward the global backstops.
     cost_cap_exempt_emails: str = ""
+    # Emails (comma-separated) that never pay: a subscriber's limits, no paywall, no checkout.
+    free_access_emails: str = ""
     # What the whole app may spend on Groq per UTC day, exempt users included.
     # Groq has one monthly limit for every app on the account, and passing it
     # stops AI in all of them until the next month. This stops ours for a day.
@@ -296,6 +298,11 @@ class Settings(BaseSettings):
     def cost_cap_exempt_emails_list(self) -> list[str]:
         """Lowercased COST_CAP_EXEMPT_EMAILS."""
         return [e.strip().lower() for e in self.cost_cap_exempt_emails.split(",") if e.strip()]
+
+    @property
+    def free_access_emails_list(self) -> list[str]:
+        """Lowercased FREE_ACCESS_EMAILS."""
+        return [e.strip().lower() for e in self.free_access_emails.split(",") if e.strip()]
 
     @property
     def admin_emails_list(self) -> list[str]:
