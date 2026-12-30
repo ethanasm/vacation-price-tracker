@@ -71,7 +71,7 @@ APL gotchas (each one cost a wasted query the first time):
 Raw fallback (if the helper is unavailable):
 
 ```bash
-curl -sS -X POST "https://api.axiom.co/v1/datasets/_apl?format=tabular" \
+curl -sS -X POST "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular" \
   -H "Authorization: Bearer $AXIOM_QUERY_TOKEN" -H "X-AXIOM-ORG-ID: ${AXIOM_ORG_ID:-showbook-egap}" \
   -H "Content-Type: application/json" \
   -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and service startswith \"vpt-\" | sort by _time desc"}'

@@ -18,6 +18,7 @@ class _FakeResponse:
 
 class _FakeAsyncClient:
     payload: dict = {"tables": [{"columns": [[7]]}]}
+    url: str | None = None
 
     def __init__(self, *_args, **_kwargs) -> None:
         pass
@@ -28,7 +29,8 @@ class _FakeAsyncClient:
     async def __aexit__(self, *_exc):
         return None
 
-    async def post(self, _url, json, headers):
+    async def post(self, url, json, headers):
+        _FakeAsyncClient.url = url
         return _FakeResponse(_FakeAsyncClient.payload)
 
 
@@ -46,6 +48,7 @@ async def test_query_count_parses_tabular(monkeypatch):
     monkeypatch.setattr(aq.httpx, "AsyncClient", _FakeAsyncClient)
 
     assert await query_count("['ds'] | count") == 7
+    assert _FakeAsyncClient.url == "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular"
 
 
 @pytest.mark.asyncio

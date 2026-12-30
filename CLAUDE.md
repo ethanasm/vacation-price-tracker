@@ -292,7 +292,7 @@ Personal Access Token (Query capability) with the `X-AXIOM-ORG-ID` header:
 
 ```bash
 ORG=showbook-egap   # the Axiom org slug (hosts the vacation-price-tracker-prod dataset)
-curl -sS -X POST "https://api.axiom.co/v1/datasets/_apl?format=tabular" \
+curl -sS -X POST "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular" \
   -H "Authorization: Bearer $TOKEN" -H "X-AXIOM-ORG-ID: $ORG" \
   -H "Content-Type: application/json" \
   -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and service startswith \"vpt-\""}'
