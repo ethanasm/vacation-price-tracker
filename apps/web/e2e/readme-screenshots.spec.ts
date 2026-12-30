@@ -35,10 +35,10 @@ const SEED = OUT_DIR
 
 const QUESTION = "Which of my trips should I book this week?";
 const ANSWER = [
-  "Lisbon & Porto. The TAP nonstop pair is $1,324 for two, the lowest in the 21 days you've tracked it, and Casa do Príncipe is at its low too.",
-  "Maui with the family: book the hotel, it's $95 above its low. The flights can wait.",
-  "Tokyo in the spring: wait. Flights are $388 and the hotel $324 above their lows.",
-  "Chicago to see family: $809 and climbing, with route fares running high. Book it if the dates are fixed.",
+  "Lisbon & Porto. $3,166 is the lowest total in the 21 days you've tracked it, and the TAP nonstops are below the usual fares.",
+  "Maui with the family is $116 above its low. A good price, but there's time.",
+  "Tokyo in the spring: wait. It's $670 above its low.",
+  "Chicago to see family: $843 and above the usual fares. Book it only if the dates are fixed.",
 ].join("\n\n");
 
 /** Hides dev-only chrome: the Next.js dev badge and scrollbars. */
@@ -154,7 +154,7 @@ async function shoot(page: Page, name: string) {
 async function sendQuestion(page: Page, input: Locator, send: () => Promise<void>) {
   await input.fill(QUESTION);
   await send();
-  await expect(page.getByText("Chicago to see family: $809 and climbing")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Chicago to see family: $843 and above the usual")).toBeVisible({ timeout: 20_000 });
 }
 
 test.describe("README screenshots", () => {
@@ -169,7 +169,6 @@ test.describe("README screenshots", () => {
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips`);
     await expect(page.getByText("Lisbon & Porto", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByText("Good prices now")).toBeVisible();
     await shoot(page, "web-trips-dark");
     await context.close();
   });
@@ -215,8 +214,8 @@ test.describe("README screenshots", () => {
     await expect(page.getByText("5 tracked")).toBeVisible({ timeout: 30_000 });
     await shoot(page, "mobile-trips");
 
-    await page.getByText("SFO ↔ LIS").first().click();
-    await expect(page.getByText("Your pick, flights and hotel")).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^Trip Lisbon/ }).click();
+    await expect(page.getByText("Your flights, cheapest hotel")).toBeVisible({ timeout: 30_000 });
     await shoot(page, "mobile-trip-detail");
 
     // Bring the chart to the top, then back off so the sticky header doesn't
