@@ -99,7 +99,7 @@ class TripResponse(BaseModel):
 ## 4. Idempotency & Reliability
 To prevent duplicate state changes in a distributed environment:
 
-- **X-Idempotency-Key**: Required header for `POST /v1/trips`. Prevents duplicate trips if the UI retries a request. Stored in Redis with 24-hour TTL.
+- **X-Idempotency-Key**: Required header for `POST /v1/trips`. Prevents duplicate trips if the UI retries a request. Stored in Redis with 24-hour TTL. Only a success is kept: after an error, such as an expired session, the same key can be sent again. If the trip was already saved when the error came, the resend answers 409 (the name is taken).
 - **Refresh Locking**: The `refresh-all` endpoint checks `meta.refreshing` status. If a refresh is already in progress for a user, subsequent calls return the existing `refresh_group_id` rather than spawning a new Temporal workflow.
 - **Database Constraints**: A unique composite index on `(user_id, trip_name)` prevents duplicate trip creation during intermittent network retries.
 
