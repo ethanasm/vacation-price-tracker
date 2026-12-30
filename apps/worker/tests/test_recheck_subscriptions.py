@@ -25,8 +25,11 @@ async def test_every_due_account_is_read_and_a_failure_stops_none(worker_db, mon
 
     monkeypatch.setattr(subscriptions.billing, "accounts_to_recheck", AsyncMock(return_value=due))
     monkeypatch.setattr(subscriptions.billing, "refresh", refresh)
+    report = AsyncMock(return_value=0)
+    monkeypatch.setattr(subscriptions.billing, "report_untold", report)
     result = await ActivityEnvironment().run(subscriptions.recheck_subscriptions_activity)
     assert (result, read) == ({"due": 3, "failed": fails}, due)
+    report.assert_awaited_once()
 
 
 async def test_nothing_is_due_while_billing_is_off(worker_db, monkeypatch):

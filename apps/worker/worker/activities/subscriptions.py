@@ -27,6 +27,8 @@ async def recheck_subscriptions_activity() -> dict[str, int]:
                 exc_info=exc,
                 extra={"event": "billing.recheck.account_failed", "user_id": str(user_id)},
             )
+    async with AsyncSessionLocal() as session:
+        await billing.report_untold(session)
     if failed:
         logger.warning(
             "Some subscriptions could not be checked",
