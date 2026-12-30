@@ -5,7 +5,7 @@ import { useApiClient } from '@/lib/api/provider';
 import type { CurrentUser } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth';
 import { thankYou, type Plan } from '@/lib/plan';
-import { followLock, isOpen, type Lock } from '@/lib/thanks';
+import { followLock, type Lock } from '@/lib/thanks';
 import { useTheme } from '@/lib/theme';
 import { Button } from './aurora';
 import { GlassSurface } from './aurora/glass-surface';
@@ -28,7 +28,7 @@ export function ThankYou(): React.JSX.Element | null {
     const next = followLock(lock.current, user?.id, me?.locked, plan);
     lock.current = next.lock;
     if (next.thank && user) setThanked({ userId: user.id, now: Date.now() });
-    else if (me?.locked || (plan && isOpen(plan) && !thankYou(plan, 0))) setThanked(null);
+    else if (next.forget) setThanked(null);
   }, [user, me?.locked, plan]);
 
   // Until the plan has been read again it still says locked, and there is nothing to show.
