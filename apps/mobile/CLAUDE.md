@@ -83,6 +83,8 @@ no account, `useAuth().asking` is set and the sign-in screen asks before one is 
   would not notice a newer one failing.
 - The phone never decides who gets in. After a purchase or restore, `lib/subscribe.ts`
   asks the server to read RevenueCat (`POST /v1/billing/refresh`).
+- `components/thank-you.tsx` thanks when a locked account opens while the app runs, wherever it
+  was paid, but not when only a failed payment was fixed (`lib/thanks.ts`).
 - RevenueCat learns who someone is only on the subscribe screen, so free accounts
   never reach it. The privacy page says so.
 - Apple's rules: a web subscription is named without a link, and no screen links to the

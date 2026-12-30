@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { usePlan } from "../../hooks/use-plan";
 import { ApiError, api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
 import { APPLE_SUBSCRIPTIONS_URL, NOT_SOLD_HERE, offer, type Offer, type Plan } from "../../lib/plan";
+import { expectThanks, forgetThanks } from "../../lib/thanks";
 import { SignBand } from "../shell/sign-band";
 import { Button } from "../ui/button";
 import { Panel } from "../ui/panel";
@@ -69,14 +70,16 @@ function NotSoldHere({ plan }: Readonly<{ plan: Plan }>) {
 }
 
 function Checkout({ text, currency, onRefused }: Readonly<{ text: Offer; currency: Plan["currency"]; onRefused: () => void }>) {
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [starting, setStarting] = useState(false);
   usePageRestored(() => setStarting(false));
 
   const start = async () => {
     setStarting(true);
     try {
-      redirectTo(await api.billing.checkout());
+      const page = await api.billing.checkout();
+      if (user) expectThanks(user.id);
+      redirectTo(page);
     } catch (error) {
       setStarting(false);
       if (error instanceof ApiError && error.status === 409) {
@@ -156,6 +159,11 @@ export function SubscribeScreen() {
   const { user, logout, refreshUser } = useAuth();
   const { plan, failed, reload } = usePlan();
   const [checking, setChecking] = useState(false);
+  const owes = plan?.payment_failed;
+  useEffect(() => {
+    // Paying what was owed is not subscribing.
+    if (owes) forgetThanks();
+  }, [owes]);
   const router = useRouter();
 
   const checkAgain = async () => {

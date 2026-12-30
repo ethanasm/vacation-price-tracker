@@ -28,6 +28,7 @@ Module._load = function patched(request, ...rest) {
 const { Alert, AppState, Platform } = require('react-native');
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { SubscribeScreen } = require('../subscribe-screen.tsx');
+const { ThankYou } = require('../thank-you.tsx');
 const { SubscriptionCard } = require('../subscription-card.tsx');
 
 const h = React.createElement;
@@ -242,4 +243,49 @@ it('Settings asks again after a plan that did not load, and when the app comes b
   for (const listener of AppState.listeners) listener('active');
   await settle();
   assert.match(words(r), /You cancelled/);
+});
+
+/** The locked screen and the message beside it, as app/_layout.tsx has them. */
+const Both = () => h(React.Fragment, null, h(SubscribeScreen), h(ThankYou));
+const TRIAL = { ...PLAN, state: 'trial', until: '2099-01-13T18:00:00Z', will_renew: true, store: 'app_store' };
+const lock = async (locked) => {
+  await TestRenderer.act(async () => queries.setQueryData(['me'], { id: 'u1', locked }));
+  await settle();
+};
+
+it('thanks once for subscribing', async () => {
+  const r = await render(Both);
+  await lock(true);
+  api.getPlan = async () => TRIAL;
+  await press(button(r, 'subscribe-buy'));
+  assert.match(words(r), /Thanks for subscribing/);
+  assert.match(words(r), /Your free trial has started\. Your first payment is on January 13, 2099/);
+  await press(button(r, 'thank-you-done'));
+  assert.doesNotMatch(words(r), /Thanks for/);
+  await lock(false);
+  assert.doesNotMatch(words(r), /Thanks for/);
+});
+
+it('thanks nobody for a fixed payment or an account that was open', async () => {
+  api.getPlan = async () => ({ ...PLAN, state: 'ended', payment_failed: true, store: 'stripe' });
+  let r = await render(Both);
+  await lock(true);
+  api.getPlan = async () => ({ ...TRIAL, state: 'subscribed' });
+  // The plan's news can arrive before the account's.
+  await TestRenderer.act(async () => queries.invalidateQueries({ queryKey: ['plan'] }));
+  await settle();
+  await lock(false);
+  assert.doesNotMatch(words(r), /Thanks for/);
+  r = await render(Both);
+  await lock(false);
+  assert.doesNotMatch(words(r), /Thanks for/);
+  // Let in for free.
+  api.getPlan = async () => PLAN;
+  r = await render(Both);
+  await lock(true);
+  api.getPlan = async () => ({ ...PLAN, state: 'free' });
+  await lock(false);
+  await TestRenderer.act(async () => queries.setQueryData(['plan'], TRIAL));
+  await settle();
+  assert.doesNotMatch(words(r), /Thanks for/);
 });
