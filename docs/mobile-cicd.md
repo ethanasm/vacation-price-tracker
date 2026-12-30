@@ -179,6 +179,16 @@ the stack won't start, migrate or answer `/ready`. `.env.e2e` stays in
 `/opt/vacation-price-tracker` on the e2e box either way. The deploy host's runner
 must not carry the `vpt-prod` label, because e2e runs pull request code.
 
+A label only routes jobs. This repo is public, and a pull request can name any
+label in its own copy of a workflow, so keep both of these on:
+
+- **Fork pull requests need approval** (Settings → Actions → General → "Require
+  approval for all external contributors").
+- **The deploy host refuses other jobs.** Install `scripts/runner-deploy-only.sh`
+  there, owned by root, and point the runner's `.env` at it with
+  `ACTIONS_RUNNER_HOOK_JOB_STARTED=/path/to/runner-deploy-only.sh`. It fails any
+  job that isn't `deploy.yml` from `main` before a step runs.
+
 **If `e2e:db:migrate` fails, the refresh resets the e2e database** via
 `pnpm e2e:db:reset` (`scripts/e2e-db-reset.sh`: stop api/worker so no pooled or
 idle-in-transaction connection can block the drop, `DROP SCHEMA public CASCADE`

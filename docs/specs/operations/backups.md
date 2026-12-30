@@ -5,8 +5,9 @@ off the host. Script: `scripts/backup-postgres.mjs`, run as
 `pnpm prod:db:backup:nightly`.
 
 **Status: installed** on the prod host's crontab since 2026-12-12, local copies
-only. When production moves to another host, install it there (below) and remove
-the old host's cron line. The deploy workflow also takes a
+only. When production moves to another host, install it there (below) and replace
+the old host's cron line with a daily delete of dumps past 30 days, because this
+script is also what removes them. The deploy workflow also takes a
 `backups/pre-migrate-<sha>.dump` before each migration.
 
 ## What a run does

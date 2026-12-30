@@ -15,7 +15,8 @@
 #
 # Image tag is selected by IMAGE_TAG (defaults to latest). After the one-time
 # bring-up, deploy.yml refreshes this stack on every prod deploy with IMAGE_TAG
-# pinned to the deployed commit SHA, so it never drifts from prod.
+# pinned to the deployed commit SHA, so it never drifts from prod. When prod
+# deploys run on another host, mobile.yml refreshes it to :latest instead.
 
 name: vpt-e2e
 

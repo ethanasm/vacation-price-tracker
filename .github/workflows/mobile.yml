@@ -303,7 +303,8 @@ jobs:
           trap 'rm -rf .env.e2e "$DOCKER_CONFIG_TMP"' EXIT
           # The compose file reads .env.e2e from the repo root.
           install -m 600 "$E2E_ENV_FILE" .env.e2e
-          printf '%s' "$GHCR_TOKEN" | docker --config "$DOCKER_CONFIG_TMP" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker --config "$DOCKER_CONFIG_TMP" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin ||
+            echo "::warning::could not log in to GHCR"
           for app in api worker; do
             docker --config "$DOCKER_CONFIG_TMP" pull -q "ghcr.io/ethanasm/vpt-$app:latest" ||
               echo "::warning::could not pull vpt-$app, so this run tests against the image already on this box"
@@ -318,6 +319,8 @@ jobs:
             exit 1
           fi
           pnpm e2e:health:ready
+          # Each pull leaves the previous :latest behind, untagged.
+          docker image prune -f || true
 
       # Mint the e2e bearer from the isolated VPT e2e backend rather than from
       # hand-maintained secrets. The e2e API exposes the P5-owned token-mint
