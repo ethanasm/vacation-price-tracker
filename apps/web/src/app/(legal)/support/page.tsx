@@ -88,8 +88,8 @@ export default function SupportPage() {
       <p>
         In the EU and the UK you can also withdraw within 14 days of subscribing, and again within
         14 days of your first payment. On the website, use{" "}
-        <strong>Withdraw from contract here</strong> in Settings. With Apple, open Purchase History
-        in your Apple account.
+        <strong>Withdraw from contract here</strong> in Settings: access ends right away and you
+        get that payment back in full. With Apple, open Purchase History in your Apple account.
       </p>
 
       <h2>I paid, but the app is still locked</h2>

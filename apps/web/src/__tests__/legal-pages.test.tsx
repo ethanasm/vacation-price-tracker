@@ -109,7 +109,7 @@ describe("privacy page", () => {
     const services = within(
       screen.getByRole("heading", { name: "Services that receive your data" }).parentElement as HTMLElement,
     );
-    for (const name of [/Google \(sign-in\)/, /Groq/, /Langfuse/, /SearchApi \(prices\)/, /Stripe and Link/, /RevenueCat/, /Apple \(payments/, /Resend/, /Expo, Apple and Google/, /Axiom/, /Google Cloud \(hosting\)/, /Cloudflare/]) {
+    for (const name of [/Google \(sign-in\)/, /Groq/, /Langfuse/, /SearchApi \(prices\)/, /Stripe and Link/, /RevenueCat/, /Apple \(payments/, /Resend/, /Expo, Apple and Google/, /Axiom/, /Google Cloud \(hosting\)/, /Cloudflare/, /Kiwi\.com \(airline logos\)/]) {
       expect(services.getAllByText(name).length).toBeGreaterThan(0);
     }
   });
@@ -171,6 +171,14 @@ describe("support page", () => {
     for (const { title } of Object.values(FARE_SETTINGS)) {
       expect(screen.getByText(title)).toBeInTheDocument();
     }
+  });
+
+  it("says who refunds a payment before the EU and UK withdrawal", () => {
+    render(<SupportPage />);
+    expect(screen.getByRole("link", { name: "ask Apple" })).toHaveAttribute("href", "https://reportaproblem.apple.com");
+    const who = screen.getByText(/Ask whoever took the payment/);
+    const withdraw = screen.getByText("Withdraw from contract here");
+    expect(who.compareDocumentPosition(withdraw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("points account questions at the deletion and privacy pages", () => {
