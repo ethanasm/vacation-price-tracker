@@ -152,6 +152,13 @@ class AlreadySubscribed(ConflictError):
     detail = "This account can already use Price Tracker, so there is nothing to pay."
 
 
+class NotSoldHere(ConflictError):
+    """The website doesn't sell in the visitor's country (plans.WEB_COUNTRIES)."""
+
+    type = problem_type("not-sold-here")
+    detail = "Not sold on our website in your country yet."
+
+
 class NoSubscriptionToManage(ConflictError):
     type = problem_type("no-web-subscription")
     detail = "This account has no subscription bought on the website."

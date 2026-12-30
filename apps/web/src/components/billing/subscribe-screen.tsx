@@ -91,9 +91,21 @@ function Checkout({ text, vatIncluded }: Readonly<{ text: Offer; vatIncluded: bo
 }
 
 function OfferPanel({ plan }: Readonly<{ plan: Plan }>) {
+  const appleFix = plan.payment_failed && plan.store === "app_store";
+  if (plan.checkout_open && !plan.sold_here && !appleFix) {
+    return (
+      <Panel>
+        <h2 className="text-2xl font-extrabold">Not sold on our website in your country yet</h2>
+        <p className="mt-2">
+          If you have a subscription already, it works everywhere.
+          {plan.state === "ended" ? " Your trips and their price history are saved." : null}
+        </p>
+      </Panel>
+    );
+  }
   const text = offer(plan, Date.now());
   let action = <p className="mt-3 font-bold">Subscriptions aren&apos;t open yet. Please come back soon.</p>;
-  if (plan.payment_failed && plan.store === "app_store") {
+  if (appleFix) {
     action = <AppleFix />;
   } else if (plan.checkout_open) {
     action = <Checkout text={text} vatIncluded={inEurope(plan)} />;

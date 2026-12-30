@@ -30,6 +30,7 @@ from app.core.errors import (
     NoSubscriptionToManage,
     NotFoundError,
     NothingToWithdraw,
+    NotSoldHere,
 )
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.models.subscription import Subscription
@@ -51,6 +52,16 @@ PRIVATE_EMAIL = "@privaterelay.appleid.com"
 
 def billing_open() -> bool:
     return settings.billing_mode != "off"
+
+
+def sold_in(country: str | None) -> bool:
+    """Whether someone in ``country`` can start paying on the website."""
+    return plans.sold_in(country, live=settings.billing_mode == "live")
+
+
+def _require_sold_in(country: str | None) -> None:
+    if not sold_in(country):
+        raise NotSoldHere()
 
 
 async def _require_open(session: AsyncSession) -> None:
@@ -232,6 +243,7 @@ async def start_checkout(session: AsyncSession, user_id: uuid.UUID, country: str
     Raises:
         BillingClosed: nobody can pay yet.
         AlreadySubscribed: the account is open already, through either store.
+        NotSoldHere: the website doesn't sell in ``country``.
         BillingUnavailable: Stripe or RevenueCat could not be asked.
     """
     await _require_open(session)
@@ -256,6 +268,8 @@ async def start_checkout(session: AsyncSession, user_id: uuid.UUID, country: str
             user = await _locked_user(session, user_id)
             if user is None:
                 raise NotFoundError("User not found")
+    # Only now, so that someone who paid already gets in from anywhere.
+    _require_sold_in(country)
     if not user.stripe_customer_id:
         email = None if user.email.lower().endswith(PRIVATE_EMAIL) else user.email
         user.stripe_customer_id = await stripe.create_customer(str(user_id), email)

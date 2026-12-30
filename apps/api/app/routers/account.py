@@ -27,7 +27,7 @@ from app.services.accounts import (
     stored_trips,
     used_trial,
 )
-from app.services.billing import billing_open, can_withdraw_until
+from app.services.billing import billing_open, can_withdraw_until, sold_in
 
 router = APIRouter(prefix="/v1/account", tags=["account"])
 
@@ -77,6 +77,8 @@ class PlanResponse(BaseModel):
     subscriptions: list[RunningSubscription] = []
     #: Whether the website can take a payment.
     checkout_open: bool = False
+    #: Whether the website sells where the visitor is. The iPhone app ignores this: Apple sells there.
+    sold_here: bool = True
     #: Where the subscription was bought, so it is managed there.
     store: Literal["app_store", "stripe"] | None = None
     #: Whether a new subscription starts with the free trial. Apple decides about its own.
@@ -135,6 +137,7 @@ async def get_plan(
             for row in running_now
         ],
         checkout_open=billing_open(),
+        sold_here=sold_in(country),
         price=plans.PRICES[currency],
         currency=currency,
         trial_available=account.state == "new" and user is not None and await used_trial(db, user) is None,

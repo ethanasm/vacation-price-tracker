@@ -580,12 +580,44 @@ async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkey
 # --- The EU and the UK --------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("country", "currency"), [(None, None), ("US", None), ("NO", None), ("DE", "eur"), ("SE", "eur"), ("GB", "gbp")])
+@pytest.mark.parametrize(("country", "currency"), [(None, None), ("US", None), ("DE", "eur"), ("SE", "eur"), ("GB", "gbp")])
 async def test_checkout_is_in_the_visitors_money(test_session, wire, country, currency):
     user = await _user(test_session)
     await billing.start_checkout(test_session, user.id, country)
     [form] = wire.sent("POST", "checkout/sessions")
     assert form.get("currency") == currency
+
+
+@pytest.mark.parametrize(
+    ("mode", "country", "sold"),
+    [
+        ("test", None, True),
+        ("test", "GB", True),
+        *[(mode, country, False) for mode in ("test", "live") for country in ("AU", "NO", "CA", "XX", "T1")],
+        *[("live", country, True) for country in ("US", "DE", "RE")],
+        ("live", None, False),
+        ("live", "GB", False),
+    ],
+)
+async def test_where_the_website_sells(client, test_session, wire, monkeypatch, mode, country, sold):
+    user = await _user(test_session)
+    monkeypatch.setattr(settings, "billing_mode", mode)
+    client.headers["Authorization"] = f"Bearer {create_access_token(data={'sub': str(user.id)})}"
+    headers = {"CF-IPCountry": country} if country else {}
+    assert client.get("/v1/account/plan", headers=headers).json()["sold_here"] is sold
+    answer = client.post("/v1/billing/checkout", headers=headers)
+    assert (answer.status_code == 200) is sold
+    if not sold:
+        assert answer.json()["type"].endswith("/not-sold-here")
+        assert wire.sent("POST", "customers") == [] and wire.sent("POST", "checkout/sessions") == []
+
+
+async def test_a_payer_gets_in_from_anywhere(test_session, wire):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.stripe_subscriptions = [{"id": "sub_1", "status": "active", "created": 0}]
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", kind="normal")}
+    with pytest.raises(AlreadySubscribed):
+        await billing.start_checkout(test_session, user.id, "AU")
 
 
 @pytest.mark.parametrize(

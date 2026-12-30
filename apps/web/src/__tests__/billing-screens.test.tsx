@@ -40,6 +40,7 @@ const PLAN: Plan = {
   payment_failed: false,
   subscriptions: [],
   checkout_open: true,
+  sold_here: true,
   store: null,
   trial_available: true,
   price: 4.99,
@@ -200,6 +201,15 @@ describe("SubscribeScreen", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(mockAuth.logout).toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith("/");
+  });
+
+  it("shows no price where the website doesn't sell, and still lets a payer in", async () => {
+    plan.mockResolvedValue({ ...PLAN, state: "ended", sold_here: false });
+    render(<SubscribeScreen />);
+    expect(await screen.findByRole("heading", { name: "Not sold on our website in your country yet" })).toBeInTheDocument();
+    expect(screen.getByText(/Your trips and their price history are saved/)).toBeInTheDocument();
+    expect(screen.queryByText(/4\.99/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
   });
 
   it("checks again, and says when nothing was found", async () => {

@@ -14,6 +14,7 @@ const PLAN: Plan = {
   payment_failed: false,
   subscriptions: [],
   checkout_open: true,
+  sold_here: true,
   store: null,
   trial_available: true,
   price: 4.99,
