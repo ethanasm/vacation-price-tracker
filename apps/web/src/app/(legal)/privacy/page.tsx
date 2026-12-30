@@ -198,8 +198,8 @@ export default function PrivacyPage() {
           of recent logs, which is overwritten as new entries arrive.
         </li>
         <li>
-          <strong>Database backups.</strong> Nightly copies, kept for 30 days on the server and,
-          where off-site backup is turned on, in a private Google Cloud storage bucket.
+          <strong>Database backups.</strong> Nightly copies on the server and in a private Google
+          Cloud storage bucket. Each is deleted within 30 days.
         </li>
         <li>
           <strong>AI request records in Langfuse.</strong> Kept until we delete them. They are

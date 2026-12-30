@@ -505,7 +505,9 @@ outside the `creating-prs` skill too.
   server forward. Production runs on a Google Cloud server shared with Showbook:
   the `DEPLOY_RUNNER_LABELS` repo variable sends deploys to its runner
   (`vpt-deploy`). The Android e2e runner (`vpt-prod`) and `vpt-e2e` stack are on a
-  different machine, and pull request code must never run on the server.
+  different machine, and pull request code must never run on the server. Keep that
+  variable set and never run `pnpm prod:up` on the e2e machine: either would start
+  a second live worker there.
   Helper scripts: `pnpm prod:up`, `pnpm prod:db:migrate`,
   `pnpm prod:query` (admin SQL). Prod debugging:
   `.claude/skills/debugging-prod/SKILL.md`.

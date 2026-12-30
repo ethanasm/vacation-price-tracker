@@ -1,7 +1,7 @@
 """``system.stats``: memory, load and disk, read from inside the container.
 
-``/proc/meminfo`` and the root disk describe the machine Docker runs on, which
-on the WSL host is the Linux VM and not Windows. A file that does not exist (no
+``/proc/meminfo`` and the root disk describe the machine Docker runs on, other
+apps on it included. A file that does not exist (no
 cgroup v2, no ``/proc``) leaves its fields out.
 """
 

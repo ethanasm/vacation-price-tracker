@@ -120,7 +120,9 @@ could still compute. The release job keeps a manual bump and does not tag it.
 ## 6. Self-hosted Android runner (mobile-e2e)
 
 `mobile.yml` runs on the self-hosted `vpt-prod` runner. Despite the label, that
-machine no longer runs production (section 7). Add Android tooling once:
+machine no longer runs production (section 7), and `pnpm prod:up` must not be run
+there: it would start a second live worker. If `DEPLOY_RUNNER_LABELS` is unset,
+`deploy.yml` falls back to that machine, so keep it set. Add Android tooling once:
 
 ```bash
 # On the e2e box:
@@ -165,8 +167,8 @@ pnpm e2e:db:migrate  # alembic upgrade head inside the api image
 docker compose --env-file .env.e2e -f infra/docker-compose.e2e.yml restart api worker
 ```
 
-**Refreshes after that are automatic:** `deploy.yml` re-pulls the e2e stack on
-every prod deploy, pinned via `IMAGE_TAG` to the same commit SHA prod just
+**Refreshes after that are automatic.** While prod deploys run on this same box,
+`deploy.yml` re-pulls the e2e stack on every one, pinned via `IMAGE_TAG` to the same commit SHA prod just
 rolled to, then migrates and checks `/ready`. The deploy job fails loudly if
 the stack exists but `.env.e2e` has gone missing (a silent skip is how a stale
 e2e backend goes unnoticed for weeks), and warns — without failing the prod
