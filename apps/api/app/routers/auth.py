@@ -47,6 +47,8 @@ class UserResponse(BaseModel):
     email_notifications_enabled: bool = True
     push_notifications_enabled: bool = True
     is_admin: bool = False
+    #: Whether AI companies may receive this user's messages and trips. None: not asked yet.
+    ai_sharing_allowed: bool | None = None
     #: The ways this account signs in. Read only by app versions up to 0.9.0.
     sign_in_methods: list[Literal["google", "apple"]] = []
 
@@ -64,6 +66,7 @@ def _user_response(user: "User") -> UserResponse:
         email_notifications_enabled=user.email_notifications_enabled,
         push_notifications_enabled=user.push_notifications_enabled,
         is_admin=is_admin_email(user.email),
+        ai_sharing_allowed=user.ai_sharing_allowed,
         sign_in_methods=[
             name for name, sub in (("google", user.google_sub), ("apple", user.apple_sub)) if sub
         ],
@@ -620,6 +623,8 @@ async def test_login(
         await db.commit()
         await db.refresh(user)
 
+    # Tests of the assistant start past its permission question, which has tests of its own.
+    user.ai_sharing_allowed = True
     # Reset trip state so each test run starts from zero
     await db.execute(delete(Trip).where(Trip.user_id == user.id))
     await db.commit()
@@ -677,6 +682,8 @@ async def e2e_mint_token(
         await db.commit()
         await db.refresh(user)
 
+    # Flows that use the assistant start past its permission question.
+    user.ai_sharing_allowed = True
     # Reset the synthetic user's trip state so each e2e run starts from zero
     # (mirrors the test-login wipe). Without it the mobile create-trip flow's
     # fixed-name "Maestro Test Trip" collides on re-run (409 DuplicateTripName),

@@ -2,6 +2,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import DashboardPage from "@/app/trips/page";
 
 // The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+// The assistant is allowed; ai-permission.test.tsx covers asking for it.
+jest.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { ai_sharing_allowed: true }, setAiSharing: jest.fn() }),
+}));
+
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
 
 // next/navigation router (used by trip-row-actions and elsewhere)

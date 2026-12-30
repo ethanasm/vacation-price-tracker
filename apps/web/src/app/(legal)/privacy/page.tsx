@@ -100,15 +100,16 @@ export default function PrivacyPage() {
       <ul>
         <li>
           <strong>To give you the service you signed up for</strong> (a contract with you). Your
-          account, sign-in sessions, trips, price history, chat, email alerts and subscription.
+          account, sign-in sessions, trips, price history, email alerts and subscription.
         </li>
         <li>
-          <strong>Because you allowed it</strong> (consent). Push notifications. You can take that
-          back in your phone&apos;s settings at any time.
+          <strong>Because you allowed it</strong> (consent). The AI assistant and the AI summary of
+          your trips, with the records of AI requests, and push notifications. You can take that
+          back at any time: AI in Settings, notifications in your phone&apos;s settings.
         </li>
         <li>
           <strong>To run the service safely and at a cost we can carry</strong> (legitimate
-          interests). Logs, records of AI requests, the days you used the app, the check that a
+          interests). Logs, the days you used the app, the check that a
           free trial is used once, backups, and Cloudflare&apos;s protection against abuse. You can
           object to these.
         </li>
@@ -146,20 +147,25 @@ export default function PrivacyPage() {
           <strong>Apple (sign-in).</strong> Apple does the same when you sign in with Apple.
         </li>
         <li>
-          <strong>Groq (AI).</strong> The assistant runs on Groq. Each chat request sends your
+          <strong>Groq (AI).</strong> Only if you allow it. We ask before anything is sent to Groq
+          or Langfuse, the app works without it, and you can turn it off in Settings. The assistant
+          runs on Groq. Each chat request sends your
           message and the recent conversation, plus background the assistant needs: the date your account was created, and a list of your trips (name, route,
           dates, current price, and what you have bought). When you chat from a trip&apos;s page it
           also gets that trip&apos;s picked hotel, its price verdict and how its price changed this
           week. Results of searches the assistant runs
           are sent back to Groq so it can answer. Groq also writes conversation titles, from your
           first message and the reply, and the summary on the home page, from price figures about
-          your trips without their names.
+          your trips without their names. Groq&apos;s terms let it use what we send only to run its
+          service for us, never to train AI models, and require it to protect the data. It does not
+          keep requests, except for up to 30 days when it looks into a fault or suspected abuse.
         </li>
         <li>
           <strong>Langfuse (AI debugging).</strong> Each Groq request and response above is
           recorded in Langfuse, including its content, your account ID and the conversation ID, so
           we can debug wrong answers and watch costs. Flight and hotel searches and their results
-          are recorded there too. Records carry no email address, unless you type one.
+          are recorded there too. Records carry no email address, unless you type one. Langfuse
+          does not train AI models on them.
         </li>
         <li>
           <strong>SearchApi (prices).</strong> SearchApi looks up Google Flights and Google Hotels
@@ -284,6 +290,11 @@ export default function PrivacyPage() {
       <ul>
         <li>
           <strong>Delete a trip.</strong> Deleting a trip removes it and its price history.
+        </li>
+        <li>
+          <strong>Turn off AI.</strong> Settings, then AI assistant. From then on nothing goes to
+          Groq or Langfuse. Your conversations stay in your account until you delete them, and the
+          records in Langfuse go within about three weeks.
         </li>
         <li>
           <strong>Turn off notifications.</strong> Switch off email in Settings or use the

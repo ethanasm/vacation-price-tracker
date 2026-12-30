@@ -127,12 +127,30 @@ async def test_summary_with_no_trips_is_the_fallback_without_a_call(client, test
     assert fake.calls == []
 
 
+@pytest.mark.parametrize("answer", [None, False])
+async def test_summary_without_the_users_yes_sends_nothing(client, test_session, summary_redis, monkeypatch, answer):
+    from tests.services.test_insights_summary import reply
+
+    fake = reply("[T1] hotel is $200.")
+    monkeypatch.setattr(insights_summary, "groq_client", fake)
+    me = await make_user(test_session, ai_sharing_allowed=answer)
+    trip = await _trip(test_session, me)
+    await snap(test_session, trip, datetime.now(UTC) - timedelta(hours=1), flight=400, hotel=200)
+    _authorize_client(client, me)
+
+    response = client.get("/v1/insights/summary")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["source"] == "fallback"
+    assert fake.calls == []
+
+
 async def test_summary_is_the_ai_text_with_trip_names(client, test_session, summary_redis, monkeypatch):
     from tests.services.test_insights_summary import reply
 
     fake = reply("[T1] hotel is $200.")
     monkeypatch.setattr(insights_summary, "groq_client", fake)
-    me = await make_user(test_session)
+    me = await make_user(test_session, ai_sharing_allowed=True)
     trip = await _trip(test_session, me)
     await snap(test_session, trip, datetime.now(UTC) - timedelta(hours=1), flight=400, hotel=200)
     _authorize_client(client, me)
@@ -151,7 +169,7 @@ async def test_summary_without_a_groq_key_is_200_with_the_fallback(client, test_
 
     monkeypatch.setattr(settings, "groq_api_key", "")
     monkeypatch.setattr(insights_summary, "groq_client", GroqClient())
-    me = await make_user(test_session)
+    me = await make_user(test_session, ai_sharing_allowed=True)
     trip = await _trip(test_session, me)
     await snap(test_session, trip, datetime.now(UTC) - timedelta(hours=1), flight=400, hotel=200)
     _authorize_client(client, me)

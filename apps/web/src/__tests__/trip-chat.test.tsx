@@ -2,6 +2,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TRIP_QUESTIONS, TripChat } from "@/components/trip/trip-chat";
 
+// The assistant is allowed; ai-permission.test.tsx covers asking for it.
+jest.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { ai_sharing_allowed: true }, setAiSharing: jest.fn() }),
+}));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 
 const mockFetch = jest.fn();

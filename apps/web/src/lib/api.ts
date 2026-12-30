@@ -120,6 +120,8 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000"
 export const TRIP_HISTORY_LIMIT = 100;
 /** Sent on the window when the API answers that the caller has to subscribe first. */
 export const LOCKED_EVENT = "vpt:locked";
+/** Fired when the server refuses the assistant because AI sharing is not allowed (any more). */
+export const AI_PERMISSION_EVENT = "vpt:ai-permission";
 const CSRF_COOKIE_NAME = "csrf_token";
 const CSRF_HEADER_NAME = "X-CSRF-Token";
 
@@ -604,6 +606,18 @@ export const api = {
       }
 
       return response.json();
+    },
+
+    /** Save whether the AI companies may receive this user's messages and trips. */
+    async setAiSharing(allowed: boolean): Promise<void> {
+      const response = await fetchWithAuth("/v1/users/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ai_sharing_allowed: allowed }),
+      });
+      if (!response.ok) {
+        throw problemError(response, await response.json().catch(() => ({})), "Failed to save your answer");
+      }
     },
 
     /**

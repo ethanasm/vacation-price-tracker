@@ -7,6 +7,11 @@ import type { TripPayload } from "../components/trip-form/types";
 import DashboardPage from "../app/trips/page";
 import { api } from "../lib/api";
 
+// The assistant is allowed; ai-permission.test.tsx covers asking for it.
+jest.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { ai_sharing_allowed: true }, setAiSharing: jest.fn() }),
+}));
+
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("sonner", () => ({

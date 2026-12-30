@@ -4,6 +4,7 @@ import {
   Text,
   TextInput,
   ScrollView,
+  ActivityIndicator,
   type ScrollViewInstance,
   KeyboardAvoidingView,
   Platform,
@@ -14,6 +15,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, Send } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
+import { AI_PERMISSION_NEEDED } from '@/lib/ai-sharing';
+import { isProblem } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
@@ -30,6 +33,8 @@ import {
   unavailableDetail,
   type DailyLimit,
 } from '@/lib/limits';
+import { useAiSharing } from '@/components/use-ai-sharing';
+import { AiPermission } from './ai-permission';
 import { ChatBubble } from '@/components/aurora/chat-bubble';
 import { QuickReplyChips } from '@/components/aurora/quick-reply-chips';
 import { Button } from '@/components/aurora/button';
@@ -78,21 +83,45 @@ function applyState(
   return next;
 }
 
+interface AssistantProps {
+  tripId?: string;
+  question?: string;
+  onTripDeleted?: () => void;
+}
+
+/** The assistant under a screen's own sign band. It asks before anything goes to the AI companies. */
+export function Assistant(props: AssistantProps): React.JSX.Element {
+  const { tokens } = useTheme();
+  const { allowed, failed, reload, saving, answer } = useAiSharing();
+  if (allowed === true) return <Conversation {...props} />;
+  if (allowed !== undefined) return <AiPermission refused={allowed === false} saving={saving} onAnswer={answer} />;
+  return (
+    <View style={[styles.fill, styles.emptyState]}>
+      {failed ? (
+        <>
+          <Text style={{ color: tokens.color.muted, fontFamily: tokens.font[500], fontSize: 15, marginBottom: 16 }}>
+            Couldn’t load the assistant.
+          </Text>
+          <Button label="Try again" variant="secondary" onPress={reload} testID="chat-retry" />
+        </>
+      ) : (
+        <ActivityIndicator color={tokens.color.ink} testID="chat-loading" />
+      )}
+    </View>
+  );
+}
+
 /**
- * The assistant's conversation and composer, under a screen's own sign band.
+ * The conversation and its composer.
  * With `tripId` it is about that trip (the API gives it the trip's prices and
  * verdict): it starts with the trip's questions, sends `question` at once, and
  * what it changes shows on the trip page.
  */
-export function Assistant({
+function Conversation({
   tripId,
   question,
   onTripDeleted,
-}: {
-  tripId?: string;
-  question?: string;
-  onTripDeleted?: () => void;
-}): React.JSX.Element {
+}: AssistantProps): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
   const gutter = PAGE_GUTTER[widthClass];
@@ -188,7 +217,11 @@ export function Assistant({
         // switched-off assistant or unavailable metering (503) shows the
         // server's sentence; anything else the generic failure.
         const limit = dailyLimitFromError(err);
-        if (limit) {
+        if (isProblem(err, AI_PERMISSION_NEEDED)) {
+          // Turned off somewhere else: read the answer again, so this screen asks.
+          void queryClient.invalidateQueries({ queryKey: ['me'] });
+          dropEmptyReply();
+        } else if (limit) {
           limitReached(limit);
         } else {
           fail(unavailableDetail(err) ?? 'Something went wrong reaching the assistant. Please try again.');
@@ -198,7 +231,7 @@ export function Assistant({
       }
       return state;
     },
-    [],
+    [queryClient],
   );
 
   /**

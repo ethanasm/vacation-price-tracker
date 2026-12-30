@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { MessageSquare, RefreshCw } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -26,6 +27,8 @@ interface ChatPanelProps {
   showCloseButton?: boolean;
   /** Questions to start with, shown until the first message. A trip page's are about that trip. */
   prompts?: readonly string[];
+  /** Shown instead of the conversation and the composer, while the assistant may not be used. */
+  gate?: ReactNode;
 }
 
 /** Below the expanded width class the panel is a drawer over a scrim. */
@@ -65,6 +68,7 @@ export function ChatPanel({
   onClose,
   showCloseButton = false,
   prompts,
+  gate,
 }: ChatPanelProps) {
   const {
     messages,
@@ -189,31 +193,35 @@ export function ChatPanel({
           </div>
 
           <div className="flex items-center">
-            <ThreadHistoryDropdown
-              onSelectThread={switchThread}
-              disabled={isLoading}
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2"
-              onClick={startNewThread}
-              disabled={isLoading}
-              aria-label="New thread"
-            >
-              New
-            </Button>
-            {messages.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="px-2"
-                onClick={clearMessages}
-                disabled={isLoading}
-                aria-label="Clear chat"
-              >
-                Clear
-              </Button>
+            {gate ? null : (
+              <>
+                <ThreadHistoryDropdown
+                  onSelectThread={switchThread}
+                  disabled={isLoading}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2"
+                  onClick={startNewThread}
+                  disabled={isLoading}
+                  aria-label="New thread"
+                >
+                  New
+                </Button>
+                {messages.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="px-2"
+                    onClick={clearMessages}
+                    disabled={isLoading}
+                    aria-label="Clear chat"
+                  >
+                    Clear
+                  </Button>
+                )}
+              </>
             )}
             {showCloseButton && onClose && (
               <Button
@@ -230,77 +238,83 @@ export function ChatPanel({
         </div>
 
         <Panel as="div" className="flex min-h-0 flex-1 flex-col px-3.5 pb-3.5 pt-2">
-          {/* Messages */}
-          <div ref={messageListRef} className="min-h-0 flex-1 overflow-y-auto py-2.5">
-            {messages.length === 0 && prompts ? (
-              <EmptyState
-                icon={MessageSquare}
-                title="Ask about this trip"
-                body="I can see its prices and what they did this week."
-                action={
-                  <div className="flex flex-wrap justify-center gap-2">
-                    {prompts.map((prompt) => (
-                      <Button
-                        key={prompt}
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void sendMessage(prompt)}
-                        disabled={isLoading || Boolean(dailyLimit)}
-                      >
-                        {prompt}
-                      </Button>
-                    ))}
+          {gate ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">{gate}</div>
+          ) : (
+            <>
+              {/* Messages */}
+              <div ref={messageListRef} className="min-h-0 flex-1 overflow-y-auto py-2.5">
+                {messages.length === 0 && prompts ? (
+                  <EmptyState
+                    icon={MessageSquare}
+                    title="Ask about this trip"
+                    body="I can see its prices and what they did this week."
+                    action={
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {prompts.map((prompt) => (
+                          <Button
+                            key={prompt}
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void sendMessage(prompt)}
+                            disabled={isLoading || Boolean(dailyLimit)}
+                          >
+                            {prompt}
+                          </Button>
+                        ))}
+                      </div>
+                    }
+                  />
+                ) : (
+                  <ChatMessageList messages={messages} pendingUpdateIds={pendingRefreshIds} />
+                )}
+
+                {/* Error state */}
+                {error && (
+                  <div
+                    role="alert"
+                    className="mt-2.5 max-w-[88%] rounded-[var(--wf-radius-panel)] bg-[var(--wf-bg)] px-3.5 py-2.5 text-[14.5px] shadow-[inset_0_0_0_2px_var(--wf-stop)]"
+                  >
+                    <p className="font-extrabold">Something went wrong</p>
+                    <p className="mt-0.5">{error.message}</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={retryLastMessage}
+                      disabled={Boolean(dailyLimit)}
+                      className="mt-2"
+                    >
+                      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                      Try again
+                    </Button>
                   </div>
-                }
+                )}
+
+                {/* Daily assistant limit: its own notice, not an error; sending is off until it resets. */}
+                {dailyLimit && (
+                  <div
+                    role="status"
+                    data-testid="chat-daily-limit"
+                    className="mt-2.5 max-w-[88%] rounded-[var(--wf-radius-panel)] bg-[var(--wf-bg)] px-3.5 py-2.5 text-[14.5px] shadow-[inset_0_0_0_2px_var(--wf-hold)]"
+                  >
+                    <p className="font-extrabold">{limitTitle(dailyLimit)}</p>
+                    <p className="mt-0.5">{formatDailyLimit(dailyLimit)}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Input */}
+              <ChatInput
+                onSend={handleSend}
+                isLoading={isLoading}
+                disabled={Boolean(dailyLimit)}
+                placeholder={dailyLimit ? limitTitle(dailyLimit) : prompts ? "Ask about this trip..." : "Ask me to track a trip..."}
               />
-            ) : (
-              <ChatMessageList messages={messages} pendingUpdateIds={pendingRefreshIds} />
-            )}
-
-            {/* Error state */}
-            {error && (
-              <div
-                role="alert"
-                className="mt-2.5 max-w-[88%] rounded-[var(--wf-radius-panel)] bg-[var(--wf-bg)] px-3.5 py-2.5 text-[14.5px] shadow-[inset_0_0_0_2px_var(--wf-stop)]"
-              >
-                <p className="font-extrabold">Something went wrong</p>
-                <p className="mt-0.5">{error.message}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={retryLastMessage}
-                  disabled={Boolean(dailyLimit)}
-                  className="mt-2"
-                >
-                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  Try again
-                </Button>
-              </div>
-            )}
-
-            {/* Daily assistant limit: its own notice, not an error; sending is off until it resets. */}
-            {dailyLimit && (
-              <div
-                role="status"
-                data-testid="chat-daily-limit"
-                className="mt-2.5 max-w-[88%] rounded-[var(--wf-radius-panel)] bg-[var(--wf-bg)] px-3.5 py-2.5 text-[14.5px] shadow-[inset_0_0_0_2px_var(--wf-hold)]"
-              >
-                <p className="font-extrabold">{limitTitle(dailyLimit)}</p>
-                <p className="mt-0.5">{formatDailyLimit(dailyLimit)}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Input */}
-          <ChatInput
-            onSend={handleSend}
-            isLoading={isLoading}
-            disabled={Boolean(dailyLimit)}
-            placeholder={dailyLimit ? limitTitle(dailyLimit) : prompts ? "Ask about this trip..." : "Ask me to track a trip..."}
-          />
-          <small className="mt-2 text-center text-[13px] text-[var(--wf-muted)]">
-            Powered by Groq
-          </small>
+              <small className="mt-2 text-center text-[13px] text-[var(--wf-muted)]">
+                Powered by Groq
+              </small>
+            </>
+          )}
         </Panel>
       </aside>
 

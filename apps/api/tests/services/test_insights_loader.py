@@ -134,8 +134,8 @@ def history_queries(statements) -> list[str]:
 # --- Rows --------------------------------------------------------------------
 
 
-async def make_user(session, email="me@example.com") -> User:
-    user = User(google_sub=str(uuid.uuid4()), email=email, created_at=NOW, updated_at=NOW)
+async def make_user(session, email="me@example.com", **fields) -> User:
+    user = User(google_sub=str(uuid.uuid4()), email=email, created_at=NOW, updated_at=NOW, **fields)
     session.add(user)
     await session.commit()
     return user

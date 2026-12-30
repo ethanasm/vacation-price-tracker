@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Mail, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Mail, MessageSquare, ShieldCheck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "../../../components/ui/panel";
 import { Pictogram } from "../../../components/ui/pictogram";
@@ -16,6 +16,7 @@ import { DeleteAccountPanel } from "../../../components/settings/delete-account-
 import { SubscriptionPanel } from "../../../components/billing/subscription-panel";
 import { usePlan } from "../../../hooks/use-plan";
 import { LegalLinks } from "../../../components/legal-links";
+import { AI_SHARING } from "../../../lib/ai-sharing";
 import { api, type FeatureFlagItem } from "../../../lib/api";
 import { AdminUsersCard } from "../../../components/admin-users-card";
 
@@ -148,7 +149,7 @@ function ToggleRow({
 }
 
 export default function SettingsPage() {
-  const { user, isLoading, refreshUser } = useAuth();
+  const { user, isLoading, refreshUser, setAiSharing } = useAuth();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const { plan, failed: planFailed, reload: reloadPlan } = usePlan();
@@ -204,6 +205,17 @@ export default function SettingsPage() {
     }
   };
 
+  const handleToggleAi = async (next: boolean) => {
+    setSaving(true);
+    try {
+      await setAiSharing(next);
+    } catch {
+      toast.error(AI_SHARING.saveFailed, { description: "Please try again." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // The account is locked now, and this page is one that stays open.
   const handleWithdrawn = () => {
     reloadPlan();
@@ -247,6 +259,19 @@ export default function SettingsPage() {
               disabled={saving}
               onCheckedChange={handleToggleEmail}
               ariaLabel="Email notifications"
+            />
+          </Panel>
+
+          <Panel className="mt-3">
+            <PanelHeading icon={MessageSquare}>Privacy</PanelHeading>
+            <ToggleRow
+              id="ai-sharing"
+              label={AI_SHARING.settingsTitle}
+              description={AI_SHARING.settingsBody}
+              checked={user.ai_sharing_allowed === true}
+              disabled={saving}
+              onCheckedChange={handleToggleAi}
+              ariaLabel={AI_SHARING.settingsTitle}
             />
           </Panel>
 

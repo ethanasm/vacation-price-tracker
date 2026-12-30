@@ -38,7 +38,7 @@ from app.schemas.chat import (
 from app.services import accounts
 from app.services.chat import ChatService, chat_service
 from app.services.conversation import ConversationService, conversation_service
-from app.services.guards import require_chat
+from app.services.guards import require_ai_permission, require_chat
 from app.services.trip_chat import trip_focus
 
 if TYPE_CHECKING:
@@ -153,6 +153,8 @@ async def send_message(
 
     user_id = uuid.UUID(current_user.id)
 
+    # Nothing goes to the AI companies without the user's yes.
+    require_ai_permission(current_user.ai_sharing_allowed)
     # Kill switch and the caller's daily allowance, before any work.
     subject = await accounts.billing_subject(db, current_user.id, current_user.email)
     await require_chat(db, subject)
@@ -396,6 +398,8 @@ async def submit_elicitation(
 
     user_id = uuid.UUID(current_user.id)
 
+    # Nothing goes to the AI companies without the user's yes.
+    require_ai_permission(current_user.ai_sharing_allowed)
     # Kill switch and the caller's daily allowance, before any work.
     subject = await accounts.billing_subject(db, current_user.id, current_user.email)
     await require_chat(db, subject)

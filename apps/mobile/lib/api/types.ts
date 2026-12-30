@@ -1319,6 +1319,8 @@ export interface components {
              * @default false
              */
             is_admin: boolean;
+            /** Ai Sharing Allowed */
+            ai_sharing_allowed?: boolean | null;
             /**
              * Sign In Methods
              * @default []
@@ -2767,6 +2769,8 @@ export interface components {
              * @default false
              */
             is_admin: boolean;
+            /** Ai Sharing Allowed */
+            ai_sharing_allowed?: boolean | null;
             /**
              * Sign In Methods
              * @default []

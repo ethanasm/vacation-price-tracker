@@ -96,14 +96,13 @@ reading, not legal advice.
   to link its terms of use and privacy policy in the listing as well as in the app.
   The description below has both links. Decide whether VPT's terms also go in as the
   custom license agreement in App Store Connect.
-- [ ] **Permission before AI chat.** [Guideline
+- [x] **Permission before AI chat.** [Guideline
   5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/) requires
   explicit permission before personal data goes to third-party AI, and naming who
-  receives it. The assistant sends Groq the message, the recent conversation, the
-  account's creation date, the trips with what was bought, and search results.
-  Langfuse records all of that. The home page summary also goes to Groq. The privacy
-  policy has the full list. Ask before the first use of either, and keep both
-  working or hidden when the answer is no.
+  receives it. The Assistant tab, and the chat on the website, ask before the first
+  message: they name Groq and Langfuse, list what is sent, and offer Allow and Don't
+  allow. Without a yes the server refuses chat and the summary above the trips is the
+  plain one, so nothing is sent. Settings changes the answer.
 - [ ] **Reviewer access.** Guideline 2.1(a) asks for a working demo account when
   an app has a login. Google sign-in can ask a reviewer for a code sent to
   someone else's phone, and the allowlist would refuse them anyway. Build a way in
@@ -259,4 +258,5 @@ account details. Leave out multi-city unless it is in the App Store version.
 Draft once reviewer access is built. Cover how to sign in, which trip to open
 first, that prices update daily, that the subscription is the only thing sold in the
 app (trips are booked on the sellers' own sites), how to reach the subscribe screen,
-where account deletion is (Settings), and how the assistant asks for permission.
+where account deletion is (Settings), and how the assistant asks for permission: open
+the Assistant tab, which asks before the first message, or Settings > AI assistant.

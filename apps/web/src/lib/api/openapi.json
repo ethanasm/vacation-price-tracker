@@ -2583,6 +2583,17 @@
             "title": "Is Admin",
             "default": false
           },
+          "ai_sharing_allowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Sharing Allowed"
+          },
           "sign_in_methods": {
             "items": {
               "type": "string",
@@ -6044,6 +6055,17 @@
             "type": "boolean",
             "title": "Is Admin",
             "default": false
+          },
+          "ai_sharing_allowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Sharing Allowed"
           },
           "sign_in_methods": {
             "items": {

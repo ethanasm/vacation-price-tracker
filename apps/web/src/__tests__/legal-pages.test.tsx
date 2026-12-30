@@ -114,6 +114,12 @@ describe("privacy page", () => {
     }
   });
 
+  it("says the AI companies get nothing without permission, and how to take it back", () => {
+    render(<PrivacyPage />);
+    expect(screen.getByText(/Only if you allow it\. We ask before anything is sent to Groq/)).toBeInTheDocument();
+    expect(screen.getByText(/Settings, then AI assistant/)).toBeInTheDocument();
+  });
+
   it("says what the chat sends to Groq, without the email address", () => {
     render(<PrivacyPage />);
     expect(screen.getByText(/background the assistant needs: the date\s+your account was created, and a list of your trips/)).toBeInTheDocument();

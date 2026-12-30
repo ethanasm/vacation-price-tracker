@@ -14,8 +14,16 @@ import type {
   UseChatOptions,
   UseChatReturn,
 } from "../lib/chat-types";
-import { fetchWithAuth } from "../lib/api";
-import { dailyLimitFromError, dailyLimitFromProblem, errorFromChunk, limitTimeout, type DailyLimit } from "../lib/limits";
+import { AI_PERMISSION_NEEDED } from "../lib/ai-sharing";
+import { AI_PERMISSION_EVENT, fetchWithAuth } from "../lib/api";
+import {
+  dailyLimitFromError,
+  dailyLimitFromProblem,
+  errorFromChunk,
+  limitTimeout,
+  problemSlug,
+  type DailyLimit,
+} from "../lib/limits";
 
 const DEFAULT_API_ENDPOINT = "/api/chat";
 const CSRF_COOKIE_NAME = "csrf_token";
@@ -416,6 +424,9 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
             throw new ChatAuthError("Session expired. Please sign in again.");
           }
           const errorData = await response.json().catch(() => ({}));
+          if (problemSlug(errorData.type) === AI_PERMISSION_NEEDED) {
+            globalThis.dispatchEvent(new Event(AI_PERMISSION_EVENT));
+          }
           // 429 daily-limit-reached gets its own notice; anything else (a 503
           // feature-disabled or meter-unavailable included) shows the server's detail.
           throw (

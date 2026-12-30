@@ -55,6 +55,7 @@ beforeEach(() => {
   router.params = {};
   router.useRouter().back = () => { backs += 1; };
   Object.assign(api, {
+    getMe: async () => ({ id: 'u1', ai_sharing_allowed: true }),
     getFeatures: async () => ({ multi_city_trips: true }),
     sendChatMessage: async (body) => {
       sent.push(body);
@@ -75,6 +76,8 @@ beforeEach(() => {
 
 async function mount(Screen) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } } });
+  // The assistant is allowed, and known to be: trip-chat.test.cjs covers asking for it.
+  client.setQueryData(['me'], { id: 'u1', ai_sharing_allowed: true });
   let r;
   await TestRenderer.act(async () => {
     r = TestRenderer.create(

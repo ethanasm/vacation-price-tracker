@@ -77,6 +77,7 @@ describe("the iOS copy", () => {
   };
 
   it.each([
+    ["web/src/lib/ai-sharing.ts", "mobile/lib/ai-sharing.ts"],
     ["web/src/data/places.ts", "mobile/lib/places-data.ts"],
     ["web/src/lib/airport-search.ts", "mobile/lib/locations.ts"],
     ["web/src/lib/airlines.ts", "mobile/lib/airlines.ts"],
