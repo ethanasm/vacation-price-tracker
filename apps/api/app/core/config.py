@@ -107,10 +107,14 @@ class Settings(BaseSettings):
     temporal_namespace: str = "default"
     temporal_task_queue: str = "vacation-price-tracker-tasks"
     recheck_subscriptions_cron: str = "*/30 * * * *"  # every half hour: subscriptions due another look
-    daily_refresh_cron: str = "0 6 * * *"  # 06:00 UTC daily
-    daily_health_cron: str = "0 7 * * *"  # 07:00 UTC daily — system health digest
+    # Zone of the next three: the price check, the system health digest an hour
+    # later, and the checks of trips that failed. All three must fall on one UTC
+    # day, because searches are budgeted by UTC day.
+    price_check_timezone: str = "America/Los_Angeles"
+    daily_refresh_cron: str = "0 5 * * *"
+    daily_health_cron: str = "0 6 * * *"
+    retry_failed_cron: str = "0 9,15 * * *"
     delete_chat_records_cron: str = "30 8 * * *"  # 08:30 UTC daily: Langfuse records of deleted accounts, and old ones
-    retry_failed_cron: str = "0 10,16 * * *"  # 10:00 and 16:00 UTC: trips whose last check failed
 
     # Email Notifications
     smtp_host: str = "smtp.smtp2go.com"

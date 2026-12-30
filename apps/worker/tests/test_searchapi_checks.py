@@ -476,6 +476,7 @@ async def test_a_plans_sweep_leaves_searches_for_refreshes_and_picks(monkeypatch
 async def test_checks_are_due_until_nothing_will_run_them_today(worker_db, checked, monkeypatch):
     sweep, _, _ = checked
     monkeypatch.setattr(settings, "auth_allowed_emails", "")
+    monkeypatch.setattr(settings, "price_check_timezone", "UTC")
     monkeypatch.setattr(settings, "daily_refresh_cron", "0 6 * * *")
     monkeypatch.setattr(settings, "retry_failed_cron", "0 10,16 * * *")
     [snapshot] = await _rows(worker_db, PriceSnapshot)

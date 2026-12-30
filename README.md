@@ -116,12 +116,13 @@ Each app has a `CLAUDE.md` with its conventions and details.
 
 ## Scheduled jobs (cron)
 
-The worker bootstraps two daily Temporal schedules on startup (UTC):
+The worker bootstraps two daily Temporal schedules on startup, in `PRICE_CHECK_TIMEZONE`
+(default `America/Los_Angeles`):
 
 | Cron (env) | Default | Job |
 |:-----------|:--------|:----|
-| `DAILY_REFRESH_CRON` | `0 6 * * *` | Refresh all active trips, then send per-user price-drop digests. |
-| `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`, with a copy to `HEALTH_EMAIL_CC` and from `HEALTH_EMAIL_FROM` if set. This also runs at the end of each daily refresh; the schedule is the fallback. |
+| `DAILY_REFRESH_CRON` | `0 5 * * *` | Refresh all active trips, then send per-user price-drop digests. |
+| `DAILY_HEALTH_CRON` | `0 6 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`, with a copy to `HEALTH_EMAIL_CC` and from `HEALTH_EMAIL_FROM` if set. This also runs at the end of each daily refresh; the schedule is the fallback. |
 
 See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
 

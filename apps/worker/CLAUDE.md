@@ -34,14 +34,18 @@ apps/worker/tests/       # pytest; integration tests marked `-m integration`
 
 Temporal schedules are created/updated idempotently on worker startup by
 `schedule_bootstrap.py` (the `ensure_*_schedule` functions),
-all with `ScheduleOverlapPolicy.SKIP`. Times are UTC.
+all with `ScheduleOverlapPolicy.SKIP`. The price refresh, retries and health check
+run in `PRICE_CHECK_TIMEZONE` (default `America/Los_Angeles`), so the refresh is at
+5 AM Pacific all year; the others are UTC. Keep the refresh and its retries on one
+UTC day: searches are budgeted by UTC day, and a retry looks for checks since
+midnight UTC.
 
 | Schedule id | Cron (env) | Default | Workflow | What it does |
 |:------------|:-----------|:--------|:---------|:-------------|
-| `daily-price-refresh` | `DAILY_REFRESH_CRON` | `0 6 * * *` | `ScheduledRefreshAllUsersWorkflow` | Refresh every active trip, then chain the user price-drop digest. |
-| `retry-failed-checks` | `RETRY_FAILED_CRON` | `0 10,16 * * *` | `RetryFailedChecksWorkflow` | Check again the trips whose last check failed (one price source, so an outage has no fallback). |
+| `daily-price-refresh` | `DAILY_REFRESH_CRON` | `0 5 * * *` | `ScheduledRefreshAllUsersWorkflow` | Refresh every active trip, then chain the user price-drop digest. |
+| `retry-failed-checks` | `RETRY_FAILED_CRON` | `0 9,15 * * *` | `RetryFailedChecksWorkflow` | Check again the trips whose last check failed (one price source, so an outage has no fallback). |
 | `delete-chat-records` | `DELETE_CHAT_RECORDS_CRON` | `30 8 * * *` | `DeleteChatRecordsWorkflow` | Delete Langfuse records of deleted accounts, and any over 21 days old. Made only when Langfuse keys are set. |
-| `daily-health-check` | `DAILY_HEALTH_CRON` | `0 7 * * *` | `RunHealthCheckWorkflow` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
+| `daily-health-check` | `DAILY_HEALTH_CRON` | `0 6 * * *` | `RunHealthCheckWorkflow` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
 
 The health check is **chained**: `ScheduledRefreshAllUsersWorkflow` starts
 `RunHealthCheckWorkflow` as its final step, passing the run's results (users
@@ -58,7 +62,7 @@ duplicate send.
 ### RefreshAllTripsWorkflow
 Orchestrates updating all active trips for a user. Triggered by the manual refresh
 button (`POST /v1/trips/refresh-all`) and the daily cron (`daily_refresh_cron`,
-default `0 6 * * *`). When it ends it releases the user's refresh-all lock only
+default `0 5 * * *`). When it ends it releases the user's refresh-all lock only
 if the lock holds this run's workflow id (`release_refresh_lock`, behind
 `workflow.patched("refresh-lock-owner-v1")`), so a cron run cannot clear a lock
 a manual run is holding.

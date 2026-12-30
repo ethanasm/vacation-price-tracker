@@ -37,14 +37,15 @@ CHAT_RECORDS_WORKFLOW_ID = "delete-chat-records-run"
 logger = logging.getLogger(__name__)
 
 
-def _build_schedule(workflow_name: str, workflow_id: str, cron: str) -> Schedule:
+def _build_schedule(workflow_name: str, workflow_id: str, cron: str, timezone: str | None = None) -> Schedule:
+    """A schedule that skips a run while the last one is still going. UTC unless given a zone."""
     return Schedule(
         action=ScheduleActionStartWorkflow(
             workflow_name,
             id=workflow_id,
             task_queue=settings.temporal_task_queue,
         ),
-        spec=ScheduleSpec(cron_expressions=[cron]),
+        spec=ScheduleSpec(cron_expressions=[cron], time_zone_name=timezone),
         policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
     )
 
@@ -79,19 +80,25 @@ async def _create_or_update_schedule(client: Client, schedule_id: str, schedule:
 
 
 async def ensure_daily_refresh_schedule(client: Client) -> None:
-    schedule = _build_schedule(WORKFLOW_NAME, WORKFLOW_ID, settings.daily_refresh_cron)
+    schedule = _build_schedule(
+        WORKFLOW_NAME, WORKFLOW_ID, settings.daily_refresh_cron, settings.price_check_timezone
+    )
     await _create_or_update_schedule(client, SCHEDULE_ID, schedule, settings.daily_refresh_cron)
 
 
 async def ensure_daily_health_schedule(client: Client) -> None:
     """Create/update the daily system-health digest schedule (idempotent)."""
-    schedule = _build_schedule(HEALTH_WORKFLOW_NAME, HEALTH_WORKFLOW_ID, settings.daily_health_cron)
+    schedule = _build_schedule(
+        HEALTH_WORKFLOW_NAME, HEALTH_WORKFLOW_ID, settings.daily_health_cron, settings.price_check_timezone
+    )
     await _create_or_update_schedule(client, HEALTH_SCHEDULE_ID, schedule, settings.daily_health_cron)
 
 
 async def ensure_retry_schedule(client: Client) -> None:
     """Create/update the schedule that checks trips again after a failed check (idempotent)."""
-    schedule = _build_schedule(RETRY_WORKFLOW_NAME, RETRY_WORKFLOW_ID, settings.retry_failed_cron)
+    schedule = _build_schedule(
+        RETRY_WORKFLOW_NAME, RETRY_WORKFLOW_ID, settings.retry_failed_cron, settings.price_check_timezone
+    )
     await _create_or_update_schedule(client, RETRY_SCHEDULE_ID, schedule, settings.retry_failed_cron)
 
 
