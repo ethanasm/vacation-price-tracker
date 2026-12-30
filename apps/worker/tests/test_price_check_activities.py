@@ -1009,7 +1009,7 @@ async def test_save_writes_ticket_rows_boards_and_the_basis_key(worker_db):
     assert (ticket_rows[0].price, ticket_rows[0].status, ticket_rows[0].provider) == (
         Decimal("1446.00"),
         "ok",
-        "fast_flights",
+        "searchapi",
     )
     assert {row.leg_id for row in board_rows} == {uuid.UUID(leg_id) for leg_id in leg_ids}
 

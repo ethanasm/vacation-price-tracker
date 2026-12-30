@@ -282,15 +282,6 @@ test("a shared ticket being priced says Pricing once, over the rows", () => {
   expect(screen.getByTestId("leg-row-0")).not.toHaveTextContent("Pricing");
 });
 
-test("a fallback source's tag sits with the ticket price, not on the rows", () => {
-  const fallback = trip({
-    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "ok", price: "1446.00", provider: "skiplagged" }],
-  } as Partial<LegRowsTrip>);
-  render(<LegRows trip={fallback} busyLegId={null} {...handlers()} />);
-  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("via Skiplagged today");
-  expect(screen.getByTestId("leg-row-0")).not.toHaveTextContent("Skiplagged");
-});
-
 test("a stale return names the outbound it updates for, without the return's times or logos", () => {
   const stale = trip();
   stale.legs![1].board!.stale = true;
@@ -307,7 +298,7 @@ test("a bought row with no pick shows no flight's logos", () => {
   expect(container.querySelector('[data-testid="leg-row-1"] img')).toBeNull();
 });
 
-// Matrix's booking details for SAS SK936 + SK1677, SFO to BER on Aug 20 (recorded 2026-12-12).
+// A real itinerary, SAS SK936 + SK1677, SFO to BER on Aug 20 (recorded 2026-12-12).
 const sas = {
   key: "2027-08-20:SK936,SK1677",
   label: "SK936 + SK1677",
@@ -354,7 +345,7 @@ function berTrip(picked: string | null, options: object[] = [sas]): LegRowsTrip 
         ticket_id: "t-b",
         picked_key: picked,
         picked_label: picked ? "SK936 + SK1677" : null,
-        board: { created_at: "2027-08-01T06:00:00Z", stale: false, partial: false, one_way_listed: false, options },
+        board: { created_at: "2027-08-01T06:00:00Z", stale: false, options },
       },
     ],
     tickets: [{ id: "t-b", position: 0, kind: "multi_city", leg_ids: ["leg-b"], status: "ok", price: "860.00" }],
@@ -466,24 +457,4 @@ test("a nonstop or an option without segments has nothing to open", () => {
   fireEvent.click(screen.getByTestId("leg-row-0"));
   expect(screen.queryByTestId("leg-option-flights-toggle-0-0")).toBeNull();
   expect(screen.queryByTestId("leg-option-flights-toggle-0-1")).toBeNull();
-});
-
-test("a cheaper pair of one-ways sits under the round trip price and can be tracked instead", () => {
-  const h = handlers();
-  const cheaper = trip();
-  const flight = (leg_id: string, label: string, price: string) => ({ leg_id, key: label, label, price, carriers: ["UA"] });
-  cheaper.tickets![0].two_tickets = {
-    total: "1246.00",
-    savings: "200.00",
-    flights: [flight("leg-0", "UA837", "600.00"), flight("leg-1", "UA838", "646.00")],
-  };
-  const { rerender } = render(<LegRows trip={cheaper} busyLegId={null} {...h} />);
-  expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("One ticket for both flights$1,446");
-  expect(screen.getByTestId("two-tickets-0")).toHaveTextContent(
-    "$200 less on two tickets: $1,246United UA837 for $600 and United UA838 for $646, each booked one-way",
-  );
-  fireEvent.click(screen.getByTestId("track-two-tickets-0"));
-  expect(h.onGrouping).toHaveBeenCalledWith("leg-1", true);
-  rerender(<LegRows trip={trip()} busyLegId={null} {...h} />);
-  expect(screen.queryByTestId("two-tickets-0")).not.toBeInTheDocument();
 });
