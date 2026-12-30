@@ -27,8 +27,8 @@ export function contentSecurityPolicy({ apiUrl, isDev = false }) {
     // the static pages being static. Scripts from other sites stay blocked.
     "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", "'unsafe-inline'"],
-    // Hotel photos come from whichever image hosts the hotel search returns.
-    "img-src": ["'self'", "data:", "blob:", "https:"],
+    // Airline logos (src/lib/airlines.ts) are the only pictures from another site.
+    "img-src": ["'self'", "data:", "blob:", "https://img.logo.dev"],
     "font-src": ["'self'", "data:"],
     // Requests, chat streams and live updates go to the API. Dev adds hot reload.
     "connect-src": ["'self'", ...(apiOrigin ? [apiOrigin] : []), ...(isDev ? ["ws:", "wss:"] : [])],

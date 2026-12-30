@@ -104,7 +104,8 @@ export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
   const price = opts.price ?? money(plan.price, plan.currency);
   const trialDays = opts.trialDays ?? (plan.trial_available ? plan.trial_days : 0);
   const trips = `up to ${plan.subscriber_trips} trips`;
-  const monthly = { when: "Every month after", what: `${price}, until you cancel. You can cancel at any time in Settings.` };
+  const cancel = opts.apple ? "Cancel in Settings, at least 24 hours before a payment" : "You can cancel at any time in Settings";
+  const monthly = { when: "Every month after", what: `${price}, until you cancel. ${cancel}.` };
   const europe = europeanTerms(plan, trialDays > 0, opts.apple === true);
   if (trialDays > 0) {
     return {

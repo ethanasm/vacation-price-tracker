@@ -39,7 +39,7 @@ from app.core.errors import (
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.models.subscription import Subscription
 from app.models.user import User
-from app.services.accounts import as_utc, load_account, remember_trial, used_trial
+from app.services.accounts import as_utc, load_account, remember_trial, tester_accounts, used_trial
 from app.services.email_render import render_withdrawal
 
 logger = logging.getLogger(__name__)
@@ -476,9 +476,24 @@ async def refresh(
             await _find_country(session, user_id, web["id"])
         except BillingUnavailable:
             failed = True
+    if settings.is_production and True in _from_apple(reported):
+        await _log_test_purchase(session, user_id)
     if failed:
         raise BillingUnavailable()
     return True
+
+
+async def _log_test_purchase(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Apple's reviewers and TestFlight get in without paying, so say who did and whether the places ran out."""
+    accounts = await tester_accounts(session)
+    if user_id not in accounts:
+        return
+    full = len(accounts) >= plans.TEST_PURCHASE_ACCOUNTS
+    logger.log(
+        logging.WARNING if full else logging.INFO,
+        "Apple test purchase read",
+        extra={"event": "billing.test_purchase", "user_id": str(user_id), "accounts": len(accounts), "full": full},
+    )
 
 
 async def _save(
