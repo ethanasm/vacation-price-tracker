@@ -477,7 +477,10 @@ function TripDetailBody({
       change.separate === undefined
         ? api.pickFlight(trip.id, change.legId, change.key ?? null)
         : api.setLegGrouping(trip.id, change.legId, change.separate),
-    onSuccess: (data) => storeTripDetail(queryClient, trip.id, data),
+    onSuccess: (data) => {
+      void invalidateTripLists(queryClient);
+      return storeTripDetail(queryClient, trip.id, data);
+    },
     onError: (err) => {
       // The save may have gone through without its answer: read what the server has.
       void refreshTripDetail(queryClient, trip.id);
