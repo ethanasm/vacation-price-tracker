@@ -28,17 +28,25 @@ describe("HomePage (sign-in)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Track the flights and hotel for a trip together, see how today's price compares with its own history, and get an email when it drops.",
+        "Track the flights and hotel for a trip together. Every morning the price is checked, and you hear when it drops.",
       ),
     ).toBeInTheDocument();
   });
 
-  it("renders the feature items", () => {
+  it("shows the example trip and says that it is one", () => {
     render(<HomePage />);
 
-    expect(screen.getByText("Flights")).toBeInTheDocument();
-    expect(screen.getByText("Hotels")).toBeInTheDocument();
-    expect(screen.getByText("Price alerts")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /^Example trip on a departures board/ })).toBeInTheDocument();
+    expect(screen.getByText("Example trip and prices.")).toBeInTheDocument();
+  });
+
+  it("says what the app does and that it doesn't book", () => {
+    render(<HomePage />);
+
+    for (const name of ["Add the trip", "It checks every morning", "You hear when it drops"]) {
+      expect(screen.getByRole("heading", { level: 3, name })).toBeInTheDocument();
+    }
+    expect(screen.getByText(/We don't take bookings or payments/)).toBeInTheDocument();
   });
 
   it("drops the optimizer headline and the invented stats", () => {
@@ -48,15 +56,13 @@ describe("HomePage (sign-in)", () => {
     expect(container.textContent).not.toMatch(/Date-Range Optimizer|vacation window/);
   });
 
-  it("renders the sign-in card with the decided copy", () => {
+  it("renders the closing sign-in with the decided copy", () => {
     render(<HomePage />);
 
     expect(
-      screen.getByRole("heading", { level: 2, name: "Ready to get started?" }),
+      screen.getByRole("heading", { level: 2, name: "Put your next trip on watch." }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText("Sign in to create your first trip and start tracking prices."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "#signin");
     expect(
       screen.getByText("Google sign-in only. We never store passwords."),
     ).toBeInTheDocument();
@@ -73,7 +79,9 @@ describe("HomePage (sign-in)", () => {
         "Vacation Price Tracker uses Google sign-in to create your account and recognize you when you come back. It stores your email address, which price alerts go to, and Google's ID for you, but not your name or picture.",
       ),
     ).toBeTruthy();
-    expect(within(page).getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy");
+    // Both sets of sign-in buttons have the terms beside them.
+    const policies = within(page).getAllByRole("link", { name: "privacy policy" });
+    expect(policies.map((link) => link.getAttribute("href"))).toEqual(["/privacy", "/privacy"]);
   });
 
   it("links the support and legal pages from the footer, signed out", () => {
@@ -92,8 +100,11 @@ describe("HomePage (sign-in)", () => {
   it("shows Google's mark on a labelled sign-in button", () => {
     render(<HomePage />);
 
-    const button = screen.getByRole("button", { name: "Sign in with Google" });
-    expect(button.querySelector('img[src="/google-g.svg"]')).not.toBeNull();
+    const buttons = screen.getAllByRole("button", { name: "Sign in with Google" });
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button.querySelector('img[src="/google-g.svg"]')).not.toBeNull();
+    }
   });
 
   it("offers Apple only where the server has it", async () => {
@@ -101,7 +112,9 @@ describe("HomePage (sign-in)", () => {
     const user = userEvent.setup();
     render(<HomePage />);
 
-    await user.click(await screen.findByRole("button", { name: "Sign in with Apple" }));
+    const buttons = await screen.findAllByRole("button", { name: "Sign in with Apple" });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[0]);
     expect(mockRedirectTo).toHaveBeenCalledWith("https://localhost:8000/v1/auth/apple/start");
     expect(
       screen.getByText("Google or Apple sign-in only. We never store passwords."),
@@ -118,7 +131,7 @@ describe("HomePage (sign-in)", () => {
     const user = userEvent.setup();
 
     render(<HomePage />);
-    await user.click(screen.getByRole("button", { name: "Sign in with Google" }));
+    await user.click(screen.getAllByRole("button", { name: "Sign in with Google" })[0]);
 
     expect(mockRedirectTo).toHaveBeenCalledWith(
       "https://localhost:8000/v1/auth/google/start",

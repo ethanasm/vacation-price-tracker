@@ -17,6 +17,10 @@
   --wf-sign: #FFCE00;
   --wf-sign-ink: #1B1D21;
   --wf-sign-muted: #4A4530;
+  --wf-sign-soft: #C9CDD3; /* secondary text on sign ink */
+  --wf-sign-flap: #34383F; /* landing page board: a flap, and its two verdict colours */
+  --wf-sign-go: #006B46;
+  --wf-sign-hold: #A8380A;
   --wf-bg: #EEF0F2;
   --wf-surface: #FFFFFF;
   --wf-paper: #FFFFFF; /* white in both themes: cards that sit on the sign colour */
