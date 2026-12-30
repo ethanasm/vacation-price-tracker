@@ -146,9 +146,10 @@ and clears the auth cookies.
   was made with. Accounts that already have both keep both.
 - **A sign-in with no account asks before making one** when the person may already
   have one: a sealed ten-minute ticket (`core/sealed.py`) holds the checked sign-in
-  while they choose "Create account" or go back and sign in the other way. The sign-up limits apply when they choose, not before the
-  question. Without the question, a hidden Apple address would give
-  someone who pays a second account with no subscription.
+  while they choose "Create account" or go back and sign in the other way. The
+  sign-up limits apply when they choose, not before the question. Without the
+  question, a hidden Apple address would give someone who pays a second account
+  with no subscription.
 - Apple (`core/apple_auth.py`, `routers/apple_auth.py`) is off, and its button hidden
   (`GET /v1/auth/options`), until `APPLE_TEAM_ID`, `APPLE_KEY_ID` and
   `APPLE_PRIVATE_KEY` are set. Its callback is a cross-site POST, so the state

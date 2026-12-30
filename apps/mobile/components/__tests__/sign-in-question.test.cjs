@@ -30,7 +30,7 @@ Module._load = function patched(request, ...rest) {
   return STUBS[request] ?? load.call(this, request, ...rest);
 };
 
-const { AccessibilityInfo, Alert } = require('react-native');
+const { AccessibilityInfo } = require('react-native');
 const { AuthProvider, useAuth } = require('../../lib/auth/index.tsx');
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const SignInScreen = require('../../app/(auth)/sign-in.tsx').default;
@@ -55,7 +55,6 @@ beforeEach(async () => {
   storage.clear();
   sent = [];
   AccessibilityInfo.announcements.length = 0;
-  Alert.shown.length = 0;
   process.env.EXPO_PUBLIC_API_URL = 'https://api.test';
   answers = {
     '/v1/auth/options': [200, { apple: true }],
@@ -89,7 +88,7 @@ afterEach(() => {
 it('asks before making an account, and says so to VoiceOver', async () => {
   assert.equal(auth.user, null);
   assert.ok(button('new-account-create'));
-  assert.match(AccessibilityInfo.announcements[0], /^Create a new account\? No account uses this Apple sign-in yet/);
+  assert.match(AccessibilityInfo.announcements[0], /^Create a new account\? No account uses this Apple sign-in yet\..*sign in the way you did the first time/);
   await press('new-account-back');
   assert.equal(button('new-account-create'), undefined);
 });

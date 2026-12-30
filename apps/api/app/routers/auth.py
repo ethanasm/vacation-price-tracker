@@ -246,6 +246,8 @@ async def issue_web_session(user: User) -> RedirectResponse:
     """Sign the browser in and send it to its trips."""
     response = RedirectResponse(url=f"{settings.frontend_url}/trips")
     await set_web_session(response, user)
+    # Going back to the question about a new account must not find it still open.
+    response.delete_cookie(TICKET_COOKIE, path=TICKET_PATH)
     return response
 
 

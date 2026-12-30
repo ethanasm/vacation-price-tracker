@@ -238,7 +238,6 @@ export default function SettingsPage() {
           {user.is_admin && <AdminFlagsCard />}
           {user.is_admin && <AdminUsersCard currentUserId={user.id} />}
 
-
           <DeleteAccountPanel plan={plan} planFailed={planFailed} />
 
           <LegalLinks className="mt-5" />

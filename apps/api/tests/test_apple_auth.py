@@ -219,6 +219,8 @@ async def test_signing_in_never_connects_the_sign_in_that_was_asked_about(web, a
     assert web.get("/v1/auth/google/callback", follow_redirects=False).headers["location"].endswith("/trips")
     await test_session.refresh(user)
     assert user.apple_sub is None
+    # And the question is closed.
+    assert web.get("/v1/auth/new-account").status_code == 404
 
 
 @pytest.mark.asyncio

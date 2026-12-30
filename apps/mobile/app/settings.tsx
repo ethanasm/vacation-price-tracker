@@ -410,7 +410,6 @@ export default function SettingsScreen(): React.JSX.Element {
 
         {__DEV__ ? <DevNotificationPreviewCard /> : null}
 
-
         <LegalCard />
 
         <SignOutCard />
