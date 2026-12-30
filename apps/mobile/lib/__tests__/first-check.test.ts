@@ -45,6 +45,32 @@ test('the promise matches the alert', () => {
   assert.equal(line(null), 'After that, we check every day.');
 });
 
+test('the promise names the side the alert watches', () => {
+  const line = (threshold_type: string, threshold_value: string) =>
+    firstCheckCopy(
+      { ...TRIP, notification_prefs: { ...TRIP.notification_prefs, threshold_type, threshold_value, notify_without_threshold: threshold_value === '0' } },
+      [],
+      RUNNING,
+    ).lines[1];
+  assert.match(line('flight_total', '900'), /when the flight price is \$900 or less/);
+  assert.match(line('hotel_total', '0'), /when the hotel price drops/);
+  assert.match(line('trip_total', '900'), /when the price is \$900 or less/);
+});
+
+test('an alert that cannot reach the user is not promised', () => {
+  const blocked = 'Alerts are off for now.';
+  const line = (trip: Parameters<typeof firstCheckCopy>[0]) => firstCheckCopy(trip, [], RUNNING).lines[1];
+  assert.equal(line({ ...TRIP, alert_blocked: blocked }), `After that, we check every day. ${blocked}`);
+  // No alert, so nothing is blocked.
+  const off = { ...TRIP.notification_prefs, email_enabled: false };
+  assert.equal(line({ ...TRIP, notification_prefs: off, alert_blocked: blocked }), 'After that, we check every day.');
+});
+
+test('a picked hotel no check lists keeps the page, where the pick is undone', () => {
+  assert.equal(noPriceYet(TRIP, [EMPTY]), true);
+  assert.equal(noPriceYet({ ...TRIP, picked_hotel: { key: 'h1:kama', name: 'Kama' } }, [EMPTY]), false);
+});
+
 test('after a check ends, it says whether nothing fit or the check broke', () => {
   assert.match(firstCheckCopy(TRIP, [EMPTY], ENDED).lines[0], /Nothing we found fits/);
   assert.match(firstCheckCopy(TRIP, [], ENDED).lines[0], /didn't get a price/);

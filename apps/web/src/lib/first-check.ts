@@ -11,7 +11,12 @@ interface FirstCheckTrip {
   created_at?: string | null;
   legs?: { origin: string; destination: string }[] | null;
   hotel_prefs?: { city?: string | null } | null;
+  /** Kept while no check lists it, so the page has to stay for the pick to be undone. */
+  picked_hotel?: unknown;
+  /** Why an alert can't reach the user, when it can't. */
+  alert_blocked?: string | null;
   notification_prefs?: {
+    threshold_type?: string;
     email_enabled?: boolean;
     notify_without_threshold?: boolean;
     threshold_value?: string | number | null;
@@ -35,10 +40,11 @@ const RECHECK_AFTER_MS = 30 * 60_000;
  * True while no check has priced anything, so one panel stands in for the page.
  * A check can save itself without a price; those count as unpriced too. The page
  * stays when a flight row has something to say: a pick that is gone, or a fare
- * the trip's settings leave out.
+ * the trip's settings leave out. It also stays for a picked hotel that no check
+ * lists, because the hotel list is where the pick is undone.
  */
 export function noPriceYet(trip: FirstCheckTrip, history: FirstCheckSnapshot[]): boolean {
-  if (trip.flights_paused || (trip.purchases ?? []).length > 0) return false;
+  if (trip.flights_paused || (trip.purchases ?? []).length > 0 || trip.picked_hotel) return false;
   if (trip.current_flight_price != null || trip.current_hotel_price != null) return false;
   if (history.some((check) => check.flight_price != null || check.hotel_price != null)) return false;
   return !(trip.tickets ?? []).some(
@@ -63,16 +69,24 @@ export interface FirstCheckCopy {
   canRetry: boolean;
 }
 
-/** "Prices are checked every day", with what the alert does once they are in. */
-function dailyLine(prefs: FirstCheckTrip["notification_prefs"]): string {
+/** The price an alert is about, when it isn't the whole trip's. */
+const WATCHED: Record<string, string> = {
+  flight_total: "the flight price",
+  hotel_total: "the hotel price",
+};
+
+/** "Prices are checked every day", with what the alert does once they are in, or why it can't. */
+function dailyLine({ notification_prefs: prefs, alert_blocked: blocked }: FirstCheckTrip): string {
   if (!prefs || prefs.email_enabled === false) return "After that, we check every day.";
+  if (blocked) return `After that, we check every day. ${blocked}`;
+  const watched = WATCHED[prefs.threshold_type ?? ""] ?? "the price";
   const target = Number(prefs.threshold_value);
   if (prefs.notify_without_threshold || !(target > 0)) {
-    return "After that, we check every day and tell you when the price drops.";
+    return `After that, we check every day and tell you when ${watched} drops.`;
   }
   const cents = Number.isInteger(target) ? 0 : 2;
   const price = `$${target.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: cents })}`;
-  return `After that, we check every day and tell you when the price is ${price} or less.`;
+  return `After that, we check every day and tell you when ${watched} is ${price} or less.`;
 }
 
 /** The words for a trip with no price yet, while a check runs (`checking`) or after one ended. */
@@ -92,7 +106,7 @@ export function firstCheckCopy(
     const what = trackFlights ? stops.join(" to ") : `hotels in ${trip.hotel_prefs?.city || trip.destination_code}`;
     return {
       title: `Finding prices for ${what}`,
-      lines: ["This can take a few minutes. You can leave this page.", dailyLine(trip.notification_prefs)],
+      lines: ["This can take a few minutes. You can leave this page.", dailyLine(trip)],
       canRetry: false,
     };
   }

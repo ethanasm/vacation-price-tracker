@@ -1297,10 +1297,10 @@ async def test_a_new_hotel_source_never_alerts_again_and_later_drops_do(session_
 
 def _stays_raw(**hotels):
     data = [
-        {"id": name, "name": name.title(), "price": price, "total_price": price, "rooms": [], "provider": "skiplagged"}
+        {"id": name, "name": name.title(), "price": price, "total_price": price, "rooms": [], "provider": "searchapi"}
         for name, price in hotels.items()
     ]
-    return {"flights": {"data": [_flight(300, "UA670")]}, "hotels": {"data": data}}
+    return {"flights": {"data": [_flight(300, "UA670")]}, "hotels": {"data": data, "provider": "searchapi"}}
 
 
 async def _pick_hotel(factory, trip_id, key, name):
