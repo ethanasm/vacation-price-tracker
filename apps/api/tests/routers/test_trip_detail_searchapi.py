@@ -11,7 +11,7 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.routers import trips as trips_module
 from app.services.ticket_fares import repriced_since, same_search, search_digest, ticket_search
 from app.services.trip_legs import SEARCHAPI_MARK, _basis_key, flight_basis_key
-from sqlmodel import select
+from sqlmodel import delete, select
 
 from tests.routers.test_trip_detail_legs import OUT, RET, _detail, _opt, _shape
 from tests.routers.test_trip_legs import _pick, _trip, api  # noqa: F401 - api is a fixture
@@ -126,6 +126,37 @@ async def test_a_pick_waits_for_its_check_and_no_longer(api, test_session, monke
     asked = state.await_count
     assert await status(True, 700) == "failed"
     assert state.await_count == asked  # Long over: not asked.
+
+
+async def test_a_cleared_pick_does_not_lend_its_row_another_flights_price(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=4))
+    assert _pick(api, trip, 0, A).status_code == 200
+    # The check priced A for its pick, and its sweep found the open ticket cheaper with B.
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=1), price="1500", fares={"": "1400", f"{A}|-": "1500"})
+
+    def priced():
+        body = _detail(api, trip)["trip"]
+        return body["tickets"][0]["status"], body["tickets"][0]["price"], [o["priced"] for o in body["legs"][0]["board"]["options"]]
+
+    assert priced() == ("pricing", "1500.00", [None, None])
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    leg.picked_at = datetime.now(UTC) - timedelta(hours=2)
+    for ticket in (await test_session.execute(select(TripTicket))).scalars():
+        ticket.created_at = datetime.now(UTC) - timedelta(hours=3)
+    await test_session.commit()
+    assert priced() == ("ok", "1500.00", [None, True])
+    assert _pick(api, trip, 0, None).status_code == 200
+    assert priced() == ("pricing", "1400.00", [None, None])
+
+
+async def test_lists_from_an_earlier_source_keep_its_name(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    snapshot = await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=1), fare=None, provider="kiwi")
+    await test_session.execute(delete(SnapshotTicketFares).where(SnapshotTicketFares.snapshot_id == snapshot.id))
+    await test_session.commit()
+    body = _detail(api, trip)["trip"]
+    assert body["legs"][0]["board"]["options"] and body["tickets"][0]["provider"] == "kiwi"
 
 
 async def test_the_lists_show_the_fares_looked_up_for_the_trips_settings(api, test_session):  # noqa: F811

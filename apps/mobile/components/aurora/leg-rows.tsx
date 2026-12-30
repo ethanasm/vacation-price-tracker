@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArrowRight, ChevronDown } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
@@ -210,7 +210,11 @@ export function LegRows({
   const [slow, setSlow] = React.useState(false);
   React.useEffect(() => {
     if (!pricing) return;
-    const timer = setTimeout(() => setSlow(true), SLOW_PRICING_MS);
+    const timer = setTimeout(() => {
+      setSlow(true);
+      // Android reads the line through its live region; iOS needs an announcement.
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(SLOW_PRICING_TEXT);
+    }, SLOW_PRICING_MS);
     return () => {
       clearTimeout(timer);
       setSlow(false);

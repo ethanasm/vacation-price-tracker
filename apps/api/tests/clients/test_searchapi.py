@@ -219,6 +219,45 @@ async def test_a_silent_search_is_sent_again_and_the_first_answer_counts(wire, m
     assert [r.event for r in caplog.records if hasattr(r, "event")].count("searchapi.slow_retry") == 2
 
 
+@pytest.mark.parametrize("stop", [GlobalBudgetExceeded("spent"), SearchApiRateLimitError("none left")])
+async def test_a_stop_is_reported_even_when_the_first_copy_then_times_out(wire, monkeypatch, stop):
+    monkeypatch.setattr(searchapi, "SLOW_ANSWER_SECONDS", 0.01)
+    second = asyncio.Event()
+
+    async def send(self, params):
+        if not second.is_set():
+            second.set()
+            await stopped.wait()
+            raise SearchApiTransientError("timed out")
+        stopped.set()
+        raise stop
+
+    stopped = asyncio.Event()
+    monkeypatch.setattr(SearchApiClient, "_send", send)
+    with pytest.raises(type(stop)):
+        await SearchApiClient().list_sellers(ROUND_TRIP, "tok")
+
+
+async def test_an_answer_during_the_pause_after_a_failure_is_used_at_once(wire, monkeypatch):
+    monkeypatch.setattr(searchapi, "SLOW_ANSWER_SECONDS", 0.01)
+    monkeypatch.setattr(searchapi, "RETRY_BACKOFF_SECONDS", 30.0)
+    tries, failed = 0, asyncio.Event()
+
+    async def send(self, params):
+        nonlocal tries
+        tries += 1
+        if tries == 1:
+            await failed.wait()
+            await asyncio.wait({asyncio.create_task(asyncio.Event().wait())}, timeout=0.02)
+            return load("mc3-book")
+        failed.set()
+        raise SearchApiTransientError("busy")
+
+    monkeypatch.setattr(SearchApiClient, "_send", send)
+    assert (await asyncio.wait_for(SearchApiClient().list_sellers(ROUND_TRIP, "tok"), 5)).fares
+    assert tries == 2
+
+
 async def test_a_refused_second_copy_still_waits_for_the_first(wire, monkeypatch):
     monkeypatch.setattr(searchapi, "SLOW_ANSWER_SECONDS", 0.01)
     second = asyncio.Event()

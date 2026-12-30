@@ -15,7 +15,6 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import SEARCHAPI
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip import Trip
@@ -374,7 +373,7 @@ async def load_ticket_view(
     key = flight_basis_key(shape)
     history = (
         await session.execute(
-            select(PriceSnapshot.id, PriceSnapshot.created_at, PriceSnapshot.flight_basis_key)
+            select(PriceSnapshot.id, PriceSnapshot.created_at, PriceSnapshot.flight_basis_key, PriceSnapshot.provider)
             .where(PriceSnapshot.trip_id == trip.id)
             .order_by(PriceSnapshot.created_at.desc())  # type: ignore[attr-defined]
         )
@@ -396,8 +395,8 @@ async def load_ticket_view(
         # Lists from another search, or from before SearchApi, are not this ticket's price.
         if not history or history[0].id in fares.other_search:
             continue
-        # A ticket without a price of its own still shows SearchApi's lists.
-        out.provider = out.provider or SEARCHAPI
+        # A ticket without a price of its own still shows the newest check's lists.
+        out.provider = out.provider or history[0].provider
         if out.status == "pricing":
             # The lists show the lowest price from any seller, so only a fare already looked up counts.
             out.price = fares.found.get(history[0].id) if len(tickets) == 1 else None
@@ -412,6 +411,9 @@ async def load_ticket_view(
             out.board.options = _with_known_fares(
                 out.board, stored[leg.id].offers, leg, shape.legs_of(leg.ticket_id), known.get(leg.ticket_id, {})
             )
+            if pricing or not history or current_id != history[0].id:
+                # The list's check priced other picks than the ticket's price is for.
+                out.board.options = [option.model_copy(update={"priced": None}) for option in out.board.options]
             boards[leg.id] = out.board.options
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
 

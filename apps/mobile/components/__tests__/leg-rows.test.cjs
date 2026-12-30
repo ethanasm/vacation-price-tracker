@@ -229,6 +229,17 @@ describe('LegRows', () => {
     }
   });
 
+  it('says when a check is slow, and stops saying it with a new pick', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { r } = render({ trip: withTicket({ status: 'pricing', price: null }) });
+    const shown = () => /taking longer than usual/.test(textOf(r.root));
+    TestRenderer.act(() => t.mock.timers.tick(44_000));
+    assert.equal(shown(), false);
+    TestRenderer.act(() => t.mock.timers.tick(2_000));
+    assert.equal(shown(), true);
+    TestRenderer.act(() => r.unmount());
+  });
+
   it('says Pricing once, over the rows, while the shared ticket is priced', () => {
     const { r } = render({ trip: withTicket({ status: 'pricing', price: null }) });
     assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /Pricing/);

@@ -213,7 +213,7 @@ export function flightSeries<T extends { flight_basis_key?: string | null }>(
 /**
  * Any ticket being priced after a change: the page polls until none is. A
  * "pending" ticket has never been priced and may wait for the daily run, so it
- * is not polled; "pricing" ends when the server's grace period does.
+ * is not polled; "pricing" ends with its check.
  */
 export function isPricing(tickets: TripTicketOut[]): boolean {
   return tickets.some((ticket) => ticket.status === "pricing");

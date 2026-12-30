@@ -481,43 +481,58 @@ class SearchApiClient:
     async def _first_answer(self, params: Mapping[str, str]) -> dict[str, Any]:
         """The first answer to up to ``MAX_TRANSIENT_RETRIES`` + 1 tries, each metered.
 
-        The next try starts when one fails, or beside the others when none has
-        answered in ``SLOW_ANSWER_SECONDS``. Any other error (a refusal, a spent
-        budget) stops new tries, and is raised once no try is left to answer.
+        The next try starts a moment after one fails, or beside the others when
+        none has answered in ``SLOW_ANSWER_SECONDS``. Any other error (a refusal, a
+        spent budget) stops new tries, and is raised once no try is left to answer.
         """
         waiting: set[asyncio.Task[dict[str, Any]]] = set()
         tries, limit = 0, MAX_TRANSIENT_RETRIES + 1
-        error: Exception | None = None
+        error: BaseException | None = None
+        failed = False  # Whether the last wait ended with a failure, so the next try is close.
         try:
             while True:
-                if tries < limit:
+                if not failed and tries < limit:
                     waiting.add(asyncio.create_task(self._send(params)))
                     tries += 1
-                done, waiting = await asyncio.wait(
-                    waiting,
-                    timeout=SLOW_ANSWER_SECONDS if tries < limit else None,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if not done:
+                pause = RETRY_BACKOFF_SECONDS * tries if failed else SLOW_ANSWER_SECONDS
+                done, waiting = await self._wait(waiting, pause if tries < limit else None)
+                if not done and not failed:
                     logger.warning(
                         "SearchApi is slow to answer, so the search is sent again",
                         extra={"event": "searchapi.slow_retry", "engine": params["engine"], "attempt": tries},
                     )
-                for task in done:
-                    try:
-                        return task.result()
-                    except Exception as exc:
+                failed = bool(done)
+                answer, errors = self._outcomes(done)
+                if answer is not None:
+                    return answer
+                for exc in errors:
+                    if not isinstance(exc, SearchApiTransientError) or isinstance(exc, SearchApiRateLimitError):
+                        limit, error = 0, exc
+                    elif limit:
                         error = exc
-                        if not isinstance(exc, SearchApiTransientError) or isinstance(exc, SearchApiRateLimitError):
-                            limit = tries
                 if error is not None and not waiting and tries >= limit:
                     raise error
-                if done and tries < limit:
-                    await asyncio.sleep(RETRY_BACKOFF_SECONDS * tries)
         finally:
             for task in waiting:
                 task.cancel()
             await asyncio.gather(*waiting, return_exceptions=True)
+
+    @staticmethod
+    async def _wait(
+        waiting: set[asyncio.Task[dict[str, Any]]], seconds: float | None
+    ) -> tuple[set[asyncio.Task[dict[str, Any]]], set[asyncio.Task[dict[str, Any]]]]:
+        """The tries that finished and the ones still open, after the first finishes or the time is up."""
+        if not waiting:
+            await asyncio.sleep(seconds or 0)
+            return set(), set()
+        return await asyncio.wait(waiting, timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+
+    @staticmethod
+    def _outcomes(done: set[asyncio.Task[dict[str, Any]]]) -> tuple[dict[str, Any] | None, list[BaseException]]:
+        """An answer among the finished tries, if any, and the errors of the others."""
+        errors = {task: exc for task in done if (exc := task.exception()) is not None}
+        answer = next((task.result() for task in done if task not in errors), None)
+        return answer, list(errors.values())
 
     @staticmethod
     def _log_failure(engine: str, reason: str, exc: Exception | None = None) -> None:

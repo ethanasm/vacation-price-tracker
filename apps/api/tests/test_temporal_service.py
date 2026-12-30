@@ -1,5 +1,6 @@
 """Tests for Temporal service helpers."""
 
+import asyncio
 import uuid
 from unittest.mock import AsyncMock, MagicMock
 
@@ -183,6 +184,7 @@ async def test_get_refresh_progress_reraises_without_status(monkeypatch):
         (temporal_client.WorkflowExecutionStatus.FAILED, False),
         (None, None),
         (RuntimeError("down"), None),
+        ("silent", None),
     ],
 )
 async def test_price_check_running(monkeypatch, status, running):
@@ -190,6 +192,9 @@ async def test_price_check_running(monkeypatch, status, running):
     handle = MagicMock(describe=AsyncMock(return_value=MagicMock(status=status), side_effect=error))
     client = MagicMock(get_workflow_handle=MagicMock(return_value=handle))
     monkeypatch.setattr(temporal_service, "get_temporal_client", lambda: client)
+    if status == "silent":
+        monkeypatch.setattr(temporal_service, "STATE_TIMEOUT_SECONDS", 0.01)
+        handle.describe = AsyncMock(side_effect=asyncio.Event().wait)
     trip_id = uuid.uuid4()
     assert await temporal_service.price_check_running(trip_id) is running
     client.get_workflow_handle.assert_called_once_with(f"price-check-{trip_id}")
