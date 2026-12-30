@@ -10,10 +10,10 @@
  *
  * Google's documented alternative for installed apps is the reversed-client-id
  * scheme: `com.googleusercontent.apps.<client-id-prefix>:/oauthredirect`. It is
- * always a valid URI scheme and is accepted for any Google OAuth client without
- * extra console configuration. app.config.ts registers the scheme in the
- * Android manifest at prebuild so the browser can route the callback back to
- * the app.
+ * always a valid URI scheme. A new Android client refuses it until "Enable
+ * custom URI scheme" is on in its advanced settings. app.config.ts registers the
+ * scheme in the Android manifest at prebuild so the browser can route the
+ * callback back to the app.
  *
  * Pure module (no Expo/RN imports) so app.config.ts can share it at prebuild
  * and node:test can cover it.

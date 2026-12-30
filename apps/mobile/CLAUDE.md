@@ -120,7 +120,7 @@ until Android has Firebase credentials. Rules:
 | `EXPO_PUBLIC_API_URL` | API target. Use `https://localhost:8000` for an iOS simulator against the local API; a LAN/tunnel URL for a physical device. |
 | `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_IOS` | iOS sign-in |
 | `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_ANDROID` | Android sign-in |
-| `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB` | Sign-in on every platform (used as the ID-token audience even on native). |
+| `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB` | Required on every platform, but the ID-token audience only in the browser build. iOS and Android tokens carry their own client ID. |
 | `EXPO_PUBLIC_REVENUECAT_IOS_KEY` | Buying in the iPhone app (RevenueCat's public key, `appl_…`). Unset: the subscribe screen sells nothing. |
 
 A variable goes in **both** `eas.json` (builds) and the `Push OTA update` step of

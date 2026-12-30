@@ -65,6 +65,13 @@ def test_wrong_audience_rejected(rsa_key, jwks):
         verify_google_id_token(token, [AUDIENCE], jwks=jwks)
 
 
+@pytest.mark.parametrize("client_id", ["old-client-id", "new-client-id"])
+def test_any_listed_audience_is_accepted(rsa_key, jwks, client_id):
+    # Older app versions keep signing in while a new client ID rolls out.
+    token = _mint(rsa_key, _claims(aud=client_id))
+    assert verify_google_id_token(token, ["old-client-id", "new-client-id"], jwks=jwks).sub == "google-sub-123"
+
+
 def test_wrong_issuer_rejected(rsa_key, jwks):
     token = _mint(rsa_key, _claims(iss="https://evil.example.com"))
     with pytest.raises(GoogleTokenError):

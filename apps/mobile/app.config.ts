@@ -98,10 +98,11 @@ const config: ExpoConfig = {
 	slug: "vacation-price-tracker",
 	owner: "ethanasm",
 	// runtimeVersion below derives the expo-updates runtime from this string.
-	// mobile-deploy.yml bumps it per release. An Expo SDK upgrade must bump it in
-	// the same PR: OTA updates go to every install with this version, and new-SDK
-	// JS crashes on an old-SDK binary.
-	version: "0.9.0",
+	// mobile-deploy.yml bumps it per release. An Expo SDK upgrade or a new Google
+	// client ID must bump it in the same PR: OTA updates go to every install with
+	// this version. New-SDK JS crashes on an old-SDK binary, and Android sign-in
+	// returns to an address built into the binary from the client ID.
+	version: "0.10.0",
 	orientation: "default",
 	icon: "./assets/icon.png",
 	scheme: "vpt",
