@@ -15,7 +15,8 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-AXIOM_APL_URL = "https://api.axiom.co/v1/datasets/_apl?format=tabular"
+# The dataset's own region. Axiom ends api.axiom.co/v1/datasets/_apl on 2026-12-31.
+AXIOM_APL_URL = "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular"
 DEFAULT_TIMEOUT_SECONDS = 15.0
 
 

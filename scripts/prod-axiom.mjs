@@ -126,7 +126,7 @@ async function main() {
   if (!token) die("AXIOM_QUERY_TOKEN is not set (.env.prod or environment; needs a PAT with Query capability)");
   const org = getVar("AXIOM_ORG_ID") || "showbook-egap";
 
-  const url = "https://api.axiom.co/v1/datasets/_apl?format=tabular";
+  const url = "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular";
   let res;
   try {
     res = await fetch(url, {
