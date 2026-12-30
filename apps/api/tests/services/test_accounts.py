@@ -312,6 +312,7 @@ async def test_searches_for_the_coming_daily_checks_are_kept(test_session, monke
     subject = await accounts.billing_subject(test_session, user.id, user.email)
 
     assert subject.allowance is not None
+    assert subject.plan == "paid"
     assert subject.allowance.checks_micros == 10 * 2 * 9 * SEARCH
     assert subject.allowance.limit(SEARCHAPI, daily_check=True) == 900 * SEARCH
     assert subject.allowance.limit(SEARCHAPI, daily_check=False) == 720 * SEARCH
@@ -491,7 +492,7 @@ async def test_without_a_subscription_only_paying_and_leaving_work(client, test_
     client.headers["Authorization"] = f"Bearer {token}"
     trip_id = uuid.uuid4()
     #: Works without a subscription: seeing and paying for one, leaving, and what a sign-in needs.
-    stays_open = ("/v1/account/", "/v1/auth/", "/v1/users/", "/v1/features", "/v1/notifications/", "/v1/book/")
+    stays_open = ("/v1/account/", "/v1/billing/", "/v1/auth/", "/v1/users/", "/v1/features", "/v1/notifications/", "/v1/book/")
     #: Admin switches, and tools that check their own credentials.
     not_for_users = ("/v1/user-access", "/v1/feature-flags", "/v1/admin/", "/v1/e2e/", "/v1/telemetry/")
     assert client.get("/v1/trips").status_code == 200

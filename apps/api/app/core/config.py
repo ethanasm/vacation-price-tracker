@@ -1,3 +1,6 @@
+from typing import Literal
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +36,18 @@ class Settings(BaseSettings):
     apple_private_key: str = ""
     apple_web_client_id: str = "me.ethanasm.vacation-price-tracker.web"
     apple_app_client_id: str = "me.ethanasm.vacation-price-tracker"
+
+    # Payments. "off": nobody can pay. "test": Stripe's sandbox, never on the
+    # public site. "live": real charges. Everything below is required with the
+    # last two. The names are the same in all four apps that share the Stripe account.
+    billing_mode: Literal["off", "test", "live"] = "off"
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    revenuecat_secret_key: str = ""
+    # Not a secret: RevenueCat takes web purchases with it.
+    revenuecat_stripe_public_key: str = ""
+    revenuecat_webhook_auth: str = ""
+    revenuecat_webhook_signing_secret: str = ""
 
     # Signing key for the short-lived OAuth `state`/`nonce` session cookie.
     # Falls back to `secret_key` when unset so existing deployments keep working,
@@ -91,6 +106,7 @@ class Settings(BaseSettings):
     temporal_address: str = "temporal:7233"
     temporal_namespace: str = "default"
     temporal_task_queue: str = "vacation-price-tracker-tasks"
+    recheck_subscriptions_cron: str = "*/30 * * * *"  # every half hour: subscriptions due another look
     daily_refresh_cron: str = "0 6 * * *"  # 06:00 UTC daily
     daily_health_cron: str = "0 7 * * *"  # 07:00 UTC daily — system health digest
     retry_failed_cron: str = "0 10,16 * * *"  # 10:00 and 16:00 UTC: trips whose last check failed
@@ -187,6 +203,27 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://us.cloud.langfuse.com"
     langfuse_environment: str = ""  # overrides `environment` tag when set
+
+    @model_validator(mode="after")
+    def _billing_is_consistent(self) -> "Settings":
+        """Refuse to start with a real Stripe key in a test, a test key in production, or a key missing."""
+        if self.billing_mode == "off":
+            return self
+        if (self.billing_mode == "live") != self.is_production:
+            raise ValueError("BILLING_MODE must be live in production and only there")
+        if not self.stripe_secret_key.startswith((f"rk_{self.billing_mode}_", f"sk_{self.billing_mode}_")):
+            raise ValueError("STRIPE_SECRET_KEY is not for this BILLING_MODE")
+        needed = (
+            "stripe_webhook_secret",
+            "revenuecat_secret_key",
+            "revenuecat_stripe_public_key",
+            "revenuecat_webhook_auth",
+            "revenuecat_webhook_signing_secret",
+        )
+        missing = [name.upper() for name in needed if not getattr(self, name)]
+        if missing:
+            raise ValueError(f"BILLING_MODE needs {', '.join(missing)}")
+        return self
 
     @property
     def langfuse_enabled(self) -> bool:

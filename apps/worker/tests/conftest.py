@@ -9,6 +9,8 @@ import pytest
 # Disable Langfuse telemetry for tests — must happen BEFORE any `app.*` import.
 os.environ["LANGFUSE_PUBLIC_KEY"] = ""
 os.environ["LANGFUSE_SECRET_KEY"] = ""
+# Whatever the developer's own .env says: tests of paying turn it on themselves, with Stripe faked.
+os.environ["BILLING_MODE"] = "off"
 
 WORKER_ROOT = Path(__file__).resolve().parents[1]
 if str(WORKER_ROOT) not in sys.path:

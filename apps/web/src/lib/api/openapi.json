@@ -525,16 +525,16 @@
         "tags": [
           "auth"
         ],
-        "summary": "Get Current User",
-        "description": "Returns the current authenticated user's info.",
-        "operationId": "get_current_user_v1_auth_me_get",
+        "summary": "Get Me",
+        "description": "Who is signed in, and whether the app is open to them. The clients ask this first.",
+        "operationId": "get_me_v1_auth_me_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
+                  "$ref": "#/components/schemas/CurrentUserResponse"
                 }
               }
             }
@@ -2748,6 +2748,56 @@
         "title": "ConversationResponse",
         "description": "Response model for conversation metadata."
       },
+      "CurrentUserResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "email_notifications_enabled": {
+            "type": "boolean",
+            "title": "Email Notifications Enabled",
+            "default": true
+          },
+          "push_notifications_enabled": {
+            "type": "boolean",
+            "title": "Push Notifications Enabled",
+            "default": true
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin",
+            "default": false
+          },
+          "sign_in_methods": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "google",
+                "apple"
+              ]
+            },
+            "type": "array",
+            "title": "Sign In Methods",
+            "default": []
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email"
+        ],
+        "title": "CurrentUserResponse"
+      },
       "DeviceTokenRegister": {
         "properties": {
           "expo_push_token": {
@@ -3937,6 +3987,19 @@
             "title": "Payment Failed",
             "default": false
           },
+          "subscriptions": {
+            "items": {
+              "$ref": "#/components/schemas/RunningSubscription"
+            },
+            "type": "array",
+            "title": "Subscriptions",
+            "default": []
+          },
+          "checkout_open": {
+            "type": "boolean",
+            "title": "Checkout Open",
+            "default": false
+          },
           "store": {
             "anyOf": [
               {
@@ -4398,6 +4461,45 @@
         "type": "object",
         "title": "RouteInsights",
         "description": "Google's price verdict for a route: level, typical band and history."
+      },
+      "RunningSubscription": {
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "app_store",
+              "stripe"
+            ],
+            "title": "Store"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          },
+          "is_trial": {
+            "type": "boolean",
+            "title": "Is Trial"
+          },
+          "will_renew": {
+            "type": "boolean",
+            "title": "Will Renew"
+          },
+          "payment_failed": {
+            "type": "boolean",
+            "title": "Payment Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "store",
+          "until",
+          "is_trial",
+          "will_renew",
+          "payment_failed"
+        ],
+        "title": "RunningSubscription",
+        "description": "A subscription that is open now. Two mean the person pays twice and has to cancel one."
       },
       "SideInsight": {
         "properties": {

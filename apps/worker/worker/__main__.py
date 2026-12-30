@@ -32,6 +32,7 @@ from worker.activities.price_check import (
     load_trip_details,
     save_snapshot_activity,
 )
+from worker.activities.subscriptions import recheck_subscriptions_activity
 from worker.activities.ticket_pricing import price_ticket_activity
 from worker.activities.trips import (
     clear_refresh_lock,
@@ -44,11 +45,13 @@ from worker.activities.trips import (
 from worker.schedule_bootstrap import (
     ensure_daily_health_schedule,
     ensure_daily_refresh_schedule,
+    ensure_recheck_schedule,
     ensure_retry_schedule,
 )
 from worker.workflows.fare_sweep import FareSweepWorkflow
 from worker.workflows.health_check import RunHealthCheckWorkflow
 from worker.workflows.price_check import PriceCheckWorkflow
+from worker.workflows.recheck_subscriptions import RecheckSubscriptionsWorkflow
 from worker.workflows.refresh_all_trips import RefreshAllTripsWorkflow
 from worker.workflows.retry_failed import RetryFailedChecksWorkflow
 from worker.workflows.scheduled_refresh import ScheduledRefreshAllUsersWorkflow
@@ -61,6 +64,7 @@ async def main() -> None:
     await ensure_daily_refresh_schedule(client)
     await ensure_daily_health_schedule(client)
     await ensure_retry_schedule(client)
+    await ensure_recheck_schedule(client)
     logging.getLogger(__name__).info(
         "Worker starting", extra={"event": "worker.start", "task_queue": settings.temporal_task_queue}
     )
@@ -92,6 +96,7 @@ def _worker(client: Client) -> Worker:
             RunHealthCheckWorkflow,
             FareSweepWorkflow,
             RetryFailedChecksWorkflow,
+            RecheckSubscriptionsWorkflow,
         ],
         activities=[
             get_active_trips,
@@ -115,6 +120,7 @@ def _worker(client: Client) -> Worker:
             get_pending_digest_user_ids,
             send_user_digest_activity,
             run_health_check_activity,
+            recheck_subscriptions_activity,
         ],
         graceful_shutdown_timeout=timedelta(seconds=30),
         workflow_runner=sandbox_runner,

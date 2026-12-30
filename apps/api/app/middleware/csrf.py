@@ -33,6 +33,8 @@ CSRF_EXEMPT_PREFIXES = (
     "/v1/auth/new-account/mobile",
     # Apple's form post. Its own state cookie proves this browser started it.
     "/v1/auth/apple/callback",
+    # Stripe and RevenueCat sign what they send.
+    "/v1/billing/webhooks/",
 )
 
 

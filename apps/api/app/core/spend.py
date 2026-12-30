@@ -221,6 +221,8 @@ class Subject:
     allowance: Allowance | None = None
     #: The work is a daily check, which may use the searches kept for daily checks.
     daily_check: bool = False
+    #: What the user pays: ``trial``, ``paid`` or ``free``. Only logged.
+    plan: str = "free"
 
 
 _subject: ContextVar[Subject | None] = ContextVar("spend_subject", default=None)
@@ -772,6 +774,7 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
             "cost_micros": actual_micros,
             "reserved_micros": reservation.amount,
             "exempt": reservation.subject.exempt,
+            "plan": reservation.subject.plan,
         },
     )
 

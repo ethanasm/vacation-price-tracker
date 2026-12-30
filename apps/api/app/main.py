@@ -41,6 +41,7 @@ from app.routers import (
     admin,
     apple_auth,
     auth,
+    billing,
     booking,
     chat,
     device_tokens,
@@ -183,6 +184,7 @@ app.include_router(notifications.router)
 app.include_router(device_tokens.router)
 app.include_router(users.router)
 app.include_router(account.router)
+app.include_router(billing.router)
 app.include_router(apple_auth.router)
 app.include_router(telemetry.router)
 app.include_router(admin.router)

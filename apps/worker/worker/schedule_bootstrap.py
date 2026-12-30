@@ -2,6 +2,7 @@ import logging
 
 from app.core.config import settings
 from app.core.telemetry import langfuse_context, observe
+from app.services.billing import billing_open
 from temporalio.client import (
     Client,
     Schedule,
@@ -25,6 +26,10 @@ HEALTH_WORKFLOW_ID = "daily-health-check-run"
 RETRY_SCHEDULE_ID = "retry-failed-checks"
 RETRY_WORKFLOW_NAME = "RetryFailedChecksWorkflow"
 RETRY_WORKFLOW_ID = "retry-failed-checks-run"
+
+RECHECK_SCHEDULE_ID = "recheck-subscriptions"
+RECHECK_WORKFLOW_NAME = "RecheckSubscriptionsWorkflow"
+RECHECK_WORKFLOW_ID = "recheck-subscriptions-run"
 
 logger = logging.getLogger(__name__)
 
@@ -113,3 +118,12 @@ async def ensure_retry_schedule(client: Client) -> None:
     """Create/update the schedule that checks trips again after a failed check (idempotent)."""
     schedule = _build_schedule(RETRY_WORKFLOW_NAME, RETRY_WORKFLOW_ID, settings.retry_failed_cron)
     await _create_or_update_schedule(client, RETRY_SCHEDULE_ID, schedule, settings.retry_failed_cron)
+
+
+async def ensure_recheck_schedule(client: Client) -> None:
+    """Create/update the schedule that asks RevenueCat about subscriptions again, once people can pay."""
+    if not billing_open():
+        return
+    cron = settings.recheck_subscriptions_cron
+    schedule = _build_schedule(RECHECK_WORKFLOW_NAME, RECHECK_WORKFLOW_ID, cron)
+    await _create_or_update_schedule(client, RECHECK_SCHEDULE_ID, schedule, cron)

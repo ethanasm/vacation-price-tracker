@@ -3,7 +3,7 @@
 Three stores hold per-user state, and each is handled differently:
 
 - **Postgres** is the source of truth and the only step that can fail the
-  request. Rows are deleted explicitly, children first, in one transaction.
+  request once the subscription is cancelled. Rows are deleted explicitly, children first, in one transaction.
   The migrations declare ``ON DELETE CASCADE`` on every foreign key below, so
   ``DELETE FROM users`` alone would do it on Postgres; the explicit order is
   there so the result does not depend on that (``Trip.user_id`` carries no
@@ -20,6 +20,9 @@ Three stores hold per-user state, and each is handled differently:
   one. Workflows already in flight are cancelled where their id is known
   (single-trip price checks, a manual refresh-all); the rest stop at their
   next activity, which fails on the missing trip.
+
+Before any of that, a subscription bought on the website is cancelled
+(``services.billing.close_account``). If it can't be, nothing is deleted.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import apple_auth
 from app.core.cache_keys import CacheKeys
+from app.core.errors import BillingUnavailable
 from app.db.redis import redis_client
 from app.db.temporal import get_temporal_client
 from app.models import (
@@ -56,6 +60,7 @@ from app.models import (
     User,
     UserActivityDay,
 )
+from app.services import billing
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +197,17 @@ async def cancel_user_workflows(trip_ids: list[uuid.UUID], refresh_group_id: str
 
 
 async def delete_account(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """Permanently delete a user: database rows, Redis sessions and caches, in-flight workflows."""
+    """Permanently delete a user: their subscription, database rows, Redis sessions and caches, in-flight workflows.
+
+    Raises:
+        BillingUnavailable: the website subscription could not be cancelled, so nothing was deleted.
+    """
+    try:
+        await billing.close_account(db, user_id)
+    except BillingUnavailable as exc:
+        raise BillingUnavailable(
+            "We couldn't cancel your subscription just now, so nothing was deleted. Try again in a few minutes."
+        ) from exc
     apple = (await db.execute(select(User.apple_sub, User.apple_tokens).where(User.id == user_id))).first()
     trip_ids = await delete_user_rows(db, user_id)
     if apple is not None and apple.apple_sub:

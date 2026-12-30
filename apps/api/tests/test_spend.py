@@ -16,6 +16,7 @@ import asyncio
 import json
 import re
 from contextvars import ContextVar
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -563,6 +564,15 @@ async def test_a_flat_priced_api_charges_the_same_per_user_meter(monkeypatch):
 
     assert calls == 2
     assert await spend.paid_spend_today(ALICE) == 8000
+
+
+async def test_a_paid_call_is_logged_with_what_the_user_pays(monkeypatch, caplog):
+    monkeypatch.setitem(spend.FLAT_CALL_PRICES, "searchapi", 0.004)
+    caplog.set_level("INFO", logger=spend.logger.name)
+    with spend.bill_to(replace(ALICE, plan="trial")):
+        async with spend.paid_call("searchapi"):
+            pass
+    assert [r.plan for r in caplog.records if getattr(r, "event", "") == "spend.paid_call"] == ["trial"]
 
 
 async def test_groq_and_a_flat_priced_api_share_one_cap(monkeypatch):

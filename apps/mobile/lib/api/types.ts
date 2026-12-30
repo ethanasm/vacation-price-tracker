@@ -356,10 +356,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Current User
-         * @description Returns the current authenticated user's info.
+         * Get Me
+         * @description Who is signed in, and whether the app is open to them. The clients ask this first.
          */
-        get: operations["get_current_user_v1_auth_me_get"];
+        get: operations["get_me_v1_auth_me_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1363,6 +1363,38 @@ export interface components {
              */
             updated_at: string;
         };
+        /** CurrentUserResponse */
+        CurrentUserResponse: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string;
+            /**
+             * Email Notifications Enabled
+             * @default true
+             */
+            email_notifications_enabled: boolean;
+            /**
+             * Push Notifications Enabled
+             * @default true
+             */
+            push_notifications_enabled: boolean;
+            /**
+             * Is Admin
+             * @default false
+             */
+            is_admin: boolean;
+            /**
+             * Sign In Methods
+             * @default []
+             */
+            sign_in_methods: ("google" | "apple")[];
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+        };
         /**
          * DeviceTokenRegister
          * @description Register/unregister payload: the Expo push token + originating platform.
@@ -1952,6 +1984,16 @@ export interface components {
              * @default false
              */
             payment_failed: boolean;
+            /**
+             * Subscriptions
+             * @default []
+             */
+            subscriptions: components["schemas"]["RunningSubscription"][];
+            /**
+             * Checkout Open
+             * @default false
+             */
+            checkout_open: boolean;
             /** Store */
             store?: ("app_store" | "stripe") | null;
             /**
@@ -2136,6 +2178,28 @@ export interface components {
                 string,
                 number
             ][];
+        };
+        /**
+         * RunningSubscription
+         * @description A subscription that is open now. Two mean the person pays twice and has to cancel one.
+         */
+        RunningSubscription: {
+            /**
+             * Store
+             * @enum {string}
+             */
+            store: "app_store" | "stripe";
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** Is Trial */
+            is_trial: boolean;
+            /** Will Renew */
+            will_renew: boolean;
+            /** Payment Failed */
+            payment_failed: boolean;
         };
         /**
          * SideInsight
@@ -3197,7 +3261,7 @@ export interface operations {
             };
         };
     };
-    get_current_user_v1_auth_me_get: {
+    get_me_v1_auth_me_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3212,7 +3276,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserResponse"];
+                    "application/json": components["schemas"]["CurrentUserResponse"];
                 };
             };
         };

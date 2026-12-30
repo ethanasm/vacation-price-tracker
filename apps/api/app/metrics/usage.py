@@ -19,6 +19,17 @@ SELECT count(*) AS total,
        count(*) FILTER (WHERE created_at >= :since_7d) AS new_7d
 FROM users
 """
+# Real purchases only. Someone who pays in one store and tries the other counts as paying.
+PLANS_SQL = """
+SELECT count(*) FILTER (WHERE pays) AS paying,
+       count(*) FILTER (WHERE NOT pays) AS trialing
+FROM (
+    SELECT user_id, bool_or(NOT is_trial) AS pays
+    FROM subscriptions
+    WHERE NOT sandbox AND (expires_at > now() OR (NOT is_trial AND grace_until > now()))
+    GROUP BY user_id
+) AS running
+"""
 ACTIVE_SQL = """
 SELECT count(DISTINCT user_id) FILTER (WHERE day >= :day_1d) AS active_1d,
        count(DISTINCT user_id) FILTER (WHERE day >= :day_7d) AS active_7d,
@@ -61,6 +72,10 @@ async def _users() -> dict[str, Any]:
     return dict(await query.fetch_one(USERS_SQL, {"since_1d": _since(1), "since_7d": _since(7)}))
 
 
+async def _plans() -> dict[str, Any]:
+    return dict(await query.fetch_one(PLANS_SQL))
+
+
 async def _active() -> dict[str, Any]:
     return dict(await query.fetch_one(ACTIVE_SQL, {f"day_{days}d": _first_day(days) for days in (1, 7, 30)}))
 
@@ -68,6 +83,7 @@ async def _active() -> dict[str, Any]:
 async def sample(readings: Readings) -> None:
     """Log one ``users.stats`` line and one ``feature.usage`` line per feature."""
     fields = await readings.aread("users", _users) | await readings.aread("active_users", _active)
+    fields |= await readings.aread("plans", _plans)
     if fields:
         emit("users.stats", fields)
     for feature, sql in FEATURES_SQL.items():

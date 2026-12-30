@@ -34,6 +34,7 @@ from app.db.redis import redis_client
 from app.metrics.activity import activity_log
 from app.models.user import User
 from app.services import sign_in
+from app.services.accounts import load_account
 from app.services.sign_in import Identity, NewAccount, SignInRefused
 
 
@@ -47,6 +48,11 @@ class UserResponse(BaseModel):
     is_admin: bool = False
     #: The ways this account signs in.
     sign_in_methods: list[Literal["google", "apple"]] = []
+
+
+class CurrentUserResponse(UserResponse):
+    #: The app is closed to this account until it starts a trial or subscribes.
+    locked: bool = False
 
 
 def _user_response(user: "User") -> UserResponse:
@@ -710,9 +716,8 @@ def _extract_access_token(request: Request) -> str | None:
     return None
 
 
-@router.get("/v1/auth/me", response_model=UserResponse)
-async def get_current_user(request: Request, db: AsyncSession = Depends(get_db)):
-    """Returns the current authenticated user's info."""
+async def get_current_user(request: Request, db: AsyncSession = Depends(get_db)) -> UserResponse:
+    """The signed-in user, or 401."""
     access_token = _extract_access_token(request)
 
     if not access_token:
@@ -755,6 +760,15 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
 
     activity_log.record(user.id)
     return _user_response(user)
+
+
+@router.get("/v1/auth/me", response_model=CurrentUserResponse)
+async def get_me(
+    db: AsyncSession = Depends(get_db), current_user: UserResponse = Depends(get_current_user)
+) -> CurrentUserResponse:
+    """Who is signed in, and whether the app is open to them. The clients ask this first."""
+    account = await load_account(db, current_user.id)
+    return CurrentUserResponse(**current_user.model_dump(), locked=not account.may_check)
 
 
 @router.post("/v1/auth/google/connect", response_model=UserResponse)

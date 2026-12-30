@@ -118,6 +118,7 @@ async def _owner_subject(trip: TripDetails) -> spend.Subject:
             allowance=spend.Allowance(**allowance) if allowance else None,
             # A check may use the searches kept for checks. A sweep clears this.
             daily_check=True,
+            plan=trip.get("owner_plan", "free"),
         )
     return await _load_owner_subject(trip["trip_id"])
 
@@ -223,6 +224,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             "owner_exempt": account.exempt,
             "owner_may_check": account.may_check and covered,
             "owner_allowance": asdict(allowance) if allowance else None,
+            "owner_plan": account.pays,
             "origin_airport": trip.origin_airport,
             "destination_code": trip.destination_code,
             "is_round_trip": trip.is_round_trip,

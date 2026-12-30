@@ -41,6 +41,7 @@ async def test_main_triggers_shutdown_on_signal(monkeypatch):
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_recheck_schedule", _noop_ensure_schedule)
 
     loop = asyncio.get_running_loop()
 
@@ -63,6 +64,7 @@ async def test_main_exits_when_worker_finishes(monkeypatch):
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_recheck_schedule", _noop_ensure_schedule)
 
     loop = asyncio.get_running_loop()
 
@@ -85,6 +87,7 @@ async def test_main_uses_signal_fallback(monkeypatch):
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_recheck_schedule", _noop_ensure_schedule)
 
     loop = asyncio.get_running_loop()
 
@@ -122,6 +125,7 @@ async def test_main_reports_metrics_under_its_own_process_name(monkeypatch):
     monkeypatch.setattr(worker_main, "ensure_daily_refresh_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_daily_health_schedule", _noop_ensure_schedule)
     monkeypatch.setattr(worker_main, "ensure_retry_schedule", _noop_ensure_schedule)
+    monkeypatch.setattr(worker_main, "ensure_recheck_schedule", _noop_ensure_schedule)
     started, stopped = [], []
 
     async def stop(task):
