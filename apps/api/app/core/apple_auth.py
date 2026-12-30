@@ -44,8 +44,9 @@ class AppleCodeRejected(AppleSignInError):
 @dataclass(frozen=True)
 class AppleIdentity:
     sub: str
+    #: Empty when Apple left it out, which it may do for someone who has signed in before.
     email: str
-    email_verified: bool
+    email_verified: bool | None
     refresh_token: str | None = None
 
 
@@ -136,20 +137,21 @@ async def exchange_code(code: str, *, client_id: str, nonce: str | None = None) 
         raise AppleSignInError(f"Apple refused the code exchange: {response.status_code} {error or ''}".strip())
     try:
         claims = jwt.decode(
-            body["id_token"], options={"verify_signature": False, "verify_exp": True, "verify_aud": True},
+            body["id_token"], options={"verify_signature": False, "verify_exp": True, "verify_aud": True, "verify_iss": True},
             audience=client_id, issuer=ISSUER, algorithms=["RS256"],
         )
     except (KeyError, jwt.PyJWTError) as exc:
         raise AppleSignInError("Apple's answer had no usable identity") from exc
     if nonce is not None and claims.get("nonce") != nonce:
         raise AppleSignInError("Apple's answer was for another sign-in")
-    if not claims.get("sub") or not claims.get("email"):
-        raise AppleSignInError("Apple's answer had no account id or email")
+    if not claims.get("sub"):
+        raise AppleSignInError("Apple's answer had no account id")
+    email = str(claims.get("email") or "")
     return AppleIdentity(
         sub=str(claims["sub"]),
-        email=str(claims["email"]),
+        email=email,
         # Apple sends this as a boolean or as a string.
-        email_verified=str(claims.get("email_verified")).lower() == "true",
+        email_verified=str(claims.get("email_verified")).lower() == "true" if email else None,
         refresh_token=body.get("refresh_token"),
     )
 

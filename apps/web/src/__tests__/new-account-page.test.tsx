@@ -43,6 +43,7 @@ it.each([
   ["signups_full", "full"],
   ["not_approved", "approval"],
   ["access_denied", "denied"],
+  ["sign_in_in_use", "in-use"],
 ])("a refusal for %s goes to the page that explains it", async (detail, reason) => {
   await open({ provider: "apple", email: null });
   mockFetch.mockResolvedValueOnce(answer(403, { detail }));
@@ -64,4 +65,11 @@ it("starts over without a sign-in to ask about", async () => {
   mockFetch.mockResolvedValueOnce(answer(404));
   render(<NewAccountPage />);
   expect(await screen.findByRole("heading", { name: "Sign in again" })).toBeInTheDocument();
+});
+
+it("doesn't call a server problem a timeout", async () => {
+  mockFetch.mockResolvedValueOnce(answer(500));
+  render(<NewAccountPage />);
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "This page didn't load" })).toBeInTheDocument();
 });

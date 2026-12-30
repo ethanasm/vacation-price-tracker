@@ -26,7 +26,11 @@ export default function HomePage() {
   const [failed, setFailed] = useState(false);
   // Apple sends people back here with ?error=apple.
   useEffect(() => {
-    setFailed(new URLSearchParams(globalThis.location.search).has("error"));
+    const { pathname, search } = globalThis.location;
+    if (!new URLSearchParams(search).has("error")) return;
+    setFailed(true);
+    // A reload must not say it again.
+    globalThis.history.replaceState(null, "", pathname);
   }, []);
 
   return (

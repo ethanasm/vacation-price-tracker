@@ -14,6 +14,7 @@ import {
   fetchAppleEnabled,
   joinAccount,
   requestAppleCode,
+  requestGoogleIdToken,
 } from './exchange';
 import { googleAndroidRedirectUri } from './google-redirect';
 import { requestSessionRefresh } from './refresh';
@@ -185,16 +186,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     googleWaiting.current = null;
   }, [response]);
 
-  const getGoogleIdToken = React.useCallback(async (): Promise<string | null> => {
+  const getGoogleIdToken = React.useCallback((): Promise<string | null> => {
     const token = new Promise<unknown>((resolve) => {
       googleWaiting.current = resolve;
     });
-    const result = await promptAsync();
-    if (result?.type === 'cancel' || result?.type === 'dismiss') return null;
-    if (result?.type === 'error') throw new Error('oauth_error');
-    const idToken = await token;
-    if (typeof idToken !== 'string' || !idToken) throw new Error('invalid_response');
-    return idToken;
+    return requestGoogleIdToken(promptAsync, token);
   }, [promptAsync]);
 
   const getProof = React.useCallback(

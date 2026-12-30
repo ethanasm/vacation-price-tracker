@@ -9,6 +9,7 @@ import {
   fetchAppleEnabled,
   joinAccount,
   requestAppleCode,
+  requestGoogleIdToken,
 } from '../exchange';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -202,4 +203,15 @@ test('the new sign-in errors have their own words', () => {
   for (const code of ['sign_in_in_use', 'sign_in_expired', 'apple_error']) {
     assert.doesNotMatch(describeSignInError(new Error(code)), /Google|check your connection/);
   }
+});
+
+test("waiting for Google's token ends, whatever happened to it", async () => {
+  const page = (type: string) => async () => ({ type });
+  const never = new Promise<unknown>(() => undefined);
+  assert.equal(await requestGoogleIdToken(page('success'), Promise.resolve('id')), 'id');
+  assert.equal(await requestGoogleIdToken(page('cancel'), never), null);
+  assert.equal(await requestGoogleIdToken(page('dismiss'), never), null);
+  await assert.rejects(requestGoogleIdToken(page('locked'), never), /oauth_error/);
+  await assert.rejects(requestGoogleIdToken(page('success'), never, 5), /oauth_error/);
+  await assert.rejects(requestGoogleIdToken(page('success'), Promise.resolve('')), /invalid_response/);
 });

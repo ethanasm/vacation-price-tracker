@@ -7,15 +7,17 @@ import { redirectTo } from "../lib/navigation";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("../lib/navigation", () => ({ redirectTo: jest.fn() }));
-jest.mock("../lib/api", () => ({ api: { auth: { options: jest.fn() } } }));
+jest.mock("../lib/api", () => ({ api: { auth: { options: jest.fn(), me: jest.fn() } } }));
 
 const options = api.auth.options as jest.Mock;
+const me = api.auth.me as jest.Mock;
 const user = (methods: string[]) =>
   ({ id: "1", email: "a@b.com", sign_in_methods: methods }) as unknown as User;
 
 beforeEach(() => {
   jest.clearAllMocks();
   options.mockResolvedValue({ apple: true });
+  me.mockResolvedValue({});
   globalThis.history.replaceState(null, "", "/trips/settings");
 });
 
@@ -26,6 +28,8 @@ it.each([
   render(<SignInPanel user={user([has])} />);
   await userEvent.click(await screen.findByRole("button", { name: `Connect ${missing}` }));
   expect(redirectTo).toHaveBeenCalledWith(url);
+  // The session is renewed first.
+  expect(me.mock.invocationCallOrder[0]).toBeLessThan((redirectTo as jest.Mock).mock.invocationCallOrder[0]);
   expect(screen.getAllByText("Connected")).toHaveLength(1);
 });
 

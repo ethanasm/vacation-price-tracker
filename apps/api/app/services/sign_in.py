@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import apple_auth
@@ -49,8 +50,8 @@ class Identity:
 
     @property
     def email_hidden(self) -> bool:
-        """Apple's "Hide My Email" address, which says nothing about whose account it is."""
-        return self.email.lower().endswith("@privaterelay.appleid.com")
+        """Apple's "Hide My Email" address, or none: neither says whose account it is."""
+        return not self.email or self.email.lower().endswith("@privaterelay.appleid.com")
 
 
 #: How long someone has to answer "create a new account?".
@@ -110,6 +111,20 @@ async def _by_sub(db: AsyncSession, identity: Identity) -> User | None:
     return (await db.execute(select(User).where(_column(identity.provider) == identity.sub))).scalars().first()
 
 
+def _check_admission(identity: Identity, user: User | None) -> None:
+    # A known account is judged by its own address: Apple's hidden one is on no list.
+    email = user.email if user is not None else identity.email
+    if not should_allow_sign_in(
+        email=email,
+        email_verified=identity.email_verified,
+        emails=parse_allowlist(settings.auth_allowed_emails),
+        domains=parse_allowlist(settings.auth_allowed_domains),
+    ):
+        raise SignInRefused("denied", user)
+    if not is_admitted(email):
+        raise SignInRefused("blocked", user)
+
+
 async def sign_in(db: AsyncSession, identity: Identity, *, create: bool) -> User:
     """The account this sign-in opens, linked when needed. Commits.
 
@@ -128,36 +143,33 @@ async def sign_in(db: AsyncSession, identity: Identity, *, create: bool) -> User
         user = (await db.execute(by_email)).scalars().first()
         linking = user is not None
 
-    # A known account is judged by its own address: Apple's hidden one is on no list.
-    email = user.email if user is not None else identity.email
-    if not should_allow_sign_in(
-        email=email,
-        email_verified=identity.email_verified,
-        emails=parse_allowlist(settings.auth_allowed_emails),
-        domains=parse_allowlist(settings.auth_allowed_domains),
-    ):
-        raise SignInRefused("denied", user)
-    if not is_admitted(email):
-        raise SignInRefused("blocked", user)
+    # Asked before the sign-up limits apply: the person may have an account under
+    # another address, and the limits are for people who don't.
+    if user is None and not create and apple_auth.apple_enabled():
+        raise NewAccount(identity)
 
+    _check_admission(identity, user)
     if user is None:
-        user = await _new_user(db, identity, create=create or not apple_auth.apple_enabled())
+        user = await _new_user(db, identity)
     if not user.approved:
         raise SignInRefused("not_approved", user)
     if linking:
         if _sub(user, identity.provider):
             raise SignInRefused("in_use", user)
     if linking or identity.apple_token:
-        await _link(db, user, identity)
+        try:
+            await _link(db, user, identity)
+        except SignInInUse:
+            raise SignInRefused("in_use") from None
     return user
 
 
-async def _new_user(db: AsyncSession, identity: Identity, *, create: bool) -> User:
+async def _new_user(db: AsyncSession, identity: Identity) -> User:
+    if not identity.email:
+        raise SignInRefused("denied")
     # A new account needs a free seat (MAX_USERS). Existing accounts keep theirs.
     if not await has_free_seat(db):
         raise SignInRefused("full")
-    if not create:
-        raise NewAccount(identity)
     # Approved unless sign-ups wait for an admin. An admin's own account always is:
     # with approval required and an empty database nobody could approve them.
     approved = is_admin_email(identity.email) or not settings.signup_requires_approval
@@ -165,7 +177,15 @@ async def _new_user(db: AsyncSession, identity: Identity, *, create: bool) -> Us
     _set_sub(user, identity)
     await set_up_new_user(db, user)
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # The same sign-in arrived twice at once, or an unchecked address has an account.
+        await db.rollback()
+        existing = await _by_sub(db, identity)
+        if existing is None:
+            raise SignInRefused("in_use") from None
+        return existing
     await db.refresh(user)
     return user
 
@@ -213,6 +233,12 @@ async def finish_joining(db: AsyncSession, user: User, ticket: str | None) -> Pr
 async def _link(db: AsyncSession, user: User, identity: Identity) -> None:
     _set_sub(user, identity)
     db.add(user)
-    await remember_trial(db, user)
-    await db.commit()
+    try:
+        await remember_trial(db, user)
+        await db.commit()
+    except IntegrityError:
+        # Another account took this sign-in a moment ago.
+        await db.rollback()
+        await db.refresh(user)
+        raise SignInInUse(f"That {NAMES[identity.provider]} account already has its own Price Tracker account.") from None
     await db.refresh(user)

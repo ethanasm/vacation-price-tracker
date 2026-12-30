@@ -302,11 +302,11 @@ def ask_mobile(new: NewAccount) -> NoAccountYet:
     )
 
 
-async def finish_web_sign_in(request: Request, db: AsyncSession, user: User, *, joining: bool) -> RedirectResponse:
-    """Sign the browser in. ``joining`` also connects the sign-in it was asked about."""
+async def finish_web_sign_in(db: AsyncSession, user: User, *, joining: bool, ticket: str | None) -> RedirectResponse:
+    """Sign the browser in. ``joining`` also connects the sign-in it was asked about, held in ``ticket``."""
     if not joining:
         return await issue_web_session(user)
-    joined = await sign_in.finish_joining(db, user, request.cookies.get(TICKET_COOKIE))
+    joined = await sign_in.finish_joining(db, user, ticket)
     path = f"/trips/settings?connected={joined}" if joined else "/trips/settings?error=not_connected"
     response = await issue_web_session(user, path)
     response.delete_cookie(TICKET_COOKIE, path=TICKET_PATH)
@@ -382,7 +382,7 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
     except NewAccount as new:
         return ask_web(new)
     logger.info("User logged in", extra={"event": "auth.google.success", "user_id": str(user.id)})
-    return await finish_web_sign_in(request, db, user, joining=joining)
+    return await finish_web_sign_in(db, user, joining=joining, ticket=request.cookies.get(TICKET_COOKIE))
 
 
 def _verified_google_identity(id_token: str) -> Identity:

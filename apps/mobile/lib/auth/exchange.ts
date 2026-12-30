@@ -68,6 +68,30 @@ export async function fetchAppleEnabled(args: SignInArgs): Promise<boolean> {
   }
 }
 
+const GOOGLE_TOKEN_TIMEOUT_MS = 20_000;
+
+/**
+ * The ID token from Google's page, or null when the person closes it. The token
+ * comes separately (`token`), from an exchange expo-auth-session makes after the
+ * page closes and says nothing about when it fails, so the wait has an end.
+ */
+export async function requestGoogleIdToken(
+  openPage: () => Promise<{ type: string }>,
+  token: Promise<unknown>,
+  timeoutMs = GOOGLE_TOKEN_TIMEOUT_MS,
+): Promise<string | null> {
+  const { type } = await openPage();
+  if (type === 'cancel' || type === 'dismiss') return null;
+  if (type !== 'success') throw new Error('oauth_error');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('oauth_error')), timeoutMs);
+  });
+  const idToken = await Promise.race([token, late]).finally(() => clearTimeout(timer));
+  if (typeof idToken !== 'string' || !idToken) throw new Error('invalid_response');
+  return idToken;
+}
+
 /** The one-time code from Apple's sheet, or null when the person closes it. */
 export async function requestAppleCode(
   openSheet: () => Promise<{ authorizationCode: string | null }>,

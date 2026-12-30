@@ -97,6 +97,9 @@ async def start_apple_auth(
             claims["connect"] = (await get_current_user(request, db)).id
         except AuthenticationRequired:
             return RedirectResponse(url=settings.frontend_url)
+    if join:
+        # Its own cookie is Lax, so it stays behind when Apple posts the answer.
+        claims["ticket"] = request.cookies.get(TICKET_COOKIE)
     response = RedirectResponse(url=apple_auth.authorize_url(state=claims["state"], nonce=claims["nonce"]))
     lifetime = settings.oauth_session_max_age_seconds
     response.set_cookie(
@@ -172,7 +175,7 @@ async def apple_auth_callback(request: Request, db: AsyncSession = Depends(get_d
     except NewAccount as new:
         return _finish(ask_web(new))
     logger.info("User logged in", extra={"event": "auth.apple.success", "user_id": str(user.id)})
-    return _finish(await finish_web_sign_in(request, db, user, joining=bool(claims.get("join"))))
+    return _finish(await finish_web_sign_in(db, user, joining=bool(claims.get("join")), ticket=claims.get("ticket")))
 
 
 def _log_exchange_failure(exc: AppleSignInError) -> None:

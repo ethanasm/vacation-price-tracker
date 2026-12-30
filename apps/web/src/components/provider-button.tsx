@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
+import { api } from "../lib/api";
 import { redirectTo } from "../lib/navigation";
 import { signInUrl, type SignInProvider } from "../lib/sign-in";
 import { Button } from "./ui/button";
@@ -18,6 +19,12 @@ export function ProviderMark({ provider }: Readonly<{ provider: SignInProvider }
   );
 }
 
+async function go(provider: SignInProvider, purpose?: "connect" | "join"): Promise<void> {
+  // Connecting needs a live session, and leaving the page can't renew an expired one. This does.
+  if (purpose === "connect") await api.auth.me().catch(() => undefined);
+  redirectTo(signInUrl(provider, purpose));
+}
+
 /** Goes to Google or Apple. The label is the caller's: sign in, or connect. */
 export function ProviderButton({
   provider,
@@ -34,7 +41,7 @@ export function ProviderButton({
     <Button
       variant="outline"
       className={className}
-      onClick={() => redirectTo(signInUrl(provider, purpose))}
+      onClick={() => void go(provider, purpose)}
     >
       <ProviderMark provider={provider} />
       {children}

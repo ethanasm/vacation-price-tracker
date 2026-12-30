@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
@@ -31,6 +31,13 @@ export default function SignInScreen(): React.JSX.Element {
     return action();
   };
   const other: SignInProvider = asking?.provider === 'google' ? 'apple' : 'google';
+  // The card's words change in place, which VoiceOver doesn't notice.
+  React.useEffect(() => {
+    if (!asking || Platform.OS !== 'ios') return;
+    AccessibilityInfo.announceForAccessibility(
+      `Create a new account? ${newAccountText(asking.provider, asking.email, appleAvailable)}`,
+    );
+  }, [asking, appleAvailable]);
   const c = tokens.color;
   const split = widthClass === 'expanded' || widthClass === 'wide';
   const gutter = PAGE_GUTTER[widthClass];

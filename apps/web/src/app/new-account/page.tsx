@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Clock, UserPlus } from "lucide-react";
+import { ArrowLeft, Clock, TriangleAlert, UserPlus } from "lucide-react";
 import { ProviderButton } from "../../components/provider-button";
 import { StatusScreen } from "../../components/status-screen";
 import { Button } from "../../components/ui/button";
@@ -10,7 +10,11 @@ import { ApiError, api, type NewAccountInfo } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
 import { PROVIDER_NAMES } from "../../lib/sign-in";
 
-const REFUSED: Record<string, string> = { signups_full: "full", not_approved: "approval" };
+const REFUSED: Record<string, string> = {
+  signups_full: "full",
+  not_approved: "approval",
+  sign_in_in_use: "in-use",
+};
 
 /**
  * Asked when someone signs in with a Google or Apple sign-in that no account
@@ -20,6 +24,7 @@ const REFUSED: Record<string, string> = { signups_full: "full", not_approved: "a
 export default function NewAccountPage() {
   const [info, setInfo] = useState<NewAccountInfo | null>(null);
   const [expired, setExpired] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
   const [creating, setCreating] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -29,8 +34,10 @@ export default function NewAccountPage() {
       (found) => {
         if (!cancelled) setInfo(found);
       },
-      () => {
-        if (!cancelled) setExpired(true);
+      (error) => {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 404) setExpired(true);
+        else setUnreachable(true);
       },
     );
     return () => {
@@ -74,6 +81,25 @@ export default function NewAccountPage() {
           title="Sign in again"
           text="That sign-in timed out. No account was created."
           actions={back}
+        />
+      </main>
+    );
+  }
+  if (unreachable) {
+    return (
+      <main>
+        <StatusScreen
+          icon={TriangleAlert}
+          tone="mute"
+          fill="screen"
+          title="This page didn't load"
+          text="No account was created. Check your connection and try again."
+          actions={
+            <>
+              <Button onClick={() => globalThis.location.reload()}>Try again</Button>
+              {back}
+            </>
+          }
         />
       </main>
     );

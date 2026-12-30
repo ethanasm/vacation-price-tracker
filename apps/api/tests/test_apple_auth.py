@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import time
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -21,6 +22,7 @@ from app.core.google_verify import GoogleIdentity
 from app.core.security import create_access_token
 from app.models.subscription import UsedTrial
 from app.models.user import User
+from app.routers import apple_auth as apple_router
 from app.services import account_deletion, accounts, sign_in
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
@@ -101,9 +103,18 @@ def _web_apple(web, apple, query: str = "", **form):
     if "state" not in sent:
         return start
     apple.claims["nonce"] = sent["nonce"]
-    return web.post(
+    # Browsers leave Lax cookies out of Apple's cross-site post.
+    held = [cookie for cookie in web.cookies.jar if cookie.name != apple_router.STATE_COOKIE]
+    for cookie in held:
+        web.cookies.delete(cookie.name, domain=cookie.domain, path=cookie.path)
+    answer = web.post(
         "/v1/auth/apple/callback", data={"state": sent["state"], "code": "c"} | form, follow_redirects=False
     )
+    set_now = {cookie.name for cookie in web.cookies.jar}
+    for cookie in held:
+        if cookie.name not in set_now:
+            web.cookies.jar.set_cookie(cookie)
+    return answer
 
 
 # --- Set up or not -------------------------------------------------------------------
@@ -165,7 +176,9 @@ async def test_the_same_verified_email_is_the_same_account(web, apple, test_sess
 async def test_an_unverified_email_opens_nothing(web, apple, test_session):
     await _user(test_session, google_sub="g-1")
     apple.claims |= {"email": "me@example.com", "email_verified": False}
-    assert "/access-denied" in _web_apple(web, apple).headers["location"]
+    assert _web_apple(web, apple).headers["location"].endswith("/new-account")
+    with pytest.raises(sign_in.SignInRefused):
+        await sign_in.sign_in(test_session, sign_in.Identity("apple", "apple-1", "me@example.com", False), create=True)
 
 
 @pytest.mark.asyncio
@@ -202,7 +215,7 @@ async def test_apple_failing_sends_people_back(web, apple, answer):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("claims", [{"nonce": "another"}, {"email": ""}])
+@pytest.mark.parametrize("claims", [{"nonce": "another"}, {"sub": ""}, {"iss": "https://example.com"}])
 async def test_an_identity_that_does_not_fit_is_refused(apple, claims):
     apple.claims |= {"nonce": "mine"} | claims
     with pytest.raises(apple_auth.AppleSignInError):
@@ -256,6 +269,62 @@ async def test_joining_works_from_google_to_apple_too(web, apple, test_session, 
     assert back.headers["location"].endswith("/trips/settings?connected=google")
     await test_session.refresh(user)
     assert user.google_sub == "g-1"
+
+
+@pytest.mark.asyncio
+async def test_someone_is_asked_before_the_sign_up_limits_refuse_them(
+    web, apple, test_session, monkeypatch, csrf_headers, csrf_token
+):
+    """An owner on the list, behind Apple's hidden address, can still say who they are."""
+    monkeypatch.setattr(settings, "auth_allowed_emails", "me@example.com")
+    monkeypatch.setattr(settings, "max_users", 1)
+    await _user(test_session, google_sub="g-1")
+    assert _web_apple(web, apple).headers["location"].endswith("/new-account")
+    web.cookies.set(CookieNames.CSRF_TOKEN, csrf_token)
+    refused = web.post("/v1/auth/new-account", headers=csrf_headers)
+    assert (refused.status_code, refused.json()["detail"]) == (403, "access_denied")
+    assert await _users(test_session) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_known_person_needs_no_email_from_apple(web, apple, test_session):
+    apple.claims = {"sub": "apple-1"}
+    ticket = _web_apple(web, apple)
+    assert ticket.headers["location"].endswith("/new-account")
+    with pytest.raises(sign_in.SignInRefused):
+        await sign_in.sign_in(test_session, sign_in.Identity("apple", "apple-1", "", None), create=True)
+    await _user(test_session, apple_sub="apple-1")
+    assert _web_apple(web, apple).headers["location"].endswith("/trips")
+
+
+@pytest.mark.asyncio
+async def test_two_sign_ins_at_once_make_one_account(apple, test_session, monkeypatch):
+    identity = sign_in.Identity("apple", "apple-1", HIDDEN, True)
+    first = await _user(test_session, email=HIDDEN, apple_sub="apple-1")
+    second = await _user(test_session, google_sub="g-1")
+    first_id, by_sub, asked = first.id, sign_in._by_sub, []
+
+    async def forget():
+        asked.clear()
+        await test_session.refresh(second)
+
+    async def not_yet(db, who):
+        asked.append(who)
+        return None if len(asked) == 1 else await by_sub(db, who)
+
+    monkeypatch.setattr(sign_in, "_by_sub", not_yet)
+    assert (await sign_in.sign_in(test_session, replace(identity, email="x@example.com"), create=True)).id == first_id
+    await forget()
+    with pytest.raises(sign_in.SignInInUse):
+        await sign_in.connect(test_session, second, identity)
+    assert second.apple_sub is None
+    await forget()
+    with pytest.raises(sign_in.SignInRefused):
+        await sign_in.sign_in(test_session, replace(identity, email="me@example.com"), create=True)
+    await forget()
+    # An address nobody checked, which an account already has.
+    with pytest.raises(sign_in.SignInRefused):
+        await sign_in.sign_in(test_session, sign_in.Identity("google", "g-9", "me@example.com", None), create=True)
 
 
 @pytest.mark.asyncio
@@ -378,10 +447,9 @@ async def test_the_app_hears_what_went_wrong(client, apple, test_session, monkey
     assert client.post("/v1/auth/apple/mobile-token", json={"code": "c"}).status_code == 500
     apple.answer = None
     monkeypatch.setattr(settings, "max_users", 0)
-    full = client.post("/v1/auth/apple/mobile-token", json={"code": "c"})
+    asked = client.post("/v1/auth/apple/mobile-token", json={"code": "c"}).json()
+    full = client.post("/v1/auth/new-account/mobile", json={"ticket": asked["ticket"]})
     assert (full.status_code, full.json()["detail"]) == (403, "signups_full")
-    ticket = sign_in.ticket_for(sign_in.Identity("apple", "a", HIDDEN, True))
-    assert client.post("/v1/auth/new-account/mobile", json={"ticket": ticket}).status_code == 403
 
 
 # --- Trials and deletion -----------------------------------------------------------------
