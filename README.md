@@ -272,7 +272,7 @@ Production runs on a Google Cloud server with Docker Compose ([`infra/docker-com
 
 - **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`. The `DEPLOY_RUNNER_LABELS` repo variable picks the runner; `*_MEM_LIMIT` settings and the `VPT_IMAGES_KEEP` repo variable cap memory and disk on a small host.
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
-- **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md). What is left before the App Store: [`APP_STORE.md`](APP_STORE.md).
+- **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md). What is left before the App Store: [`docs/APP_STORE.md`](docs/APP_STORE.md).
 
 [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) covers sign-in, CORS, CSRF, and the cost and abuse limits.
 

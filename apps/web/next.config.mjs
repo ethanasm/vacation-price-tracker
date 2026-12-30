@@ -16,6 +16,10 @@ if (process.argv.includes("build") && !process.env.NEXT_PUBLIC_SITE_URL) {
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Stop `next dev` from writing an AGENTS.md next to CLAUDE.md. The second
+  // also turns off Next's upgrade notices; `pnpm audit` covers advisories.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       {

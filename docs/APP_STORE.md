@@ -25,8 +25,9 @@ These can stop a release, so settle them before the rest.
   codes and the hotel placeholder.
 - [ ] **Who can sign up.** Sign-in is limited to an allowlist
   (`AUTH_ALLOWED_EMAILS`), so a member of the public who installs the app is
-  turned away. Decide on open sign-up, the account cap (`MAX_USERS`) and whether
-  new accounts wait for approval (`SIGNUP_REQUIRES_APPROVAL`).
+  turned away. Decide on open sign-up and whether new accounts wait for approval
+  (`SIGNUP_REQUIRES_APPROVAL`). The account cap (`MAX_USERS`) is settled at 25
+  (December 28, 2026).
 
 ## Build before submitting
 
@@ -125,13 +126,13 @@ Use the release candidate from TestFlight.
   with the iOS 27.1 SDK or later also need iPhone Duo shots from April 2027.
 - [ ] Bundle ID `me.ethanasm.vacation-price-tracker`, signing, icon, price (free),
   countries and agreements.
-- [ ] Encryption declaration. The app declares no non-exempt encryption
+- [x] Encryption declaration. The app declares no non-exempt encryption
   (`usesNonExemptEncryption: false`). Recheck it if dependencies change.
 - [ ] App Review contact name, email and phone number.
 - [ ] Set the version to 1.0.0 in `apps/mobile/app.config.ts` in its own PR, after
   the `production` channel work above, because merging it starts a release build.
   The workflow keeps a hand-set version for that build only, so use `bump: none`
-  for any later 1.0.0 build. See [mobile CI/CD](docs/mobile-cicd.md).
+  for any later 1.0.0 build. See [mobile CI/CD](mobile-cicd.md).
 - [ ] Submit for review separately, after everything above.
 
 ## Store listing draft
