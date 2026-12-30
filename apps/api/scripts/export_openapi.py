@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.core.config import settings  # noqa: E402
 from app.routers import (  # noqa: E402
     auth,
+    booking,
     chat,
     device_tokens,
     feature_flags,
@@ -52,6 +53,7 @@ def create_schema_app() -> FastAPI:
 
     app.include_router(auth.router, tags=["auth"])
     app.include_router(trips.router, tags=["trips"])
+    app.include_router(booking.router)
     app.include_router(insights.router, tags=["insights"])
     app.include_router(chat.router, tags=["chat"])
     app.include_router(sse.router, tags=["sse"])

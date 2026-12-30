@@ -231,6 +231,16 @@ class TemporalServiceError(UpstreamServiceError):
     detail = "Temporal service error."
 
 
+class SellersUnavailable(UpstreamServiceError):
+    type = problem_type("sellers-unavailable")
+    detail = "Couldn't find out who sells this right now. Try again in a few minutes."
+
+
+class NotPricedYet(ConflictError):
+    type = problem_type("not-priced-yet")
+    detail = "There is no price to book yet. Refresh the trip first."
+
+
 class MCPServerUnavailable(ServiceUnavailableError):
     type = problem_type("mcp-server-unavailable")
     detail = "MCP server is unavailable."

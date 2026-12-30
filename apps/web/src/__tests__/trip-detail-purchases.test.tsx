@@ -162,8 +162,10 @@ jest.mock("@/lib/api", () => {
         getDetails: jest.fn(),
         markBought: jest.fn(),
         undoPurchase: jest.fn(),
+        bookingOptions: jest.fn(),
       },
     },
+    sellerUrl: (path: string) => `https://api.test${path}`,
   };
 });
 
@@ -523,5 +525,36 @@ describe("Nothing left to track", () => {
     getDetails.mockResolvedValue(FLIGHTS_GONE);
     await renderPage();
     expect(screen.getByTitle("Refresh prices")).toBeInTheDocument();
+  });
+});
+
+describe("Book on trip detail", () => {
+  it("opens the hotel's sellers and starts the bought form from the one opened", async () => {
+    (api.trips.bookingOptions as jest.Mock).mockResolvedValue({
+      kind: "hotel",
+      checked_at: "2026-08-01T12:00:00Z",
+      travelers: 2,
+      tickets: [
+        {
+          ticket_id: null,
+          title: "Eviva",
+          detail: "Aug 22 to Aug 26, 4 nights",
+          last_price: "538",
+          problem: null,
+          options: [
+            { seller: "Booking.com", price: "551", includes: [], tracked: true, fits: true, link: "/v1/book/x" },
+          ],
+        },
+      ],
+    });
+    await renderPage();
+    // This trip's flights come as whole combinations, which have no ticket to ask sellers for.
+    expect(screen.queryByTestId("book-flight")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("book-hotel"));
+    expect(api.trips.bookingOptions).toHaveBeenCalledWith("t1", "hotel");
+    await userEvent.click(await screen.findByRole("link", { name: /Book at Booking.com/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, I booked" }));
+    expect(await screen.findByLabelText("Paid")).toHaveValue("551");
+    expect(screen.getByLabelText("Hotel")).toHaveValue("Eviva");
   });
 });

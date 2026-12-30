@@ -119,6 +119,8 @@ import {
   purchaseOf,
   type PurchaseDraft,
 } from "@/lib/purchases";
+import { BOOK_COPY } from "@/lib/booking";
+import { BookDialog } from "@/components/trip/book-dialog";
 import { MarkBoughtDialog, type MarkBoughtRequest } from "@/components/aurora/mark-bought-dialog";
 import { PurchaseRecord } from "@/components/aurora/purchase-record";
 import { SignBand } from "@/components/shell/sign-band";
@@ -1169,6 +1171,7 @@ export default function TripDetailPage({
   const [requestedChartView, setRequestedChartView] = useState<ChartView>("total");
   const [isRemovingOffer, setIsRemovingOffer] = useState(false);
   const [markRequest, setMarkRequest] = useState<MarkBoughtRequest | null>(null);
+  const [bookKind, setBookKind] = useState<PurchaseKind | null>(null);
   const [isMarking, setIsMarking] = useState(false);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const features = useFeatures();
@@ -1736,18 +1739,22 @@ export default function TripDetailPage({
     flightBasisKey: ticketBasisKey,
   });
 
-  // The mark form starts from the current pick: the name and price the hero shows.
-  const openMarkBought = (kind: PurchaseKind) => {
+  // The mark form starts from the current pick: the name and price the hero shows,
+  // or what the sellers just opened ask.
+  const openMarkBought = (kind: PurchaseKind, paid?: number) => {
     const pick =
       kind === "flight"
         ? { label: selectedFlightLabel, price: selectedFlight?.price ?? effectiveFlightPrice, key: selectedFlight?.stable_key }
         : { label: selectedHotelLabel, price: selectedHotel?.price ?? effectiveHotelPrice, key: selectedHotel?.stable_key };
     setMarkRequest({
       kind,
-      draft: purchaseDraft({ label: pick.label, price: pick.price }, new Date()),
+      draft: purchaseDraft({ label: pick.label, price: paid ?? pick.price }, new Date()),
       offerKey: pick.key ?? null,
     });
   };
+  // The sellers are asked for the flights and hotel the server has, so not while a pick is being priced.
+  const canBook = (kind: PurchaseKind, price: number | null | undefined) =>
+    price != null && (kind === "flight" ? onTicketPath && !pendingPick && !pricingNow : !isPickingHotel);
   const tracksSide = (kind: PurchaseKind) => (kind === "flight" ? trackFlights : trackHotels);
   // The line follows these flights only once each is picked and the new pick is priced;
   // until then it is each day's cheapest, whichever flights those were.
@@ -1789,15 +1796,27 @@ export default function TripDetailPage({
           {detail && <small>{detail}</small>}
         </div>
         <span className={styles.sideAmount}>{formatPrice(price)}</span>
-        <Button
-          type="button"
-          variant="outline"
-          className={styles.sideButton}
-          data-testid={`mark-bought-${kind}`}
-          onClick={() => openMarkBought(kind)}
-        >
-          {PURCHASE_COPY[kind].button}
-        </Button>
+        <div className={styles.sideButtons}>
+          {canBook(kind, price) && (
+            <Button
+              type="button"
+              className={styles.sideButton}
+              data-testid={`book-${kind}`}
+              onClick={() => setBookKind(kind)}
+            >
+              {BOOK_COPY[kind].button}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            className={styles.sideButton}
+            data-testid={`mark-bought-${kind}`}
+            onClick={() => openMarkBought(kind)}
+          >
+            {PURCHASE_COPY[kind].button}
+          </Button>
+        </div>
       </div>
     );
   });
@@ -1969,6 +1988,15 @@ export default function TripDetailPage({
       {/* data-scroll: the whole page scrolls, band included, at every width (see .main). */}
       <div className={`${styles.page} ${showsChat && isChatOpen ? styles.withChat : ""}`} data-scroll="page">
         <div className={styles.content}>
+        <BookDialog
+          tripId={tripId}
+          kind={bookKind}
+          onClose={() => setBookKind(null)}
+          onBooked={(kind, paid) => {
+            setBookKind(null);
+            openMarkBought(kind, paid);
+          }}
+        />
         <MarkBoughtDialog
           request={markRequest}
           isSubmitting={isMarking}

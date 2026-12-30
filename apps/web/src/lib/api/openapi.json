@@ -908,6 +908,60 @@
         }
       }
     },
+    "/v1/trips/{trip_id}/booking-options": {
+      "post": {
+        "tags": [
+          "booking"
+        ],
+        "summary": "List Booking Options",
+        "description": "Who sells the trip's flights or hotel right now, each with a link to the seller's own page.",
+        "operationId": "list_booking_options_v1_trips__trip_id__booking_options_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_BookingOptions_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/insights": {
       "get": {
         "tags": [
@@ -1498,6 +1552,30 @@
   },
   "components": {
     "schemas": {
+      "APIResponse_BookingOptions_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BookingOptions"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[BookingOptions]"
+      },
       "APIResponse_BulkDeleteResponse_": {
         "properties": {
           "data": {
@@ -1881,6 +1959,182 @@
         ],
         "title": "AlertAdjustment",
         "description": "How the trip's alert applies now that a side is bought.\n\nDerived at read time; the stored ``notification_prefs`` are unchanged. A\n``threshold_type`` of None means the alert is off. ``reason`` is display\ncopy, rendered verbatim."
+      },
+      "BookingOption": {
+        "properties": {
+          "seller": {
+            "type": "string",
+            "title": "Seller"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "price": {
+            "type": "string",
+            "title": "Price"
+          },
+          "includes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Includes"
+          },
+          "sold_by_airline": {
+            "type": "boolean",
+            "title": "Sold By Airline",
+            "default": false
+          },
+          "tracked": {
+            "type": "boolean",
+            "title": "Tracked",
+            "default": false
+          },
+          "fits": {
+            "type": "boolean",
+            "title": "Fits",
+            "default": true
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seller",
+          "price"
+        ],
+        "title": "BookingOption",
+        "description": "One seller's price for the whole ticket or stay, for every traveler."
+      },
+      "BookingOptions": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "travelers": {
+            "type": "integer",
+            "title": "Travelers"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/BookingTicket"
+            },
+            "type": "array",
+            "title": "Tickets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "checked_at",
+          "travelers",
+          "tickets"
+        ],
+        "title": "BookingOptions"
+      },
+      "BookingRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "BookingRequest"
+      },
+      "BookingTicket": {
+        "properties": {
+          "ticket_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "last_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/BookingOption"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "detail"
+        ],
+        "title": "BookingTicket",
+        "description": "What one booking covers: a ticket's flights, or the hotel stay."
       },
       "BulkDeleteResponse": {
         "properties": {

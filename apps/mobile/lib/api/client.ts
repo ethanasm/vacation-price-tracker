@@ -32,6 +32,9 @@ export type ExcludedOfferKind = ExcludedOffer['kind'];
 /** A side of a trip the user bought: no longer tracked, kept as a record. */
 export type Purchase = components['schemas']['Purchase'];
 export type PurchaseKind = Purchase['kind'];
+export type BookingOptions = components['schemas']['BookingOptions'];
+export type BookingTicket = components['schemas']['BookingTicket'];
+export type BookingOption = components['schemas']['BookingOption'];
 export type PurchaseCreate = components['schemas']['PurchaseCreate'];
 /** How the trip's alert applies now that a side is bought (read-time, display only). */
 export type AlertAdjustment = components['schemas']['AlertAdjustment'];
@@ -83,6 +86,8 @@ export interface ApiClient {
   getRefreshStatus(refreshGroupId: string): Promise<RefreshStatusResponse>;
   excludeOffer(tripId: string, kind: ExcludedOfferKind, offerKey: string): Promise<ExcludedOffer>;
   restoreOffer(tripId: string, exclusionId: string): Promise<void>;
+  /** Who sells the trip's flights or hotel now. A search is made for it, so it can take some seconds. */
+  bookingOptions(tripId: string, kind: PurchaseKind): Promise<BookingOptions>;
   markBought(tripId: string, body: PurchaseCreate): Promise<Purchase>;
   undoPurchase(tripId: string, purchaseId: string): Promise<void>;
   getInsights(): Promise<InsightsResponse>;
@@ -356,6 +361,18 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       const path = `/v1/trips/${encodeURIComponent(tripId)}/excluded-offers/${encodeURIComponent(exclusionId)}`;
       const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
       await ensureOk(res, path);
+    },
+
+    async bookingOptions(tripId, kind) {
+      const env = await requestJson<Envelope<BookingOptions>>(
+        `/v1/trips/${encodeURIComponent(tripId)}/booking-options`,
+        {
+          method: 'POST',
+          headers: buildHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ kind }),
+        },
+      );
+      return env.data;
     },
 
     async markBought(tripId, body) {

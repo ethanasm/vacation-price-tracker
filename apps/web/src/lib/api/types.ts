@@ -429,6 +429,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/booking-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List Booking Options
+         * @description Who sells the trip's flights or hotel right now, each with a link to the seller's own page.
+         */
+        post: operations["list_booking_options_v1_trips__trip_id__booking_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/insights": {
         parameters: {
             query?: never;
@@ -803,6 +823,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** APIResponse[BookingOptions] */
+        APIResponse_BookingOptions_: {
+            data: components["schemas"]["BookingOptions"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[BulkDeleteResponse] */
         APIResponse_BulkDeleteResponse_: {
             data: components["schemas"]["BulkDeleteResponse"];
@@ -937,6 +965,80 @@ export interface components {
             notify_without_threshold: boolean;
             /** Reason */
             reason: string;
+        };
+        /**
+         * BookingOption
+         * @description One seller's price for the whole ticket or stay, for every traveler.
+         */
+        BookingOption: {
+            /** Seller */
+            seller: string;
+            /** Name */
+            name?: string | null;
+            /** Price */
+            price: string;
+            /** Includes */
+            includes?: string[];
+            /**
+             * Sold By Airline
+             * @default false
+             */
+            sold_by_airline: boolean;
+            /**
+             * Tracked
+             * @default false
+             */
+            tracked: boolean;
+            /**
+             * Fits
+             * @default true
+             */
+            fits: boolean;
+            /** Link */
+            link?: string | null;
+        };
+        /** BookingOptions */
+        BookingOptions: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Travelers */
+            travelers: number;
+            /** Tickets */
+            tickets: components["schemas"]["BookingTicket"][];
+        };
+        /** BookingRequest */
+        BookingRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+        };
+        /**
+         * BookingTicket
+         * @description What one booking covers: a ticket's flights, or the hotel stay.
+         */
+        BookingTicket: {
+            /** Ticket Id */
+            ticket_id?: string | null;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Last Price */
+            last_price?: string | null;
+            /** Options */
+            options?: components["schemas"]["BookingOption"][];
+            /** Problem */
+            problem?: string | null;
         };
         /**
          * BulkDeleteResponse
@@ -2968,6 +3070,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_booking_options_v1_trips__trip_id__booking_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_BookingOptions_"];
+                };
             };
             /** @description Validation Error */
             422: {

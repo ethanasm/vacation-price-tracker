@@ -39,6 +39,7 @@ from app.middleware.security_headers import security_headers_middleware
 from app.routers import (
     admin,
     auth,
+    booking,
     chat,
     device_tokens,
     feature_flags,
@@ -172,6 +173,7 @@ app.include_router(chat.router, tags=["chat"])
 app.include_router(sse.router, tags=["sse"])
 app.include_router(trips.router, tags=["trips"])
 app.include_router(trip_legs.router)
+app.include_router(booking.router)
 app.include_router(insights.router, tags=["insights"])
 app.include_router(notifications.router)
 app.include_router(device_tokens.router)

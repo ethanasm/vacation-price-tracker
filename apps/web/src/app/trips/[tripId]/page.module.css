@@ -269,10 +269,15 @@
   font-weight: 900;
 }
 
-.sideButton {
+.sideButtons {
+  display: flex;
+  flex-wrap: wrap;
   grid-column: 2 / -1;
-  justify-self: start;
+  gap: 10px;
   margin-top: 10px;
+}
+
+.sideButton {
   white-space: normal;
   text-align: left;
 }

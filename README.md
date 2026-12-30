@@ -10,6 +10,7 @@ Track the flights and hotels for a trip you're planning and find out when the to
 - **Pick your flights.** Choose a flight for each leg and see the price history of exactly those flights.
 - **Know when to book.** Each trip compares today's price with its own tracked low and Google's typical fares for the route.
 - **Get alerted.** A daily email digest and iOS push when a trip drops below your threshold.
+- **Book with the seller.** See who sells your flights or hotel now, what each fare includes and what it costs for everyone, then book on the seller's own site.
 - **Keep tracking what's left.** Mark the flights or the hotel as bought, and the alert switches to the side you still need.
 - **Ask in plain language.** A chat assistant creates trips, changes alerts and answers from your tracked prices.
 

@@ -108,6 +108,15 @@ trip's fare settings may leave out. The hotel keeps updating.
   first day found. Only checks of the same search count: the same travelers,
   cabin, stops, airlines and fare settings (`search_digest`).
 
+**The Book step** (`routers/booking.py`, `services/booking.py`) asks who sells the
+shown flights or hotel when the user opens it: one search when
+the last check left the flights' tokens, else one a flight plus one; one for a hotel.
+It is billed to the user and kept ten minutes. It lists every fare, the trip's
+settings deciding which come first. VPT books nothing and takes no payment. A
+seller's link is `/v1/book/{random id}` on the API, which lasts an hour and needs no
+sign-in, because Google's flight links are forms to submit and an app can only open
+a URL.
+
 Tracked prices are never cached: who sells the picked flights is asked on every
 check. Flight lists up to an hour old are reused only after a new pick and by the
 sweep (`services/flight_memory.py`); route insights are kept for 24 hours.

@@ -111,6 +111,17 @@ class CacheKeys:
         """Set of the limit lines already logged in one period."""
         return f"limits:logged:{period}"
 
+    # The Book step
+    @staticmethod
+    def booking_options(trip_id: str, kind: str, digest: str) -> str:
+        """Who sells a trip's flights or hotel now, by what was asked."""
+        return f"booking:options:{trip_id}:{kind}:{digest}"
+
+    @staticmethod
+    def booking_link(link_id: str) -> str:
+        """Where one seller's Book button leads."""
+        return f"booking:link:{link_id}"
+
     # Home page insights
     @staticmethod
     def insights_memo(trip_id: str, removed_digest: str) -> str:
@@ -146,6 +157,8 @@ class CacheTTL:
     REFRESH_TOKEN_GRACE = 3600  # 1 hour
     RATE_LIMIT = 60  # 1 minute window (for per-minute rate limiting)
     REFRESH_LOCK = 1800  # 30 minutes; also the per-trip manual refresh cooldown
+    BOOKING_OPTIONS = 600  # 10 minutes: prices are said to be from now
+    BOOKING_LINK = 3600  # 1 hour: longer than the options, so a button on an open page works
     ROUTE_INSIGHTS = 86400  # 24 hours: Google's insights for a query change daily at most
     FLIGHT_ANSWER = 3600  # 1 hour: fares can move within minutes
     FLIGHT_TOKENS = 86400 * 3  # a day's check reuses the last one's; each check writes new ones
