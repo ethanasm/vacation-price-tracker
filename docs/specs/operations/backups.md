@@ -55,7 +55,7 @@ or chat created since the last run).
    `docker` (the deploy runner's user):
 
    ```cron
-   # 07:30 UTC nightly; pick a time clear of the 06:00, 07:00, 10:00 and 16:00 UTC runs
+   # 07:30 UTC nightly; pick a time clear of the runs at 5, 6 and 9 AM and 3 PM Pacific
    30 7 * * * cd /opt/vacation-price-tracker && /usr/bin/flock -n /tmp/vpt-backup.lock node scripts/backup-postgres.mjs >> /var/log/vpt-backup.log 2>&1
    ```
 

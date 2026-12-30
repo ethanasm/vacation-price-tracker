@@ -13,7 +13,7 @@ from app.core import plans, spend
 from app.core.config import settings
 from app.core.constants import SEARCHAPI, JWTClaims, TripStatus
 from app.core.errors import AllowanceUsedUp, MeterUnavailable, SubscriptionRequired, TripLimitExceeded
-from app.core.schedules import daily_runs_before, times
+from app.core.schedules import check_to_come, daily_runs_before, times
 from app.core.security import create_access_token
 from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription, UsedTrial
@@ -25,6 +25,7 @@ from app.routers.trips import update_trip_status
 from app.schemas.trip import TripStatusUpdate
 from app.services import account_deletion, accounts
 from app.tools.pause_resume import ResumeTripTool
+from pydantic import ValidationError
 from sqlalchemy import select
 
 GROQ = spend.GROQ
@@ -442,11 +443,33 @@ def test_a_subscribers_month_costs_less_than_apple_leaves():
 
 def test_daily_runs_before_the_end_of_a_period(monkeypatch):
     monkeypatch.setattr(settings, "daily_refresh_cron", "0 6 * * *")
+    monkeypatch.setattr(settings, "price_check_timezone", "UTC")
     now = datetime(2027, 1, 1, 5, tzinfo=UTC)
     assert daily_runs_before(datetime(2027, 1, 3, 6, tzinfo=UTC), now) == 2
     assert daily_runs_before(datetime(2027, 1, 3, 7, tzinfo=UTC), now) == 3
     assert daily_runs_before(datetime(2027, 1, 1, 7, tzinfo=UTC), now.replace(hour=6)) == 0
     assert times("*/5 * * * *", now) == []
+
+
+def test_daily_runs_keep_pacific_time(monkeypatch):
+    monkeypatch.setattr(settings, "daily_refresh_cron", "0 5 * * *")
+    monkeypatch.setattr(settings, "price_check_timezone", "America/Los_Angeles")
+    winter, summer = datetime(2027, 1, 5, tzinfo=UTC), datetime(2027, 7, 5, tzinfo=UTC)
+    for hour in (0, 2, 12, 23):  # The evening of the 4th in California is already the 5th in UTC.
+        assert times("0 5 * * *", winter.replace(hour=hour)) == [winter.replace(hour=13)]
+        assert times("0 9,15 * * *", winter.replace(hour=hour)) == [winter.replace(hour=17), winter.replace(hour=23)]
+        assert times("0 5 * * *", summer.replace(hour=hour)) == [summer.replace(hour=12)]
+    assert check_to_come(winter.replace(hour=12)) and not check_to_come(winter.replace(hour=13))
+    # Seven runs a week, also when the clocks change (March 14 and November 7).
+    for start in (winter, datetime(2027, 3, 11, tzinfo=UTC), datetime(2027, 11, 4, tzinfo=UTC)):
+        assert daily_runs_before(start + timedelta(days=7), start) == 7
+        assert daily_runs_before(start + timedelta(days=7), start.replace(hour=14)) == 6
+
+
+@pytest.mark.parametrize("name", ["", "Nowhere/Here", "../etc"])
+def test_an_unknown_timezone_stops_the_start(name):
+    with pytest.raises(ValidationError, match="PRICE_CHECK_TIMEZONE"):
+        type(settings)(price_check_timezone=name)
 
 
 # --- GET /v1/account/plan ------------------------------------------------------------

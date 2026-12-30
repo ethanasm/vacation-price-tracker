@@ -177,7 +177,7 @@ async def test_scheduled_refresh_swallows_health_dispatch_failure(monkeypatch):
         start_child=fake_start_child_workflow,
     )
 
-    # The 07:00 cron fallback still exists — a health dispatch failure must
+    # The scheduled health check still exists — a health dispatch failure must
     # not fail the refresh run.
     result = await ScheduledRefreshAllUsersWorkflow().run()
     assert result == {"users_total": 0, "users_successful": 0, "users_failed": 0, **NO_TRIPS}

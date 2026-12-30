@@ -95,7 +95,7 @@ class ScheduledRefreshAllUsersWorkflow:
             **trips,
         }
         # Chain the health check so it runs after (and reports on) THIS run,
-        # regardless of how long the refresh took. The 07:00 UTC cron schedule
+        # regardless of how long the refresh took. The health check's own schedule
         # stays as a fallback for the day the refresh never fires; the email's
         # per-day idempotency key collapses the duplicate send.
         await self._run_health_check(summary, digest_result)

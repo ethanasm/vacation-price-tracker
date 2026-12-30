@@ -135,12 +135,13 @@ async def test_ensure_daily_refresh_schedule_creates_correct_spec(monkeypatch):
         assert desc.schedule.action.task_queue == _TEST_TASK_QUEUE
         # Temporal normalizes cron_expressions → ScheduleCalendarSpec on the
         # server side, so describe() always returns calendars=[] + cron_expressions=[].
-        # Assert the calendar spec is present and fires at 06:00 UTC.
+        # Assert the calendar spec is present and fires at 5 AM Pacific.
         assert desc.schedule.spec.calendars, "expected at least one calendar spec"
         hour_ranges = desc.schedule.spec.calendars[0].hour
-        assert any(r.start == 6 for r in hour_ranges), (
-            f"expected schedule to fire at hour 6, got hour ranges: {hour_ranges}"
+        assert any(r.start == 5 for r in hour_ranges), (
+            f"expected schedule to fire at hour 5, got hour ranges: {hour_ranges}"
         )
+        assert desc.schedule.spec.time_zone_name == "America/Los_Angeles"
         # Overlap policy SKIP prevents stacking slow runs.
         from temporalio.client import ScheduleOverlapPolicy
 

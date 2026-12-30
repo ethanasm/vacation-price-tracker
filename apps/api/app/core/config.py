@@ -1,6 +1,7 @@
 from typing import Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -107,10 +108,14 @@ class Settings(BaseSettings):
     temporal_namespace: str = "default"
     temporal_task_queue: str = "vacation-price-tracker-tasks"
     recheck_subscriptions_cron: str = "*/30 * * * *"  # every half hour: subscriptions due another look
-    daily_refresh_cron: str = "0 6 * * *"  # 06:00 UTC daily
-    daily_health_cron: str = "0 7 * * *"  # 07:00 UTC daily — system health digest
+    # Zone of the next three: the price check, the system health digest an hour
+    # later, and the checks of trips that failed. All three must fall on one UTC
+    # day, because searches are budgeted by UTC day.
+    price_check_timezone: str = "America/Los_Angeles"
+    daily_refresh_cron: str = "0 5 * * *"
+    daily_health_cron: str = "0 6 * * *"
+    retry_failed_cron: str = "0 9,15 * * *"
     delete_chat_records_cron: str = "30 8 * * *"  # 08:30 UTC daily: Langfuse records of deleted accounts, and old ones
-    retry_failed_cron: str = "0 10,16 * * *"  # 10:00 and 16:00 UTC: trips whose last check failed
 
     # Email Notifications
     smtp_host: str = "smtp.smtp2go.com"
@@ -209,6 +214,16 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
     langfuse_environment: str = ""  # overrides `environment` tag when set
+
+    @field_validator("price_check_timezone")
+    @classmethod
+    def _timezone_exists(cls, name: str) -> str:
+        """Refuse to start with a zone nobody knows. An empty one would mean UTC to Temporal alone."""
+        try:
+            ZoneInfo(name)
+        except (KeyError, ValueError, OSError) as exc:
+            raise ValueError("PRICE_CHECK_TIMEZONE must be a zone name such as America/Los_Angeles") from exc
+        return name
 
     @model_validator(mode="after")
     def _billing_is_consistent(self) -> "Settings":

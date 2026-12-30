@@ -324,6 +324,7 @@ async def test_trips_past_the_plan_are_not_checked(one_of_each, db_factory, monk
     from worker.activities import price_check
     from worker.activities.search_plan import tracked_trips
 
+    monkeypatch.setattr(trips_activity, "check_to_come", lambda now: False)
     monkeypatch.setattr(price_check, "AsyncSessionLocal", db_factory)
     user_id, first = one_of_each["free"]
     async with db_factory() as session:
