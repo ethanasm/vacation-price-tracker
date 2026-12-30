@@ -150,6 +150,33 @@ async def test_a_cleared_pick_does_not_lend_its_row_another_flights_price(api, t
     assert priced() == ("pricing", "1400.00", [None, None])
 
 
+async def test_a_failed_check_of_an_earlier_pick_keeps_the_newest_fare_found(api, test_session, monkeypatch):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None, track_hotels=False)
+    now = datetime.now(UTC)
+    await _check(test_session, trip, at=now - timedelta(days=4))
+    assert _pick(api, trip, 0, A).status_code == 200
+    await _check(test_session, trip, at=now - timedelta(days=3), fares={f"{A}|-": "1400"})
+    assert _pick(api, trip, 0, B).status_code == 200
+    await _check(test_session, trip, at=now - timedelta(hours=1), price="1450", fares={f"{B}|-": "1450", f"{A}|-": "1900"})
+    assert _pick(api, trip, 0, A).status_code == 200
+    state = AsyncMock(return_value=True)
+    monkeypatch.setattr(trips_module, "price_check_running", state)
+
+    def shown():
+        body = _detail(api, trip)["trip"]
+        [ticket] = body["tickets"]
+        return ticket["status"], ticket["price"], ticket["fare"] is None, body["total_price"], body["verdict"]["current"]
+
+    assert shown() == ("pricing", "1900.00", True, "1900.00", "1900.00")
+    state.return_value = False
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    leg.picked_at = datetime.now(UTC) - timedelta(seconds=30)
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+    ticket.created_at = now - timedelta(days=5)
+    await test_session.commit()
+    assert shown() == ("ok", "1900.00", True, "1900.00", "1900.00")
+
+
 async def test_lists_from_an_earlier_source_keep_its_name(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session, flight_prefs=None)
     snapshot = await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=1), fare=None, provider="kiwi")

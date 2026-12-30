@@ -391,6 +391,7 @@ async def load_ticket_view(
 
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None
+    newer = fares.found.get(history[0].id) if history and len(tickets) == 1 else None
     for out in tickets:
         # Lists from another search, or from before SearchApi, are not this ticket's price.
         if not history or history[0].id in fares.other_search:
@@ -399,7 +400,10 @@ async def load_ticket_view(
         out.provider = out.provider or history[0].provider
         if out.status == "pricing":
             # The lists show the lowest price from any seller, so only a fare already looked up counts.
-            out.price = fares.found.get(history[0].id) if len(tickets) == 1 else None
+            out.price = newer
+        elif newer is not None and current_id is not None and current_id != history[0].id:
+            # Back to flights an older check was made for, and the newest check found them too.
+            out.status, out.price, out.priced_at, out.fare = "ok", newer, history[0].created_at, None
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
     known = {

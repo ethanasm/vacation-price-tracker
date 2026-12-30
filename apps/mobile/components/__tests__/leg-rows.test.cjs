@@ -237,6 +237,17 @@ describe('LegRows', () => {
     assert.equal(shown(), false);
     TestRenderer.act(() => t.mock.timers.tick(2_000));
     assert.equal(shown(), true);
+    const picked = { ...withTicket({ status: 'pricing', price: null }), flight_basis_key: 'new' };
+    TestRenderer.act(() =>
+      r.update(
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(LegRows, { trip: picked, busyLegId: null, onPick() {}, onGrouping() {}, onRetry() {} }),
+        ),
+      ),
+    );
+    assert.equal(shown(), false);
     TestRenderer.act(() => r.unmount());
   });
 
