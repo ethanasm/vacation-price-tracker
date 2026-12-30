@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { useApiClient } from '@/lib/api/provider';
 import type { CurrentUser } from '@/lib/api/client';
@@ -15,6 +16,7 @@ import { SHEET_ORIENTATIONS } from './aurora/sheet-orientations';
 export function ThankYou(): React.JSX.Element | null {
   const { tokens } = useTheme();
   const c = tokens.color;
+  const insets = useSafeAreaInsets();
   const api = useApiClient();
   const { user } = useAuth();
   const [thanked, setThanked] = React.useState<{ userId: string; now: number } | null>(null);
@@ -27,8 +29,8 @@ export function ThankYou(): React.JSX.Element | null {
   React.useEffect(() => {
     const next = followLock(lock.current, user?.id, me?.locked, plan);
     lock.current = next.lock;
-    if (next.thank && user) setThanked({ userId: user.id, now: Date.now() });
-    else if (next.forget) setThanked(null);
+    if (next.forget) setThanked(null);
+    else if (next.thank && user) setThanked({ userId: user.id, now: Date.now() });
   }, [user, me?.locked, plan]);
 
   // Until the plan has been read again it still says locked, and there is nothing to show.
@@ -37,7 +39,12 @@ export function ThankYou(): React.JSX.Element | null {
   if (!text) return null;
   return (
     <Modal visible transparent animationType="fade" supportedOrientations={SHEET_ORIENTATIONS} onRequestClose={done}>
-      <View style={[styles.fill, { backgroundColor: c.scrim }]}>
+      <View
+        style={[
+          styles.fill,
+          { backgroundColor: c.scrim, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
+        ]}
+      >
         <GlassSurface
           testID="thank-you"
           style={[styles.dialog, { borderColor: c.ink, borderRadius: tokens.radius.panel }]}
@@ -58,7 +65,7 @@ export function ThankYou(): React.JSX.Element | null {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  fill: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
   dialog: { width: '100%', maxWidth: 420, maxHeight: '100%', borderWidth: 2, padding: 20, gap: 12 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   words: { gap: 12 },

@@ -25,7 +25,7 @@ export function followLock(
   if (!userId) return { lock: null, thank: false, forget };
   const mine = before?.userId === userId ? before : null;
   if (locked === undefined) return { lock: mine, thank: false, forget };
-  if (!locked) return { lock: { userId, locked, owing: false }, thank: mine?.locked === true && mine.owing === false, forget };
+  if (!locked) return { lock: { userId, locked, owing: undefined }, thank: mine?.locked === true && mine.owing === false, forget };
   // Coming back to the app reads the plan and the account side by side. An open plan is news of what comes next.
   return { lock: { userId, locked, owing: plan && !isOpen(plan) ? plan.payment_failed : mine?.owing }, thank: false, forget };
 }

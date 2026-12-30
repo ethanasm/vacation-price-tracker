@@ -409,7 +409,6 @@ describe("ThankYou", () => {
 
   it("doesn't thank someone for fixing a payment", async () => {
     await subscribe();
-    portal.mockResolvedValue("https://billing.example");
     plan.mockResolvedValue({ ...PLAN, state: "ended", payment_failed: true, store: "stripe" });
     const { unmount } = render(<SubscribeScreen />);
     await screen.findByRole("button", { name: "Fix payment" });
