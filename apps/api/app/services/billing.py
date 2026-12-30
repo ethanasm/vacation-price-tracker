@@ -193,6 +193,22 @@ def _from_apple(reported: dict[str, dict[str, Any]]) -> dict[bool, tuple[str, di
     return {bool(details.get("is_sandbox")): (name, details) for name, details in found}
 
 
+async def _given_back(bought: list[dict[str, Any]], reported: dict[str, dict[str, Any]]) -> set[str]:
+    """Those still alive in Stripe whose money was given back. Looked up only where that may have happened."""
+    news = [
+        datetime.fromisoformat(details["refunded_at"]).timestamp()
+        for details in reported.values()
+        if details.get("store") == "stripe" and details.get("refunded_at")
+    ]
+    found_refunded = set()
+    for found in bought:
+        # Of several, our row remembers only one refund. One bought since the news is not what was refunded.
+        suspect = len(bought) > 1 or any(found["created"] <= at for at in news)
+        if suspect and found["status"] not in stripe.OVER and await stripe.given_back(found["id"]):
+            found_refunded.add(found["id"])
+    return found_refunded
+
+
 async def _from_stripe(
     customer: str, reported: dict[str, dict[str, Any]], refunded: set[str]
 ) -> tuple[dict[str, Any] | None, list[str]]:
@@ -209,19 +225,9 @@ async def _from_stripe(
             raise
         # Erased in Stripe, which ends its subscriptions too.
         return None, []
-    news = [
-        datetime.fromisoformat(details["refunded_at"]).timestamp()
-        for details in reported.values()
-        if details.get("store") == "stripe" and details.get("refunded_at")
-    ]
-    alive = [found for found in everything if found["status"] not in stripe.OVER]
-    for found in alive:
-        # Of several, our row remembers only one refund. One bought since the news is not what was refunded.
-        suspect = len(alive) > 1 or any(found["created"] <= at for at in news)
-        if suspect and await stripe.given_back(found["id"]):
-            refunded = refunded | {found["id"]}
     # One whose first payment never went through was not bought.
     bought = [found for found in everything if found["status"] not in stripe.NEVER_PAID]
+    refunded = refunded | await _given_back(bought, reported)
     to_cancel = []
     for found in bought:
         if found["id"] not in refunded:
@@ -270,6 +276,12 @@ async def _cancel_refunded(user_id: uuid.UUID, subscription_ids: list[str]) -> b
     return True
 
 
+async def _last_paid_by(subscription_id: str, charge: dict[str, Any]) -> bool:
+    payments = await stripe.newest_payments(subscription_id)
+    paid_by = {payment.get(kind) for payment in payments for kind in stripe.REFUNDABLE} - {None}
+    return bool(paid_by & {charge["id"], charge.get("payment_intent")})
+
+
 async def _refund(session: AsyncSession, user_id: uuid.UUID, charge_id: str) -> None:
     """End what this charge paid for, if all of it was given back and it was the newest payment.
 
@@ -278,7 +290,7 @@ async def _refund(session: AsyncSession, user_id: uuid.UUID, charge_id: str) -> 
     user = await session.get(User, user_id)
     customer = user.stripe_customer_id if user else None
     charge = await stripe.charge(charge_id)
-    paid = []
+    paid: list[str] = []
     if customer and charge["refunded"]:
         try:
             everything = await stripe.subscriptions(customer, ended=True)
@@ -287,11 +299,7 @@ async def _refund(session: AsyncSession, user_id: uuid.UUID, charge_id: str) -> 
                 raise
             await _end_erased(session, user_id)
             return
-        for found in everything:
-            payments = await stripe.newest_payments(found["id"])
-            paid_by = {payment.get(kind) for payment in payments for kind in stripe.REFUNDABLE} - {None}
-            if paid_by & {charge["id"], charge.get("payment_intent")}:
-                paid.append(found["id"])
+        paid = [found["id"] for found in everything if await _last_paid_by(found["id"], charge)]
     if not paid:
         # Part of the money, or an earlier month's. We always give all of the last payment back, so look at it.
         logger.warning(
@@ -737,10 +745,11 @@ async def _find_country(session: AsyncSession, user_id: uuid.UUID, subscription_
     row.country = country
     await session.commit()
     if not sold_in(country):
-        # Behind a VPN, or with an address abroad. The sale stands, and somebody has to look at it.
+        # Behind a VPN, or with an address abroad. The sale stands, and somebody has to look at it: the
+        # row has the country, so the log needs no account.
         logger.error(
             "Sold to an address where the website doesn't sell",
-            extra={"event": "billing.checkout.not_sold_here", "user_id": str(user_id), "country": country},
+            extra={"event": "billing.checkout.not_sold_here", "country": country},
         )
 
 
