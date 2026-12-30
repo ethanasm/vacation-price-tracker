@@ -18,6 +18,7 @@ build/
 .github/
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
 coverage/
 
