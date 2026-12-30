@@ -207,8 +207,9 @@ export default function PrivacyPage() {
           <strong>Expo (app updates).</strong> The mobile app checks Expo&apos;s update service
           for a newer version when it starts. That check sends another random ID made for the app on
           that phone, which version and update it runs, and whether it is an iPhone or an Android
-          phone. If an error made the app crash, the next check also sends the error message, once
-          and cut to 1,024 characters. If an update failed to start, it sends that update&apos;s ID.
+          phone. If an error stopped the app while it was starting, the next check also sends the
+          error message, once and cut to 1,024 characters. If an update failed to start, it sends
+          that update&apos;s ID.
         </li>
         <li>
           <strong>Axiom (logs).</strong> The logs described above are sent to Axiom.
@@ -257,10 +258,11 @@ export default function PrivacyPage() {
       <h2>Tracking across other sites and apps</h2>
       <p>
         We don&apos;t follow you across other companies&apos; websites or apps, and we don&apos;t
-        buy data about you. All we hear about you from other companies is the sign-in and
-        subscription details described above. We also don&apos;t let other companies follow you
-        across sites from here: our website and mobile app contain no advertising or social network
-        code, and no code that follows you from one site or app to another.
+        buy data about you. Other companies tell us only what a feature here needs, such as your
+        sign-in, your subscription, and whether your phone can still get notifications. We also
+        don&apos;t let other companies follow you across sites from here: our website and mobile
+        app contain no advertising or social network code, and no code that follows you from one
+        site or app to another.
       </p>
       <p>
         That covers our own pages. Once a link or button takes you to another site, such as a

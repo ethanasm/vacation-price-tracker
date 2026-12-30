@@ -101,7 +101,7 @@ describe("privacy page", () => {
 
   it("says what the app's update check sends Expo, crash errors included", () => {
     render(<PrivacyPage />);
-    expect(screen.getByText(/the next check also sends the error message/)).toBeInTheDocument();
+    expect(screen.getByText(/the next check also sends the\s+error message/)).toBeInTheDocument();
   });
 
   it("covers what people in the EU and UK must be told", () => {
