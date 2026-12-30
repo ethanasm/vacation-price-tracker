@@ -1,5 +1,8 @@
 from typing import Any, Literal, NotRequired, TypedDict
 
+# Saved as the flights error of a trip that is not priced by ticket.
+NEEDS_TICKETS = "Flights are priced by ticket. Turn on the multi_city_trips flag."
+
 
 class FlightPrefsData(TypedDict):
     airlines: list[str]
@@ -67,8 +70,6 @@ class TripDetails(TypedDict):
     # payloads loaded before these existed; the activities look the owner up then.
     user_id: NotRequired[str]
     owner_exempt: NotRequired[bool]
-    # "searchapi" when it prices every flight and hotel; None or absent for the older providers.
-    price_source: NotRequired[str | None]
 
 
 class PriceTicketInput(TypedDict):
@@ -79,21 +80,6 @@ class PriceTicketInput(TypedDict):
 class LegBoardData(TypedDict):
     leg_id: str
     offers: list[dict[str, Any]]
-    # True when the board lists only the pick (Matrix searched with it pinned).
-    partial: bool
-
-
-class LoadLegBoardInput(TypedDict):
-    trip_id: str
-    leg_id: str
-    # Set when a price check loads the board before anyone opens the leg: the
-    # snapshot it saved. A load for a snapshot no longer the newest does nothing.
-    ahead_of: NotRequired[str]
-
-
-class LoadLegOneWayInput(TypedDict):
-    trip_id: str
-    leg_ids: list[str]
 
 
 class PriceTicketResult(TypedDict):
@@ -110,15 +96,12 @@ class PriceTicketResult(TypedDict):
     fares: NotRequired[dict[str, str]]
     # Who sells the ticket at this price and what it includes (schemas.TicketFare), from SearchApi.
     fare: NotRequired[dict[str, Any] | None]
-    # A round trip's legs as one-way tickets (services/two_tickets); absent when not found.
-    two_tickets: NotRequired[dict[str, Any]]
 
 
 class FareSweepInput(TypedDict):
     trip_id: str
     snapshot_id: str
     ticket_id: str
-    kind: str
 
 
 class FetchResult(TypedDict):
@@ -155,7 +138,7 @@ class SaveSnapshotInput(TypedDict):
 class PriceCheckAdmission(TypedDict):
     admitted: bool
     # Why the check was skipped: "provider_budget" when the owner has too few
-    # provider calls left today.
+    # searches left today.
     reason: str | None
 
 

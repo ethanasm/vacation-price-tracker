@@ -20,7 +20,6 @@ from app.middleware.rate_limit import (
     _get_rate_limit_identifier,
     _is_chat_message_path,
     _is_chat_path,
-    _is_refresh_trigger,
     _rate_limit_response,
     rate_limit_middleware,
 )
@@ -655,27 +654,6 @@ def test_is_chat_message_path():
     assert _is_chat_message_path("/v1/chat") is False
 
 
-def test_is_refresh_trigger_matches_refresh_all():
-    request = _make_request(method="POST", path="/v1/trips/refresh-all")
-    assert _is_refresh_trigger(request) is True
-
-
-def test_is_refresh_trigger_matches_per_trip_refresh():
-    request = _make_request(method="POST", path="/v1/trips/abc-123/refresh")
-    assert _is_refresh_trigger(request) is True
-
-
-def test_is_refresh_trigger_ignores_refresh_status():
-    # GET refresh-status must not be gated behind the Skiplagged breaker.
-    request = _make_request(method="GET", path="/v1/trips/refresh-status")
-    assert _is_refresh_trigger(request) is False
-
-
-def test_is_refresh_trigger_ignores_non_post():
-    request = _make_request(method="GET", path="/v1/trips/abc-123/refresh")
-    assert _is_refresh_trigger(request) is False
-
-
 # =============================================================================
 # Cost / abuse ceilings: _check_daily_ceilings
 # =============================================================================
@@ -732,23 +710,6 @@ async def test_global_paid_backstop_tripped_returns_503(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_global_skiplagged_budget_tripped_returns_503(monkeypatch):
-    async def allow_quota(*args, **kwargs):
-        return True, 1, 0
-
-    async def tripped(metric, limit, **kwargs):
-        return metric == "skiplagged_calls"
-
-    monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
-    monkeypatch.setattr(rate_limit_module, "is_global_budget_tripped", tripped)
-
-    request = _make_request(method="POST", path="/v1/trips/refresh-all")
-    result = await _check_daily_ceilings(request, "user:abc")
-    assert result is not None
-    assert result.status_code == 503
-
-
-@pytest.mark.asyncio
 async def test_ceilings_allow_when_under_all_limits(monkeypatch):
     async def allow_quota(*args, **kwargs):
         return True, 1, 0
@@ -757,7 +718,6 @@ async def test_ceilings_allow_when_under_all_limits(monkeypatch):
         return False
 
     monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
-    monkeypatch.setattr(rate_limit_module, "is_global_budget_tripped", not_tripped)
 
     request = _make_request(method="POST", path="/v1/chat/messages")
     assert await _check_daily_ceilings(request, "user:abc") is None
@@ -842,7 +802,6 @@ async def test_allowed_request_refunds_nothing(monkeypatch):
         refunded.append((identifier, resource))
 
     monkeypatch.setattr(rate_limit_module, "check_and_incr_daily_quota", allow_quota)
-    monkeypatch.setattr(rate_limit_module, "is_global_budget_tripped", not_tripped)
     monkeypatch.setattr(rate_limit_module, "release_daily_quota", mock_release)
 
     request = _make_request(method="POST", path="/v1/chat/messages")

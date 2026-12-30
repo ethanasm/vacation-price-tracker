@@ -61,9 +61,9 @@ Core fields query directly; folded fields use map syntax:
 
 ```
 ['vacation-price-tracker-prod']
-| where event == "skiplagged.request.retry"
-| extend tool = ['fields']['tool_name']
-| project _time, service, event, tool, status
+| where event == "searchapi.request.failed"
+| extend engine = ['fields']['engine']
+| project _time, service, event, engine, status
 ```
 
 The dataset and its `fields` map field must be provisioned on the Axiom side

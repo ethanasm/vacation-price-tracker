@@ -1,7 +1,4 @@
-"""Tests for SearchHotelsSkiplaggedTool.
-
-Tests follow the same pattern as test_search_flights_skiplagged.py.
-Target: 95%+ code coverage.
+"""Tests for SearchHotelsTool.
 """
 
 from __future__ import annotations
@@ -10,9 +7,9 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from app.clients.skiplagged import SkiplaggedConnectionError, SkiplaggedMCPError
+from app.clients.searchapi import SearchApiTransientError
 from app.schemas.hotel_search import HotelSearchHotel, HotelSearchResult
-from app.tools.search_hotels_skiplagged import SearchHotelsSkiplaggedTool
+from app.tools.search_hotels import SearchHotelsTool
 
 # =============================================================================
 # Fixtures
@@ -20,8 +17,8 @@ from app.tools.search_hotels_skiplagged import SearchHotelsSkiplaggedTool
 
 
 @pytest.fixture
-def mock_skiplagged_client():
-    """Create a mock SkiplaggedClient."""
+def client():
+    """Create a mock SearchApiClient."""
     return MagicMock()
 
 
@@ -38,7 +35,7 @@ def _make_hotel(
     review_rating: float = 8.5,
     price_per_night: str = "150.00",
     amenities: list[str] | None = None,
-    booking_link: str = "https://skiplagged.com/hotel/1001",
+    booking_link: str = "https://example.com/hotel/1001",
 ) -> HotelSearchHotel:
     return HotelSearchHotel(
         id=hotel_id,
@@ -55,7 +52,7 @@ def _make_hotel(
         amenities=amenities or ["Free WiFi", "Pool"],
         booking_link=booking_link,
         rooms=[],
-        provider="skiplagged",
+        provider="searchapi",
         raw_data=None,
     )
 
@@ -66,7 +63,7 @@ def _make_hotel_result(hotels=None, success=True, error=None) -> HotelSearchResu
         city="Paris",
         checkin="2026-06-15",
         checkout="2026-06-18",
-        provider="skiplagged",
+        provider="searchapi",
         total_results=len(hotels) if hotels else 0,
         currency="USD",
         success=success,
@@ -75,21 +72,21 @@ def _make_hotel_result(hotels=None, success=True, error=None) -> HotelSearchResu
 
 
 # =============================================================================
-# SearchHotelsSkiplaggedTool Tests
+# SearchHotelsTool Tests
 # =============================================================================
 
 
-class TestSearchHotelsSkiplaggedTool:
-    """Tests for SearchHotelsSkiplaggedTool."""
+class TestSearchHotelsTool:
+    """Tests for SearchHotelsTool."""
 
     def test_tool_attributes(self):
         """Test tool has correct name and description."""
-        tool = SearchHotelsSkiplaggedTool()
+        tool = SearchHotelsTool()
         assert tool.name == "search_hotels"
         assert len(tool.description) > 0
 
     @pytest.mark.asyncio
-    async def test_execute_success(self, mock_skiplagged_client, mock_db):
+    async def test_execute_success(self, client, mock_db):
         """Test successful hotel search with formatted output."""
         hotel = _make_hotel(
             name="Hotel Lumière",
@@ -97,13 +94,13 @@ class TestSearchHotelsSkiplaggedTool:
             review_rating=9.0,
             price_per_night="200.00",
             amenities=["Free WiFi", "Restaurant", "Spa"],
-            booking_link="https://skiplagged.com/hotel/lumiere",
+            booking_link="https://example.com/hotel/lumiere",
         )
-        mock_skiplagged_client.search_hotels = AsyncMock(
+        client.search_hotels = AsyncMock(
             return_value=_make_hotel_result(hotels=[hotel])
         )
 
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
         result = await tool.execute(
             args={
                 "city": "Paris",
@@ -117,7 +114,7 @@ class TestSearchHotelsSkiplaggedTool:
         assert result.success is True
         assert result.data is not None
         assert result.data["count"] == 1
-        assert result.data["provider"] == "skiplagged"
+        assert result.data["provider"] == "searchapi"
         assert result.data["city"] == "Paris"
         assert result.data["checkin"] == "2026-06-15"
         assert result.data["checkout"] == "2026-06-18"
@@ -127,13 +124,25 @@ class TestSearchHotelsSkiplaggedTool:
         assert h["star_rating"] == 4
         assert h["review_rating"] == 9.0
         assert h["price_per_night"] == "200.00"
-        assert h["booking_link"] == "https://skiplagged.com/hotel/lumiere"
+        assert h["booking_link"] == "https://example.com/hotel/lumiere"
         assert "Free WiFi" in h["amenities"]
 
     @pytest.mark.asyncio
-    async def test_execute_missing_required_params(self, mock_skiplagged_client, mock_db):
+    async def test_prices_for_several_rooms_say_they_are_for_one(self, client, mock_db):
+        """SearchApi has no rooms setting, so the assistant must not call one room's price the stay's."""
+        client.search_hotels = AsyncMock(return_value=_make_hotel_result(hotels=[_make_hotel()]))
+        dates = {"city": "Paris", "checkin": "2026-06-15", "checkout": "2026-06-18"}
+
+        two = await SearchHotelsTool(client=client).execute(args={**dates, "rooms": 2}, user_id="u", db=mock_db)
+        one = await SearchHotelsTool(client=client).execute(args=dates, user_id="u", db=mock_db)
+
+        assert two.data["note"] == "Prices are for one room. 2 rooms cost about 2 times as much."
+        assert "note" not in one.data
+
+    @pytest.mark.asyncio
+    async def test_execute_missing_required_params(self, client, mock_db):
         """Test error when required parameters are missing."""
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
 
         # Missing city
         result = await tool.execute(
@@ -163,13 +172,13 @@ class TestSearchHotelsSkiplaggedTool:
         assert "checkout" in result.error
 
     @pytest.mark.asyncio
-    async def test_execute_client_error(self, mock_skiplagged_client, mock_db):
-        """Test handling of SkiplaggedConnectionError."""
-        mock_skiplagged_client.search_hotels = AsyncMock(
-            side_effect=SkiplaggedConnectionError("Server unavailable")
+    async def test_execute_client_error(self, client, mock_db):
+        """Test handling of SearchApiTransientError."""
+        client.search_hotels = AsyncMock(
+            side_effect=SearchApiTransientError("Server unavailable")
         )
 
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
         result = await tool.execute(
             args={
                 "city": "Paris",
@@ -184,13 +193,13 @@ class TestSearchHotelsSkiplaggedTool:
         assert "Hotel search failed" in result.error
 
     @pytest.mark.asyncio
-    async def test_execute_empty_results(self, mock_skiplagged_client, mock_db):
+    async def test_execute_empty_results(self, client, mock_db):
         """Test handling of zero results returns success with empty list."""
-        mock_skiplagged_client.search_hotels = AsyncMock(
+        client.search_hotels = AsyncMock(
             return_value=_make_hotel_result(hotels=[])
         )
 
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
         result = await tool.execute(
             args={
                 "city": "NowhereCity",
@@ -206,13 +215,13 @@ class TestSearchHotelsSkiplaggedTool:
         assert result.data["hotels"] == []
 
     @pytest.mark.asyncio
-    async def test_execute_with_optional_params(self, mock_skiplagged_client, mock_db):
+    async def test_execute_with_optional_params(self, client, mock_db):
         """Test optional params are forwarded to the client."""
-        mock_skiplagged_client.search_hotels = AsyncMock(
+        client.search_hotels = AsyncMock(
             return_value=_make_hotel_result()
         )
 
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
         await tool.execute(
             args={
                 "city": "Paris",
@@ -228,7 +237,7 @@ class TestSearchHotelsSkiplaggedTool:
             db=mock_db,
         )
 
-        mock_skiplagged_client.search_hotels.assert_called_once_with(
+        client.search_hotels.assert_called_once_with(
             city="Paris",
             checkin="2026-06-15",
             checkout="2026-06-18",
@@ -240,13 +249,13 @@ class TestSearchHotelsSkiplaggedTool:
         )
 
     @pytest.mark.asyncio
-    async def test_execute_client_returns_failure(self, mock_skiplagged_client, mock_db):
+    async def test_execute_client_returns_failure(self, client, mock_db):
         """Test handling when client returns a failed HotelSearchResult."""
-        mock_skiplagged_client.search_hotels = AsyncMock(
+        client.search_hotels = AsyncMock(
             return_value=_make_hotel_result(success=False, error="City not found")
         )
 
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
         result = await tool.execute(
             args={
                 "city": "Paris",
@@ -261,15 +270,15 @@ class TestSearchHotelsSkiplaggedTool:
         assert "City not found" in result.error
 
     @pytest.mark.asyncio
-    async def test_execute_budget_exceeded_is_a_search_failure(self, mock_skiplagged_client, mock_db, caplog):
+    async def test_execute_budget_exceeded_is_a_search_failure(self, client, mock_db, caplog):
         """A spent budget reads as a failed search, not an unexpected error."""
         from app.core.errors import GlobalBudgetExceeded
 
-        mock_skiplagged_client.search_hotels = AsyncMock(
+        client.search_hotels = AsyncMock(
             side_effect=GlobalBudgetExceeded("daily ceiling reached")
         )
 
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
         with caplog.at_level("WARNING"):
             result = await tool.execute(
                 args={"city": "Paris", "checkin": "2026-06-15", "checkout": "2026-06-18"},
@@ -283,13 +292,13 @@ class TestSearchHotelsSkiplaggedTool:
         assert not any(r.exc_info for r in caplog.records)
 
     @pytest.mark.asyncio
-    async def test_execute_unexpected_error(self, mock_skiplagged_client, mock_db):
+    async def test_execute_unexpected_error(self, client, mock_db):
         """Test handling of unexpected exceptions."""
-        mock_skiplagged_client.search_hotels = AsyncMock(
+        client.search_hotels = AsyncMock(
             side_effect=RuntimeError("Unexpected failure")
         )
 
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
         result = await tool.execute(
             args={
                 "city": "Paris",
@@ -303,9 +312,9 @@ class TestSearchHotelsSkiplaggedTool:
         assert result.success is False
         assert "unexpected error" in result.error.lower()
 
-    def test_format_includes_hotel_details(self, mock_skiplagged_client):
+    def test_format_includes_hotel_details(self, client):
         """Test _format_results includes stars, review score, amenities."""
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
+        tool = SearchHotelsTool(client=client)
 
         result = tool._format_results(
             _make_hotel_result(
@@ -318,8 +327,7 @@ class TestSearchHotelsSkiplaggedTool:
                         amenities=["Pool", "Spa", "Free WiFi"],
                     )
                 ]
-            ),
-            "skiplagged",
+            )
         )
 
         h = result["hotels"][0]
@@ -329,42 +337,3 @@ class TestSearchHotelsSkiplaggedTool:
         assert h["price_per_night"] == "450.00"
         assert "Pool" in h["amenities"]
         assert "Spa" in h["amenities"]
-
-    @pytest.mark.asyncio
-    async def test_execute_mcp_base_error(self, mock_skiplagged_client, mock_db):
-        """Test handling of base SkiplaggedMCPError."""
-        mock_skiplagged_client.search_hotels = AsyncMock(
-            side_effect=SkiplaggedMCPError("Generic MCP error")
-        )
-
-        tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client)
-        result = await tool.execute(
-            args={
-                "city": "Paris",
-                "checkin": "2026-06-15",
-                "checkout": "2026-06-18",
-            },
-            user_id="test-user",
-            db=mock_db,
-        )
-
-        assert result.success is False
-        assert "Hotel search failed" in result.error
-
-async def test_hotels_come_from_searchapi_when_it_is_the_source(mock_skiplagged_client, mock_db, monkeypatch):
-    from app.clients.searchapi import SearchApiTransientError
-    from app.tools import search_hotels_skiplagged as module
-
-    async def source(_db):
-        return "searchapi"
-
-    monkeypatch.setattr(module, "price_source", source)
-    searchapi = MagicMock()
-    searchapi.search_hotels = AsyncMock(return_value=_make_hotel_result())
-    tool = SearchHotelsSkiplaggedTool(client=mock_skiplagged_client, searchapi=searchapi)
-    args = {"city": "Paris", "checkin": "2027-06-15", "checkout": "2027-06-20"}
-    result = await tool.execute(args, "user", mock_db)
-    assert result.success and result.data["provider"] == "searchapi"
-    mock_skiplagged_client.search_hotels.assert_not_called()
-    searchapi.search_hotels.side_effect = SearchApiTransientError("down")
-    assert (await tool.execute(args, "user", mock_db)).success is False

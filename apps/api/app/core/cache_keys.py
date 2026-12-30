@@ -10,27 +10,6 @@ class CacheKeys:
         """Key for idempotency token storage (24hr TTL)."""
         return f"idempotency:{key}"
 
-    # Price caching for rate limit management
-    @staticmethod
-    def price_cache(trip_id: str, date: str) -> str:
-        """Key for cached price lookup results."""
-        return f"price_cache:{trip_id}:{date}"
-
-    @staticmethod
-    def flight_cache(origin: str, destination: str, date: str) -> str:
-        """Key for flight search results."""
-        return f"flight:{origin}:{destination}:{date}"
-
-    @staticmethod
-    def hotel_cache(location: str, checkin: str, checkout: str) -> str:
-        """Key for hotel search results."""
-        return f"hotel:{location}:{checkin}:{checkout}"
-
-    @staticmethod
-    def matrix_api_key() -> str:
-        """Key for the ITA Matrix browser key read from its script bundle (24h TTL)."""
-        return "matrix:api_key"
-
     # User session management
     @staticmethod
     def user_session(user_id: str) -> str:
@@ -87,7 +66,7 @@ class CacheKeys:
 
     @staticmethod
     def global_budget(metric: str, day: str) -> str:
-        """Global per-UTC-day spend counter. metric in {'paid_usd', 'skiplagged_calls', 'kiwi_calls', 'fast_flights_calls'}."""
+        """Global per-UTC-day spend counter. metric is a counter name, such as 'searchapi_searches'."""
         return f"global_budget:{metric}:{day}"
 
     @staticmethod
@@ -143,7 +122,6 @@ class CacheTTL:
     """Centralized TTL constants (in seconds)."""
 
     IDEMPOTENCY = 86400  # 24 hours
-    PRICE_CACHE = 86400  # 24 hours
     SESSION = 3600  # 1 hour
     # Refresh-token TTL lives on settings.refresh_token_expire_seconds so the
     # Redis TTL always matches the JWT exp and cookie max_age.

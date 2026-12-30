@@ -204,37 +204,6 @@ async def test_global_budget_fails_open_on_redis_error(monkeypatch):
 
 
 # =============================================================================
-# is_global_budget_tripped
-# =============================================================================
-
-
-@pytest.mark.asyncio
-async def test_is_tripped_false_when_no_key(monkeypatch):
-    monkeypatch.setattr(quota._backend, "peek", AsyncMock(return_value=0))
-    assert await quota.is_global_budget_tripped("groq_tokens", 1000, now=NOON) is False
-
-
-@pytest.mark.asyncio
-async def test_is_tripped_false_under_limit(monkeypatch):
-    monkeypatch.setattr(quota._backend, "peek", AsyncMock(return_value=999))
-    assert await quota.is_global_budget_tripped("groq_tokens", 1000, now=NOON) is False
-
-
-@pytest.mark.asyncio
-async def test_is_tripped_true_over_limit(monkeypatch):
-    monkeypatch.setattr(quota._backend, "peek", AsyncMock(return_value=1001))
-    assert await quota.is_global_budget_tripped("groq_tokens", 1000, now=NOON) is True
-
-
-@pytest.mark.asyncio
-async def test_is_tripped_fails_open_on_redis_error(monkeypatch):
-    monkeypatch.setattr(
-        quota._backend, "peek", AsyncMock(side_effect=RuntimeError("redis down"))
-    )
-    assert await quota.is_global_budget_tripped("groq_tokens", 1000, now=NOON) is False
-
-
-# =============================================================================
 # Adapter configuration guarantees
 # =============================================================================
 
@@ -253,4 +222,4 @@ def test_governor_is_configured_for_prod_parity():
 
 def test_backend_does_not_own_the_shared_redis_client():
     """Closing vpt's Redis client is the app lifespan's job, not the adapter's."""
-    assert quota._backend._owns_client is False
+    assert quota.RedisBackend(quota.redis_client)._owns_client is False

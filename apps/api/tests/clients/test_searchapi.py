@@ -33,6 +33,12 @@ def load(name: str) -> dict:
     return json.loads((FIXTURES / f"{name}.json").read_text())
 
 
+@pytest.fixture(autouse=True)
+def real_searches(monkeypatch):
+    """Off, whatever the developer's own ``.env`` says."""
+    monkeypatch.setattr(settings, "mock_prices", False)
+
+
 class Wire:
     """Answers requests in order and records what was asked and charged."""
 
@@ -218,7 +224,7 @@ async def test_nothing_is_sent_past_the_apps_daily_limit_or_without_a_key(wire, 
 async def test_the_shared_search_shape_prices_round_trips_at_the_total(wire):
     sent = wire(load("rt0"))
     args = {"origin": "SFO", "destination": "LHR", "departure_date": "2027-06-10", "return_date": "2027-06-20"}
-    result = await SearchApiClient().search_flights_all(**args, adults=2, cabin="economy", sort="duration", limit=3)
+    result = await SearchApiClient().search_flights(**args, adults=2, cabin="economy", sort="duration", limit=3)
     assert (result.provider, result.is_round_trip, result.total_results, len(result.flights)) == ("searchapi", True, 5, 3)
     durations = [f.duration_minutes for f in result.flights]
     assert durations == sorted(durations) and sent.params["return_date"] == "2027-06-20"
@@ -290,3 +296,29 @@ def test_a_room_two_sellers_list_is_kept_once_at_its_lower_price():
 
     [room] = parse_rooms({"property": {"featured_offers": [offer(300), offer(250), offer(280)]}})
     assert room.price_total == Decimal(250)
+
+
+async def test_mock_prices_send_nothing_and_need_no_key(wire, monkeypatch):
+    asked = wire()
+    monkeypatch.setattr(settings, "mock_prices", True)
+    monkeypatch.setattr(settings, "searchapi_key", "")
+    client = SearchApiClient()
+    trip = {"origin": "SFO", "destination": "CDG", "departure_date": "2027-06-15"}
+
+    one_way = await client.search_flights(**trip, sort="price", limit=2)
+    assert [f.carrier_code for f in one_way.flights] == ["FR", "IB"] and one_way.total_results == 10
+    first = one_way.flights[1]
+    # Arrives at 05:45 the next day.
+    assert first.arrival_time.isoformat() == "2027-06-16T05:45:00" and first.duration_minutes == 885
+    assert first.stops == 2 and first.price_amount > 0
+
+    both_ways = await client.search_flights(**trip, return_date="2027-06-22", adults=2, max_stops="none")
+    assert both_ways.is_round_trip and all(f.stops == 0 and f.return_stops is None for f in both_ways.flights)
+
+    stay = {"city": "Paris", "checkin": "2027-06-15", "checkout": "2027-06-18"}
+    hotels = await client.search_hotels(**stay, rooms=2)
+    assert len(hotels.hotels) == 8 and all(h.price_total == h.price_per_night * 3 for h in hotels.hotels)
+    assert len((await client.search_hotels(**stay, limit=2, offset=1)).hotels) == 2
+
+    assert {one_way.provider, both_ways.provider, hotels.provider} == {"mock"}
+    assert asked.requests == [] and asked.charged == 0

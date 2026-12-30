@@ -1419,81 +1419,6 @@
         }
       }
     },
-    "/v1/app-settings": {
-      "get": {
-        "tags": [
-          "app-settings"
-        ],
-        "summary": "Get App Settings",
-        "description": "List every known app setting with its live value (admin users only).",
-        "operationId": "get_app_settings_v1_app_settings_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppSettingsResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/app-settings/{name}": {
-      "patch": {
-        "tags": [
-          "app-settings"
-        ],
-        "summary": "Update App Setting",
-        "description": "Set a known app setting's value (admin users only).\n\nPATCH (not PUT) so the browser call passes the API's deliberately pinned\nCORS method allowlist (GET/POST/PATCH/DELETE \u2014 see app.main).",
-        "operationId": "update_app_setting_v1_app_settings__name__patch",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Name"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AppSettingUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppSettingItem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/user-access": {
       "get": {
         "tags": [
@@ -1956,66 +1881,6 @@
         ],
         "title": "AlertAdjustment",
         "description": "How the trip's alert applies now that a side is bought.\n\nDerived at read time; the stored ``notification_prefs`` are unchanged. A\n``threshold_type`` of None means the alert is off. ``reason`` is display\ncopy, rendered verbatim."
-      },
-      "AppSettingItem": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "value": {
-            "type": "string",
-            "title": "Value"
-          },
-          "allowed_values": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Allowed Values"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "description",
-          "value",
-          "allowed_values"
-        ],
-        "title": "AppSettingItem"
-      },
-      "AppSettingUpdate": {
-        "properties": {
-          "value": {
-            "type": "string",
-            "title": "Value"
-          }
-        },
-        "type": "object",
-        "required": [
-          "value"
-        ],
-        "title": "AppSettingUpdate"
-      },
-      "AppSettingsResponse": {
-        "properties": {
-          "settings": {
-            "items": {
-              "$ref": "#/components/schemas/AppSettingItem"
-            },
-            "type": "array",
-            "title": "Settings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "settings"
-        ],
-        "title": "AppSettingsResponse"
       },
       "BulkDeleteResponse": {
         "properties": {
@@ -2812,7 +2677,7 @@
               }
             ],
             "title": "City",
-            "description": "Free-text city name sent to the Skiplagged hotel search (overrides destination airport)"
+            "description": "Free-text city name sent to the hotel search (overrides destination airport)"
           },
           "room_selection_mode": {
             "$ref": "#/components/schemas/RoomSelectionMode",
@@ -2954,16 +2819,6 @@
             ],
             "title": "Assumes Label"
           },
-          "partial": {
-            "type": "boolean",
-            "title": "Partial",
-            "default": false
-          },
-          "one_way_listed": {
-            "type": "boolean",
-            "title": "One Way Listed",
-            "default": false
-          },
           "options": {
             "items": {
               "$ref": "#/components/schemas/LegOptionOut"
@@ -2977,7 +2832,7 @@
           "created_at"
         ],
         "title": "LegBoard",
-        "description": "A leg's options from its newest check.\n\n``stale`` marks a return board priced with an outbound other than the one\nnow picked; ``assumes_label`` names the outbound it was priced with."
+        "description": "A leg's options from its newest check.\n\n``stale`` marks a board listed for an earlier flight other than the one\nnow picked; ``assumes_label`` names the flights it was listed for."
       },
       "LegIn": {
         "properties": {
@@ -3087,28 +2942,6 @@
             "type": "array",
             "title": "Segments"
           },
-          "one_way_price": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "One Way Price"
-          },
-          "separate_total": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Separate Total"
-          },
           "priced": {
             "anyOf": [
               {
@@ -3128,7 +2961,7 @@
           "price"
         ],
         "title": "LegOptionOut",
-        "description": "One flight on a leg's board, priced the way it would be booked.\n\n``price_kind`` is \"from\" (the cheapest ticket that includes this flight),\n\"total\" (the ticket with the other legs as assumed) or \"one_way\" (this\nflight alone; on a multi-city leg, a flight sold separately from the\nticket, listed below the one-ticket totals).\n\n``one_way_price`` is a one-ticket row's flight on its own, when the\none-way search listed it. ``separate_total`` is a one-way row's on a\ntwo-flight multi-city ticket: what both flights cost on two tickets, this\nfare plus the other flight's pick on its own (its one-way fare). It is\nabsent when the other flight has no pick or no one-way fare."
+        "description": "One flight on a leg's board, priced the way it would be booked.\n\n``price_kind`` is \"from\" (the cheapest ticket that includes this flight),\n\"total\" (the ticket with the other legs as assumed) or \"one_way\" (a\none-way ticket)."
       },
       "MobileTokenRequest": {
         "properties": {
@@ -4946,16 +4779,6 @@
             ],
             "title": "Status"
           },
-          "two_tickets": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TwoTicketFare"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "fare": {
             "anyOf": [
               {
@@ -4975,7 +4798,7 @@
           "status"
         ],
         "title": "TripTicketOut",
-        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now, and ``price`` is the fare the\nnewest boards already list for the current picks (absent when they list none).\n``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did. ``no_fare``: the\nflights are sold only at fares the trip's settings leave out, and ``fare``\nis the cheapest of those.\n\nA round trip's ``price`` is for one ticket. ``two_tickets`` is present only\nwhen two one-way tickets for the current picks (the cheapest flight where\nnothing is picked) cost less, or when no one ticket has these flights."
+        "description": "One ticket of a trip and its price today.\n\n``pricing``: a change is being priced now, and ``price`` is the fare the\nnewest check already found for the current picks (absent when it found none).\n``pending``: no check has priced\ntickets for this trip yet. Otherwise the status of the newest check that\npriced the current flights, or ``failed`` when none did. ``no_fare``: the\nflights are sold only at fares the trip's settings leave out, and ``fare``\nis the cheapest of those."
       },
       "TripUpdate": {
         "properties": {
@@ -5134,76 +4957,6 @@
         "type": "object",
         "title": "TripUpdate",
         "description": "Schema for updating an existing trip. All fields optional."
-      },
-      "TwoTicketFare": {
-        "properties": {
-          "total": {
-            "type": "string",
-            "title": "Total"
-          },
-          "savings": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Savings"
-          },
-          "flights": {
-            "items": {
-              "$ref": "#/components/schemas/TwoTicketFlight"
-            },
-            "type": "array",
-            "title": "Flights"
-          }
-        },
-        "type": "object",
-        "required": [
-          "total",
-          "flights"
-        ],
-        "title": "TwoTicketFare",
-        "description": "What a round trip's flights cost as two one-way tickets, from the newest check."
-      },
-      "TwoTicketFlight": {
-        "properties": {
-          "leg_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Leg Id"
-          },
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "price": {
-            "type": "string",
-            "title": "Price"
-          },
-          "carriers": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Carriers"
-          }
-        },
-        "type": "object",
-        "required": [
-          "leg_id",
-          "key",
-          "label",
-          "price"
-        ],
-        "title": "TwoTicketFlight",
-        "description": "One flight of a round trip on its own one-way ticket."
       },
       "UserAccessItem": {
         "properties": {

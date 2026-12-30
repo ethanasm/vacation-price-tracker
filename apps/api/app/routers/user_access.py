@@ -1,7 +1,6 @@
 """Who has an account, what they spent today, and the approve switch (admin users).
 
-The per-user sibling of ``app.routers.app_settings``: the Settings page lists
-every account with today's paid spend against the daily cap, and an admin can
+The Settings page lists every account with today's paid spend against the daily cap, and an admin can
 turn one account off or back on. Like the other Settings-page admin routes
 these authenticate with the normal user session, gate on ``ADMIN_EMAILS``, and
 live outside the CSRF-exempt ``/v1/admin/`` prefix.

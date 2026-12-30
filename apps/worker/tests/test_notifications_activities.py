@@ -1070,7 +1070,7 @@ def test_a_new_pick_compares_with_what_the_last_check_found_for_it():
 @pytest.mark.parametrize("changed", [None, "picks", "travelers"])
 async def test_any_drop_reads_the_last_check_at_the_new_picks_fare(session_factory, changed):
     from app.models.snapshot_ticket import SnapshotTicketFares
-    from app.services.ticket_fares import search_digest
+    from app.services.ticket_fares import search_digest, ticket_search
     from app.services.trip_legs import ensure_trip_legs, flight_basis_key, load_live
 
     _, trip_id = await _seed_trip(session_factory, threshold=Decimal("1"), notify_without_threshold=True)
@@ -1085,7 +1085,7 @@ async def test_any_drop_reads_the_last_check_at_the_new_picks_fare(session_facto
         trip.adults = 2 if changed == "travelers" else 1
         session.add(
             SnapshotTicketFares(
-                snapshot_id=first, ticket_id=shape.tickets[0].id, trip_id=trip_id, fares={"search": search_digest(1, {}), "": "1200", "A": "1500"}
+                snapshot_id=first, ticket_id=shape.tickets[0].id, trip_id=trip_id, fares={"search": ticket_search(search_digest(1, {})), "": "1200", "A": "1500"}
             )
         )
         shape.legs[0].picked_key = "A"
@@ -1212,8 +1212,8 @@ async def test_an_alert_about_other_nights_does_not_mute_a_threshold(session_fac
 @pytest.mark.parametrize("saved", [True, False], ids=["old fares saved", "check from before fares were saved"])
 @pytest.mark.parametrize("failed_first", [False, True])
 @pytest.mark.parametrize("any_drop", [False, True])
-async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_factory, any_drop, failed_first, saved):
-    """The last alert named two tickets' $1,162 (and a $100 hotel); one ticket then costs $1,353 with nothing moved."""
+async def test_the_switch_of_source_never_alerts_and_later_drops_do(session_factory, any_drop, failed_first, saved):
+    """The last alert named two tickets' $1,162 (and a $100 hotel); SearchApi then says $1,353 with nothing moved."""
     from app.models.snapshot_ticket import SnapshotTicketFares
     from app.services.ticket_fares import ticket_search
     from app.services.trip_legs import _basis_key, ensure_trip_legs, flight_basis_key
@@ -1235,11 +1235,11 @@ async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_
         await session.commit()
         old, new = _basis_key(shape, lambda _: ""), flight_basis_key(shape)
     assert old != new
-    checks = [(1162, old, "one_way"), (1353, new, "round_trip"), (1250, new, "round_trip")]
+    checks = [(1162, old, "s"), (1353, new, ticket_search("s")), (1250, new, ticket_search("s"))]
     if failed_first:
-        checks.insert(1, (None, new, "round_trip"))
+        checks.insert(1, (None, new, ticket_search("s")))
     alerted = []
-    for day, (fare, key, kind) in enumerate(checks):
+    for day, (fare, key, search) in enumerate(checks):
         sid = await _add_snapshot(
             session_factory,
             trip_id,
@@ -1251,7 +1251,7 @@ async def test_the_switch_to_one_ticket_never_alerts_and_later_drops_do(session_
         async with session_factory() as session:
             (await session.get(PriceSnapshot, sid)).flight_basis_key = key
             if day or saved:
-                fares = {"search": ticket_search("s", kind), **({} if fare is None else {"": str(fare)})}
+                fares = {"search": search, **({} if fare is None else {"": str(fare)})}
                 session.add(SnapshotTicketFares(snapshot_id=sid, ticket_id=ticket_id, trip_id=trip_id, fares=fares))
             await session.commit()
         if day:

@@ -14,7 +14,6 @@ from sqlmodel import SQLModel
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import models  # noqa: F401 - Import to register models
-from app.core.app_settings import ensure_app_settings
 from app.core.config import settings
 from app.core.errors import (
     AppError,
@@ -39,7 +38,6 @@ from app.middleware.request_log import RequestLogMiddleware
 from app.middleware.security_headers import security_headers_middleware
 from app.routers import (
     admin,
-    app_settings,
     auth,
     chat,
     device_tokens,
@@ -94,7 +92,6 @@ async def lifespan(app: FastAPI):
     try:
         async with AsyncSessionLocal() as session:
             await ensure_feature_flags(session)
-            await ensure_app_settings(session)
     except Exception as exc:
         logger.warning(
             "Feature-flag seeding skipped",
@@ -183,7 +180,6 @@ app.include_router(telemetry.router)
 app.include_router(admin.router)
 app.include_router(feature_flags.router)
 app.include_router(features.router)
-app.include_router(app_settings.router)
 app.include_router(user_access.router)
 
 

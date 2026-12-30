@@ -248,12 +248,6 @@ describe('LegRows', () => {
     assert.match(textOf(viewByTestID(r, 'leg-board-updating-1')), /Getting return prices for UA837/);
   });
 
-  it("puts a fallback source's tag with the ticket price", () => {
-    const { r } = render({ trip: withTicket({ status: 'ok', price: '1446.00', provider: 'skiplagged' }) });
-    assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /via Skiplagged today/);
-    assert.doesNotMatch(textOf(byTestID(r, 'leg-row-0')[0]), /Skiplagged/);
-  });
-
   it("shows a stale return's outbound, without the return's times or logos", () => {
     const stale = trip();
     stale.legs[1].board.stale = true;
@@ -405,23 +399,5 @@ describe('LegRows', () => {
     press(r, 'leg-row-0');
     assert.equal(byTestID(r, 'leg-option-flights-toggle-0-0').length, 0);
     assert.equal(byTestID(r, 'leg-option-flights-toggle-0-1').length, 0);
-  });
-
-
-  it('shows a cheaper pair of one-ways under the round trip price', () => {
-    const cheaper = trip();
-    const flight = (leg_id, label, price) => ({ leg_id, key: label, label, price, carriers: ['UA'] });
-    cheaper.tickets[0].two_tickets = {
-      total: '1246.00',
-      savings: '200.00',
-      flights: [flight('leg-0', 'UA837', '600.00'), flight('leg-1', 'UA838', '646.00')],
-    };
-    const { r, calls } = render({ trip: cheaper });
-    const note = textOf(viewByTestID(r, 'two-tickets-0'));
-    assert.match(note, /\$200 less on two tickets: \$1,246/);
-    assert.match(note, /United UA837 for \$600 and United UA838 for \$646, each booked one-way/);
-    press(r, 'track-two-tickets-0');
-    assert.deepEqual(calls.grouping, [['leg-1', true]]);
-    assert.equal(viewByTestID(render().r, 'two-tickets-0'), undefined);
   });
 });

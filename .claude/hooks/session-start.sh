@@ -172,8 +172,8 @@ elif [ -f "$PROJECT_DIR/.env.example" ]; then
   cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
   SECRET="$(openssl rand -hex 32 2>/dev/null || echo dev-secret-not-for-production)"
   sed -i "s|^SECRET_KEY=.*|SECRET_KEY=${SECRET}|" "$PROJECT_DIR/.env" 2>/dev/null || true
-  sed -i "s|^MOCK_SKIPLAGGED_API=.*|MOCK_SKIPLAGGED_API=true|" "$PROJECT_DIR/.env" 2>/dev/null || true
-  log "stubbed .env from .env.example (mock Skiplagged data, generated SECRET_KEY)."
+  sed -i "s|^MOCK_PRICES=.*|MOCK_PRICES=true|" "$PROJECT_DIR/.env" 2>/dev/null || true
+  log "stubbed .env from .env.example (made-up prices, generated SECRET_KEY)."
 else
   warn "no .env or .env.example found; api/worker containers may fail to start."
 fi

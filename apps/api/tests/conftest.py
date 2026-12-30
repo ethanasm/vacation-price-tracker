@@ -110,6 +110,7 @@ def _allow_all_quota_redis():
     `app.core.quota.redis_client` (or its `.eval`/`.get`) themselves.
     """
     import app.core.quota as quota_module
+    from mcp_budget_governor import MemoryBackend
 
     async def allow_all_eval(script, _numkeys, *args):
         # The budget Lua INCRBYs and returns [within, total]; the daily-quota Lua
@@ -121,10 +122,12 @@ def _allow_all_quota_redis():
     mock = MagicMock()
     mock.eval = AsyncMock(side_effect=allow_all_eval)
     mock.get = AsyncMock(return_value=None)  # global budget: never tripped
-    original = quota_module.redis_client
+    original, backend = quota_module.redis_client, quota_module._backend
     quota_module.redis_client = mock
+    # The daily counters start each test at zero.
+    quota_module._backend = MemoryBackend()
     yield
-    quota_module.redis_client = original
+    quota_module.redis_client, quota_module._backend = original, backend
 
 
 #: The user metered calls are billed to in tests that bind no subject of their own.

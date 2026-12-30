@@ -91,7 +91,7 @@ export interface DailyPricePoint {
 /**
  * Display names for the known flight providers, keyed by the provider marker
  * stored on each snapshot. The chart tooltip names the day's provider ("via
- * Kiwi"), so a failover stays findable without a legend.
+ * SearchApi"). Earlier sources stay listed for the snapshots they left.
  */
 export const PROVIDER_META: Record<string, { label: string }> = {
   skiplagged: { label: "Skiplagged" },

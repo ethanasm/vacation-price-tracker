@@ -1,5 +1,3 @@
-from typing import Literal
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +5,8 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     model_config = SettingsConfigDict(
+        # A missing setting's error must not print the others' values: they are secrets.
+        hide_input_in_errors=True,
         # Load env vars from real .env, then test overrides, then fall back to the example
         env_file=(".env", ".env.test", ".env.example"),
         env_file_encoding="utf-8",
@@ -64,22 +64,11 @@ class Settings(BaseSettings):
     groq_api_key: str
     groq_model: str = "openai/gpt-oss-120b"
 
-    # Skiplagged MCP (no auth required)
-    skiplagged_mcp_url: str = "https://mcp.skiplagged.com/mcp"
-    mock_skiplagged_api: bool = False  # Return mock data instead of calling Skiplagged MCP
-
-    # Kiwi.com MCP (no auth required) — alternative flight provider, selected at
-    # runtime via the `flight_provider` app setting (DB `app_settings` table).
-    kiwi_mcp_url: str = "https://mcp.kiwi.com/"
-
-    # fast-flights (Google Flights scraper) — third flight provider option.
-    # Optional outbound proxy for its requests (Google may block datacenter
-    # IPs); empty = direct.
-    fast_flights_proxy: str = ""
+    # Made-up prices instead of paid searches, for development and tests.
+    mock_prices: bool = False
 
     # SearchApi (searchapi.io): Google Flights and Google Hotels as JSON. Paid
     # per search; app/clients/searchapi.py charges each one before it is sent.
-    # Used when the `flight_provider` setting is "searchapi".
     searchapi_key: str = ""
     # Searches the whole app may make per UTC day. The Developer plan has 10,000
     # a month, and 31 days at 320 is 9,920.
@@ -94,11 +83,6 @@ class Settings(BaseSettings):
     temporal_address: str = "temporal:7233"
     temporal_namespace: str = "default"
     temporal_task_queue: str = "vacation-price-tracker-tasks"
-    # Which task queues this worker process serves: "all" (dev, tests, the e2e
-    # stack), "main" (every workflow and activity except ITA Matrix) or "matrix"
-    # (the Matrix queue only). Production runs a "main" worker and a "matrix"
-    # worker, the second on the host's network (infra/docker-compose.prod.yml).
-    worker_role: Literal["all", "main", "matrix"] = "all"
     daily_refresh_cron: str = "0 6 * * *"  # 06:00 UTC daily
     daily_health_cron: str = "0 7 * * *"  # 07:00 UTC daily — system health digest
     retry_failed_cron: str = "0 10,16 * * *"  # 10:00 and 16:00 UTC: trips whose last check failed
@@ -163,17 +147,6 @@ class Settings(BaseSettings):
     # Longest tool result re-sent to the model, in characters. The UI still
     # gets the full result.
     chat_tool_result_max_chars: int = 6000
-
-    # Free but bannable providers (Skiplagged, Kiwi, Google): calls per user per
-    # day, charged to the trip's owner whether a request or the daily cron made
-    # them. One full price check is about 30 calls.
-    provider_daily_calls_per_user: int = 600
-    # Share of the above that may go to Google (route insights, fast-flights),
-    # which is scraped from the home IP.
-    google_daily_calls_per_user: int = 40
-    # Outbounds per round-trip ticket whose returns are priced each day, so a new
-    # pick has a price history (0 turns it off). Each is one Google call.
-    pair_sweep_outbounds: int = 20
 
     # Outside account limits, for the percent-used log lines (app.core.limits).
     # They refuse nothing. Match them to what each console shows; 0 means the
@@ -247,11 +220,6 @@ class Settings(BaseSettings):
     def global_daily_usd_budget_micros(self) -> int:
         """Backstop for all paid APIs: every admitted user at their cap."""
         return self.max_users * self.user_daily_usd_cap_micros
-
-    @property
-    def global_daily_provider_call_budget(self) -> int:
-        """Backstop per free provider: every admitted user at their cap."""
-        return self.max_users * self.provider_daily_calls_per_user
 
     @property
     def cost_cap_exempt_emails_list(self) -> list[str]:

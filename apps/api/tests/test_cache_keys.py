@@ -5,9 +5,6 @@ from app.core.cache_keys import CacheKeys, CacheTTL
 
 def test_cache_key_builders():
     assert CacheKeys.idempotency("abc") == "idempotency:abc"
-    assert CacheKeys.price_cache("trip", "2024-01-01") == "price_cache:trip:2024-01-01"
-    assert CacheKeys.flight_cache("SFO", "HNL", "2024-01-01") == "flight:SFO:HNL:2024-01-01"
-    assert CacheKeys.hotel_cache("HNL", "2024-01-01", "2024-01-03") == "hotel:HNL:2024-01-01:2024-01-03"
     assert CacheKeys.user_session("user") == "session:user"
     assert CacheKeys.refresh_token("user") == "refresh_token:user"
     assert CacheKeys.refresh_token("user", "abc123") == "refresh_token:user:abc123"

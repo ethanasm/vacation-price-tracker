@@ -66,10 +66,6 @@ LIMITS: dict[str, LimitSpec] = {
     GROQ_SPEND_DAY: LimitSpec(divisor=1_000_000),
     EMAILS_DAY: LimitSpec(),
     EMAILS_MONTH: LimitSpec(window="month"),
-    "skiplagged_calls": LimitSpec(),
-    "kiwi_calls": LimitSpec(),
-    "fast_flights_calls": LimitSpec(),
-    "matrix_calls": LimitSpec(),
     "searchapi_searches": LimitSpec(),
 }
 

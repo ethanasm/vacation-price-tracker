@@ -16,7 +16,7 @@ relevant one before working in an app:**
 - [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md) — Next.js frontend (file naming, flight
   rendering, lockfile rule, debug-web).
 - [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) — FastAPI backend (owns the DB,
-  Skiplagged client, LLM/MCP tools, **`POST /v1/admin/sql`**, auth/CORS/CSRF).
+  SearchApi client, LLM/MCP tools, **`POST /v1/admin/sql`**, auth/CORS/CSRF).
 - [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) — Temporal workflows
   (PriceCheck/RefreshAll/Optimizer, post-fetch filtering).
 - [`apps/mobile/CLAUDE.md`](apps/mobile/CLAUDE.md) — Expo app (Expo Router screens,
@@ -53,10 +53,9 @@ If you intentionally scope work to one surface (e.g. ship web first, mobile foll
 ## Data Provider Strategy
 
 **One paid source: SearchApi** (searchapi.io), for every flight, multi-city
-ticket and hotel, on when the `flight_provider` setting is `searchapi`. Decided
-2026-12-29: one consistent source instead of a mix of free ones, with no backup.
-Everything under "Earlier sources" below is being removed in its own PR; don't
-build on it.
+ticket and hotel, through `clients/searchapi.py`. Decided 2026-12-29: one consistent source instead
+of a mix of free ones, with no backup. Skiplagged, Kiwi, fast-flights (Google) and
+ITA Matrix were removed; don't bring one back as a fallback.
 
 - **A price is a fare someone sells for exactly those flights**, on one ticket
   (`services/searchapi_pricing.py`): list flight by flight, then ask who sells
@@ -75,190 +74,55 @@ build on it.
   daily sweep of other combinations goes cheapest first and is bounded, so not
   every combination has a price every day.
 
-### Earlier sources
+**Which source a price came from.** Every `price_snapshots` row carries a
+`provider` marker, exposed on `/v1/trips/{id}` snapshots. New rows say
+`searchapi`; older ones name an earlier source, and the web and mobile charts name
+a day's source only in the tooltip ("via Kiwi"). Keep those labels, and the parsers
+in `services/offers.py` that read old snapshots, as long as old rows exist.
 
-**Hotels** come from the **Skiplagged MCP** (`https://mcp.skiplagged.com/mcp`) —
-a public endpoint, no API key, no documented rate limit
-(`search_hotels`/`search_hotels_all` + `get_hotel_details`).
+**Metadata is normalized at the source.** Fix a source's quirks in the API
+(`services/offers.py`, the client), so `/v1/*` presents one contract and web and
+mobile render fields as they are. Canonical example: `FlightSegment.flight_number`
+is always the full carrier-prefixed designator (`"AS3361"`); clients must not
+concatenate `carrier_code` with it (that renders "AS AS3361").
 
-**Flights** come from one of three providers, selected at runtime by the
-`flight_provider` app setting (DB `app_settings` table, values
-`skiplagged` | `kiwi` | `fast_flights`, changed via
-`PUT /v1/admin/settings/flight_provider` or the Settings-page three-way
-switch — no redeploy):
+**Per-ticket pricing.** A trip is ordered legs grouped into tickets (`trip_legs`,
+`trip_tickets`; a ticket is `one_way`, `round_trip` or `multi_city`).
+`price_ticket_activity` runs once per ticket and saves one `snapshot_ticket_prices`
+row per ticket and one `snapshot_leg_offers` board per leg; the clients show one
+row per flight with a saved pick. The `multi_city_trips` flag (default on) gates
+this: with it off no flight is priced, because a trip-level list shows prices the
+trip's fare settings may leave out. The hotel keeps updating.
 
-- **Skiplagged MCP** (default): chat tools use single-page `search_flights`;
-  the tracking worker uses `search_flights_all` (the first 100 results,
-  all Skiplagged serves). Flight numbers are parsed from the `id` string. Cabin is
-  supported natively via the `fareClass` argument
-  (`basic-economy`|`economy`|`premium`|`business`|`first`, default `economy`);
-  our `CabinClass` maps onto it in `CABIN_CLASS_TO_FARE_CLASS`.
-- **Kiwi.com MCP**: `https://mcp.kiwi.com/` — public, stateless, no API key.
-  Returns structured per-segment data (carrier, flight number, times,
-  durations, stops, cabin class). **Pagination is the one thing it genuinely
-  lacks** — no `limit`/`offset`/`page` argument, ~15 itineraries per search.
-  Sorting and stop filtering it *does* support (`sort`,
-  `max_sector_stopovers`, plus `select_airlines`/`exclude_airlines`); we apply
-  those in memory anyway, which is a missed optimization, not a limitation.
-  Added when Skiplagged's flight-search backend began returning sustained 429s
-  (July 2026).
-- **fast-flights** (Google Flights scraper via the `fast-flights` PyPI
-  fetcher + our extended page parser): no API key; one ranked page per query
-  (both page sections parsed), structured segments **with real flight
-  numbers**; round-trip searches list outbound options priced at the
-  round-trip total, so the tracking path adds a reverse one-way query and
-  attaches same-airline return options per offer (2 calls per round-trip
-  refresh). Optional `FAST_FLIGHTS_PROXY` env for its outbound requests.
-
-**Multi-city tickets** come from **ITA Matrix** (`apps/api/app/clients/ita_matrix.py`),
-the only free source that prices several slices as one ticket, the way a
-multi-city trip is booked. It is **unofficial**: the client calls the batch
-endpoint the `matrix.itasoftware.com` page itself calls, with the public
-browser key from the page's script bundle. No cookies and no bot-check token
-are sent; if Matrix starts asking for one, the answer is to stop, not to forge
-it. A Matrix failure marks the ticket failed. It is never priced from another
-provider, because no other free source sells the same ticket. One-way and
-round-trip tickets keep the `flight_provider` chain above. The
-`multi_city_trips` feature flag (default on) gates both the Matrix provider and
-the multi-city screens; with it off a multi-city trip's flights are paused and
-its hotel keeps updating. Matrix calls draw on the same per-user
-`PROVIDER_DAILY_CALLS_PER_USER` budget and their own `matrix_calls` global
-backstop. A manual live check, not run in CI:
-`PYTHONPATH=apps/api uv run python apps/api/scripts/check_matrix.py`
-(it charges no one and needs no Redis).
-
-Every `price_snapshots` row carries a `provider` marker naming the flight
-provider it was fetched from, exposed on `/v1/trips/{id}` snapshots. The web
-and mobile price charts plot plain day dots and name a day's provider only in
-the point's tooltip / scrub popup ("via Kiwi"). Per-provider marker shapes and a
-"Source" legend were dropped in 2026-12 to declutter trip detail.
-
-Client details: [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md).
-
-**Provider-specific metadata is normalized at the source.** Offer/segment
-metadata (flight numbers, carrier fields, durations, timestamps) can differ in
-shape between providers. Fix those differences in the API's provider mapping
-layer (`apps/api/app/services/offers.py` parsers + the clients) — or gate the
-handling by provider there when normalization isn't possible — so `/v1/*`
-schemas present ONE provider-agnostic contract. Never patch around a provider
-quirk in the web/mobile UI: clients render fields as-is. Canonical example:
-`FlightSegment.flight_number` is always the full carrier-prefixed designator
-(`"AS3361"`); clients must not concatenate `carrier_code` with it (that
-renders "AS AS3361").
-
-**Provider dispatch is centralized, and fails over.** Both call sites — the
-chat tool's single page and the worker's full tracking sweep — go through
-`search_flights()` in `apps/api/app/services/flight_provider.py`, which takes one
-provider-agnostic `FlightSearchRequest` and passes each provider only the
-arguments it accepts.
-
-With `failover=True` the `flight_provider` setting is the *preferred* provider,
-not the only one: a rate limit or transient failure moves down
-`failover_order()` (preferred first, then the rest) via
-[`provider-router`](https://pypi.org/project/provider-router/). A spend stop
-(`GlobalBudgetExceeded`, the user's own `DailyLimitReached`, or an unreachable
-meter) is route-terminal — the router aborts rather than spending more against
-the limit that just tripped. The exception is a used-up per-user **Google
-share**: it limits one provider, so it counts as a rate limit and fails over. **The tracking sweep opts
-in; the chat search does not** — the worker runs unattended overnight, while a
-chat user is right there and can ask again. The answering provider lands on
-`FlightSearchResult.provider` → `price_snapshots.provider`, so a failover is
-visible in the price history rather than looking like the market moved (and
-`evaluate_notifications_activity` suppresses the drop comparison across it).
-The clients are interface-compatible on their *results* but not their *inputs*
-(`CAPABILITIES` records the gaps; today all three honor cabin, so there are
-none), and such gaps are silent at the client boundary — a dropped constraint
-returns a price for a different question rather than an error. A constraint the active provider
-cannot honor is therefore logged as `flight_provider.constraint_dropped`
-(WARNING). Add a new provider's parameter set to `CAPABILITIES`, not to a call
-site.
-
-**Per-ticket pricing (`multi_city_trips`).** A trip is ordered legs grouped
-into tickets (`trip_legs`, `trip_tickets`; a ticket is `one_way`, `round_trip`
-or `multi_city`). With the `multi_city_trips` flag on (the default), a trip
-priced by ticket (`pricing_path = "legs"`) runs `price_ticket_activity` once
-per ticket instead of the trip-level fetch, saves one `snapshot_ticket_prices`
-row per ticket and one `snapshot_leg_offers` board per leg, and the clients
-show one row per flight with a saved pick. With the flag off, the worker
-prices the trip as before and the clients show the list of combinations; the
-legs, tickets and picks stay stored, unused, until it is turned back on.
-
-- A **one-way ticket** asks the `flight_provider` setting with failover, as the
-  trip-level fetch does.
-- A **round-trip ticket** asks Google (fast-flights) first, whatever
-  `flight_provider` says: the round-trip page prices outbounds `from`, and the
-  return list for the chosen outbound (picked, else the cheapest) prices each
-  return as the round-trip total. When Google fails it falls back to
-  Kiwi, not Skiplagged, whose round trips are two tickets or name no return
-  flight. Every price is a fare listed for exactly those
-  flights; a pick that is not listed is `pick_not_found`, never estimated.
-- **A round trip's price is one ticket.** Google and Skiplagged mix in two
-  one-way tickets added together, often $65 to $190 less and not sold as a round
-  trip. Google is asked to leave them out (`one_ticket=True`), Skiplagged's are
-  dropped by their mark, and Kiwi never says, so its price is labeled "may be
-  two tickets". The two-ticket price comes from two one-way searches instead
-  (Skiplagged, then Kiwi; no Google calls), and trip detail shows it apart, in
-  `tickets[].two_tickets`, when it is cheaper or no one ticket has the flights.
-  It never enters the total, the chart, the verdict or an alert
-  (`app/services/two_tickets.py`).
+- **A pick that is not listed is `pick_not_found`, never estimated.** A pick saved
+  under a partner's flight number (`LH6872` for `UA195`) reads that way too, since
+  SearchApi lists the operating number.
 - **Only like is compared with like.** A snapshot carries `flight_basis_key`
-  (sha256 over each ticket's picks, plus `ONE_TICKET_MARK` on a round trip, so
-  prices from before one-ticket pricing are a series of their own). Notifications, insights, the verdict and
-  the chart compare a day only with days that priced the same flights.
+  (sha256 over each ticket's picks and the source). Notifications, insights, the
+  verdict and the chart compare a day only with days that priced the same flights.
   Hotel-only thresholds ignore the key.
-- **Every fare found is kept, for every combination.** Each check saves all the
-  fares its searches listed (`snapshot_ticket_fares`), and a sweep after it adds
-  more pairs for Google round trips and two-flight Matrix tickets
-  (`PAIR_SWEEP_OUTBOUNDS`; see `apps/worker/CLAUDE.md`). A new pick therefore
-  shows its history at once: trip detail returns each earlier check that found
-  those flights at their fare and with the current key. Days that did not find
-  them are left out, never estimated (the chart line runs over them);
-  `flight_series_since` is the first day found. Only checks of the same search
-  count: the same travelers, cabin, stops and airlines (`search_digest`).
-- `apps/api/scripts/check_selected_outbound.py ORIGIN DEST DEPART RETURN` is a
-  manual live check (two Google calls, not run in CI) that the return list for
-  a selected outbound prices the pair at the outbound's round-trip price. Run it
-  after a fast-flights bump or when round-trip prices look wrong.
+- **Every fare looked up is kept** (`snapshot_ticket_fares`), and a sweep after the
+  check looks up more combinations (see `apps/worker/CLAUDE.md`), so a new pick
+  shows its history at once. Days that did not find those flights are left out,
+  never estimated (the chart line runs over them); `flight_series_since` is the
+  first day found. Only checks of the same search count: the same travelers,
+  cabin, stops, airlines and fare settings (`search_digest`).
 
-**`CAPABILITIES` describes the provider, not our client.** Verify against the
-provider's own tool schema before recording a `False`. Skiplagged was listed
-`cabin=False` for a day on the strength of *our client* not sending the
-parameter — it had supported `fareClass` all along, so every tracked trip was
-being priced in economy regardless of the user's choice. All three providers
-currently honor cabin.
-
-The same mistake was made three times, always the same way: read our client's
-signature, write it down as a fact about the provider. Skiplagged `cabin`
-(above); Skiplagged airlines (`preferredAirlines`/`excludedAirlines` exist);
-Kiwi sort/stops/airlines (`sort`, `max_sector_stopovers`, `select_airlines`,
-`exclude_airlines` all exist). Only two provider-side gaps survive contact with
-the actual schemas: Kiwi and fast-flights don't paginate, and Skiplagged's
-`sk_hotels_search` has no room-type/view filter. **Read `tools/list`, not our
-own code.**
-
-There is **no** response cache. `CacheKeys.flight_cache` / `hotel_cache` /
-`price_cache` and `CacheTTL.PRICE_CACHE` exist but have no call sites; this file
-previously claimed a 24-hour Redis cache was in place, which was never true.
-`MOCK_SKIPLAGGED_API=true` returns mock data in dev (takes precedence over the
-provider flag).
+Search results are not cached; only the route insights are, for 24 hours.
+`MOCK_PRICES=true` returns made-up prices in dev and tests.
 
 ## Core Architectural Patterns
 
 - **Saga Pattern (Temporal):** multi-step price fetches either complete or fail
   gracefully with automatic retries.
-- **Single Provider:** one `SkiplaggedClient` (`apps/api/app/clients/skiplagged.py`)
-  serves both chat tools and worker activities.
+- **Single source:** one `SearchApiClient` (`apps/api/app/clients/searchapi.py`)
+  serves both the chat tools and the worker's activities.
 - **Outbox Pattern:** notification events are handed off at-least-once via a
   dedicated activity.
 - **Idempotency:** `X-Idempotency-Key` required for `POST /v1/trips`, stored in
   Redis (24h TTL).
-- **Post-fetch filtering:** airline and room-type/view preferences are filtered
-  in-memory by the worker. Room type / view genuinely have no provider-side
-  equivalent (`sk_hotels_search` takes only city/dates/occupancy/paging).
-  **Airlines are a different story:** `sk_flights_search` exposes
-  `preferredAirlines` / `excludedAirlines`, so the in-memory airline filter is
-  a missed optimization rather than a necessity — we fetch and discard results
-  the API could have excluded. Details:
+- **Post-fetch filtering:** hotel star rating, room type and view preferences are
+  filtered in-memory by the worker. Details:
   [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md).
 
 ## Environment Configuration
@@ -267,10 +131,10 @@ Copy `.env.example` to `.env` (dev) and configure. For the self-hosted productio
 stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 
 **Required (MVP):** `DATABASE_URL`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`,
-`SECRET_KEY`, `GROQ_API_KEY`.
+`SECRET_KEY`, `GROQ_API_KEY`, `SEARCHAPI_KEY` (flight and hotel prices; or
+`MOCK_PRICES=true` in dev).
 
-**Optional:** `SKIPLAGGED_MCP_URL` (defaults to the public endpoint),
-`MOCK_SKIPLAGGED_API`, `SEARCHAPI_KEY` (flight and hotel prices, `SEARCHAPI_DAILY_SEARCHES`), `SMTP_*` (email),
+**Optional:** `SEARCHAPI_DAILY_SEARCHES`, `SMTP_*` (email),
 `ADMIN_QUERY_TOKEN`/`ADMIN_QUERY_DATABASE_URL` (admin SQL endpoint),
 `LANGFUSE_*` (LLM/MCP tracing).
 
@@ -282,18 +146,15 @@ redeploy) — not env vars. The worker looks for price drops when either
 notification flag is on, so push works with email off. Clients read the ones that change screens from
 `GET /v1/features`. Two more flags are kill switches that default to **on**:
 `chat` (assistant + AI insights summary) and `manual_refresh` (the refresh
-buttons and the chat refresh tool). String-valued operator settings (currently
-`flight_provider`) live in the sibling `app_settings` table
-(`app/core/app_settings.py`), same seeding/runtime-change model.
+buttons and the chat refresh tool). The `app_settings` table is unused since the
+`flight_provider` setting went away; a later migration can drop it.
 `MAX_TRIPS_PER_USER` (default 10) stays an env limit.
 
 **Cost ceilings are per user, with one shared exception.** One user may cost at most
 `USER_DAILY_USD_CAP` (default $0.50) per UTC day, summed over every paid API
 (Groq and SearchApi), enforced by the meter in `apps/api/app/core/spend.py`:
-reserve the call's worst case, settle to billed usage. Free but bannable
-providers (Skiplagged, Kiwi, Google) get per-user daily call budgets
-(`PROVIDER_DAILY_CALLS_PER_USER`, `GOOGLE_DAILY_CALLS_PER_USER`), charged to the
-trip's owner for the daily cron too. `MAX_USERS` caps accounts, so worst-case
+reserve the call's worst case, settle to billed usage. The daily cron's searches
+are charged to the trip's owner. `MAX_USERS` caps accounts, so worst-case
 spend is `MAX_USERS` x cap; the global breakers are backstops derived from that
 product, not knobs. The exception is `GROQ_DAILY_USD_LIMIT` (default $0.50), what
 the whole app may spend on Groq per UTC day, exempt accounts included: Groq's
@@ -367,7 +228,7 @@ carry `component=web.telemetry`).
 ```python
 logger = logging.getLogger(__name__)
 logger.info("Trip loaded", extra={"event": "activity.load_trip.ok", "trip_id": tid})
-logger.error("Fetch failed", exc_info=exc, extra={"event": "skiplagged.request.failed", "status": 503})
+logger.error("Fetch failed", exc_info=exc, extra={"event": "searchapi.request.failed", "status": 503})
 ```
 
 - **Levels:** `error` = real/terminal failures (terminal 4xx, unhandled
@@ -400,7 +261,7 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "skiplagged.request.f
 - **Metrics events** (`apps/api/app/metrics`, production only; same names in
   Showbook). `db.stats` (every 5 minutes, API only), `db.slow_query` (hourly, the
   10 statements that used the most time), `system.stats` (every 5 minutes per
-  process: `vpt-api`, `vpt-worker`, `vpt-worker-matrix`), `system.warning` (warn,
+  process: `vpt-api`, `vpt-worker`), `system.warning` (warn,
   once per `kind` and UTC day), `users.stats` and `feature.usage` (hourly).
   `metrics.failed` (warn, at most hourly) names the reading that failed. Counts
   only: never put an email, a name or a user id in one. Query times need
@@ -445,9 +306,7 @@ Detailed phase checklists live in the knowledge vault
 - Flight and hotel prices come from SearchApi alone (paid) and must be exact: no
   estimated fares, no second source.
 - SearchApi searches are shared by the whole app: `SEARCHAPI_DAILY_SEARCHES` a day.
-- Flight numbers are **not** structured fields; they're parsed from
-  provider text (see `apps/api/CLAUDE.md`).
-- Airline and room-type/view filtering require post-fetch processing in the worker.
+- Room-type and view filtering require post-fetch processing in the worker.
 - **Single root `pnpm-lock.yaml`** — run pnpm from the repo root; never generate
   `apps/web/pnpm-lock.yaml`.
 

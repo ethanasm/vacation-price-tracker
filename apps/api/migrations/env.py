@@ -47,6 +47,14 @@ if config.config_file_name is not None:
 # Target metadata for autogenerate
 target_metadata = SQLModel.metadata
 
+# Kept in the database without a model, until a migration of its own drops it.
+UNUSED_TABLES = {"app_settings"}
+
+
+def include_object(_object, name, type_, reflected, _compare_to) -> bool:
+    """Stop autogenerate from proposing to drop the unused tables."""
+    return not (type_ == "table" and reflected and name in UNUSED_TABLES)
+
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
@@ -62,6 +70,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        include_object=include_object,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -72,7 +81,7 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     """Run migrations using the provided connection."""
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, include_object=include_object)
 
     with context.begin_transaction():
         context.run_migrations()

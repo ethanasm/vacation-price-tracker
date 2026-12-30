@@ -1,7 +1,7 @@
 """The gates around the two expensive features, end to end over HTTP.
 
 Covers what a user (or a leaked session) can reach: the assistant's daily
-dollar cap and kill switch, manual refresh's provider budget, cooldown and kill
+dollar cap and kill switch, manual refresh's search budget, cooldown and kill
 switch, the refresh-all lock, the trip cap, and who gets an account at all.
 The meter itself is proven in `test_spend.py`.
 """
@@ -16,7 +16,7 @@ import pytest
 from app.core import admission, spend
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
-from app.core.constants import CookieNames, JWTClaims
+from app.core.constants import SEARCHAPI, CookieNames, JWTClaims
 from app.core.errors import DailyLimitReached, FeatureDisabled, GlobalBudgetExceeded, MeterUnavailable
 from app.core.feature_flags import FeatureFlags, is_feature_enabled, set_feature_flag
 from app.core.security import create_access_token
@@ -108,10 +108,11 @@ async def _use_up_dollars(subject: spend.Subject) -> None:
         await spend.reserve_paid("groq", settings.user_daily_usd_cap_micros)
 
 
-async def _use_up_provider_calls(subject: spend.Subject, leave: int = 0) -> None:
+async def _use_up_searches(subject: spend.Subject, leave: int = 0) -> None:
+    """Spend the user's day down to what ``leave`` SearchApi searches cost."""
+    price = spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
     with spend.bill_to(subject):
-        for _ in range(settings.provider_daily_calls_per_user - leave):
-            await spend.charge_provider_call("skiplagged")
+        await spend.reserve_paid(SEARCHAPI, settings.user_daily_usd_cap_micros - leave * price)
 
 
 def _new_trip(client, name: str) -> str:
@@ -340,11 +341,11 @@ async def test_refresh_trip_gives_the_cooldown_back_when_the_workflow_does_not_s
 async def test_manual_refresh_is_refused_when_the_user_cannot_afford_a_check(
     client_with_csrf, test_session, redis, workflows, route
 ):
-    """Fewer than 30 provider calls left today: 429, no workflow, no lock or cooldown taken."""
+    """Fewer searches left today than a check needs: 429, no workflow, no lock or cooldown taken."""
     subject = _sign_in(client_with_csrf, await _user(test_session, f"broke-{route}@example.com"))
     trip_id = _new_trip(client_with_csrf, "Broke Trip")
     await redis.delete(CacheKeys.trip_refresh_lock(trip_id))
-    await _use_up_provider_calls(subject, leave=spend.PRICE_CHECK_CALLS - 1)
+    await _use_up_searches(subject, leave=spend.PRICE_CHECK_SEARCHES - 1)
     path = f"/v1/trips/{trip_id}/refresh" if route == "one" else "/v1/trips/refresh-all"
 
     response = client_with_csrf.post(path)
@@ -401,11 +402,11 @@ async def test_creating_a_trip_survives_a_cooldown_that_cannot_be_written(
     assert workflows.price_check.await_count == 1
 
 
-async def test_exempt_user_is_not_held_to_the_provider_budget_but_keeps_the_cooldown(
+async def test_exempt_user_is_not_held_to_the_dollar_cap_but_keeps_the_cooldown(
     client_with_csrf, test_session, redis, workflows, monkeypatch
 ):
     monkeypatch.setattr(settings, "cost_cap_exempt_emails", "owner@example.com")
-    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 0)
+    monkeypatch.setattr(settings, "user_daily_usd_cap", 0)
     _sign_in(client_with_csrf, await _user(test_session, "owner@example.com"))
     trip_id = _new_trip(client_with_csrf, "Owner Trip")
 
@@ -562,13 +563,13 @@ async def test_trip_cap_is_checked_under_a_lock_on_the_users_row(test_session, r
     assert lock < count
 
 
-async def test_delete_and_recreate_cannot_buy_checks_past_the_provider_budget(
+async def test_delete_and_recreate_cannot_buy_checks_past_the_daily_cap(
     client_with_csrf, test_session, redis, workflows, monkeypatch
 ):
-    """The trip cap counts live trips, so the per-user provider budget is what bounds this loop.
+    """The trip cap counts live trips, so the per-user dollar cap is what bounds this loop.
 
     Each create starts a check; the worker's admission step (tested in the
-    worker suite) skips it once the owner has fewer than 30 calls left. Here:
+    worker suite) skips it once the owner can't pay for a whole check. Here:
     the API never gives the user more than the cap in live trips, and a manual
     refresh of a re-created trip is refused once the budget is spent.
     """
@@ -582,7 +583,7 @@ async def test_delete_and_recreate_cannot_buy_checks_past_the_provider_budget(
         if round_number < 2:
             assert client_with_csrf.delete(f"/v1/trips/{trip_id}").status_code == 204
 
-    await _use_up_provider_calls(subject)
+    await _use_up_searches(subject)
     await redis.delete(CacheKeys.trip_refresh_lock(trip_id))
     refused = client_with_csrf.post(f"/v1/trips/{trip_id}/refresh")
 

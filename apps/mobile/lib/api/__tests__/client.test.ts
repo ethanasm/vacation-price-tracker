@@ -416,58 +416,6 @@ test('setFeatureFlag PATCHes the encoded flag name with the enabled body', async
   assert.equal(flag.enabled, true);
 });
 
-test('listAppSettings GETs /v1/app-settings and returns the settings array', async () => {
-  let seenMethod = '';
-  const client = createApiClient({
-    baseUrl: 'https://api.test',
-    getToken: () => 'jwt',
-    refresh: async () => true,
-    fetchImpl: async (url, init) => {
-      assert.equal(String(url), 'https://api.test/v1/app-settings');
-      seenMethod = init?.method ?? '';
-      return jsonResponse({
-        settings: [
-          {
-            name: 'flight_provider',
-            description: 'Flight provider',
-            value: 'skiplagged',
-            allowed_values: ['skiplagged', 'kiwi', 'fast_flights'],
-          },
-        ],
-      });
-    },
-  });
-  const settings = await client.listAppSettings();
-  assert.equal(seenMethod, 'GET');
-  assert.equal(settings.length, 1);
-  assert.equal(settings[0].name, 'flight_provider');
-  assert.deepEqual(settings[0].allowed_values, ['skiplagged', 'kiwi', 'fast_flights']);
-});
-
-test('setAppSetting PATCHes the encoded setting name with the value body', async () => {
-  let seenUrl = '';
-  let seenBody = '';
-  const client = createApiClient({
-    baseUrl: 'https://api.test',
-    getToken: () => 'jwt',
-    refresh: async () => true,
-    fetchImpl: async (url, init) => {
-      seenUrl = String(url);
-      seenBody = String(init?.body);
-      return jsonResponse({
-        name: 'flight provider',
-        description: 'Flight provider',
-        value: 'fast_flights',
-        allowed_values: ['skiplagged', 'kiwi', 'fast_flights'],
-      });
-    },
-  });
-  const setting = await client.setAppSetting('flight provider', 'fast_flights');
-  assert.equal(seenUrl, 'https://api.test/v1/app-settings/flight%20provider');
-  assert.deepEqual(JSON.parse(seenBody), { value: 'fast_flights' });
-  assert.equal(setting.value, 'fast_flights');
-});
-
 test('concurrent 401s coalesce into a single refresh (single-flight)', async () => {
   let refreshCalls = 0;
   let refreshed = false;
@@ -833,55 +781,6 @@ test('pickFlight and setLegGrouping PATCH the leg and unwrap trip detail', async
     { url: 'https://api.test/v1/trips/t%201/legs/leg-0/pick', method: 'PATCH', body: { key: null } },
     { url: 'https://api.test/v1/trips/t%201/legs/leg-1/grouping', method: 'PATCH', body: { separate: true } },
   ]);
-});
-
-test('loadLegBoard POSTs to the leg board and tolerates a 202 empty body', async () => {
-  let seenUrl = '';
-  let seenMethod = '';
-  const client = createApiClient({
-    baseUrl: 'https://api.test',
-    getToken: () => 'jwt',
-    refresh: async () => true,
-    fetchImpl: async (url, init) => {
-      seenUrl = String(url);
-      seenMethod = init?.method ?? 'GET';
-      return new Response(null, { status: 202 });
-    },
-  });
-  await client.loadLegBoard('t 1', 'leg-1');
-  assert.equal(seenUrl, 'https://api.test/v1/trips/t%201/legs/leg-1/board');
-  assert.equal(seenMethod, 'POST');
-});
-
-test('loadLegBoard surfaces a 422 as ApiError', async () => {
-  const client = createApiClient({
-    baseUrl: 'https://api.test',
-    getToken: () => 'jwt',
-    refresh: async () => true,
-    fetchImpl: async () => jsonResponse({ title: 'Unprocessable', detail: 'Not a multi-city flight' }, 422),
-  });
-  await assert.rejects(
-    () => client.loadLegBoard('t1', 'leg-0'),
-    (err: unknown) => err instanceof ApiError && (err as ApiError).status === 422,
-  );
-});
-
-test('loadLegOneWay POSTs to the leg one-way route and tolerates a 202 empty body', async () => {
-  let seenUrl = '';
-  let seenMethod = '';
-  const client = createApiClient({
-    baseUrl: 'https://api.test',
-    getToken: () => 'jwt',
-    refresh: async () => true,
-    fetchImpl: async (url, init) => {
-      seenUrl = String(url);
-      seenMethod = init?.method ?? 'GET';
-      return new Response(null, { status: 202 });
-    },
-  });
-  await client.loadLegOneWay('t 1', 'leg-1');
-  assert.equal(seenUrl, 'https://api.test/v1/trips/t%201/legs/leg-1/one-way');
-  assert.equal(seenMethod, 'POST');
 });
 
 const PROBLEMS = 'https://vacation-price-tracker.dev/problems';

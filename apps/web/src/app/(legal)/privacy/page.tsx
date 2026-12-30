@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 // change to this page (and to LEGAL_LAST_UPDATED). Sources: routers/auth.py
 // (Google scope, cookies), core/prompts.py (what the chat sends to Groq),
 // core/telemetry.py + the clients (Langfuse), core/observability.py (Axiom),
-// clients/{searchapi,skiplagged,kiwi,fast_flights,ita_matrix}.py (search parameters),
+// clients/searchapi.py (search parameters),
 // worker activities/notifications.py (Resend, Expo push),
 // services/account_deletion.py (deletion).
 export default function PrivacyPage() {
@@ -116,11 +116,6 @@ export default function PrivacyPage() {
           for us. To price a trip we send a search: airports, dates, number of travelers, cabin,
           stops, preferred airlines, whether to leave out basic fares and the flights you picked;
           city, dates, guests and minimum star rating for hotels. Searches come from our server, not your device, and carry no name, email address or account ID.
-        </li>
-        <li>
-          <strong>Skiplagged, Kiwi.com, Google Flights and ITA Matrix (prices).</strong> The
-          sources we used before SearchApi, which we are phasing out. While one is in use it gets
-          the same kind of search, also without a name, email address or account ID.
         </li>
         <li>
           <strong>Resend (email).</strong> Sends price alerts to your email address. The email

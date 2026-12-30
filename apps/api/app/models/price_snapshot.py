@@ -46,8 +46,8 @@ class PriceSnapshot(SQLModel, table=True):
         default=None,
         sa_column=Column(JSON(none_as_null=True), nullable=True),
     )
-    # Which flight provider the snapshot's data was fetched from
-    # ("skiplagged" / "kiwi" / "fast_flights" / "skiplagged_mock"). Nullable:
+    # Where the snapshot's flight prices came from: "searchapi", or "skiplagged",
+    # "kiwi", "fast_flights" or "ita_matrix" before it. Nullable:
     # rows predating the column are backfilled from raw_data where possible.
     provider: str | None = Field(
         default=None,

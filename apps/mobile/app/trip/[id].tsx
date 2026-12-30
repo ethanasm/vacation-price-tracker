@@ -59,21 +59,14 @@ import {
 } from '@/lib/aurora';
 import { computePairVerdict, formatLocalShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import {
-  BOARD_POLL_MS,
-  BOARD_LOAD_TIMEOUT_MS,
-  boardLoadState,
   flightSeries,
   flightsLabel,
   allFlightsPicked,
   isPricing,
   pausedFlightsLine,
-  pruneBoardStarts,
   routeChain,
   separatedLeg as findSeparatedLeg,
   shownBasisKey,
-  shouldRequestBoard,
-  needsOneWayLoad,
-  oneWayLoadKey,
   priceCovers,
   ticketTripTotal,
   withPick,
@@ -497,76 +490,6 @@ function TripDetailBody({
   const saving = legChange.isPending ? legChange.variables : undefined;
   const rowsTrip = saving && saving.separate === undefined ? withPick(trip, saving.legId, saving.key ?? null) : trip;
 
-  // A multi-city leg's board fills in the background on request: opening a
-  // row whose board is partial or stale asks once, then the trip is
-  // re-read every 3 seconds until the board is whole, for up to 90 seconds.
-  const [boardStarts, setBoardStarts] = React.useState<Readonly<Record<string, number>>>({});
-  const [boardNow, setBoardNow] = React.useState(() => Date.now());
-  const ticketFor = (legId: string) => {
-    const leg = (trip.legs ?? []).find((l) => l.id === legId);
-    return { leg, ticket: (trip.tickets ?? []).find((t) => t.id === leg?.ticket_id) };
-  };
-  const requestBoard = (legId: string) => {
-    const startedAt = Date.now();
-    setBoardStarts((prev) => ({ ...prev, [legId]: startedAt }));
-    setBoardNow(startedAt);
-    api.loadLegBoard(trip.id, legId).catch(() => {
-      // Refused (Multi-city turned off, or not a multi-city leg): show the
-      // timed-out line at once, with its Try again.
-      setBoardStarts((prev) => ({ ...prev, [legId]: startedAt - BOARD_LOAD_TIMEOUT_MS }));
-    });
-  };
-  // Opening a leg of a multi-city ticket also lists every leg's flights sold
-  // separately (a few seconds), asked once per ticket and set of boards.
-  const [oneWayStarts, setOneWayStarts] = React.useState<Readonly<Record<string, number>>>({});
-  const oneWayAsked = React.useRef(new Set<string>());
-  const requestOneWay = (legId: string, ticketId: string, key: string) => {
-    oneWayAsked.current.add(key);
-    const startedAt = Date.now();
-    setOneWayStarts((prev) => ({ ...prev, [ticketId]: startedAt }));
-    setBoardNow(startedAt);
-    api.loadLegOneWay(trip.id, legId).catch(() => {
-      // The one-ticket list stands on its own; the line just goes away.
-      setOneWayStarts(({ [ticketId]: _gone, ...rest }) => rest);
-    });
-  };
-  const onOpenLeg = (legId: string) => {
-    const { leg, ticket } = ticketFor(legId);
-    const legs = trip.legs ?? [];
-    if (leg && ticket && needsOneWayLoad(ticket, legs) && !oneWayAsked.current.has(oneWayLoadKey(ticket, legs))) {
-      requestOneWay(legId, ticket.id, oneWayLoadKey(ticket, legs));
-    }
-    if (shouldRequestBoard(leg, ticket, boardStarts[legId] ?? null, Date.now())) requestBoard(legId);
-  };
-  // A board that came back complete is done loading: forget it, so a later
-  // check that leaves it partial again is asked for on the next open.
-  // Adjusted during render; pruneBoardStarts returns the same object once
-  // nothing is left to forget.
-  const prunedStarts = pruneBoardStarts(boardStarts, trip.legs ?? [], trip.tickets ?? []);
-  if (prunedStarts !== boardStarts) setBoardStarts(prunedStarts);
-  const boardLoads: Record<string, 'loading' | 'timed_out'> = {};
-  for (const [legId, startedAt] of Object.entries(boardStarts)) {
-    const { leg, ticket } = ticketFor(legId);
-    const state = leg ? boardLoadState(leg, ticket, startedAt, boardNow) : 'idle';
-    if (state !== 'idle') boardLoads[legId] = state;
-  }
-  // A ticket whose legs all list their one-way fares is done, and so is one past the timeout.
-  const oneWayLoading: Record<string, boolean> = {};
-  for (const [ticketId, startedAt] of Object.entries(oneWayStarts)) {
-    const ticket = (trip.tickets ?? []).find((t) => t.id === ticketId);
-    if (ticket && needsOneWayLoad(ticket, trip.legs ?? []) && boardNow - startedAt < BOARD_LOAD_TIMEOUT_MS) {
-      oneWayLoading[ticketId] = true;
-    }
-  }
-  const boardsLoading = Object.values(boardLoads).includes('loading') || Object.keys(oneWayLoading).length > 0;
-  React.useEffect(() => {
-    if (!boardsLoading) return;
-    const timer = setInterval(() => {
-      setBoardNow(Date.now());
-      void refreshTripDetail(queryClient, trip.id);
-    }, BOARD_POLL_MS);
-    return () => clearInterval(timer);
-  }, [boardsLoading, queryClient, trip.id]);
 
   const flightPrice = onTicketPath
     ? (ticketFlightPrice ?? 0)
@@ -947,10 +870,6 @@ function TripDetailBody({
             onPick={(legId, key) => legChange.mutate({ legId, key })}
             onGrouping={(legId, separate) => legChange.mutate({ legId, separate })}
             onRetry={onRefresh}
-            boardLoads={boardLoads}
-            onOpenLeg={onOpenLeg}
-            onRetryBoard={requestBoard}
-            oneWayLoading={oneWayLoading}
           />
         </View>
       ) : null}

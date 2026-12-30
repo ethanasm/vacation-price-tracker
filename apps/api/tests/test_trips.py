@@ -6,7 +6,6 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from app.clients.fast_flights_parser import ParsedPriceInsights, price_insights_to_json
 from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims, TripStatus
 from app.core.errors import PriceCheckWorkflowStartFailed
@@ -229,6 +228,7 @@ async def test_create_trip_rejects_when_limit_exceeded(client_with_csrf, test_se
     assert response_two.status_code == 400
     assert response_two.json()["detail"] == "Trip limit exceeded."
 
+
 @pytest.mark.asyncio
 async def test_create_trip_duplicate_idempotency(client_with_csrf, test_session, mock_redis, monkeypatch):
     user = await _create_user(test_session, email="dupe@example.com")
@@ -437,16 +437,14 @@ async def _detail_with_snapshot(client_with_csrf, test_session, mock_redis, monk
 
 @pytest.mark.asyncio
 async def test_trip_detail_returns_route_insights(client_with_csrf, test_session, mock_redis, monkeypatch):
-    insights = price_insights_to_json(
-        ParsedPriceInsights(
-            price_level="low",
-            price_level_code=1,
-            lowest_price=88,
-            typical_low=90,
-            typical_high=140,
-            history=[(date(2026, 10, 10), 120), (date(2026, 10, 11), 115)],
-        )
-    )
+    insights = {
+        "price_level": "low",
+        "price_level_code": 1,
+        "lowest_price": 88,
+        "typical_low": 90,
+        "typical_high": 140,
+        "history": [["2026-10-10", 120], ["2026-10-11", 115]],
+    }
     snap = await _detail_with_snapshot(
         client_with_csrf, test_session, mock_redis, monkeypatch, "ri@example.com", route_insights=insights
     )
@@ -1080,33 +1078,6 @@ async def test_trip_helpers_handle_missing_data(test_session):
     assert latest_snapshot is None
 
 
-def test_skiplagged_segment_id_parsing():
-    """Test parsing via canonical parse_flight_segments (was inline, now delegated)."""
-    from app.clients.skiplagged_parser import parse_flight_segments
-
-    # Standard 2-letter carrier codes
-    out, _ = parse_flight_segments("X-Y-2026-01-01-trip=AF81")
-    assert [(s.carrier_code, s.flight_number) for s in out] == [("AF", "81")]
-
-    out, _ = parse_flight_segments("X-Y-2026-01-01-trip=AC744")
-    assert [(s.carrier_code, s.flight_number) for s in out] == [("AC", "744")]
-
-    # Hidden-city marker stripped
-    out, _ = parse_flight_segments("X-Y-2026-01-01-trip=AF81~")
-    assert [(s.carrier_code, s.flight_number) for s in out] == [("AF", "81")]
-
-    # Alphanumeric carrier codes (e.g., F9 Frontier, 7C Jeju Air)
-    out, _ = parse_flight_segments("X-Y-2026-01-01-trip=F91094")
-    assert [(s.carrier_code, s.flight_number) for s in out] == [("F9", "1094")]
-
-    out, _ = parse_flight_segments("X-Y-2026-01-01-trip=7C123")
-    assert [(s.carrier_code, s.flight_number) for s in out] == [("7C", "123")]
-
-    # Invalid formats
-    out, _ = parse_flight_segments("no-trip-marker")
-    assert out == []
-
-
 def test_skiplagged_trip_segments_parsing():
     """Test parsing of full trip= portion of Skiplagged flight IDs."""
     # Single outbound segment
@@ -1659,6 +1630,7 @@ async def test_refresh_all_trips_reports_start_failure(client_with_csrf, test_se
     assert response.status_code == 502
     assert response.json()["detail"] == "Failed to start refresh workflow."
     mock_redis.delete.assert_awaited_once()
+
 
 @pytest.mark.asyncio
 async def test_refresh_status_returns_progress(client_with_csrf, test_session, mock_redis, monkeypatch):

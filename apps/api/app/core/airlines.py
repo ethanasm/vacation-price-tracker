@@ -1,7 +1,6 @@
 """Static IATA carrier-code -> display-name lookup.
 
-The Kiwi MCP returns per-segment carrier codes but no airline display names
-(Skiplagged returned names directly). This small table covers the carriers a
+Some stored prices carry airline codes without names. This small table covers the carriers a
 US/EU-focused vacation tracker realistically encounters; unknown codes fall
 back to the code itself so the UI never renders an empty airline label.
 """

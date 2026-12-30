@@ -1,4 +1,4 @@
-"""Normalized flight search schemas for external MCP providers."""
+"""Normalized flight search schemas."""
 
 from __future__ import annotations
 
@@ -58,18 +58,8 @@ class FlightSearchFlight(BaseModel):
     # Booking
     booking_link: str | None = Field(default=None, description="Deep link for booking")
 
-    separate_tickets: bool = Field(
-        default=False,
-        description="The provider says this price is several tickets added up (a round trip as two one-ways, say)",
-    )
-
-    return_unnamed: bool = Field(
-        default=False,
-        description="A round-trip price that starts 'from' this and names no return flight, so no exact fare",
-    )
-
     # Provider metadata
-    provider: str = Field(description="Data source provider (e.g., 'skiplagged')")
+    provider: str = Field(description="Data source provider (e.g., 'searchapi')")
     raw_data: dict | None = Field(default=None, description="Original response data for debugging")
 
 
@@ -124,7 +114,7 @@ def leg_stops(outbound: Any, return_stops: Any, *, round_trip: bool) -> dict[str
 
 
 class FlightSearchResult(BaseModel):
-    """Normalized flight search result from external MCP providers."""
+    """Normalized flight search result."""
 
     # Flight results
     flights: list[FlightSearchFlight] = Field(default_factory=list, description="List of flight offers")

@@ -17,7 +17,6 @@ export type PriceSnapshot = components['schemas']['PriceSnapshotResponse'];
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
-
 /**
  * IATA codes with a verified square logo on the Kiwi image CDN — the corpus
  * mirrors the API's carrier table (apps/api/app/core/airlines.py). Gating on
@@ -449,7 +448,7 @@ export interface ChartPoint {
 /**
  * Display names for the known flight providers, keyed by the provider marker
  * stored on each snapshot. The chart's scrub popup names the day's provider
- * ("via Kiwi"), so a failover stays findable without a legend. Mirrors
+ * ("via SearchApi"). Earlier sources stay listed for the snapshots they left. Mirrors
  * apps/web/src/lib/price-history.ts PROVIDER_META.
  */
 export const PROVIDER_META: Record<string, { label: string }> = {

@@ -22,11 +22,11 @@ import { useApiClient } from '@/lib/api/provider';
 import { useAuth } from '@/lib/auth';
 import { WEB_URL } from '@/lib/env';
 import { DELETE_CONFIRMATION, isDeleteConfirmed, legalLinks } from '@/lib/legal';
-import { AuroraCard, Button, Pictogram, SegmentedControl, SignBand, StatusChip } from '@/components/aurora';
+import { AuroraCard, Button, Pictogram, SignBand, StatusChip } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import { AdminUsersCard } from '@/components/admin-users-card';
-import type { AppSettingItem, FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
+import type { FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 import { usePushRegistration } from '@/components/push-registration';
 import { PushToggleRow } from '@/components/push-toggle-row';
@@ -39,14 +39,6 @@ function flagLabel(name: string): string {
   if (FLAG_LABELS[name]) return FLAG_LABELS[name];
   const spaced = name.replace(/_/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
-/** Humanize a snake_case setting value for display ("fast_flights" → "Fast Flights"). */
-function valueLabel(value: string): string {
-  return value
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
 }
 
 function SectionTitle({
@@ -96,68 +88,6 @@ function SectionCaption({ children }: { children: string }): React.JSX.Element {
   );
 }
 
-function SettingSegmentRow({
-  setting,
-  disabled,
-  onSelect,
-}: {
-  setting: AppSettingItem;
-  disabled: boolean;
-  onSelect: (value: string) => void;
-}): React.JSX.Element {
-  const { tokens } = useTheme();
-  const c = tokens.color;
-  return (
-    <View>
-      <Text style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}>
-        {flagLabel(setting.name)}
-      </Text>
-      <Text
-        style={{
-          color: c.muted,
-          fontFamily: tokens.font[500],
-          fontSize: 13,
-          marginTop: 2,
-        }}
-      >
-        {setting.description}
-      </Text>
-      <View style={styles.segmentGap}>
-        <SegmentedControl
-          accessibilityLabel={flagLabel(setting.name)}
-          disabled={disabled}
-          value={setting.value}
-          onChange={onSelect}
-          options={setting.allowed_values.map((value) => ({
-            value,
-            label: valueLabel(value),
-            testID: `settings-setting-${setting.name}-${value}`,
-          }))}
-        />
-      </View>
-    </View>
-  );
-}
-
-/** A group heading inside the Admin card: Providers, then Feature flags. */
-function AdminHeading({ children, spaced }: { children: string; spaced?: boolean }): React.JSX.Element {
-  const { tokens } = useTheme();
-  return (
-    <Text
-      accessibilityRole="header"
-      style={{
-        color: tokens.color.ink,
-        fontFamily: tokens.font[800],
-        fontSize: 15,
-        marginTop: spaced ? 18 : 4,
-        marginBottom: 2,
-      }}
-    >
-      {children}
-    </Text>
-  );
-}
-
 function AdminFlagsCard(): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -167,11 +97,6 @@ function AdminFlagsCard(): React.JSX.Element {
   const flagsQuery = useQuery({
     queryKey: ['feature-flags'],
     queryFn: () => api.listFeatureFlags(),
-  });
-
-  const settingsQuery = useQuery({
-    queryKey: ['app-settings'],
-    queryFn: () => api.listAppSettings(),
   });
 
   const mutation = useMutation({
@@ -189,20 +114,7 @@ function AdminFlagsCard(): React.JSX.Element {
     },
   });
 
-  const settingMutation = useMutation({
-    mutationFn: ({ name, value }: { name: string; value: string }) =>
-      api.setAppSetting(name, value),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<AppSettingItem[]>(['app-settings'], (current) =>
-        (current ?? []).map((setting) => (setting.name === updated.name ? updated : setting)),
-      );
-    },
-    onError: () => {
-      Alert.alert('Failed to update setting', 'Please try again.');
-    },
-  });
-
-  const busy = mutation.isPending || settingMutation.isPending;
+  const busy = mutation.isPending;
 
   return (
     <AuroraCard style={styles.card} testID="settings-admin-card">
@@ -210,30 +122,14 @@ function AdminFlagsCard(): React.JSX.Element {
       <SectionCaption>
         Operator feature flags — these change behavior for every user, instantly.
       </SectionCaption>
-      {flagsQuery.isError || settingsQuery.isError ? (
+      {flagsQuery.isError ? (
         <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13.5 }}>
           Failed to load feature flags.
         </Text>
-      ) : flagsQuery.isLoading || settingsQuery.isLoading ? (
+      ) : flagsQuery.isLoading ? (
         <ActivityIndicator color={c.ink} style={styles.cardSpinner} />
       ) : (
         <>
-          {(settingsQuery.data ?? []).length > 0 ? <AdminHeading>Providers</AdminHeading> : null}
-          {(settingsQuery.data ?? []).map((setting, index) => (
-            <View
-              key={setting.name}
-              style={index > 0 ? [styles.rowDivider, { borderTopColor: c.line }] : null}
-            >
-              <SettingSegmentRow
-                setting={setting}
-                disabled={busy}
-                onSelect={(value) => settingMutation.mutate({ name: setting.name, value })}
-              />
-            </View>
-          ))}
-          {(flagsQuery.data ?? []).length > 0 ? (
-            <AdminHeading spaced={(settingsQuery.data ?? []).length > 0}>Feature flags</AdminHeading>
-          ) : null}
           {(flagsQuery.data ?? []).map((flag, index) => (
             <View
               key={flag.name}
@@ -523,7 +419,6 @@ const styles = StyleSheet.create({
   cardSpinner: { marginVertical: 12 },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   rowDivider: { borderTopWidth: 2, marginTop: 12, paddingTop: 12 },
-  segmentGap: { marginTop: 10 },
   linkList: { marginTop: 8 },
   linkRow: {
     minHeight: 44,

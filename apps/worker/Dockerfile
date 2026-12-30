@@ -3,7 +3,7 @@ FROM python:3.15-slim AS base
 
 WORKDIR /app
 
-# Install curl (the worker calls Skiplagged MCP over HTTP — no system dependencies required)
+# Install curl (no other system dependencies required)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*

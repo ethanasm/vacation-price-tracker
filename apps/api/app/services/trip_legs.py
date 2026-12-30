@@ -25,7 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-from app.core.app_settings import SEARCHAPI, price_source
+from app.core.constants import SEARCHAPI
 from app.models.trip import Trip
 from app.models.trip_leg import TripLeg, TripTicket
 
@@ -56,8 +56,6 @@ class TripShape:
 
     legs: list[TripLeg]
     tickets: list[TripTicket]
-    # ``SEARCHAPI`` when it prices the trip now, else None.
-    source: str | None = None
 
     def legs_of(self, ticket_id: uuid.UUID) -> list[TripLeg]:
         return [leg for leg in self.legs if leg.ticket_id == ticket_id]
@@ -155,21 +153,11 @@ def picks_key(legs: Sequence[TripLeg]) -> str:
     return "|".join(leg.picked_key or "-" for leg in ordered)
 
 
-# Round trips were first priced from a Google page that mixes in two one-way
-# tickets; since 2026-12-29 they are priced as one ticket. The mark on their
-# basis key and on their fares' search keeps the two kinds of price apart.
+# Prices from before SearchApi are series of their own: a round trip's were
+# marked as one ticket from 2026-12-29, and the rest carry no mark.
 ONE_TICKET_MARK = ":one-ticket"
-
-
-# SearchApi prices the fare a trip's settings ask for, not the lowest one any
-# seller lists, so its prices are a series of their own for every ticket.
+# On every basis key and on every ticket's search now.
 SEARCHAPI_MARK = f":{SEARCHAPI}"
-
-
-def pricing_mark(kind: str, source: str | None = None) -> str:
-    if source == SEARCHAPI:
-        return SEARCHAPI_MARK
-    return ONE_TICKET_MARK if kind == "round_trip" else ""
 
 
 def _basis_key(shape: TripShape, mark: Callable[[str], str]) -> str:
@@ -179,13 +167,15 @@ def _basis_key(shape: TripShape, mark: Callable[[str], str]) -> str:
 
 def flight_basis_key(shape: TripShape) -> str:
     """Hash of the live tickets and their picks: the flights question a check prices now."""
-    return _basis_key(shape, lambda kind: pricing_mark(kind, shape.source))
+    return _basis_key(shape, lambda _: SEARCHAPI_MARK)
 
 
 def earlier_basis_keys(shape: TripShape) -> set[str]:
-    """The keys checks of these same flights had when they were priced another way."""
-    earlier = {_basis_key(shape, lambda _: ""), _basis_key(shape, pricing_mark)}
-    return earlier - {flight_basis_key(shape)}
+    """The keys checks of these same flights had before SearchApi priced them."""
+    return {
+        _basis_key(shape, lambda _: ""),
+        _basis_key(shape, lambda kind: ONE_TICKET_MARK if kind == "round_trip" else ""),
+    }
 
 
 async def load_live(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, TripShape]:
@@ -214,13 +204,11 @@ async def load_live(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> dic
         .scalars()
         .all()
     )
-    source = await price_source(session)
     shapes: dict[uuid.UUID, TripShape] = {}
     for trip_id in {leg.trip_id for leg in legs}:
         shapes[trip_id] = TripShape(
             legs=[leg for leg in legs if leg.trip_id == trip_id],
             tickets=[t for t in tickets if t.trip_id == trip_id],
-            source=source,
         )
     return shapes
 

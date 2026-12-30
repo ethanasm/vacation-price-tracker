@@ -1,4 +1,4 @@
-"""MCP tool for searching hotels through the active price source (SearchApi or Skiplagged)."""
+"""Chat tool for searching hotels through SearchApi."""
 
 from __future__ import annotations
 
@@ -8,12 +8,6 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.searchapi import SearchApiClient, SearchApiError, searchapi_client
-from app.clients.skiplagged import (
-    SkiplaggedClient,
-    SkiplaggedMCPError,
-    skiplagged_client,
-)
-from app.core.app_settings import SEARCHAPI, price_source
 from app.core.spend import BUDGET_STOP_ERRORS
 from app.schemas.hotel_search import HotelSearchResult
 from app.schemas.mcp import ToolResult
@@ -22,8 +16,8 @@ from app.tools.base import BaseTool
 logger = logging.getLogger(__name__)
 
 
-class SearchHotelsSkiplaggedTool(BaseTool):
-    """Search for hotels using the active price source.
+class SearchHotelsTool(BaseTool):
+    """Search for hotels.
 
     Returns hotel name, star rating, review score, nightly price,
     amenities, and booking links.
@@ -35,9 +29,8 @@ class SearchHotelsSkiplaggedTool(BaseTool):
         "nightly price, amenities, and booking links."
     )
 
-    def __init__(self, client: SkiplaggedClient | None = None, searchapi: SearchApiClient | None = None) -> None:
-        self._client = client or skiplagged_client
-        self._searchapi = searchapi or searchapi_client
+    def __init__(self, client: SearchApiClient | None = None) -> None:
+        self._client = client or searchapi_client
 
     async def execute(
         self,
@@ -45,7 +38,7 @@ class SearchHotelsSkiplaggedTool(BaseTool):
         user_id: str,
         db: AsyncSession,
     ) -> ToolResult:
-        """Execute hotel search via the active price source."""
+        """Execute hotel search."""
         city = args.get("city")
         checkin = args.get("checkin")
         checkout = args.get("checkout")
@@ -64,10 +57,8 @@ class SearchHotelsSkiplaggedTool(BaseTool):
         limit = args.get("limit", 75)
         offset = args.get("offset", 0)
 
-        through_searchapi = await price_source(db) == SEARCHAPI
-        client = self._searchapi if through_searchapi else self._client
         try:
-            result = await client.search_hotels(
+            result = await self._client.search_hotels(
                 city=city,
                 checkin=checkin,
                 checkout=checkout,
@@ -81,11 +72,11 @@ class SearchHotelsSkiplaggedTool(BaseTool):
             if not result.success:
                 return self.error(f"Hotel search failed: {result.error}")
 
-            formatted = self._format_results(result, SEARCHAPI if through_searchapi else "skiplagged")
-            if through_searchapi and rooms > 1:
+            formatted = self._format_results(result)
+            if rooms > 1:
                 formatted["note"] = f"Prices are for one room. {rooms} rooms cost about {rooms} times as much."
             return self.success(formatted)
-        except (SkiplaggedMCPError, SearchApiError) as e:
+        except SearchApiError as e:
             logger.warning(
                 "Hotel search failed: %s",
                 e,
@@ -117,7 +108,7 @@ class SearchHotelsSkiplaggedTool(BaseTool):
             return self.error(f"An unexpected error occurred: {e}")
 
     @staticmethod
-    def _format_results(result: HotelSearchResult, provider: str) -> dict[str, Any]:
+    def _format_results(result: HotelSearchResult) -> dict[str, Any]:
         """Format HotelSearchResult for LLM consumption."""
         hotels = []
         for h in result.hotels:
@@ -141,6 +132,6 @@ class SearchHotelsSkiplaggedTool(BaseTool):
             "city": result.city,
             "checkin": result.checkin,
             "checkout": result.checkout,
-            "provider": provider,
+            "provider": result.provider,
             "currency": result.currency,
         }
