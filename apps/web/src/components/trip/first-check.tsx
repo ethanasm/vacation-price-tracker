@@ -12,15 +12,18 @@ export function FirstCheck({
   history,
   trackFlights,
   checking,
+  lastCheckAt,
   onRetry,
 }: Readonly<{
   trip: Parameters<typeof firstCheckCopy>[0];
   history: Parameters<typeof firstCheckCopy>[1];
   trackFlights: boolean;
   checking: boolean;
+  /** When this page last had a check start, 0 if it hasn't. */
+  lastCheckAt: number;
   onRetry: () => void;
 }>) {
-  const { title, lines, canRetry } = firstCheckCopy(trip, history, { trackFlights, checking });
+  const { title, lines, canRetry } = firstCheckCopy(trip, history, { trackFlights, checking, lastCheckAt });
   return (
     <section className={styles.panel} data-testid="first-check" aria-busy={checking}>
       <Pictogram icon={Search} />

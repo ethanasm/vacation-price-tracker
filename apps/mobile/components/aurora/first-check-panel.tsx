@@ -11,17 +11,20 @@ export function FirstCheckPanel({
   history,
   trackFlights,
   checking,
+  lastCheckAt,
   onRetry,
 }: {
   trip: Parameters<typeof firstCheckCopy>[0];
   history: Parameters<typeof firstCheckCopy>[1];
   trackFlights: boolean;
   checking: boolean;
+  /** When this page last had a check start, 0 if it hasn't. */
+  lastCheckAt: number;
   onRetry: () => void;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
-  const { title, lines, canRetry } = firstCheckCopy(trip, history, { trackFlights, checking });
+  const { title, lines, canRetry } = firstCheckCopy(trip, history, { trackFlights, checking, lastCheckAt });
   return (
     <View
       testID={checking ? 'initial-fetch-indicator' : 'first-check-empty'}

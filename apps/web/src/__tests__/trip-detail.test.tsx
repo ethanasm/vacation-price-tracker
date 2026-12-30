@@ -2356,6 +2356,14 @@ describe("TripDetailPage", () => {
       expect(screen.queryByText("—")).not.toBeInTheDocument();
     });
 
+    it("says it is checking while an edited trip's new flights are priced", async () => {
+      load({ ...unpriced, tickets: [{ id: "t2", position: 0, kind: "round_trip", leg_ids: [], price: null, status: "pricing" }] }, [nothing]);
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      expect(await screen.findByTestId("first-check")).toHaveTextContent("Finding prices for");
+    });
+
     it("still says it is checking after a minute, for the first check and for Check again", async () => {
       jest.useFakeTimers();
       try {

@@ -153,9 +153,11 @@ export function airlineCode(text: string): string | null {
   if (/^(?=.*[A-Z])[A-Z0-9]{2}$/.test(code)) return code;
   const name = plain(text);
   if (!name) return null;
-  const exact = AIRLINES.find((airline) => plain(airline.name) === name);
+  const typed = text.trim().toLowerCase().replace(/\s+/g, " ");
+  const exact = AIRLINES.find((airline) => airline.name.toLowerCase() === typed);
   if (exact) return exact.code;
-  const found = searchAirlines(text);
+  // Without "Airlines", so "United Airlines" finds United, and "China" fits several.
+  const found = searchAirlines(name);
   return found.length === 1 ? found[0].code : null;
 }
 

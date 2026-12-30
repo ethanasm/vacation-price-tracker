@@ -52,7 +52,7 @@ import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
 import { FirstCheck } from "@/components/trip/first-check";
-import { noPriceYet } from "@/lib/first-check";
+import { isRechecking, noPriceYet, ticketIds } from "@/lib/first-check";
 import { LegRows } from "@/components/trip/leg-rows";
 import {
   arrivalDays,
@@ -1491,6 +1491,11 @@ export default function TripDetailPage({
     }
   };
 
+  // For the panel shown before the first price: when a check last started here,
+  // and the tickets the last finished one was for.
+  const [lastCheckAt, setLastCheckAt] = useState(0);
+  const [checkedIds, setCheckedIds] = useState<string | null>(null);
+
   const handleRefresh = async () => {
     if (!tripId) return;
     setIsRefreshing(true);
@@ -1498,6 +1503,7 @@ export default function TripDetailPage({
     try {
       const refreshResponse = await api.trips.refresh(tripId);
       const refreshGroupId = refreshResponse.data.refresh_group_id;
+      setLastCheckAt(Date.now());
       toast.success("Refresh started - prices will update automatically");
 
       // Poll refresh-status so we can surface upstream failures to the user.
@@ -1506,7 +1512,9 @@ export default function TripDetailPage({
       // "the fetch failed" vs. "the fetch found nothing".
       // With no price yet the page says a check is running, so wait for it to end.
       const waitMs = trip && noPriceYet(trip, priceHistory) ? INITIAL_FETCH_WINDOW_MS : undefined;
-      pollRefreshStatus(refreshGroupId, waitMs).catch(stopRefreshSpinner);
+      pollRefreshStatus(refreshGroupId, waitMs)
+        .then(() => trip && setCheckedIds(ticketIds(trip)))
+        .catch(stopRefreshSpinner);
     } catch (err) {
       const specific = refreshErrorCopy(err);
       if (specific) {
@@ -1616,7 +1624,9 @@ export default function TripDetailPage({
     // For as long as the check may still be running, so the page never says it
     // found nothing while it is still looking. Mobile's initialFetchPollBudgetMs.
     const remaining = INITIAL_FETCH_WINDOW_MS - Math.max(0, Date.now() - createdAt);
-    pollRefreshStatus(`price-check-${tripId}`, Math.max(remaining, 60_000)).catch(stopRefreshSpinner);
+    pollRefreshStatus(`price-check-${tripId}`, Math.max(remaining, 60_000))
+      .then(() => setCheckedIds(ticketIds(trip)))
+      .catch(stopRefreshSpinner);
   }, [isLoading, trip, priceHistory, tripId, pollRefreshStatus, stopRefreshSpinner]);
 
   const handleBack = useCallback(() => {
@@ -1999,7 +2009,8 @@ export default function TripDetailPage({
             trip={trip}
             history={priceHistory}
             trackFlights={trackFlights}
-            checking={isRefreshing}
+            checking={isRefreshing || isRechecking(trip, checkedIds)}
+            lastCheckAt={lastCheckAt}
             onRetry={handleRefresh}
           />
         ) : (

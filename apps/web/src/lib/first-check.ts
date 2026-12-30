@@ -20,7 +20,7 @@ interface FirstCheckTrip {
   flights_paused?: boolean | null;
   current_flight_price?: string | number | null;
   current_hotel_price?: string | number | null;
-  tickets?: { status?: string | null; price?: string | number | null }[] | null;
+  tickets?: { id?: string; status?: string | null; price?: string | number | null }[] | null;
 }
 
 interface FirstCheckSnapshot {
@@ -28,7 +28,7 @@ interface FirstCheckSnapshot {
   hotel_price?: string | number | null;
 }
 
-/** Creating a trip starts its first check, and the server allows the next one on demand this long after. */
+/** The server allows a check on demand this long after the last one it started, the trip's first included. */
 const RECHECK_AFTER_MS = 30 * 60_000;
 
 /**
@@ -44,6 +44,16 @@ export function noPriceYet(trip: FirstCheckTrip, history: FirstCheckSnapshot[]):
   return !(trip.tickets ?? []).some(
     (ticket) => ticket.price != null || ticket.status === "no_fare" || ticket.status === "pick_not_found",
   );
+}
+
+/** Names a trip's tickets, to tell which ones a finished check was for: an edited flight gets new ones. */
+export function ticketIds(trip: FirstCheckTrip): string {
+  return (trip.tickets ?? []).map((ticket) => ticket.id).join();
+}
+
+/** True while an edited trip's new check runs. `checkedIds` are the tickets a check has already ended for. */
+export function isRechecking(trip: FirstCheckTrip, checkedIds: string | null): boolean {
+  return (trip.tickets ?? []).some((ticket) => ticket.status === "pricing") && ticketIds(trip) !== checkedIds;
 }
 
 export interface FirstCheckCopy {
@@ -69,7 +79,12 @@ function dailyLine(prefs: FirstCheckTrip["notification_prefs"]): string {
 export function firstCheckCopy(
   trip: FirstCheckTrip,
   history: FirstCheckSnapshot[],
-  { trackFlights, checking, now = Date.now() }: { trackFlights: boolean; checking: boolean; now?: number },
+  {
+    trackFlights,
+    checking,
+    lastCheckAt = 0,
+    now = Date.now(),
+  }: { trackFlights: boolean; checking: boolean; lastCheckAt?: number; now?: number },
 ): FirstCheckCopy {
   if (checking) {
     const legs = trip.legs ?? [];
@@ -88,12 +103,16 @@ export function firstCheckCopy(
       canRetry: false,
     };
   }
-  const created = Date.parse(trip.created_at ?? "");
-  const canRetry = !Number.isFinite(created) || now - created >= RECHECK_AFTER_MS;
+  const lastStart = Math.max(Date.parse(trip.created_at ?? "") || 0, lastCheckAt);
+  const canRetry = now - lastStart >= RECHECK_AFTER_MS;
   // A check that saved itself with no failed ticket did look, and nothing fit.
   const looked = history.length > 0 && !(trip.tickets ?? []).some((ticket) => ticket.status === "failed");
-  const line = looked
-    ? "Nothing we found fits this trip. Try fewer filters, or check the dates and airports."
-    : "The last check didn't finish. We'll try again on our own, so there's nothing to fix.";
-  return { title: "No prices yet", lines: looked ? [line, "We look again every day."] : [line], canRetry };
+  // Otherwise it may have broken, or found no flights at all: the server doesn't say which.
+  const lines = looked
+    ? ["Nothing we found fits this trip. Try fewer filters, or check the dates and airports.", "We look again every day."]
+    : [
+        "The last check didn't get a price. We'll try again on our own.",
+        "If this keeps happening, try fewer filters, or check the dates and airports.",
+      ];
+  return { title: "No prices yet", lines, canRetry };
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstCheckCopy, noPriceYet } from '../first-check';
+import { firstCheckCopy, isRechecking, noPriceYet, ticketIds } from '../first-check';
 
 const TRIP = {
   status: 'active',
@@ -47,8 +47,8 @@ test('the promise matches the alert', () => {
 
 test('after a check ends, it says whether nothing fit or the check broke', () => {
   assert.match(firstCheckCopy(TRIP, [EMPTY], ENDED).lines[0], /Nothing we found fits/);
-  assert.match(firstCheckCopy(TRIP, [], ENDED).lines[0], /didn't finish/);
-  assert.match(firstCheckCopy({ ...TRIP, tickets: [{ status: 'failed' }] }, [EMPTY], ENDED).lines[0], /didn't finish/);
+  assert.match(firstCheckCopy(TRIP, [], ENDED).lines[0], /didn't get a price/);
+  assert.match(firstCheckCopy({ ...TRIP, tickets: [{ status: 'failed' }] }, [EMPTY], ENDED).lines[0], /didn't get a price/);
   assert.match(firstCheckCopy({ ...TRIP, status: 'PAUSED' }, [], ENDED).lines[0], /next daily check/);
 });
 
@@ -58,6 +58,8 @@ test('it offers another check only once the server would take it', () => {
   assert.equal(at('2027-05-01T11:45:00Z'), false);
   assert.equal(at('2027-05-01T11:30:00Z'), true);
   assert.equal(firstCheckCopy(TRIP, [], ENDED).canRetry, true);
+  // A retry starts the wait again.
+  assert.equal(firstCheckCopy(TRIP, [], { ...ENDED, now, lastCheckAt: now - 60_000 }).canRetry, false);
   assert.equal(firstCheckCopy({ ...TRIP, status: 'PAUSED' }, [], ENDED).canRetry, false);
 });
 
@@ -72,4 +74,12 @@ test('a trip is unpriced until a check has a price, a purchase, or something to 
   for (const status of ['no_fare', 'pick_not_found']) {
     assert.equal(noPriceYet({ ...TRIP, tickets: [{ status, price: null }] }, [EMPTY]), false, status);
   }
+});
+
+test('an edited trip is being checked again until a check ends for its new tickets', () => {
+  const edited = { ...TRIP, tickets: [{ id: 'new', status: 'pricing' }] };
+  assert.equal(isRechecking(edited, null), true);
+  assert.equal(isRechecking(edited, 'old'), true);
+  assert.equal(isRechecking(edited, ticketIds(edited)), false);
+  assert.equal(isRechecking({ ...TRIP, tickets: [{ id: 'new', status: 'failed' }] }, null), false);
 });

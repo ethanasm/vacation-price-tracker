@@ -8,6 +8,9 @@ test('finds an airline by name, part of a name, or code', () => {
     ['United Airlines', 'UA'],
     ['american airlines', 'AA'],
     ['delt', 'DL'],
+    ['delta air lines', 'DL'],
+    ['china airlines', 'CI'],
+    ['singapore airlines', 'SQ'],
     ['as', 'AS'],
     ['jet blue', 'B6'],
     ['japan air', 'JL'],
@@ -22,7 +25,7 @@ test('finds an airline by name, part of a name, or code', () => {
   ]) {
     assert.equal(airlineCode(typed), code, typed);
   }
-  for (const typed of ['', '  ', 'qwerty', '12', 'a', 'air', 'virgin', 'south']) assert.equal(airlineCode(typed), null, typed);
+  for (const typed of ['', '  ', 'qwerty', '12', 'a', 'air', 'virgin', 'south', 'china']) assert.equal(airlineCode(typed), null, typed);
 });
 
 test('lists the best match first, leaves out picked ones, and stops at five', () => {

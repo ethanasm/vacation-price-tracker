@@ -34,7 +34,7 @@ import { OnSignProvider } from '@/components/aurora/sign-band';
 import { PriceChart } from '@/components/aurora/price-chart';
 import { alertPrice } from '@/lib/chart-scale';
 import { SettingsCog } from '@/components/aurora/settings-cog';
-import { noPriceYet } from '@/lib/first-check';
+import { isRechecking, noPriceYet, ticketIds } from '@/lib/first-check';
 import { FirstCheckPanel } from '@/components/aurora/first-check-panel';
 import { PairSide, PairTotalHero } from '@/components/aurora/pair-total-hero';
 import { PairVerdictCard } from '@/components/aurora/pair-verdict-card';
@@ -128,6 +128,10 @@ export default function TripDetailScreen(): React.JSX.Element {
   // failed or ended — stops the fetching indicator and the snapshot poll. A run
   // can end without saving a snapshot, so waiting further is pointless.
   const [initialFetchEnded, setInitialFetchEnded] = React.useState(false);
+  // For the panel shown before the first price: when a check last started here,
+  // and the tickets the last finished one was for.
+  const [lastCheckAt, setLastCheckAt] = React.useState(0);
+  const [checkedIds, setCheckedIds] = React.useState<string | null>(null);
 
   const features = useFeatures();
   const query = useQuery<TripDetailResponse>({
@@ -165,12 +169,14 @@ export default function TripDetailScreen(): React.JSX.Element {
   // lists refetch with the trip (awaited: the trip itself).
   const afterPriceCheck = React.useCallback(() => invalidateTrip(queryClient, id as string), [queryClient, id]);
   const unpriced = Boolean(query.data && noPriceYet(query.data.trip, query.data.price_history ?? []));
+  const tripTickets = query.data ? ticketIds(query.data.trip) : null;
   const handleRefresh = React.useCallback(async () => {
     if (!id || refreshInFlightRef.current) return;
     refreshInFlightRef.current = true;
     setIsRefreshing(true);
     try {
       const { refresh_group_id } = await api.refreshTrip(id);
+      setLastCheckAt(Date.now());
       const outcome = await pollRefreshStatus(refresh_group_id, {
         getStatus: (gid) => api.getRefreshStatus(gid),
         isAborted: () => abortedRef.current,
@@ -181,6 +187,7 @@ export default function TripDetailScreen(): React.JSX.Element {
       // checkpoint, so an unmount during the final getStatus can still return
       // a settled outcome — don't pop a global Alert over another screen.
       if (outcome.kind === 'aborted' || abortedRef.current) return;
+      setCheckedIds(tripTickets);
       if (outcome.kind === 'failed') {
         Alert.alert(
           'Price refresh failed',
@@ -205,7 +212,7 @@ export default function TripDetailScreen(): React.JSX.Element {
       refreshInFlightRef.current = false;
       if (!abortedRef.current) setIsRefreshing(false);
     }
-  }, [id, api, afterPriceCheck, unpriced]);
+  }, [id, api, afterPriceCheck, unpriced, tripTickets]);
 
   // The initial PriceCheckWorkflow (started server-side by trip creation with
   // the deterministic id `price-check-<tripId>`) raises on fetch errors and
@@ -226,6 +233,7 @@ export default function TripDetailScreen(): React.JSX.Element {
         maxPollMs: initialFetchPollBudgetMs(tripData.trip),
       });
       if (outcome.kind === 'aborted' || abortedRef.current) return;
+      setCheckedIds(ticketIds(tripData.trip));
       if (outcome.kind === 'failed') {
         setInitialFetchEnded(true);
         Alert.alert(
@@ -294,6 +302,8 @@ export default function TripDetailScreen(): React.JSX.Element {
       hotels={hotels}
       onRefresh={() => void handleRefresh()}
       isRefreshing={isRefreshing}
+      lastCheckAt={lastCheckAt}
+      checkedIds={checkedIds}
       awaitingInitialFetch={!initialFetchEnded && isAwaitingInitialFetch(query.data.trip, history)}
     />
   );
@@ -306,6 +316,8 @@ function TripDetailBody({
   hotels,
   onRefresh,
   isRefreshing,
+  lastCheckAt,
+  checkedIds,
   awaitingInitialFetch = false,
 }: {
   trip: TripDetail;
@@ -314,6 +326,8 @@ function TripDetailBody({
   hotels: HotelOffer[];
   onRefresh: () => void;
   isRefreshing: boolean;
+  lastCheckAt: number;
+  checkedIds: string | null;
   awaitingInitialFetch?: boolean;
 }): React.JSX.Element {
   const router = useRouter();
@@ -1013,7 +1027,8 @@ function TripDetailBody({
       trip={trip}
       history={history}
       trackFlights={trackFlights}
-      checking={awaitingInitialFetch || isRefreshing}
+      checking={awaitingInitialFetch || isRefreshing || isRechecking(trip, checkedIds)}
+      lastCheckAt={lastCheckAt}
       onRetry={onRefresh}
     />
   ) : layout.offersColumn ? (
