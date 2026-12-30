@@ -164,6 +164,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      packages: read
     env:
       ANDROID_SDK_ROOT: ${{ vars.ANDROID_SDK_ROOT || '/opt/android-sdk' }}
       ANDROID_AVD_NAME: vpt_e2e
@@ -278,6 +279,48 @@ jobs:
       - name: Validate Maestro flow YAML
         working-directory: apps/mobile
         run: node e2e/scripts/dry-run.mjs e2e/flows
+
+      # deploy.yml refreshes the e2e backend while prod deploys run on this box.
+      # Once DEPLOY_RUNNER_LABELS sends them to another host, nothing else does,
+      # so roll it to main's images here. Skipped until then. A failed pull is a
+      # warning, because the stack still has its old images. A stack that won't
+      # start, migrate or answer fails the job before the APK build.
+      - name: Refresh e2e backend (prod deploys elsewhere)
+        if: vars.DEPLOY_RUNNER_LABELS != ''
+        timeout-minutes: 15
+        shell: bash
+        env:
+          E2E_ENV_FILE: /opt/vacation-price-tracker/.env.e2e
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          if [ ! -f "$E2E_ENV_FILE" ]; then
+            echo "::error::$E2E_ENV_FILE is missing (docs/mobile-cicd.md § VPT e2e backend stack)"
+            exit 1
+          fi
+          # Log in to a throwaway config: other jobs on this box share the default one.
+          DOCKER_CONFIG_TMP=$(mktemp -d)
+          trap 'rm -rf .env.e2e "$DOCKER_CONFIG_TMP"' EXIT
+          # The compose file reads .env.e2e from the repo root.
+          install -m 600 "$E2E_ENV_FILE" .env.e2e
+          printf '%s' "$GHCR_TOKEN" | docker --config "$DOCKER_CONFIG_TMP" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin ||
+            echo "::warning::could not log in to GHCR"
+          for app in api worker; do
+            docker --config "$DOCKER_CONFIG_TMP" pull -q "ghcr.io/ethanasm/vpt-$app:latest" ||
+              echo "::warning::could not pull vpt-$app, so this run tests against the image already on this box"
+          done
+          if ! pnpm e2e:up; then
+            echo "::error::the e2e backend did not start (docker logs vpt-e2e-api)"
+            exit 1
+          fi
+          # The e2e database is throwaway, so one that won't migrate is rebuilt.
+          if ! pnpm e2e:db:migrate && ! pnpm e2e:db:reset; then
+            echo "::error::the e2e database did not migrate or reset"
+            exit 1
+          fi
+          pnpm e2e:health:ready
+          # Each pull leaves the previous :latest behind, untagged.
+          docker image prune -f || true
 
       # Mint the e2e bearer from the isolated VPT e2e backend rather than from
       # hand-maintained secrets. The e2e API exposes the P5-owned token-mint

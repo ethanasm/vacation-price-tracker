@@ -4,11 +4,11 @@ Nightly dump of the production database, kept 30 days, with an optional copy
 off the host. Script: `scripts/backup-postgres.mjs`, run as
 `pnpm prod:db:backup:nightly`.
 
-**Status: not installed.** The script, its tests and this runbook are in the
-repo, but the cron entry in step 3 has to be added by hand on the prod host.
-Whoever wrote this had no access to that host. Until step 3 is done, the only
-backups are the `backups/pre-migrate-<sha>.dump` files the deploy workflow takes
-before each migration.
+**Status: installed** on the prod host's crontab since 2026-12-12, local copies
+only. When production moves to another host, install it there (below) and replace
+the old host's cron line with a daily delete of dumps past 30 days, because this
+script is also what removes them. The deploy workflow also takes a
+`backups/pre-migrate-<sha>.dump` before each migration.
 
 ## What a run does
 

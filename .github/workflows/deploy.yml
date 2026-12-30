@@ -24,7 +24,13 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main')
-    runs-on: [self-hosted, vpt-prod]
+    # Set the DEPLOY_RUNNER_LABELS repo variable (a JSON array, e.g.
+    # ["self-hosted","vpt-deploy"]) to send deploys to another host. That host
+    # must not carry `vpt-prod`: mobile.yml runs pull request code on any runner
+    # with that label. A label only routes jobs, and a pull request can name any
+    # label in its own workflow file, so the host also needs the job-started hook
+    # in scripts/runner-deploy-only.sh, and fork pull requests need approval.
+    runs-on: ${{ fromJSON(vars.DEPLOY_RUNNER_LABELS || '["self-hosted","vpt-prod"]') }}
     permissions:
       contents: read
       packages: read
@@ -97,6 +103,9 @@ jobs:
         # retries cover the boot/migration window.
         run: pnpm prod:health:ready
 
+      # Only while deploys run on the mobile-e2e box. Once DEPLOY_RUNNER_LABELS
+      # sends them elsewhere, mobile.yml refreshes that backend itself, and this
+      # step finds no e2e stack and skips.
       # The Maestro mobile-e2e backend (infra/docker-compose.e2e.yml) is meant
       # to track prod (docs/mobile-cicd.md § "VPT e2e backend stack") but was
       # previously refreshed only by hand — which in practice meant it drifted
@@ -164,3 +173,27 @@ jobs:
         run: |
           docker image prune -f
           docker image prune -af --filter "until=720h"
+
+      # Several deploys a day add up long before 30 days on a small disk, so
+      # this caps how many VPT versions stay. Off unless VPT_IMAGES_KEEP (a repo
+      # variable, 1 or more) is set. Only touches this app's images. The host
+      # may run others.
+      - name: Keep only the newest VPT images
+        if: vars.VPT_IMAGES_KEEP != ''
+        env:
+          KEEP: ${{ vars.VPT_IMAGES_KEEP }}
+          DEPLOY_SHA: ${{ steps.sha.outputs.sha }}
+        # Prod is already live and healthy here, so a cleanup problem only warns.
+        run: |
+          set -euo pipefail
+          [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "::warning::VPT_IMAGES_KEEP must be 1 or more, got: $KEEP"; exit 0; }
+          for app in web api worker; do
+            # `docker images` lists the newest build first. The version just
+            # deployed always stays.
+            docker images "ghcr.io/ethanasm/vpt-$app" --format '{{.Repository}}:{{.Tag}}' |
+              { grep -E ':[0-9a-f]{40}$' || true; } | { grep -v ":$DEPLOY_SHA\$" || true; } |
+              tail -n "+$KEEP" |
+              while IFS= read -r image; do
+                docker rmi "$image" || echo "::warning::could not remove $image"
+              done || echo "::warning::could not list vpt-$app images"
+          done
