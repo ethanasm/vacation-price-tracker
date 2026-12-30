@@ -445,8 +445,9 @@ def test_picked_hotel_migration_adds_and_drops_columns() -> None:
             assert [c["name"] for c in sa.inspect(conn).get_columns("trip_hotel_prefs")] == ["id"]
 
 
-def test_plans_migration_keeps_every_account_free_and_deletes_none() -> None:
-    """024 in Postgres SQL: SQLite cannot drop ``google_sub``'s NOT NULL."""
+def test_plans_migration_sql() -> None:
+    """The Postgres SQL of 024: SQLite cannot drop ``google_sub``'s NOT NULL. CI also upgrades a real
+    Postgres, without rows; rows and the downgrade were tried by hand (PR 511)."""
     import importlib.util
     import io
 
@@ -470,5 +471,8 @@ def test_plans_migration_keeps_every_account_free_and_deletes_none() -> None:
     up, down = sql(module.upgrade), sql(module.downgrade)
     assert "ADD COLUMN free_access BOOLEAN DEFAULT true NOT NULL" in up
     assert "ALTER COLUMN google_sub DROP NOT NULL" in up
+    assert "CHECK (google_sub IS NOT NULL OR apple_sub IS NOT NULL)" in up
     assert "REFERENCES users (id) ON DELETE CASCADE" in up
+    assert "PRIMARY KEY (user_id, store)" in up
+    assert up.index("lock_timeout") < up.index("ALTER TABLE")
     assert "ALTER COLUMN google_sub SET NOT NULL" in down and "DELETE" not in down

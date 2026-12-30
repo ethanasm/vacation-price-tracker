@@ -4,16 +4,21 @@
   exists now, and for new ones until subscriptions are switched on.
 - ``users.trial_started_at``: when the account's free trial began.
 - ``users.apple_sub``: the Apple account's id. ``google_sub`` becomes optional,
-  because an account can now have either or both.
+  because an account can now have either or both. A check requires one.
 - ``users.apple_tokens``: Apple's refresh tokens, encrypted. Deleting an
   account has to revoke them.
-- ``subscriptions``: one row per account that has ever paid, as last reported
-  by the payment provider.
+- ``subscriptions``: one row per account and store (``app_store``, ``stripe``),
+  as last reported by the payment provider. Someone can pay in both, and one
+  ending must not end the other.
 - ``used_trials``: a keyed hash of each sign-in identity that has used its
   trial. It outlives the account, so deleting it does not start another trial.
 
 Deploy-ahead rule: the deploy starts new images before running migrations, so
-this revision ships ahead of any code that reads or writes the columns.
+this revision ships ahead of any code that reads or writes the columns. Merge
+that code only once production is at ``024_plans``. Until the models have the
+new columns, ``alembic revision --autogenerate`` proposes dropping them.
+
+A downgrade that succeeds loses the trials, subscriptions and Apple tokens.
 
 Revision ID: 024_plans
 Revises: 023_picked_hotel
@@ -38,16 +43,19 @@ def _time(name: str, *, nullable: bool = False, now: bool = False) -> sa.Column:
 
 
 def upgrade() -> None:
+    # Give up rather than queue every request behind a lock on ``users``.
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.add_column("users", sa.Column("free_access", sa.Boolean(), nullable=False, server_default=sa.text("true")))
     op.add_column("users", _time("trial_started_at", nullable=True))
     op.add_column("users", sa.Column("apple_sub", sa.String(255), nullable=True))
     op.add_column("users", sa.Column("apple_tokens", sa.Text(), nullable=True))
     op.create_index("ix_users_apple_sub", "users", ["apple_sub"], unique=True)
     op.alter_column("users", "google_sub", existing_type=sa.String(255), nullable=True)
+    op.create_check_constraint("ck_users_has_sign_in", "users", "google_sub IS NOT NULL OR apple_sub IS NOT NULL")
     op.create_table(
         "subscriptions",
         sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
-        sa.Column("store", sa.String(16), nullable=False),
+        sa.Column("store", sa.String(16), primary_key=True),
         sa.Column("product_id", sa.String(100), nullable=False),
         _time("period_started_at"),
         _time("expires_at"),
@@ -67,10 +75,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.drop_table("used_trials")
     op.drop_table("subscriptions")
     # Fails while an account made with Apple alone exists, rather than delete it.
     op.alter_column("users", "google_sub", existing_type=sa.String(255), nullable=False)
+    op.drop_constraint("ck_users_has_sign_in", "users", type_="check")
     op.drop_index("ix_users_apple_sub", table_name="users")
     op.drop_column("users", "apple_tokens")
     op.drop_column("users", "apple_sub")
