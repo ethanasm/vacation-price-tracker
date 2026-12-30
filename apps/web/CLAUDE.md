@@ -85,9 +85,10 @@ it replaces the document, so it loads its own styles and theme).
 ## Security headers and link previews
 
 `security-headers.mjs` sets the headers for every page, through `next.config.mjs`.
-They are written at build time. **A new outside script, frame or request target
-needs its origin added to the Content-Security-Policy there**, or the browser
-blocks it; images may come from any HTTPS host. Inline scripts are allowed because
+They are written at build time. **A new outside script, frame, picture or request
+target needs its origin added to the Content-Security-Policy there**, or the
+browser blocks it. Pictures come only from this site and the airline logo host, so
+a chat reply can't load one from elsewhere. Inline scripts are allowed because
 Next needs them on static pages.
 
 Link previews use `src/app/opengraph-image.png` (1200x630) and each page's own title

@@ -3,7 +3,10 @@
 import html as html_lib
 import re
 from decimal import Decimal
+from pathlib import Path
 
+import pytest
+from app.services import email_render
 from app.services.email_render import DigestTrip, render_daily_digest, render_health_digest
 from markupsafe import escape
 
@@ -160,7 +163,7 @@ def test_daily_digest_uses_wayfinding_palette_and_keeps_links_and_numbers():
     )
 
     _assert_wayfinding(html)
-    assert "Overpass" in html and "Arial" in html
+    assert "font-family:Arial" in html
     assert "#00794F" in html  # go green on the new price
     for expected in (
         'href="https://app.test/trips/abc"',
@@ -317,3 +320,25 @@ def test_every_shipped_html_template_autoescapes():
     assert names
     for name in names:
         assert _env.autoescape(name) is (not name.endswith(".txt.j2")), name
+
+
+# Tags, attributes and styles that make a mail app fetch something.
+_FETCHES = re.compile(
+    r"<(?:link|img|script|iframe)\b|\b(?:src|srcset|background|poster)\s*=|@import|url\(", re.IGNORECASE
+)
+
+
+@pytest.mark.parametrize(
+    "markup",
+    ['<table background="https://x.test/a.png">', '<v:fill src="https://x.test/a.png">', '<link href="https://x.test">'],
+)
+def test_the_fetch_pattern_catches_remote_pictures_and_fonts(markup: str):
+    assert _FETCHES.search(markup)
+
+
+def test_no_email_loads_anything_from_another_site():
+    """Opening an email must not tell a font or image host who read it."""
+    templates = sorted((Path(email_render.__file__).parents[1] / "templates" / "email").glob("*.html.j2"))
+    assert templates
+    for template in templates:
+        assert _FETCHES.findall(template.read_text()) == [], template.name
