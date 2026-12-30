@@ -128,10 +128,10 @@ the host (e.g. `ssh -L 8080:127.0.0.1:8080`) or run the UI image against the
 frontend. Look for:
 
 - Workflows in `Failed`/`Terminated`, or `Running` far longer than a normal run.
-- The failed **activity** (usually `filter_results_activity` or a Skiplagged
-  fetch) — its stack trace + whether Temporal is still retrying.
-- Skiplagged `429`s: the worker backs off and writes a **partial** snapshot
-  rather than failing — expect retries, not a hard failure.
+- The failed **activity** (usually `price_ticket_activity` or
+  `fetch_hotels_activity`) — its stack trace + whether Temporal is still retrying.
+- SearchApi failures (`searchapi.request.failed` in Axiom): the other side is still
+  saved, and `RetryFailedChecksWorkflow` checks the trip again at 10:00 and 16:00 UTC.
 
 ### 4. Langfuse — LLM/MCP traces
 

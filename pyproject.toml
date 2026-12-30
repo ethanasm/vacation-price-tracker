@@ -30,9 +30,6 @@ dependencies = [
     "idna>=3.15",
     "mako>=1.4.2",
     "click>=8.3.3",
-    "fast-flights>=3.1.0",
-    # Imported directly: our fast-flights fetch builds its own client to set a timeout
-    "primp>=2.0.2",
     "groq>=1.6.0",
     "tiktoken>=0.13.0",
     "langfuse>=4.14.3,<6",
@@ -40,7 +37,6 @@ dependencies = [
     # The cost/abuse-ceiling kernel, extracted FROM this codebase and adopted
     # back — app/core/quota.py is now a thin adapter over it.
     "mcp-budget-governor>=0.1.0,<0.3",
-    "provider-router>=0.1.0",
 ]
 
 [project.optional-dependencies]

@@ -58,7 +58,7 @@
     "db:migrate:new": "DATABASE_URL='postgresql+asyncpg://postgres:postgres@localhost:5432/vacation_tracker' uv run alembic revision --autogenerate -m",
     "graph": "nx graph",
     "reset": "nx reset",
-    "prod:up": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml up -d",
+    "prod:up": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml up -d --remove-orphans",
     "prod:down": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml down",
     "prod:pull": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml pull",
     "prod:ps": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml ps",

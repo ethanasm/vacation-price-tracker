@@ -1,7 +1,6 @@
 """Who has an account, what they spent today, and the approve switch (admin users).
 
-The per-user sibling of ``app.routers.app_settings``: the Settings page lists
-every account with today's paid spend against the daily cap, and an admin can
+The Settings page lists every account with today's paid spend against the daily cap, and an admin can
 turn one account off or back on. Like the other Settings-page admin routes
 these authenticate with the normal user session, gate on ``ADMIN_EMAILS``, and
 live outside the CSRF-exempt ``/v1/admin/`` prefix.
@@ -35,7 +34,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/user-access", tags=["user-access"])
 
-
 class UserAccessItem(BaseModel):
     id: uuid.UUID
     email: str
@@ -52,7 +50,6 @@ class UserAccessItem(BaseModel):
     #: Refused at the daily cap at least once today.
     hit_cap_today: bool
 
-
 class UserAccessResponse(BaseModel):
     users: list[UserAccessItem]
     #: The daily cap each non-exempt user is held to, in USD.
@@ -64,16 +61,13 @@ class UserAccessResponse(BaseModel):
     #: Everyone's paid spend today in USD. ``None`` when the ledger cannot be read.
     spent_today_usd: float | None
 
-
 class UserAccessUpdate(BaseModel):
     # StrictBool so a mistyped body fails instead of being coerced into a switch flip.
     approved: StrictBool
 
-
 def _require_admin(user: UserResponse) -> None:
     if not is_admin_email(user.email):
         raise AccessDenied("Admin access required.")
-
 
 async def _today() -> spend.SpendDay | None:
     """Today's ledger, or ``None`` when Redis cannot answer. The list still loads."""
@@ -87,10 +81,8 @@ async def _today() -> spend.SpendDay | None:
         )
         return None
 
-
 def _usd(micros: int) -> float:
     return round(micros / 1_000_000, 6)
-
 
 def _item(user: User, today: spend.SpendDay | None) -> UserAccessItem:
     user_id = str(user.id)
@@ -105,7 +97,6 @@ def _item(user: User, today: spend.SpendDay | None) -> UserAccessItem:
         spent_today_usd=None if today is None else _usd(today.by_user.get(user_id, 0)),
         hit_cap_today=today is not None and user_id in today.capped,
     )
-
 
 @router.get("", response_model=UserAccessResponse)
 async def list_user_access(
@@ -124,7 +115,6 @@ async def list_user_access(
         signup_requires_approval=settings.signup_requires_approval,
         spent_today_usd=None if today is None else _usd(today.total),
     )
-
 
 @router.patch("/{user_id}", response_model=UserAccessItem)
 async def update_user_access(

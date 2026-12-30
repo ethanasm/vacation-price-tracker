@@ -53,8 +53,8 @@ function ActionRow({
 /**
  * The trip action sheet, opened from a trip card's "Actions" button or a long
  * press — the mobile twin of web's row Actions menu (trip-row-actions.tsx):
- * Refresh and Pause/Resume (both hidden for expired trips, which Skiplagged
- * can no longer price), Edit, and a destructive Delete, then Cancel. A bottom
+ * Refresh and Pause/Resume (both hidden for expired trips, which can no
+ * longer be priced), Edit, and a destructive Delete, then Cancel. A bottom
  * sheet when compact, a centred panel from medium (wf.css `.sheetp`). Purely
  * presentational — the screen owns the mutations and closes the sheet by
  * clearing `trip`.

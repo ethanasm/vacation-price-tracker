@@ -128,6 +128,18 @@ class TestSearchHotelsTool:
         assert "Free WiFi" in h["amenities"]
 
     @pytest.mark.asyncio
+    async def test_prices_for_several_rooms_say_they_are_for_one(self, client, mock_db):
+        """SearchApi has no rooms setting, so the assistant must not call one room's price the stay's."""
+        client.search_hotels = AsyncMock(return_value=_make_hotel_result(hotels=[_make_hotel()]))
+        dates = {"city": "Paris", "checkin": "2026-06-15", "checkout": "2026-06-18"}
+
+        two = await SearchHotelsTool(client=client).execute(args={**dates, "rooms": 2}, user_id="u", db=mock_db)
+        one = await SearchHotelsTool(client=client).execute(args=dates, user_id="u", db=mock_db)
+
+        assert two.data["note"] == "Prices are for one room. 2 rooms cost about 2 times as much."
+        assert "note" not in one.data
+
+    @pytest.mark.asyncio
     async def test_execute_missing_required_params(self, client, mock_db):
         """Test error when required parameters are missing."""
         tool = SearchHotelsTool(client=client)

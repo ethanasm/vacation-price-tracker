@@ -1,7 +1,7 @@
 /**
  * Poll loop for a manual price refresh, mirroring the web trip-detail page
  * (apps/web/src/app/trips/[tripId]/page.tsx pollRefreshStatus). The workflow
- * raises on Skiplagged errors (and does NOT save a snapshot), so this status
+ * raises on price source errors (and does NOT save a snapshot), so this status
  * poll is the only channel that distinguishes "the fetch failed" from "the
  * fetch found nothing". Pure + injectable (no React/RN imports) so node:test
  * covers it directly — this file counts toward the mobile lib/** gate.

@@ -65,14 +65,13 @@ rendered by `ItinerarySection` and `SegmentRow` in
 
 - **Outbound:** every segment origin → destination (including connections).
 - **Return:** every segment back to origin (round trips).
-- **Per segment:** flight number (e.g. `AC744`, parsed server-side from the
-  Skiplagged `id`), route (`SFO → DEN`), departure/arrival times, duration.
+- **Per segment:** flight number (e.g. `AC744`), route (`SFO → DEN`), departure/arrival times, duration.
 - **Layovers:** time + airport between connecting segments
   (`1h 30m layover in DEN`).
 - **Price:** total for the entire itinerary (all segments combined).
 
-Flight numbers arrive already parsed from the API (`FlightSegment` /
-`FlightItinerary` schemas) — the web app does not parse Skiplagged `id` strings.
+Flight numbers arrive complete from the API (`FlightSegment` /
+`FlightItinerary` schemas) — the web app does not build them.
 
 ## Error UX
 

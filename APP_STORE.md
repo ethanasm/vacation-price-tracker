@@ -15,14 +15,9 @@ These can stop a release, so settle them before the rest.
 
   | Source | Used for | Permission today |
   | --- | --- | --- |
-  | SearchApi | All flights and hotels, once `flight_provider` is `searchapi` | None found. It is a paid API that returns Google Flights and Google Hotels results, and paying for it does not settle Google's rights. |
-  | Google Flights (`fast-flights`) | Round trips first, and any flight search when it is the chosen provider | None. Google offers no public flight search API. |
-  | Skiplagged | All hotels, and flights | None. Its [terms](https://skiplagged.com/terms) ban public display and commercial use, and automated access without written permission. They do not mention its [MCP server](https://skiplagged.github.io/mcp), which is free and needs no key. |
-  | Kiwi.com | Flights | None. Its [terms](https://www.kiwi.com/en/pages/content/terms/) grant no license and ban commercial use. They do not mention its MCP server. |
-  | ITA Matrix | Multi-city tickets | None. Left out of the App Store version (next section). |
+  | SearchApi | All flights and hotels | None found. It is a paid API that returns Google Flights and Google Hotels results, and paying for it does not settle Google's rights. |
 
-  The rows below SearchApi are the earlier sources, which are being removed. Both
-  sets of terms were read on December 29, 2026. Ask SearchApi in writing
+  Ask SearchApi in writing
   whether an app may show its results to the public, and keep the answer.
 - [ ] **Airline logos and hotel photos.** Logos load from Kiwi.com's image server
   and photos from the hotel search results. Guideline 5.2.1 bars protected
@@ -35,12 +30,10 @@ These can stop a release, so settle them before the rest.
 
 ## Build before submitting
 
-- [ ] **Leave multi-city out of the App Store version.** Decided December 28,
-  2026: ITA Matrix is for personal use only. The `multi_city_trips` flag is
-  global, and turning it off also stops per-ticket pricing for one-way and
-  round trips, so this needs its own per-user or per-build switch. It has to
-  cover the trip form, the assistant, existing multi-city trips and the server's
-  Matrix calls.
+- [ ] **Decide whether multi-city trips are in the App Store version.** They were
+  left out on December 28, 2026 because ITA Matrix was for personal use only.
+  SearchApi prices them now, like every other trip, so the question about rights
+  to the prices covers them too.
 - [ ] **Sign in with Apple.** Google is the only way in.
   [Guideline 4.8](https://developer.apple.com/app-store/review/guidelines/)
   requires a second login service that collects only name and email, lets people

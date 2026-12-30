@@ -150,7 +150,7 @@ function useTripActions({ tripId, tripName, tripStatus, onRefresh, onDeleted, on
   }, [tripId, tripStatus, onStatusChange]);
 
   const isPaused = tripStatus === "PAUSED";
-  // Past trips can no longer be priced (Skiplagged rejects past dates), so
+  // Past trips can no longer be priced (past dates have no fares), so
   // refresh and pause/resume are hidden for them.
   const isExpired = tripStatus === "EXPIRED";
 

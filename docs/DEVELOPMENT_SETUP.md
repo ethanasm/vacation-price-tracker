@@ -323,5 +323,5 @@ See `.env.example` for all available configuration options.
 Flight and hotel sources need no keys.
 
 **Optional:**
-- `MOCK_SKIPLAGGED_API=true` - mock prices instead of live ones
+- `MOCK_PRICES=true` - mock prices instead of live ones
 - `RESEND_API_KEY` - price-drop emails (without it, sends are only logged)

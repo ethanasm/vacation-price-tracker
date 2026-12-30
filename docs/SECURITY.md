@@ -21,8 +21,7 @@ In-scope examples:
 - Server-side request forgery, command injection, SQL injection.
 - Bypasses of the read-only `POST /v1/admin/sql` endpoint guard (write through a
   read-only transaction, statement-timeout bypass, token compare weaknesses).
-- Cost-abuse vectors against paid/again-throttled upstreams (Groq LLM, the
-  Skiplagged MCP). See [`GUARDRAILS.md`](./GUARDRAILS.md) for existing caps.
+- Cost-abuse vectors against paid upstreams (Groq LLM, SearchApi). See [`GUARDRAILS.md`](./GUARDRAILS.md) for existing caps.
 - Secrets accidentally committed to the repository.
 
 Out of scope:

@@ -7,7 +7,6 @@ other's module at load time.
 
 from decimal import Decimal, InvalidOperation
 
-
 def extract_price(item: dict) -> str | None:
     """Extract price from various API response formats."""
     if "price" in item:
@@ -33,13 +32,11 @@ def extract_price(item: dict) -> str | None:
             return str(min(prices))
     return None
 
-
 def coerce_positive_price(raw: object) -> Decimal | None:
     """Coerce an extracted price to a positive Decimal, else None.
 
-    A missing, unparseable, zero, or negative price means the provider returned
-    an unpriced/degraded offer (e.g. Skiplagged occasionally returns itineraries
-    with ``amount: 0``). Such offers must not render as a real $0 fare, so they
+    A missing, unparseable, zero, or negative price means the source returned
+    an unpriced offer. Such offers must not render as a real $0 fare, so they
     are dropped from the offer list.
     """
     if raw is None:
@@ -50,11 +47,11 @@ def coerce_positive_price(raw: object) -> Decimal | None:
         return None
     return value if value > 0 else None
 
-
 def is_nightly_only_hotel(item: object) -> bool:
     """True for a worker-written hotel offer that has no stay total.
 
-    A hotel offer's price is the stay total from Skiplagged's detail call (every
+    These are rows from before SearchApi. An offer's price was the stay total from
+    Skiplagged's detail call (every
     night, every room, taxes and fees). When a detail call failed, the worker
     built the offer from search data, which has only a nightly room rate. Until
     2026-12-09 it stored that rate as ``price``; since then it stores it as
@@ -63,7 +60,6 @@ def is_nightly_only_hotel(item: object) -> bool:
     date from the same 2026-04-15 commit), so that key tells them apart.
     """
     return isinstance(item, dict) and item.get("provider") == "skiplagged" and "total_price" not in item
-
 
 def hotel_stay_price(item: object) -> Decimal | None:
     """A hotel offer's stay total, or None if it has none (or no usable price)."""
