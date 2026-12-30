@@ -393,8 +393,12 @@ class AllowanceStore:
         return int(await self._redis.get(key) or 0)
 
     async def forget(self, user_id: str) -> None:
-        """Delete the user's own counters: every period of the plan, and the day's dollar cap."""
-        patterns = (CacheKeys.allowance(user_id, "*", "*"), f"mcpbg:{USER_USD}:user={user_id}:*")
+        """Delete the user's own counters: every period of the plan, the day's dollar cap, and the day's requests."""
+        patterns = (
+            CacheKeys.allowance(user_id, "*", "*"),
+            f"mcpbg:{USER_USD}:user={user_id}:*",
+            f"mcpbg:*:user=user:{user_id}:*",  # named by middleware.rate_limit
+        )
         keys = [key for pattern in patterns async for key in self._redis.scan_iter(match=pattern, count=500)]
         if keys:
             await self._redis.delete(*keys)
@@ -619,8 +623,10 @@ async def forget_user(user_id: str) -> None:
 
     Raises whatever Redis raises. The counters expire by themselves if this fails.
     """
-    await _ledger.forget(user_id)
-    await _allowances.forget(user_id)
+    try:
+        await _ledger.forget(user_id)
+    finally:
+        await _allowances.forget(user_id)
 
 
 async def _ledger_add(subject: Subject, day: str, delta_micros: int) -> None:

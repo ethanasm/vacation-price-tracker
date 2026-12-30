@@ -20,7 +20,8 @@ Three stores hold per-user state, and each is handled differently:
   from Postgres on each run, so a deleted account simply is not in the next
   one. Workflows already in flight are cancelled where their id is known
   (single-trip price checks, a manual refresh-all, the look-ups of more flight
-  combinations); a check of the daily run ends at its next step, which finds no trip.
+  combinations); a check of the daily run ends when it
+  saves, which finds no trip.
 
 Before any of that, a subscription bought on the website is cancelled
 (``services.billing.close_account``). If it can't be, nothing is deleted.
@@ -136,6 +137,7 @@ def _redis_key_patterns(user_id: uuid.UUID, trip_ids: list[uuid.UUID]) -> list[s
         f"{CacheKeys.refresh_token(uid)}*",
         f"{CacheKeys.refresh_token_grace(uid)}*",
         f"{CacheKeys.insights_summary(uid, '')}*",
+        CacheKeys.rate_limit(f"user:{uid}", "*"),
     ]
     for trip_id in trip_ids:
         tid = str(trip_id)

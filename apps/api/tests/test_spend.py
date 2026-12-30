@@ -982,7 +982,7 @@ async def test_forgetting_a_user_reaches_every_key_that_names_them():
 
     def keys_of(user_id):
         today = counter_key(spend._user_usd_limit(), {spend.Scope.USER: user_id}, datetime.now(UTC))
-        return [*(CacheKeys.allowance(user_id, "202612010000", api) for api in ("groq", "searchapi")), today]
+        return [*(CacheKeys.allowance(user_id, "202612010000", api) for api in ("groq", "searchapi")), today, f"mcpbg:daily_chat:user=user:{user_id}:20261230"]
 
     redis = Redis([*keys_of("gone"), *keys_of("stays")])
     await spend.SpendLedger(redis).forget("gone")

@@ -769,7 +769,7 @@ async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(a
     assert _needed(trip) == _needed(unpicked) + 1
 
 
-async def test_a_sweep_stops_when_its_trip_is_deleted(worker_db, api, checked, monkeypatch):
+async def test_a_sweep_stops_when_its_trip_is_deleted(worker_db, api, checked, monkeypatch, caplog):
     """Every look-up is paid, and there is nothing left to save its fare to."""
     sweep, _, _ = checked
     looks = []
@@ -779,7 +779,9 @@ async def test_a_sweep_stops_when_its_trip_is_deleted(worker_db, api, checked, m
         return False
 
     monkeypatch.setattr(fh, "_trip_exists", gone)
-    await fh.price_more_combinations_activity(sweep)
+    with caplog.at_level(logging.INFO, logger=fh.logger.name):
+        await fh.price_more_combinations_activity(sweep)
+    assert "trip_deleted" in [getattr(record, "stopped", None) for record in caplog.records]
     assert api.queries == [] and looks[0] == sweep["trip_id"]
 
 

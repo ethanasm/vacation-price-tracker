@@ -33,6 +33,7 @@ from app.models import (
     UserActivityDay,
 )
 from app.services import account_deletion, temporal
+from app.tools.delete_trip import DeleteTripTool
 from sqlalchemy import func, select
 from sqlmodel import SQLModel
 
@@ -255,6 +256,7 @@ async def test_purge_user_redis_revokes_every_session_and_cache(monkeypatch):
         f"insights:memo:{trip_id}:d1",
         f"insights:memo:v2:{trip_id}:d1",
         f"insights:card:{trip_id}:f1",
+        f"rate_limit:user:{user_id}:api",
     ]
     theirs = [f"refresh_token:{other_id}:jti", f"refresh_token_grace:{other_id}", f"insights:summary:{other_id}:x"]
     redis = _fake_redis(mine + theirs, lock=b"refresh-123")
@@ -355,6 +357,26 @@ async def test_an_account_is_deleted_even_when_its_counters_cannot_be(monkeypatc
     monkeypatch.setattr(spend, "forget_user", AsyncMock(side_effect=ConnectionError("redis down")))
     await account_deletion.forget_spend(uuid.uuid4())
     assert "users.delete.redis_failed" in [getattr(record, "event", None) for record in caplog.records]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("way", ["one", "all", "chat"])
+async def test_deleting_a_trip_cancels_its_work_only(client_with_csrf, test_session, mock_temporal_client, way):
+    user, trip = await _seed_user(test_session, "mine@example.com")
+    ticket_id = (await test_session.execute(select(TripTicket.id))).scalar_one()
+    await _seed_user(test_session, "theirs@example.com")
+    cancel = mock_temporal_client.get_workflow_handle.return_value.cancel = AsyncMock()
+    trip_id, user_id = trip.id, user.id
+    _authorize(client_with_csrf, user)
+
+    if way == "chat":
+        assert (await DeleteTripTool().execute({"trip_id": str(trip_id)}, str(user_id), test_session)).success
+    else:
+        path = f"/v1/trips/{trip_id}" if way == "one" else "/v1/trips"
+        assert client_with_csrf.delete(path).is_success
+
+    asked = [call.args[0] for call in mock_temporal_client.get_workflow_handle.call_args_list]
+    assert asked == [f"price-check-{trip_id}", f"fare-sweep-{ticket_id}"] and cancel.await_count == 2
 
 
 def _authorize(client, user: User) -> None:

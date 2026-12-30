@@ -149,13 +149,14 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
     snapshot_id = await _newest_check(payload["ticket_id"], search)
     if snapshot_id is None:
         return
-    started = False
+    started = gone = False
 
     async def _may_search() -> bool:
-        nonlocal started
+        nonlocal started, gone
         _heartbeat()
         # Deleting a trip also cancels its sweep, but that can fail, and every search is paid.
-        if not await _trip_exists(payload["trip_id"]):
+        gone = not await _trip_exists(payload["trip_id"])
+        if gone:
             return False
         allowed = await _may_sweep(subject, await _due())
         if allowed and not started:
@@ -191,6 +192,6 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
             "reused": memory.reused,
             "priced": sweep.priced,
             "failed": sweep.failed,
-            "stopped": sweep.stopped,
+            "stopped": "trip_deleted" if gone else sweep.stopped,
         },
     )

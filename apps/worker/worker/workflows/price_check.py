@@ -39,6 +39,8 @@ with workflow.unsafe.imports_passed_through():
     from worker.activities.ticket_pricing import price_ticket_activity
     from worker.workflows.fare_sweep import FareSweepWorkflow, fare_sweep_workflow_id
 
+# Retries ride out a database outage, but end: the daily run waits for every check.
+LOAD_TRIP_TIMEOUT = timedelta(hours=1)
 # One search, asked again when it fails.
 ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
 # One search per flight and up to three seller lookups, partly at the same time.
@@ -81,6 +83,7 @@ class PriceCheckWorkflow:
             load_trip_details,
             trip_id,
             start_to_close_timeout=timedelta(seconds=10),
+            schedule_to_close_timeout=LOAD_TRIP_TIMEOUT,
         )
 
         skipped = await _skip_for_budget(trip, trip_id)
@@ -370,6 +373,7 @@ class PriceCheckWorkflow:
                 load_trip_details,
                 trip["trip_id"],
                 start_to_close_timeout=timedelta(seconds=10),
+                schedule_to_close_timeout=LOAD_TRIP_TIMEOUT,
             )
             if not _on_ticket_path(fresh) or fresh.get("flight_basis_key") == trip.get("flight_basis_key"):
                 break

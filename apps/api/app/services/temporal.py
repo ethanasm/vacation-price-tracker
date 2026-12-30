@@ -71,8 +71,8 @@ CANCEL_TIMEOUT_SECONDS = 2.0
 async def trip_workflow_ids(db: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> list[str]:
     """The workflows that may be running for these trips. Ask before deleting them.
 
-    A check started by the daily run has another id and is not here: it ends at
-    its next step, which finds no trip.
+    A check started by the daily run has another id and is not here: it finishes
+    the searches it has begun and ends when it saves, which finds no trip.
     """
     if not trip_ids:
         return []
@@ -87,7 +87,7 @@ async def _cancel_workflow(workflow_id: str) -> bool:
             await get_temporal_client().get_workflow_handle(workflow_id).cancel()
     except Exception:
         # Not running, already finished, or Temporal unreachable. Either way the
-        # workflow stops at its next step: the trip it reads is gone.
+        # workflow ends by itself: the trip it reads and saves to is gone.
         return False
     return True
 
