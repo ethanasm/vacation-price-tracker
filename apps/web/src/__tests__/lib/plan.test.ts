@@ -1,4 +1,4 @@
-import { deletionNote, offer, paysTwice, planDate, showsPlan, subscriptionText, unpaidStore, usd, type Plan } from "../../lib/plan";
+import { deletionNote, offer, paysTwice, planDate, showsPlan, subscriptionText, unpaidStore, money, type Plan } from "../../lib/plan";
 
 const NOW = Date.parse("2026-12-30T18:00:00Z");
 const DATES = { locale: "en-US", timeZone: "UTC" };
@@ -15,7 +15,9 @@ const PLAN: Plan = {
   checkout_open: true,
   store: null,
   trial_available: true,
+  price: 4.99,
   price_usd: 4.99,
+  currency: "usd",
   subscriber_trips: 3,
   trial_days: 14,
 };
@@ -25,6 +27,8 @@ const RUNNING = {
   is_trial: false,
   will_renew: true,
   payment_failed: false,
+  price: 4.99,
+  currency: "usd" as const,
 };
 
 describe("planDate", () => {
@@ -38,7 +42,7 @@ describe("offer", () => {
   it("says when the first charge is and how much, for a trial", () => {
     const text = offer(PLAN, NOW, DATES);
     expect(text.title).toBe("Try it free for 14 days");
-    expect(text.button).toBe("Start 14-day free trial");
+    expect(text.button).toBe("Start free trial, then $4.99 a month");
     expect(text.terms.map((term) => term.when)).toEqual(["Today", "January 13, 2027", "Every month after"]);
     expect(text.terms[1].what).toContain("$4.99");
     expect(text.terms[2].what).toContain("cancel at any time in Settings");
@@ -46,7 +50,7 @@ describe("offer", () => {
 
   it("charges today without a trial, and says the trips are kept", () => {
     const text = offer({ ...PLAN, state: "ended", trial_available: false, trips_used: 2 }, NOW, DATES);
-    expect(text.button).toBe("Subscribe");
+    expect(text.button).toMatch(/^Subscribe and pay /);
     expect(text.lead).toContain("Your trips and their price history are saved.");
     expect(text.terms[0]).toEqual({ when: "Today", what: "$4.99 for the first month." });
   });
@@ -68,7 +72,7 @@ describe("offer", () => {
 
   it("uses the store's own price and trial when given", () => {
     const text = offer(PLAN, NOW, { ...DATES, price: "4,99 €", trialDays: 0 });
-    expect(text.button).toBe("Subscribe");
+    expect(text.button).toMatch(/^Subscribe and pay /);
     expect(text.terms[0].what).toBe("4,99 € for the first month.");
   });
 });
@@ -81,7 +85,7 @@ describe("subscriptionText", () => {
     [{ is_trial: true, will_renew: false }, "Free trial", "Ends on January 13, 2027. You cancelled, so you won't be charged."],
     [{ payment_failed: true }, "Payment problem", "The last payment didn't go through. Fix it by January 13, 2027 to keep tracking your trips."],
   ])("%j", (change, title, detail) => {
-    expect(subscriptionText({ ...RUNNING, ...change }, usd(4.99), NOW, DATES)).toEqual({ title, detail });
+    expect(subscriptionText({ ...RUNNING, ...change }, money(4.99, "usd"), NOW, DATES)).toEqual({ title, detail });
   });
 });
 
@@ -136,5 +140,31 @@ describe("deletionNote", () => {
     expect(deletionNote({ ...PLAN, subscriptions: [RUNNING, { ...RUNNING, store: "app_store" }] })).toContain(
       "Apple keeps charging you",
     );
+  });
+});
+
+describe("in the EU and the UK", () => {
+  const german: Plan = { ...PLAN, price: 5.99, currency: "eur" };
+  const added = (plan: Plan, opts = {}) => offer(plan, NOW, { ...DATES, ...opts }).terms.slice(-2);
+
+  it("shows the local price, with the right to withdraw and the reminders above the button", () => {
+    expect(offer(german, NOW, DATES).button).toBe("Start free trial, then €5.99 a month");
+    const [change, reminders] = added(german);
+    expect(change.what).toContain("within 14 days of subscribing, or of your first payment");
+    expect(reminders.what).toBe("You get an email before the trial ends, and at least once a year while you subscribe.");
+    expect(added({ ...german, currency: "gbp", trial_available: false })[1].what).toBe(
+      "You get an email about every 6 months while you subscribe.",
+    );
+    expect(added({ ...german, trial_available: false })[0].what).toContain("within 14 days of paying");
+  });
+
+  it("points Apple's customers to Apple", () => {
+    expect(added(german, { apple: true })[1].what).toContain("under Purchase History");
+  });
+
+  it("says how to get the last payment back before deleting the account", () => {
+    const paid = { ...RUNNING, withdraw_until: "2027-01-10T18:00:00Z" };
+    expect(deletionNote({ ...PLAN, subscriptions: [paid] })).toContain("withdraw from the subscription first");
+    expect(deletionNote({ ...PLAN, subscriptions: [{ ...paid, is_trial: true }] })).not.toContain("withdraw");
   });
 });

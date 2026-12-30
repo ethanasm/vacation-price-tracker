@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.errors import SubscriptionRequired
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.deps import get_db
+from app.middleware.country import visitor_country
 from app.models.user import User
 from app.routers.auth import UserResponse, get_current_user
 from app.services.accounts import (
@@ -26,7 +27,7 @@ from app.services.accounts import (
     stored_trips,
     used_trial,
 )
-from app.services.billing import billing_open
+from app.services.billing import billing_open, can_withdraw_until
 
 router = APIRouter(prefix="/v1/account", tags=["account"])
 
@@ -53,6 +54,11 @@ class RunningSubscription(BaseModel):
     is_trial: bool
     will_renew: bool
     payment_failed: bool
+    #: What it costs a month. None with Apple, which has a price for each country.
+    price: float | None = None
+    currency: plans.Currency = "usd"
+    #: Until when it can be ended with the last payment back. Only bought on the website, in the EU and the UK.
+    withdraw_until: datetime | None = None
 
 
 class PlanResponse(BaseModel):
@@ -76,7 +82,11 @@ class PlanResponse(BaseModel):
     #: Whether a new subscription starts with the free trial. Apple decides about its own.
     trial_available: bool = False
     #: What a subscription costs a month and allows.
-    price_usd: float = plans.PRICE_USD
+    price: float = plans.PRICES["usd"]
+    #: The dollar price again, for iPhone apps from before ``price``.
+    price_usd: float = plans.PRICES["usd"]
+    #: By where the visitor is. Euro and pound prices include VAT, and come with 14 days to withdraw.
+    currency: plans.Currency = "usd"
     subscriber_trips: int = plans.STANDARD.trips
     trial_days: int = plans.TRIAL_DAYS
 
@@ -85,6 +95,7 @@ class PlanResponse(BaseModel):
 async def get_plan(
     db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
+    country: str | None = Depends(visitor_country),
 ) -> PlanResponse:
     """The caller's plan. Old clients never ask, and the limits hold for them all the same."""
     user_id = uuid.UUID(current_user.id)
@@ -99,6 +110,7 @@ async def get_plan(
     )
     enabled = await is_feature_enabled(db, FeatureFlags.SUBSCRIPTIONS)
     running_now = await running_subscriptions(db, user_id) if enabled else []
+    currency = plans.currency_for(country)
     allowed = 0 if not account.may_check else account.plan.trips if account.plan else settings.max_trips_per_user
     return PlanResponse(
         subscriptions_enabled=enabled,
@@ -116,10 +128,15 @@ async def get_plan(
                 is_trial=row.is_trial,
                 will_renew=row.will_renew,
                 payment_failed=row.grace_until is not None,
+                price=plans.PRICES[row.currency or "usd"] if row.store == "stripe" else None,
+                currency=row.currency or "usd",
+                withdraw_until=can_withdraw_until(row, now),
             )
             for row in running_now
         ],
         checkout_open=billing_open(),
+        price=plans.PRICES[currency],
+        currency=currency,
         trial_available=account.state == "new" and user is not None and await used_trial(db, user) is None,
         store=subscription.store if subscription is not None else None,
     )

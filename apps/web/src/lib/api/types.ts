@@ -2002,10 +2002,21 @@ export interface components {
              */
             trial_available: boolean;
             /**
+             * Price
+             * @default 4.99
+             */
+            price: number;
+            /**
              * Price Usd
              * @default 4.99
              */
             price_usd: number;
+            /**
+             * Currency
+             * @default usd
+             * @enum {string}
+             */
+            currency: "usd" | "eur" | "gbp";
             /**
              * Subscriber Trips
              * @default 3
@@ -2200,6 +2211,16 @@ export interface components {
             will_renew: boolean;
             /** Payment Failed */
             payment_failed: boolean;
+            /** Price */
+            price?: number | null;
+            /**
+             * Currency
+             * @default usd
+             * @enum {string}
+             */
+            currency: "usd" | "eur" | "gbp";
+            /** Withdraw Until */
+            withdraw_until?: string | null;
         };
         /**
          * SideInsight

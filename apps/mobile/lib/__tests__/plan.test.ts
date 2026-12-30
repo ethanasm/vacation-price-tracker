@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deletionNote, offer, paysTwice, planDate, showsPlan, subscriptionText, unpaidStore, usd, type Plan, type RunningSubscription } from '../plan';
+import { deletionNote, offer, paysTwice, planDate, showsPlan, subscriptionText, unpaidStore, money, type Plan, type RunningSubscription } from '../plan';
 
 const NOW = Date.parse('2026-12-30T18:00:00Z');
 const DATES = { locale: 'en-US', timeZone: 'UTC' };
@@ -16,7 +16,9 @@ const PLAN: Plan = {
   checkout_open: true,
   store: null,
   trial_available: true,
+  price: 4.99,
   price_usd: 4.99,
+  currency: 'usd',
   subscriber_trips: 3,
   trial_days: 14,
 };
@@ -26,6 +28,8 @@ const RUNNING: RunningSubscription = {
   is_trial: false,
   will_renew: true,
   payment_failed: false,
+  price: 4.99,
+  currency: 'usd',
 };
 
 test('a date names the year only when it is another one', () => {
@@ -35,7 +39,7 @@ test('a date names the year only when it is another one', () => {
 
 test("a trial says when the first charge is, at the store's price", () => {
   const text = offer(PLAN, NOW, { ...DATES, price: '4,99 €', apple: true });
-  assert.equal(text.button, 'Start 14-day free trial');
+  assert.equal(text.button, 'Start free trial, then 4,99 € a month');
   assert.deepEqual(
     text.terms.map((term) => term.when),
     ['Today', 'January 13, 2027', 'Every month after'],
@@ -47,7 +51,7 @@ test("a trial says when the first charge is, at the store's price", () => {
 
 test('without a trial it charges today, and says the trips are kept', () => {
   const text = offer({ ...PLAN, trips_used: 2 }, NOW, { ...DATES, trialDays: 0 });
-  assert.equal(text.button, 'Subscribe');
+  assert.equal(text.button, 'Subscribe and pay $4.99 a month');
   assert.match(text.lead, /Your trips and their price history are saved/);
   assert.deepEqual(text.terms[0], { when: 'Today', what: '$4.99 for the first month.' });
 });
@@ -57,7 +61,7 @@ test('a failed first payment is named', () => {
 });
 
 test('a running subscription says what comes next', () => {
-  const detail = (change: Partial<RunningSubscription>, price: string | null = usd(4.99)) =>
+  const detail = (change: Partial<RunningSubscription>, price: string | null = money(4.99, 'usd')) =>
     subscriptionText({ ...RUNNING, ...change }, price, NOW, DATES).detail;
   assert.equal(detail({}), '$4.99 a month. Renews on January 13, 2027.');
   assert.equal(detail({}, null), 'Renews on January 13, 2027.');
@@ -102,4 +106,13 @@ test('a cancelled subscription is not one to cancel again', () => {
 test('deleting still warns about Apple when the plan did not load', () => {
   assert.equal(deletionNote(undefined), null);
   assert.match(deletionNote(undefined, true) ?? '', /cancel that with Apple first/);
+});
+
+test('in the EU and the UK Apple handles a withdrawal, and the website its own', () => {
+  const uk: Plan = { ...PLAN, currency: 'gbp' };
+  const last = (trialDays: number, apple: boolean) => offer(uk, NOW, { ...DATES, trialDays, apple }).terms.at(-1)?.what ?? '';
+  assert.match(last(14, true), /within 14 days of subscribing, or of your first payment, in your Apple account/);
+  assert.match(last(0, false), /about every 6 months/);
+  const paid: RunningSubscription = { ...RUNNING, withdraw_until: '2027-01-10T18:00:00Z' };
+  assert.match(deletionNote({ ...uk, subscriptions: [paid] }) ?? '', /withdraw from the subscription first/);
 });

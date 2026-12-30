@@ -157,6 +157,13 @@ class NoSubscriptionToManage(ConflictError):
     detail = "This account has no subscription bought on the website."
 
 
+class NothingToWithdraw(ConflictError):
+    """No web subscription with its 14 days still running."""
+
+    type = problem_type("nothing-to-withdraw")
+    detail = "There is no subscription here that you can withdraw from any more."
+
+
 class NoAccountYet(ConflictError):
     """A sign-in that matches no account. The app asks before making one (``app.services.sign_in``)."""
 

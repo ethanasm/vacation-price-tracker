@@ -15,7 +15,9 @@ let mockPath = "/trips";
 jest.mock("next/navigation", () => ({ useRouter: () => mockRouter, usePathname: () => mockPath }));
 jest.mock("../lib/navigation", () => ({ redirectTo: jest.fn() }));
 const mockError = jest.fn();
-jest.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => mockError(...args) } }));
+jest.mock("sonner", () => ({
+  toast: { error: (...args: unknown[]) => mockError(...args), success: jest.fn() },
+}));
 jest.mock("../components/shell/sign-band", () => ({
   SignBand: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
@@ -40,7 +42,9 @@ const PLAN: Plan = {
   checkout_open: true,
   store: null,
   trial_available: true,
+  price: 4.99,
   price_usd: 4.99,
+  currency: "usd",
   subscriber_trips: 3,
   trial_days: 14,
 };
@@ -50,12 +54,15 @@ const WEB = {
   is_trial: false,
   will_renew: true,
   payment_failed: false,
+  price: 4.99,
+  currency: "usd" as const,
 };
 
 const plan = jest.spyOn(api.billing, "plan");
 const checkout = jest.spyOn(api.billing, "checkout");
 const portal = jest.spyOn(api.billing, "portal");
 const refresh = jest.spyOn(api.billing, "refresh");
+const withdraw = jest.spyOn(api.billing, "withdraw");
 const finish = jest.spyOn(api.billing, "finishCheckout");
 const me = jest.spyOn(api.auth, "me");
 
@@ -74,7 +81,7 @@ describe("the lock", () => {
 
   it("shows the subscribe screen in place of a page", async () => {
     render(page);
-    expect(await screen.findByRole("button", { name: "Start 14-day free trial" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start free trial, then $4.99 a month" })).toBeInTheDocument();
     expect(screen.queryByText("the trips")).not.toBeInTheDocument();
   });
 
@@ -114,11 +121,11 @@ describe("SubscribeScreen", () => {
   it("can be used again after Back from Stripe", async () => {
     checkout.mockResolvedValue("https://checkout.stripe.com/c/1");
     render(<SubscribeScreen />);
-    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Start free trial, then $4.99 a month" }));
     comeBack(false);
     expect(screen.getByRole("button", { name: "Opening the payment page…" })).toBeDisabled();
     comeBack(true);
-    expect(screen.getByRole("button", { name: "Start 14-day free trial" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Start free trial, then $4.99 a month" })).toBeEnabled();
   });
 
   it.each([
@@ -128,7 +135,7 @@ describe("SubscribeScreen", () => {
     me.mockResolvedValue({ locked } as never);
     checkout.mockRejectedValue(new ApiError(409, "Conflict", "Please write to support.", `https://x/${type}`));
     render(<SubscribeScreen />);
-    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Start free trial, then $4.99 a month" }));
     await waitFor(() => expect(mockError.mock.calls[0][1].description).toBe("Please write to support."));
     expect(mockAuth.refreshUser).not.toHaveBeenCalled();
   });
@@ -144,16 +151,24 @@ describe("SubscribeScreen", () => {
   it("opens Stripe's page and says what the statement shows", async () => {
     checkout.mockResolvedValue("https://checkout.stripe.com/c/1");
     render(<SubscribeScreen />);
-    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Start free trial, then $4.99 a month" }));
     expect(redirectTo).toHaveBeenCalledWith("https://checkout.stripe.com/c/1");
     expect(screen.getByText(/LINK\.COM/)).toBeInTheDocument();
+  });
+
+  it("shows a price with VAT in it in the EU and the UK", async () => {
+    plan.mockResolvedValue({ ...PLAN, price: 5.99, currency: "eur" });
+    render(<SubscribeScreen />);
+    expect(await screen.findByRole("button", { name: "Start free trial, then €5.99 a month" })).toBeInTheDocument();
+    expect(screen.getByText(/The price includes VAT/)).toBeInTheDocument();
+    expect(screen.queryByText(/plus tax/)).not.toBeInTheDocument();
   });
 
   it("opens the app when the account turns out to be paid", async () => {
     me.mockResolvedValue({ locked: false } as never);
     checkout.mockRejectedValue(new ApiError(409, "Conflict", "Already subscribed", "https://x/already-subscribed"));
     render(<SubscribeScreen />);
-    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Start free trial, then $4.99 a month" }));
     await waitFor(() => expect(mockAuth.refreshUser).toHaveBeenCalled());
     expect(mockError).not.toHaveBeenCalled();
   });
@@ -161,7 +176,7 @@ describe("SubscribeScreen", () => {
   it("says nobody was charged when the payment page doesn't open", async () => {
     checkout.mockRejectedValue(new ApiError(503, "Unavailable"));
     render(<SubscribeScreen />);
-    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Start free trial, then $4.99 a month" }));
     await waitFor(() => expect(mockError.mock.calls[0][1].description).toContain("haven't been charged"));
   });
 
@@ -208,7 +223,7 @@ describe("SubscribeScreen", () => {
     plan.mockRejectedValueOnce(new ApiError(500, "no"));
     render(<SubscribeScreen />);
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: "Start 14-day free trial" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start free trial, then $4.99 a month" })).toBeInTheDocument();
   });
 });
 
@@ -259,6 +274,32 @@ describe("SubscriptionPanel", () => {
     render(<SubscriptionPanel plan={null} failed onRetry={retry} />);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalled();
+  });
+
+  it("withdraws after one confirmation, and says why when it can't", async () => {
+    const done = jest.fn();
+    const paid = { ...WEB, price: 5.99, currency: "eur" as const, withdraw_until: "2099-01-10T18:00:00Z" };
+    render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [paid] }} onWithdrawn={done} />);
+    expect(screen.getByText(/€5\.99 a month/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Withdraw from contract here" }));
+    expect(withdraw).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("last payment back in full");
+    withdraw.mockRejectedValueOnce(new ApiError(409, "Conflict", "Too late."));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm withdrawal" }));
+    await waitFor(() => expect(mockError.mock.calls[0][1].description).toBe("Too late."));
+    expect(done).not.toHaveBeenCalled();
+    withdraw.mockResolvedValueOnce(undefined);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm withdrawal" }));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("offers a withdrawal only where there is a right to one", () => {
+    const apple = { ...WEB, store: "app_store" as const, price: null };
+    const { rerender } = render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [WEB, apple] }} />);
+    expect(screen.queryByText(/withdraw/i)).not.toBeInTheDocument();
+    rerender(<SubscriptionPanel plan={{ ...PLAN, currency: "gbp", state: "subscribed", subscriptions: [apple] }} />);
+    expect(screen.getByText(/open Purchase History/)).toBeInTheDocument();
   });
 
   it("points an ended account to the price", () => {

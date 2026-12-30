@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients import revenuecat, stripe
+from app.clients.email import EmailError, ResendClient
 from app.core import plans
 from app.core.config import settings
 from app.core.errors import (
@@ -28,11 +29,13 @@ from app.core.errors import (
     ConflictError,
     NoSubscriptionToManage,
     NotFoundError,
+    NothingToWithdraw,
 )
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.models.subscription import Subscription
 from app.models.user import User
 from app.services.accounts import as_utc, load_account, remember_trial, used_trial
+from app.services.email_render import render_withdrawal
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +43,8 @@ STORES = ("app_store", "stripe")
 #: How long a record may go unread, and how long after its end one is still asked about.
 RECHECK_AFTER = timedelta(hours=20)
 RECHECK_UNTIL = timedelta(days=2)
+#: A payment page closes after a day. A subscription that began later than this after it wasn't bought there.
+CHECKOUT_LASTS = timedelta(days=2)
 #: Apple's "Hide My Email" addresses only deliver mail from senders registered with Apple.
 PRIVATE_EMAIL = "@privaterelay.appleid.com"
 
@@ -79,6 +84,15 @@ async def _our_products(reported: dict[str, dict[str, Any]]) -> set[str]:
     return ours
 
 
+def _withdrawal_ends(start: datetime) -> datetime:
+    """The end of the 14 days. The day of ``start`` doesn't count, and the last one counts whole.
+
+    One day more than that in UTC, so it is over everywhere in the EU. The apps show the UTC date.
+    """
+    last_day = start.astimezone(UTC) + timedelta(days=plans.WITHDRAWAL_DAYS + 1)
+    return last_day.replace(hour=23, minute=59, second=59, microsecond=0)
+
+
 def _apply(row: Subscription, details: dict[str, Any], *, now: datetime) -> None:
     """Overwrite ``row`` with what RevenueCat reports."""
     expires = datetime.fromisoformat(details["expires_date"])
@@ -91,7 +105,11 @@ def _apply(row: Subscription, details: dict[str, Any], *, now: datetime) -> None
         # stands: every promised day, and none after it on a bad card.
         expires = as_utc(row.expires_at)
     else:
-        row.is_trial = details.get("period_type") == "trial"
+        on_trial = details.get("period_type") == "trial"
+        if row.is_trial and not on_trial and row.store == "stripe":
+            # The first payment after the trial just came in, so 14 new days to withdraw start.
+            row.withdraw_until = _withdrawal_ends(datetime.fromisoformat(details["purchase_date"]))
+        row.is_trial = on_trial
         row.period_started_at = datetime.fromisoformat(details["purchase_date"])
         if failing is not None:
             last_day = failing + timedelta(days=plans.GRACE_DAYS)
@@ -141,6 +159,7 @@ def _first_row(user_id: uuid.UUID, store: str, sandbox: bool, details: dict[str,
 
 
 def _end(row: Subscription, now: datetime) -> None:
+    row.withdraw_until = None
     row.expires_at = min(as_utc(row.expires_at), now)
     row.grace_until = None
     row.will_renew = False
@@ -207,8 +226,8 @@ async def _cancel_refunded(customer: str, refunded_at: datetime, user_id: uuid.U
 # --- Buying on the website --------------------------------------------------------
 
 
-async def start_checkout(session: AsyncSession, user_id: uuid.UUID) -> str:
-    """The address of Stripe's payment page for this account.
+async def start_checkout(session: AsyncSession, user_id: uuid.UUID, country: str | None = None) -> str:
+    """The address of Stripe's payment page for this account, in the money of ``country``.
 
     Raises:
         BillingClosed: nobody can pay yet.
@@ -241,7 +260,7 @@ async def start_checkout(session: AsyncSession, user_id: uuid.UUID) -> str:
         email = None if user.email.lower().endswith(PRIVATE_EMAIL) else user.email
         user.stripe_customer_id = await stripe.create_customer(str(user_id), email)
     trial = await used_trial(session, user) is None
-    checkout = await stripe.create_checkout(await _checkout_params(user, trial=trial))
+    checkout = await stripe.create_checkout(await _checkout_params(user, plans.currency_for(country), trial=trial))
     await session.commit()
     logger.info(
         "Checkout started", extra={"event": "billing.checkout.started", "user_id": str(user_id), "trial": trial}
@@ -276,10 +295,21 @@ def _site() -> str:
     return settings.frontend_url.rstrip("/")
 
 
-async def _checkout_params(user: User, *, trial: bool) -> dict[str, Any]:
-    price = next((p for p in await stripe.prices(plans.PRODUCT_IDS[:1]) if p.get("active")), None)
+def _sells(price: dict[str, Any], currency: plans.Currency) -> bool:
+    """Whether Stripe charges exactly what our page shows, with the tax inside it where ours says so."""
+    option = price if price.get("currency") == currency else (price.get("currency_options") or {}).get(currency) or {}
+    tax = "exclusive" if currency == "usd" else "inclusive"
+    right_price = option.get("unit_amount") == round(plans.PRICES[currency] * 100)
+    return bool(price.get("active")) and right_price and option.get("tax_behavior") == tax
+
+
+async def _checkout_params(user: User, currency: plans.Currency, *, trial: bool) -> dict[str, Any]:
+    price = next((p for p in await stripe.prices(plans.PRODUCT_IDS[:1]) if _sells(p, currency)), None)
     if price is None:
-        logger.error("Stripe has no price to sell", extra={"event": "billing.checkout.no_price"})
+        logger.error(
+            "Stripe doesn't sell at the price we show",
+            extra={"event": "billing.checkout.no_price", "currency": currency},
+        )
         raise BillingUnavailable()
     site = _site()
     # Servers that share Stripe's sandbox hear about each other's checkouts, hence the address.
@@ -293,6 +323,8 @@ async def _checkout_params(user: User, *, trial: bool) -> dict[str, Any]:
         "mode": "subscription",
         "managed_payments": {"enabled": True},
         "line_items": [{"price": price["id"], "quantity": 1}],
+        # Left out, Stripe would turn the dollars into the visitor's money and add tax on top.
+        **({} if currency == "usd" else {"currency": currency}),
         "customer": user.stripe_customer_id,
         "client_reference_id": str(user.id),
         "subscription_data": subscription,
@@ -345,8 +377,36 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
             extra={"event": "billing.checkout.unlisted", "user_id": str(paid_by)},
         )
         raise BillingUnavailable()
+    await _remember_sale(session, paid_by, checkout)
     logger.info("Checkout finished", extra={"event": "billing.checkout.finished", "user_id": str(paid_by)})
     return True
+
+
+async def _remember_sale(session: AsyncSession, user_id: uuid.UUID, checkout: dict[str, Any]) -> None:
+    """Keep what only the checkout says: the currency and the country. The first 14 days start too."""
+    row = await _web_row(session, user_id)
+    if row is None or not row.will_renew or as_utc(row.expires_at) <= datetime.now(UTC):
+        return
+    started = as_utc(row.period_started_at)
+    if abs(started - datetime.fromtimestamp(checkout["created"], UTC)) > CHECKOUT_LASTS:
+        # An old success page or a repeated event: another purchase, or this one's later months.
+        return
+    currency = checkout.get("currency")
+    row.currency = currency if currency in plans.PRICES else None
+    row.country = ((checkout.get("customer_details") or {}).get("address") or {}).get("country")
+    row.withdraw_until = _withdrawal_ends(started)
+    await session.commit()
+
+
+async def _web_row(session: AsyncSession, user_id: uuid.UUID) -> Subscription | None:
+    """The account's newest website subscription."""
+    found = await session.execute(
+        select(Subscription)
+        .where(Subscription.user_id == user_id, Subscription.store == "stripe")
+        .order_by(Subscription.expires_at.desc())
+        .limit(1)
+    )
+    return found.scalar_one_or_none()
 
 
 async def _has_purchase(session: AsyncSession, user_id: uuid.UUID, *, since: datetime) -> bool:
@@ -369,6 +429,81 @@ async def open_portal(session: AsyncSession, user_id: uuid.UUID) -> str:
     site = _site()
     configuration = await stripe.portal_configuration(site)
     return await stripe.portal_url(user.stripe_customer_id, configuration, f"{site}/trips/settings")
+
+
+# --- The 14 days to withdraw, in the EU and the UK ---------------------------------
+
+
+def can_withdraw_until(row: Subscription, now: datetime) -> datetime | None:
+    """Until when this subscription can be withdrawn from, or None. Apple handles its own."""
+    if row.store != "stripe" or row.withdraw_until is None or as_utc(row.withdraw_until) <= now:
+        return None
+    # By billing address, or by the page they bought from: euros and pounds come with the promise.
+    europe = {plans.currency_for(row.country), row.currency} & {"eur", "gbp"}
+    return as_utc(row.withdraw_until) if europe else None
+
+
+async def withdraw(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """End the website subscription now, give the last payment back, and confirm it by email.
+
+    The money goes back first, so nobody is left cancelled and unpaid. Stripe
+    refunds nothing twice, and a try that failed after the cancellation finds the
+    ended subscription again.
+
+    Raises:
+        NothingToWithdraw: the 14 days are over, or never applied.
+        BillingUnavailable: Stripe could not be asked. Pressing again is safe.
+    """
+    if not billing_open():
+        raise BillingClosed()
+    user = await _locked_user(session, user_id)
+    row = await _web_row(session, user_id)
+    now = datetime.now(UTC)
+    if user is None or not user.stripe_customer_id or row is None or can_withdraw_until(row, now) is None:
+        raise NothingToWithdraw()
+    everything = await stripe.subscriptions(user.stripe_customer_id, ended=True)
+    running = [found for found in everything if found["status"] not in stripe.OVER]
+    mine = running or sorted(everything, key=lambda found: found["created"])[-1:]
+    if not mine:
+        raise BillingUnavailable()
+    refunded = False
+    for subscription in mine:
+        for payment in await stripe.last_payments(subscription["id"]):
+            await stripe.refund(payment)
+            refunded = True
+        if subscription["status"] not in stripe.OVER:
+            await stripe.cancel(subscription["id"])
+    _end(row, now)
+    # Read, as far as the recheck goes: RevenueCat may not know yet, and would open the account again.
+    row.updated_at = now
+    email = user.email
+    await session.commit()
+    logger.info(
+        "Withdrew from a subscription",
+        extra={"event": "billing.withdrawn", "user_id": str(user_id), "refunded": refunded},
+    )
+    try:
+        # Makes RevenueCat look at Stripe again.
+        await revenuecat.record_stripe_purchase(str(user_id), mine[0]["id"])
+    except BillingUnavailable:
+        logger.warning(
+            "RevenueCat wasn't told about a withdrawal",
+            extra={"event": "billing.withdrawn.not_told", "user_id": str(user_id)},
+        )
+    try:
+        await ResendClient().send(
+            to=email,
+            subject="You withdrew from your Price Tracker subscription",
+            html=render_withdrawal(at=now, refunded=refunded, site=_site()),
+            idempotency_key=f"withdrawal-{mine[0]['id']}",
+        )
+    except EmailError as exc:
+        # The law asks for this email, so somebody has to send it by hand.
+        logger.error(
+            "A withdrawal was not confirmed by email",
+            exc_info=exc,
+            extra={"event": "billing.withdrawn.no_email", "user_id": str(user_id)},
+        )
 
 
 # --- Staying right without being told ---------------------------------------------

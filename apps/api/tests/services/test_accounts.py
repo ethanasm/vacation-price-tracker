@@ -407,7 +407,7 @@ async def test_the_redis_store_counts_and_expires_after_the_period(monkeypatch):
 
 def test_a_subscribers_month_costs_less_than_apple_leaves():
     """The numbers in plans.py: raise a limit past what a month brings in and this fails."""
-    apple_leaves = Decimal(str(plans.PRICE_USD)) * Decimal("0.85")
+    apple_leaves = Decimal(str(plans.PRICES["usd"])) * Decimal("0.85")
     worst = Decimal(plans.STANDARD.searches * SEARCH) / 1_000_000 + Decimal(str(plans.STANDARD.chat_usd))
     assert worst < apple_leaves
     assert plans.STANDARD.trips * plans.STANDARD.check_searches * 31 <= plans.STANDARD.searches

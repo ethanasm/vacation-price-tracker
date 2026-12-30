@@ -5,6 +5,7 @@ directory relative to this module (never the CWD) so it works identically when
 imported by the API and by the Temporal worker, whose working directory differs.
 """
 
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -128,3 +129,9 @@ def render_health_digest(
         app_url=app_url,
     )
     return subject, html
+
+
+def render_withdrawal(*, at: datetime, refunded: bool, site: str) -> str:
+    """The proof EU and UK law asks for: what was withdrawn from, and when. ``at`` is in UTC."""
+    template = _env.get_template("withdrawal.html.j2")
+    return template.render(at=f"{at:%B} {at.day}, {at:%Y} at {at:%H:%M} UTC", refunded=refunded, site=site)

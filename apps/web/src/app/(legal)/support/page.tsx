@@ -71,6 +71,30 @@ export default function SupportPage() {
         </li>
       </ul>
 
+      <h2>How do I change or cancel my subscription?</h2>
+      <p>
+        Where you bought it. In <strong>Settings</strong>, <strong>Manage subscription</strong> opens the right page:
+        ours for one bought on the website, Apple&apos;s for one bought in the iPhone app. If you
+        cancel, it runs until the day you have paid for, or until your free trial ends. Your trips
+        and their price history are saved for when you come back.
+      </p>
+
+      <h2>Can I get my money back?</h2>
+      <p>
+        In the EU and the UK you can withdraw within 14 days of subscribing, and again within 14
+        days of your first payment. For a subscription bought on the website, use{" "}
+        <strong>Withdraw from contract here</strong> in Settings. For one bought from Apple, open
+        Purchase History in your Apple account. For anything else about a payment, email us, or{" "}
+        <a href="https://reportaproblem.apple.com">ask Apple</a> if you paid there.
+      </p>
+
+      <h2>I paid, but the app is still locked</h2>
+      <p>
+        Sign in the same way as when you subscribed. Then choose <strong>Check again</strong> on
+        the website, or <strong>Restore purchase</strong> in the iPhone app. If it stays locked,
+        email us.
+      </p>
+
       <h2>Can I book, change or cancel a booking here?</h2>
       <p>
         No. Vacation Price Tracker watches prices, and <strong>Book</strong> lists who

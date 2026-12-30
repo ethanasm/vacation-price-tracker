@@ -107,3 +107,18 @@ it('goes back to the buttons once the question is too old', async () => {
   assert.equal(auth.user, null);
   assert.ok(button('sign-in-apple-button'));
 });
+
+it('links the terms and privacy policy before anything is stored, asked or not', async () => {
+  const RN = require('react-native');
+  const before = RN.Linking;
+  const opened = [];
+  RN.Linking = { ...before, openURL: async (url) => void opened.push(url) };
+  try {
+    await press('sign-in-privacy');
+    await press('new-account-back');
+    await press('sign-in-terms');
+  } finally {
+    RN.Linking = before;
+  }
+  assert.deepEqual(opened.map((url) => url.replace(/^.*\//, '')), ['privacy', 'terms']);
+});

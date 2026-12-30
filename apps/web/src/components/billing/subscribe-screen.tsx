@@ -9,7 +9,7 @@ import { usePageRestored } from "../../hooks/use-page-restored";
 import { usePlan } from "../../hooks/use-plan";
 import { ApiError, api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
-import { APPLE_SUBSCRIPTIONS_URL, offer, type Offer, type Plan } from "../../lib/plan";
+import { APPLE_SUBSCRIPTIONS_URL, inEurope, offer, type Offer, type Plan } from "../../lib/plan";
 import { SignBand } from "../shell/sign-band";
 import { Button } from "../ui/button";
 import { Panel } from "../ui/panel";
@@ -37,7 +37,7 @@ async function openIfPaid(refreshUser: () => Promise<boolean>): Promise<boolean>
   return !locked && (await refreshUser());
 }
 
-function Checkout({ text }: Readonly<{ text: Offer }>) {
+function Checkout({ text, vatIncluded }: Readonly<{ text: Offer; vatIncluded: boolean }>) {
   const { refreshUser } = useAuth();
   const [starting, setStarting] = useState(false);
   usePageRestored(() => setStarting(false));
@@ -75,7 +75,7 @@ function Checkout({ text }: Readonly<{ text: Offer }>) {
         {starting ? "Opening the payment page…" : text.button}
       </Button>
       <p className="mt-3 text-[13px] text-[var(--wf-muted)]">
-        Prices are in US dollars, plus tax where it applies. Payment is handled by Stripe, and your statement shows{" "}
+        {vatIncluded ? "The price includes VAT." : "Prices are in US dollars, plus tax where it applies."} Payment is handled by Stripe, and your statement shows{" "}
         {STATEMENT_NAME}. By subscribing you agree to the{" "}
         <Link href="/terms" className="underline">
           terms
@@ -96,7 +96,7 @@ function OfferPanel({ plan }: Readonly<{ plan: Plan }>) {
   if (plan.payment_failed && plan.store === "app_store") {
     action = <AppleFix />;
   } else if (plan.checkout_open) {
-    action = <Checkout text={text} />;
+    action = <Checkout text={text} vatIncluded={inEurope(plan)} />;
   }
   return (
     <Panel>
@@ -188,7 +188,7 @@ export function SubscribeScreen() {
             <Link href="/trips/settings" className="underline underline-offset-4">
               Settings and delete account
             </Link>
-            <Link href="/terms#contact" className="underline underline-offset-4">
+            <Link href="/support" className="underline underline-offset-4">
               Contact support
             </Link>
             <Link href="/privacy" className="underline underline-offset-4">

@@ -4020,10 +4020,25 @@
             "title": "Trial Available",
             "default": false
           },
+          "price": {
+            "type": "number",
+            "title": "Price",
+            "default": 4.99
+          },
           "price_usd": {
             "type": "number",
             "title": "Price Usd",
             "default": 4.99
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "eur",
+              "gbp"
+            ],
+            "title": "Currency",
+            "default": "usd"
           },
           "subscriber_trips": {
             "type": "integer",
@@ -4488,6 +4503,39 @@
           "payment_failed": {
             "type": "boolean",
             "title": "Payment Failed"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "eur",
+              "gbp"
+            ],
+            "title": "Currency",
+            "default": "usd"
+          },
+          "withdraw_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdraw Until"
           }
         },
         "type": "object",

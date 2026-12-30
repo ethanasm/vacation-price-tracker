@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock, TriangleAlert, UserPlus } from "lucide-react";
+import { SignUpTerms } from "../../components/legal-links";
 import { ProviderButton } from "../../components/provider-button";
 import { StatusScreen } from "../../components/status-screen";
 import { Button } from "../../components/ui/button";
@@ -134,6 +135,7 @@ export default function NewAccountPage() {
           </>
         }
       >
+        <SignUpTerms className="mt-3 text-[13px] text-[var(--wf-muted)]" />
         {failed ? (
           <p role="alert" className="mt-3 text-[var(--wf-stop)]">
             The account wasn&apos;t created. Please try again.

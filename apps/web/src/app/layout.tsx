@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { AuthProvider } from "../context/AuthContext";
 import { FeaturesProvider } from "../context/FeaturesContext";
 import { ThemeProvider } from "../context/ThemeContext";
+import { OPERATOR_NAME } from "../lib/legal";
 import { SSEProvider } from "../lib/sse-provider";
 import { Toaster } from "../components/ui/sonner";
 import { body } from "./fonts";
@@ -28,7 +29,7 @@ function SiteFooter() {
       <span className={styles.divider} aria-hidden="true">
         ·
       </span>
-      <span>(c) {year} Ethan Smith</span>
+      <span>(c) {year} {OPERATOR_NAME}</span>
     </footer>
   );
 }

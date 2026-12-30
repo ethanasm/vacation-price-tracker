@@ -153,9 +153,9 @@ function OfferCard({
 }
 
 const LINKS = [
-  { label: 'Contact support', page: 'terms', hash: '#contact' },
-  { label: 'Privacy policy', page: 'privacy', hash: '' },
-  { label: 'Terms of service', page: 'terms', hash: '' },
+  { label: 'Contact support', page: 'support' },
+  { label: 'Privacy policy', page: 'privacy' },
+  { label: 'Terms of service', page: 'terms' },
 ] as const;
 
 /** What a locked account sees instead of the app, with every way out of it. Web twin: components/billing/subscribe-screen.tsx. */
@@ -258,12 +258,12 @@ export function SubscribeScreen(): React.JSX.Element {
             >
               <Text style={link}>Settings and delete account</Text>
             </Pressable>
-            {LINKS.map(({ label, page, hash }) => (
+            {LINKS.map(({ label, page }) => (
               <Pressable
                 key={label}
                 accessibilityRole="link"
                 accessibilityHint="Opens in your browser"
-                onPress={() => openUrl(`${legalUrl(WEB_URL, page)}${hash}`)}
+                onPress={() => openUrl(legalUrl(WEB_URL, page))}
                 style={styles.link}
               >
                 <Text style={link}>{label}</Text>

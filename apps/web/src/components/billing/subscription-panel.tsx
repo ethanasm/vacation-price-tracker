@@ -9,17 +9,20 @@ import { api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
 import {
   APPLE_SUBSCRIPTIONS_URL,
+  APPLE_WITHDRAWAL,
+  inEurope,
+  money,
   paysTwice,
   showsPlan,
   subscriptionText,
   UNPAID_DETAIL,
   unpaidStore,
-  usd,
   type Plan,
 } from "../../lib/plan";
 import { Button } from "../ui/button";
 import { Panel } from "../ui/panel";
 import { Pictogram } from "../ui/pictogram";
+import { WithdrawButton } from "./withdraw-button";
 
 function Frame({ children }: Readonly<{ children: ReactNode }>) {
   return (
@@ -34,7 +37,12 @@ function Frame({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 /** One subscription, with the way to the store that holds it. */
-function Row({ store, title, detail }: Readonly<{ store: Plan["store"]; title: string; detail: string }>) {
+function Row({
+  store,
+  title,
+  detail,
+  children,
+}: Readonly<{ store: Plan["store"]; title: string; detail: string; children?: ReactNode }>) {
   const [opening, setOpening] = useState(false);
   usePageRestored(() => setOpening(false));
 
@@ -65,6 +73,7 @@ function Row({ store, title, detail }: Readonly<{ store: Plan["store"]; title: s
           {opening ? "Opening…" : "Manage subscription"}
         </Button>
       )}
+      {children}
     </li>
   );
 }
@@ -74,10 +83,11 @@ interface SubscriptionPanelProps {
   /** The plan didn't load. */
   failed?: boolean;
   onRetry?: () => void;
+  onWithdrawn?: () => void;
 }
 
 /** Settings: what the person pays for, and the store where they change or cancel it. */
-export function SubscriptionPanel({ plan, failed = false, onRetry }: Readonly<SubscriptionPanelProps>) {
+export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn = () => {} }: Readonly<SubscriptionPanelProps>) {
   if (!plan && failed) {
     return (
       <Frame>
@@ -123,8 +133,17 @@ export function SubscriptionPanel({ plan, failed = false, onRetry }: Readonly<Su
       ) : null}
       <ul className="grid gap-4">
         {plan.subscriptions.map((found) => {
-          const price = found.store === "app_store" ? null : usd(plan.price_usd);
-          return <Row key={`${found.store} ${found.until}`} store={found.store} {...subscriptionText(found, price, Date.now())} />;
+          const price = typeof found.price === "number" ? money(found.price, found.currency) : null;
+          return (
+            <Row key={`${found.store} ${found.until}`} store={found.store} {...subscriptionText(found, price, Date.now())}>
+              {found.withdraw_until ? (
+                <WithdrawButton until={found.withdraw_until} isTrial={found.is_trial} onWithdrawn={onWithdrawn} />
+              ) : null}
+              {found.store === "app_store" && inEurope(plan) ? (
+                <p className="basis-full text-[13px] text-[var(--wf-muted)]">{APPLE_WITHDRAWAL}</p>
+              ) : null}
+            </Row>
+          );
         })}
       </ul>
     </Frame>
