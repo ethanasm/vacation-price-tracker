@@ -182,6 +182,33 @@ export function subscriptionText(
   };
 }
 
+export interface ThankYouText {
+  title: string;
+  /** What happens next with the money. */
+  next: string;
+  where: string;
+}
+
+/** Said once, right after subscribing. Null for a plan nobody has just paid for. */
+export function thankYou(plan: Plan, now: number, opts: DateOptions = {}): ThankYouText | null {
+  if ((plan.state !== "trial" && plan.state !== "subscribed") || !plan.until || plan.payment_failed) return null;
+  const until = planDate(plan.until, now, opts);
+  const apple = plan.store === "app_store";
+  let next: string;
+  if (plan.state === "trial") {
+    next = plan.will_renew
+      ? `Your free trial has started. Your first payment is on ${until}, ${cancelBy(apple)}.`
+      : `Your free trial runs until ${until}. You won't be charged.`;
+  } else {
+    next = plan.will_renew ? `Your subscription renews on ${until}.` : `Your subscription runs until ${until}.`;
+  }
+  return {
+    title: "Thanks for subscribing",
+    next,
+    where: "Your subscription works on the website and in the iPhone app, with the same sign-in. See or cancel it any time in Settings, under Subscription.",
+  };
+}
+
 /** Whether Settings has anything to say about a plan. Free accounts have none. */
 export function showsPlan(plan: Plan | null | undefined): plan is Plan {
   if (!plan?.subscriptions_enabled) return false;

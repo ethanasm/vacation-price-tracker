@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Clock } from "lucide-react";
-import Link from "next/link";
+import { Clock } from "lucide-react";
 import { SignBand } from "../../../components/shell/sign-band";
 import { StatusScreen } from "../../../components/status-screen";
 import { Button } from "../../../components/ui/button";
@@ -31,7 +30,7 @@ async function paymentIsThrough(sessionId: string, stopped: () => boolean): Prom
 export default function SubscribedPage() {
   const { refreshUser } = useAuth();
   const router = useRouter();
-  const [state, setState] = useState<"checking" | "open" | "pending">("checking");
+  const [state, setState] = useState<"checking" | "pending">("checking");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -43,9 +42,12 @@ export default function SubscribedPage() {
     let left = false;
     void paymentIsThrough(sessionId, () => left).then(async (through) => {
       if (left) return;
-      // Not "all set" until the app knows it too, or the next page would be the locked screen.
+      // Not before the app knows it too, or the next page would be the locked screen.
       const open = through && (await refreshUser());
-      if (!left) setState(open ? "open" : "pending");
+      if (left) return;
+      // The thank-you message shows there (components/billing/thank-you.tsx).
+      if (open) router.replace("/trips");
+      else setState("pending");
     });
     return () => {
       left = true;
@@ -57,25 +59,6 @@ export default function SubscribedPage() {
     setAttempt((count) => count + 1);
   }, []);
 
-  if (state === "open") {
-    return (
-      <>
-        <SignBand title="Subscription" />
-        <StatusScreen
-          icon={Check}
-          tone="mute"
-          headingLevel={2}
-          title="You're all set"
-          text="Your subscription works here and in the iPhone app, with the same sign-in. You can see or cancel it in Settings at any time."
-          actions={
-            <Button asChild>
-              <Link href="/trips">Go to your trips</Link>
-            </Button>
-          }
-        />
-      </>
-    );
-  }
   return (
     <>
       <SignBand title="Subscription" />

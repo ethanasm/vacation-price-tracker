@@ -11,6 +11,7 @@ import { usePlan } from "../../hooks/use-plan";
 import { ApiError, api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
 import { APPLE_SUBSCRIPTIONS_URL, NOT_SOLD_HERE, offer, type Offer, type Plan } from "../../lib/plan";
+import { expectThanks, forgetThanks } from "../../lib/thanks";
 import { SignBand } from "../shell/sign-band";
 import { Button } from "../ui/button";
 import { Panel } from "../ui/panel";
@@ -45,10 +46,15 @@ async function openIfPaid(refreshUser: () => Promise<boolean>): Promise<boolean>
 /** Never a new subscription: Stripe is still trying to charge for this one. */
 function WebsiteFix() {
   const { opening, openPortal } = useBillingPortal();
+  const fix = () => {
+    // Paying what was owed is not subscribing.
+    forgetThanks();
+    void openPortal();
+  };
   return (
     <>
       <p className="mt-3">Your trips open again once it&apos;s paid.</p>
-      <Button className="mt-4 w-full" onClick={openPortal} disabled={opening}>
+      <Button className="mt-4 w-full" onClick={fix} disabled={opening}>
         {opening ? "Opening…" : "Fix payment"}
       </Button>
     </>
@@ -69,12 +75,13 @@ function NotSoldHere({ plan }: Readonly<{ plan: Plan }>) {
 }
 
 function Checkout({ text, currency, onRefused }: Readonly<{ text: Offer; currency: Plan["currency"]; onRefused: () => void }>) {
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [starting, setStarting] = useState(false);
   usePageRestored(() => setStarting(false));
 
   const start = async () => {
     setStarting(true);
+    if (user) expectThanks(user.id);
     try {
       redirectTo(await api.billing.checkout());
     } catch (error) {

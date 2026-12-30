@@ -2132,7 +2132,7 @@ export interface components {
         };
         /**
          * RunningSubscription
-         * @description A subscription that is open now. Two mean the person pays twice and has to cancel one.
+         * @description A subscription that is open now, or whose last payment can still be fixed. Two mean the person pays twice and has to cancel one.
          */
         RunningSubscription: {
             /**

@@ -536,6 +536,10 @@ async def test_the_country_is_asked_for_again_when_stripe_did_not_say(test_sessi
     with pytest.raises(BillingUnavailable):
         await billing.refresh(test_session, user.id)
     assert await _state(test_session, user) == "trial"
+    wire.fail.clear()
+    wire.checkouts["cs_1"] = _paid(user, customer_details={"address": {"country": "FR"}})
+    await billing.refresh(test_session, user.id)
+    assert (await _rows(test_session, user))["stripe"].country == "FR"
 
 
 async def test_an_outage_keeps_subscribers_in_for_a_day(test_session, wire):

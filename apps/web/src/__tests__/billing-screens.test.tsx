@@ -6,7 +6,8 @@ import { SubscribeScreen } from "../components/billing/subscribe-screen";
 import { SubscriptionPanel } from "../components/billing/subscription-panel";
 import { ApiError, api } from "../lib/api";
 import { redirectTo } from "../lib/navigation";
-import type { Plan } from "../lib/plan";
+import { thankYou, type Plan } from "../lib/plan";
+import { forgetThanks } from "../lib/thanks";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -75,6 +76,7 @@ beforeEach(() => {
   mockAuth.lockedEarly = false;
   plan.mockResolvedValue(PLAN);
   refresh.mockResolvedValue(undefined);
+  localStorage.clear();
 });
 
 describe("the lock", () => {
@@ -360,6 +362,89 @@ describe("SubscriptionPanel", () => {
   });
 });
 
+describe("ThankYou", () => {
+  const page = <DashboardLayout>the trips</DashboardLayout>;
+  const TRIAL: Plan = { ...PLAN, state: "trial", until: "2099-01-13T18:00:00Z", will_renew: true, store: "stripe" };
+  const unlocked = () => {
+    mockAuth.user = { id: "u1", email: "sam@example.com", locked: false };
+  };
+  /** Presses Subscribe, and leaves for Stripe's page. */
+  const subscribe = async () => {
+    checkout.mockResolvedValue("https://pay.example");
+    const { unmount } = render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Start free trial/ }));
+    unmount();
+  };
+
+  it("thanks once, on the first page that opens after paying", async () => {
+    await subscribe();
+    unlocked();
+    plan.mockRejectedValueOnce(new Error("down")).mockResolvedValue(TRIAL);
+    const first = render(page);
+    await act(async () => {});
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    first.unmount();
+    const second = render(page);
+    expect(await screen.findByRole("alertdialog", { name: "Thanks for subscribing" })).toBeInTheDocument();
+    expect(screen.getByText(/Your first payment is on January 13, 2099, unless you cancel before then/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    second.unmount();
+    plan.mockClear();
+    render(page);
+    expect(plan).not.toHaveBeenCalled();
+  });
+
+  it("waits while the account is locked, and never thanks another one", async () => {
+    await subscribe();
+    const { unmount } = render(page);
+    await screen.findByRole("button", { name: /^Start free trial/ });
+    unmount();
+    plan.mockClear();
+    mockAuth.user = { id: "u2", email: "kim@example.com", locked: false };
+    render(page);
+    expect(plan).not.toHaveBeenCalled();
+  });
+
+  it("doesn't thank someone for fixing a payment", async () => {
+    await subscribe();
+    portal.mockResolvedValue("https://billing.example");
+    plan.mockResolvedValue({ ...PLAN, state: "ended", payment_failed: true, store: "stripe" });
+    const { unmount } = render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Fix payment" }));
+    unmount();
+    unlocked();
+    plan.mockClear();
+    render(page);
+    expect(plan).not.toHaveBeenCalled();
+  });
+
+  it("opens the app without a message where the browser keeps nothing", async () => {
+    const broken = () => {
+      throw new Error("no storage");
+    };
+    const spies = (["getItem", "setItem", "removeItem"] as const).map((name) =>
+      jest.spyOn(Storage.prototype, name).mockImplementation(broken),
+    );
+    await subscribe();
+    unlocked();
+    render(page);
+    expect(screen.getByText("the trips")).toBeInTheDocument();
+    forgetThanks();
+    for (const spy of spies) spy.mockRestore();
+  });
+
+  it("says what comes next", () => {
+    const next = (change: Partial<Plan>) => thankYou({ ...TRIAL, ...change }, 0, { timeZone: "UTC" })?.next;
+    expect(next({ will_renew: false })).toBe("Your free trial runs until January 13, 2099. You won't be charged.");
+    expect(next({ store: "app_store" })).toContain("at least 24 hours before");
+    expect(next({ state: "subscribed" })).toBe("Your subscription renews on January 13, 2099.");
+    expect(next({ state: "subscribed", will_renew: false })).toBe("Your subscription runs until January 13, 2099.");
+    expect(next({ state: "free" })).toBeUndefined();
+    expect(next({ payment_failed: true })).toBeUndefined();
+  });
+});
+
 describe("SubscribedPage", () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -375,7 +460,7 @@ describe("SubscribedPage", () => {
     await pass(0);
     await pass(2_000);
     await pass(4_000);
-    expect(screen.getByText("You're all set")).toBeInTheDocument();
+    expect(mockReplace).toHaveBeenCalledWith("/trips");
     expect(finish).toHaveBeenCalledWith("cs_test_1");
     expect(mockAuth.refreshUser).toHaveBeenCalledTimes(1);
   });
@@ -388,10 +473,10 @@ describe("SubscribedPage", () => {
     finish.mockResolvedValue(true);
     act(() => screen.getByRole("button", { name: "Check again" }).click());
     await pass(0);
-    expect(screen.getByText("You're all set")).toBeInTheDocument();
+    expect(mockReplace).toHaveBeenCalledWith("/trips");
   });
 
-  it("doesn't say all set while the app hasn't heard", async () => {
+  it("doesn't open the trips while the app hasn't heard", async () => {
     finish.mockResolvedValue(true);
     mockAuth.refreshUser.mockResolvedValueOnce(false);
     render(<SubscribedPage />);
