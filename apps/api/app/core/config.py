@@ -260,7 +260,7 @@ class Settings(BaseSettings):
     # (stdout-only). One shared dataset for api + worker + web, distinguished by
     # the `service` field. The `fields` map field bounds the column schema.
     axiom_token: str = ""  # ingest-only API token
-    axiom_dataset: str = ""  # e.g. vacation-price-tracker-prod
+    axiom_dataset: str = ""  # e.g. apps-prod
     # Read access (the ingest token can't query). A Personal Access Token with
     # Query capability + the org slug, used by the health digest's error-volume
     # check. Blank → that check reports `unknown` (skipped).

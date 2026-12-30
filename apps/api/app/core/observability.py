@@ -56,6 +56,7 @@ except ImportError:  # pragma: no cover - exercised only when the dep is absent
     logger.warning("axiom-py not installed; Axiom log shipping disabled")
 
 _HOSTNAME = socket.gethostname()
+_APP = "vpt"  # every app shares one dataset; this column tells them apart
 _DEFAULT_SERVICE = "vpt-api"
 _MAX_CAUSE_DEPTH = 5
 
@@ -88,6 +89,7 @@ CORE_FIELDS: frozenset[str] = frozenset(
         "msg",
         "event",
         "component",
+        "app",
         "service",
         "env",
         "pid",
@@ -226,6 +228,7 @@ def _record_to_event(record: logging.LogRecord, service: str) -> dict[str, Any]:
         "level": _LEVEL_NAMES.get(record.levelname, record.levelname.lower()),
         "msg": record.getMessage(),
         "logger": record.name,
+        "app": _APP,
         "service": service,
         "env": settings.environment,
         "pid": record.process,

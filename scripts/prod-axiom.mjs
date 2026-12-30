@@ -10,16 +10,16 @@
 // expired in web sessions, so this PAT-based path is the reliable one.
 //
 // Usage:
-//   pnpm prod:axiom "['vacation-price-tracker-prod'] | where _time > ago(1h) | summarize count() by service"
-//   pnpm prod:axiom --json "['vacation-price-tracker-prod'] | where level == 'error' | take 20"
-//   echo "['vacation-price-tracker-prod'] | summarize count()" | pnpm prod:axiom
+//   pnpm prod:axiom "['apps-prod'] | where _time > ago(1h) and app == 'vpt' | summarize count() by service"
+//   pnpm prod:axiom --json "['apps-prod'] | where app == 'vpt' and level == 'error' | take 20"
+//   echo "['apps-prod'] | where app == 'vpt' | summarize count()" | pnpm prod:axiom
 //
 // Config (from .env.prod at repo root, or the environment — env wins; in web
 // sessions these come from the shell env, never the dev .env file):
 //   AXIOM_QUERY_TOKEN  required, a PAT with Query capability (the ingest token
 //                      used by the app cannot read)
 //   AXIOM_ORG_ID       Axiom org slug; defaults to showbook-egap
-// The dataset name is written inline in the APL (e.g. ['vacation-price-tracker-prod']).
+// The dataset name is written inline in the APL (e.g. ['apps-prod']).
 //
 // APL gotchas you will hit (these are why the helper exists):
 //   - Always constrain time: `| where _time > ago(24h)`. The _apl endpoint
@@ -116,7 +116,7 @@ async function main() {
   let apl = aplParts.join(" ").trim();
   if (!apl && !process.stdin.isTTY) apl = await readStdin();
   if (!apl) {
-    die('no APL provided. Usage: pnpm prod:axiom "[\'vacation-price-tracker-prod\'] | summarize count()"');
+    die('no APL provided. Usage: pnpm prod:axiom "[\'apps-prod\'] | where app == \'vpt\' | summarize count()"');
   }
 
   const fileEnv = loadEnvFile(ENV_PATH);

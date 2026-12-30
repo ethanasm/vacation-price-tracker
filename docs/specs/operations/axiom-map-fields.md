@@ -1,4 +1,4 @@
-# Axiom: bound the schema with a `fields` map field (`vacation-price-tracker-prod`)
+# Axiom: bound the schema with a `fields` map field (`apps-prod`)
 
 ## Why
 
@@ -23,16 +23,14 @@ schema is then structurally bounded forever — the cap can't be hit no matter w
 keys call-sites log — with no call-site changes. stdout / `docker logs` stay flat
 (the reshape runs on the Axiom stream only).
 
-One dataset, `vacation-price-tracker-prod`, serves all three surfaces (api + worker + web),
-distinguished by the `service` field (`vpt-api` / `vpt-worker`) and, for browser
+One dataset, `apps-prod`, serves all four apps, so filter this app's queries on
+`app == "vpt"`. VPT's three surfaces (api + worker + web) are distinguished by the `service` field (`vpt-api` / `vpt-worker`) and, for browser
 events relayed through `POST /v1/telemetry/client`, `component=web.telemetry`.
-Tiny Transit's Worker is set up to share the dataset (`service: tiny-transit`), so filter this
-app's queries on `service startswith "vpt-"`.
 
 ### Code — `apps/api/app/core/observability.py`
 
 - **`CORE_FIELDS`** — the allowlist of keys that stay top-level columns:
-  `_time`, `time`, `level`, `msg`, `event`, `component`, `service`, `env`, `pid`,
+  `_time`, `time`, `level`, `msg`, `event`, `component`, `app`, `service`, `env`, `pid`,
   `hostname`, `err`, `reason`, `status`, `duration_ms`, `user_id`, `trip_id`,
   `workflow_id`, `activity`. These are the fields filtered / grouped / aggregated
   in APL. `err` is kept flat and bounded by `serialize_err` /
@@ -55,15 +53,15 @@ app's queries on `service startswith "vpt-"`.
   `init_observability` attaches it only when `AXIOM_TOKEN` + `AXIOM_DATASET` are set.
 
 Result: `CORE_FIELDS` (~18) + bounded `err.*` + `fields` (1) ≈ **~40 columns,
-permanently**. Web telemetry adds nothing new — its context keys fold into `fields`.
+permanently** from VPT, and about 85 from all four apps together. Web telemetry adds nothing new — its context keys fold into `fields`.
 
 ### Querying folded fields
 
 Core fields query directly; folded fields use map syntax:
 
 ```
-['vacation-price-tracker-prod']
-| where event == "searchapi.request.failed"
+['apps-prod']
+| where app == "vpt" and event == "searchapi.request.failed"
 | extend engine = ['fields']['engine']
 | project _time, service, event, engine, status
 ```

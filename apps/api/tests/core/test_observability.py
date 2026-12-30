@@ -136,6 +136,8 @@ def test_record_to_event_maps_pino_level_names():
 def test_record_to_event_includes_base_and_extras():
     record = _make_record(event="test.event", trip_id="t1", foo="bar")
     event = obs._record_to_event(record, "vpt-api")
+    assert event["app"] == "vpt"
+    assert obs.reshape_for_axiom(event)["app"] == "vpt"
     assert event["service"] == "vpt-api"
     assert event["level"] == "info"
     assert event["msg"] == "hi"
