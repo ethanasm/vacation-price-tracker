@@ -140,6 +140,10 @@ project (`LANGFUSE_HOST`, default `https://cloud.langfuse.com`). Traces appear
 only when `LANGFUSE_PUBLIC_KEY`/`SECRET_KEY` are set; otherwise tracing is a
 no-op and you fall back to `docker logs api`. Look at the trace for the request:
 the Groq prompt/response, which MCP tools were called, and their arguments/results.
+No traces at all usually means a wrong key or region (ours is the EU one): a refused
+export logs at error level from `opentelemetry.exporter.otlp.proto.http.trace_exporter`,
+ships to Axiom and counts in the daily `error_volume` check. `langfuse.trace_failed`
+(warn) is one trace that could not be recorded; the request itself carried on.
 
 ### 5. `/ready` probe
 

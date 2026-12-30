@@ -112,8 +112,9 @@ async def lifespan(app: FastAPI):
     # Cleanup
     await stop_metrics(metrics)
     close_temporal_client()
-    flush_telemetry()
+    # Logs first: Langfuse can block for seconds when it is unreachable, and Docker stops us after ten.
     flush_observability()
+    flush_telemetry()
 
 
 app = FastAPI(

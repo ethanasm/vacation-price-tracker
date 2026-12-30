@@ -623,6 +623,10 @@ class GroqClient:
         max_tokens: int | None,
     ) -> None:
         """Record LLM input details on the current Langfuse observation."""
+        subject = spend.current_subject()
+        if subject is not None:
+            # Titles and the home-page summary have no trace above them that names the user.
+            langfuse_context.update_current_trace(user_id=subject.user_id)
         langfuse_context.update_current_observation(
             model=self._model,
             input=[m.to_dict() for m in messages],

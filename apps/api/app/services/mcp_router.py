@@ -395,6 +395,7 @@ class MCPRouter:
             user_display,
             extra={"event": "mcp.tool_call.start", "tool_name": tool_name},
         )
+        langfuse_context.update_current_trace(user_id=user_id)
         langfuse_context.update_current_observation(
             input={"tool": tool_name, "arguments": arguments},
             metadata={"tool_name": tool_name},

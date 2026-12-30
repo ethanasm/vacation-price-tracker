@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import langfuse as langfuse_sdk
 import pytest
 from app.clients.groq import ChatChunk, GroqClient, Message
-from app.core import telemetry
+from app.core import spend, telemetry
 from app.core.config import settings
 from app.services import chat, mcp_router
 from langfuse._client.resource_manager import LangfuseResourceManager
@@ -155,7 +156,7 @@ async def test_a_dropped_reply_is_cleaned_up_before_the_reader_moves_on(exported
         await reader
 
     assert events == ["read", ("cleaned up", True), "reader ended"]
-    assert exported()["dropped"]["langfuse.observation.level"] == "ERROR"
+    assert exported()["dropped"]["langfuse.observation.level"] == "WARNING"
 
 
 async def test_the_reader_is_outside_the_trace(exported):
@@ -177,6 +178,102 @@ async def test_the_reader_is_outside_the_trace(exported):
     spans = exported()
     assert spans["inner"]["user.id"] == "user-1"
     assert "user.id" not in spans["reader"]
+
+
+async def test_a_closed_reply_keeps_what_was_read(exported):
+    """A reader that stops early still leaves one finished trace, with the part it read."""
+
+    @telemetry.observe(name="closed", output=list)
+    async def numbers():
+        yield 1
+        yield 2
+
+    before = telemetry.otel_context.get_current()
+    steps = numbers()
+    assert await anext(steps) == 1
+    await steps.aclose()
+
+    assert telemetry.otel_context.get_current() is before
+    span = exported()["closed"]
+    assert span["langfuse.observation.output"] == "[1]"
+    assert "langfuse.observation.level" not in span
+
+
+async def test_a_failure_reaches_the_caller_and_the_trace(exported):
+    @telemetry.observe(name="generator")
+    async def numbers():
+        yield 1
+        raise ValueError("no more")
+
+    @telemetry.observe(name="coroutine")
+    async def number():
+        raise ValueError("none")
+
+    with pytest.raises(ValueError, match="no more"):
+        _ = [n async for n in numbers()]
+    with pytest.raises(ValueError, match="none"):
+        await number()
+
+    spans = exported()
+    assert spans["generator"]["langfuse.observation.level"] == "ERROR"
+    assert spans["coroutine"]["langfuse.observation.status_message"] == "none"
+
+
+@pytest.mark.parametrize("broken", ["start", "record"])
+async def test_a_tracing_failure_never_reaches_the_request(monkeypatch, caplog, broken):
+    """The function runs and its results arrive even when Langfuse's package raises."""
+    client = MagicMock()
+    observation = MagicMock(**{"update.side_effect": TypeError("bad"), "end.side_effect": TypeError("bad")})
+    if broken == "start":
+        client.start_as_current_observation.side_effect = TypeError("bad")
+    else:
+        client.start_as_current_observation.return_value.__enter__.return_value = observation
+        client.start_as_current_observation.return_value.__exit__.return_value = False
+    client.update_current_span.side_effect = TypeError("bad")
+    client.update_current_generation.side_effect = TypeError("bad")
+    client.flush.side_effect = TypeError("bad")
+    monkeypatch.setattr(telemetry, "langfuse", client)
+
+    @telemetry.observe(name="numbers", output=list)
+    async def numbers():
+        telemetry.langfuse_context.update_current_observation(output="x")
+        yield 1
+
+    @telemetry.observe(name="number")
+    async def number():
+        telemetry.langfuse_context.update_current_observation(model="m")
+        return 2
+
+    assert [n async for n in numbers()] == [1]
+    assert await number() == 2
+    telemetry.flush()
+    assert "langfuse.trace_failed" in {getattr(r, "event", None) for r in caplog.records}
+
+
+async def test_a_title_and_a_submitted_form_name_the_user_and_conversation(exported):
+    """Neither has a chat turn above it, and a user's records must be findable to delete them."""
+    usage = SimpleNamespace(prompt_tokens=7, completion_tokens=2, total_tokens=9)
+
+    async def one_chunk():
+        delta = SimpleNamespace(content="Lisbon in May", tool_calls=None)
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason="stop")], usage=usage)
+
+    groq = MagicMock()
+    groq.chat.completions.create = AsyncMock(side_effect=lambda **_kwargs: one_chunk())
+    client = GroqClient(api_key="test", model="openai/gpt-oss-120b")
+    client._get_client = lambda: groq
+    ask = telemetry.observe(name="groq.chat", as_type="generation")(GroqClient.chat)
+    execute = telemetry.observe(name="mcp_router.execute", as_type="tool")(mcp_router.MCPRouter.execute)
+
+    with spend.bill_to(spend.Subject(user_id="user-1")), telemetry.conversation_trace("conversation-1"):
+        text = [chunk.content async for chunk in ask(client, [Message(role="user", content="hi")])]
+        await execute(mcp_router.MCPRouter(), "no_such_tool", {}, "user-1")
+
+    assert "Lisbon in May" in text
+    spans = exported()
+    for name in ("groq.chat", "mcp_router.execute"):
+        assert spans[name]["user.id"] == "user-1"
+        assert spans[name]["session.id"] == "conversation-1"
 
 
 def test_without_keys_nothing_is_traced():

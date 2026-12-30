@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import spend
 from app.core.errors import NotFoundError
 from app.core.prompts import TripPurchases
+from app.core.telemetry import conversation_trace
 from app.db.deps import get_db
 from app.models.trip import Trip
 from app.routers.auth import UserResponse, get_current_user
@@ -439,12 +440,13 @@ async def submit_elicitation(
         # Every model and provider call in this turn is billed to the caller.
         with spend.bill_to(subject):
             # Execute the tool with submitted data
-            result = await router_instance.execute(
-                tool_name=request.tool_name,
-                arguments=request.data,
-                user_id=str(user_id),
-                db=db,
-            )
+            with conversation_trace(str(conversation.id)):
+                result = await router_instance.execute(
+                    tool_name=request.tool_name,
+                    arguments=request.data,
+                    user_id=str(user_id),
+                    db=db,
+                )
 
             # Yield tool result chunk
             yield f"data: {ChatChunk.tool_executed(tool_call_id=tool_call_id, name=request.tool_name, result=result.data if result.success else {'error': result.error}, success=result.success).model_dump_json()}\n\n"

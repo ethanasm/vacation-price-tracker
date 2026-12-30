@@ -32,7 +32,7 @@ from app.clients.groq import (
 from app.core.config import settings
 from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.core.prompts import TripPurchases, build_system_prompt
-from app.core.telemetry import langfuse_context, observe
+from app.core.telemetry import conversation_trace, langfuse_context, observe
 from app.models.message import Message
 from app.models.user import User
 from app.schemas.chat import ChatChunk, ChatChunkType
@@ -941,7 +941,8 @@ class ChatService:
                 )
                 return
 
-            title = await generate_title(user_message, assistant_response)
+            with conversation_trace(str(conversation_id)):
+                title = await generate_title(user_message, assistant_response)
             await update_conversation_title(conversation_id, title, db)
             logger.info(
                 "Generated title for conversation %s: %s",
