@@ -91,8 +91,9 @@ export default function SupportPage() {
       <h2>I paid, but the app is still locked</h2>
       <p>
         Sign in the same way as when you subscribed. Then choose <strong>Check again</strong> on
-        the website, or <strong>Restore purchase</strong> in the iPhone app. If it stays locked,
-        email us.
+        the website, or <strong>Restore purchase</strong> in the iPhone app. If your last payment
+        failed, the app stays locked until it is paid, and shows where to fix it. If it stays
+        locked after that, email us.
       </p>
 
       <h2>Why can&apos;t I subscribe on the website?</h2>

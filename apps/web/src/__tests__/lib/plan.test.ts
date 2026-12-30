@@ -84,7 +84,12 @@ describe("subscriptionText", () => {
     [{ will_renew: false }, "Subscribed", "Ends on January 13, 2027. You cancelled, so it won't renew."],
     [{ is_trial: true }, "Free trial", "Free until January 13, 2027. Then $4.99 a month, unless you cancel before then."],
     [{ is_trial: true, will_renew: false }, "Free trial", "Ends on January 13, 2027. You cancelled, so you won't be charged."],
-    [{ payment_failed: true }, "Payment problem", "The last payment didn't go through. Fix it by January 13, 2027 to keep tracking your trips."],
+    [
+      { payment_failed: true, until: "2026-01-01T00:00:00Z" },
+      "Payment problem",
+      "The last payment didn't go through. Fix or cancel it there.",
+    ],
+    [{ payment_failed: true }, "Payment problem", "The last payment didn't go through. Fix it by January 13, 2027 or your trips close until it's paid."],
   ])("%j", (change, title, detail) => {
     expect(subscriptionText({ ...RUNNING, ...change }, money(4.99, "usd"), NOW, DATES)).toEqual({ title, detail });
   });
@@ -145,6 +150,16 @@ describe("deletionNote", () => {
 });
 
 describe("in the EU and the UK", () => {
+  it.each([
+    [4.99, "usd", "$4.99"],
+    [129, "czk", "129 Kč"],
+    [1990, "huf", "1,990 Ft"],
+    [24.99, "pln", "24.99 zł"],
+    [69, "sek", "69 kr"],
+  ] as const)("writes %s %s as %s", (amount, currency, text) => {
+    expect(money(amount, currency)).toBe(text);
+  });
+
   const german: Plan = { ...PLAN, price: 5.99, currency: "eur" };
   const added = (plan: Plan, opts = {}) => offer(plan, NOW, { ...DATES, ...opts }).terms.slice(-2);
 
@@ -152,7 +167,7 @@ describe("in the EU and the UK", () => {
     expect(offer(german, NOW, DATES).button).toBe("Start free trial, then €5.99 a month");
     const [change, reminders] = added(german);
     expect(change.what).toContain("within 14 days of subscribing, or of your first payment");
-    expect(reminders.what).toBe("You get an email before the trial ends, and at least once a year while you subscribe.");
+    expect(reminders.what).toBe("You get an email 7 days before the trial ends, and at least once a year while you subscribe.");
     expect(added({ ...german, currency: "gbp", trial_available: false })[1].what).toBe(
       "You get an email about every 6 months while you subscribe.",
     );

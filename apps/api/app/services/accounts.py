@@ -55,7 +55,7 @@ class Account:
     plan: plans.Plan | None
     #: The allowance's period. None without a monthly allowance.
     period: tuple[datetime, datetime] | None = None
-    #: When the trial ends or ended, or the subscription's paid (or grace) time does.
+    #: When the trial ends or ended, or the subscription's paid time does.
     until: datetime | None = None
     subscription: Subscription | None = None
     exempt: bool = False
@@ -84,14 +84,12 @@ def _counts(subscription: Subscription) -> bool:
 def paid_until(subscription: Subscription, now: datetime) -> datetime:
     """When the subscription stops opening the app, as far as is known at ``now``."""
     expires = as_utc(subscription.expires_at)
-    unconfirmed = subscription.will_renew and as_utc(subscription.updated_at) < expires <= now
+    unread = as_utc(subscription.updated_at) < expires <= now
+    unconfirmed = unread and subscription.will_renew and subscription.payment_failed_at is None
     if unconfirmed:
         # Nobody has said yet whether it renewed: a subscriber isn't locked out by our outage or RevenueCat's.
         return expires + timedelta(hours=plans.UNCONFIRMED_HOURS)
-    if subscription.is_trial or subscription.grace_until is None:
-        # A failed first payment gets no grace period.
-        return expires
-    return max(expires, as_utc(subscription.grace_until))
+    return expires
 
 
 def account_of(user: User, subscription: Subscription | None, *, on: bool, now: datetime) -> Account:
@@ -116,20 +114,28 @@ async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uu
     now = datetime.now(UTC)
     if on and users:
         rows = await session.execute(select(Subscription).where(Subscription.user_id.in_([user.id for user in users])))
-        # With one in both stores: the one that is paid for, then the one that ends later.
-        ordered = sorted(
-            filter(_counts, rows.scalars()),
-            key=lambda row: (not row.is_trial and paid_until(row, now) > now, paid_until(row, now)),
-        )
+
+        def rank(row: Subscription) -> tuple[bool, bool, bool, datetime]:
+            """With one in both stores: the one that is paid for, a trial, one to fix, then the one that ends later."""
+            until = paid_until(row, now)
+            return not row.is_trial and until > now, until > now, row.payment_failed_at is not None, until
+
+        ordered = sorted(filter(_counts, rows.scalars()), key=rank)
         found = {row.user_id: row for row in ordered}
     return {user.id: account_of(user, found.get(user.id), on=on, now=now) for user in users}
 
 
 async def running_subscriptions(session: AsyncSession, user_id: uuid.UUID) -> list[Subscription]:
-    """The account's subscriptions that open the app now: two when it pays in both stores."""
+    """The account's subscriptions that open the app now: two when it pays in both stores.
+
+    Beside a running one, one with a failed payment too: that store may still charge for it.
+    """
     now = datetime.now(UTC)
     rows = await session.execute(select(Subscription).where(Subscription.user_id == user_id))
-    running = [row for row in rows.scalars() if _counts(row) and paid_until(row, now) > now]
+    counted = [row for row in rows.scalars() if _counts(row)]
+    if not any(paid_until(row, now) > now for row in counted):
+        return []
+    running = [row for row in counted if paid_until(row, now) > now or row.payment_failed_at is not None]
     return sorted(running, key=lambda row: row.store)
 
 

@@ -1956,7 +1956,7 @@ export interface components {
              * @default usd
              * @enum {string}
              */
-            currency: "usd" | "eur" | "gbp";
+            currency: "usd" | "eur" | "gbp" | "czk" | "dkk" | "huf" | "pln" | "ron" | "sek";
             /**
              * Subscriber Trips
              * @default 3
@@ -2158,7 +2158,7 @@ export interface components {
              * @default usd
              * @enum {string}
              */
-            currency: "usd" | "eur" | "gbp";
+            currency: "usd" | "eur" | "gbp" | "czk" | "dkk" | "huf" | "pln" | "ron" | "sek";
             /** Withdraw Until */
             withdraw_until?: string | null;
         };

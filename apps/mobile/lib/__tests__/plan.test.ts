@@ -110,6 +110,8 @@ test('deleting still warns about Apple when the plan did not load', () => {
 });
 
 test('in the EU and the UK Apple handles a withdrawal, and the website its own', () => {
+  assert.equal(money(1990, 'huf'), '1,990 Ft');
+  assert.equal(money(24.99, 'pln'), '24.99 zł');
   const uk: Plan = { ...PLAN, currency: 'gbp' };
   const last = (trialDays: number, apple: boolean) => offer(uk, NOW, { ...DATES, trialDays, apple }).terms.at(-1)?.what ?? '';
   assert.match(last(14, true), /within 14 days of subscribing, or of your first payment, in your Apple account/);

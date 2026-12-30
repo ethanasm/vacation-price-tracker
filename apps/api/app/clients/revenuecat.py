@@ -18,6 +18,10 @@ API = "https://api.revenuecat.com/v1"
 TIMEOUT_SECONDS = 15.0
 
 
+class RevenueCatRefused(BillingUnavailable):
+    """RevenueCat answered, and said no. Asking the same again won't help."""
+
+
 async def _call(
     method: str, path: str, *, key: str, accept: tuple[int, ...] = (200, 201), headers: dict[str, str] | None = None,
     json: dict[str, Any] | None = None,
@@ -34,6 +38,8 @@ async def _call(
             "RevenueCat refused a request",
             extra={"event": "billing.revenuecat.refused", "call": path.split("/")[0], "status": response.status_code},
         )
+        if response.status_code == 400:
+            raise RevenueCatRefused()
         raise BillingUnavailable()
     return response
 

@@ -23,8 +23,10 @@ class Subscription(SQLModel, table=True):
     product_id: str = Field(sa_column=Column(String(100), nullable=False))
     period_started_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
-    #: Set while a payment has failed: checks go on until then.
-    grace_until: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    #: Since when a payment is waiting to be fixed. Only for telling the owner: it never keeps the app open.
+    payment_failed_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     will_renew: bool = Field(
         default=True, sa_column=Column(Boolean, server_default=text("true"), nullable=False)
     )
@@ -45,7 +47,7 @@ class Subscription(SQLModel, table=True):
     created_at: datetime = Field(
         default_factory=_now, sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     )
-    #: When it was last read from RevenueCat, set by hand (services.billing): a renewal that has not
+    #: When it was last read from the store, set by hand (services.billing): a renewal that has not
     #: shown up yet is dated before ``expires_at``, which an automatic ``onupdate`` would overwrite.
     updated_at: datetime = Field(
         default_factory=_now, sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

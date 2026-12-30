@@ -26,7 +26,7 @@ SELECT count(*) FILTER (WHERE pays) AS paying,
 FROM (
     SELECT user_id, bool_or(NOT is_trial) AS pays
     FROM subscriptions
-    WHERE NOT sandbox AND (expires_at > now() OR (NOT is_trial AND grace_until > now()))
+    WHERE NOT sandbox AND expires_at > now()
     GROUP BY user_id
 ) AS running
 """

@@ -153,6 +153,21 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const { plan, failed: planFailed, reload: reloadPlan } = usePlan();
 
+  // Back from Stripe's billing page: what changed there shows at once, instead of up to two hours later.
+  useEffect(() => {
+    if (new URLSearchParams(globalThis.location.search).get("from") !== "billing") return;
+    globalThis.history.replaceState(null, "", "/trips/settings");
+    void api.billing
+      .refresh()
+      .catch(() => {
+        // One of the stores didn't answer. What the other one said is saved, so load it all the same.
+      })
+      .then(() => {
+        reloadPlan();
+        void refreshUser();
+      });
+  }, [reloadPlan, refreshUser]);
+
   // Middleware redirects unauthenticated users; show a shell while auth loads.
   if (isLoading || !user) {
     return (

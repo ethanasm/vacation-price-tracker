@@ -117,7 +117,7 @@ function OfferCard({
     },
     enabled: sells,
   });
-  if (item.data) return <Buy plan={plan} now={now} item={item.data} onBought={onBought} />;
+  if (sells && item.data) return <Buy plan={plan} now={now} item={item.data} onBought={onBought} />;
 
   if (sells) {
     // No price until Apple has said it: it differs by country.
@@ -136,12 +136,12 @@ function OfferCard({
   if (failedAt === 'app_store') {
     rest = (
       <>
-        <Body>Update how you pay with Apple and your trips open again.</Body>
+        <Body>Your trips open again once it’s paid.</Body>
         <Button label="Fix payment with Apple" onPress={() => openUrl(APPLE_SUBSCRIPTIONS_URL)} testID="subscribe-fix" />
       </>
     );
   } else if (failedAt === 'stripe') {
-    rest = <Body>You subscribed on the website. Fix the payment there and your trips open again.</Body>;
+    rest = <Body>You subscribed on the website. Fix the payment there, and your trips open again once it’s paid.</Body>;
   }
   return (
     <>
@@ -199,6 +199,7 @@ export function SubscribeScreen(): React.JSX.Element {
     },
     onSuccess: (me) => {
       if (me) open(me);
+      else if (plan.data?.payment_failed) Alert.alert("The payment hasn't gone through yet");
       else {
         Alert.alert(
           'No subscription found',

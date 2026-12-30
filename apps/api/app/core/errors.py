@@ -152,6 +152,13 @@ class AlreadySubscribed(ConflictError):
     detail = "This account can already use Price Tracker, so there is nothing to pay."
 
 
+class PaymentToFix(ConflictError):
+    """A subscription is waiting for a payment. A new one beside it could charge the same person twice."""
+
+    type = problem_type("payment-to-fix")
+    detail = "Your last payment didn't go through. Fix that one instead of subscribing again."
+
+
 class NotSoldHere(ConflictError):
     """The website doesn't sell in the visitor's country (plans.WEB_COUNTRIES)."""
 

@@ -20,9 +20,14 @@ export async function unlock(
   for (const ms of waits) {
     await wait(ms);
     try {
-      await api.refreshBilling();
+      let missed: unknown = null;
+      await api.refreshBilling().catch((err: unknown) => {
+        // It may still have saved what one of the stores said, so look all the same.
+        missed = err ?? new Error('The stores were not asked');
+      });
       const me = await api.getMe();
       if (!me.locked) return me;
+      if (missed) throw missed;
       looked = true;
     } catch (err) {
       failure = err;

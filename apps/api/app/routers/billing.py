@@ -105,7 +105,7 @@ async def withdraw(
 async def refresh(
     db: AsyncSession = Depends(get_db), current_user: UserResponse = Depends(get_current_user)
 ) -> None:
-    """Read the account from RevenueCat now. The iPhone app calls this after a purchase or a restore."""
+    """Read the account now: after a purchase or a restore on an iPhone, and on the way back from Stripe's billing page."""
     if not billing.billing_open():
         raise BillingClosed()
     await billing.refresh(db, uuid.UUID(current_user.id))
@@ -127,17 +127,13 @@ def _event(body: bytes) -> dict[str, Any]:
 
 @router.post("/webhooks/stripe", include_in_schema=False)
 async def stripe_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, bool]:
-    """A finished checkout. Every app's checkouts arrive here, and the other apps' are ignored."""
+    """A subscription was bought, paid, not paid, or ended. Every app's arrive here, and the other apps' are ignored."""
     if not billing.billing_open():
         raise BillingClosed()
     body = await request.body()
     if not stripe.webhook_is_genuine(body, request.headers.get("Stripe-Signature", "")):
         raise BadRequestError("Bad signature")
-    event = _event(body)
-    if event.get("type") == "checkout.session.completed":
-        checkout = event["data"]["object"]
-        if (checkout.get("metadata") or {}).get("app") == stripe.APP:
-            await billing.finish_checkout(db, checkout["id"])
+    await billing.apply_stripe_event(db, _event(body))
     return {"ok": True}
 
 

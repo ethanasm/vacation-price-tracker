@@ -70,7 +70,8 @@ export default function TermsPage() {
         </li>
         <li>
           <strong>Renewal.</strong> A subscription renews every month at the price you agreed to
-          until you cancel it. If the price changes, you are told first.
+          until you cancel it. If the price changes, you are told first. If a payment fails, you
+          keep the days you have paid for, and then the app locks until it is paid.
         </li>
         <li>
           <strong>Cancelling.</strong> Cancel at any time from Settings, or with Apple if you
