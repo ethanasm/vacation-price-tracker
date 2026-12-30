@@ -1,0 +1,189 @@
+"""Asking SearchApi less: kept tokens, recent answers, and asking ahead."""
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from app.clients.searchapi import FlightList, SearchApiTransientError
+from app.core.errors import GlobalBudgetExceeded
+from app.services.flight_memory import RECENT, FlightMemory
+from app.services.searchapi_pricing import price_ticket
+
+from .test_searchapi_pricing import Google, key, query
+
+FARES = {"UA1/UA8": 900, "UA1/UA9": 950, "UA2/UA8": 700, "UA2/UA9": 710}
+PICKS = [key(0, "UA1"), key(1, "UA9")]
+
+
+class Redis:
+    def __init__(self) -> None:
+        self.keys: dict[str, str] = {}
+        self.tokens: dict[str, dict[str, str]] = {}
+        self.down = False
+
+    def _check(self) -> None:
+        if self.down:
+            raise ConnectionError("down")
+
+    async def get(self, name):
+        self._check()
+        return self.keys.get(name)
+
+    async def set(self, name, value, ex):
+        self._check()
+        assert ex == 3600
+        self.keys[name] = value
+
+    async def hmget(self, name, fields):
+        self._check()
+        return [self.tokens.get(name, {}).get(field) for field in fields]
+
+    async def hset(self, name, mapping):
+        self.tokens.setdefault(name, {}).update(mapping)
+
+    async def expire(self, name, seconds):
+        assert name in self.tokens and seconds == 3 * 86400
+
+
+async def check(google, redis, picks=PICKS, **ages):
+    """One check of a round trip: its price, how it was found, and the searches it made."""
+    google.lists.clear()
+    google.lookups.clear()
+    memory = FlightMemory(google, redis, query(2), **ages)
+    try:
+        await memory.look_ahead(picks)
+        priced = await price_ticket(memory, query(2), picks, positions=[0, 1])
+    finally:
+        await memory.close()
+    return priced, memory, len(google.lists) + len(google.lookups)
+
+
+class Slow(Google):
+    """Records how many searches run at once."""
+
+    running = most = 0
+
+    async def _wait(self):
+        self.running += 1
+        self.most = max(self.most, self.running)
+        await asyncio.sleep(0.01)
+        self.running -= 1
+
+    async def list_flights(self, query, token=None):
+        await self._wait()
+        return await super().list_flights(query, token)
+
+    async def list_sellers(self, query, token):
+        await self._wait()
+        return await super().list_sellers(query, token)
+
+
+async def test_a_second_check_asks_the_same_things_all_at_once():
+    google, redis = Slow(dict(FARES)), Redis()
+    first, _, asked = await check(google, redis)
+    assert (first.price.price, asked, google.most) == (950, 3, 1)
+    google.fares["UA1/UA9"] = 990
+    second, _, asked = await check(google, redis)
+    assert (second.price.price, asked, google.most) == (990, 3, 3)
+    assert [len(board) for board in second.boards] == [2, 2]
+
+
+async def test_an_open_last_flight_asks_ahead_for_its_list_only():
+    google, redis = Slow(dict(FARES)), Redis()
+    await check(google, redis)
+    priced, _, asked = await check(google, redis, [key(0, "UA1"), None])
+    assert (priced.price.price, asked, google.most) == (900, 3, 2)
+    _, memory, _ = await check(google, redis, [None, key(1, "UA8")])
+    assert memory._ahead == {}
+
+
+async def test_a_pick_no_longer_listed_is_not_found_and_what_was_asked_ahead_stops():
+    google, redis = Slow(dict(FARES)), Redis()
+    await check(google, redis)
+    slow = google.list_flights
+
+    async def gone(query, token=None):
+        found = await slow(query, token)
+        return found if token else FlightList(tuple(i for i in found.itineraries if i.token != "UA1"))
+
+    google.list_flights = gone  # type: ignore[method-assign]
+    priced, memory, _ = await check(google, redis)
+    assert (priced.price.status, priced.price.price, memory._ahead) == ("pick_not_found", None, {})
+
+
+@pytest.mark.parametrize("empty", [False, True])
+async def test_a_kept_token_that_stopped_working_is_replaced(empty):
+    google, redis = Google(dict(FARES)), Redis()
+    await check(google, redis)
+    [kept] = redis.tokens.values()
+    kept.update({field: f"old:{token}" for field, token in kept.items()})
+    real_list, real_sellers = google.list_flights, google.list_sellers
+
+    def refuse(real):
+        async def ask(query, token=None):
+            if token and token.startswith("old:"):
+                if empty and token.count("/") == 0:
+                    return FlightList(())
+                raise SearchApiTransientError("expired")
+            return await real(query, token)
+
+        return ask
+
+    google.list_flights, google.list_sellers = refuse(real_list), refuse(real_sellers)  # type: ignore[method-assign]
+    priced, _, asked = await check(google, redis)
+    assert (priced.price.price, asked) == (950, 3)
+
+
+async def test_recent_lists_are_reused_only_when_allowed_and_young():
+    google, redis = Google(dict(FARES)), Redis()
+    await check(google, redis)
+    priced, memory, asked = await check(google, redis, lists=RECENT)
+    assert (priced.price.price, asked, memory.reused) == (950, 1, 2)
+    _, memory, asked = await check(google, redis, lists=RECENT, sellers=RECENT)
+    assert (asked, memory.reused) == (0, 3)
+    for name, saved in redis.keys.items():
+        at = (datetime.now(UTC) - RECENT - timedelta(minutes=1)).isoformat()
+        redis.keys[name] = json.dumps({**json.loads(saved), "at": at})
+    _, memory, asked = await check(google, redis, lists=RECENT, sellers=RECENT)
+    assert (asked, memory.reused) == (3, 0)
+
+
+async def test_an_answer_that_is_not_believed_is_asked_again_not_remembered():
+    google, redis = Google(dict(FARES)), Redis()
+    google.wrong = [5000]
+    priced, _, asked = await check(google, redis)
+    assert (priced.price.price, asked) == (950, 5)
+    google.wrong = [5000]
+    memory = FlightMemory(google, redis, query(2))
+    await check(google, redis, [key(0, "UA2"), key(1, "UA8")])
+    priced, memory, _ = await check(google, redis, [key(0, "UA2"), key(1, "UA9")], lists=RECENT)
+    assert priced.price.price == Decimal(710)
+
+
+async def test_everything_works_without_redis():
+    google, redis = Google(dict(FARES)), Redis()
+    redis.down = True
+    priced, memory, asked = await check(google, redis, lists=RECENT, sellers=RECENT)
+    assert (priced.price.price, asked, memory.reused) == (950, 3, 0)
+
+
+async def test_a_token_it_never_saw_goes_to_the_client():
+    google = Google(dict(FARES))
+    memory = FlightMemory(google, Redis(), query(2))
+    await memory.list_flights(query(2), "UA1")
+    await memory.list_sellers(query(2), "UA1/UA8")
+    assert (google.lists, google.lookups) == (["UA1"], ["UA1/UA8"])
+
+
+async def test_a_spent_budget_stops_the_check():
+    google, redis = Google(dict(FARES)), Redis()
+    await check(google, redis)
+
+    async def spent(*_args):
+        raise GlobalBudgetExceeded("spent")
+
+    google.list_sellers = spent  # type: ignore[method-assign]
+    with pytest.raises(GlobalBudgetExceeded):
+        await check(google, redis)

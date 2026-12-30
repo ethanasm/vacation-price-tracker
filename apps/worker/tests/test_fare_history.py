@@ -30,11 +30,20 @@ class FakeRedis:
             return None
         if px is None and nx and key in self.keys:
             return None
-        self.keys[key] = px or ex
+        self.keys[key] = value
         return True
 
     async def get(self, key):
         return self.keys.get(key)
+
+    async def hmget(self, name, fields):
+        return [self.keys.get(name, {}).get(field) for field in fields]
+
+    async def hset(self, name, mapping):
+        self.keys.setdefault(name, {}).update(mapping)
+
+    async def expire(self, name, seconds):
+        return name in self.keys
 
 
 @pytest.fixture

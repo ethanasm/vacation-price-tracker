@@ -97,7 +97,9 @@ admitted, logging `trips.users.not_admitted`), so an account an admin turned
 off, removed or blocked stops costing calls. Steps:
 1. One `price_ticket_activity` per ticket walks SearchApi for any kind of ticket,
    multi-city included: list a flight, follow the pick (or the cheapest), list the
-   next, then look up who sells the whole ticket. The snapshot's `flight_price` is
+   next, then look up who sells the whole ticket. Picks an earlier check listed are
+   asked about all at once, and a check after a new pick reuses lists up to an hour
+   old (`FlightMemory`, see `apps/api/CLAUDE.md`). The snapshot's `flight_price` is
    the sum of the tickets' prices (none if any ticket has none). A trip that isn't
    priced by ticket (`multi_city_trips` off) gets no flight price:
    `fetch_flights_activity` only says why, because a trip-level list shows prices
@@ -141,7 +143,7 @@ A check looks up few combinations, so `PriceCheckWorkflow` starts a
 `workflow.patched("fare-sweep-v1")`). `price_more_combinations_activity` follows the
 picks first and then the cheapest listed flights, up to `SEARCHAPI_SWEEP_MAX` (60)
 searches a ticket and an even share of the day's searches after
-`SEARCHAPI_CHECK_RESERVE`. So not every combination has a price every day; one it
+`SEARCHAPI_CHECK_RESERVE`. Answers the check just got are reused and don't count. So not every combination has a price every day; one it
 did not reach has no entry.
 
 ### RunOptimizerWorkflow (Phase 4, not built)

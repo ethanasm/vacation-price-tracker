@@ -108,7 +108,9 @@ trip's fare settings may leave out. The hotel keeps updating.
   first day found. Only checks of the same search count: the same travelers,
   cabin, stops, airlines and fare settings (`search_digest`).
 
-Search results are not cached; only the route insights are, for 24 hours.
+Tracked prices are never cached: who sells the picked flights is asked on every
+check. Flight lists up to an hour old are reused only after a new pick and by the
+sweep (`services/flight_memory.py`); route insights are kept for 24 hours.
 `MOCK_PRICES=true` returns made-up prices in dev and tests.
 
 ## Core Architectural Patterns

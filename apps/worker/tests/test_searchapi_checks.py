@@ -115,6 +115,7 @@ def api(monkeypatch):
     fake = FakeSearchApi()
     for module in (pc, tp, fh):
         monkeypatch.setattr(module, "SearchApiClient", lambda: fake)
+    monkeypatch.setattr(tp, "redis_client", FakeRedis())
     return fake
 
 
@@ -151,6 +152,38 @@ async def test_a_searchapi_outage_fails_the_ticket(api):
     api.error = GlobalBudgetExceeded("spent")
     with pytest.raises(ApplicationError):
         await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+
+
+async def test_a_new_pick_asks_only_who_sells_it_and_a_refresh_asks_everything(worker_db, api, monkeypatch):
+    monkeypatch.setattr(tp, "AsyncSessionLocal", worker_db)
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    ticket = {**_round_trip(OUT, BACK), "ticket_id": ticket_id}
+
+    async def check(out: str) -> dict:
+        ticket["legs"][1]["picked_key"] = out
+        api.queries.clear()
+        result = await tp.price_ticket_activity({"trip": _trip(), "ticket": ticket})
+        payload = _ticket_payload(trip_id, ticket_id, leg_ids)
+        payload["ticket_results"][0] |= {"picks_key": result["picks_key"], "fares": result["fares"]}
+        payload["flight_basis_key"] = out
+        await pc.save_snapshot_activity(payload)
+        return result
+
+    assert (await check(OUT))["price"] == "950.00" and len(api.queries) == 3
+    # Another first flight: its return list is new, the first list is not.
+    assert (await check(OUT_2))["price"] == "1010.00" and len(api.queries) == 2
+    # Back again: both lists are known, the price is still asked now.
+    assert (await check(OUT))["price"] == "950.00" and len(api.queries) == 1
+    # The same picks: a refresh or the daily check.
+    assert (await check(OUT))["price"] == "950.00" and len(api.queries) == 3
+
+
+async def test_an_unreadable_last_check_asks_for_everything(monkeypatch):
+    def down():
+        raise OSError("down")
+
+    monkeypatch.setattr(tp, "AsyncSessionLocal", down)
+    assert await tp._only_picks_changed(_trip(), str(uuid.uuid4()), "a|b") is False
 
 
 # --- hotels ------------------------------------------------------------------
@@ -284,6 +317,22 @@ async def test_the_sweep_saves_the_other_combinations_once_a_day(worker_db, api,
     asked = len(api.queries)
     await fh.price_more_combinations_activity(sweep)
     assert len(api.queries) == asked
+
+
+async def test_the_sweep_uses_what_the_check_just_asked(worker_db, api, checked, monkeypatch, caplog):
+    sweep, _, redis = checked
+    monkeypatch.setattr(tp, "redis_client", redis)
+    await tp.price_ticket_activity({"trip": await pc.load_trip_details(sweep["trip_id"]), "ticket": await _ticket(sweep)})
+    assert len(api.queries) == 3
+    with caplog.at_level(logging.INFO, logger=fh.logger.name):
+        await fh.price_more_combinations_activity(sweep)
+    [record] = [r for r in caplog.records if getattr(r, "event", "") == "activity.price_more_combinations.done"]
+    # Five answers, three of them the check's own.
+    assert (record.searches, record.reused, record.priced, len(api.queries)) == (2, 3, 2, 5)
+
+
+async def _ticket(sweep) -> dict:
+    return next(t for t in (await pc.load_trip_details(sweep["trip_id"]))["tickets"])
 
 
 async def test_the_sweep_leaves_a_reserve_and_reports_failures(worker_db, api, checked, caplog):

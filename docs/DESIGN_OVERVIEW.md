@@ -78,7 +78,7 @@ Clients show `/v1/*` fields as they are. `services/offers.py` still reads the sh
 - Paid APIs (Groq and SearchApi) are capped per user per day by `USER_DAILY_USD_CAP`. Each call reserves its worst-case cost before it is sent. Scheduled checks count against the trip owner's budget.
 - Reaching a spending limit stops the request.
 - If Redis cannot be read, calls that cost money are refused.
-- Search results are not cached. Only Google's route insights are, for 24 hours.
+- Tracked prices are asked for on every check. Flight lists up to an hour old are reused after a new pick and by the daily sweep; Google's route insights are kept for 24 hours.
 
 ## 3. How a price check runs
 
