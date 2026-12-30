@@ -69,4 +69,5 @@ it("shows a picture's description and never loads the picture", () => {
   const { container } = render(<Img src="https://tracker.example/p.png?trip=1" alt="Hotel pool" />);
   expect(container).toHaveTextContent("Hotel pool");
   expect(container.innerHTML).not.toContain("tracker.example");
+  expect(render(<Img src="https://tracker.example/p.png" alt="" />).container).toHaveTextContent("[picture]");
 });

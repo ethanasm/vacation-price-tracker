@@ -33,7 +33,7 @@ const REMARK_PLUGINS: Options["remarkPlugins"] = [[remarkGfm, { singleTilde: fal
 
 const MARKDOWN_COMPONENTS: Components = {
   // A picture would load from whatever site the reply names, so show its description.
-  img: ({ alt }) => <>{alt}</>,
+  img: ({ alt }) => <>{alt || "[picture]"}</>,
   // A wide table scrolls inside the bubble, by keyboard too.
   table: ({ children }) => (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll area needs focus to be scrolled by keyboard
