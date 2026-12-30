@@ -172,6 +172,13 @@ the stack exists but `.env.e2e` has gone missing (a silent skip is how a stale
 e2e backend goes unnoticed for weeks), and warns — without failing the prod
 deploy — if the refresh itself errors or `/ready` doesn't come back.
 
+That covers deploys that run on the e2e box. When the `DEPLOY_RUNNER_LABELS`
+repo variable sends prod deploys to another host, `mobile.yml` rolls this stack
+to the `latest` images at the start of each e2e run instead, and fails the run if
+the stack won't start, migrate or answer `/ready`. `.env.e2e` stays in
+`/opt/vacation-price-tracker` on the e2e box either way. The deploy host's runner
+must not carry the `vpt-prod` label, because e2e runs pull request code.
+
 **If `e2e:db:migrate` fails, the refresh resets the e2e database** via
 `pnpm e2e:db:reset` (`scripts/e2e-db-reset.sh`: stop api/worker so no pooled or
 idle-in-transaction connection can block the drop, `DROP SCHEMA public CASCADE`

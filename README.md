@@ -270,7 +270,7 @@ mcp-review --last 3
 
 Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, worker, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
 
-- **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`.
+- **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`. The `DEPLOY_RUNNER_LABELS` repo variable picks the runner; `*_MEM_LIMIT` settings cap memory on a small host.
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
 - **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md). What is left before the App Store: [`APP_STORE.md`](APP_STORE.md).
 
