@@ -71,7 +71,7 @@ class PlanResponse(BaseModel):
     #: When the trial or the paid time ends, or ended.
     until: datetime | None = None
     will_renew: bool = False
-    #: The last payment failed. Checks go on until ``until``, or have stopped if it was the first one after the trial.
+    #: The last payment failed. The app stays open for the days already paid for (``until``), and is locked after them.
     payment_failed: bool = False
     #: Every subscription running now, to manage each where it was bought.
     subscriptions: list[RunningSubscription] = []
@@ -87,7 +87,7 @@ class PlanResponse(BaseModel):
     price: float = plans.PRICES["usd"]
     #: The dollar price again, for iPhone apps from before ``price``.
     price_usd: float = plans.PRICES["usd"]
-    #: By where the visitor is. Euro and pound prices include VAT, and come with 14 days to withdraw.
+    #: By where the visitor is. All but dollars include VAT, and come with 14 days to withdraw.
     currency: plans.Currency = "usd"
     subscriber_trips: int = plans.STANDARD.trips
     trial_days: int = plans.TRIAL_DAYS
@@ -106,10 +106,6 @@ async def get_plan(
     running = account.state in ("trial", "subscribed")
     subscription = account.subscription if account.state != "free" else None
     user = await db.get(User, user_id)
-    # A trial that ended although nobody cancelled it: the first charge failed.
-    first_charge_failed = (
-        account.state == "ended" and subscription is not None and subscription.is_trial and subscription.will_renew
-    )
     enabled = await is_feature_enabled(db, FeatureFlags.SUBSCRIPTIONS)
     running_now = await running_subscriptions(db, user_id) if enabled else []
     currency = plans.currency_for(country)
@@ -122,14 +118,14 @@ async def get_plan(
         trips_allowed=allowed,
         until=account.until,
         will_renew=subscription is not None and running and subscription.will_renew,
-        payment_failed=first_charge_failed or (running and subscription is not None and subscription.grace_until is not None),
+        payment_failed=subscription is not None and subscription.payment_failed_at is not None,
         subscriptions=[
             RunningSubscription(
                 store=row.store,
                 until=paid_until(row, now),
                 is_trial=row.is_trial,
                 will_renew=row.will_renew,
-                payment_failed=row.grace_until is not None,
+                payment_failed=row.payment_failed_at is not None,
                 price=plans.PRICES[row.currency or "usd"] if row.store == "stripe" else None,
                 currency=row.currency or "usd",
                 withdraw_until=can_withdraw_until(row, now),

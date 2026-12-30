@@ -213,14 +213,23 @@ describe("SubscribeScreen", () => {
   });
 
   it("lets a failed payment be fixed from anywhere, in the store it belongs to", async () => {
-    const failed = { ...PLAN, state: "ended" as const, payment_failed: true, sold_here: false };
+    const failed = { ...PLAN, state: "ended" as const, trial_available: false, payment_failed: true, sold_here: false };
     plan.mockResolvedValue({ ...failed, store: "stripe" });
     portal.mockResolvedValue("https://billing.stripe.com/p/1");
     const { unmount } = render(<SubscribeScreen />);
     await userEvent.click(await screen.findByRole("button", { name: "Fix payment" }));
     await waitFor(() => expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1"));
     expect(screen.queryByText(/Not sold|4\.99/)).not.toBeInTheDocument();
+    // Where the website sells too: a new subscription could charge beside the old one.
     unmount();
+    me.mockResolvedValueOnce({ locked: true } as never);
+    plan.mockResolvedValue({ ...failed, store: "stripe", sold_here: true });
+    const second = render(<SubscribeScreen />);
+    expect(await screen.findByRole("button", { name: "Fix payment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Subscribe/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mockError).toHaveBeenCalledWith("The payment hasn't gone through yet"));
+    second.unmount();
     plan.mockResolvedValue({ ...failed, store: "app_store" });
     render(<SubscribeScreen />);
     expect(await screen.findByRole("link", { name: "Fix payment with Apple" })).toBeInTheDocument();
@@ -285,7 +294,7 @@ describe("SubscriptionPanel", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("keeps a failed first payment manageable, in either store", async () => {
+  it("keeps a failed payment manageable, in either store", async () => {
     const unpaid = { ...PLAN, state: "ended" as const, payment_failed: true };
     portal.mockResolvedValue("https://billing.stripe.com/p/1");
     const { rerender } = render(<SubscriptionPanel plan={{ ...unpaid, store: "stripe" }} />);

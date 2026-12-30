@@ -31,11 +31,25 @@ export function planDate(at: string | number, now: number, opts: DateOptions = {
   });
 }
 
-const SIGNS: Record<Plan['currency'], string> = { usd: '$', eur: '€', gbp: '£' };
+/** In front of the amount, or behind it with a space. */
+const SIGNS: Record<Plan['currency'], string> = {
+  usd: '$',
+  eur: '€',
+  gbp: '£',
+  czk: ' Kč',
+  dkk: ' kr',
+  huf: ' Ft',
+  pln: ' zł',
+  ron: ' lei',
+  sek: ' kr',
+};
 
-/** "$4.99", "€5.99" */
+/** "$4.99", "€5.99", "24.99 zł", "1,990 Ft" */
 export function money(amount: number, currency: Plan['currency']): string {
-  return `${SIGNS[currency]}${amount.toFixed(2)}`;
+  const sign = SIGNS[currency];
+  if (!sign.startsWith(' ')) return `${sign}${amount.toFixed(2)}`;
+  const [whole, cents] = amount.toFixed(2).split('.');
+  return `${whole.replace(/\B(?=(\d{3})+$)/g, ',')}${cents === '00' ? '' : `.${cents}`}${sign}`;
 }
 
 /** Whether this visitor is in the EU or the UK, where VAT is in the price and 14 days to withdraw come with it. */
@@ -67,7 +81,7 @@ interface OfferOptions extends DateOptions {
 /** Until when cancelling still stops a payment. Apple charges in the last 24 hours. */
 const cancelBy = (apple: boolean) => (apple ? 'unless you cancel at least 24 hours before' : 'unless you cancel before then');
 
-/** What EU and UK law wants said right above the button. */
+/** What EU and UK law wants said right above the button. Stripe sends the emails, and documents the 7 days. */
 function europeanTerms(plan: Plan, trial: boolean, apple: boolean): Offer['terms'] {
   if (!inEurope(plan)) return [];
   const days = trial ? 'within 14 days of subscribing, or of your first payment' : 'within 14 days of paying';
@@ -77,7 +91,7 @@ function europeanTerms(plan: Plan, trial: boolean, apple: boolean): Offer['terms
   const repeated = plan.currency === 'gbp' ? 'about every 6 months' : 'at least once a year';
   return [
     { when: 'If you change your mind', what: `You can withdraw ${days}. You get that payment back in full. There's a button in Settings.` },
-    { when: 'Reminders', what: `You get an email ${trial ? 'before the trial ends, and ' : ''}${repeated} while you subscribe.` },
+    { when: 'Reminders', what: `You get an email ${trial ? '7 days before the trial ends, and ' : ''}${repeated} while you subscribe.` },
   ];
 }
 
@@ -109,7 +123,7 @@ export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
   if (plan.payment_failed) {
     return {
       title: "Your payment didn't go through",
-      lead: `${saved}The first payment after your free trial failed, so price checks have stopped.`,
+      lead: `${saved}Your last payment failed, so your trips are closed until it's paid.`,
       terms,
       button: `Subscribe and pay ${price} a month`,
     };
@@ -122,8 +136,8 @@ export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
   };
 }
 
-/** Settings, for a subscription whose first payment failed. */
-export const UNPAID_DETAIL = "The first payment after your free trial didn't go through. Fix or cancel it there.";
+/** Settings, for a subscription that is closed until its last payment is fixed. */
+export const UNPAID_DETAIL = "The last payment didn't go through, so your trips are closed until it's paid. Fix or cancel it there.";
 
 export interface SubscriptionText {
   title: string;
@@ -141,7 +155,7 @@ export function subscriptionText(
   if (subscription.payment_failed) {
     return {
       title: 'Payment problem',
-      detail: `The last payment didn't go through. Fix it by ${until} to keep tracking your trips.`,
+      detail: `The last payment didn't go through. Fix it by ${until} or your trips close until it's paid.`,
     };
   }
   if (subscription.is_trial) {
@@ -167,7 +181,7 @@ export function showsPlan(plan: Plan | null | undefined): plan is Plan {
 }
 
 /**
- * The store still trying to charge someone whose first payment failed. Nothing
+ * The store still trying to charge someone whose last payment failed. Nothing
  * runs then, but the subscription is there to fix or cancel.
  */
 export function unpaidStore(plan: Plan): Plan['store'] {

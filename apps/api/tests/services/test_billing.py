@@ -20,10 +20,9 @@ from app.core.errors import (
     AlreadySubscribed,
     BillingClosed,
     BillingUnavailable,
-    ConflictError,
     NoSubscriptionToManage,
     NothingToWithdraw,
-    NotSoldHere,
+    PaymentToFix,
 )
 from app.core.security import create_access_token
 from app.models.feature_flag import FeatureFlag
@@ -38,7 +37,7 @@ from sqlalchemy import select
 
 NOW = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
-STRIPE_PRODUCT = "prod_made_up_by_stripe"
+STRIPE_PRODUCT = "prod_made_up_by_stripe"  # As RevenueCat names it. Its own words about the website are not used.
 SERVER = settings.frontend_url.rstrip("/")
 
 
@@ -53,6 +52,10 @@ class Wire:
         self.open_checkouts: list[dict] = []
         self.configurations: list[dict] = []
         inside = {"tax_behavior": "inclusive"}
+        # As read back from Stripe. It counts forints in hundredths too.
+        cents_abroad = {
+            "eur": 599, "gbp": 499, "czk": 12900, "dkk": 3900, "huf": 199000, "pln": 2499, "ron": 2999, "sek": 6900,
+        }  # fmt: skip
         self.prices = [
             {
                 "id": "price_1",
@@ -61,7 +64,7 @@ class Wire:
                 "currency": "usd",
                 "unit_amount": 499,
                 "tax_behavior": "exclusive",
-                "currency_options": {"eur": {"unit_amount": 599, **inside}, "gbp": {"unit_amount": 499, **inside}},
+                "currency_options": {name: {"unit_amount": cents, **inside} for name, cents in cents_abroad.items()},
             }
         ]
         self.invoices: list[dict] = []
@@ -78,16 +81,26 @@ class Wire:
         body = request.content.decode()
         form = json.loads(body) if body.startswith("{") else dict(parse_qsl(body)) or dict(request.url.params)
         self.calls.append((request.method, path, form))
+        if request.method == "GET" and path == "subscriptions" and form.get("status") != "all":
+            running = [found for found in self.stripe_subscriptions if found["status"] not in stripe.OVER]
+            if ("GET", path) not in self.fail:
+                return httpx.Response(200, json={"data": running})
         if (request.method, path) in self.fail:
             status, answer = self.fail[request.method, path]
             return httpx.Response(status, json=answer)
-        return httpx.Response(200, json=self._body(request.method, path))
+        if request.method == "DELETE" and path.startswith("subscriptions/"):
+            for found in self.stripe_subscriptions:
+                if found["id"] == path.partition("/")[2]:
+                    found |= {"status": "canceled", "ended_at": int(NOW.timestamp())}
+        return httpx.Response(200, json=self._body(request.method, path, form))
 
-    def _body(self, method: str, path: str) -> dict:
+    def _body(self, method: str, path: str, form: dict[str, str]) -> dict:
         kind, _, rest = path.partition("/")
         if kind == "subscribers":
             return {"subscriber": {"subscriptions": self.reported.get(rest, {})}} if method == "GET" else {}
         if path == "checkout/sessions":
+            if form.get("subscription"):
+                return {"data": [c for c in self.checkouts.values() if c.get("subscription") == form["subscription"]]}
             return {"data": self.open_checkouts} if method == "GET" else {"id": "cs_new", "url": "https://pay.example/cs_new"}
         if path.startswith("checkout/sessions/"):
             return self.checkouts.get(path.split("/")[2], {})
@@ -162,6 +175,40 @@ def _bought(store="app_store", *, started=NOW - DAY, ends=NOW + 13 * DAY, kind="
     }
 
 
+def _web(name="sub_1", *, status="trialing", started=NOW - DAY, ends=NOW + 13 * DAY, trial_ends=None, **extra) -> dict:
+    """A subscription as Stripe lists it. One on trial, unless ``status`` says otherwise."""
+    if status == "trialing":
+        trial_ends = ends
+    dates = {"trial_end": trial_ends, "cancel_at": None, "ended_at": None} | extra
+    return {
+        "id": name,
+        "status": status,
+        "livemode": True,
+        "created": int(started.timestamp()),
+        "start_date": int(started.timestamp()),
+        "currency": "usd",
+        "cancel_at_period_end": False,
+        "items": {
+            "data": [
+                {
+                    "price": {"id": "price_1"},
+                    "current_period_start": int((extra.pop("period", None) or started).timestamp()),
+                    "current_period_end": int(ends.timestamp()),
+                }
+            ]
+        },
+        **{k: int(v.timestamp()) if isinstance(v, datetime) else v for k, v in dates.items() if k != "period"},
+    }
+
+
+async def _payer(session, wire, *subscriptions, **extra) -> User:
+    """Someone with these subscriptions on the website, read once."""
+    user = await _user(session, stripe_customer_id="cus_1", **extra)
+    wire.stripe_subscriptions = list(subscriptions)
+    await billing.refresh(session, user.id)
+    return user
+
+
 async def _rows(session, user) -> dict[str, Subscription]:
     found = await session.execute(
         select(Subscription).where(Subscription.user_id == user.id).execution_options(populate_existing=True)
@@ -173,7 +220,7 @@ async def _state(session, user) -> str:
     return (await load_account(session, user.id)).state
 
 
-# --- Reading RevenueCat -----------------------------------------------------------
+# --- Reading the stores -----------------------------------------------------------
 
 
 async def test_a_trial_opens_the_account_and_is_remembered(test_session, wire):
@@ -188,20 +235,19 @@ async def test_a_trial_opens_the_account_and_is_remembered(test_session, wire):
 
 
 async def test_the_same_plan_in_both_stores_is_two_rows_and_either_one_keeps_access(test_session, wire):
-    user = await _user(test_session)
-    both = {
-        "vpt_monthly": _bought(kind="normal", ends=NOW + 9 * DAY),
-        STRIPE_PRODUCT: _bought("stripe", kind="normal", ends=NOW + 20 * DAY),
-    }
-    wire.reported[str(user.id)] = both
-    await billing.refresh(test_session, user.id)
-    assert [row.store for row in await running_subscriptions(test_session, user.id)] == ["app_store", "stripe"]
-    for ended, left in ((STRIPE_PRODUCT, "app_store"), ("vpt_monthly", "stripe")):
-        over = both[ended] | {"expires_date": (NOW - DAY).isoformat(), "unsubscribe_detected_at": NOW.isoformat()}
-        wire.reported[str(user.id)] = both | {ended: over}
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    apple = _bought(kind="normal", ends=NOW + 9 * DAY)
+    web = _web(status="active", ends=NOW + 20 * DAY)
+    over = apple | {"expires_date": (NOW - DAY).isoformat(), "unsubscribe_detected_at": NOW.isoformat()}
+    for reported, listed, left in (
+        (apple, web, ["app_store", "stripe"]),
+        (over, web, ["stripe"]),
+        (apple, web | {"status": "canceled", "ended_at": int(NOW.timestamp())}, ["app_store"]),
+    ):
+        wire.reported[str(user.id)], wire.stripe_subscriptions = {"vpt_monthly": reported}, [listed]
         await billing.refresh(test_session, user.id)
         assert await _state(test_session, user) == "subscribed"
-        assert [row.store for row in await running_subscriptions(test_session, user.id)] == [left]
+        assert [row.store for row in await running_subscriptions(test_session, user.id)] == left
 
 
 async def test_a_purchase_missing_from_the_answer_runs_to_its_own_end(test_session, wire):
@@ -244,13 +290,66 @@ async def test_a_transfer_moves_an_apple_purchase_and_leaves_a_web_one(test_sess
     assert await _state(test_session, web) == "subscribed"
 
 
-@pytest.mark.parametrize("named", [STRIPE_PRODUCT, "price_1"])
-async def test_a_web_purchase_is_known_by_its_product_or_its_price(test_session, wire, named):
-    user = await _user(test_session)
-    wire.reported[str(user.id)] = {named: _bought("stripe"), "prod_showbook": _bought("stripe", ends=NOW + 99 * DAY)}
+async def test_a_web_subscription_goes_by_stripe_and_not_by_revenuecat(test_session, wire):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", kind="normal", ends=NOW + 99 * DAY)}
+    await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "new"
+    wire.stripe_subscriptions = [_web()]
     await billing.refresh(test_session, user.id)
     row = (await _rows(test_session, user))["stripe"]
-    assert (row.product_id, as_utc(row.expires_at)) == (named, NOW + 13 * DAY)
+    assert (await _state(test_session, user), as_utc(row.expires_at)) == ("trial", NOW + 13 * DAY)
+    assert (row.product_id, row.currency, row.will_renew) == ("price_1", "usd", True)
+    assert await used_trial(test_session, user) == NOW - DAY
+
+
+@pytest.mark.parametrize(
+    ("status", "state"),
+    [
+        ("trialing", "subscribed"),
+        ("active", "subscribed"),
+        ("past_due", "ended"),
+        ("unpaid", "ended"),
+        ("paused", "ended"),
+        ("canceled", "ended"),
+        ("incomplete", "new"),
+        ("incomplete_expired", "new"),
+    ],
+)
+async def test_only_a_paid_state_opens_the_account(test_session, wire, status, state):
+    user = await _payer(test_session, wire, _web(status=status, ends=NOW + 29 * DAY) | {"trial_end": None})
+    assert await _state(test_session, user) == state
+
+
+async def test_of_several_web_subscriptions_the_good_one_counts(test_session, wire):
+    old = _web("sub_0", status="canceled", started=NOW, ended_at=NOW)
+    owing = _web("sub_2", status="past_due", started=NOW - timedelta(hours=1))
+    user = await _payer(test_session, wire, old, owing, _web(status="active", ends=NOW + 9 * DAY))
+    assert await _state(test_session, user) == "subscribed"
+    wire.stripe_subscriptions.pop()
+    await billing.refresh(test_session, user.id)
+    assert (await _rows(test_session, user))["stripe"].payment_failed_at is not None
+
+
+@pytest.mark.parametrize(
+    ("cancelled", "ends"), [({"cancel_at_period_end": True}, 13), ({"cancel_at": NOW + 5 * DAY}, 5)]
+)
+async def test_a_cancelled_web_subscription_runs_to_its_end(test_session, wire, cancelled, ends):
+    user = await _payer(test_session, wire, _web(**cancelled))
+    row = (await _rows(test_session, user))["stripe"]
+    assert (as_utc(row.expires_at), row.will_renew) == (NOW + ends * DAY, False)
+    assert await _state(test_session, user) == "trial"
+
+
+async def test_a_customer_erased_in_stripe_has_nothing_left_to_pay(test_session, wire):
+    user = await _payer(test_session, wire, _web(status="past_due"))
+    wire.fail["GET", "subscriptions"] = (404, {"error": {"code": "resource_missing"}})
+    await billing.refresh(test_session, user.id)
+    row = (await _rows(test_session, user))["stripe"]
+    assert (row.payment_failed_at, row.will_renew) == (None, False)
+    wire.fail["GET", "subscriptions"] = (500, {"error": {}})
+    with pytest.raises(BillingUnavailable):
+        await billing.refresh(test_session, user.id)
 
 
 async def test_other_products_and_stores_open_nothing(test_session, wire):
@@ -263,62 +362,117 @@ async def test_other_products_and_stores_open_nothing(test_session, wire):
     assert await _state(test_session, user) == "new"
 
 
-async def test_a_failed_renewal_keeps_access_for_the_grace_days(test_session, wire):
-    user = await _user(test_session)
-    failed = NOW - DAY
-    # Apple names the day; for Stripe the expiry already holds the days it retries.
-    wire.reported[str(user.id)] = {
-        "vpt_monthly": _bought(
-            kind="normal", ends=failed, billing_issues_detected_at=failed, grace_period_expires_date=NOW + 5 * DAY
-        ),
-        STRIPE_PRODUCT: _bought("stripe", kind="normal", ends=NOW + 30 * DAY, billing_issues_detected_at=failed),
-    }
-    await billing.refresh(test_session, user.id)
-    rows = await _rows(test_session, user)
-    assert as_utc(rows["app_store"].grace_until) == NOW + 5 * DAY
-    assert as_utc(rows["stripe"].grace_until) == as_utc(rows["stripe"].expires_at) == failed + 16 * DAY
+async def test_a_failed_renewal_on_the_website_ends_access_until_it_is_paid(test_session, wire):
+    user = await _payer(test_session, wire, _web(status="active", started=NOW - 30 * DAY, ends=NOW + DAY))
     assert await _state(test_session, user) == "subscribed"
-    # Stripe gave up, so RevenueCat moved the end back.
-    wire.reported[str(user.id)] = {
-        STRIPE_PRODUCT: _bought("stripe", kind="normal", ends=NOW - DAY / 2, billing_issues_detected_at=failed)
-    }
-    rows["app_store"].grace_until = None
-    await test_session.commit()
+    # Stripe has begun the next month, unpaid. RevenueCat still calls it healthy.
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", kind="normal", ends=NOW + 31 * DAY)}
+    failed = _web(status="past_due", started=NOW - 30 * DAY, period=NOW - timedelta(minutes=5), ends=NOW + 30 * DAY)
+    wire.stripe_subscriptions = [failed]
     await billing.refresh(test_session, user.id)
+    first = (await _rows(test_session, user))["stripe"].payment_failed_at
+    await billing.refresh(test_session, user.id)
+    row = (await _rows(test_session, user))["stripe"]
     assert await _state(test_session, user) == "ended"
+    assert (as_utc(row.expires_at), row.is_trial) == (NOW - timedelta(minutes=5), False)
+    assert row.payment_failed_at == first is not None
+    # A retry works.
+    failed["status"] = "active"
+    await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "subscribed"
+    assert (await _rows(test_session, user))["stripe"].payment_failed_at is None
+
+
+async def test_a_failed_renewal_with_apple_ends_access_after_the_paid_days(test_session, wire):
+    user = await _user(test_session)
+
+    async def read(ends, failed, **extra):
+        wire.reported[str(user.id)] = {
+            "vpt_monthly": _bought(
+                kind="normal", started=NOW - 90 * DAY, ends=ends, billing_issues_detected_at=failed, **extra
+            )
+        }
+        await billing.refresh(test_session, user.id)
+        return (await _rows(test_session, user))["app_store"]
+
+    # Apple starts trying a day early.
+    row = await read(NOW + DAY, NOW)
+    assert (await _state(test_session, user), as_utc(row.payment_failed_at)) == ("subscribed", NOW)
+    # Those days pass, and nobody has asked again since.
+    row.expires_at, row.updated_at = NOW - timedelta(minutes=1), NOW - DAY
+    await test_session.commit()
+    assert await _state(test_session, user) == "ended"
+    # A grace period set at Apple by mistake changes nothing.
+    await read(NOW - DAY, NOW - DAY, grace_period_expires_date=NOW + 5 * DAY)
+    assert await _state(test_session, user) == "ended"
+    row = await read(NOW + 29 * DAY, None)
+    assert (await _state(test_session, user), row.payment_failed_at) == ("subscribed", None)
+    # Apple gave up long ago, so there is nothing left to fix.
+    row = await read(NOW - 61 * DAY, NOW - 61 * DAY)
+    assert (await _state(test_session, user), row.payment_failed_at, row.will_renew) == ("ended", None, False)
 
 
 async def test_a_failed_first_charge_ends_access_with_the_trial(test_session, wire):
-    user = await _user(test_session)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", ends=NOW - timedelta(hours=1))}
-    await billing.refresh(test_session, user.id)
-    # The trial is over and nobody knows yet if the charge worked.
+    ended = NOW - timedelta(hours=1)
+    user = await _payer(test_session, wire, _web(ends=ended))
+    # The trial is over and Stripe hasn't said yet if the charge worked.
     assert await _state(test_session, user) == "trial"
-    paid_to = NOW + 14 * DAY
-    wire.reported[str(user.id)] = {
-        STRIPE_PRODUCT: _bought("stripe", kind="normal", ends=paid_to, billing_issues_detected_at=NOW)
-    }
-    for _ in range(2):
-        await billing.refresh(test_session, user.id)
-        assert await _state(test_session, user) == "ended"
+    after = {"period": ended, "trial_ends": ended, "ends": NOW + 30 * DAY}
+    wire.stripe_subscriptions = [_web(status="past_due", **after)]
+    await billing.refresh(test_session, user.id)
+    row = (await _rows(test_session, user))["stripe"]
+    assert (await _state(test_session, user), as_utc(row.expires_at), row.is_trial) == ("ended", ended, True)
     # The card works after all.
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", kind="normal", ends=paid_to)}
+    wire.stripe_subscriptions = [_web(status="active", **after)]
     await billing.refresh(test_session, user.id)
     assert await _state(test_session, user) == "subscribed"
+
+
+async def test_a_failed_first_charge_with_apple_ends_access_with_the_trial(test_session, wire):
+    user = await _user(test_session)
+    ended = NOW - timedelta(hours=1)
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought(ends=ended)}
+    await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "trial"
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought(kind="normal", ends=ended, billing_issues_detected_at=ended)}
+    await billing.refresh(test_session, user.id)
+    row = (await _rows(test_session, user))["app_store"]
+    assert (await _state(test_session, user), row.is_trial) == ("ended", True)
 
 
 async def test_a_refund_ends_access_and_the_subscription(test_session, wire):
     user = await _user(test_session, stripe_customer_id="cus_1")
-    wire.reported[str(user.id)] = {
-        STRIPE_PRODUCT: _bought("stripe", kind="normal", refunded_at=NOW - timedelta(minutes=1))
-    }
-    wire.stripe_subscriptions = [
-        {"id": "sub_refunded", "status": "active", "created": (NOW - DAY).timestamp()},
-        {"id": "sub_bought_since", "status": "active", "created": (NOW + DAY).timestamp()},
-    ]
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", kind="normal", refunded_at=NOW)}
+    refunded, since = _web("sub_refunded", status="active"), _web("sub_since", status="active", started=NOW + DAY)
+    wire.stripe_subscriptions = [refunded]
+    for _ in range(2):
+        await billing.refresh(test_session, user.id)
+        assert await _state(test_session, user) == "ended"
+    wire.stripe_subscriptions.append(since)
     await billing.refresh(test_session, user.id)
-    assert await _state(test_session, user) == "ended"
+    assert await _state(test_session, user) == "subscribed"
     assert [path for verb, path, _ in wire.calls if verb == "DELETE"] == ["subscriptions/sub_refunded"]
+
+
+@pytest.mark.parametrize(("whole", "state"), [(True, "ended"), (False, "subscribed")])
+async def test_a_refund_made_in_stripe_cancels_what_it_paid_for(test_session, wire, whole, state):
+    user = await _payer(test_session, wire, _web("sub_refunded", status="active"))
+    charge = {"refunded": whole, "customer": "cus_1", "created": int((NOW - DAY).timestamp()) - 9}
+    await billing.apply_stripe_event(test_session, _event("charge.refunded", charge))
+    assert await _state(test_session, user) == state
+    # The old charge is no reason to end what was bought since.
+    wire.stripe_subscriptions = [_web("sub_since", status="active", started=NOW)]
+    await billing.apply_stripe_event(test_session, _event("charge.refunded", charge))
+    assert await _state(test_session, user) == "subscribed"
+
+
+async def test_a_refund_from_apple_ends_access(test_session, wire):
+    user = await _user(test_session)
+    refunded = _bought(kind="normal", refunded_at=NOW - timedelta(minutes=1), billing_issues_detected_at=NOW)
+    wire.reported[str(user.id)] = {"vpt_monthly": refunded}
+    await billing.refresh(test_session, user.id)
+    row = (await _rows(test_session, user))["app_store"]
+    assert (await _state(test_session, user), row.will_renew, row.payment_failed_at) == ("ended", False, None)
 
 
 async def test_an_outage_keeps_subscribers_in_for_a_day(test_session, wire):
@@ -341,10 +495,10 @@ async def test_an_outage_keeps_subscribers_in_for_a_day(test_session, wire):
 
 
 async def test_recheck_finds_what_just_ended_and_what_was_not_read_lately(test_session, wire, monkeypatch):
-    def row(user, ends, read, grace=None):
+    def row(user, ends, read, failed=None):
         return Subscription(
             user_id=user.id, store="app_store", product_id="vpt_monthly", is_trial=False,
-            period_started_at=NOW - 30 * DAY, expires_at=ends, updated_at=read, grace_until=grace,
+            period_started_at=NOW - 30 * DAY, expires_at=ends, updated_at=read, payment_failed_at=failed,
         )  # fmt: skip
 
     users = [await _user(test_session) for _ in range(6)]
@@ -353,7 +507,7 @@ async def test_recheck_finds_what_just_ended_and_what_was_not_read_lately(test_s
         [
             row(users[0], NOW - hour, NOW - 2 * hour),  # ended since it was read
             row(users[1], NOW + 9 * DAY, NOW - 21 * hour),  # not read today
-            row(users[2], NOW - 3 * DAY, NOW - 2 * DAY, NOW + DAY),  # in its grace days
+            row(users[2], NOW - 9 * DAY, NOW - 2 * DAY, NOW - 9 * DAY),  # may still be paid
             row(users[3], NOW - hour, NOW - hour / 2),  # known to have ended
             row(users[4], NOW + 9 * DAY, NOW - hour),  # read lately
             row(users[5], NOW - 9 * DAY, NOW - 8 * DAY),  # long over
@@ -381,16 +535,12 @@ async def test_a_renewal_not_seen_yet_stays_unconfirmed(test_session, wire):
 
 
 async def test_a_card_that_fails_during_the_trial_cuts_nothing_off(test_session, wire):
-    seen, unseen = await _user(test_session), await _user(test_session)
-    wire.reported[str(seen.id)] = {STRIPE_PRODUCT: _bought("stripe")}
-    await billing.refresh(test_session, seen.id)
-    # Stripe's retries move the reported end.
-    failing = _bought("stripe", ends=NOW + 28 * DAY, billing_issues_detected_at=NOW)
-    for user in (seen, unseen):
-        wire.reported[str(user.id)] = {STRIPE_PRODUCT: failing}
-        await billing.refresh(test_session, user.id)
-        assert as_utc((await _rows(test_session, user))["stripe"].expires_at) == NOW + 13 * DAY
-        assert await _state(test_session, user) == "trial"
+    user = await _user(test_session)
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought(billing_issues_detected_at=NOW)}
+    await billing.refresh(test_session, user.id)
+    row = (await _rows(test_session, user))["app_store"]
+    assert (await _state(test_session, user), as_utc(row.expires_at)) == ("trial", NOW + 13 * DAY)
+    assert row.payment_failed_at is not None
 
 
 async def test_refreshing_a_deleted_account_does_nothing(test_session, wire):
@@ -426,18 +576,31 @@ async def test_an_address_hidden_by_apple_is_not_given_to_stripe(test_session, w
 
 
 async def test_a_second_checkout_closes_the_first_and_a_used_trial_is_not_repeated(test_session, wire):
-    user = await _user(test_session, stripe_customer_id="cus_1")
-    ended = _bought("stripe", started=NOW - 40 * DAY, ends=NOW - 26 * DAY, unsubscribe_detected_at=NOW - 30 * DAY)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: ended}
-    await billing.refresh(test_session, user.id)
+    ended = _web("sub_0", status="canceled", started=NOW - 40 * DAY, ends=NOW - 26 * DAY, ended_at=NOW - 26 * DAY)
+    user = await _payer(test_session, wire, ended, _web("sub_declined", status="incomplete"))
     wire.open_checkouts = [{"id": "cs_old"}]
-    wire.stripe_subscriptions = [{"id": "sub_unpaid", "status": "past_due", "created": 1}]
     # The open page was paid or closed a moment ago.
     wire.fail["POST", "checkout/sessions/cs_old/expire"] = (400, {"error": {"type": "invalid_request_error"}})
     await billing.start_checkout(test_session, user.id)
     assert "subscription_data[trial_period_days]" not in wire.sent("POST", "checkout/sessions")[0]
     assert wire.sent("POST", "customers") == []
-    assert [path for verb, path, _ in wire.calls if verb == "DELETE"] == ["subscriptions/sub_unpaid"]
+    assert [path for verb, path, _ in wire.calls if verb == "DELETE"] == ["subscriptions/sub_declined"]
+
+
+@pytest.mark.parametrize("country", ["US", "CA"])
+async def test_nothing_new_is_sold_while_a_payment_can_still_be_fixed(test_session, wire, country):
+    # Not known here yet: the failure is read from Stripe first.
+    web = await _user(test_session, stripe_customer_id="cus_1")
+    wire.stripe_subscriptions = [_web(status="past_due")]
+    apple = await _user(test_session)
+    wire.reported[str(apple.id)] = {
+        "vpt_monthly": _bought(kind="normal", ends=NOW - DAY, billing_issues_detected_at=NOW - DAY)
+    }
+    for user in (web, apple):
+        with pytest.raises(PaymentToFix):
+            await billing.start_checkout(test_session, user.id, country)
+    assert wire.sent("POST", "checkout/sessions") == []
+    assert [path for verb, path, _ in wire.calls if verb == "DELETE"] == []
 
 
 async def test_checkout_is_refused_for_an_open_account_and_while_closed(test_session, wire, monkeypatch):
@@ -458,14 +621,10 @@ async def test_checkout_is_refused_for_an_open_account_and_while_closed(test_ses
 
 async def test_a_paid_subscription_nobody_reported_is_found_instead_of_sold_twice(test_session, wire):
     user = await _user(test_session, stripe_customer_id="cus_1")
-    wire.stripe_subscriptions = [{"id": "sub_1", "status": "trialing", "created": 1}]
-    # Even RevenueCat doesn't open the account: support has to look, and nothing is cancelled or sold.
-    with pytest.raises(ConflictError, match="support"):
-        await billing.start_checkout(test_session, user.id)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe")}
+    wire.stripe_subscriptions = [_web()]
     with pytest.raises(AlreadySubscribed):
         await billing.start_checkout(test_session, user.id)
-    assert wire.sent("POST", "receipts")[0] == {"app_user_id": str(user.id), "fetch_token": "sub_1"}
+    assert await _state(test_session, user) == "trial"
     assert wire.sent("POST", "checkout/sessions") == []
 
 
@@ -498,8 +657,8 @@ def _paid(user, **extra) -> dict:
 
 
 async def test_finishing_a_checkout_opens_the_account(test_session, wire):
-    user, other = await _user(test_session), await _user(test_session)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe")}
+    user, other = await _user(test_session, stripe_customer_id="cus_1"), await _user(test_session)
+    wire.stripe_subscriptions = [_web()]
     for not_ours in (
         _paid(user, status="open", subscription=None),
         _paid(user, metadata={"app": "showbook", "app_user_id": str(user.id)}),
@@ -512,51 +671,63 @@ async def test_finishing_a_checkout_opens_the_account(test_session, wire):
     for _ in range(2):
         assert await billing.finish_checkout(test_session, "cs_1", user.id)
     assert await _state(test_session, user) == "trial"
+    assert wire.sent("POST", "receipts")[0] == {"app_user_id": str(user.id), "fetch_token": "sub_1"}
 
 
-async def test_a_checkout_paid_for_a_deleted_account_is_cancelled(test_session, wire, monkeypatch):
+def _event(kind: str, about: dict) -> dict:
+    return {"type": kind, "data": {"object": about}}
+
+
+def _labelled(user, **extra) -> dict:
+    return _web(**extra) | {"metadata": {"app": "vpt", "server": SERVER, "app_user_id": str(user.id)}}
+
+
+async def test_a_subscription_paid_for_a_deleted_account_is_cancelled(test_session, wire, monkeypatch, caplog):
     gone = User(id=uuid.uuid4(), email="gone@example.com")
-    wire.checkouts["cs_1"] = _paid(gone)
-    assert not await billing.finish_checkout(test_session, "cs_1")
+    await billing.apply_stripe_event(test_session, _event("customer.subscription.created", _labelled(gone)))
     assert wire.sent("POST", "receipts") == []
     assert [path for verb, path, _ in wire.calls if verb == "DELETE"] == ["subscriptions/sub_1"]
-    # One from another server on the same sandbox is left alone: its account is there, not here.
-    wire.calls.clear()
-    wire.checkouts["cs_1"] = _paid(gone, metadata={"app": "vpt", "server": "https://other.example", "app_user_id": str(gone.id)})
-    assert not await billing.finish_checkout(test_session, "cs_1")
-    assert [(verb, path) for verb, path, _ in wire.calls] == [("GET", "checkout/sessions/cs_1")]
+    # What deleting an account leaves behind is no news.
+    caplog.clear()
+    over = _labelled(gone, status="canceled")
+    await billing.apply_stripe_event(test_session, _event("customer.subscription.deleted", over))
+    assert caplog.records == []
     # Deleted between the look and the lock.
     user = await _user(test_session)
     wire.checkouts["cs_1"] = _paid(user)
     monkeypatch.setattr(billing, "refresh", AsyncMock(return_value=False))
-    assert not await billing.finish_checkout(test_session, "cs_1")
-    assert len(wire.sent("DELETE", "subscriptions/sub_1")) == 1
+    assert not await billing.finish_checkout(test_session, "cs_1", user.id)
+    assert len(wire.sent("DELETE", "subscriptions/sub_1")) == 2
 
 
-async def test_a_checkout_is_not_done_until_revenuecat_lists_it(test_session, wire):
-    user = await _user(test_session)
+async def test_a_checkout_is_not_done_until_stripe_lists_it(test_session, wire):
+    user = await _user(test_session, stripe_customer_id="cus_1")
     wire.checkouts["cs_1"] = _paid(user)
     with pytest.raises(BillingUnavailable):
-        await billing.finish_checkout(test_session, "cs_1")
+        await billing.finish_checkout(test_session, "cs_1", user.id)
     # An earlier subscription, long over, is not this one.
-    over = _bought("stripe", kind="normal", started=NOW - 40 * DAY, ends=NOW - 10 * DAY, unsubscribe_detected_at=NOW - 20 * DAY)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: over}
+    wire.stripe_subscriptions = [_web("sub_0", status="canceled", started=NOW - 40 * DAY, ended_at=NOW - 10 * DAY)]
     with pytest.raises(BillingUnavailable):
-        await billing.finish_checkout(test_session, "cs_1")
-    # The webhook for that earlier one, sent again, has nothing left to do.
+        await billing.finish_checkout(test_session, "cs_1", user.id)
+    # The page for that earlier one, opened again, has nothing left to do.
     wire.checkouts["cs_1"] = _paid(user, created=int((NOW - 41 * DAY).timestamp()))
-    assert await billing.finish_checkout(test_session, "cs_1")
+    assert await billing.finish_checkout(test_session, "cs_1", user.id)
 
 
-async def test_finishing_fails_until_revenuecat_has_the_purchase(test_session, wire, monkeypatch):
-    user = await _user(test_session)
-    wire.checkouts["cs_1"] = _paid(user)
+async def test_finishing_does_not_wait_for_revenuecat_to_hear_of_it(test_session, wire, monkeypatch):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.checkouts["cs_1"], wire.stripe_subscriptions = _paid(user), [_web()]
     wire.fail["POST", "receipts"] = (500, {})
+    assert await billing.finish_checkout(test_session, "cs_1", user.id)
+    # The webhook does, unless RevenueCat has a reason to refuse.
+    created = _event("customer.subscription.created", _labelled(user))
     with pytest.raises(BillingUnavailable):
-        await billing.finish_checkout(test_session, "cs_1")
+        await billing.apply_stripe_event(test_session, created)
+    wire.fail["POST", "receipts"] = (400, {"code": 7103})
+    await billing.apply_stripe_event(test_session, created)
     monkeypatch.setattr(settings, "billing_mode", "off")
     with pytest.raises(BillingClosed):
-        await billing.finish_checkout(test_session, "cs_1")
+        await billing.finish_checkout(test_session, "cs_1", user.id)
 
 
 async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkeypatch):
@@ -567,6 +738,7 @@ async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkey
     await test_session.commit()
     wire.configurations = [{"id": "bpc_showbook", "metadata": {"app": "showbook"}}]
     assert await billing.open_portal(test_session, user.id) == "https://portal.example"
+    assert wire.sent("POST", "billing_portal/sessions")[0]["return_url"].endswith("/trips/settings?from=billing")
     [made] = wire.sent("POST", "billing_portal/configurations")
     assert made["features[subscription_cancel][mode]"] == "at_period_end"
     assert made["features[browser_binding][enabled]"] == "true"
@@ -581,7 +753,7 @@ async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkey
 # --- The EU and the UK --------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("country", "currency"), [(None, "usd"), ("US", "usd"), ("DE", "eur"), ("SE", "eur"), ("GB", "gbp")])
+@pytest.mark.parametrize(("country", "currency"), [(None, "usd"), ("US", "usd"), ("DE", "eur"), ("SE", "sek"), ("HU", "huf"), ("GB", "gbp")])
 async def test_checkout_is_in_the_visitors_money(test_session, wire, country, currency):
     user = await _user(test_session)
     await billing.start_checkout(test_session, user.id, country)
@@ -615,18 +787,9 @@ async def test_where_the_website_sells(client, test_session, wire, monkeypatch, 
 
 async def test_a_payer_gets_in_from_anywhere(test_session, wire):
     user = await _user(test_session, stripe_customer_id="cus_1")
-    wire.stripe_subscriptions = [{"id": "sub_1", "status": "active", "created": 0}]
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", kind="normal")}
+    wire.stripe_subscriptions = [_web(status="active")]
     with pytest.raises(AlreadySubscribed):
         await billing.start_checkout(test_session, user.id, "AU")
-
-
-async def test_a_refused_country_keeps_an_unpaid_subscription(test_session, wire):
-    user = await _user(test_session, stripe_customer_id="cus_1")
-    wire.stripe_subscriptions = [{"id": "sub_1", "status": "past_due", "created": 0}]
-    with pytest.raises(NotSoldHere):
-        await billing.start_checkout(test_session, user.id, "CA")
-    assert wire.sent("DELETE", "subscriptions/sub_1") == []
 
 
 async def test_a_sale_to_an_address_we_dont_sell_to_is_reported(test_session, wire, caplog):
@@ -664,11 +827,10 @@ def _invoice(paid: int, kind: str = "payment_intent") -> dict:
     return {"amount_paid": paid, "payments": {"data": [payment] if paid else []}}
 
 
-async def _subscriber(session, wire, *, country="DE", currency="eur", **bought) -> User:
+async def _subscriber(session, wire, *, country="DE", currency="eur") -> User:
     user = await _user(session, stripe_customer_id=f"cus_{uuid.uuid4().hex}")
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", **bought)}
     wire.checkouts["cs_1"] = _paid(user, currency=currency, customer_details={"address": {"country": country}})
-    wire.stripe_subscriptions = [{"id": "sub_1", "status": "trialing", "created": 0}]
+    wire.stripe_subscriptions = [_web(currency=currency)]
     wire.invoices = [_invoice(0)]
     assert await billing.finish_checkout(session, "cs_1", user.id)
     return user
@@ -702,17 +864,14 @@ async def test_withdrawing_in_the_trial_ends_it_and_is_confirmed(test_session, w
 
 async def test_the_first_payment_gives_14_new_days_and_comes_back(test_session, wire, mail):
     user = await _subscriber(test_session, wire, country="GB", currency="gbp")
-    row = (await _rows(test_session, user))["stripe"]
-    row.withdraw_until = NOW - DAY
-    await test_session.commit()
-    paid = _bought("stripe", kind="normal", started=NOW, ends=NOW + 30 * DAY)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: paid}
+    paid = {"status": "active", "started": NOW - 14 * DAY, "trial_ends": NOW, "currency": "gbp"}
+    wire.stripe_subscriptions = [_web(period=NOW, ends=NOW + 30 * DAY, **paid)]
     await billing.refresh(test_session, user.id)
     row = (await _rows(test_session, user))["stripe"]
     assert as_utc(row.withdraw_until).date() == (NOW + 15 * DAY).date()
     first = row.withdraw_until
     # Neither another reading nor the next month's payment starts them again.
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: paid | {"purchase_date": (NOW + DAY).isoformat()}}
+    wire.stripe_subscriptions = [_web(period=NOW + 30 * DAY, ends=NOW + 60 * DAY, **paid)]
     await billing.refresh(test_session, user.id)
     assert (await _rows(test_session, user))["stripe"].withdraw_until == first
     wire.invoices = [_invoice(499)]
@@ -760,7 +919,7 @@ async def test_who_cannot_withdraw(test_session, wire, mail, monkeypatch):
         await billing.withdraw(test_session, american.id)
 
 
-@pytest.mark.parametrize(("country", "currency"), [(None, "gbp"), ("US", "eur"), ("FR", "usd"), ("RE", "usd")])
+@pytest.mark.parametrize(("country", "currency"), [(None, "gbp"), ("US", "eur"), ("FR", "usd"), ("RE", "usd"), ("SE", "sek"), ("PL", "usd"), ("US", "ron")])
 async def test_the_address_or_the_money_gives_the_right(test_session, wire, country, currency):
     user = await _subscriber(test_session, wire, country=country, currency=currency)
     assert billing.can_withdraw_until((await _rows(test_session, user))["stripe"], NOW)
@@ -784,8 +943,8 @@ async def test_trying_again_after_the_cancellation_tells_the_truth(test_session,
     user = await _subscriber(test_session, wire)
     wire.invoices = [_invoice(599)]
     wire.stripe_subscriptions = [
-        {"id": "sub_0", "status": "canceled", "created": 0},
-        {"id": "sub_1", "status": "canceled", "created": 5},
+        _web("sub_0", status="canceled", started=NOW - 9 * DAY),
+        _web("sub_1", status="canceled"),
     ]
     wire.fail["POST", "refunds"] = (400, {"error": {"code": "charge_already_refunded"}})
     await billing.withdraw(test_session, user.id)
@@ -821,6 +980,17 @@ async def test_an_old_checkout_changes_nothing(test_session, wire):
     assert (row.currency, row.country, row.withdraw_until) == ("eur", "DE", before)
 
 
+async def test_after_a_withdrawal_the_account_stays_closed(test_session, wire, mail):
+    user = await _subscriber(test_session, wire)
+    # RevenueCat may go on calling it healthy for hours.
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe")}
+    await billing.withdraw(test_session, user.id)
+    await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "ended"
+    with pytest.raises(NothingToWithdraw):
+        await billing.withdraw(test_session, user.id)
+
+
 async def test_a_currency_without_a_price_is_not_kept(test_session, wire):
     user = await _subscriber(test_session, wire, country="CA", currency="cad")
     assert (await _rows(test_session, user))["stripe"].currency is None
@@ -854,7 +1024,7 @@ async def test_the_plan_shows_the_visitors_price_and_the_buyers_right(client, te
 async def test_deleting_an_account_cancels_first_and_waits_for_it(test_session, wire):
     user = await _user(test_session, stripe_customer_id="cus_1")
     wire.open_checkouts = [{"id": "cs_open"}]
-    wire.stripe_subscriptions = [{"id": "sub_1", "status": "active", "created": 1}]
+    wire.stripe_subscriptions = [_web(status="active")]
     wire.fail["DELETE", "subscriptions/sub_1"] = (500, {"error": {"type": "api_error"}})
     with pytest.raises(BillingUnavailable, match="nothing was deleted"):
         await delete_account(test_session, user.id)
@@ -910,7 +1080,8 @@ async def test_paying_through_the_routes(client, test_session, wire):
     assert (plan["state"], plan["checkout_open"], plan["trial_available"], plan["subscriptions"]) == ("new", True, True, [])
     assert client.post("/v1/billing/checkout").json() == {"url": "https://pay.example/cs_new"}
     wire.checkouts["cs_1"] = _paid(user)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe"), "vpt_monthly": _bought()}
+    wire.stripe_subscriptions = [_web()]
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought()}
     assert client.post("/v1/billing/checkout/finish", json={"session_id": "cs_1/../x"}).status_code == 422
     assert client.post("/v1/billing/checkout/finish", json={"session_id": "cs_1"}).json() == {"finished": True}
     plan = client.get("/v1/account/plan").json()
@@ -957,26 +1128,59 @@ async def test_a_failed_first_charge_is_told(client, test_session, wire):
 
 
 async def test_stripe_webhook(client, test_session, wire):
-    user = await _user(test_session)
-    wire.checkouts["cs_1"] = _paid(user)
-    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe")}
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.stripe_subscriptions = [_web(currency="eur")]
+    wire.checkouts["cs_1"] = _paid(user, customer_details={"address": {"country": "DE"}})
 
     def post(event, secret="whsec", at=None):
         body = json.dumps(event).encode()
         return client.post("/v1/billing/webhooks/stripe", content=body, headers={"Stripe-Signature": _signed(secret, body, at)})
 
-    done = {"type": "checkout.session.completed", "data": {"object": _paid(user)}}
-    assert post(done, secret="wrong").status_code == 400
-    assert post(done, at=time.time() - 600).status_code == 400
+    def event(kind, subscription):
+        return _event(f"customer.subscription.{kind}", subscription)
+
+    bought = event("created", _labelled(user))
+    assert post(bought, secret="wrong").status_code == 400
+    assert post(bought, at=time.time() - 600).status_code == 400
     assert client.post("/v1/billing/webhooks/stripe", content=b"{}", headers={"Stripe-Signature": "t=x"}).status_code == 400
-    theirs = {"type": "checkout.session.completed", "data": {"object": {"id": "cs_2", "metadata": {"app": "showbook"}}}}
-    assert post(theirs).status_code == post({"type": "invoice.paid"}).status_code == 200
+    theirs = _web() | {"metadata": {"app": "showbook", "app_user_id": str(user.id)}}
+    # Another server on the same sandbox: its account is there, not here.
+    elsewhere = _web() | {"metadata": {"app": "vpt", "server": "https://other.example", "app_user_id": str(user.id)}}
+    for ignored in (
+        event("created", theirs),
+        event("created", elsewhere),
+        {"type": "invoice.paid"},
+        _event("invoice.paid", {"parent": {"subscription_details": {"metadata": {"app": "showbook"}, "subscription": "sub_9"}}}),
+        _event("charge.refunded", {"refunded": True, "customer": "cus_showbook", "created": 1}),
+        {"type": "customer.created", "data": {"object": _labelled(user)}},
+    ):
+        assert post(ignored).status_code == 200
     assert wire.calls == []
-    wire.down.add("api.revenuecat.com")
-    assert post(done).status_code == 503
+    wire.down.add("api.stripe.com")
+    assert post(bought).status_code == 503
     wire.down.clear()
-    assert post(done).status_code == 200
+    assert post(bought).status_code == 200
     assert await _state(test_session, user) == "trial"
+    # The country comes from the checkout, for someone who never came back from Stripe's page.
+    assert (await _rows(test_session, user))["stripe"].country == "DE"
+    assert wire.sent("POST", "receipts")[0]["fetch_token"] == "sub_1"
+    # The event is old news: what counts is what Stripe says now.
+    wire.stripe_subscriptions = [_web(status="past_due")]
+    assert post(event("updated", _labelled(user, status="active"))).status_code == 200
+    assert await _state(test_session, user) == "ended"
+    receipts = len(wire.sent("POST", "receipts"))
+    assert post(event("updated", _labelled(user, status="past_due"))).status_code == 200
+    assert len(wire.sent("POST", "receipts")) == receipts
+    # Paid after all.
+    wire.stripe_subscriptions = [_web(status="active")]
+    billed = {"metadata": _labelled(user)["metadata"], "subscription": "sub_1"}
+    assert post(_event("invoice.paid", {"parent": {"subscription_details": billed}})).status_code == 200
+    assert await _state(test_session, user) == "subscribed"
+    wire.stripe_subscriptions = [_web(status="canceled")]
+    assert post(event("deleted", _labelled(user, status="canceled"))).status_code == 200
+    assert len(wire.sent("POST", "receipts")) == receipts + 2
+    assert await _state(test_session, user) == "ended"
+    assert (await _rows(test_session, user))["stripe"].payment_failed_at is None
 
 
 async def test_revenuecat_webhook(client, test_session, wire, monkeypatch):

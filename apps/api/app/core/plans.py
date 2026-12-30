@@ -12,10 +12,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-Currency = Literal["usd", "eur", "gbp"]
+Currency = Literal["usd", "eur", "gbp", "czk", "dkk", "huf", "pln", "ron", "sek"]
 #: A month, by currency. Checkout refuses to start unless Stripe's price says exactly the same.
 #: Tax comes on top in dollars and is inside the others, as EU and UK law asks.
-PRICES: dict[Currency, float] = {"usd": 4.99, "eur": 5.99, "gbp": 4.99}
+#: The same as in the App Store. Left to itself, Stripe would convert the euros at a rate of its own.
+PRICES: dict[Currency, float] = {
+    "usd": 4.99,
+    "eur": 5.99,
+    "gbp": 4.99,
+    "czk": 129,
+    "dkk": 39,
+    "huf": 1990,
+    "pln": 24.99,
+    "ron": 29.99,
+    "sek": 69,
+}
+#: Where that is neither dollars nor, in the EU, euros.
+_OWN_MONEY: dict[str, Currency] = {
+    "GB": "gbp", "CZ": "czk", "DK": "dkk", "HU": "huf", "PL": "pln", "RO": "ron", "SE": "sek",
+}  # fmt: skip
 #: The 27, then the parts of France and Finland that are in the EU under a country code of their own.
 EU_COUNTRIES = frozenset(
     "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK GF GP MF MQ RE YT AX".split()
@@ -32,9 +47,7 @@ TRIAL_DAYS = 14
 #: The product id in App Store Connect and the price's lookup key in Stripe. A new price is a new id,
 #: put first: the first one is sold, and the others keep their subscribers.
 PRODUCT_IDS = ("vpt_monthly",)
-#: Days a check goes on after a payment fails, when the store names no date (Apple's grace period).
-GRACE_DAYS = 16
-#: Hours a subscriber stays in past the end of a period while the payment provider can't be asked if it renewed.
+#: Hours a subscriber stays in past the end of a period while nobody has said if it renewed. A reported failure ends it at once.
 UNCONFIRMED_HOURS = 24
 #: Searches in a period that extra flight combinations leave for refreshes and new picks: five checks.
 EXTRAS_LEAVE = 45
@@ -43,10 +56,8 @@ STORED_TRIPS = 50
 
 
 def currency_for(country: str | None) -> Currency:
-    """What someone in ``country`` (ISO code) pays in. All of the EU pays in euros, also where that isn't the local money."""
-    if country == "GB":
-        return "gbp"
-    return "eur" if country in EU_COUNTRIES else "usd"
+    """What someone in ``country`` (ISO code) pays in."""
+    return _OWN_MONEY.get(country or "") or ("eur" if country in EU_COUNTRIES else "usd")
 
 
 def sold_in(country: str | None, *, live: bool) -> bool:

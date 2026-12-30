@@ -64,7 +64,7 @@ async def _trips(session, user: User, count: int, status: TripStatus = TripStatu
 
 
 async def _subscribe(
-    session, user: User, *, ends_in: timedelta, grace_in: timedelta | None = None, store: str = "app_store", trial: bool = False
+    session, user: User, *, ends_in: timedelta, failed: bool = False, store: str = "app_store", trial: bool = False
 ) -> None:
     session.add(
         Subscription(
@@ -74,7 +74,7 @@ async def _subscribe(
             is_trial=trial,
             period_started_at=NOW + ends_in - timedelta(days=30),
             expires_at=NOW + ends_in,
-            grace_until=NOW + grace_in if grace_in else None,
+            payment_failed_at=NOW if failed else None,
             last_event_at=NOW,
         )
     )
@@ -114,18 +114,30 @@ async def test_the_state_follows_the_stored_dates(test_session, fields, state, p
     assert account.may_check is (plan is not None)
 
 
-@pytest.mark.asyncio
-async def test_a_subscription_lasts_through_its_grace_period(test_session):
+async def test_a_failed_payment_leaves_only_the_paid_days(test_session):
     await _switch_on(test_session)
-    paid, failed, over = [await _user(test_session, f"{n}@example.com") for n in ("paid", "failed", "over")]
+    paid, early, failed = [await _user(test_session, f"{n}@example.com") for n in ("paid", "early", "failed")]
     await _subscribe(test_session, paid, ends_in=timedelta(days=10))
-    await _subscribe(test_session, failed, ends_in=timedelta(days=-2), grace_in=timedelta(days=5))
-    await _subscribe(test_session, over, ends_in=timedelta(days=-20), grace_in=timedelta(days=-1))
+    await _subscribe(test_session, early, ends_in=timedelta(hours=9), failed=True)
+    await _subscribe(test_session, failed, ends_in=timedelta(minutes=-2), failed=True)
+    # Not read since it ended. The failure is known, so nothing is left to wait for.
+    row = await test_session.get(Subscription, (failed.id, "app_store", False))
+    row.updated_at = NOW - timedelta(days=1)
+    await test_session.commit()
 
-    found = await accounts.load_accounts(test_session, [paid, failed, over])
+    found = await accounts.load_accounts(test_session, [paid, early, failed])
 
-    assert [found[user.id].state for user in (paid, failed, over)] == ["subscribed", "subscribed", "ended"]
-    assert found[failed.id].until == NOW + timedelta(days=5)
+    assert [found[user.id].state for user in (paid, early, failed)] == ["subscribed", "subscribed", "ended"]
+    assert found[early.id].until == NOW + timedelta(hours=9)
+
+
+@pytest.mark.asyncio
+async def test_a_subscription_to_fix_is_shown_before_one_that_ended_later(test_session):
+    await _switch_on(test_session)
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=-9), failed=True, store="stripe")
+    await _subscribe(test_session, user, ends_in=timedelta(days=-1))
+    assert (await accounts.load_account(test_session, user.id)).subscription.store == "stripe"
 
 
 @pytest.mark.asyncio
@@ -143,7 +155,7 @@ async def test_one_store_ending_does_not_end_the_other(test_session, still_paid)
 async def test_a_failed_first_payment_ends_the_trial_at_once(test_session):
     await _switch_on(test_session)
     user = await _user(test_session)
-    await _subscribe(test_session, user, ends_in=timedelta(days=-1), grace_in=timedelta(days=9), trial=True)
+    await _subscribe(test_session, user, ends_in=timedelta(days=-1), failed=True, trial=True)
     assert (await accounts.load_account(test_session, user.id)).state == "ended"
 
 
@@ -445,16 +457,19 @@ async def test_the_plan_endpoint(test_session):
     await _switch_on(test_session)
     new = await get_plan(test_session, _me(user))
     assert (new.state, new.trips_allowed, new.trial_available) == ("new", 0, True)
-    await _subscribe(test_session, user, ends_in=timedelta(days=-1), grace_in=timedelta(days=3))
+    await _subscribe(test_session, user, ends_in=timedelta(days=1), failed=True)
     paid = await get_plan(test_session, _me(user))
     assert (paid.state, paid.trips_used, paid.trips_allowed) == ("subscribed", 1, 3)
     assert (paid.store, paid.payment_failed, paid.will_renew, paid.price_usd) == ("app_store", True, True, 4.99)
 
     row = await test_session.get(Subscription, (user.id, "app_store", False))
-    row.grace_until = None
+    row.expires_at = NOW - timedelta(days=1)
     await test_session.commit()
     ended = await get_plan(test_session, _me(user))
-    assert (ended.state, ended.trips_allowed, ended.will_renew, ended.payment_failed) == ("ended", 0, False, False)
+    assert (ended.state, ended.trips_allowed, ended.will_renew, ended.payment_failed) == ("ended", 0, False, True)
+    row.payment_failed_at = None
+    await test_session.commit()
+    assert not (await get_plan(test_session, _me(user))).payment_failed
 
 
 # --- Resuming, and the lock ----------------------------------

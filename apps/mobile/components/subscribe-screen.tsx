@@ -199,6 +199,7 @@ export function SubscribeScreen(): React.JSX.Element {
     },
     onSuccess: (me) => {
       if (me) open(me);
+      else if (plan.data?.payment_failed) Alert.alert("The payment hasn't gone through yet");
       else {
         Alert.alert(
           'No subscription found',

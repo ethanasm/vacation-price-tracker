@@ -4040,7 +4040,13 @@
             "enum": [
               "usd",
               "eur",
-              "gbp"
+              "gbp",
+              "czk",
+              "dkk",
+              "huf",
+              "pln",
+              "ron",
+              "sek"
             ],
             "title": "Currency",
             "default": "usd"
@@ -4525,7 +4531,13 @@
             "enum": [
               "usd",
               "eur",
-              "gbp"
+              "gbp",
+              "czk",
+              "dkk",
+              "huf",
+              "pln",
+              "ron",
+              "sek"
             ],
             "title": "Currency",
             "default": "usd"

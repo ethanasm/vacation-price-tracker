@@ -26,9 +26,12 @@ APP = "vpt"
 TIMEOUT_SECONDS = 15.0
 #: Subscriptions in these states can still charge someone.
 RUNNING = ("trialing", "active")
-UNPAID = ("past_due", "unpaid", "incomplete", "paused")
+#: Running once, and waiting for a payment.
+UNPAID = ("past_due", "unpaid", "paused")
 #: Nothing more can happen to these.
 OVER = ("canceled", "incomplete_expired")
+#: Bought without a trial, and the first payment didn't go through.
+NEVER_PAID = ("incomplete", "incomplete_expired")
 #: Kinds of invoice payment that a refund can name.
 REFUNDABLE = ("payment_intent", "charge")
 
@@ -111,6 +114,11 @@ async def create_checkout(params: dict[str, Any]) -> dict[str, Any]:
 
 async def checkout_session(session_id: str) -> dict[str, Any]:
     return await _call("GET", f"checkout/sessions/{session_id}")
+
+
+async def checkouts_of(subscription_id: str) -> list[dict[str, Any]]:
+    """The checkout a subscription was bought in."""
+    return (await _call("GET", "checkout/sessions", {"subscription": subscription_id}))["data"]
 
 
 async def expire_open_checkouts(customer: str) -> None:

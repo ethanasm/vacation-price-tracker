@@ -1,4 +1,4 @@
-"""Ask RevenueCat again about subscriptions, in case one of its messages never arrived."""
+"""Ask Stripe and RevenueCat again about subscriptions, in case one of its messages never arrived."""
 
 import logging
 
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 @activity.defn
 async def recheck_subscriptions_activity() -> dict[str, int]:
-    """Read every account that is due from RevenueCat. One that fails is due again at the next run."""
+    """Read every account that is due. One that fails is due again at the next run."""
     async with AsyncSessionLocal() as session:
         due = await billing.accounts_to_recheck(session)
     failed = 0

@@ -290,27 +290,36 @@ same Stripe account; the shared plan is `projects/release/plans/2026-12-30-strip
 in the brain repo. **Off** until `BILLING_MODE` is `test` (Stripe's sandbox, refused in
 production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
 
-- **RevenueCat's customer record is the only truth.** A purchase, both webhooks, the app
+- **The store's own record is the only truth:** Stripe itself for the website, RevenueCat for
+  Apple. RevenueCat refuses to read a Stripe subscription whose payment failed and goes on
+  calling it healthy, so nothing it says about Stripe is used, except that a payment was
+  refunded. In Stripe only `trialing` and `active` count. A purchase, both webhooks, the app
   after buying (`POST /v1/billing/refresh`) and the worker's recheck all end in
-  `billing.refresh`, which reads it and overwrites our rows. An event only says that
+  `billing.refresh`, which reads both and overwrites our rows. An event only says that
   something changed. Never write a `subscriptions` row anywhere else.
-- **A purchase missing from its answer has not ended**: the record is listed by product
+- **A purchase missing from RevenueCat's answer has not ended**: the record is listed by product
   id, so one can hide another. Its row runs to its own end, except an App Store row after a
   `TRANSFER`.
 - **Never sell twice.** `start_checkout` refuses an account that is open, closes payment
-  pages left open, and reports a paid Stripe subscription nobody told us about instead of
-  selling another. One RevenueCat doesn't recognize is left for a person to look at.
+  pages left open, and reads both stores first, for one nobody told us about. While a payment
+  can still be fixed it answers 409 `payment-to-fix`: the old one could charge beside a new one.
 - **Prices are found by lookup key** (`plans.PRODUCT_IDS`). Never put a `prod_` or
   `price_` id in code, and never give a Stripe product our own id.
-- **Checkouts carry `app` and `server`** (`FRONTEND_URL`), and one from another app or server
+- **Stripe's webhook takes `customer.subscription.*`, `invoice.paid` and `charge.refunded`**, and
+  passes the news on to RevenueCat. Never `checkout.session.completed` or `invoice.created`: Stripe
+  holds the buyer on its page, or renewals, until every app on the account has answered.
+- **Checkouts and subscriptions carry `app` and `server`** (`FRONTEND_URL`), and one from another app or server
   is ignored: every server on Stripe's sandbox hears about all of them.
 - **Late news:** past its end and unconfirmed, a subscription stays open for
-  `UNCONFIRMED_HOURS`. A failed renewal gets `GRACE_DAYS`; a failed first charge gets none.
-- **EU and UK** (`core/plans.py`): Cloudflare's country header picks euros or pounds, with VAT
+  `UNCONFIRMED_HOURS`.
+- **A failed payment ends access until it is paid**, in both stores, after the days already paid
+  for or the rest of the trial. There is no grace period. `payment_failed_at` only tells the owner;
+  it never keeps the app open. `grace_until` in the database is unused, for a later migration to drop.
+- **EU and UK** (`core/plans.py`): Cloudflare's country header picks euros, pounds or one of six local currencies, with VAT
   inside the price, and Checkout is always told the currency. It refuses to start unless Stripe's price has exactly the amount and
   tax setting we show. `billing.withdraw` ends the contract at once with the last payment back,
   for 14 days from subscribing and from the first payment, for anyone with a billing address
-  there or who pays in euros or pounds.
+  there or who pays in anything but dollars.
 - **The website sells only in `plans.WEB_COUNTRIES`** (US, EU, UK); `start_checkout` and the
   locked screen refuse the rest, and in `live` a missing country too. `NOT_YET_LIVE` holds the UK
   back until the two emails its law asks for are sent. Apple's sales don't look at this.
