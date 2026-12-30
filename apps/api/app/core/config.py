@@ -131,6 +131,8 @@ class Settings(BaseSettings):
     # Gets a copy of that digest (comma-separated, optional): the private address
     # that starts a Claude run when the digest found something. Never commit it.
     health_email_cc: str = ""
+    # Sender of that digest only, on a verified Resend domain. Blank → email_from.
+    health_email_from: str = ""
 
     # Limits. Boolean feature gates (email/push/optimizer) live in the DB
     # `feature_flags` table (see app.core.feature_flags), not here.
