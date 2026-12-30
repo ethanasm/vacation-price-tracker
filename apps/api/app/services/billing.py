@@ -352,8 +352,8 @@ async def _checkout_params(user: User, currency: plans.Currency, *, trial: bool)
         "mode": "subscription",
         "managed_payments": {"enabled": True},
         "line_items": [{"price": price["id"], "quantity": 1}],
-        # Left out, Stripe would turn the dollars into the visitor's money and add tax on top.
-        **({} if currency == "usd" else {"currency": currency}),
+        # Always sent, dollars too: left out, Stripe picks one itself by where it thinks the buyer is.
+        "currency": currency,
         "customer": user.stripe_customer_id,
         "client_reference_id": str(user.id),
         "subscription_data": subscription,

@@ -581,12 +581,12 @@ async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkey
 # --- The EU and the UK --------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("country", "currency"), [(None, None), ("US", None), ("DE", "eur"), ("SE", "eur"), ("GB", "gbp")])
+@pytest.mark.parametrize(("country", "currency"), [(None, "usd"), ("US", "usd"), ("DE", "eur"), ("SE", "eur"), ("GB", "gbp")])
 async def test_checkout_is_in_the_visitors_money(test_session, wire, country, currency):
     user = await _user(test_session)
     await billing.start_checkout(test_session, user.id, country)
     [form] = wire.sent("POST", "checkout/sessions")
-    assert form.get("currency") == currency
+    assert form["currency"] == currency
 
 
 @pytest.mark.parametrize(
