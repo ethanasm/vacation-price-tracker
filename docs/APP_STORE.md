@@ -9,13 +9,17 @@ brought up to date on December 30, 2026.
 
 - **United States only** at launch, in the App Store and on the website (Ethan,
   December 30, 2026). The EU and the UK are a later phase: what is built for them
-  stays, and real payments are refused outside the US.
+  stays, and the website refuses real payments from outside the US. Apple's side
+  depends on the availability step under App Store Connect below.
 - **Version 1.0.0** for the first release. The highest build uploaded is 0.9.0.
 - **Store name: Vacation Price Tracker.** The app's record in App Store Connect
   already has it (TestFlight's emails use it).
-- **Not offered on Macs** until somebody has tested the iPhone app on one.
-- **Free to download, with a subscription inside:** $4.99 a month for up to 3
-  trips, after 14 free days. Built, and switched off until Ethan says go.
+- **Not offered on Macs or Apple Vision Pro** until somebody has tested the iPhone
+  app there.
+- **Released by hand.** After approval the app waits until Ethan picks the moment.
+- **Free to download, with a subscription inside:** $4.99 a month for up to 3 trips.
+  The first 14 days are free, with one trip and payment details up front. Built, and
+  switched off until Ethan says go.
 
 ## Decide first
 
@@ -27,11 +31,11 @@ These can stop a release, so settle them before the rest.
   and display its content, and Apple can ask for proof. SearchApi's published
   terms do not give that permission (see the table below). Ask SearchApi in writing
   whether a paid app may show its results to the public, and keep the answer. Real
-  payments wait for it too. No sent email was found on December 30, 2026.
+  payments wait for it too. Not known to have been asked yet.
 - [ ] **Airline logos.** They load from Kiwi.com's image server, and its terms give
   no right to use them. Guideline 5.2.1 bars protected material used without
-  permission. Get the rights, or show the plain airline codes the app already falls
-  back to.
+  permission. Get the rights from both Kiwi.com and the airlines, or show the plain
+  airline codes the app already falls back to.
 - [ ] **Who can sign up.** Sign-in is limited to an allowlist
   (`AUTH_ALLOWED_EMAILS`), so a member of the public who installs the app is
   turned away. Decide on open sign-up and whether new accounts wait for approval
@@ -40,18 +44,20 @@ These can stop a release, so settle them before the rest.
 
 ## Outside data and pictures
 
-What the app shows that somebody else made. Apple's
-[Content Rights](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information)
+What the app shows that somebody else made. Apple's [Content
+Rights](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information)
 question asks whether the app contains, shows or accesses third-party content, and
-whether it has the rights to it. VPT's answer to the first part is yes. The
-second can be yes only once the first three rows are settled. Terms were read
-on December 30, 2026, some from stored copies. This is a reading, not legal advice.
+whether it has the rights to it. VPT's answer to the first part is yes. The second
+can be yes only once every row not marked Allowed is settled. Terms were read on
+December 30, 2026, some from stored copies (Google's was from October 27). This is a
+reading, not legal advice.
 
 | Source | What the app shows | What its terms say about public use |
 | --- | --- | --- |
-| [SearchApi](https://www.searchapi.io/legal/terms) | Every flight, hotel, price, seller name, hotel star rating and review score | No permission found. Reselling, redistributing or offering the service to a third party needs its written consent, and the customer answers for rights in the data. Contact: support@searchapi.io |
-| [Google](https://policies.google.com/terms) Flights and Hotels, where SearchApi gets those results | The same data. VPT has no agreement with Google | No permission found. Other people's content needs their permission or a legal exception, and automated access against a site's machine-readable instructions is barred. Terms specific to Flights and Hotels: not checked |
+| [SearchApi](https://www.searchapi.io/legal/terms) | Every flight, hotel, price, seller name and hotel star rating. The assistant can also mention review scores and amenities | No permission found. Reselling, redistributing or offering the service to a third party needs its written consent, and the customer answers for rights in the data. Contact: support@searchapi.io |
+| [Google](https://policies.google.com/terms) Flights and Hotels, where SearchApi gets those results | The same data, plus the usual price range and price history on the flight chart. VPT has no agreement with Google | No permission found. Other people's content needs their permission or a legal exception, and automated access against a site's machine-readable instructions is barred. Terms specific to Flights and Hotels: not checked |
 | [Kiwi.com](https://www.kiwi.com/en/pages/content/terms/) | Airline logos, from its image server | Not allowed as written. No license to its content, no commercial use of the website, and trademarks need the owner's written consent |
+| Skiplagged and Kiwi.com, the price sources before December 30, 2026 | Older prices on trips made before then, named in the chart ("via Kiwi") | Not allowed by either company's terms when they were read on December 29, 2026. New accounts never see these. Keep such trips out of the reviewer's account and the screenshots |
 | Airlines | Their names and logos | Not checked, airline by airline |
 | Hotels, airlines and travel agencies in the Book step | Their names, fares, and links to their own sites | Not checked, seller by seller |
 | [OurAirports](https://ourairports.com/data/) | Airport names, cities and codes, stored in the app | Allowed. Public domain, credit welcome but not required |
@@ -59,10 +65,11 @@ on December 30, 2026, some from stored copies. This is a reading, not legal advi
 | [Google](https://developers.google.com/identity/branding-guidelines) sign-in logo | The sign-in button | Allowed on a sign-in button that follows its branding rules |
 | Apple sign-in logo | The sign-in button | Not checked |
 
-- **No hotel photos are shown.** The app draws a placeholder for every hotel, and
+- **No photos are shown at all,** so no Google or Wikimedia photo credits are missing.
+  The app draws a placeholder for every hotel, and
   the search results' photos are not saved. The privacy policy still says hotel
   photos load from the provider's servers, so correct that line. If photos are ever
-  added, they need a row here first.
+  added, they need a row here and their credit in the app first.
 - Fonts, icons and code are in [NOTICE.md](../NOTICE.md) and their packages.
 
 ## Build before submitting
@@ -82,19 +89,24 @@ on December 30, 2026, some from stored copies. This is a reading, not legal advi
   on an iPhone, the live Stripe and RevenueCat setup, SearchApi's permission, and
   Ethan's go-ahead. The first subscription has to be sent to App Review together with
   a new app version.
-- [ ] **Permission before AI chat.**
-  [Guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/)
-  requires explicit permission before personal data goes to third-party AI, and
-  naming who receives it. The assistant sends Groq the message, the recent
-  conversation, the account's creation date, the trips with what
-  was bought, and search results. Langfuse records all of that. The home page
-  summary also goes to Groq. The privacy policy has the full list. Ask before the first use of either, and keep
-  both working or hidden when the answer is no.
+- [ ] **Terms link in the listing.** Apple expects an app with a renewing subscription
+  to link its terms of use and privacy policy in the listing as well as in the app.
+  The description below has both links. Decide whether VPT's terms also go in as the
+  custom license agreement in App Store Connect.
+- [ ] **Permission before AI chat.** [Guideline
+  5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/) requires
+  explicit permission before personal data goes to third-party AI, and naming who
+  receives it. The assistant sends Groq the message, the recent conversation, the
+  account's creation date, the trips with what was bought, and search results.
+  Langfuse records all of that. The home page summary also goes to Groq. The privacy
+  policy has the full list. Ask before the first use of either, and keep both
+  working or hidden when the answer is no.
 - [ ] **Reviewer access.** Guideline 2.1(a) asks for a working demo account when
   an app has a login. Google sign-in can ask a reviewer for a code sent to
   someone else's phone, and the allowlist would refuse them anyway. Build a way in
   that works from anywhere, with trips and price history already there. It must not
-  use the test sign-in routes, which stay off in production.
+  use the test sign-in routes, which stay off in production. Free accounts see no
+  subscribe screen, so the reviewer also needs a second account that has to pay.
 - [ ] **Ship from the `production` channel.** `mobile-deploy.yml` builds with the
   `preview-store` profile, whose channel is `preview`, and publishes an update to
   that channel after each JavaScript-only merge. An App Store build made that way
@@ -125,26 +137,29 @@ on December 30, 2026, some from stored copies. This is a reading, not legal advi
 - [ ] Read the privacy, terms and account deletion pages in full, against what the
   release build does. Decide whether to keep the promise of 30-day answers to
   deletion emails.
-- [ ] Complete [App Privacy](https://developer.apple.com/app-store/app-privacy-details/)
-  in App Store Connect. Expect to declare email address, user ID, device ID (the
-  push token), chat messages, trips and searches, and error logs, all linked to
-  the account and none used for tracking. Keep it the same as the privacy policy.
+- [ ] Complete [App
+  Privacy](https://developer.apple.com/app-store/app-privacy-details/) in App Store
+  Connect. Expect to declare email address, user ID, device ID (the push token),
+  purchases, chat messages, trips and searches, the days the app was used, the basic
+  device details RevenueCat gets, and error logs, all linked to the account and none
+  used for tracking. Keep it the same as the privacy policy.
 - [ ] Check the privacy manifest in the built app. The repo sets none of its own
   (`ios.privacyManifests`), so it holds only what Expo and its libraries declare.
 - [ ] Answer the [age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/)
   questions, including those about AI chat. The privacy policy says the service is
   not for children under 13.
 - [ ] Check the [trader status](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/)
-  answer. Apple wants one even from apps not offered in the EU. The account's answer,
-  "not a trader, or not distributing in the EU", is right for a US-only launch and
-  publishes no address. Change it before selling in the EU.
+  answer. Apple wants one even from apps not offered in the EU. Check it again before
+  selling there.
 
 ## Check on a real iPhone
 
 Use the release candidate from TestFlight.
 
-- [ ] Sign in with Google and with Apple, sign out and sign back in. Delete an account from Settings and
-  confirm it is gone.
+- [ ] Sign in with Google and with Apple, sign out and sign back in. Delete an account
+  from Settings and confirm it is gone.
+- [ ] Buy the subscription with an Apple test account, restore it, and cancel it. Then
+  delete an account whose Apple subscription is still running.
 - [ ] Create a one-way and a round trip, pick flights, mark one as bought, and
   delete the trip.
 - [ ] Allow and refuse notifications. With them allowed, tap a price alert from a
@@ -167,6 +182,12 @@ Use the release candidate from TestFlight.
 - [ ] Pricing and Availability: under
   [iPhone and iPad Apps on Apple Silicon Mac](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-of-iphone-and-ipad-apps-on-macs-with-apple-silicon),
   untick "Make this app available".
+- [ ] Pricing and Availability: turn off
+  [Apple Vision Pro](https://www.developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-of-iphone-and-ipad-apps-on-apple-vision-pro)
+  too. It is on by default.
+- [ ] Set the version's
+  [release option](https://www.developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option)
+  to "Manually release this version".
 - [ ] Content Rights: answer from [the table above](#outside-data-and-pictures), once
   its open rows are settled.
 - [ ] Build with the iOS 27 SDK. It is
@@ -177,7 +198,7 @@ Use the release candidate from TestFlight.
   one iPhone set (1206 x 2622) and one 13-inch iPad set (2064 x 2752). Apps built
   with the iOS 27.1 SDK or later also need iPhone Duo shots from April 2027.
 - [ ] Bundle ID `me.ethanasm.vacation-price-tracker`, signing, icon and price
-  (free, with the subscription inside). The Paid Apps agreement is active.
+  (free, with the subscription inside). Selling it needs the Paid Apps agreement.
 - [x] Encryption declaration. The app declares no non-exempt encryption
   (`usesNonExemptEncryption: false`). Recheck it if dependencies change.
 - [ ] App Review contact name, email and phone number.
@@ -195,7 +216,7 @@ Use the release candidate from TestFlight.
 | Subtitle | Flight and hotel price alerts |
 | Category | Travel |
 | Price | Free, with a subscription inside |
-| Availability | United States only. Not on Macs |
+| Availability | United States only. Not on Macs or Apple Vision Pro |
 | Keywords | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,booking,round trip |
 | Support URL | https://vacation-price-tracker.ethanasm.me/support |
 | Privacy policy | https://vacation-price-tracker.ethanasm.me/privacy |
@@ -215,12 +236,15 @@ Already booked the flights? Mark them as bought and keep watching the hotel.
 
 Ask the assistant to set up a trip or explain a price.
 
-A subscription is needed after a 14-day free trial: $4.99 a month for up to 3 trips.
-It renews every month until you cancel.
+Try it free for 14 days with one trip. After that it is $4.99 a month for up to 3
+trips, renewing every month until you cancel.
 
 Vacation Price Tracker does not sell tickets or rooms. Prices come from outside
 sources and can change before you book, so confirm them with the airline, hotel or
 seller.
+
+Terms of use: https://vacation-price-tracker.ethanasm.me/terms
+Privacy policy: https://vacation-price-tracker.ethanasm.me/privacy
 
 ### Screenshots
 
