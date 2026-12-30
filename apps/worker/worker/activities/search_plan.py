@@ -10,7 +10,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from app.core import plans, spend
@@ -23,7 +23,7 @@ from app.models.user import User
 from app.services.searchapi_pricing import OPEN_LOOKUPS
 from sqlalchemy import select
 
-from worker.activities.trips import HAS_SIDE_TO_TRACK, INACTIVE_STATUSES, _check_failed, _still_tracking
+from worker.activities.trips import HAS_SIDE_TO_TRACK, INACTIVE_STATUSES, _still_tracking, failed_checks
 
 if TYPE_CHECKING:
     from worker.types import TripDetails
@@ -32,6 +32,9 @@ if TYPE_CHECKING:
 HOTEL_PAGES = 3
 # Each is a paid search, made only for a trip that asks for a room type or a view.
 ROOM_LOOKUPS = 8
+# The longest the daily run and a retry run are given before their checks stop counting as still to run.
+RUN_TAKES = timedelta(hours=4)
+RETRY_TAKES = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -62,35 +65,34 @@ class CheckPlan:
 def plan_check(shape: CheckShape) -> CheckPlan:
     """An exempt owner's check looks as far as it can; anyone else's fits ``check_searches``.
 
-    What a check cannot do without comes first: every flight list, one seller
-    lookup a ticket, one page of hotels, one hotel's rooms. What is left goes to a
-    second lookup for tickets with an open flight, the route's price level, more
-    rooms or hotels, then a third lookup.
+    What a check cannot do without comes first: every flight list, the seller
+    lookups, and every page of hotels when one is picked, or it could go unlisted.
+    What is left goes to the route's price level, then to more rooms or hotels.
+    Nothing here follows the flight picks, so a pick never changes how many
+    hotels are compared.
     """
-    legs = sum(count for count, _ in shape.tickets)
+    legs, tickets = sum(count for count, _ in shape.tickets), len(shape.tickets)
     if shape.exempt:
-        needed = legs + OPEN_LOOKUPS * len(shape.tickets) + 1 if shape.flights else 0
+        needed = legs + OPEN_LOOKUPS * tickets + 1 if shape.flights else 0
         if shape.hotels:
             # The picked hotel's rooms are looked up as well when it isn't among the cheapest.
             needed += HOTEL_PAGES + (ROOM_LOOKUPS + shape.picked_hotel if shape.rooms else 0)
         return CheckPlan(needed, OPEN_LOOKUPS, True, HOTEL_PAGES, ROOM_LOOKUPS)
-    rooms, pages = int(shape.hotels and shape.rooms), int(shape.hotels)
-    open_tickets = sum(1 for _, picked in shape.tickets if not picked)
-    lookups = 1
-    left = plans.STANDARD.check_searches - legs - len(shape.tickets) - pages - rooms
-    if open_tickets and left >= open_tickets:
-        lookups, left = 2, left - open_tickets
+    limit = plans.STANDARD.check_searches
+    # Two are kept for a hotel page and a hotel's rooms, so hotel settings never change a flight's price.
+    lookups = 2 if legs + 2 * tickets + 2 <= limit else 1
+    pages = 0 if not shape.hotels else HOTEL_PAGES if shape.picked_hotel else 1
+    rooms = int(shape.hotels and shape.rooms)
+    left = max(0, limit - legs - lookups * tickets - pages - rooms)
     insights = shape.flights and left > 0
     left -= insights
     if rooms:
-        more = min(ROOM_LOOKUPS - rooms, max(0, left))
-        rooms, left = rooms + more, left - more
+        rooms += min(ROOM_LOOKUPS - rooms, left)
     elif pages:
-        more = min(HOTEL_PAGES - pages, max(0, left))
-        pages, left = pages + more, left - more
-    if lookups == 2 and left >= open_tickets:
-        lookups, left = OPEN_LOOKUPS, left - open_tickets
-    return CheckPlan(plans.STANDARD.check_searches - left, lookups, insights, pages, rooms - (shape.picked_hotel and rooms > 0))
+        pages += min(HOTEL_PAGES - pages, left)
+    sellers = sum(1 if picked else lookups for _, picked in shape.tickets)
+    needed = legs + sellers + insights + pages + rooms
+    return CheckPlan(needed, lookups, insights, pages, rooms - (shape.picked_hotel and rooms > 0))
 
 
 def trip_plan(trip: TripDetails) -> CheckPlan:
@@ -166,19 +168,35 @@ async def _picks(session: Any, trip_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID,
     return found
 
 
-def _daily_run(now: datetime) -> datetime:
-    """When today's daily run starts, or midnight UTC when its schedule is not one time a day."""
-    minute, hour, *_ = settings.daily_refresh_cron.split()
-    at = {"hour": int(hour), "minute": int(minute)} if hour.isdigit() and minute.isdigit() else {"hour": 0, "minute": 0}
-    return now.replace(**at, second=0, microsecond=0)
+def _times(cron: str, day: datetime) -> list[datetime]:
+    """When a daily schedule such as ``0 10,16 * * *`` runs that day. Empty for any other kind."""
+    minute, hours, *rest = [*cron.split(), "", ""]
+    if rest[:3] != ["*", "*", "*"] or not minute.isdigit() or not all(hour.isdigit() for hour in hours.split(",")):
+        return []
+    at = day.replace(minute=int(minute), second=0, microsecond=0)
+    return sorted(at.replace(hour=int(hour)) for hour in hours.split(","))
+
+
+def _not_done_since(now: datetime) -> datetime | None:
+    """Checks still to run today are those with no good answer since this time; None when none will run.
+
+    The daily run checks every trip. The later retries check again those with no
+    good answer since midnight UTC, and after the last of them nothing does.
+    """
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    run = (_times(settings.daily_refresh_cron, now) or [midnight])[0]
+    retries = [at for at in _times(settings.retry_failed_cron, now) if at > run]
+    if now < run:
+        return now  # No check is newer, so every trip counts.
+    if now < (retries[0] if retries else run + RUN_TAKES):
+        return run
+    return midnight if retries and now < retries[-1] + RETRY_TAKES else None
 
 
 async def searches_due(session: Any, trips: Iterable[TripNeed], now: datetime | None = None) -> int:
     """Searches the checks still to run today need: all of them before the daily run, then those that failed."""
-    now = now or datetime.now(UTC)
-    run = _daily_run(now)
-    due = 0
-    for trip in trips:
-        if now < run or await _check_failed(session, trip.trip_id, run):
-            due += trip.searches
-    return due
+    since = _not_done_since(now or datetime.now(UTC))
+    if since is None:
+        return 0
+    needs = {trip.trip_id: trip.searches for trip in trips}
+    return sum(needs[trip_id] for trip_id in await failed_checks(session, needs, since))

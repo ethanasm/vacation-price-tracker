@@ -148,14 +148,16 @@ reach has no entry.
 **Checks come before sweeps** (`activities/search_plan.py`). A sweep uses only what is
 left after `SEARCHAPI_CHECK_RESERVE` or what checks still to run today need, whichever
 is more. While they need its searches it waits, for up to an hour
-(`sweep_should_wait_activity`, `workflow.patched("checks-first-v1")`). Tickets of
+(`sweep_should_wait_activity`, `workflow.patched("checks-first-v1")`). Its fares go to
+the ticket's newest check of the day, and its turn is used up only once it may search. Tickets of
 exempt owners share the rest first, up to `SEARCHAPI_SWEEP_MAX` (60) each; the others
 get `extra_searches` (10) at most from what remains.
 
 **How far a check looks** follows the owner's plan (`app/core/plans.py`, `plan_check`).
-An exempt owner's check has no limit. Anyone else's fits `check_searches` (9): a round
-trip with a hotel gets the same check, and a trip that asks for a room type or a view
-looks at fewer hotels.
+An exempt owner's check has no limit. Anyone else's fits `check_searches` (9) unless the
+trip needs more just to be priced: two seller lookups for an open flight instead of
+three, and fewer hotels when the trip asks for a room type or a view. The depth never
+follows the flight picks, or a pick would move the hotel price.
 
 ### RunOptimizerWorkflow (Phase 4, not built)
 Would survey date ranges for the cheapest dates. Gated behind the `beta_optimizer`

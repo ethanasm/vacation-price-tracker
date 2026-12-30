@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError
+from temporalio.exceptions import ActivityError, is_cancelled_exception
 
 with workflow.unsafe.imports_passed_through():
     from worker.activities.fare_history import price_more_combinations_activity, sweep_should_wait_activity
@@ -60,7 +60,9 @@ class FareSweepWorkflow:
                     start_to_close_timeout=timedelta(seconds=30),
                     retry_policy=RetryPolicy(maximum_attempts=3),
                 )
-            except ActivityError:
+            except ActivityError as exc:
+                if is_cancelled_exception(exc):
+                    raise
                 return
             if not wait:
                 return

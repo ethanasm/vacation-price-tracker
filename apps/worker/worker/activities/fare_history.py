@@ -17,8 +17,11 @@ from app.core.config import settings
 from app.core.constants import SEARCHAPI
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
+from app.models.snapshot_ticket import SnapshotTicketFares
 from app.services.flight_memory import RECENT, FlightMemory
 from app.services.searchapi_sweep import Sweep
+from app.services.ticket_fares import SEARCH
+from sqlalchemy import select
 from temporalio import activity
 
 from worker.activities.fare_store import save_fares
@@ -36,6 +39,8 @@ logger = logging.getLogger(__name__)
 # A SearchApi sweep: its most searches, and the share of what checks leave that sweeps may use.
 SEARCHAPI_SWEEP_MAX = 60
 SEARCHAPI_SWEEP_SHARE = 0.9
+# Searches that sweeps running together may send between two looks at what is left.
+SWEEPS_AT_ONCE = 20
 
 
 def _midnight() -> datetime:
@@ -65,12 +70,15 @@ async def _searchapi_share(subject: spend.Subject) -> int:
     return min(plans.STANDARD.extra_searches, (pool - first * exempt) // max(1, others))
 
 
-async def _may_sweep(subject: spend.Subject) -> bool:
-    """Whether a search now leaves enough for today's checks and new picks, the app's and the owner's own."""
+async def _due() -> int:
     async with AsyncSessionLocal() as session:
-        due = await searches_due(session, await tracked_trips(session))
+        return await searches_due(session, await tracked_trips(session))
+
+
+async def _may_sweep(subject: spend.Subject, due: int) -> bool:
+    """Whether a search now leaves enough for today's checks and new picks, the app's and the owner's own."""
     app_left = await spend.searches_remaining(spend.Subject(subject.user_id, exempt=True))
-    if app_left <= max(settings.searchapi_check_reserve, due):
+    if app_left <= max(settings.searchapi_check_reserve, due + SWEEPS_AT_ONCE if due else 0):
         return False
     if subject.exempt:
         return True
@@ -84,10 +92,25 @@ async def sweep_should_wait_activity(payload: FareSweepInput) -> bool:
     """Whether checks still to run today need the searches this sweep would use."""
     if settings.mock_prices:
         return False
-    trip = await load_trip_details(payload["trip_id"])
+    due = await _due()
+    return due > 0 and not await _may_sweep(await _owner_subject(await load_trip_details(payload["trip_id"])), due)
+
+
+async def _newest_check(ticket_id: str, search: str) -> uuid.UUID | None:
+    """The ticket's newest check, when it ran today and for the trip's present search.
+
+    A sweep may have waited: its fares belong to the check that is newest now.
+    """
     async with AsyncSessionLocal() as session:
-        due = await searches_due(session, await tracked_trips(session))
-    return due > 0 and not await _may_sweep(await _owner_subject(trip))
+        newest = (
+            await session.execute(
+                select(SnapshotTicketFares.snapshot_id, SnapshotTicketFares.fares)  # type: ignore[call-overload]
+                .where(SnapshotTicketFares.ticket_id == uuid.UUID(ticket_id), SnapshotTicketFares.created_at >= _midnight())
+                .order_by(SnapshotTicketFares.created_at.desc())
+                .limit(1)
+            )
+        ).first()
+    return newest[0] if newest is not None and newest[1].get(SEARCH) == search else None
 
 
 @activity.defn
@@ -107,10 +130,20 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
     subject = await _owner_subject(trip)
     if await redis_client.get(once):
         return
+    snapshot_id = await _newest_check(payload["ticket_id"], search)
+    if snapshot_id is None:
+        return
+    started = False
 
     async def _may_search() -> bool:
+        nonlocal started
         _heartbeat()
-        return await _may_sweep(subject)
+        allowed = await _may_sweep(subject, await _due())
+        if allowed and not started:
+            # Before the first search, so a sweep cut short by a deploy does not spend its searches again.
+            await redis_client.set(once, "1", ex=int(timedelta(days=1).total_seconds()))
+            started = True
+        return allowed
 
     query = searchapi_ticket_query(trip, ticket["kind"], legs)
     # The check just before it asked for some of the same lists and fares.
@@ -126,11 +159,9 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
         may_search=_may_search,
         reused=lambda: memory.reused,
     )
-    # Before the sweep, so one cut short by a deploy does not spend its searches again.
-    await redis_client.set(once, "1", ex=int(timedelta(days=1).total_seconds()))
     with spend.bill_to(subject):
         async for fares in sweep.run():
-            await save_fares(uuid.UUID(payload["snapshot_id"]), uuid.UUID(payload["ticket_id"]), fares, search)
+            await save_fares(snapshot_id, uuid.UUID(payload["ticket_id"]), fares, search)
     logger.log(
         logging.WARNING if sweep.stopped == "failures" else logging.INFO,
         "Looked up more flight combinations",
