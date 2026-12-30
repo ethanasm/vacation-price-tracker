@@ -3,19 +3,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { googleAndroidRedirectUri, googleReversedClientIdScheme } from '../google-redirect';
 
-const CLIENT_ID = '222563763412-9qslaeisquai4hsi930c2bihcj3p34bk.apps.googleusercontent.com';
+const CLIENT_ID = '726639020944-vlr828lmef7mlkuq2n2qip60hd2t2ei9.apps.googleusercontent.com';
 
 test('reverses a Google client id into its custom URI scheme', () => {
   assert.equal(
     googleReversedClientIdScheme(CLIENT_ID),
-    'com.googleusercontent.apps.222563763412-9qslaeisquai4hsi930c2bihcj3p34bk',
+    'com.googleusercontent.apps.726639020944-vlr828lmef7mlkuq2n2qip60hd2t2ei9',
   );
 });
 
 test('builds the full Android redirect URI', () => {
   assert.equal(
     googleAndroidRedirectUri(CLIENT_ID),
-    'com.googleusercontent.apps.222563763412-9qslaeisquai4hsi930c2bihcj3p34bk:/oauthredirect',
+    'com.googleusercontent.apps.726639020944-vlr828lmef7mlkuq2n2qip60hd2t2ei9:/oauthredirect',
   );
 });
 

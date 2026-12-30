@@ -11,7 +11,7 @@ test('matches the app-scheme callback URL Android delivers', () => {
 test('matches the reversed-client-id callback URL', () => {
   assert.ok(
     isOAuthRedirectPath(
-      'com.googleusercontent.apps.222563763412-9qslaeisquai4hsi930c2bihcj3p34bk:/oauthredirect?state=x&code=y',
+      'com.googleusercontent.apps.726639020944-vlr828lmef7mlkuq2n2qip60hd2t2ei9:/oauthredirect?state=x&code=y',
     ),
   );
 });

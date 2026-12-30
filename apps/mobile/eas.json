@@ -7,9 +7,9 @@
 		"base": {
 			"env": {
 				"EXPO_PUBLIC_API_URL": "https://vacation-price-tracker.ethanasm.me",
-				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_IOS": "222563763412-ba4ejjpfgdvq3pl64hrnf0u09sap919q.apps.googleusercontent.com",
-				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_ANDROID": "222563763412-9qslaeisquai4hsi930c2bihcj3p34bk.apps.googleusercontent.com",
-				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB": "222563763412-fuonu9krvmvpvpf4dq4m2ggriu8gv113.apps.googleusercontent.com",
+				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_IOS": "726639020944-l3v33mprp628jo4me94s8huqv9ip9vtq.apps.googleusercontent.com",
+				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_ANDROID": "726639020944-vlr828lmef7mlkuq2n2qip60hd2t2ei9.apps.googleusercontent.com",
+				"EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB": "726639020944-iq2oen7eqemnvrlq2tod5nbsms6n8kvh.apps.googleusercontent.com",
 				"EXPO_PUBLIC_REVENUECAT_IOS_KEY": "appl_OODLqmStSiiUHkuazyUMonOsuDO"
 			}
 		},

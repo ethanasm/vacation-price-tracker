@@ -121,6 +121,12 @@ every install with the same `version`, so new-SDK JavaScript must never ship
 under a version an old-SDK binary uses. Pick one that no waiting release run
 could still compute. The release job keeps a manual bump and does not tag it.
 
+**New Google client IDs need the same hand-set `version`.** Android's sign-in return
+address is built into the app from its client ID, so the new IDs must never reach an
+older install over the air. Before the build ships, add the new IDs to
+`GOOGLE_OAUTH_MOBILE_AUDIENCES` on the API and keep the old ones until nobody runs an
+older version.
+
 ## 6. Self-hosted Android runner (mobile-e2e)
 
 `mobile.yml` runs on the self-hosted `vpt-prod` runner. Despite the label, that
