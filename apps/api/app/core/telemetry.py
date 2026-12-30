@@ -47,7 +47,7 @@ def _create_client() -> langfuse_sdk.Langfuse | None:
         public_key=settings.langfuse_public_key,
         secret_key=settings.langfuse_secret_key,
         base_url=settings.langfuse_host or None,
-        environment=(settings.langfuse_environment or settings.environment).lower(),
+        environment=settings.langfuse_environment_name,
     )
     logger.info("Langfuse tracing enabled host=%s", settings.langfuse_host)
     return client

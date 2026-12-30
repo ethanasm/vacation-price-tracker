@@ -40,6 +40,7 @@ all with `ScheduleOverlapPolicy.SKIP`. Times are UTC.
 |:------------|:-----------|:--------|:---------|:-------------|
 | `daily-price-refresh` | `DAILY_REFRESH_CRON` | `0 6 * * *` | `ScheduledRefreshAllUsersWorkflow` | Refresh every active trip, then chain the user price-drop digest. |
 | `retry-failed-checks` | `RETRY_FAILED_CRON` | `0 10,16 * * *` | `RetryFailedChecksWorkflow` | Check again the trips whose last check failed (one price source, so an outage has no fallback). |
+| `delete-chat-records` | `DELETE_CHAT_RECORDS_CRON` | `30 8 * * *` | `DeleteChatRecordsWorkflow` | Delete Langfuse records of deleted accounts, and any over 21 days old. Made only when Langfuse keys are set. |
 | `daily-health-check` | `DAILY_HEALTH_CRON` | `0 7 * * *` | `RunHealthCheckWorkflow` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
 
 The health check is **chained**: `ScheduledRefreshAllUsersWorkflow` starts
@@ -162,6 +163,13 @@ follows the flight picks, or a pick would move the hotel price.
 **Subscriptions** (`RecheckSubscriptionsWorkflow`, every half hour once `BILLING_MODE` is on).
 Reads from RevenueCat each account whose subscription just ended or wasn't read for 20 hours,
 so a webhook that never arrived locks nobody out and keeps nobody in.
+
+**Chat records** (`DeleteChatRecordsWorkflow`, daily, `activities/chat_records.py`).
+Reads this environment's Langfuse traces and deletes the ones whose account is gone or that are over
+`KEEP_DAYS` (21) old. Langfuse's free plan lists only 30 days but stores older traces for
+good, so a trace that gets past 30 days can't be found to delete: don't raise `KEEP_DAYS` near it.
+Every trace must name its user (`langfuse_context.update_current_trace`), or it is
+only removed by age.
 
 **Plans** (`subscriptions` flag, `app/services/accounts.py`). An account without a
 running trial or subscription is left out of the daily run, the retries and the count of checks a

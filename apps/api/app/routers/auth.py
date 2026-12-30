@@ -571,9 +571,7 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)):
             user = result.scalars().first()
             if user:
                 logger.info(
-                    "User logged out: id=%s email=%s",
-                    user.id,
-                    user.email,
+                    "User logged out",
                     extra={"event": "auth.token.revoke", "user_id": str(user.id)},
                 )
         except (jwt.PyJWTError, ValueError):

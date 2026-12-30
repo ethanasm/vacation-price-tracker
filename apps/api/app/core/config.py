@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     recheck_subscriptions_cron: str = "*/30 * * * *"  # every half hour: subscriptions due another look
     daily_refresh_cron: str = "0 6 * * *"  # 06:00 UTC daily
     daily_health_cron: str = "0 7 * * *"  # 07:00 UTC daily — system health digest
+    delete_chat_records_cron: str = "30 8 * * *"  # 08:30 UTC daily: Langfuse records of deleted accounts, and old ones
     retry_failed_cron: str = "0 10,16 * * *"  # 10:00 and 16:00 UTC: trips whose last check failed
 
     # Email Notifications
@@ -229,6 +230,11 @@ class Settings(BaseSettings):
     def langfuse_enabled(self) -> bool:
         """Whether Langfuse is configured with credentials."""
         return bool(self.langfuse_public_key and self.langfuse_secret_key)
+
+    @property
+    def langfuse_environment_name(self) -> str:
+        """The environment our traces are marked with, and the only one we delete from."""
+        return (self.langfuse_environment or self.environment).lower()
 
     # Axiom (structured app-log shipping) — leave token/dataset blank to disable
     # (stdout-only). One shared dataset for api + worker + web, distinguished by

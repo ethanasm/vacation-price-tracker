@@ -214,9 +214,11 @@ def test_build_user_context_basic(sample_user: User):
     context = build_user_context(sample_user)
 
     assert "Current User Context" in context
-    assert "test@example.com" in context
     assert "January 15, 2025" in context
     assert "No trips created yet" in context
+    # Groq and Langfuse get this text, and the assistant has no use for the address.
+    assert sample_user.email not in context
+    assert "@" not in context
 
 
 def test_build_user_context_with_trips(sample_user: User, sample_trips: list[Trip]):
@@ -290,7 +292,7 @@ def test_build_system_prompt_basic(sample_user: User):
     assert "Vacation Price Tracker" in prompt
 
     # Should contain user context
-    assert "test@example.com" in prompt
+    assert sample_user.email not in prompt
 
 
 def test_build_system_prompt_with_trips(sample_user: User, sample_trips: list[Trip]):

@@ -30,6 +30,10 @@ RECHECK_SCHEDULE_ID = "recheck-subscriptions"
 RECHECK_WORKFLOW_NAME = "RecheckSubscriptionsWorkflow"
 RECHECK_WORKFLOW_ID = "recheck-subscriptions-run"
 
+CHAT_RECORDS_SCHEDULE_ID = "delete-chat-records"
+CHAT_RECORDS_WORKFLOW_NAME = "DeleteChatRecordsWorkflow"
+CHAT_RECORDS_WORKFLOW_ID = "delete-chat-records-run"
+
 logger = logging.getLogger(__name__)
 
 
@@ -98,3 +102,12 @@ async def ensure_recheck_schedule(client: Client) -> None:
     cron = settings.recheck_subscriptions_cron
     schedule = _build_schedule(RECHECK_WORKFLOW_NAME, RECHECK_WORKFLOW_ID, cron)
     await _create_or_update_schedule(client, RECHECK_SCHEDULE_ID, schedule, cron)
+
+
+async def ensure_chat_records_schedule(client: Client) -> None:
+    """Create/update the schedule that deletes old and ownerless Langfuse records, when we send any."""
+    if not settings.langfuse_enabled:
+        return
+    cron = settings.delete_chat_records_cron
+    schedule = _build_schedule(CHAT_RECORDS_WORKFLOW_NAME, CHAT_RECORDS_WORKFLOW_ID, cron)
+    await _create_or_update_schedule(client, CHAT_RECORDS_SCHEDULE_ID, schedule, cron)
