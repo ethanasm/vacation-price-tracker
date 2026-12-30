@@ -101,7 +101,7 @@ const config: ExpoConfig = {
 	// mobile-deploy.yml bumps it per release. An Expo SDK upgrade must bump it in
 	// the same PR: OTA updates go to every install with this version, and new-SDK
 	// JS crashes on an old-SDK binary.
-	version: "0.8.0",
+	version: "0.9.0",
 	orientation: "default",
 	icon: "./assets/icon.png",
 	scheme: "vpt",
