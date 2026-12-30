@@ -20,6 +20,7 @@ import { ApiClientProvider, useApiClient } from '@/lib/api/provider';
 import { lockRoute } from '@/lib/lock-route';
 import { store } from '@/lib/store';
 import { configureNotificationHandler } from '@/lib/notifications';
+import { ThankYou } from '@/components/thank-you';
 import { NotificationTapHandler, PushRegistrationProvider } from '@/components/push-registration';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -46,6 +47,7 @@ export default function RootLayout(): React.JSX.Element | null {
             <Providers>
               <AuthGate />
               <NotificationTapHandler />
+              <ThankYou />
               {/* Dark content in both schemes: the status bar sits over the
                   yellow sign band, which keeps its light colours in dark. A
                   fixed style, deliberately not "auto" (which would follow the

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
 import { SubscribeScreen } from "../../components/billing/subscribe-screen";
+import { ThankYou } from "../../components/billing/thank-you";
 import styles from "./page.module.css";
 
 /** Open without a subscription: managing and deleting the account, and the way back from paying. */
@@ -43,5 +44,10 @@ export default function DashboardLayout({
     // The page's own request can hear about the lock first. Its error would only flash by.
     else if (!user && lockedEarly) content = null;
   }
-  return <main className={styles.main}>{content}</main>;
+  return (
+    <main className={styles.main}>
+      {content}
+      <ThankYou />
+    </main>
+  );
 }

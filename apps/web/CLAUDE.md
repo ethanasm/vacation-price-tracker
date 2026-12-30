@@ -102,6 +102,9 @@ sends people back). Any 403 `subscription-required` locks the open page at once
 (`LOCKED_EVENT` in `lib/api.ts`). The wording is in `lib/plan.ts`, kept in step with
 `apps/mobile/lib/plan.ts`.
 
+`components/billing/thank-you.tsx` thanks once after a website purchase. Going to Stripe's page
+notes the account in this browser (`lib/thanks.ts`); fixing a failed payment never does.
+
 ## Client telemetry (Axiom)
 
 The browser never ships to Axiom directly. Report genuine client errors with
