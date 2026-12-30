@@ -47,7 +47,7 @@ async def require_open_account(
 
 
 class RunningSubscription(BaseModel):
-    """A subscription that is open now. Two mean the person pays twice and has to cancel one."""
+    """A subscription that is open now, or whose last payment can still be fixed. Two mean the person pays twice and has to cancel one."""
 
     store: Literal["app_store", "stripe"]
     until: datetime
@@ -73,7 +73,7 @@ class PlanResponse(BaseModel):
     will_renew: bool = False
     #: The last payment failed. The app stays open for the days already paid for (``until``), and is locked after them.
     payment_failed: bool = False
-    #: Every subscription running now, to manage each where it was bought.
+    #: Every subscription running now or waiting for a failed payment, to manage each where it was bought.
     subscriptions: list[RunningSubscription] = []
     #: Whether the website can take a payment.
     checkout_open: bool = False

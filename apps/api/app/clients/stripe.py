@@ -139,24 +139,30 @@ async def subscriptions(customer: str, *, ended: bool = False) -> list[dict[str,
     return (await _call("GET", "subscriptions", params))["data"]
 
 
+async def newest_payments(subscription_id: str) -> list[dict[str, Any]]:
+    """What paid the subscription's newest paid invoice. Newer ones, still open or failing, are passed over.
+
+    Empty before the first payment: a trial's invoice is for nothing.
+    """
+    params = {"subscription": subscription_id, "limit": 10, "expand": ["data.payments"]}
+    for invoice in (await _call("GET", "invoices", params))["data"]:
+        if invoice["amount_paid"] > 0:
+            # Paid, yet by nothing listed: still told apart from "never paid".
+            return [found["payment"] for found in invoice["payments"]["data"] if found["status"] == "paid"] or [{}]
+    return []
+
+
 async def last_payments(subscription_id: str) -> list[dict[str, str]]:
-    """What paid the subscription's newest invoice, as ``refund`` takes it. Empty for a trial's, which is for nothing.
+    """:func:`newest_payments`, as ``refund`` takes them.
 
     Raises:
         BillingUnavailable: money came in, by a way that can't be refunded here.
     """
-    params = {"subscription": subscription_id, "limit": 1, "expand": ["data.payments"]}
-    invoices = (await _call("GET", "invoices", params))["data"]
-    payments: list[dict[str, str]] = []
-    for invoice in invoices:
-        if invoice["amount_paid"] <= 0:
-            continue
-        paid = [found["payment"] for found in invoice["payments"]["data"] if found["status"] == "paid"]
-        if not paid or any(payment["type"] not in REFUNDABLE for payment in paid):
-            logger.error("A payment can't be refunded here", extra={"event": "billing.refund.unknown_payment"})
-            raise BillingUnavailable()
-        payments += [{payment["type"]: payment[payment["type"]]} for payment in paid]
-    return payments
+    paid = await newest_payments(subscription_id)
+    if any(payment.get("type") not in REFUNDABLE for payment in paid):
+        logger.error("A payment can't be refunded here", extra={"event": "billing.refund.unknown_payment"})
+        raise BillingUnavailable()
+    return [{payment["type"]: payment[payment["type"]]} for payment in paid]
 
 
 async def refund(payment: dict[str, str]) -> None:

@@ -36,11 +36,11 @@ it("reads the subscription again on the way back from Stripe, once", async () =>
   expect(globalThis.location.search).toBe("");
 });
 
-it("keeps what it showed when that fails", async () => {
+it("loads what was saved when only one store answered", async () => {
   refresh.mockRejectedValue(new Error("down"));
   open("?from=billing");
-  await waitFor(() => expect(refresh).toHaveBeenCalled());
-  expect(plan).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(plan).toHaveBeenCalledTimes(2));
+  expect(mockRefreshUser).toHaveBeenCalledTimes(1);
 });
 
 it("doesn't ask on an ordinary visit", async () => {

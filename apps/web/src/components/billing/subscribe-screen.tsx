@@ -17,6 +17,8 @@ import { Panel } from "../ui/panel";
 
 /** The seller's name on a card statement: Stripe sells for us through Link. */
 const STATEMENT_NAME = "LINK.COM";
+const NOT_CHECKED = "Couldn't check your subscription";
+const IN_A_MINUTE = "Please try again in a minute.";
 
 const taxNote = (currency: Plan["currency"]) =>
   currency === "usd" ? "Prices are in US dollars, plus tax where it applies." : "The price includes VAT.";
@@ -25,8 +27,7 @@ function AppleFix() {
   return (
     <>
       <p className="mt-3">
-        You subscribed on an iPhone, so Apple takes the payment. Update how you pay with Apple and your trips open
-        again.
+        You subscribed on an iPhone, so Apple takes the payment. Your trips open again once it&apos;s paid.
       </p>
       <Button asChild className="mt-4 w-full">
         <a href={APPLE_SUBSCRIPTIONS_URL}>Fix payment with Apple</a>
@@ -160,9 +161,15 @@ export function SubscribeScreen() {
   const checkAgain = async () => {
     setChecking(true);
     try {
-      await api.billing.refresh();
+      // A refresh that failed may still have saved what one of the stores said, so look either way.
+      const asked = await api.billing.refresh().then(
+        () => true,
+        () => false,
+      );
       if (!(await openIfPaid(refreshUser))) {
-        if (plan?.payment_failed) {
+        if (!asked) {
+          toast.error(NOT_CHECKED, { description: IN_A_MINUTE });
+        } else if (plan?.payment_failed) {
           toast.error("The payment hasn't gone through yet");
         } else {
           toast.error("No subscription found for this account", {
@@ -171,7 +178,7 @@ export function SubscribeScreen() {
         }
       }
     } catch {
-      toast.error("Couldn't check your subscription", { description: "Please try again in a minute." });
+      toast.error(NOT_CHECKED, { description: IN_A_MINUTE });
     }
     setChecking(false);
   };

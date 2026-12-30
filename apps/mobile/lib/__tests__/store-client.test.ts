@@ -91,4 +91,6 @@ test('unlock says "not open" only after looking', async () => {
   assert.equal(await unlock(locked), null);
   const down = { ...locked, refreshBilling: async () => Promise.reject(new Error('down')) };
   await assert.rejects(unlock(down), /down/);
+  // One store's answer can be saved while the other is down.
+  assert.deepEqual(await unlock({ ...down, getMe: async () => ({ locked: false }) as never }), { locked: false });
 });

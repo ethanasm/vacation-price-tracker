@@ -255,9 +255,14 @@ describe("SubscribeScreen", () => {
 
   it("says when the check itself failed", async () => {
     refresh.mockRejectedValue(new ApiError(503, "Unavailable"));
+    me.mockResolvedValueOnce({ locked: true } as never).mockResolvedValueOnce({ locked: false } as never);
     render(<SubscribeScreen />);
     await userEvent.click(await screen.findByRole("button", { name: "Check again" }));
     await waitFor(() => expect(mockError.mock.calls[0][0]).toContain("Couldn't check"));
+    // One store's answer was enough.
+    await userEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mockAuth.refreshUser).toHaveBeenCalled());
+    expect(mockError).toHaveBeenCalledTimes(1);
   });
 
   it("can ask for the plan again", async () => {

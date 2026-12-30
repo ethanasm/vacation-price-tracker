@@ -46,8 +46,6 @@ logger = logging.getLogger(__name__)
 #: How long a record may go unread, and how long after its end one is still asked about.
 RECHECK_AFTER = timedelta(hours=20)
 RECHECK_UNTIL = timedelta(days=2)
-#: A payment page closes after a day. A subscription that began later than this after it wasn't bought there.
-CHECKOUT_LASTS = timedelta(days=2)
 #: Apple tries a failed renewal again for 60 days, then gives up.
 APPLE_RETRIES = timedelta(days=60)
 #: Apple's "Hide My Email" addresses only deliver mail from senders registered with Apple.
@@ -232,10 +230,11 @@ async def _cancel_refunded(customer: str, before: datetime, user_id: uuid.UUID) 
 
 
 async def _cancel_paid_by(customer: str, charge: dict[str, Any], user_id: uuid.UUID) -> None:
-    """The same, for the subscription whose newest payment was this ``charge``."""
+    """The same, for the subscription whose newest payment was this ``charge``, whether or not a later invoice is open."""
     for found in await stripe.subscriptions(customer):
-        paid_by = [value for payment in await stripe.last_payments(found["id"]) for value in payment.values()]
-        if charge["id"] in paid_by or charge.get("payment_intent") in paid_by:
+        payments = await stripe.newest_payments(found["id"])
+        paid_by = {payment.get(kind) for payment in payments for kind in stripe.REFUNDABLE} - {None}
+        if paid_by & {charge["id"], charge.get("payment_intent")}:
             await _cancel_one_refunded(found["id"], user_id)
 
 
@@ -278,6 +277,11 @@ async def refresh(
         unread.add("stripe")
     await _save(session, user, reported, web, unread, event_at=event_at, moved_away=moved_away)
     await session.commit()
+    if web is not None:
+        try:
+            await _find_country(session, user_id, web["id"])
+        except BillingUnavailable:
+            unread.add("stripe")
     if unread:
         raise BillingUnavailable()
     return True
@@ -465,7 +469,6 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
             extra={"event": "billing.checkout.unlisted", "user_id": str(user_id)},
         )
         raise BillingUnavailable()
-    await _remember_country(session, user_id, checkout)
     try:
         await revenuecat.record_stripe_purchase(str(user_id), checkout["subscription"])
     except BillingUnavailable:
@@ -517,10 +520,6 @@ async def _subscription_changed(
             return
     elif not await _read_purchase(session, user_id, subscription_id):
         return
-    row = await _web_row(session, user_id)
-    if row is not None and row.country is None:
-        for checkout in await stripe.checkouts_of(subscription_id):
-            await _remember_country(session, user_id, checkout)
     if status in stripe.UNPAID + stripe.NEVER_PAID:
         # RevenueCat takes none of these.
         return
@@ -544,14 +543,15 @@ async def _read_purchase(session: AsyncSession, user_id: uuid.UUID, subscription
     return False
 
 
-async def _remember_country(session: AsyncSession, user_id: uuid.UUID, checkout: dict[str, Any]) -> None:
-    """Keep the billing address's country, which only the checkout says."""
+async def _find_country(session: AsyncSession, user_id: uuid.UUID, subscription_id: str) -> None:
+    """Save the billing address's country with the subscription just saved. Only its checkout says it."""
     row = await _web_row(session, user_id)
-    country = ((checkout.get("customer_details") or {}).get("address") or {}).get("country")
-    if row is None or not country or row.country == country:
+    if row is None or row.country is not None:
         return
-    if abs(as_utc(row.period_started_at) - datetime.fromtimestamp(checkout["created"], UTC)) > CHECKOUT_LASTS:
-        # An old success page or a repeated event: another purchase, or this one's later months.
+    checkouts = await stripe.checkouts_of(subscription_id)
+    addresses = [(checkout.get("customer_details") or {}).get("address") or {} for checkout in checkouts]
+    country = next((address["country"] for address in addresses if address.get("country")), None)
+    if country is None:
         return
     row.country = country
     await session.commit()

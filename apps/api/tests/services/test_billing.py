@@ -457,13 +457,14 @@ async def test_a_refund_ends_access_and_the_subscription(test_session, wire):
 @pytest.mark.parametrize(("whole", "state"), [(True, "ended"), (False, "subscribed")])
 async def test_a_refund_made_in_stripe_cancels_what_it_paid_for(test_session, wire, whole, state):
     user = await _payer(test_session, wire, _web("sub_refunded", status="active"))
-    wire.invoices = [_invoice(499)]
+    # The next month's invoice may be open already, and must not be charged either.
+    wire.invoices = [_invoice(0), _invoice(499)]
     charge = {"id": "ch_1", "payment_intent": "pi_1", "refunded": whole, "customer": "cus_1"}
     await billing.apply_stripe_event(test_session, _event("charge.refunded", charge))
     assert await _state(test_session, user) == state
     # The old charge is no reason to end what was bought since.
     wire.stripe_subscriptions = [_web("sub_since", status="active", started=NOW)]
-    wire.invoices[0]["payments"]["data"][0]["payment"]["payment_intent"] = "pi_2"
+    wire.invoices[1]["payments"]["data"][0]["payment"]["payment_intent"] = "pi_2"
     await billing.apply_stripe_event(test_session, _event("charge.refunded", charge))
     assert await _state(test_session, user) == "subscribed"
 
@@ -518,9 +519,23 @@ async def test_a_second_web_subscription_has_its_own_country(test_session, wire)
     user = await _subscriber(test_session, wire, country="US", currency="usd")
     await billing.refresh(test_session, user.id)
     assert (await _rows(test_session, user))["stripe"].country == "US"
-    wire.stripe_subscriptions = [_web("sub_2", started=NOW)]
-    await billing.refresh(test_session, user.id)
+    # Bought a day later, and the news that arrives is still about the old one.
+    old = _web(status="canceled", ended_at=NOW, metadata={"app": "vpt", "server": SERVER, "app_user_id": str(user.id)})
+    wire.stripe_subscriptions = [old, _web("sub_2", started=NOW)]
+    await billing.apply_stripe_event(test_session, _event("customer.subscription.updated", old))
     assert (await _rows(test_session, user))["stripe"].country is None
+    address = {"address": {"country": "DE"}}
+    wire.checkouts["cs_2"] = _paid(user, subscription="sub_2", customer_details=address)
+    await billing.apply_stripe_event(test_session, _event("customer.subscription.updated", old))
+    assert (await _rows(test_session, user))["stripe"].country == "DE"
+
+
+async def test_the_country_is_asked_for_again_when_stripe_did_not_say(test_session, wire):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.stripe_subscriptions, wire.fail["GET", "checkout/sessions"] = [_web()], (500, {})
+    with pytest.raises(BillingUnavailable):
+        await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "trial"
 
 
 async def test_an_outage_keeps_subscribers_in_for_a_day(test_session, wire):

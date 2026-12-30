@@ -136,7 +136,7 @@ function OfferCard({
   if (failedAt === 'app_store') {
     rest = (
       <>
-        <Body>Update how you pay with Apple and your trips open again.</Body>
+        <Body>Your trips open again once it’s paid.</Body>
         <Button label="Fix payment with Apple" onPress={() => openUrl(APPLE_SUBSCRIPTIONS_URL)} testID="subscribe-fix" />
       </>
     );
