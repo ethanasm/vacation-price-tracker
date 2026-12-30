@@ -1,0 +1,113 @@
+/* The Book step: a list of sellers that scrolls between a fixed title and footer. */
+.dialog {
+  max-height: calc(100dvh - 32px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-width: 600px;
+}
+
+.body {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 0;
+}
+
+.ticket {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ticket h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.detail,
+.noLink {
+  color: var(--wf-muted);
+  font-size: 14px;
+}
+
+.move {
+  font-weight: 700;
+}
+
+.options {
+  display: grid;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  padding: 14px 0;
+  border-top: 2px solid var(--wf-soft);
+}
+
+.seller {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.seller b {
+  font-weight: 800;
+}
+
+.tracked {
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.price {
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.includes {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--wf-muted);
+  font-size: 14px;
+  list-style: disc;
+}
+
+.open,
+.more {
+  grid-column: 1 / -1;
+  justify-self: start;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+}
+
+.noLink {
+  grid-column: 1 / -1;
+}
+
+.footer {
+  align-items: center;
+}
+
+.asked {
+  margin-right: auto;
+}

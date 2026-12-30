@@ -113,7 +113,9 @@ import {
   type PickedHotel,
 } from '@/lib/hotel-pick';
 import { sideRowCount, stayNights, tripFacts, tripLayout, type TripPanel } from '@/lib/trip-layout';
+import { BOOK_COPY } from '@/lib/booking';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
+import { BookSheet } from '@/components/aurora/book-sheet';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
 import { alertChanged, invalidateTrip, invalidateTripLists, purchaseChanged, refreshTripDetail, storeTripDetail } from '@/lib/trip-queries';
 
@@ -408,6 +410,7 @@ function TripDetailBody({
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
     await refetchPurchases();
   };
+  const [bookKind, setBookKind] = React.useState<PurchaseKind | null>(null);
   const [markRequest, setMarkRequest] = React.useState<(MarkBoughtRequest & { offerKey: string | null }) | null>(null);
   const markBought = useMutation({
     mutationFn: ({ kind, form, offerKey }: { kind: PurchaseKind; form: PurchaseForm; offerKey: string | null }) =>
@@ -574,7 +577,11 @@ function TripDetailBody({
   const listedFlights = trackFlights && !nothingLeft && !onTicketPath ? flights : [];
   const showLegs = onTicketPath && !nothingLeft && (trip.legs ?? []).length > 0;
   const listedHotels = trackHotels && !nothingLeft ? hotels : [];
-  const openMark = (kind: PurchaseKind) => {
+  // The sellers are asked for the flights and hotel the server has, so not while a pick is being saved or priced.
+  const canBook = (kind: PurchaseKind) =>
+    kind === 'flight' ? ticketFlightPrice !== null && !pricingNow && !legChange.isPending : selectedHotel !== null && !hotelPick.isPending;
+  // From the hero's pick, or with what the sellers just opened ask.
+  const openMark = (kind: PurchaseKind, paid?: number) => {
     const pick = kind === 'flight' ? selectedFlight : selectedHotel;
     // No pick: the hero's figure for that side ($0 leaves the price blank).
     const heroPrice = kind === 'flight' ? flightPrice : hotelTotal;
@@ -582,7 +589,7 @@ function TripDetailBody({
     const label = kind === 'flight' ? pickedFlights : (selectedHotel?.name ?? null);
     setMarkRequest({
       kind,
-      initial: markPrefill(label, pick?.price ?? heroPrice, todayIso()),
+      initial: markPrefill(label, paid ?? pick?.price ?? heroPrice, todayIso()),
       offerKey: pick?.stable_key ?? null,
     });
   };
@@ -778,7 +785,12 @@ function TripDetailBody({
         label={label}
         action={
           markable.includes(kind) ? (
-            <MarkBoughtButton kind={kind} onPress={() => openMark(kind)} disabled={markBought.isPending} />
+            <View style={styles.sideActions}>
+              {canBook(kind) ? (
+                <Button label={BOOK_COPY[kind].button} testID={`book-${kind}`} onPress={() => setBookKind(kind)} />
+              ) : null}
+              <MarkBoughtButton kind={kind} onPress={() => openMark(kind)} disabled={markBought.isPending} />
+            </View>
           ) : undefined
         }
       />,
@@ -982,15 +994,27 @@ function TripDetailBody({
   );
 
   const markSheet = (
-    <MarkBoughtSheet
-      request={markRequest}
-      today={todayIso()}
-      submitting={markBought.isPending}
-      onSubmit={(form) => {
-        if (markRequest) markBought.mutate({ kind: markRequest.kind, form, offerKey: markRequest.offerKey });
-      }}
-      onCancel={() => setMarkRequest(null)}
-    />
+    <>
+      <BookSheet
+        tripId={trip.id}
+        kind={bookKind}
+        onClose={() => setBookKind(null)}
+        onBooked={(kind, paid) => {
+          setBookKind(null);
+          // iOS drops a sheet presented while another is still sliding out.
+          setTimeout(() => openMark(kind, paid), Platform.OS === 'ios' ? SHEET_CLOSE_MS : 0);
+        }}
+      />
+      <MarkBoughtSheet
+        request={markRequest}
+        today={todayIso()}
+        submitting={markBought.isPending}
+        onSubmit={(form) => {
+          if (markRequest) markBought.mutate({ kind: markRequest.kind, form, offerKey: markRequest.offerKey });
+        }}
+        onCancel={() => setMarkRequest(null)}
+      />
+    </>
   );
 
   // Panels before the offers: pick (beside the verdict from medium), sides, chart.
@@ -1083,6 +1107,9 @@ function TripDetailBody({
     </View>
   );
 }
+
+/** How long a sheet takes to slide out, with some to spare. */
+const SHEET_CLOSE_MS = 500;
 
 /** Pick column beside the verdict (wf.css `.trip.full` columns). */
 const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expanded: 264, wide: 360 };
@@ -1344,6 +1371,7 @@ const styles = StyleSheet.create({
   bookedPrice: { marginTop: 6, marginBottom: 10 },
   sides: { overflow: 'hidden' },
   side: { padding: 16 },
+  sideActions: { flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   sideNotice: { paddingHorizontal: 16, paddingBottom: 14 },
   notice: { fontSize: 13.5 },
   centerText: { textAlign: 'center', paddingTop: 4 },

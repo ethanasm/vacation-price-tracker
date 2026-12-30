@@ -120,6 +120,12 @@ export default function PrivacyPage() {
           city, dates, guests and minimum star rating for hotels. Searches come from our server, not your device, and carry no name, email address or account ID.
         </li>
         <li>
+          <strong>Sellers, when you book.</strong> We don&apos;t take bookings or payments. A Book
+          button opens the seller&apos;s own site in your browser, passing through Google. What you
+          do there is between you and them, and we don&apos;t hear whether you booked unless you
+          tell us.
+        </li>
+        <li>
           <strong>Resend (email).</strong> Sends price alerts to your email address. The email
           contains your trip names and prices. Every email has an unsubscribe link.
         </li>

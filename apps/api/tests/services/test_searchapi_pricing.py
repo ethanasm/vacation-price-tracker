@@ -17,7 +17,7 @@ from app.clients.searchapi import (
 )
 from app.core.errors import GlobalBudgetExceeded
 from app.services.fare_rules import FareRule
-from app.services.searchapi_pricing import SearchApiMismatch, price_ticket
+from app.services.searchapi_pricing import SearchApiMismatch, price_ticket, ticket_fares
 from app.services.searchapi_sweep import Sweep
 
 DAYS = ("2027-06-10", "2027-06-15", "2027-06-20")
@@ -307,3 +307,13 @@ async def test_the_sweep_skips_removed_flights_and_raises_what_it_does_not_know(
     google.list_flights = broken  # type: ignore[method-assign]
     with pytest.raises(RuntimeError):
         await collect(sweep(google))
+
+
+async def test_every_fare_for_the_flights_shown_or_none_when_one_is_gone():
+    google = Google({"UA1/UA8": 900, "UA1/UA9": 950})
+    [option] = await ticket_fares(google, query(2), [key(0, "UA1"), key(1, "UA9")], FareRule())
+    assert (option.offer.price, option.tracked, option.fits) == (950, True, True)
+    assert google.lists == ["", "UA1"] and google.lookups == ["UA1/UA9"]
+    assert await ticket_fares(google, query(2), [key(0, "UA1"), key(1, "UA7")], FareRule()) is None
+    assert await ticket_fares(google, query(2), [], FareRule()) is None
+    assert google.lookups == ["UA1/UA9"]

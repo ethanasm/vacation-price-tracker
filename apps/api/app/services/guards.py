@@ -28,7 +28,7 @@ from app.core.feature_flags import FeatureFlags, is_feature_enabled
 logger = logging.getLogger(__name__)
 
 # Delete the refresh-all lock only when it still holds the caller's workflow id.
-_RELEASE_IF_OWNER_LUA = """
+RELEASE_IF_OWNER_LUA = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then
     return redis.call('DEL', KEYS[1])
 end
@@ -106,5 +106,5 @@ async def release_refresh_lock_if_owner(redis: Any, user_id: uuid.UUID | str, re
     an old run (or of a single-trip check) released a refresh-all that was
     still running and let another start.
     """
-    deleted = await redis.eval(_RELEASE_IF_OWNER_LUA, 1, CacheKeys.refresh_lock(str(user_id)), refresh_group_id)
+    deleted = await redis.eval(RELEASE_IF_OWNER_LUA, 1, CacheKeys.refresh_lock(str(user_id)), refresh_group_id)
     return bool(deleted)

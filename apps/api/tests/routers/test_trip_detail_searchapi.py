@@ -18,7 +18,7 @@ from tests.routers.test_trip_legs import _pick, _trip, api  # noqa: F401 - api i
 
 A, B, R = f"{OUT}:UA837", f"{OUT}:NH7", f"{RET}:UA838"
 OUT_BOARD = [_opt("UA837", OUT, "1300"), {**_opt("NH7", OUT, "1310"), "priced": True}]
-RET_BOARD = [_opt("UA838", RET, "1310", kind="total", assumes={"0": B}, origin="NRT", dest="SFO")]
+RET_BOARD = [{**_opt("UA838", RET, "1310", kind="total", assumes={"0": B}, origin="NRT", dest="SFO"), "priced": True}]
 FARE = {"seller": "ANA", "name": "Value", "seat": "free", "basic": False, "sold_by_airline": True}
 
 

@@ -44,6 +44,9 @@ export type {
   Purchase,
   PurchaseCreate,
   PurchaseKind,
+  BookingOption,
+  BookingOptions,
+  BookingTicket,
   AlertAdjustment,
   InsightsResponse,
   TripInsight,
@@ -76,6 +79,7 @@ import type {
   ExcludedOfferKind as GeneratedExcludedOfferKind,
   Purchase as GeneratedPurchase,
   PurchaseCreate as GeneratedPurchaseCreate,
+  BookingOptions as GeneratedBookingOptions,
   InsightsResponse as GeneratedInsightsResponse,
   InsightsSummary as GeneratedInsightsSummary,
 } from "./api/index";
@@ -98,6 +102,11 @@ export type TripDetail = Omit<GeneratedTripDetail, "hotel_prefs" | "flights_paus
 };
 
 import { searchAirports } from "./airport-search";
+
+/** Where a price's Book link goes: a page on the API that passes the browser on to the seller. */
+export function sellerUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000";
 /** Snapshot history window for trip detail: the API maximum (kept equal to mobile). */
@@ -898,6 +907,24 @@ export const api = {
      */
     async setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse> {
       return sendPick(`/v1/trips/${tripId}/legs/${legId}/grouping`, { separate }, "Failed to change the booking");
+    },
+
+    /**
+     * Who sells the trip's flights or hotel now. A search is made for it, so it
+     * can take some seconds and counts toward the user's day.
+     */
+    async bookingOptions(tripId: string, kind: GeneratedPurchase["kind"]): Promise<GeneratedBookingOptions> {
+      const response = await fetchWithAuth(`/v1/trips/${tripId}/booking-options`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to find sellers", error.detail, error.type);
+      }
+      const envelope: ApiResponse<GeneratedBookingOptions> = await response.json();
+      return envelope.data;
     },
 
     /**

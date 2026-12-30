@@ -59,6 +59,11 @@ export type ExcludedOfferKind = ExcludedOffer["kind"];
 export type Purchase = components["schemas"]["Purchase"];
 export type PurchaseCreate = components["schemas"]["PurchaseCreate"];
 export type PurchaseKind = Purchase["kind"];
+
+// The Book step: who sells a trip's flights or hotel now
+export type BookingOptions = components["schemas"]["BookingOptions"];
+export type BookingTicket = components["schemas"]["BookingTicket"];
+export type BookingOption = components["schemas"]["BookingOption"];
 export type AlertAdjustment = components["schemas"]["AlertAdjustment"];
 
 // Home page insights: per-trip buy-now-or-wait cards and the summary above them

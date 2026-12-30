@@ -181,6 +181,14 @@ class FlightList:
 
 
 @dataclass(frozen=True)
+class BookingLink:
+    """Where a seller's fare is bought. With ``form`` Google wants a POST of it, which passes on to the seller."""
+
+    url: str
+    form: str | None = None
+
+
+@dataclass(frozen=True)
 class SellerFare:
     """One fare one seller offers for the whole ticket."""
 
@@ -190,6 +198,23 @@ class SellerFare:
     perks: tuple[str, ...] = ()
     split: bool = False
     """The seller books it as more than one ticket."""
+    bags: tuple[str, ...] = ()
+    link: BookingLink | None = None
+
+
+@dataclass(frozen=True)
+class HotelSeller:
+    """One site's price for the whole stay at a hotel, one room, taxes and fees in."""
+
+    seller: str
+    price: Decimal
+    link: BookingLink | None = None
+    free_cancellation_until: str | None = None
+    guests: int | None = None
+    """How many guests the price is for, which can be fewer than asked."""
+
+    def too_small(self, adults: int) -> bool:
+        return self.guests is not None and self.guests < adults
 
 
 @dataclass(frozen=True)
@@ -276,6 +301,52 @@ def parse_flight_list(data: Mapping[str, Any]) -> FlightList:
     )
 
 
+def _strings(raw: Any) -> tuple[str, ...]:
+    return tuple(item for item in raw if isinstance(item, str)) if isinstance(raw, list) else ()
+
+
+def _bag_text(raw: str) -> str:
+    """``1st checked bag: 262`` with its currency, ``1 free checked bags`` in the singular."""
+    named = re.sub(r"^1 (free .*?)s$", r"1 \1", raw)
+    return re.sub(r": (\d+)$", r": $\1", named)
+
+
+def _google_link(request: Mapping[str, Any]) -> BookingLink | None:
+    """Google's click-through to the seller; None when it is not Google's, or incomplete."""
+    url, form = _text(request.get("url")), _text(request.get("post_data"))
+    if url is None or form is None or not url.startswith("https://www.google.com/travel/"):
+        return None
+    return BookingLink(url, form)
+
+
+def parse_hotel_sellers(data: Mapping[str, Any], adults: int = 2) -> list[HotelSeller]:
+    """The sites that sell one hotel for the stay, each at its cheapest price for enough guests.
+
+    Cheapest first, and a site that only has prices for fewer guests last.
+    """
+
+    def rank(offer: HotelSeller) -> tuple[bool, Decimal]:
+        return offer.too_small(adults), offer.price
+
+    found: dict[str, HotelSeller] = {}
+    listed = _dict(data.get("property"))
+    for offer in (*_dicts(listed.get("all_offers")), *_dicts(listed.get("featured_offers"))):
+        seller = _text(offer.get("source"))
+        price = _amount(_dict(offer.get("total_price")).get("extracted_price"))
+        if seller is None or price is None:
+            continue
+        url = _text(offer.get("link")) or _text(offer.get("tracking_link"))
+        offered = HotelSeller(
+            seller=seller,
+            price=price,
+            link=BookingLink(url) if url and url.startswith("https://") else None,
+            free_cancellation_until=_text(_dict(offer.get("free_cancellation_until")).get("date")),
+            guests=offer.get("num_guests") if isinstance(offer.get("num_guests"), int) else None,
+        )
+        found[seller] = min(found.get(seller, offered), offered, key=rank)
+    return sorted(found.values(), key=rank)
+
+
 def parse_sellers(data: Mapping[str, Any]) -> SellerList:
     segments = [
         _segment(s) for leg in _dicts(data.get("selected_flights")) for s in _dicts(leg.get("flights"))
@@ -293,6 +364,8 @@ def parse_sellers(data: Mapping[str, Any]) -> SellerList:
                 name=_text(option.get("option_title")) or _text(option.get("fare_type")),
                 perks=tuple(p for p in perks if isinstance(p, str)) if isinstance(perks, list) else (),
                 split=bool(option.get("is_split_booking")),
+                bags=tuple(_bag_text(bag) for bag in _strings(option.get("baggage_prices"))),
+                link=_google_link(_dict(option.get("booking_request"))),
             )
         )
     return SellerList(segments=tuple(segments), fares=tuple(fares))
@@ -691,6 +764,15 @@ class SearchApiClient:
 
     async def list_rooms(self, *, hotel_id: str, checkin: str, checkout: str, adults: int = 2) -> list[HotelRoom]:
         """The named rooms of one hotel with their stay totals. Many hotels list none."""
+        return parse_rooms(await self._property(hotel_id, checkin, checkout, adults))
+
+    async def list_hotel_sellers(
+        self, *, hotel_id: str, checkin: str, checkout: str, adults: int = 2
+    ) -> list[HotelSeller]:
+        """Who sells one hotel for the stay."""
+        return parse_hotel_sellers(await self._property(hotel_id, checkin, checkout, adults), adults)
+
+    async def _property(self, hotel_id: str, checkin: str, checkout: str, adults: int) -> dict[str, Any]:
         params = {
             "engine": "google_hotels_property",
             "property_token": hotel_id,
@@ -699,7 +781,7 @@ class SearchApiClient:
             "adults": str(adults),
             "currency": "USD",
         }
-        return parse_rooms(await self._get(params))
+        return await self._get(params)
 
 
 def _search_flight(itinerary: Itinerary, round_trip: bool, page_url: str | None) -> FlightSearchFlight | None:

@@ -564,6 +564,22 @@ test('restoreOffer passes a 404 through with the server detail, not a "trip not 
   );
 });
 
+test('bookingOptions asks for one side and unwraps the sellers', async () => {
+  let seen: [string, unknown] | null = null;
+  const found = { kind: 'hotel', checked_at: '2026-12-10T12:00:00Z', travelers: 2, tickets: [] };
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seen = [String(url), JSON.parse(String(init?.body))];
+      return jsonResponse({ data: found });
+    },
+  });
+  assert.deepEqual(await client.bookingOptions('t 1', 'hotel'), found);
+  assert.deepEqual(seen, ['https://api.test/v1/trips/t%201/booking-options', { kind: 'hotel' }]);
+});
+
 test('markBought POSTs the purchase to the trip and unwraps it', async () => {
   let seenUrl = '';
   let seenMethod = '';

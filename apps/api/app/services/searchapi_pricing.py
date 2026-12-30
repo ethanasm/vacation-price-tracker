@@ -21,7 +21,7 @@ from typing import Protocol
 
 from app.clients.searchapi import PROVIDER_NAME, FlightList, FlightQuery, Itinerary, SearchApiError, SellerList
 from app.schemas.trip import FlightItinerary, FlightSegment
-from app.services.fare_rules import Fare, FareChoice, FareRule, choose_fare
+from app.services.fare_rules import Fare, FareChoice, FareOption, FareRule, choose_fare, fare_options
 from app.services.offers import _leg_key
 from app.services.ticket_fares import OPEN, Fares, join_picks
 from app.services.ticket_pricing import (
@@ -178,6 +178,29 @@ async def fare_for(
     return choose_fare(
         sellers, rule, cabin=query.cabin, listed=Decimal(option["price"]), airline_names=names | step.airline_names
     )
+
+
+async def ticket_fares(
+    client: FlightSource, query: FlightQuery, keys: Sequence[str], rule: FareRule
+) -> list[FareOption] | None:
+    """Every fare sold now for exactly the flights in ``keys``; None when one of them is no longer listed."""
+    chosen: list[str] = []
+    names: frozenset[str] = frozenset()
+    token: str | None = None
+    listed: Decimal | None = None
+    for key in keys:
+        step = await list_leg(client, query, chosen, token)
+        names |= step.airline_names
+        token = step.tokens.get(key)
+        if token is None:
+            return None
+        listed = next(Decimal(option["price"]) for option in step.options if option["key"] == key)
+        chosen.append(key)
+    if token is None:
+        return None
+    sellers = await client.list_sellers(query, token)
+    _check_flights(sellers, chosen)
+    return fare_options(sellers, rule, cabin=query.cabin, listed=listed, airline_names=names)
 
 
 def _priced(price: Decimal | None, picks: Sequence[str | None], status: Status) -> TicketPrice:

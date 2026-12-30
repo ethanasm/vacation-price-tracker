@@ -370,6 +370,13 @@ The env knobs are all in `.env.example`.
   both. A refresh and the daily check reuse nothing. A kept token that brings
   nothing, an error or other flights is replaced by a new one, which costs that
   search and its retries.
+- **The Book step** (`services/booking.py`) uses the same memory for its lists and
+  always asks who sells now. Only `https://www.google.com/travel/` forms are passed
+  on as flight links, and `/v1/book/{id}` has its own CSP for that form
+  (`form-action https:`, because browsers also check the redirect to the seller). A
+  Redis lock makes a second tap wait for the first one's answer. Hotel prices are for
+  one room, so they are multiplied by the trip's rooms; with a room type or view set,
+  no seller is marked as the tracked price.
 - **`searchapi.request.timed`** logs `duration_ms`, `step` (`first_list`,
   `next_flights`, `sellers`) and `answered` for every request.
 - **Prices are for the whole party and the whole ticket.** Don't multiply by adults.

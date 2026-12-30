@@ -407,3 +407,44 @@ async def test_mock_prices_send_nothing_and_need_no_key(wire, monkeypatch):
 
     assert {one_way.provider, both_ways.provider, hotels.provider} == {"mock"}
     assert asked.requests == [] and asked.charged == 0
+
+
+def test_a_fare_keeps_its_bags_and_googles_link():
+    def fare(**extra):
+        return parse_sellers({"booking_options": [{"book_with": "ANA", "price": 5, **extra}]}).fares[0]
+
+    google = {"url": "https://www.google.com/travel/clk/f", "post_data": "u=1"}
+    found = fare(baggage_prices=["1 free checked bags", "1st checked bag: 262", 4], booking_request=google)
+    assert found.bags == ("1 free checked bag", "1st checked bag: $262")
+    assert found.link == searchapi.BookingLink(google["url"], "u=1")
+    assert fare(booking_request={**google, "url": "https://elsewhere.example/travel/"}).link is None
+    assert fare(booking_request={"url": google["url"]}).link is None
+
+
+async def test_hotel_sellers_cheapest_first_one_line_each(monkeypatch):
+    def offer(source, total, **extra):
+        return {"source": source, "total_price": {"extracted_price": total}, **extra}
+
+    listed = [
+        offer("B", 300, link="https://b.example/", num_guests=2, free_cancellation_until={"date": "Jun 15"}),
+        offer("A", 250, tracking_link="https://www.google.com/x"),
+        offer("B", 200, num_guests=1),
+        offer("C", None),
+        offer("D", 400, link="javascript:alert(1)"),
+    ]
+    client = SearchApiClient()
+    asked = {}
+
+    async def get(params):
+        asked.update(params)
+        return {"property": {"all_offers": listed}}
+
+    monkeypatch.setattr(client, "_get", get)
+    found = await client.list_hotel_sellers(hotel_id="H", checkin="2027-06-10", checkout="2027-06-15", adults=2)
+    assert [(s.seller, s.price, s.link and s.link.url) for s in found] == [
+        ("A", 250, "https://www.google.com/x"),
+        ("B", 300, "https://b.example/"),
+        ("D", 400, None),
+    ]
+    assert (found[1].free_cancellation_until, found[1].guests) == ("Jun 15", 2)
+    assert (asked["property_token"], asked["adults"]) == ("H", "2")

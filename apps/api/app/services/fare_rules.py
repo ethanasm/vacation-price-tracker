@@ -126,15 +126,10 @@ def _in_cabin(fare: SellerFare, cabin: str, listed: Decimal | None) -> bool:
     return listed is None or fare.price >= listed * SAME_CABIN_RATIO
 
 
-def choose_fare(
-    sellers: SellerList,
-    rule: FareRule,
-    *,
-    cabin: str = "economy",
-    listed: Decimal | None = None,
-    airline_names: Collection[str] = (),
-) -> FareChoice:
-    """The cheapest fare the rule allows, preferring one known to include a seat."""
+def _sort_fares(
+    sellers: SellerList, rule: FareRule, cabin: str, listed: Decimal | None, airline_names: Collection[str]
+) -> tuple[list[tuple[SellerFare, bool]], list[tuple[SellerFare, bool]]]:
+    """One-ticket fares in the cabin asked for, each with whether an airline sells it: allowed, then left out."""
     airlines = _names(sellers.segments, airline_names)
     allowed: list[tuple[SellerFare, bool]] = []
     left_out: list[tuple[SellerFare, bool]] = []
@@ -144,11 +139,55 @@ def choose_fare(
         by_airline = fare.seller.strip().lower() in airlines
         fits = (by_airline or rule.include_agencies) and (rule.include_basic or not is_basic(fare))
         (allowed if fits else left_out).append((fare, by_airline))
-    if not rule.include_basic:
-        with_seat = [item for item in allowed if seat_of(item[0]) == "free"]
-        allowed = with_seat or allowed
+    return allowed, left_out
+
+
+def _tracked(allowed: Sequence[tuple[SellerFare, bool]], rule: FareRule) -> tuple[SellerFare, bool]:
+    with_seat = [] if rule.include_basic else [item for item in allowed if seat_of(item[0]) == "free"]
+    return _cheapest(with_seat or allowed)
+
+
+@dataclass(frozen=True)
+class FareOption:
+    """One fare to book. ``tracked`` is the one the trip's price is; ``fits`` is what the trip's settings allow."""
+
+    offer: SellerFare
+    fare: Fare
+    fits: bool
+    tracked: bool
+
+
+def fare_options(
+    sellers: SellerList,
+    rule: FareRule,
+    *,
+    cabin: str = "economy",
+    listed: Decimal | None = None,
+    airline_names: Collection[str] = (),
+) -> list[FareOption]:
+    """Every fare for the ticket: the tracked one, the others the settings allow, then the rest, each by price."""
+    allowed, left_out = _sort_fares(sellers, rule, cabin, listed, airline_names)
+    tracked = _tracked(allowed, rule)[0] if allowed else None
+    options = [
+        FareOption(offer, _describe(offer, by_airline), fits, offer is tracked)
+        for fits, items in ((True, allowed), (False, left_out))
+        for offer, by_airline in items
+    ]
+    return sorted(options, key=lambda o: (not o.tracked, not o.fits, o.offer.price, not o.fare["sold_by_airline"]))
+
+
+def choose_fare(
+    sellers: SellerList,
+    rule: FareRule,
+    *,
+    cabin: str = "economy",
+    listed: Decimal | None = None,
+    airline_names: Collection[str] = (),
+) -> FareChoice:
+    """The cheapest fare the rule allows, preferring one known to include a seat."""
+    allowed, left_out = _sort_fares(sellers, rule, cabin, listed, airline_names)
     if allowed:
-        fare, by_airline = _cheapest(allowed)
+        fare, by_airline = _tracked(allowed, rule)
         cheaper = [item for item in left_out if item[0].price < fare.price]
         if not cheaper:
             return FareChoice(fare.price, _describe(fare, by_airline))

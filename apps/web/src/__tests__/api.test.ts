@@ -1,4 +1,4 @@
-import { AuthError, ApiError, api, fetchWithAuth } from "../lib/api";
+import { AuthError, ApiError, api, fetchWithAuth, sellerUrl } from "../lib/api";
 
 // Mock fetch globally
 const mockFetch = jest.fn();
@@ -1396,6 +1396,24 @@ describe("API Client", () => {
         message: "Failed to restore",
         detail: "Database error",
       });
+    });
+  });
+
+  describe("api.trips.bookingOptions", () => {
+    it("asks for one side's sellers and unwraps them", async () => {
+      const found = { kind: "hotel", checked_at: "2026-12-10T12:00:00Z", travelers: 2, tickets: [] };
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ data: found }) });
+      expect(await api.trips.bookingOptions("t1", "hotel")).toEqual(found);
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe("https://localhost:8000/v1/trips/t1/booking-options");
+      expect(options.method).toBe("POST");
+      expect(JSON.parse(options.body)).toEqual({ kind: "hotel" });
+      expect(sellerUrl("/v1/book/x")).toBe("https://localhost:8000/v1/book/x");
+    });
+
+    it("carries the server's reason", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({ detail: "Try again" }) });
+      await expect(api.trips.bookingOptions("t1", "flight")).rejects.toMatchObject({ status: 502, detail: "Try again" });
     });
   });
 
