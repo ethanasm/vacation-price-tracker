@@ -74,6 +74,17 @@ class CacheKeys:
         """Google's route price insights for one flight query (route, dates, party, filters)."""
         return f"insights:route:{query_digest}"
 
+    # What SearchApi answered, per ticket search (app.services.flight_memory)
+    @staticmethod
+    def flight_answer(search: str, kind: str, flights: str) -> str:
+        """One recent flight list, or one list of sellers."""
+        return f"flights:answer:{search}:{kind}:{flights}"
+
+    @staticmethod
+    def flight_tokens(search: str, flights: str) -> str:
+        """The tokens of one list, the one after ``flights``: each listed flight to what asks for more about it."""
+        return f"flights:tokens:{search}:{flights}"
+
     @staticmethod
     def spend_ledger(day: str) -> str:
         """Sorted set of user id to paid spend (USD millionths) for one UTC day. Reporting only."""
@@ -136,6 +147,8 @@ class CacheTTL:
     RATE_LIMIT = 60  # 1 minute window (for per-minute rate limiting)
     REFRESH_LOCK = 1800  # 30 minutes; also the per-trip manual refresh cooldown
     ROUTE_INSIGHTS = 86400  # 24 hours: Google's insights for a query change daily at most
+    FLIGHT_ANSWER = 3600  # 1 hour: fares can move within minutes
+    FLIGHT_TOKENS = 86400 * 3  # a day's check reuses the last one's; each check writes new ones
     SPEND_LEDGER = 86400 * 3  # yesterday's spend must outlive the next morning's summary
     LIMIT_USAGE = 86400 * 35  # a month's use must outlive its closing line on the 1st
     AUDIT_LOG_RETENTION = 86400 * 90  # 90 days

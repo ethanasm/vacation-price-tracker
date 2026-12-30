@@ -30,11 +30,14 @@ class FakeRedis:
             return None
         if px is None and nx and key in self.keys:
             return None
-        self.keys[key] = px or ex
+        self.keys[key] = value
         return True
 
     async def get(self, key):
         return self.keys.get(key)
+
+    async def mget(self, names):
+        return [self.keys.get(name) for name in names]
 
 
 @pytest.fixture

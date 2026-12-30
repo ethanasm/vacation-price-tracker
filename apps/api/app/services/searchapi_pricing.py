@@ -12,6 +12,7 @@ fare found, or ``OPEN_LOOKUPS`` have been asked.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from typing import Protocol
 from app.clients.searchapi import PROVIDER_NAME, FlightList, FlightQuery, Itinerary, SearchApiError, SellerList
 from app.schemas.trip import FlightItinerary, FlightSegment
 from app.services.fare_rules import Fare, FareChoice, FareRule, choose_fare
+from app.services.offers import _leg_key
 from app.services.ticket_fares import OPEN, Fares, join_picks
 from app.services.ticket_pricing import (
     LegOption,
@@ -110,6 +112,11 @@ def _leg(itinerary: Itinerary) -> FlightItinerary:
     )
 
 
+def itinerary_key(itinerary: Itinerary) -> str | None:
+    """The pick key of a listed flight."""
+    return _leg_key(_leg(itinerary))
+
+
 def _price_kind(query: FlightQuery, index: int) -> PriceKind:
     if query.kind == "one_way":
         return "one_way"
@@ -135,15 +142,23 @@ async def list_leg(client: FlightSource, query: FlightQuery, chosen: Sequence[st
     return Step(list(options.values()), tokens, found.lowest, found.airline_names)
 
 
-def _check_flights(sellers: SellerList, keys: Sequence[str]) -> None:
-    """Raise unless the sellers' answer names exactly the flights in ``keys`` (it may name none)."""
+def names_flights(sellers: SellerList, keys: Sequence[str]) -> bool:
+    """Whether a sellers' answer is about exactly the flights in ``keys`` (it may name none)."""
     named = [segment.designator for segment in sellers.segments]
     asked = [flight for key in keys for flight in key.partition(":")[2].split(",")]
     days = {segment.departure[:10] for segment in sellers.segments if segment.departure}
-    if named and (named != asked or (days and not {key.partition(":")[0] for key in keys} <= days)):
+    return not named or (named == asked and (not days or {key.partition(":")[0] for key in keys} <= days))
+
+
+def _check_flights(sellers: SellerList, keys: Sequence[str]) -> None:
+    if not names_flights(sellers, keys):
         logger.warning(
             "Sellers were listed for other flights than the ones asked about",
-            extra={"event": "searchapi.sellers_mismatch", "asked": asked, "named": named},
+            extra={
+                "event": "searchapi.sellers_mismatch",
+                "asked": list(keys),
+                "named": [segment.designator for segment in sellers.segments],
+            },
         )
         raise SearchApiMismatch("SearchApi listed sellers for other flights")
 
@@ -184,6 +199,36 @@ def open_fares(chosen: Sequence[str], picks: Sequence[str | None], price: Decima
     return {key: str(price) for key in keys}
 
 
+async def _look_up(
+    client: FlightSource,
+    query: FlightQuery,
+    step: Step,
+    candidates: Sequence[LegOption],
+    chosen: Sequence[str],
+    rule: FareRule,
+    names: frozenset[str],
+) -> list[tuple[LegOption, FareChoice | SearchApiError]]:
+    """Each candidate's allowed fare: the cheapest listed alone, as it often settles the price, then the rest at once."""
+
+    async def ask(option: LegOption) -> tuple[LegOption, FareChoice | SearchApiError]:
+        try:
+            return option, await fare_for(client, query, step, option, rule, names, chosen)
+        except SearchApiError as exc:
+            return option, exc
+
+    found = [await ask(option) for option in candidates[:1]]
+    first = found[0][1] if found else None
+    settled = first.price if isinstance(first, FareChoice) else None
+    # Listed prices only rise, and a fare is hardly ever under its listed price.
+    rest = [o for o in candidates[1:] if settled is None or Decimal(o["price"]) < settled]
+    answers = await asyncio.gather(*(ask(option) for option in rest), return_exceptions=True)
+    for answer in answers:  # Raised only now, so no lookup is left running.
+        if isinstance(answer, BaseException):
+            raise answer
+        found.append(answer)
+    return found
+
+
 async def _choose_ticket(
     client: FlightSource,
     query: FlightQuery,
@@ -200,13 +245,9 @@ async def _choose_ticket(
     nothing = FareChoice(None, None)
     fares: Fares = {}
     error: SearchApiError | None = None
-    for option in candidates:
-        if best is not None and best.price is not None and best.price <= Decimal(option["price"]):
-            break  # Listed prices only rise from here, and a fare is hardly ever under its listed price.
-        try:
-            choice = await fare_for(client, query, step, option, rule, names, chosen)
-        except SearchApiError as exc:
-            error = exc
+    for option, choice in await _look_up(client, query, step, candidates, chosen, rule, names):
+        if isinstance(choice, SearchApiError):
+            error = choice
             continue
         if choice.price is None:
             if nothing.left_out_price is None or (

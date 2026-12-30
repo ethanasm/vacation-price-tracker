@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -379,6 +380,13 @@ def parse_rooms(data: Mapping[str, Any]) -> list[HotelRoom]:
 # --------------------------------------------------------------------------- #
 
 
+def _step(params: Mapping[str, str]) -> str:
+    """Which question a search asks, for the timing log."""
+    if "booking_token" in params:
+        return "sellers"
+    return "next_flights" if "departure_token" in params else "first_list"
+
+
 class SearchApiClient:
     def __init__(self, api_key: str | None = None, *, timeout: float = REQUEST_TIMEOUT_SECONDS) -> None:
         self._api_key = api_key
@@ -398,11 +406,24 @@ class SearchApiClient:
             raise SearchApiNotConfigured("SEARCHAPI_KEY is not set")
         async with spend.paid_call(PROVIDER_NAME):
             await self._charge_app()  # Second, so a user past their own cap uses none of the shared searches.
+            started, answered = time.monotonic(), False
             try:
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     response = await client.get(BASE_URL, params=params, headers={"Authorization": f"Bearer {key}"})
+                answered = True
             except httpx.HTTPError as exc:
                 raise SearchApiTransientError(f"SearchApi did not answer ({type(exc).__name__})") from exc
+            finally:
+                logger.info(
+                    "SearchApi search timed",
+                    extra={
+                        "event": "searchapi.request.timed",
+                        "engine": params["engine"],
+                        "step": _step(params),
+                        "duration_ms": round((time.monotonic() - started) * 1000),
+                        "answered": answered,
+                    },
+                )
             return self._read(response)
 
     @staticmethod

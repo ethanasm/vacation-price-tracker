@@ -160,8 +160,8 @@ and clears the auth cookies.
 
 ## Rate limiting & caching
 
-- **No response cache.** Redis holds idempotency keys, rate-limit buckets, quota
-  counters, refresh tokens and a day's route insights, not search results.
+- Redis holds idempotency keys, rate-limit buckets, quota counters, refresh
+  tokens, a day's route insights, and recent flight searches (below).
 - `rate_limit_per_minute` (default 100) and `chat_rate_limit_per_minute` (default 10).
 - **Client identity for limiting** (`middleware/rate_limit.py`): authenticated
   requests key on the user id resolved from the JWT — the access-token **cookie**
@@ -362,6 +362,16 @@ The env knobs are all in `.env.example`.
   next flight) and the last a `booking_token` (lists sellers and fares).
   `searchapi_pricing.py` walks them; `fare_rules.py` picks the fare;
   `searchapi_sweep.py` prices combinations nobody picked.
+- **`FlightMemory` (`services/flight_memory.py`) stands in for the client** in
+  checks and sweeps. It keeps each listed flight's token for 3 days, so a check of
+  picked flights asks for its lists and its sellers at the same time (tokens 18
+  hours old gave live prices, tried 2026-12-30). It keeps answers for an hour: a
+  check after a new pick reuses the lists, never the sellers; the sweep reuses
+  both. A refresh and the daily check reuse nothing. A kept token that brings
+  nothing, an error or other flights is replaced by a new one, which costs that
+  search and its retries.
+- **`searchapi.request.timed`** logs `duration_ms`, `step` (`first_list`,
+  `next_flights`, `sellers`) and `answered` for every request.
 - **Prices are for the whole party and the whole ticket.** Don't multiply by adults.
 - **Separate tickets are hidden** (`separate_tickets=1`) in every fare search. With
   that on, Google sends no price insights, so those take a search of their own.
