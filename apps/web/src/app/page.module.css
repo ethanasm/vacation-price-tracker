@@ -1,41 +1,49 @@
-/* Sign-in: the whole screen is the sign colour, in both themes. */
+/* The landing page is the sign colour in both themes; only "how it works" follows the theme. */
 .main {
   min-height: 100vh;
   min-height: 100dvh;
-  display: grid;
-  /* The intro and card centre in the space above the legal links. */
-  grid-template-rows: 1fr auto;
-  align-items: center;
-  padding: 24px 16px 40px;
   background: var(--wf-sign);
   color: var(--wf-sign-ink);
 }
 
-.grid {
-  display: grid;
-  gap: 28px;
+.wrap {
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
+  padding-inline: clamp(20px, 5vw, 64px);
 }
 
-.intro {
-  min-width: 0;
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 24px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 28px;
-  font-size: 17px;
+  gap: 12px;
+  font-size: 18px;
   font-weight: 800;
+}
+
+.jump {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 5px;
 }
 
 .pict {
   display: inline-grid;
-  place-items: center;
   flex: none;
+  place-items: center;
   width: 44px;
   height: 44px;
   border-radius: var(--wf-radius-chip);
@@ -43,126 +51,320 @@
   color: var(--wf-sign);
 }
 
-.pictSm {
-  width: 36px;
-  height: 36px;
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 40px 64px;
+  align-items: center;
+  padding-block: 16px 48px;
+}
+
+.intro {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
 }
 
 .title {
-  max-width: 14ch;
   margin: 0;
-  font-size: 44px;
+  /* A phone at 200% zoom is about 195px wide, so the headings shrink there. */
+  font-size: max(clamp(28px, 13.5vw, 44px), min(6vw, 84px));
   font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.02em;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
   overflow-wrap: break-word;
+  text-wrap: balance;
 }
 
 .lede {
-  max-width: 46ch;
-  margin: 14px 0 0;
-  font-size: 17px;
-  font-weight: 600;
-}
-
-.features {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 22px;
-  margin: 22px 0 0;
-  padding: 0;
-  list-style: none;
-  font-weight: 800;
-}
-
-.features li {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-/* The sign-in card sits on the sign colour with a sign-ink rule. It is paper
-   white in both themes (wf.css .gcard), so its controls read the sign pair
-   rather than the page's theme tokens. */
-.card {
-  width: 100%;
-  max-width: 440px;
-  padding: 18px;
-  border: 2px solid var(--wf-sign-ink);
-  border-radius: var(--wf-radius-panel);
-  background: var(--wf-paper);
-  color: var(--wf-sign-ink);
-  --wf-ink: var(--wf-sign-ink);
-  --wf-muted: var(--wf-sign-muted);
-  --wf-blue: var(--wf-sign-ink);
-  --wf-surface: var(--wf-paper);
-}
-
-.card h2 {
+  max-width: 42ch;
   margin: 0;
-  font-size: 22px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.failed {
+  margin: 0;
   font-weight: 800;
-}
-
-.card p {
-  margin: 4px 0 16px;
-  color: var(--wf-muted);
-}
-
-.card .failed {
-  color: inherit;
-  font-weight: 700;
 }
 
 .providers {
-  display: grid;
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 480px;
 }
 
-.card .provider {
-  width: 100%;
+/* White in both themes, so the controls read the sign's ink, not the page's. */
+.main .provider {
+  --wf-ink: var(--wf-sign-ink);
+  flex: 1 1 min(210px, 100%);
+  min-width: 0;
+  min-height: 52px;
   white-space: normal;
+  background: var(--wf-paper);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+/* Everything that takes focus here sits on the sign colour. */
+.main :focus-visible {
+  outline-color: var(--wf-sign-ink);
+}
+
+.note {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--wf-sign-muted);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.how {
+  padding-block: clamp(56px, 7vw, 96px);
+  background: var(--wf-bg);
+  color: var(--wf-ink);
+}
+
+.heading {
+  margin: 0;
+  font-size: max(clamp(28px, 10vw, 32px), min(4vw, 52px));
+  font-weight: 900;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+}
+
+.steps,
+.facts ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 36px 20px;
+  list-style: none;
+}
+
+.steps {
+  margin: 40px 0 0;
+  padding: 0;
+}
+
+.steps h3,
+.facts h3 {
+  margin: 20px 0 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.steps p,
+.facts p {
+  max-width: 40ch;
+  margin: 10px 0 0;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.steps p {
+  color: var(--wf-muted);
+}
+
+.pic {
+  display: grid;
+  place-items: center;
+  min-height: 190px;
+  padding: 24px clamp(10px, 6vw, 24px);
+  border-radius: 12px;
+  background: var(--wf-sign);
+  color: var(--wf-sign-ink);
+}
+
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  font-size: 15px;
+  font-weight: 800;
   text-align: center;
 }
 
-.card .note {
-  margin: 12px 0 0;
-  font-size: 13px;
+.form > span {
+  flex: 1 1 66px;
+  padding: 12px 4px;
+  border: 2px solid var(--wf-sign-ink);
+  border-radius: var(--wf-radius-control);
+  background: var(--wf-paper);
+}
+
+.form .formRoute {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: clamp(20px, 8vw, 30px);
+  font-weight: 900;
+  line-height: 1;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+  height: 142px;
+}
+
+.bars span {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: var(--wf-sign-ink);
+}
+
+.bars span:last-child {
+  background: var(--wf-sign-go);
+}
+
+/* Where the browser can tie motion to scrolling, the bars grow as they come into view. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .bars span {
+      transform-origin: bottom;
+      animation: grow linear backwards;
+      animation-timeline: view();
+      animation-range: entry calc(var(--day) * 4%) entry calc(60% + var(--day) * 4%);
+    }
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.push {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border: 2px solid var(--wf-sign-ink);
+  border-radius: 14px;
+  background: var(--wf-paper);
+  color: var(--wf-sign-muted);
+  font-size: 15px;
+}
+
+.push strong {
+  display: block;
+  color: var(--wf-sign-ink);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.facts {
+  position: relative;
+  padding-block: clamp(48px, 6vw, 80px);
+  background: var(--wf-sign-ink);
+  color: var(--wf-paper);
+}
+
+.facts ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  column-gap: 48px;
+}
+
+.facts svg {
+  color: var(--wf-sign);
+}
+
+.facts p {
+  color: var(--wf-sign-soft);
+}
+
+.closing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px 64px;
+  align-items: start;
+  padding-block: clamp(56px, 7vw, 96px) clamp(48px, 6vw, 80px);
+}
+
+.closingTitle {
+  margin: 0;
+  font-size: max(clamp(28px, 10vw, 36px), min(4.6vw, 60px));
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.signIn {
+  display: grid;
+  gap: 16px;
 }
 
 /* Privacy, terms and account deletion: reachable before signing in. */
 .legal {
-  width: 100%;
-  max-width: 1240px;
-  margin: 28px auto 0;
+  padding-bottom: 32px;
 }
 
-@media (min-width: 700px) {
-  .main {
-    padding-inline: 24px;
+/* Between phone and desktop, each step is a row: picture, then words. */
+@media (min-width: 700px) and (max-width: 1099px) {
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .card {
-    padding: 22px;
+  .steps li {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: 28px;
   }
 
-  .title {
-    font-size: 64px;
+  .steps .pic {
+    grid-row: 1 / -1;
+  }
+
+  .steps h3 {
+    grid-row: 2;
+    margin-top: 0;
+  }
+
+  .steps p {
+    grid-row: 3;
   }
 }
 
 @media (min-width: 1100px) {
-  .main {
-    padding-inline: 32px;
+  .hero,
+  .closing {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
-  .grid {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-    align-items: center;
-    gap: 48px;
+  .hero {
+    padding-block: 36px 80px;
   }
+}
 
-  .title {
-    font-size: 80px;
-  }
+/* From expanded the app body is pinned and each page scrolls its panels. This page
+   is one long document, so it lets the window scroll: jump links and Page Down need it. */
+:global(html:has([data-landing])),
+:global(body:has([data-landing])) {
+  height: auto;
+}
+
+:global(body:has([data-landing])) {
+  overflow: visible;
 }
