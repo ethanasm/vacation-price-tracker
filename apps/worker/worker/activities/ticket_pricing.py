@@ -21,7 +21,6 @@ from typing import Any
 
 from app.clients.price_mock import mock_flight_search
 from app.clients.searchapi import FlightQuery, SearchApiClient, SearchApiError
-from app.core import spend
 from app.core.config import settings
 from app.core.constants import MOCK_SOURCE
 from app.core.spend import BUDGET_STOP_ERRORS
@@ -56,6 +55,7 @@ from worker.activities.price_check import (
     _budget_application_error,
     _owner_subject,
     _trip_max_stops,
+    billed_to,
     searchapi_query,
 )
 from worker.activities.search_plan import trip_plan
@@ -272,7 +272,7 @@ async def price_ticket_activity(payload: PriceTicketInput) -> PriceTicketResult:
     legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
     fare: dict[str, Any] | None = None
     try:
-        with spend.bill_to(await _owner_subject(trip)):
+        async with billed_to(await _owner_subject(trip)):
             if settings.mock_prices:
                 price, boards, fares = _price_mock(trip, legs)
             else:

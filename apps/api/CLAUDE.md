@@ -119,8 +119,14 @@ the SQLite test DB.
 `DELETE /v1/users/me` (cookie + CSRF, or bearer) permanently deletes the caller:
 `services/account_deletion.py` removes every row tied to the user in one
 transaction, then (best effort) drops their Redis keys, which revokes every
-refresh token, and cancels their running price-check workflows. It returns 204
-and clears the auth cookies.
+refresh token, cancels their running workflows and drops their own spend counters
+(`spend.forget_user`). The day's ledger keeps the amount under `deleted`, and the
+app-wide limits still count it. It returns 204 and clears the auth cookies.
+
+- **Deleting a trip cancels its work too**, by route or by chat
+  (`trip_workflow_ids`, read before the rows go, then `cancel_workflows`).
+- **A new counter keyed by user id must be cleared in `spend.forget_user`**: the
+  public page says nothing is kept beyond what it lists.
 
 - **`USER_OWNED_TABLES` must list every table reachable from `users` by foreign
   key.** The deletes are explicit and ordered children-first rather than relying

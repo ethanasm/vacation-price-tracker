@@ -767,3 +767,23 @@ async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(a
     trip = _hotel_trip(**pick)
     unpicked = _hotel_trip(preferred_room_types=["suite"])
     assert _needed(trip) == _needed(unpicked) + 1
+
+
+async def test_a_sweep_stops_when_its_trip_is_deleted(worker_db, api, checked, monkeypatch):
+    """Every look-up is paid, and there is nothing left to save its fare to."""
+    sweep, _, _ = checked
+    looks = []
+
+    async def gone(trip_id):
+        looks.append(trip_id)
+        return False
+
+    monkeypatch.setattr(fh, "_trip_exists", gone)
+    await fh.price_more_combinations_activity(sweep)
+    assert api.queries == [] and looks[0] == sweep["trip_id"]
+
+
+async def test_a_trip_is_looked_up_by_id(worker_db, checked):
+    sweep, _, _ = checked
+    assert await fh._trip_exists(sweep["trip_id"]) is True
+    assert await fh._trip_exists(str(uuid.uuid4())) is False

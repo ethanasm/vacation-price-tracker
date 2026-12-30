@@ -13,6 +13,7 @@ settlements do their real arithmetic.
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import json
 import re
 from contextvars import ContextVar
@@ -26,10 +27,12 @@ import anyio
 import pytest
 from app.clients.groq import GroqClient, Message, Tool
 from app.core import limits, spend, telemetry
+from app.core.cache_keys import CacheKeys
 from app.core.config import Settings, settings
 from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.services import chat as chat_service
 from app.services import insights_summary
+from mcp_budget_governor.keys import counter_key
 
 MODEL = "openai/gpt-oss-120b"
 ALICE = spend.Subject(user_id="alice")
@@ -952,3 +955,56 @@ async def test_searchapi_searches_stop_at_the_days_allowance(monkeypatch):
     used.side_effect = OSError("redis is down")
     with pytest.raises(MeterUnavailable):
         await spend.searches_remaining(ALICE)
+
+
+# --- A deleted account ---------------------------------------------------------
+
+
+async def test_forgetting_a_user_reaches_every_key_that_names_them():
+    """The scripts themselves were run against a real Redis; here, which keys they are given."""
+
+    class Redis:
+        def __init__(self, keys):
+            self.keys, self.moved, self.deleted = keys, [], []
+
+        async def eval(self, script, numkeys, *args):
+            # The new entry goes in before the old one goes: a set that empties loses its expiry.
+            assert script.index("ZINCRBY") < script.index("ZREM") and script.index("SADD") < script.index("SREM")
+            assert numkeys == 2 and args[2:] == ("gone", spend.DELETED_ACCOUNT)
+            self.moved.append(args[:2])
+
+        async def scan_iter(self, match, count):
+            for key in fnmatch.filter(self.keys, match):
+                yield key
+
+        async def delete(self, *keys):
+            self.deleted.extend(keys)
+
+    def keys_of(user_id):
+        today = counter_key(spend._user_usd_limit(), {spend.Scope.USER: user_id}, datetime.now(UTC))
+        return [*(CacheKeys.allowance(user_id, "202612010000", api) for api in ("groq", "searchapi")), today]
+
+    redis = Redis([*keys_of("gone"), *keys_of("stays")])
+    await spend.SpendLedger(redis).forget("gone")
+    await spend.AllowanceStore(redis).forget("gone")
+
+    assert redis.moved[0] == (CacheKeys.spend_ledger(spend.utc_day()), CacheKeys.spend_capped(spend.utc_day()))
+    assert len(set(redis.moved)) == len(redis.moved) == 5
+    assert sorted(redis.deleted) == sorted(keys_of("gone"))
+    empty = Redis([])
+    await spend.AllowanceStore(empty).forget("gone")
+    assert empty.deleted == []
+
+
+async def test_forgetting_a_user_in_memory_works_like_redis():
+    ledger, allowances = spend.MemoryLedger(), spend.MemoryAllowanceStore()
+    for user_id in ("gone", "stays"):
+        await ledger.add("20261230", user_id, 5)
+        await ledger.mark_capped("20261230", user_id)
+        await allowances.add(CacheKeys.allowance(user_id, "1", "groq"), 5, 0)
+    await ledger.forget("gone")
+    await allowances.forget("gone")
+    assert await ledger.by_user("20261230") == {"stays": 5, spend.DELETED_ACCOUNT: 5}
+    assert await ledger.capped("20261230") == {"stays", spend.DELETED_ACCOUNT}
+    assert await allowances.used(CacheKeys.allowance("gone", "1", "groq")) == 0
+    assert await allowances.used(CacheKeys.allowance("stays", "1", "groq")) == 5

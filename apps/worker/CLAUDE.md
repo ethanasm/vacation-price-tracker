@@ -86,6 +86,13 @@ trips to price and none was, even though every user's refresh "completed"), and 
 ### PriceCheckWorkflow
 Single trip, saga-style (Temporal handles retries/compensation).
 
+**A deleted trip ends its check.** An activity that finds the trip gone raises
+`trip_gone` (not retryable) and the run returns `skipped: "trip_deleted"`. Never raise a
+plain exception for something a retry can't fix: an activity without a retry policy
+retries forever, the daily run waits for it, and the schedule skips every later run.
+A sweep looks for its trip before each round of searches. Bill searches with
+`billed_to`, which leaves no spend under an owner deleted meanwhile.
+
 **Every search is charged to the trip's owner** (`app/core/spend.py`,
 details in `apps/api/CLAUDE.md`), for the daily cron as much as for a manual
 refresh. `load_trip_details` returns the owner (`user_id`, `owner_exempt`) and

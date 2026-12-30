@@ -1,11 +1,13 @@
 """Tests for account deletion: the row cascade, Redis cleanup, workflow cancellation, and the endpoint."""
 
+import asyncio
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from app.core import spend
 from app.core.constants import CookieNames, HeaderNames, JWTClaims, ThresholdType
 from app.core.security import create_access_token
 from app.models import (
@@ -30,7 +32,7 @@ from app.models import (
     User,
     UserActivityDay,
 )
-from app.services import account_deletion
+from app.services import account_deletion, temporal
 from sqlalchemy import func, select
 from sqlmodel import SQLModel
 
@@ -286,8 +288,9 @@ async def test_purge_user_redis_survives_a_redis_outage(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_cancel_user_workflows_cancels_known_ids(monkeypatch):
-    trip_id = uuid.uuid4()
+async def test_a_trips_checks_and_sweeps_are_cancelled(test_session, monkeypatch):
+    _, trip = await _seed_user(test_session, "sweeping@example.com")
+    ticket_id = (await test_session.execute(select(TripTicket.id))).scalar_one()
     handles: dict[str, MagicMock] = {}
 
     def get_handle(workflow_id: str) -> MagicMock:
@@ -299,33 +302,59 @@ async def test_cancel_user_workflows_cancels_known_ids(monkeypatch):
 
     client = MagicMock()
     client.get_workflow_handle = MagicMock(side_effect=get_handle)
-    monkeypatch.setattr(account_deletion, "get_temporal_client", lambda: client)
+    monkeypatch.setattr(temporal, "get_temporal_client", lambda: client)
 
-    cancelled = await account_deletion.cancel_user_workflows([trip_id], "refresh-abc")
+    workflow_ids = await temporal.trip_workflow_ids(test_session, [trip.id])
 
-    assert set(handles) == {f"price-check-{trip_id}", "refresh-abc"}
-    assert cancelled == 1
-    handles["refresh-abc"].cancel.assert_awaited_once()
+    assert workflow_ids == [f"price-check-{trip.id}", f"fare-sweep-{ticket_id}"]
+    assert await temporal.cancel_workflows(workflow_ids) == 1
+    assert set(handles) == set(workflow_ids)
 
 
 @pytest.mark.asyncio
-async def test_cancel_user_workflows_with_nothing_to_cancel(monkeypatch):
+async def test_nothing_is_cancelled_without_trips(test_session, monkeypatch):
     def boom():  # pragma: no cover - must not be reached
         raise AssertionError("Temporal should not be touched")
 
-    monkeypatch.setattr(account_deletion, "get_temporal_client", boom)
+    monkeypatch.setattr(temporal, "get_temporal_client", boom)
 
-    assert await account_deletion.cancel_user_workflows([], None) == 0
+    assert await temporal.trip_workflow_ids(test_session, []) == []
+    assert await temporal.cancel_workflows([]) == 0
 
 
 @pytest.mark.asyncio
-async def test_cancel_user_workflows_survives_temporal_being_down(monkeypatch):
+async def test_cancelling_survives_temporal_being_down_or_silent(monkeypatch):
     def not_initialized():
         raise RuntimeError("Temporal client not initialized")
 
-    monkeypatch.setattr(account_deletion, "get_temporal_client", not_initialized)
+    monkeypatch.setattr(temporal, "get_temporal_client", not_initialized)
+    assert await temporal.cancel_workflows(["price-check-1"]) == 0
 
-    assert await account_deletion.cancel_user_workflows([uuid.uuid4()], None) == 0
+    client = MagicMock()
+    client.get_workflow_handle.return_value.cancel = lambda: asyncio.sleep(60)
+    monkeypatch.setattr(temporal, "get_temporal_client", lambda: client)
+    monkeypatch.setattr(temporal, "CANCEL_TIMEOUT_SECONDS", 0.01)
+    assert await temporal.cancel_workflows(["price-check-1"]) == 0
+
+
+@pytest.mark.asyncio
+async def test_deleting_an_account_keeps_its_spend_only_in_the_totals(test_session, fake_redis, mock_temporal_client, app):
+    doomed, _ = await _seed_user(test_session, "spender@example.com")
+    with spend.bill_to(spend.Subject(str(doomed.id))):
+        await spend.settle_paid(await spend.reserve_paid("groq", 900), 900)
+
+    await account_deletion.delete_account(test_session, doomed.id)
+
+    assert (await spend.spend_report()).by_user == {spend.DELETED_ACCOUNT: 900}
+    report = await spend._governor(*spend._paid_limits()).status(spend.Context(user=str(doomed.id)))
+    assert report[spend.GLOBAL_USD]["total"] == report[spend.GROQ_USD]["total"] == 900
+
+
+@pytest.mark.asyncio
+async def test_an_account_is_deleted_even_when_its_counters_cannot_be(monkeypatch, caplog):
+    monkeypatch.setattr(spend, "forget_user", AsyncMock(side_effect=ConnectionError("redis down")))
+    await account_deletion.forget_spend(uuid.uuid4())
+    assert "users.delete.redis_failed" in [getattr(record, "event", None) for record in caplog.records]
 
 
 def _authorize(client, user: User) -> None:
@@ -350,8 +379,9 @@ async def test_delete_me_deletes_only_the_caller(client_with_csrf, test_session,
     assert any(c.startswith(f"{CookieNames.REFRESH_TOKEN}=") and "Max-Age=0" in c for c in cleared)
     assert await _counts(test_session) == {model.__tablename__: 1 for model in USER_OWNED_MODELS}
     assert (await test_session.execute(select(User.id))).scalar_one() == keeper.id
-    mock_temporal_client.get_workflow_handle.assert_called_once_with(f"price-check-{doomed_trip.id}")
-    handle.cancel.assert_awaited_once()
+    cancelled = [call.args[0] for call in mock_temporal_client.get_workflow_handle.call_args_list]
+    assert cancelled[0] == f"price-check-{doomed_trip.id}" and cancelled[1].startswith("fare-sweep-")
+    assert handle.cancel.await_count == len(cancelled) == 2
     assert f"refresh:lock:{doomed.id}" in fake_redis.delete.await_args.args
 
     # The deleted account's access token no longer authenticates anything.

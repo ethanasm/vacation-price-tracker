@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from temporalio import workflow as temporal_workflow
 from temporalio.client import WorkflowHistory
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.worker import Replayer
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 from worker.activities.notifications import (
@@ -1158,3 +1158,42 @@ async def test_refresh_counts_no_trip_as_priced_when_every_snapshot_has_no_price
 
     assert result["total"] == result["successful"] == result["empty"] == 2
     assert result["priced"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gone_at", ["load_trip_details", "save_snapshot_activity"])
+async def test_a_check_ends_quietly_when_its_trip_is_deleted(monkeypatch, gone_at):
+    activities = _ticket_activities([_ticket_trip()], {})
+
+    async def execute(activity, *args, **kwargs):
+        if activity.__name__ == gone_at:
+            raise _activity_error(ApplicationError("Trip not found", type="TripGone", non_retryable=True))
+        return await activities(activity, *args, **kwargs)
+
+    monkeypatch.setattr("worker.workflows.price_check.workflow.execute_activity", execute)
+    result = await PriceCheckWorkflow().run("trip-1")
+    assert result["skipped"] == "trip_deleted" and result["snapshot_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_check_still_fails_when_a_step_fails_for_another_reason(monkeypatch):
+    async def execute(*_args, **_kwargs):
+        raise _activity_error(ApplicationError("db down", type="OperationalError"))
+
+    monkeypatch.setattr("worker.workflows.price_check.workflow.execute_activity", execute)
+    with pytest.raises(ActivityError):
+        await PriceCheckWorkflow().run("trip-1")
+
+
+def _activity_error(cause: BaseException) -> ActivityError:
+    error = ActivityError(
+        "Activity task failed",
+        scheduled_event_id=1,
+        started_event_id=2,
+        identity="worker",
+        activity_type="step",
+        activity_id="1",
+        retry_state=None,
+    )
+    error.__cause__ = cause
+    return error

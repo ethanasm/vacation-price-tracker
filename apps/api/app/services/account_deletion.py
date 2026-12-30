@@ -14,12 +14,13 @@ Three stores hold per-user state, and each is handled differently:
 - **Redis** holds refresh tokens and a few caches. Cleanup is best effort: once
   the user row is gone, both the access token and the refresh token are
   rejected by the user lookup in ``routers/auth.py``, so a Redis outage leaves
-  dead keys behind, not a live session.
+  dead keys behind, not a live session. The account's own spend counters go too;
+  the app-wide ones keep what it spent, under no name.
 - **Temporal** has no per-user schedule. The daily sweep reads users and trips
   from Postgres on each run, so a deleted account simply is not in the next
   one. Workflows already in flight are cancelled where their id is known
-  (single-trip price checks, a manual refresh-all); the rest stop at their
-  next activity, which fails on the missing trip.
+  (single-trip price checks, a manual refresh-all, the look-ups of more flight
+  combinations); a check of the daily run ends at its next step, which finds no trip.
 
 Before any of that, a subscription bought on the website is cancelled
 (``services.billing.close_account``). If it can't be, nothing is deleted.
@@ -27,18 +28,16 @@ Before any of that, a subscription bought on the website is cancelled
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import apple_auth
+from app.core import apple_auth, spend
 from app.core.cache_keys import CacheKeys
 from app.core.errors import BillingUnavailable
 from app.db.redis import redis_client
-from app.db.temporal import get_temporal_client
 from app.models import (
     Conversation,
     DeviceToken,
@@ -61,6 +60,7 @@ from app.models import (
     UserActivityDay,
 )
 from app.services import billing
+from app.services.temporal import cancel_workflows, trip_workflow_ids
 
 logger = logging.getLogger(__name__)
 
@@ -175,25 +175,16 @@ async def purge_user_redis(user_id: uuid.UUID, trip_ids: list[uuid.UUID]) -> str
     return refresh_group_id
 
 
-async def _cancel_workflow(workflow_id: str) -> bool:
+async def forget_spend(user_id: uuid.UUID) -> None:
+    """Drop the account's own spend counters. Best effort: they expire by themselves."""
     try:
-        await get_temporal_client().get_workflow_handle(workflow_id).cancel()
-    except Exception:
-        # Not running, already finished, or Temporal unreachable. Either way the
-        # workflow stops at its next activity: the trip it reads is gone.
-        return False
-    return True
-
-
-async def cancel_user_workflows(trip_ids: list[uuid.UUID], refresh_group_id: str | None) -> int:
-    """Cancel in-flight workflows whose ids are derivable. Best effort; returns how many were cancelled."""
-    workflow_ids = [f"price-check-{trip_id}" for trip_id in trip_ids]
-    if refresh_group_id:
-        workflow_ids.append(refresh_group_id)
-    if not workflow_ids:
-        return 0
-    results = await asyncio.gather(*(_cancel_workflow(workflow_id) for workflow_id in workflow_ids))
-    return sum(results)
+        await spend.forget_user(str(user_id))
+    except Exception as exc:
+        logger.warning(
+            "Account deletion could not clear the spend counters",
+            exc_info=exc,
+            extra={"event": "users.delete.redis_failed", "user_id": str(user_id)},
+        )
 
 
 async def delete_account(db: AsyncSession, user_id: uuid.UUID) -> None:
@@ -209,11 +200,15 @@ async def delete_account(db: AsyncSession, user_id: uuid.UUID) -> None:
             "We couldn't cancel your subscription just now, so nothing was deleted. Try again in a few minutes."
         ) from exc
     apple = (await db.execute(select(User.apple_sub, User.apple_tokens).where(User.id == user_id))).first()
+    owned = list((await db.execute(select(Trip.id).where(Trip.user_id == user_id))).scalars())
+    workflow_ids = await trip_workflow_ids(db, owned)
     trip_ids = await delete_user_rows(db, user_id)
     if apple is not None and apple.apple_sub:
         await apple_auth.revoke(apple.apple_tokens, str(user_id))
     refresh_group_id = await purge_user_redis(user_id, trip_ids)
-    cancelled = await cancel_user_workflows(trip_ids, refresh_group_id)
+    cancelled = await cancel_workflows([*workflow_ids, *([refresh_group_id] if refresh_group_id else [])])
+    # After the work is cancelled, so that less of it is still being counted.
+    await forget_spend(user_id)
     logger.info(
         "Account deleted",
         extra={

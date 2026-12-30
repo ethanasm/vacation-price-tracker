@@ -4,7 +4,8 @@ import hashlib
 import json
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -42,6 +43,7 @@ from app.services.offers import hotel_name_key
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
 from sqlalchemy import delete, func, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -72,6 +74,9 @@ NESTED_PRICE_FIELDS = ("total", "total_price", "amount", "grandTotal", "base")
 
 SEARCHAPI_MAX_HOTELS = 40
 
+#: The type of the error that says a check's trip was deleted. ``PriceCheckWorkflow`` ends quietly on it.
+TRIP_GONE = "TripGone"
+
 
 def _budget_application_error(exc: Exception) -> ApplicationError:
     """Wrap a spend stop as a Temporal error.
@@ -93,6 +98,37 @@ def _budget_application_error(exc: Exception) -> ApplicationError:
     return ApplicationError(str(exc), type=type(exc).__name__, non_retryable=not retryable)
 
 
+def trip_gone(trip_id: str) -> ApplicationError:
+    """The trip was deleted. Not retryable: asking again can't bring it back, and whatever waits for the check would wait forever."""
+    return ApplicationError(f"Trip not found for id={trip_id}", type=TRIP_GONE, non_retryable=True)
+
+
+async def _forget_deleted_owner(user_id: str) -> None:
+    """A search that finished after its owner's account was deleted leaves no spend under that account. Best effort."""
+    try:
+        async with AsyncSessionLocal() as session:
+            found = await session.execute(select(User.id).where(User.id == uuid.UUID(user_id)))
+            if found.first() is not None:
+                return
+        await spend.forget_user(user_id)
+    except Exception as exc:
+        logger.warning(
+            "Could not check for a deleted owner's spend",
+            exc_info=exc,
+            extra={"event": "spend.forget_failed", "user_id": user_id},
+        )
+
+
+@asynccontextmanager
+async def billed_to(subject: spend.Subject) -> AsyncIterator[None]:
+    """Bill the block's provider calls to ``subject``."""
+    with spend.bill_to(subject):
+        try:
+            yield
+        finally:
+            await _forget_deleted_owner(subject.user_id)
+
+
 async def _load_owner_subject(trip_id: str) -> spend.Subject:
     """Look the trip's owner up in the database (payloads without ``user_id``)."""
     async with AsyncSessionLocal() as session:
@@ -102,7 +138,7 @@ async def _load_owner_subject(trip_id: str) -> spend.Subject:
             )
         ).first()
     if row is None:
-        raise ValueError(f"Trip owner not found for id={trip_id}")
+        raise trip_gone(trip_id)
     return spend.subject_for(row[0], row[1])
 
 
@@ -134,7 +170,7 @@ def _billed_to_owner[R](
 
     @functools.wraps(fn)
     async def wrapper(trip: TripDetails) -> R:
-        with spend.bill_to(await _owner_subject(trip)):
+        async with billed_to(await _owner_subject(trip)):
             return await fn(trip)
 
     return wrapper
@@ -188,7 +224,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
                 trip_id,
                 extra={"event": "activity.load_trip.not_found", "trip_id": trip_id},
             )
-            raise ValueError(f"Trip not found for id={trip_id}")
+            raise trip_gone(trip_id)
 
         flight_prefs = (
             (await session.execute(select(TripFlightPrefs).where(TripFlightPrefs.trip_id == trip.id))).scalars().first()
@@ -757,6 +793,17 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
     bought or untracked, or a hotels-tracked trip with no hotel prefs or return
     date. An empty snapshot would blank the trip's numbers.
     """
+    try:
+        return await _save_snapshot(payload)
+    except IntegrityError:
+        # The rows the snapshot belongs to went away while the check ran.
+        async with AsyncSessionLocal() as session:
+            if await session.get(Trip, uuid.UUID(payload["trip_id"])) is None:
+                raise trip_gone(payload["trip_id"]) from None
+        raise
+
+
+async def _save_snapshot(payload: SaveSnapshotInput) -> str | None:
     if _both_sides_skipped(payload["raw_data"]):
         logger.info(
             "Both sides skipped; no snapshot saved",

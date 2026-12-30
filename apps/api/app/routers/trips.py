@@ -103,10 +103,12 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
 from app.services.purchases import effective_alert, has_side_to_track, rearm_if_changed
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
+    cancel_workflows,
     get_refresh_progress,
     price_check_running,
     start_refresh_all_workflow,
     trigger_price_check_workflow,
+    trip_workflow_ids,
 )
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import (
@@ -1085,8 +1087,10 @@ async def delete_trip(
     if not trip:
         raise TripNotFound()
 
+    running = await trip_workflow_ids(db, [trip.id])
     await db.delete(trip)
     await db.commit()
+    await cancel_workflows(running)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -1100,10 +1104,12 @@ async def delete_all_trips(
     result = await db.execute(select(Trip).where(Trip.user_id == user_id))
     trips = result.scalars().all()
 
+    running = await trip_workflow_ids(db, [trip.id for trip in trips])
     for trip in trips:
         await db.delete(trip)
 
     await db.commit()
+    await cancel_workflows(running)
     return APIResponse(data=BulkDeleteResponse(deleted_count=len(trips)))
 
 
