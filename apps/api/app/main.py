@@ -126,8 +126,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.middleware("http")(csrf_middleware)
 app.middleware("http")(idempotency_middleware)
+# Outside idempotency, which would keep the refusal and repeat it for that key.
+app.middleware("http")(csrf_middleware)
 app.middleware("http")(rate_limit_middleware)
 
 # CORS middleware

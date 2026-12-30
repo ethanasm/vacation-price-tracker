@@ -11,7 +11,6 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from app.middleware.csrf import CsrfTokenInvalid
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.routers import trips as trips_module
@@ -376,11 +375,9 @@ async def test_remove_requires_csrf(client, test_session, mock_redis, monkeypatc
     user = await _create_user(test_session, email="csrf@example.com")
     _authorize_client(client, user)
 
-    # The CSRF middleware raises before the route runs (as for every trip mutation).
-    with pytest.raises(CsrfTokenInvalid):
-        client.post(f"/v1/trips/{uuid.uuid4()}/excluded-offers", json={"kind": "flight", "offer_key": FLIGHT_A})
-    with pytest.raises(CsrfTokenInvalid):
-        client.delete(f"/v1/trips/{uuid.uuid4()}/excluded-offers/{uuid.uuid4()}")
+    # The CSRF middleware answers before the route runs (as for every trip mutation).
+    assert client.post(f"/v1/trips/{uuid.uuid4()}/excluded-offers", json={"kind": "flight", "offer_key": FLIGHT_A}).json()["type"].endswith("/csrf-invalid")
+    assert client.delete(f"/v1/trips/{uuid.uuid4()}/excluded-offers/{uuid.uuid4()}").json()["type"].endswith("/csrf-invalid")
 
 
 @pytest.mark.asyncio

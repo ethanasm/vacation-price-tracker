@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from app.core.constants import CookieNames, HeaderNames, JWTClaims, ThresholdType
 from app.core.security import create_access_token
-from app.middleware.csrf import CsrfTokenInvalid
 from app.models import (
     Conversation,
     DeviceToken,
@@ -386,9 +385,7 @@ async def test_delete_me_requires_csrf_for_cookie_sessions(client, test_session,
     _authorize(client, user)
     client.cookies.set(CookieNames.CSRF_TOKEN, "real-token")
 
-    with pytest.raises(CsrfTokenInvalid):
-        client.delete("/v1/users/me", headers={HeaderNames.CSRF_TOKEN: "forged"})
-    with pytest.raises(CsrfTokenInvalid):
-        client.delete("/v1/users/me")
+    assert client.delete("/v1/users/me", headers={HeaderNames.CSRF_TOKEN: "forged"}).json()["type"].endswith("/csrf-invalid")
+    assert client.delete("/v1/users/me").json()["type"].endswith("/csrf-invalid")
 
     assert (await _counts(test_session))["users"] == 1

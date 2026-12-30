@@ -175,8 +175,10 @@ and clears the auth cookies.
   Methods and headers are pinned to explicit lists (`GET/POST/PUT/PATCH/DELETE/OPTIONS`;
   `Content-Type`, `X-CSRF-Token`, `X-Idempotency-Key`, `Authorization`) — wildcards
   are spec-invalid alongside `allow_credentials=True`.
-- **CSRF:** state-changing requests require a CSRF token (see `middleware/csrf.py`).
-  `/v1/admin/` is exempt because it authenticates with a bearer token instead.
+- **CSRF:** state-changing requests require a CSRF token (see `middleware/csrf.py`);
+  without one the answer is 403. `/v1/admin/` is exempt because it authenticates with a
+  bearer token instead. Middleware must return its refusals: a raised error misses the
+  app's error handlers and becomes a 500.
 - **Security headers:** `middleware/security_headers.py` is registered as the
   outermost layer and stamps every response with `X-Content-Type-Options`,
   `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`,

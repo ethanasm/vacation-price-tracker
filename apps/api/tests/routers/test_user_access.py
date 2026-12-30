@@ -9,7 +9,6 @@ from app.core import spend
 from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims
 from app.core.security import create_access_token
-from app.middleware.csrf import CsrfTokenInvalid
 from app.models.user import User
 
 from tests.test_models import set_test_timestamps
@@ -216,8 +215,7 @@ async def test_the_switch_needs_a_csrf_token(client, test_session):
     _sign_in(client, await _user(test_session, ADMIN))
     member = await _user(test_session, "member@example.com")
 
-    with pytest.raises(CsrfTokenInvalid):
-        client.patch(f"/v1/user-access/{member.id}", json={"approved": False})
+    assert client.patch(f"/v1/user-access/{member.id}", json={"approved": False}).json()["type"].endswith("/csrf-invalid")
 
     await test_session.refresh(member)
     assert member.approved is True

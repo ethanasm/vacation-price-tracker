@@ -14,6 +14,7 @@ const REFUSED: Record<string, string> = {
   signups_full: "full",
   not_approved: "approval",
   sign_in_in_use: "in-use",
+  access_denied: "denied",
 };
 
 /**
@@ -52,8 +53,10 @@ export default function NewAccountPage() {
       await api.auth.createAccount();
       redirectTo("/trips");
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        redirectTo(`/access-denied?reason=${REFUSED[error.detail ?? ""] ?? "denied"}`);
+      // A 403 without one of these is a missing CSRF token, which trying again can fix.
+      const refused = error instanceof ApiError && error.status === 403 ? REFUSED[error.detail ?? ""] : undefined;
+      if (refused) {
+        redirectTo(`/access-denied?reason=${refused}`);
         return;
       }
       if (error instanceof ApiError && error.status === 401) setExpired(true);

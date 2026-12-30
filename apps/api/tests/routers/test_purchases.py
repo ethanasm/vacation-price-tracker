@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock
 import pytest
 from app.core.constants import NotificationStatus, ThresholdType
 from app.core.errors import PriceCheckWorkflowStartFailed
-from app.middleware.csrf import CsrfTokenInvalid
 from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
@@ -385,10 +384,8 @@ async def test_mark_requires_csrf(client, test_session, mock_redis, monkeypatch)
     user = await _create_user(test_session, email="purchase-csrf@example.com")
     _authorize_client(client, user)
 
-    with pytest.raises(CsrfTokenInvalid):
-        client.post(f"/v1/trips/{uuid.uuid4()}/purchases", json={})
-    with pytest.raises(CsrfTokenInvalid):
-        client.delete(f"/v1/trips/{uuid.uuid4()}/purchases/{uuid.uuid4()}")
+    assert client.post(f"/v1/trips/{uuid.uuid4()}/purchases", json={}).json()["type"].endswith("/csrf-invalid")
+    assert client.delete(f"/v1/trips/{uuid.uuid4()}/purchases/{uuid.uuid4()}").json()["type"].endswith("/csrf-invalid")
 
 
 # ---------------------------------------------------------------------------
