@@ -141,6 +141,8 @@ reading, not legal advice.
   Privacy](https://developer.apple.com/app-store/app-privacy-details/) in App Store
   Connect from [the answers below](#app-privacy-answers). Keep it the same as the
   privacy policy.
+- [ ] Say in the privacy policy that Expo's update check sends the error text after a
+  crash. The rest of what it sends is being added in PR 555.
 - [ ] Check the privacy manifest in the built app. The repo sets none of its own
   (`ios.privacyManifests`), so it holds only what Expo and its libraries declare.
 - [ ] Answer the [age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/)
@@ -216,7 +218,7 @@ Written on December 30, 2026 from the app as it is in 0.10.0.
 | Category | Travel |
 | Price | Free, with a subscription inside |
 | Availability | United States only. Not on Macs or Apple Vision Pro |
-| Keywords (100 at most) | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,ticket,plane,round trip,cost,watch,getaway |
+| Keywords (100 at most) | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,ticket,plane,round,cost,watch,getaway |
 | Support URL | https://vacation-price-tracker.ethanasm.me/support |
 | Privacy policy | https://vacation-price-tracker.ethanasm.me/privacy |
 | Marketing URL | https://vacation-price-tracker.ethanasm.me/ |
@@ -240,7 +242,7 @@ Pick exact flights and a hotel, or follow the cheapest ones. Choose the cabin, t
 stops and the airlines, and whether basic fares count.
 
 KNOW A GOOD PRICE WHEN YOU SEE IT
-Each trip compares today's price with its own history and says in plain words whether
+Once a trip has some history, it compares today's price with it and says in plain words whether
 to buy now or wait. A chart shows how the price has moved.
 
 GET AN ALERT
@@ -310,8 +312,8 @@ allows 4,000 characters.
 > history, and the flights and hotels to pick from.
 > 3. "Change" beside the alert sets the price that triggers it. A trip with no alert says
 > "Set an alert".
-> 4. "Book flights" and "Book hotel" list sellers. Each one opens its own website in the
-> browser. We take no travel payments.
+> 4. "Book flights" and "Book hotel" list sellers. A seller with a link opens its own
+> website in the browser. We take no travel payments.
 >
 > Prices are checked once a day, at 5 AM Pacific, so they may not change during the
 > review. "Refresh" on a trip checks again, about every 30 minutes at most.
@@ -324,15 +326,18 @@ allows 4,000 characters.
 > A subscription bought on our website also works in the app.
 >
 > AI ASSISTANT
-> The Chat tab answers questions about the user's trips. It is run by Groq, an outside AI
-> company.
+> The assistant is in the Chat tab and opens from a trip page. It answers questions about
+> the user's trips, searches flights and hotels, and can create or change a trip. The
+> summary at the top of the Trips tab is also written by AI. Both run on Groq, an outside
+> AI company.
 > [How the app asks for permission first, and where to change the answer. To come.]
 >
 > NOTIFICATIONS
 > The app asks for permission only when Push notifications is turned on in Settings.
 >
 > DELETING AN ACCOUNT
-> Settings, then Delete account. Settings also opens from the subscribe screen.
+> Settings (top right of the Trips tab), then Delete account, and type DELETE to confirm.
+> From the subscribe screen, tap "Settings and delete account".
 
 ## Age rating answers
 
@@ -369,20 +374,21 @@ again if the assistant is allowed to talk about more than travel.
 ## App Privacy answers
 
 For App Store Connect, under App Privacy. "Do you or your third-party partners collect
-data from this app?" is **Yes**. **Every type below is linked to the user, and none is used
-for tracking.** Checked against the code and the privacy policy on December 30, 2026.
+data from this app?" is **Yes**. **Every type below except Crash Data is linked to the user,
+and none is used for tracking.** Checked against the code and the privacy policy on December 30, 2026.
 
 | Data type | Purposes to tick | What it is |
 | --- | --- | --- |
 | Contact Info: Email Address | App Functionality | Sign-in and email alerts |
-| Location: Coarse Location | App Functionality, Analytics | Only the country, which RevenueCat works out from the IP address on the subscribe screen. [RevenueCat says to declare it](https://www.revenuecat.com/docs/platform-resources/apple-platform-resources/apple-app-privacy). The app never asks for the phone's location |
+| Location: Coarse Location | App Functionality, Analytics | Only the country, which RevenueCat works out from the IP address on the subscribe screen. [RevenueCat's guide marks it as required](https://www.revenuecat.com/docs/platform-resources/apple-platform-resources/apple-app-privacy). The app never asks for the phone's location |
 | User Content: Other User Content | App Functionality | Trips, price alerts, and chats with the assistant |
 | Search History: Search History | App Functionality | Flight and hotel searches, kept with the trips, the chats and the AI records |
 | Identifiers: User ID | App Functionality, Analytics | The account's ID, and Google's or Apple's ID for it. Also in the logs, at RevenueCat and in the AI records |
-| Identifiers: Device ID | App Functionality | The push token, the IDs Expo makes for the app on that phone, and the one Apple gives the app, which RevenueCat receives |
+| Identifiers: Device ID | App Functionality, Analytics | The push token, the IDs Expo makes for the app on that phone, and the one Apple gives each developer's apps on a phone, which RevenueCat's code sends by default from the subscribe screen. [Expo asks for both purposes](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
 | Purchases: Purchase History | App Functionality, Analytics | The subscription, and the flights and hotels marked as bought. [RevenueCat requires both purposes](https://www.revenuecat.com/docs/platform-resources/apple-platform-resources/apple-app-privacy) |
-| Usage Data: Product Interaction | Analytics | The days the app was opened, to count active users |
-| Diagnostics: Other Diagnostic Data | App Functionality | Error reports and request logs with the account's ID |
+| Usage Data: Product Interaction | App Functionality, Analytics | The days the app was opened, to count active users, and request logs that say which part of the service an account used, kept 30 days |
+| Diagnostics: Crash Data | App Functionality | **Not linked.** After a crash, Expo's update check sends the error text once, and which updates failed. [Expo says to declare it](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
+| Diagnostics: Other Diagnostic Data | App Functionality | Error reports with the account's ID |
 
 Leave everything else unticked. The ones that could look wrong:
 
@@ -390,7 +396,7 @@ Leave everything else unticked. The ones that could look wrong:
 - **Payment Info:** Apple takes the payment, and VPT never sees the card.
 - **Precise Location, Contacts, Photos, Audio, Health:** the app does not ask for them.
 - **Browsing History:** VPT does not see what happens on a seller's site.
-- **Crash Data and Performance Data:** the app has no crash or performance reporter.
+- **Performance Data:** the app does not measure launch time, hangs or battery use.
 - **Customer Support:** support is by email, outside the app.
 - **Advertising Data, and both advertising purposes:** no ads.
 
