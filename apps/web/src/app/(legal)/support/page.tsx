@@ -1,0 +1,83 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { legalContactEmail } from "../../../lib/legal";
+import styles from "../legal.module.css";
+
+export const metadata: Metadata = {
+  title: "Support · Vacation Price Tracker",
+  description: "How to get help with Vacation Price Tracker, and answers to common questions.",
+};
+
+// Read LEGAL_CONTACT_EMAIL per request instead of baking it in at build time.
+export const dynamic = "force-dynamic";
+
+// The App Store listing's Support URL. It must open signed out, and every
+// answer describes what the apps do today: change one when the behavior or the
+// name of a button or setting changes.
+export default function SupportPage() {
+  const contact = legalContactEmail();
+
+  return (
+    <article className={styles.doc}>
+      <h1>Support</h1>
+      <p>
+        For help with Vacation Price Tracker, on the website or in the mobile app, email{" "}
+        <a href={`mailto:${contact}`}>{contact}</a>. Write from the address you sign in with if you
+        can, and say what you were doing, which trip it was and what you saw. A screenshot helps.
+      </p>
+
+      <h2>I can&apos;t sign in</h2>
+      <p>
+        You sign in with Google or Apple, so there is no separate password to reset. Use the same
+        one you signed up with. If you are told that your account isn&apos;t approved or
+        isn&apos;t on the allowlist, or that sign-ups are full, email us.
+      </p>
+
+      <h2>When do prices update?</h2>
+      <p>
+        Once a day, and whenever you choose <strong>Refresh</strong> on a trip. If a daily check
+        fails, we try again later that day and keep showing the last price we found.
+      </p>
+
+      <h2>Why is the seller&apos;s price different?</h2>
+      <p>
+        Prices come from Google Flights and Google Hotels, and they can change within minutes of a
+        check. The price on the seller&apos;s site is the one you would pay. Trips also leave out
+        basic fares and travel agencies unless you ask for them, so you may see a cheaper fare
+        elsewhere. To include them, edit the trip and turn on{" "}
+        <strong>Include basic fares</strong> or <strong>Include travel agencies</strong>.
+      </p>
+
+      <h2>I didn&apos;t get a price alert</h2>
+      <ul>
+        <li>Open the trip and check that it has a price alert, and what price it waits for.</li>
+        <li>
+          In <strong>Settings</strong>, check that <strong>Email notifications</strong> are on.
+          Alerts arrive in one email a day, so look in your spam folder too.
+        </li>
+        <li>
+          For alerts on an iPhone, turn on <strong>Push notifications</strong> in the app&apos;s
+          Settings and allow notifications when the phone asks.
+        </li>
+        <li>
+          After an alert at a price you set, you hear again only if the price falls further, or
+          goes back above your price and then drops again.
+        </li>
+      </ul>
+
+      <h2>Can I book or change a trip here?</h2>
+      <p>
+        No. Vacation Price Tracker watches prices, and <strong>Book</strong> opens the
+        seller&apos;s own site. For a change, a cancellation or a refund, contact the airline,
+        hotel or agency you booked with.
+      </p>
+
+      <h2>How do I delete my account?</h2>
+      <p>
+        Open <strong>Settings</strong> and choose <strong>Delete account</strong>.{" "}
+        <Link href="/account-deletion">How account deletion works</Link> lists what is removed and
+        what is kept. The <Link href="/privacy">privacy policy</Link> covers everything we collect.
+      </p>
+    </article>
+  );
+}

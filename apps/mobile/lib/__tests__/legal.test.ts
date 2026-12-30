@@ -16,10 +16,11 @@ describe('isDeleteConfirmed', () => {
 });
 
 describe('legalLinks', () => {
-  it('builds the three public pages on the web origin', () => {
+  it('builds the public pages on the web origin', () => {
     assert.deepEqual(
       legalLinks('https://app.test').map(({ page, url }) => [page, url]),
       [
+        ['support', 'https://app.test/support'],
         ['privacy', 'https://app.test/privacy'],
         ['terms', 'https://app.test/terms'],
         ['account-deletion', 'https://app.test/account-deletion'],
@@ -28,7 +29,7 @@ describe('legalLinks', () => {
   });
 
   it('tolerates a trailing slash on the origin', () => {
-    assert.equal(legalLinks('https://app.test//')[0].url, 'https://app.test/privacy');
+    assert.equal(legalLinks('https://app.test//')[0].url, 'https://app.test/support');
   });
 
   it('labels every link', () => {

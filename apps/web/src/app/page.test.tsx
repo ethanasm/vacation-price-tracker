@@ -61,10 +61,11 @@ describe("HomePage (sign-in)", () => {
     ).toBeInTheDocument();
   });
 
-  it("links the legal pages from the footer, signed out", () => {
+  it("links the support and legal pages from the footer, signed out", () => {
     render(<HomePage />);
 
-    const legal = within(screen.getByRole("navigation", { name: "Legal" }));
+    const legal = within(screen.getByRole("navigation", { name: "Help and legal" }));
+    expect(legal.getByRole("link", { name: "Support" })).toHaveAttribute("href", "/support");
     expect(legal.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
     expect(legal.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(legal.getByRole("link", { name: "Delete account" })).toHaveAttribute(

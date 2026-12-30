@@ -1,5 +1,5 @@
 /**
- * Account deletion confirmation and the public legal pages, shared by the
+ * Account deletion confirmation and the public support and legal pages, shared by the
  * settings screen. The pages themselves live on the web app
  * (apps/web/src/app/(legal)); mobile opens them in the browser.
  */
@@ -12,7 +12,7 @@ export function isDeleteConfirmed(typed: string): boolean {
   return typed.trim() === DELETE_CONFIRMATION;
 }
 
-export type LegalPage = 'privacy' | 'terms' | 'account-deletion';
+export type LegalPage = 'support' | 'privacy' | 'terms' | 'account-deletion';
 
 export interface LegalLink {
   page: LegalPage;
@@ -21,12 +21,13 @@ export interface LegalLink {
 }
 
 const LEGAL_PAGES: readonly { page: LegalPage; label: string }[] = [
+  { page: 'support', label: 'Support' },
   { page: 'privacy', label: 'Privacy policy' },
   { page: 'terms', label: 'Terms of service' },
   { page: 'account-deletion', label: 'How account deletion works' },
 ];
 
-/** The three legal pages as absolute URLs on the web origin. */
+/** The support and legal pages as absolute URLs on the web origin. */
 export function legalLinks(webUrl: string): LegalLink[] {
   const origin = webUrl.replace(/\/+$/, '');
   return LEGAL_PAGES.map(({ page, label }) => ({ page, label, url: `${origin}/${page}` }));

@@ -1,8 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
 import AccountDeletionPage from "../app/(legal)/account-deletion/page";
 import PrivacyPage from "../app/(legal)/privacy/page";
+import SupportPage from "../app/(legal)/support/page";
 import TermsPage from "../app/(legal)/terms/page";
 import { LegalLinks } from "../components/legal-links";
+import { FARE_SETTINGS } from "../components/trip-form/constants";
 import {
   LEGAL_CONTACT_PLACEHOLDER,
   LEGAL_GOVERNING_LAW_PLACEHOLDER,
@@ -126,11 +128,37 @@ describe("account deletion page", () => {
   });
 });
 
+describe("support page", () => {
+  it("renders signed out with the configured contact", () => {
+    process.env.LEGAL_CONTACT_EMAIL = "owner@deploy.test";
+    render(<SupportPage />);
+    expect(screen.getByRole("heading", { level: 1, name: "Support" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "owner@deploy.test" })).toHaveAttribute(
+      "href",
+      "mailto:owner@deploy.test",
+    );
+  });
+
+  it("names the trip form's fare switches as the form does", () => {
+    render(<SupportPage />);
+    for (const { title } of Object.values(FARE_SETTINGS)) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+    }
+  });
+
+  it("points account questions at the deletion and privacy pages", () => {
+    render(<SupportPage />);
+    expect(screen.getByRole("link", { name: "How account deletion works" })).toHaveAttribute("href", "/account-deletion");
+    expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy");
+  });
+});
+
 describe("LegalLinks", () => {
-  it("links the three public pages", () => {
+  it("links the public pages", () => {
     render(<LegalLinks className="extra" />);
-    const nav = screen.getByRole("navigation", { name: "Legal" });
+    const nav = screen.getByRole("navigation", { name: "Help and legal" });
     expect(nav).toHaveClass("extra");
+    expect(within(nav).getByRole("link", { name: "Support" })).toHaveAttribute("href", "/support");
     expect(within(nav).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
     expect(within(nav).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(within(nav).getByRole("link", { name: "Delete account" })).toHaveAttribute("href", "/account-deletion");
