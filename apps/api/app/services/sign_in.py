@@ -26,7 +26,7 @@ from app.core.auth_allowlist import parse_allowlist, should_allow_sign_in
 from app.core.config import settings
 from app.core.sealed import seal, unseal
 from app.models.user import User
-from app.services.accounts import remember_trial, set_up_new_user
+from app.services.accounts import is_free_email, remember_trial, set_up_new_user
 
 logger = logging.getLogger(__name__)
 
@@ -176,6 +176,9 @@ async def sign_in(db: AsyncSession, identity: Identity, *, create: bool) -> User
 
 async def _new_user(db: AsyncSession, identity: Identity) -> User:
     if not identity.email:
+        raise SignInRefused("denied")
+    # An address that never pays has to be proven: Apple can leave out whether it checked one.
+    if is_free_email(identity.email) and not identity.email_is_proof:
         raise SignInRefused("denied")
     # A new account needs a free seat (MAX_USERS). Existing accounts keep theirs.
     if not await has_free_seat(db):

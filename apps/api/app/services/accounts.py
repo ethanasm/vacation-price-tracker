@@ -126,14 +126,20 @@ def paid_until(subscription: Subscription, now: datetime) -> datetime:
     return expires
 
 
+def is_free_email(email: str | None) -> bool:
+    """Whether ``email`` is on ``FREE_ACCESS_EMAILS``. No new account gets one without proof (``services.sign_in``)."""
+    return bool(email) and email.strip().lower() in settings.free_access_emails_list
+
+
 def account_of(user: User, subscription: Subscription | None, *, on: bool, now: datetime) -> Account:
     """The account's state at ``now``. ``on`` is the ``subscriptions`` flag."""
     exempt = spend.is_exempt_email(user.email)
     if not on or exempt:
         return Account(user.id, "free", None, subscription=subscription if on else None, exempt=exempt)
     until = paid_until(subscription, now) if subscription is not None else None
+    never_pays = user.free_access or is_free_email(user.email)
     # A free account that starts a trial keeps the larger limits it has.
-    if subscription is not None and until is not None and now < until and not (user.free_access and subscription.is_trial):
+    if subscription is not None and until is not None and now < until and not (never_pays and subscription.is_trial):
         state, plan = ("trial", plans.TRIAL) if subscription.is_trial else ("subscribed", plans.STANDARD)
         period = as_utc(subscription.period_started_at), until
         if _test_purchase(subscription):
@@ -141,7 +147,7 @@ def account_of(user: User, subscription: Subscription | None, *, on: bool, now: 
             period = _month(now)
             plan = replace(plan, searches=plans.STANDARD.searches, chat_usd=plans.STANDARD.chat_usd)
         return Account(user.id, state, plan, period, until, subscription)
-    if user.free_access:
+    if never_pays:
         return Account(user.id, "free", plans.STANDARD, _month(now), subscription=subscription)
     return Account(user.id, "new" if subscription is None else "ended", None, until=until, subscription=subscription)
 
