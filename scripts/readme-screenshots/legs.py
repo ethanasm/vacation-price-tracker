@@ -29,7 +29,7 @@ from app.services.trip_legs import ensure_trip_legs, flight_basis_key, picks_key
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-# Trips whose cheapest round trip is the traveler's pick; the others have none.
+# Trips where the traveler picked the first round trip seed.py lists; the others have no pick.
 PICKED = {"lisbon": True, "tokyo": False, "chicago": True, "maui": False}
 
 Pair = tuple[FlightItinerary, FlightItinerary, Decimal]

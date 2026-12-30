@@ -10,7 +10,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
  * (scripts/readme-screenshots.sh), which:
  *
  *   - seeds a throwaway `vpt_readme` database with a made-up traveler
- *     (scripts/readme-screenshots/seed.py) and starts a real API on it,
+ *     (scripts/readme-screenshots/seed.py, then legs.py) and starts a real API on it,
  *   - starts `next dev` against that API, and serves an Expo web export of the
  *     mobile app built with the e2e sign-in bypass and a token for that user,
  *   - runs this spec, then converts the PNGs to WebP in docs/screenshots/.
@@ -35,7 +35,8 @@ const SEED = OUT_DIR
 
 const QUESTION = "Which of my trips should I book this week?";
 const ANSWER = [
-  "Lisbon & Porto. $3,166 is the lowest total in the 21 days you've tracked it, and the TAP nonstops are below the usual fares.",
+  "Lisbon & Porto. $3,166 is the lowest total in the 21 days you've tracked it.",
+  "Mexico City long weekend is close: the hotel is $17 above its low.",
   "Maui with the family is $116 above its low. A good price, but there's time.",
   "Tokyo in the spring: wait. It's $670 above its low.",
   "Chicago to see family: $843 and above the usual fares. Book it only if the dates are fixed.",
@@ -169,6 +170,10 @@ test.describe("README screenshots", () => {
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips`);
     await expect(page.getByText("Lisbon & Porto", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
+    // The scripted reply quotes these, so a change in the demo's prices stops the run.
+    for (const figure of ["$3,166", "$17 above its low", "$116 above its low", "$843"]) {
+      await expect(page.getByText(figure).first()).toBeVisible();
+    }
     await shoot(page, "web-trips-dark");
     await context.close();
   });
