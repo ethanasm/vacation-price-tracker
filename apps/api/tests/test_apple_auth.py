@@ -233,12 +233,20 @@ async def test_an_unverified_email_opens_nothing(web, apple, test_session):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("verified", "comes_in"), [(True, True), (None, False)])
-async def test_an_email_that_never_pays_must_be_proven(apple, test_session, monkeypatch, verified, comes_in):
-    monkeypatch.setattr(settings, "free_access_emails", "me@example.com")
-    identity = sign_in.Identity("apple", "apple-1", "me@example.com", verified)
+@pytest.mark.parametrize(
+    ("provider", "email", "hosted", "comes_in"),
+    [
+        ("apple", "me@example.com", False, True),
+        ("google", "me@gmail.com", False, True),
+        ("google", "me@example.com", True, True),
+        ("google", "me@example.com", False, False),
+    ],
+)
+async def test_an_email_that_never_pays_must_be_proven(test_session, monkeypatch, provider, email, hosted, comes_in):
+    monkeypatch.setattr(settings, "free_access_emails", email)
+    identity = sign_in.Identity(provider, "sub-1", email, True, google_hosted=hosted)
     if comes_in:
-        assert (await sign_in.sign_in(test_session, identity, create=True)).email == "me@example.com"
+        assert (await sign_in.sign_in(test_session, identity, create=True)).email == email
     else:
         with pytest.raises(sign_in.SignInRefused, match="denied"):
             await sign_in.sign_in(test_session, identity, create=True)

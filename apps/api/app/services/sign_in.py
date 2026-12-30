@@ -177,7 +177,7 @@ async def sign_in(db: AsyncSession, identity: Identity, *, create: bool) -> User
 async def _new_user(db: AsyncSession, identity: Identity) -> User:
     if not identity.email:
         raise SignInRefused("denied")
-    # An address that never pays has to be proven: Apple can leave out whether it checked one.
+    # An address that never pays has to be proven: Google can name one that somebody else has now.
     if is_free_email(identity.email) and not identity.email_is_proof:
         raise SignInRefused("denied")
     # A new account needs a free seat (MAX_USERS). Existing accounts keep theirs.
