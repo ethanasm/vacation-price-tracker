@@ -300,8 +300,8 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
 
 - **The store's own record is the only truth:** Stripe itself for the website, RevenueCat for
   Apple. RevenueCat refuses to read a Stripe subscription whose payment failed and goes on
-  calling it healthy, so nothing it says about Stripe is used, except that a payment was
-  refunded. In Stripe only `trialing` and `active` count. A purchase, both webhooks, the app
+  calling it healthy, so nothing it says about Stripe is used, except that news of a refund makes
+  us look at Stripe's charge. In Stripe only `trialing` and `active` count. A purchase, both webhooks, the app
   after buying (`POST /v1/billing/refresh`) and the worker's recheck all end in
   `billing.refresh`, which reads both and overwrites our rows. An event only says that
   something changed. Never write a `subscriptions` row anywhere else.
@@ -316,6 +316,12 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
 - **Stripe's webhook takes `customer.subscription.*`, `invoice.paid` and `charge.refunded`**, and
   passes the news on to RevenueCat. Never `checkout.session.completed` or `invoice.created`: Stripe
   holds the buyer on its page, or renewals, until every app on the account has answered.
+- **RevenueCat takes one report of a purchase at a time** and answers 429 to the second. Report only
+  through `_report`: it takes a turn in the database, waits 1 and 3 seconds after a 429, stops after 10, and
+  leaves `untold_since` on the row when it fails, for Stripe's next try and the worker's recheck.
+- **A full refund of the newest payment ends access at once** (`_refund`): saved first, then cancelled
+  in Stripe, then reported. `refunded_at` keeps that `subscription_id` closed whatever anyone says later.
+  Part of the money, or an earlier month's, ends nothing and logs `billing.refund.ignored`.
 - **Checkouts and subscriptions carry `app` and `server`** (`FRONTEND_URL`), and one from another app or server
   is ignored: every server on Stripe's sandbox hears about all of them.
 - **Late news:** past its end and unconfirmed, a subscription stays open for

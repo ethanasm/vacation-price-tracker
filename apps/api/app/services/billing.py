@@ -12,13 +12,14 @@ repo: ``projects/release/plans/2026-12-30-stripe-standard.md``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients import revenuecat, stripe
@@ -46,6 +47,15 @@ logger = logging.getLogger(__name__)
 #: How long a record may go unread, and how long after its end one is still asked about.
 RECHECK_AFTER = timedelta(hours=20)
 RECHECK_UNTIL = timedelta(days=2)
+#: RevenueCat takes one report of a purchase at a time. How long to wait for the other to finish, in seconds,
+#: how often to look whether our own other report is done, when to stop trying, and how long one may hold
+#: back the next.
+REPORT_WAITS = (1, 3)
+REPORT_LOOK = 0.5
+REPORT_LIMIT = 10.0
+REPORT_HELD = timedelta(seconds=30)
+#: After this, whoever failed to tell RevenueCat is not still trying.
+UNTOLD_AFTER = timedelta(minutes=10)
 #: Apple tries a failed renewal again for 60 days, then gives up.
 APPLE_RETRIES = timedelta(days=60)
 #: Apple's "Hide My Email" addresses only deliver mail from senders registered with Apple.
@@ -139,9 +149,14 @@ def _apply_stripe(row: Subscription, found: dict[str, Any], *, now: datetime) ->
     item = found["items"]["data"][0]
     starts, ends = _stamp(item["current_period_start"]), _stamp(item["current_period_end"])
     trial_ends, stops = _stamp(found.get("trial_end")), _stamp(found.get("cancel_at"))
+    if row.subscription_id != found["id"]:
+        row.refunded_at = None
+    if found.get("given_back"):
+        row.refunded_at = row.refunded_at or now
+    row.subscription_id = found["id"]
     over, failed = found["status"] in stripe.OVER, found["status"] in stripe.UNPAID
     if over:
-        expires = _stamp(found.get("ended_at")) or now
+        expires = _stamp(found.get("ended_at")) or as_utc(row.refunded_at or now)
     elif failed:
         # Stripe begins the next period before it is paid, so the paid days end where that one starts.
         expires = min(starts, now)
@@ -178,29 +193,48 @@ def _from_apple(reported: dict[str, dict[str, Any]]) -> dict[bool, tuple[str, di
     return {bool(details.get("is_sandbox")): (name, details) for name, details in found}
 
 
-async def _from_stripe(customer: str, reported: dict[str, dict[str, Any]], user_id: uuid.UUID) -> dict[str, Any] | None:
-    """The customer's subscription that counts: a running one, else one that can still be paid, else the newest.
+async def _from_stripe(
+    customer: str, reported: dict[str, dict[str, Any]], refunded: set[str]
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """The customer's subscription that counts, and the ``refunded`` ones Stripe still has to cancel.
 
-    A refund doesn't show on the subscription, so one RevenueCat knows of is acted on first: Stripe's own
-    news of it may have been missed, and disputes come only this way.
+    A running one counts most, else one that can still be paid, else the newest. A refund doesn't show
+    on the subscription, so one that was given back is marked and counted as over, whatever Stripe says.
+    RevenueCat's word that something was refunded only makes us look in Stripe.
     """
     try:
-        for details in reported.values():
-            if details.get("store") == "stripe" and details.get("refunded_at"):
-                await _cancel_refunded(customer, datetime.fromisoformat(details["refunded_at"]), user_id)
         everything = await stripe.subscriptions(customer, ended=True)
     except stripe.StripeRefused as exc:
         if exc.code != "resource_missing":
             raise
         # Erased in Stripe, which ends its subscriptions too.
-        return None
+        return None, []
+    news = [
+        datetime.fromisoformat(details["refunded_at"]).timestamp()
+        for details in reported.values()
+        if details.get("store") == "stripe" and details.get("refunded_at")
+    ]
+    alive = [found for found in everything if found["status"] not in stripe.OVER]
+    for found in alive:
+        # Of several, our row remembers only one refund. One bought since the news is not what was refunded.
+        suspect = len(alive) > 1 or any(found["created"] <= at for at in news)
+        if suspect and await stripe.given_back(found["id"]):
+            refunded = refunded | {found["id"]}
     # One whose first payment never went through was not bought.
     bought = [found for found in everything if found["status"] not in stripe.NEVER_PAID]
+    to_cancel = []
+    for found in bought:
+        if found["id"] not in refunded:
+            continue
+        found["given_back"] = True
+        if found["status"] not in stripe.OVER:
+            found["status"] = "canceled"
+            to_cancel.append(found["id"])
 
     def rank(found: dict[str, Any]) -> tuple[bool, bool, int]:
         return found["status"] in stripe.RUNNING, found["status"] not in stripe.OVER, found["created"]
 
-    return max(bought, key=rank, default=None)
+    return max(bought, key=rank, default=None), to_cancel
 
 
 def _end(row: Subscription, now: datetime) -> None:
@@ -222,38 +256,179 @@ def _apply_missing(row: Subscription, *, now: datetime, moved_away: bool) -> Non
         row.will_renew = False
 
 
-async def _cancel_refunded(customer: str, before: datetime, user_id: uuid.UUID) -> None:
-    """A refund doesn't stop the next charge, so the subscription goes too. One bought since stays."""
-    for found in await stripe.subscriptions(customer):
-        if found["created"] <= before.timestamp():
-            await _cancel_one_refunded(found["id"], user_id)
+async def _cancel_refunded(user_id: uuid.UUID, subscription_ids: list[str]) -> bool:
+    """A refund doesn't stop the next charge, so the subscription goes too. False while Stripe hasn't done it all."""
+    try:
+        for subscription_id in subscription_ids:
+            await stripe.cancel(subscription_id)
+            logger.info(
+                "Cancelled a refunded subscription",
+                extra={"event": "billing.refund.cancelled", "user_id": str(user_id)},
+            )
+    except BillingUnavailable:
+        return False
+    return True
 
 
-async def _cancel_paid_by(customer: str, charge: dict[str, Any], user_id: uuid.UUID) -> None:
-    """The same, for the subscription whose newest payment was this ``charge``, whether or not a later invoice is open."""
-    for found in await stripe.subscriptions(customer):
-        payments = await stripe.newest_payments(found["id"])
-        paid_by = {payment.get(kind) for payment in payments for kind in stripe.REFUNDABLE} - {None}
-        if paid_by & {charge["id"], charge.get("payment_intent")}:
-            await _cancel_one_refunded(found["id"], user_id)
+async def _refund(session: AsyncSession, user_id: uuid.UUID, charge_id: str) -> None:
+    """End what this charge paid for, if all of it was given back and it was the newest payment.
+
+    Access ends before Stripe cancels and without asking RevenueCat, so neither can keep it open.
+    """
+    user = await session.get(User, user_id)
+    customer = user.stripe_customer_id if user else None
+    charge = await stripe.charge(charge_id)
+    paid = []
+    if customer and charge["refunded"]:
+        try:
+            everything = await stripe.subscriptions(customer, ended=True)
+        except stripe.StripeRefused as exc:
+            if exc.code != "resource_missing":
+                raise
+            await _end_erased(session, user_id)
+            return
+        for found in everything:
+            payments = await stripe.newest_payments(found["id"])
+            paid_by = {payment.get(kind) for payment in payments for kind in stripe.REFUNDABLE} - {None}
+            if paid_by & {charge["id"], charge.get("payment_intent")}:
+                paid.append(found["id"])
+    if not paid:
+        # Part of the money, or an earlier month's. We always give all of the last payment back, so look at it.
+        logger.warning(
+            "A refund that ends nothing",
+            extra={"event": "billing.refund.ignored", "user_id": str(user_id), "whole": charge["refunded"]},
+        )
+        return
+    await _refresh_to_report(session, user_id, refunded=set(paid))
+    for subscription_id in paid:
+        await _report(session, user_id, subscription_id, patient=True)
 
 
-async def _cancel_one_refunded(subscription_id: str, user_id: uuid.UUID) -> None:
-    await stripe.cancel(subscription_id)
-    logger.info(
-        "Cancelled a refunded subscription", extra={"event": "billing.refund.cancelled", "user_id": str(user_id)}
+async def _end_erased(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """End the website subscription of a refunded customer who was erased in Stripe, so nothing is left to read."""
+    await _locked_user(session, user_id)
+    row = await _web_row(session, user_id)
+    if row is not None:
+        now = datetime.now(UTC)
+        _end(row, now)
+        row.refunded_at = row.refunded_at or now
+        row.updated_at = now
+    await session.commit()
+
+
+def _website(user_id: uuid.UUID) -> ColumnElement[bool]:
+    return and_(Subscription.user_id == user_id, Subscription.store == "stripe")
+
+
+async def _update(session: AsyncSession, which: ColumnElement[bool], **values: Any) -> bool:
+    """Change rows without reading them, and say whether there were any."""
+    done = await session.execute(
+        update(Subscription).where(which).values(**values), execution_options={"synchronize_session": False}
     )
+    return done.rowcount > 0
+
+
+async def _start_report(session: AsyncSession, user_id: uuid.UUID) -> datetime | None:
+    """Take the turn to tell RevenueCat about the website subscription. None while somebody else has it.
+
+    Either way the row says that there is something to tell. Commits, so that nobody waits holding a connection.
+    """
+    now = datetime.now(UTC)
+    free = or_(Subscription.telling_until.is_(None), Subscription.telling_until < now)
+    await _update(session, _website(user_id), untold_since=now)
+    taken = await _update(session, and_(_website(user_id), free), telling_until=now + REPORT_HELD)
+    await session.commit()
+    return now if taken else None
+
+
+async def _finish_report(session: AsyncSession, user_id: uuid.UUID, began: datetime, *, told: bool) -> None:
+    """Give the turn back, unless it ran out and is somebody else's. News since ``began`` still has to be told."""
+    if told:
+        await _update(session, and_(_website(user_id), Subscription.untold_since <= began), untold_since=None)
+    ours = Subscription.telling_until == began + REPORT_HELD
+    await _update(session, and_(_website(user_id), ours), telling_until=None)
+    await session.commit()
+
+
+async def _report_once(
+    session: AsyncSession, user_id: uuid.UUID, subscription_id: str, began: datetime, left: float
+) -> float | None:
+    """One report, in ``left`` seconds. None when it is done, else how long RevenueCat asks to wait."""
+    told = False
+    try:
+        await revenuecat.record_stripe_purchase(str(user_id), subscription_id, timeout=left)
+        told = True
+    except revenuecat.RevenueCatRefused:
+        # The payment has failed since, for instance. The same report again wouldn't help.
+        told = True
+    except revenuecat.RevenueCatBusy as exc:
+        return exc.retry_after
+    finally:
+        await _finish_report(session, user_id, began, told=told)
+    return None
+
+
+async def _report(session: AsyncSession, user_id: uuid.UUID, subscription_id: str, *, patient: bool) -> None:
+    """Tell RevenueCat that a website subscription changed, one report at a time.
+
+    Stripe sends two events about a purchase at once, and RevenueCat turns away the second report of the
+    same one. ``patient`` waits and tries again; without it nobody looking at a page is kept waiting.
+
+    Raises:
+        BillingUnavailable: it wasn't told. The row says so, and the worker tries again (:func:`untold`).
+    """
+    start, waited = time.monotonic(), 0.0
+    waits = iter(REPORT_WAITS)
+    while True:
+        spent = max(time.monotonic() - start, waited)
+        turn = await _start_report(session, user_id)
+        if turn is not None:
+            asked = await _report_once(session, user_id, subscription_id, turn, max(REPORT_LIMIT - spent, 1))
+            if asked is None:
+                return
+            wait = max(next(waits, REPORT_LIMIT), asked)
+        elif await _nothing_to_report(session, user_id):
+            return
+        else:
+            wait = REPORT_LOOK
+        if not patient or spent + wait > REPORT_LIMIT:
+            raise BillingUnavailable()
+        await asyncio.sleep(wait)
+        waited += wait
+
+
+async def _nothing_to_report(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Whether the row is gone, with the account, or was never made because Stripe erased the customer."""
+    gone = await _web_row(session, user_id) is None
+    await session.commit()
+    return gone
+
+
+async def _refresh_to_report(session: AsyncSession, user_id: uuid.UUID, *, refunded: set[str] | None = None) -> bool:
+    """:func:`refresh` before a report. If it fails, the row says that RevenueCat still has to be told."""
+    try:
+        return await refresh(session, user_id, refunded=refunded)
+    except BillingUnavailable:
+        await _update(session, _website(user_id), untold_since=datetime.now(UTC))
+        await session.commit()
+        raise
 
 
 async def refresh(
-    session: AsyncSession, user_id: uuid.UUID, *, event_at: datetime | None = None, moved_away: bool = False
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    event_at: datetime | None = None,
+    moved_away: bool = False,
+    refunded: set[str] | None = None,
 ) -> bool:
     """Read the account from Stripe and RevenueCat, save it, and commit. False for an account that is gone.
 
     A purchase missing from RevenueCat's answer has not ended: it lists them by
     product id, so one can hide another, and its row runs to its own end. Only
     after a transfer (``moved_away``) does a missing App Store purchase mean
-    that another account has it now.
+    that another account has it now. ``refunded`` names website subscriptions
+    whose money was just given back; RevenueCat isn't asked then.
 
     Raises:
         BillingUnavailable: RevenueCat or Stripe could not be asked. What the other one said is saved.
@@ -265,24 +440,35 @@ async def refresh(
         return False
     # Each store's news counts without the other's: an outage at RevenueCat locks out nobody who pays by card.
     unread: set[str] = set()
+    failed = False
     reported: dict[str, dict[str, Any]] = {}
-    web = None
-    try:
-        reported = await revenuecat.subscriptions(str(user_id))
-    except BillingUnavailable:
+    web, to_cancel = None, []
+    if refunded:
         unread.add("app_store")
+    else:
+        try:
+            reported = await revenuecat.subscriptions(str(user_id))
+        except BillingUnavailable:
+            unread.add("app_store")
+            failed = True
+    saved = await _web_row(session, user_id)
+    known = {saved.subscription_id} if saved and saved.subscription_id and saved.refunded_at else set()
     try:
-        web = await _from_stripe(user.stripe_customer_id, reported, user_id) if user.stripe_customer_id else None
+        if user.stripe_customer_id:
+            web, to_cancel = await _from_stripe(user.stripe_customer_id, reported, known | (refunded or set()))
     except BillingUnavailable:
         unread.add("stripe")
+        failed = True
     await _save(session, user, reported, web, unread, event_at=event_at, moved_away=moved_away)
     await session.commit()
+    # After saving: a refund ends access even if Stripe can't be told to stop charging yet.
+    failed = not await _cancel_refunded(user_id, to_cancel) or failed
     if web is not None:
         try:
             await _find_country(session, user_id, web["id"])
         except BillingUnavailable:
-            unread.add("stripe")
-    if unread:
+            failed = True
+    if failed:
         raise BillingUnavailable()
     return True
 
@@ -470,9 +656,9 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
         )
         raise BillingUnavailable()
     try:
-        await revenuecat.record_stripe_purchase(str(user_id), checkout["subscription"])
+        await _report(session, user_id, checkout["subscription"], patient=False)
     except BillingUnavailable:
-        # Logged where it failed. The account is open, and the webhook tells RevenueCat again.
+        # The account is open, and the webhook tells RevenueCat again.
         pass
     logger.info("Checkout finished", extra={"event": "billing.checkout.finished", "user_id": str(user_id)})
     return True
@@ -501,13 +687,12 @@ async def apply_stripe_event(session: AsyncSession, event: dict[str, Any]) -> No
         billed = (found.get("parent") or {}).get("subscription_details") or {}
         if is_ours(billed):
             await _subscription_changed(session, billed["metadata"], billed["subscription"], "active")
-    elif kind == "charge.refunded" and found.get("refunded") and found.get("customer"):
+    elif kind == "charge.refunded" and found.get("customer"):
         user = (
             await session.execute(select(User.id).where(User.stripe_customer_id == found["customer"]))
         ).scalar_one_or_none()
         if user is not None:
-            await _cancel_paid_by(found["customer"], found, user)
-            await refresh(session, user)
+            await _refund(session, user, found["id"])
 
 
 async def _subscription_changed(
@@ -516,23 +701,19 @@ async def _subscription_changed(
     user_id = uuid.UUID(labels["app_user_id"])
     if status in stripe.OVER:
         # An account that is gone leaves this behind when it is deleted.
-        if not await refresh(session, user_id):
+        if not await _refresh_to_report(session, user_id):
             return
     elif not await _read_purchase(session, user_id, subscription_id):
         return
     if status in stripe.UNPAID + stripe.NEVER_PAID:
         # RevenueCat takes none of these.
         return
-    try:
-        await revenuecat.record_stripe_purchase(str(user_id), subscription_id)
-    except revenuecat.RevenueCatRefused:
-        # The payment has failed since, for instance. Sending the event again wouldn't help.
-        pass
+    await _report(session, user_id, subscription_id, patient=True)
 
 
 async def _read_purchase(session: AsyncSession, user_id: uuid.UUID, subscription_id: str) -> bool:
     """:func:`refresh`, cancelling a subscription whose account is gone. False then."""
-    if await refresh(session, user_id):
+    if await _refresh_to_report(session, user_id):
         return True
     # Paid while the account was being deleted. Nobody could cancel it from the app any more.
     await stripe.cancel(subscription_id)
@@ -648,7 +829,7 @@ async def withdraw(session: AsyncSession, user_id: uuid.UUID) -> None:
     )
     try:
         # Makes RevenueCat look at Stripe again.
-        await revenuecat.record_stripe_purchase(str(user_id), mine[0]["id"])
+        await _report(session, user_id, mine[0]["id"], patient=False)
     except BillingUnavailable:
         logger.warning(
             "RevenueCat wasn't told about a withdrawal",
@@ -708,6 +889,22 @@ async def accounts_to_recheck(session: AsyncSession) -> list[uuid.UUID]:
         .distinct()
     )
     return list(rows.scalars())
+
+
+async def untold(session: AsyncSession) -> list[tuple[uuid.UUID, str]]:
+    """Website subscriptions RevenueCat hasn't heard the latest of, and nobody is telling it. Longest first."""
+    if not billing_open():
+        return []
+    rows = await session.execute(
+        select(Subscription.user_id, Subscription.subscription_id)
+        .where(Subscription.untold_since < datetime.now(UTC) - UNTOLD_AFTER, Subscription.subscription_id.is_not(None))
+        .order_by(Subscription.untold_since)
+    )
+    return [(user_id, subscription_id) for user_id, subscription_id in rows.all()]
+
+
+async def report_again(session: AsyncSession, user_id: uuid.UUID, subscription_id: str) -> None:
+    await _report(session, user_id, subscription_id, patient=False)
 
 
 async def close_account(session: AsyncSession, user_id: uuid.UUID) -> None:

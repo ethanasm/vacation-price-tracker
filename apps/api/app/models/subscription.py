@@ -40,6 +40,18 @@ class Subscription(SQLModel, table=True):
     withdraw_until: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
+    #: Bought on the website: Stripe's id, and since when its money is given back. It never opens the app again after that.
+    subscription_id: str | None = Field(default=None, sa_column=Column(String(255), nullable=True))
+    refunded_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    #: When there was last something RevenueCat still has to be told, and until when somebody is telling it.
+    untold_since: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    telling_until: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     #: The newest webhook event applied. None when the row came from asking RevenueCat.
     last_event_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)

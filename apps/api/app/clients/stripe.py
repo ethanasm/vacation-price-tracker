@@ -165,6 +165,24 @@ async def last_payments(subscription_id: str) -> list[dict[str, str]]:
     return [{payment["type"]: payment[payment["type"]]} for payment in paid]
 
 
+async def charge(charge_id: str) -> dict[str, Any]:
+    return await _call("GET", f"charges/{charge_id}")
+
+
+async def given_back(subscription_id: str) -> bool:
+    """Whether the subscription's newest payment was refunded in full, or is disputed at the bank."""
+    for payment in await newest_payments(subscription_id):
+        if payment.get("charge"):
+            charges = [await charge(payment["charge"])]
+        elif payment.get("payment_intent"):
+            charges = (await _call("GET", "charges", {"payment_intent": payment["payment_intent"]}))["data"]
+        else:
+            continue
+        if any(found["refunded"] or found["disputed"] for found in charges):
+            return True
+    return False
+
+
 async def refund(payment: dict[str, str]) -> None:
     """Give all of it back. Given back already is fine."""
     try:
