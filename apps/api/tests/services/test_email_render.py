@@ -3,7 +3,9 @@
 import html as html_lib
 import re
 from decimal import Decimal
+from pathlib import Path
 
+from app.services import email_render
 from app.services.email_render import DigestTrip, render_daily_digest, render_health_digest
 from markupsafe import escape
 
@@ -160,7 +162,7 @@ def test_daily_digest_uses_wayfinding_palette_and_keeps_links_and_numbers():
     )
 
     _assert_wayfinding(html)
-    assert "Overpass" in html and "Arial" in html
+    assert "font-family:Arial" in html
     assert "#00794F" in html  # go green on the new price
     for expected in (
         'href="https://app.test/trips/abc"',
@@ -317,3 +319,12 @@ def test_every_shipped_html_template_autoescapes():
     assert names
     for name in names:
         assert _env.autoescape(name) is (not name.endswith(".txt.j2")), name
+
+
+def test_no_email_loads_anything_from_another_site():
+    """Opening an email must not tell a font or image host who read it."""
+    templates = sorted((Path(email_render.__file__).parents[1] / "templates" / "email").glob("*.html.j2"))
+    assert templates
+    for template in templates:
+        found = re.findall(r"<link\b|<img\b|<script\b|@import|url\(", template.read_text(), flags=re.IGNORECASE)
+        assert found == [], template.name

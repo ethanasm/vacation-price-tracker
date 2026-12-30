@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { contentSecurityPolicy, securityHeaders } from "../../security-headers.mjs";
+import { airlineLogoUrl } from "../lib/aurora";
 
 const WEB_ROOT = path.resolve(__dirname, "..", "..");
 
@@ -51,6 +52,12 @@ describe("security headers", () => {
     expect(headers.get("X-Frame-Options")).toBe("DENY");
     expect(directive(policy, "frame-ancestors")).toBe("frame-ancestors 'none'");
     expect(directive(policy, "script-src")).toBe("script-src 'self' 'unsafe-inline'");
+  });
+
+  it("loads pictures from the airline logo host and no other site", () => {
+    const logoHost = new URL(airlineLogoUrl("UA") ?? "").origin;
+
+    expect(directive(contentSecurityPolicy({}), "img-src")).toBe(`img-src 'self' data: blob: ${logoHost}`);
   });
 
   it("pins HTTPS in production only, and allows hot reload in dev only", () => {

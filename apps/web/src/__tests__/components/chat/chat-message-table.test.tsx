@@ -1,4 +1,4 @@
-/** Tables in assistant replies: the plugin that parses them, and how they are drawn. */
+/** Tables and pictures in assistant replies: how they are parsed and drawn. */
 import { render, screen } from "@testing-library/react";
 import type { Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -61,4 +61,12 @@ it("keeps a date on one line, wraps longer text, and keeps the column alignment"
   expect(screen.getByText("Price")).toHaveStyle({ textAlign: "right" });
   expect(screen.getByRole("cell", { name: "San Francisco to Berlin" })).not.toHaveClass("whitespace-nowrap");
   expect(screen.getByRole("cell", { name: "SFO to BER" })).not.toHaveClass("whitespace-nowrap");
+});
+
+it("shows a picture's description and never loads the picture", () => {
+  render(<ChatMessage message={message} />);
+  const { img: Img } = mockProps.components as Record<string, React.ElementType>;
+  const { container } = render(<Img src="https://tracker.example/p.png?trip=1" alt="Hotel pool" />);
+  expect(container).toHaveTextContent("Hotel pool");
+  expect(container.innerHTML).not.toContain("tracker.example");
 });
