@@ -457,11 +457,13 @@ async def test_a_refund_ends_access_and_the_subscription(test_session, wire):
 @pytest.mark.parametrize(("whole", "state"), [(True, "ended"), (False, "subscribed")])
 async def test_a_refund_made_in_stripe_cancels_what_it_paid_for(test_session, wire, whole, state):
     user = await _payer(test_session, wire, _web("sub_refunded", status="active"))
-    charge = {"refunded": whole, "customer": "cus_1", "created": int((NOW - DAY).timestamp()) - 9}
+    wire.invoices = [_invoice(499)]
+    charge = {"id": "ch_1", "payment_intent": "pi_1", "refunded": whole, "customer": "cus_1"}
     await billing.apply_stripe_event(test_session, _event("charge.refunded", charge))
     assert await _state(test_session, user) == state
     # The old charge is no reason to end what was bought since.
     wire.stripe_subscriptions = [_web("sub_since", status="active", started=NOW)]
+    wire.invoices[0]["payments"]["data"][0]["payment"]["payment_intent"] = "pi_2"
     await billing.apply_stripe_event(test_session, _event("charge.refunded", charge))
     assert await _state(test_session, user) == "subscribed"
 
@@ -473,6 +475,52 @@ async def test_a_refund_from_apple_ends_access(test_session, wire):
     await billing.refresh(test_session, user.id)
     row = (await _rows(test_session, user))["app_store"]
     assert (await _state(test_session, user), row.will_renew, row.payment_failed_at) == ("ended", False, None)
+
+
+async def test_one_store_is_read_while_the_other_is_down(test_session, wire):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.stripe_subscriptions, wire.checkouts["cs_1"] = [_web()], _paid(user)
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought(kind="normal", ends=NOW + 9 * DAY)}
+    wire.down.add("api.revenuecat.com")
+    # Someone who just paid by card gets in, and a card that fails locks.
+    assert await billing.finish_checkout(test_session, "cs_1", user.id)
+    assert await _state(test_session, user) == "trial"
+    wire.stripe_subscriptions = [_web(status="past_due")]
+    with pytest.raises(BillingUnavailable):
+        await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "ended"
+    with pytest.raises(BillingUnavailable):
+        await billing.start_checkout(test_session, user.id)
+    # Apple's word counts while Stripe is down, and the website's row stays as it was.
+    wire.down = {"api.stripe.com"}
+    with pytest.raises(BillingUnavailable):
+        await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "subscribed"
+    assert (await _rows(test_session, user))["stripe"].payment_failed_at is not None
+
+
+async def test_an_apple_payment_nobody_lists_any_more_stops_counting_as_open(test_session, wire):
+    user = await _user(test_session)
+    row = Subscription(
+        user_id=user.id, store="app_store", product_id="vpt_monthly", is_trial=False,
+        period_started_at=NOW - 91 * DAY, expires_at=NOW - 61 * DAY, payment_failed_at=NOW - 59 * DAY,
+    )  # fmt: skip
+    test_session.add(row)
+    await test_session.commit()
+    with pytest.raises(PaymentToFix):
+        await billing.start_checkout(test_session, user.id)
+    row.payment_failed_at = NOW - 60 * DAY
+    await test_session.commit()
+    assert await billing.start_checkout(test_session, user.id)
+
+
+async def test_a_second_web_subscription_has_its_own_country(test_session, wire):
+    user = await _subscriber(test_session, wire, country="US", currency="usd")
+    await billing.refresh(test_session, user.id)
+    assert (await _rows(test_session, user))["stripe"].country == "US"
+    wire.stripe_subscriptions = [_web("sub_2", started=NOW)]
+    await billing.refresh(test_session, user.id)
+    assert (await _rows(test_session, user))["stripe"].country is None
 
 
 async def test_an_outage_keeps_subscribers_in_for_a_day(test_session, wire):

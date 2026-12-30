@@ -48,8 +48,6 @@ RECHECK_AFTER = timedelta(hours=20)
 RECHECK_UNTIL = timedelta(days=2)
 #: A payment page closes after a day. A subscription that began later than this after it wasn't bought there.
 CHECKOUT_LASTS = timedelta(days=2)
-#: A subscription begins a little before its first charge, or a little after.
-CHARGE_FOLLOWS = timedelta(hours=1)
 #: Apple tries a failed renewal again for 60 days, then gives up.
 APPLE_RETRIES = timedelta(days=60)
 #: Apple's "Hide My Email" addresses only deliver mail from senders registered with Apple.
@@ -151,6 +149,9 @@ def _apply_stripe(row: Subscription, found: dict[str, Any], *, now: datetime) ->
         expires = min(starts, now)
     else:
         expires = min(ends, stops) if stops else ends
+    if as_utc(row.period_started_at) < _stamp(found["start_date"]) - timedelta(minutes=1):
+        # Another subscription than the one saved, perhaps bought from another address.
+        row.country = None
     row.product_id = item["price"]["id"]
     row.currency = found["currency"] if found["currency"] in plans.PRICES else None
     row.is_trial = trial_ends is not None and expires <= trial_ends
@@ -218,17 +219,31 @@ def _apply_missing(row: Subscription, *, now: datetime, moved_away: bool) -> Non
     nothing_to_pay = row.store == "stripe" and row.payment_failed_at is not None
     if transferred or nothing_to_pay:
         _end(row, now)
+    elif row.payment_failed_at is not None and now >= as_utc(row.payment_failed_at) + APPLE_RETRIES:
+        row.payment_failed_at = None
+        row.will_renew = False
 
 
 async def _cancel_refunded(customer: str, before: datetime, user_id: uuid.UUID) -> None:
     """A refund doesn't stop the next charge, so the subscription goes too. One bought since stays."""
     for found in await stripe.subscriptions(customer):
         if found["created"] <= before.timestamp():
-            await stripe.cancel(found["id"])
-            logger.info(
-                "Cancelled a refunded subscription",
-                extra={"event": "billing.refund.cancelled", "user_id": str(user_id)},
-            )
+            await _cancel_one_refunded(found["id"], user_id)
+
+
+async def _cancel_paid_by(customer: str, charge: dict[str, Any], user_id: uuid.UUID) -> None:
+    """The same, for the subscription whose newest payment was this ``charge``."""
+    for found in await stripe.subscriptions(customer):
+        paid_by = [value for payment in await stripe.last_payments(found["id"]) for value in payment.values()]
+        if charge["id"] in paid_by or charge.get("payment_intent") in paid_by:
+            await _cancel_one_refunded(found["id"], user_id)
+
+
+async def _cancel_one_refunded(subscription_id: str, user_id: uuid.UUID) -> None:
+    await stripe.cancel(subscription_id)
+    logger.info(
+        "Cancelled a refunded subscription", extra={"event": "billing.refund.cancelled", "user_id": str(user_id)}
+    )
 
 
 async def refresh(
@@ -242,15 +257,44 @@ async def refresh(
     that another account has it now.
 
     Raises:
-        BillingUnavailable: RevenueCat or Stripe could not be asked. Nothing is changed.
+        BillingUnavailable: RevenueCat or Stripe could not be asked. What the other one said is saved.
     """
     # Locked before reading, so that the newest answer is the one saved last.
     user = await _locked_user(session, user_id)
     if user is None:
         await session.rollback()
         return False
-    reported = await revenuecat.subscriptions(str(user_id))
-    web = await _from_stripe(user.stripe_customer_id, reported, user_id) if user.stripe_customer_id else None
+    # Each store's news counts without the other's: an outage at RevenueCat locks out nobody who pays by card.
+    unread: set[str] = set()
+    reported: dict[str, dict[str, Any]] = {}
+    web = None
+    try:
+        reported = await revenuecat.subscriptions(str(user_id))
+    except BillingUnavailable:
+        unread.add("app_store")
+    try:
+        web = await _from_stripe(user.stripe_customer_id, reported, user_id) if user.stripe_customer_id else None
+    except BillingUnavailable:
+        unread.add("stripe")
+    await _save(session, user, reported, web, unread, event_at=event_at, moved_away=moved_away)
+    await session.commit()
+    if unread:
+        raise BillingUnavailable()
+    return True
+
+
+async def _save(
+    session: AsyncSession,
+    user: User,
+    reported: dict[str, dict[str, Any]],
+    web: dict[str, Any] | None,
+    unread: set[str],
+    *,
+    event_at: datetime | None,
+    moved_away: bool,
+) -> None:
+    """Write what the stores said. Rows of an ``unread`` store stay as they are."""
+    user_id = user.id
     stored = await session.execute(select(Subscription).where(Subscription.user_id == user_id))
     rows = {(row.store, row.sandbox): row for row in stored.scalars()}
     now = datetime.now(UTC)
@@ -277,12 +321,11 @@ async def refresh(
         _apply_stripe(row_for("stripe", not web["livemode"]), web, now=now)
         await remember_trial(session, user, _stamp(web["start_date"]))
     for key in rows.keys() - seen:
-        _apply_missing(rows[key], now=now, moved_away=moved_away)
+        if key[0] not in unread:
+            _apply_missing(rows[key], now=now, moved_away=moved_away)
     if event_at is not None:
         for row in rows.values():
             row.last_event_at = max(event_at, as_utc(row.last_event_at)) if row.last_event_at else event_at
-    await session.commit()
-    return True
 
 
 # --- Buying on the website --------------------------------------------------------
@@ -410,8 +453,12 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
         return False
     if checkout.get("status") != "complete" or not checkout.get("subscription"):
         return False
-    if not await _read_purchase(session, user_id, checkout["subscription"]):
-        return False
+    try:
+        if not await _read_purchase(session, user_id, checkout["subscription"]):
+            return False
+    except BillingUnavailable:
+        # Stripe may have answered and only RevenueCat not. What was saved decides.
+        pass
     if not await _has_purchase(session, user_id, since=datetime.fromtimestamp(checkout["created"], UTC)):
         logger.error(
             "Stripe doesn't list a finished checkout",
@@ -456,7 +503,7 @@ async def apply_stripe_event(session: AsyncSession, event: dict[str, Any]) -> No
             await session.execute(select(User.id).where(User.stripe_customer_id == found["customer"]))
         ).scalar_one_or_none()
         if user is not None:
-            await _cancel_refunded(found["customer"], _stamp(found["created"]) + CHARGE_FOLLOWS, user)
+            await _cancel_paid_by(found["customer"], found, user)
             await refresh(session, user)
 
 

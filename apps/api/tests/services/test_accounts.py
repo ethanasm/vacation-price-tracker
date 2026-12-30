@@ -132,6 +132,17 @@ async def test_a_failed_payment_leaves_only_the_paid_days(test_session):
 
 
 @pytest.mark.asyncio
+async def test_one_store_still_trying_to_charge_is_listed_beside_the_one_that_runs(test_session):
+    await _switch_on(test_session)
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=-9), failed=True, store="stripe")
+    assert await accounts.running_subscriptions(test_session, user.id) == []
+    await _subscribe(test_session, user, ends_in=timedelta(days=9))
+    listed = await accounts.running_subscriptions(test_session, user.id)
+    assert [row.store for row in listed] == ["app_store", "stripe"]
+
+
+@pytest.mark.asyncio
 async def test_a_subscription_to_fix_is_shown_before_one_that_ended_later(test_session):
     await _switch_on(test_session)
     user = await _user(test_session)

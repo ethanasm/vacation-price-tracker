@@ -46,7 +46,7 @@ function WebsiteFix() {
   const { opening, openPortal } = useBillingPortal();
   return (
     <>
-      <p className="mt-3">Update how you pay and your trips open again.</p>
+      <p className="mt-3">Your trips open again once it&apos;s paid.</p>
       <Button className="mt-4 w-full" onClick={openPortal} disabled={opening}>
         {opening ? "Opening…" : "Fix payment"}
       </Button>

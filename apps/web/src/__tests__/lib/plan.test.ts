@@ -84,6 +84,11 @@ describe("subscriptionText", () => {
     [{ will_renew: false }, "Subscribed", "Ends on January 13, 2027. You cancelled, so it won't renew."],
     [{ is_trial: true }, "Free trial", "Free until January 13, 2027. Then $4.99 a month, unless you cancel before then."],
     [{ is_trial: true, will_renew: false }, "Free trial", "Ends on January 13, 2027. You cancelled, so you won't be charged."],
+    [
+      { payment_failed: true, until: "2026-01-01T00:00:00Z" },
+      "Payment problem",
+      "The last payment didn't go through. Fix or cancel it there.",
+    ],
     [{ payment_failed: true }, "Payment problem", "The last payment didn't go through. Fix it by January 13, 2027 or your trips close until it's paid."],
   ])("%j", (change, title, detail) => {
     expect(subscriptionText({ ...RUNNING, ...change }, money(4.99, "usd"), NOW, DATES)).toEqual({ title, detail });

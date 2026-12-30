@@ -126,10 +126,16 @@ async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uu
 
 
 async def running_subscriptions(session: AsyncSession, user_id: uuid.UUID) -> list[Subscription]:
-    """The account's subscriptions that open the app now: two when it pays in both stores."""
+    """The account's subscriptions that open the app now: two when it pays in both stores.
+
+    Beside a running one, one with a failed payment too: that store may still charge for it.
+    """
     now = datetime.now(UTC)
     rows = await session.execute(select(Subscription).where(Subscription.user_id == user_id))
-    running = [row for row in rows.scalars() if _counts(row) and paid_until(row, now) > now]
+    counted = [row for row in rows.scalars() if _counts(row)]
+    if not any(paid_until(row, now) > now for row in counted):
+        return []
+    running = [row for row in counted if paid_until(row, now) > now or row.payment_failed_at is not None]
     return sorted(running, key=lambda row: row.store)
 
 

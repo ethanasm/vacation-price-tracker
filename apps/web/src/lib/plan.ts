@@ -158,7 +158,11 @@ export function subscriptionText(
   if (subscription.payment_failed) {
     return {
       title: "Payment problem",
-      detail: `The last payment didn't go through. Fix it by ${until} or your trips close until it's paid.`,
+      // Its days are over when the other store is what keeps the app open.
+      detail:
+        Date.parse(subscription.until) > now
+          ? `The last payment didn't go through. Fix it by ${until} or your trips close until it's paid.`
+          : "The last payment didn't go through. Fix or cancel it there.",
     };
   }
   if (subscription.is_trial) {

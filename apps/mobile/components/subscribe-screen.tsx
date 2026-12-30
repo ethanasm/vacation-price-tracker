@@ -117,7 +117,7 @@ function OfferCard({
     },
     enabled: sells,
   });
-  if (item.data) return <Buy plan={plan} now={now} item={item.data} onBought={onBought} />;
+  if (sells && item.data) return <Buy plan={plan} now={now} item={item.data} onBought={onBought} />;
 
   if (sells) {
     // No price until Apple has said it: it differs by country.
@@ -141,7 +141,7 @@ function OfferCard({
       </>
     );
   } else if (failedAt === 'stripe') {
-    rest = <Body>You subscribed on the website. Fix the payment there and your trips open again.</Body>;
+    rest = <Body>You subscribed on the website. Fix the payment there, and your trips open again once it’s paid.</Body>;
   }
   return (
     <>

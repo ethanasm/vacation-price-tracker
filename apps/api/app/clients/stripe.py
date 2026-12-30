@@ -24,9 +24,9 @@ API = "https://api.stripe.com/v1"
 API_VERSION = "2026-12-16.endive"
 APP = "vpt"
 TIMEOUT_SECONDS = 15.0
-#: Subscriptions in these states can still charge someone.
+#: Only these open the app.
 RUNNING = ("trialing", "active")
-#: Running once, and waiting for a payment.
+#: Running once, and waiting for a payment, which Stripe may still take.
 UNPAID = ("past_due", "unpaid", "paused")
 #: Nothing more can happen to these.
 OVER = ("canceled", "incomplete_expired")
