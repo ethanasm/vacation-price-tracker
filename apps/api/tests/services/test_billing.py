@@ -1527,3 +1527,17 @@ def test_it_refuses_to_start_with_mismatched_billing_settings(changes, complaint
     with pytest.raises(ValueError, match=complaint) as refused:
         Settings(**values)
     assert "rk_" not in str(refused.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("places", "level"), [(2, "INFO"), (1, "WARNING")])
+async def test_a_test_purchase_in_production_is_reported(test_session, wire, monkeypatch, caplog, places, level):
+    caplog.set_level("INFO")
+    monkeypatch.setattr(plans, "TEST_PURCHASE_ACCOUNTS", places)
+    user = await _user(test_session)
+    wire.reported = {str(user.id): {"vpt_monthly": _bought(is_sandbox=True)}}
+    await billing.refresh(test_session, user.id)
+    monkeypatch.setattr(settings, "environment", "production")
+    await billing.refresh(test_session, user.id)
+    (said,) = [r for r in caplog.records if getattr(r, "event", "") == "billing.test_purchase"]
+    assert (said.levelname, said.accounts, said.full) == (level, 1, places == 1)

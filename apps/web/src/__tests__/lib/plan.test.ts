@@ -69,6 +69,7 @@ describe("offer", () => {
   it("tells Apple's customers to cancel a day earlier", () => {
     expect(offer(PLAN, NOW, DATES).terms[1].what).toContain("unless you cancel before then");
     expect(offer(PLAN, NOW, { ...DATES, apple: true }).terms[1].what).toContain("at least 24 hours before");
+    expect(offer(PLAN, NOW, { ...DATES, apple: true }).terms[2].what).toContain("at least 24 hours before");
   });
 
   it("uses the store's own price and trial when given", () => {

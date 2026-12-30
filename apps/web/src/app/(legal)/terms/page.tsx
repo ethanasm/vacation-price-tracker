@@ -75,7 +75,8 @@ export default function TermsPage() {
         </li>
         <li>
           <strong>Cancelling.</strong> Cancel at any time from Settings, or with Apple if you
-          subscribed in the iPhone app. You keep access until the end of the time you paid for.
+          subscribed in the iPhone app. Apple needs at least 24 hours before the next payment,
+          or it still takes that one. You keep access until the end of the time you paid for.
         </li>
         <li>
           <strong>Who takes the payment.</strong> On the website, Link (part of Stripe) sells the

@@ -75,8 +75,9 @@ export default function SupportPage() {
       <p>
         Where you bought it. In <strong>Settings</strong>, <strong>Manage subscription</strong> opens the right page:
         ours for one bought on the website, Apple&apos;s for one bought in the iPhone app. If you
-        cancel, it runs until the day you have paid for, or until your free trial ends. Your trips
-        and their price history are saved for when you come back.
+        cancel, it runs until the day you have paid for, or until your free trial ends. With
+        Apple, cancel at least 24 hours before that day, or the next payment is still taken. Your
+        trips and their price history are saved for when you come back.
       </p>
 
       <h2>Can I get my money back?</h2>
