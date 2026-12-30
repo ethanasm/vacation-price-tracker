@@ -524,7 +524,7 @@ async def _subscription_changed(
         # RevenueCat takes none of these.
         return
     try:
-        await revenuecat.record_stripe_purchase(str(user_id), subscription_id)
+        await revenuecat.record_stripe_purchase(str(user_id), subscription_id, patient=True)
     except revenuecat.RevenueCatRefused:
         # The payment has failed since, for instance. Sending the event again wouldn't help.
         pass

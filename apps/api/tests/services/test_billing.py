@@ -797,6 +797,33 @@ async def test_finishing_does_not_wait_for_revenuecat_to_hear_of_it(test_session
         await billing.finish_checkout(test_session, "cs_1", user.id)
 
 
+@pytest.mark.parametrize("status", [409, 429])
+async def test_two_reports_of_a_purchase_at_once_are_both_heard(test_session, wire, monkeypatch, status):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.checkouts["cs_1"], wire.stripe_subscriptions = _paid(user), [_web()]
+    busy = {("POST", "receipts"): (status, {})}
+    wire.fail |= busy
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 2:
+            wire.fail.clear()
+
+    monkeypatch.setattr(revenuecat.asyncio, "sleep", sleep)
+    # The buyer is looking at the page, and isn't kept waiting.
+    assert await billing.finish_checkout(test_session, "cs_1", user.id)
+    assert waits == [] and len(wire.sent("POST", "receipts")) == 1
+    created = _event("customer.subscription.created", _labelled(user))
+    await billing.apply_stripe_event(test_session, created)
+    assert waits == [1, 3] and len(wire.sent("POST", "receipts")) == 4
+    # Still busy after that: Stripe sends the event again.
+    wire.fail |= busy
+    with pytest.raises(BillingUnavailable):
+        await billing.apply_stripe_event(test_session, created)
+    assert len(wire.sent("POST", "receipts")) == 7
+
+
 async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkeypatch):
     user = await _user(test_session)
     with pytest.raises(NoSubscriptionToManage):

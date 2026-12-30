@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 from typing import Any
@@ -16,10 +17,17 @@ logger = logging.getLogger(__name__)
 
 API = "https://api.revenuecat.com/v1"
 TIMEOUT_SECONDS = 15.0
+# A purchase reported twice at once: RevenueCat takes one and turns the other away.
+BUSY = (409, 429)
+BUSY_WAITS_SECONDS = (1, 3)
 
 
 class RevenueCatRefused(BillingUnavailable):
     """RevenueCat answered, and said no. Asking the same again won't help."""
+
+
+class RevenueCatBusy(BillingUnavailable):
+    """RevenueCat is still working on this, or was asked too often. A moment later it answers."""
 
 
 async def _call(
@@ -40,6 +48,8 @@ async def _call(
         )
         if response.status_code == 400:
             raise RevenueCatRefused()
+        if response.status_code in BUSY:
+            raise RevenueCatBusy()
         raise BillingUnavailable()
     return response
 
@@ -53,15 +63,26 @@ async def subscriptions(user_id: str) -> dict[str, dict[str, Any]]:
         raise BillingUnavailable() from exc
 
 
-async def record_stripe_purchase(user_id: str, subscription_id: str) -> None:
-    """Tell RevenueCat about a web purchase. It ignores the ones nobody reports, which keeps the four apps apart."""
-    await _call(
-        "POST",
-        "receipts",
-        key=settings.revenuecat_stripe_public_key,
-        headers={"X-Platform": "stripe"},
-        json={"app_user_id": user_id, "fetch_token": subscription_id},
-    )
+async def record_stripe_purchase(user_id: str, subscription_id: str, *, patient: bool = False) -> None:
+    """Tell RevenueCat about a web purchase. It ignores the ones nobody reports, which keeps the four apps apart.
+
+    Stripe sends two events about a new purchase at once, so two reports of it often meet.
+    ``patient`` tries again when that happens. Without it nobody is kept waiting.
+    """
+    for wait in (*(BUSY_WAITS_SECONDS if patient else ()), None):
+        try:
+            await _call(
+                "POST",
+                "receipts",
+                key=settings.revenuecat_stripe_public_key,
+                headers={"X-Platform": "stripe"},
+                json={"app_user_id": user_id, "fetch_token": subscription_id},
+            )
+            return
+        except RevenueCatBusy:
+            if wait is None:
+                raise
+            await asyncio.sleep(wait)
 
 
 async def delete_customer(user_id: str) -> None:
