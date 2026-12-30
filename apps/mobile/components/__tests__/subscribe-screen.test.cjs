@@ -279,4 +279,13 @@ it('thanks nobody for a fixed payment or an account that was open', async () => 
   r = await render(Both);
   await lock(false);
   assert.doesNotMatch(words(r), /Thanks for/);
+  // Let in for free.
+  api.getPlan = async () => PLAN;
+  r = await render(Both);
+  await lock(true);
+  api.getPlan = async () => ({ ...PLAN, state: 'free' });
+  await lock(false);
+  await TestRenderer.act(async () => queries.setQueryData(['plan'], TRIAL));
+  await settle();
+  assert.doesNotMatch(words(r), /Thanks for/);
 });

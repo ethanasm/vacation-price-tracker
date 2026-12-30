@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../lib/api";
@@ -22,7 +22,9 @@ export function ThankYou() {
   const pathname = usePathname();
   const [text, setText] = useState<ThankYouText | null>(null);
   const [open, setOpen] = useState(false);
-  const openFor = user && !user.locked ? user.id : null;
+  const done = useRef<HTMLButtonElement>(null);
+  // Not over the page that is still asking Stripe.
+  const openFor = user && !user.locked && pathname !== "/trips/subscribed" ? user.id : null;
 
   useEffect(() => {
     if (!openFor || !expectsThanks(openFor)) return;
@@ -31,7 +33,8 @@ export function ThankYou() {
       (plan) => {
         if (left) return;
         forgetThanks();
-        const thanks = thankYou(plan, Date.now());
+        // Bought on an iPhone instead: the app there has said it.
+        const thanks = plan.store === "stripe" ? thankYou(plan, Date.now()) : null;
         setText(thanks);
         setOpen(thanks !== null);
       },
@@ -46,14 +49,24 @@ export function ThankYou() {
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md rounded-[var(--wf-radius-panel)]">
+      <AlertDialogContent
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-[var(--wf-radius-panel)]"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          done.current?.focus();
+        }}
+      >
         <AlertDialogHeader className="text-left">
           <AlertDialogTitle>{text?.title}</AlertDialogTitle>
-          <AlertDialogDescription className="text-[var(--wf-ink)]">{text?.next}</AlertDialogDescription>
-          <p className="text-[15px] text-[var(--wf-muted)]">{text?.where}</p>
+          <AlertDialogDescription asChild>
+            <div className="grid gap-2">
+              <p className="text-[var(--wf-ink)]">{text?.next}</p>
+              <p>{text?.where}</p>
+            </div>
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogAction>Done</AlertDialogAction>
+          <AlertDialogAction ref={done}>Done</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

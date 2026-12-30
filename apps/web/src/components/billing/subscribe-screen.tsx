@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -46,15 +46,10 @@ async function openIfPaid(refreshUser: () => Promise<boolean>): Promise<boolean>
 /** Never a new subscription: Stripe is still trying to charge for this one. */
 function WebsiteFix() {
   const { opening, openPortal } = useBillingPortal();
-  const fix = () => {
-    // Paying what was owed is not subscribing.
-    forgetThanks();
-    void openPortal();
-  };
   return (
     <>
       <p className="mt-3">Your trips open again once it&apos;s paid.</p>
-      <Button className="mt-4 w-full" onClick={fix} disabled={opening}>
+      <Button className="mt-4 w-full" onClick={openPortal} disabled={opening}>
         {opening ? "Opening…" : "Fix payment"}
       </Button>
     </>
@@ -81,9 +76,10 @@ function Checkout({ text, currency, onRefused }: Readonly<{ text: Offer; currenc
 
   const start = async () => {
     setStarting(true);
-    if (user) expectThanks(user.id);
     try {
-      redirectTo(await api.billing.checkout());
+      const page = await api.billing.checkout();
+      if (user) expectThanks(user.id);
+      redirectTo(page);
     } catch (error) {
       setStarting(false);
       if (error instanceof ApiError && error.status === 409) {
@@ -163,6 +159,11 @@ export function SubscribeScreen() {
   const { user, logout, refreshUser } = useAuth();
   const { plan, failed, reload } = usePlan();
   const [checking, setChecking] = useState(false);
+  const owes = plan?.payment_failed;
+  useEffect(() => {
+    // Paying what was owed is not subscribing.
+    if (owes) forgetThanks();
+  }, [owes]);
   const router = useRouter();
 
   const checkAgain = async () => {

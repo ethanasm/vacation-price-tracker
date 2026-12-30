@@ -387,6 +387,7 @@ describe("ThankYou", () => {
     const second = render(page);
     expect(await screen.findByRole("alertdialog", { name: "Thanks for subscribing" })).toBeInTheDocument();
     expect(screen.getByText(/Your first payment is on January 13, 2099, unless you cancel before then/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     second.unmount();
@@ -411,11 +412,34 @@ describe("ThankYou", () => {
     portal.mockResolvedValue("https://billing.example");
     plan.mockResolvedValue({ ...PLAN, state: "ended", payment_failed: true, store: "stripe" });
     const { unmount } = render(<SubscribeScreen />);
-    await userEvent.click(await screen.findByRole("button", { name: "Fix payment" }));
+    await screen.findByRole("button", { name: "Fix payment" });
     unmount();
     unlocked();
     plan.mockClear();
     render(page);
+    expect(plan).not.toHaveBeenCalled();
+  });
+
+  it("leaves it to the iPhone app when the subscription was bought there after all", async () => {
+    await subscribe();
+    unlocked();
+    plan.mockResolvedValue({ ...TRIAL, store: "app_store" });
+    render(page);
+    await waitFor(() => expect(localStorage).toHaveLength(0));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("forgets a payment page nobody paid on, and waits for the page that checks the payment", async () => {
+    await subscribe();
+    unlocked();
+    plan.mockClear();
+    mockPath = "/trips/subscribed";
+    const { unmount } = render(page);
+    unmount();
+    mockPath = "/trips";
+    const later = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 86_400_000);
+    render(page);
+    later.mockRestore();
     expect(plan).not.toHaveBeenCalled();
   });
 

@@ -1,11 +1,11 @@
 import React from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useApiClient } from '@/lib/api/provider';
 import type { CurrentUser } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth';
 import { thankYou, type Plan } from '@/lib/plan';
-import { followLock, type Lock } from '@/lib/thanks';
+import { followLock, isOpen, type Lock } from '@/lib/thanks';
 import { useTheme } from '@/lib/theme';
 import { Button } from './aurora';
 import { GlassSurface } from './aurora/glass-surface';
@@ -28,6 +28,7 @@ export function ThankYou(): React.JSX.Element | null {
     const next = followLock(lock.current, user?.id, me?.locked, plan);
     lock.current = next.lock;
     if (next.thank && user) setThanked({ userId: user.id, now: Date.now() });
+    else if (me?.locked || (plan && isOpen(plan) && !thankYou(plan, 0))) setThanked(null);
   }, [user, me?.locked, plan]);
 
   // Until the plan has been read again it still says locked, and there is nothing to show.
@@ -41,11 +42,14 @@ export function ThankYou(): React.JSX.Element | null {
           testID="thank-you"
           style={[styles.dialog, { borderColor: c.ink, borderRadius: tokens.radius.panel }]}
         >
-          <Text accessibilityRole="header" style={{ color: c.ink, fontFamily: tokens.font[800], fontSize: 22 }}>
-            {text.title}
-          </Text>
-          <Text style={[styles.text, { color: c.ink, fontFamily: tokens.font[500] }]}>{text.next}</Text>
-          <Text style={[styles.text, { color: c.muted, fontFamily: tokens.font[500] }]}>{text.where}</Text>
+          {/* The largest text sizes don't fit on the screen, and Done has to. */}
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.words}>
+            <Text accessibilityRole="header" style={{ color: c.ink, fontFamily: tokens.font[800], fontSize: 22 }}>
+              {text.title}
+            </Text>
+            <Text style={[styles.text, { color: c.ink, fontFamily: tokens.font[500] }]}>{text.next}</Text>
+            <Text style={[styles.text, { color: c.muted, fontFamily: tokens.font[500] }]}>{text.where}</Text>
+          </ScrollView>
           <Button label="Done" onPress={done} testID="thank-you-done" />
         </GlassSurface>
       </View>
@@ -55,6 +59,8 @@ export function ThankYou(): React.JSX.Element | null {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  dialog: { width: '100%', maxWidth: 420, borderWidth: 2, padding: 20, gap: 12 },
+  dialog: { width: '100%', maxWidth: 420, maxHeight: '100%', borderWidth: 2, padding: 20, gap: 12 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  words: { gap: 12 },
   text: { fontSize: 15, lineHeight: 21.5 },
 });

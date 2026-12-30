@@ -22,6 +22,8 @@ test('a locked account that opens is thanked', () => {
 
 test('nobody else is', () => {
   assert.equal(thanks(['u1', false, plan('trial')]), false);
+  // Whether a payment failed isn't known yet.
+  assert.equal(thanks(['u1', true], ['u1', false]), false);
   assert.equal(thanks(['u1', true, plan('new')], [undefined, undefined], ['u2', false]), false);
   assert.equal(thanks(['u1', true, plan('new')], ['u2', false]), false);
   assert.equal(thanks(['u1', true, plan('ended', true)], ['u1', true, plan('subscribed')], ['u1', false]), false);
