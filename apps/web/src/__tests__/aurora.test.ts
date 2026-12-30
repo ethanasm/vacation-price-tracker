@@ -1,6 +1,6 @@
+import { AIRLINE_NAMES, airlineLogoUrl } from "@/lib/airlines";
 import {
   airlineChip,
-  airlineLogoUrl,
   operatingCarriers,
   multiCarrierSubtitle,
   stopsBadge,
@@ -37,11 +37,17 @@ describe("airlineChip", () => {
 });
 
 describe("airlineLogoUrl", () => {
-  it("maps corpus carriers to the Kiwi CDN square logo", () => {
-    expect(airlineLogoUrl("AS")).toBe("https://images.kiwi.com/airlines/64x64/AS.png");
-    expect(airlineLogoUrl(" ua ")).toBe("https://images.kiwi.com/airlines/64x64/UA.png");
+  it("asks Logo.dev for the airline's logo by its website, and for an error when there is none", () => {
+    const url = new URL(airlineLogoUrl(" ua ") ?? "");
+    expect(url.origin + url.pathname).toBe("https://img.logo.dev/united.com");
+    expect(url.searchParams.get("fallback")).toBe("404");
+    // Logo.dev's public key. The secret one starts with sk_.
+    expect(url.searchParams.get("token")).toMatch(/^pk_/);
   });
-  it("returns null outside the corpus (the CDN 200s a placeholder for unknown codes)", () => {
+  it("covers every airline we can name", () => {
+    expect(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code))).toEqual([]);
+  });
+  it("returns null for an airline we don't know", () => {
     expect(airlineLogoUrl("ZZ")).toBeNull();
     expect(airlineLogoUrl("")).toBeNull();
     expect(airlineLogoUrl(null)).toBeNull();

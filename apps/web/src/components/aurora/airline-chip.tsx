@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { airlineChip, airlineLogoUrl } from "@/lib/aurora";
+import { airlineLogoUrl } from "@/lib/airlines";
+import { airlineChip } from "@/lib/aurora";
 import styles from "./airline-chip.module.css";
 
 /**
- * One chip: the carrier's real logo when the code is in the logo corpus
+ * One chip: the carrier's real logo when we know the airline
  * (see airlineLogoUrl), falling back to the monogram for unknown
  * carriers or when the image fails to load. The logo sits on a light tile
  * so colored marks stay legible in dark mode; the monogram is ink on surface.

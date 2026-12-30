@@ -109,7 +109,7 @@ describe("privacy page", () => {
     const services = within(
       screen.getByRole("heading", { name: "Services that receive your data" }).parentElement as HTMLElement,
     );
-    for (const name of [/Google \(sign-in\)/, /Groq/, /Langfuse/, /SearchApi \(prices\)/, /Stripe and Link/, /RevenueCat/, /Apple \(payments/, /Resend/, /Expo, Apple and Google/, /Axiom/, /Google Cloud \(hosting\)/, /Cloudflare/, /Kiwi\.com \(airline logos\)/]) {
+    for (const name of [/Google \(sign-in\)/, /Groq/, /Langfuse/, /SearchApi \(prices\)/, /Stripe and Link/, /RevenueCat/, /Apple \(payments/, /Resend/, /Expo, Apple and Google/, /Axiom/, /Google Cloud \(hosting\)/, /Cloudflare/, /Logo\.dev \(airline logos\)/]) {
       expect(services.getAllByText(name).length).toBeGreaterThan(0);
     }
   });
@@ -197,5 +197,7 @@ describe("LegalLinks", () => {
     expect(within(nav).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
     expect(within(nav).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(within(nav).getByRole("link", { name: "Delete account" })).toHaveAttribute("href", "/account-deletion");
+    // Logo.dev's free plan requires it.
+    expect(within(nav).getByRole("link", { name: "Logos provided by Logo.dev" })).toHaveAttribute("href", "https://logo.dev");
   });
 });

@@ -20,6 +20,10 @@ export function LegalLinks({ className }: Readonly<{ className?: string }>) {
           {label}
         </Link>
       ))}
+      {/* Logo.dev's free plan requires this link on a page anyone can open. */}
+      <a href="https://logo.dev" className="underline underline-offset-4">
+        Logos provided by Logo.dev
+      </a>
     </nav>
   );
 }

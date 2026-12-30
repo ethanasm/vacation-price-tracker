@@ -7,6 +7,7 @@ const TestRenderer = require('react-test-renderer');
 
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { StatusChip } = require('../aurora/status-chip.tsx');
+const { airlineLogoUrl } = require('../../lib/airlines.ts');
 const { AirlineChip, AirlineChipPair } = require('../aurora/airline-chip.tsx');
 const { SegmentedControl } = require('../aurora/segmented-control.tsx');
 
@@ -33,15 +34,15 @@ describe('AirlineChipPair', () => {
     const r = render(React.createElement(AirlineChipPair, { codes: ['UA', 'AS'] }));
     const uris = r.root.findAllByType('rn-image').map((n) => n.props.source?.uri);
     assert.deepEqual(uris, [
-      'https://images.kiwi.com/airlines/64x64/UA.png',
-      'https://images.kiwi.com/airlines/64x64/AS.png',
+      airlineLogoUrl('UA'),
+      airlineLogoUrl('AS'),
     ]);
   });
-  it('AirlineChip renders the corpus carrier logo', () => {
+  it('AirlineChip renders the logo of an airline we know', () => {
     const r = render(React.createElement(AirlineChip, { code: 'DL' }));
     const imgs = r.root.findAllByType('rn-image');
     assert.equal(imgs.length, 1);
-    assert.equal(imgs[0].props.source.uri, 'https://images.kiwi.com/airlines/64x64/DL.png');
+    assert.equal(imgs[0].props.source.uri, airlineLogoUrl('DL'));
   });
   it('AirlineChip falls back to the monogram when the logo image errors', () => {
     const r = render(React.createElement(AirlineChip, { code: 'DL' }));

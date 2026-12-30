@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { AIRLINE_NAMES, airlineLogoUrl } from '../airlines';
 import {
   airlineChip,
   stopsBadge,
@@ -31,7 +32,6 @@ import {
   flightDisplayLabel,
   segmentMetaLabel,
   durationLabel,
-  airlineLogoUrl,
   fittedTicks,
   routeHistoryPoints,
   viewSeriesKeys,
@@ -625,14 +625,10 @@ test('initialFetchPollBudgetMs: floor for missing or unparseable created_at', ()
   assert.equal(initialFetchPollBudgetMs({}, now), INITIAL_FETCH_POLL_MIN_MS);
 });
 
-test('airlineLogoUrl maps corpus carriers to the Kiwi CDN and gates unknown codes', () => {
-  assert.equal(airlineLogoUrl('AS'), 'https://images.kiwi.com/airlines/64x64/AS.png');
-  assert.equal(airlineLogoUrl(' ua '), 'https://images.kiwi.com/airlines/64x64/UA.png');
-  // Not in the corpus: the CDN would 200 a generic placeholder, so no URL.
-  assert.equal(airlineLogoUrl('ZZ'), null);
-  assert.equal(airlineLogoUrl(''), null);
-  assert.equal(airlineLogoUrl(null), null);
-  assert.equal(airlineLogoUrl(undefined), null);
+test('airlineLogoUrl asks Logo.dev by website, and skips airlines we do not know', () => {
+  assert.match(airlineLogoUrl(' ua ') ?? '', /^https:\/\/img\.logo\.dev\/united\.com\?token=pk_.*&fallback=404$/);
+  assert.deepEqual(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code)), []);
+  for (const code of ['ZZ', '', null, undefined]) assert.equal(airlineLogoUrl(code), null);
 });
 
 test('durationLabel formats hours + minutes and hides unknown durations', () => {
