@@ -206,7 +206,9 @@ export default function PrivacyPage() {
         <li>
           <strong>Expo (app updates).</strong> The mobile app checks Expo&apos;s update service
           for a newer version when it starts. That check sends another random ID made for the app on
-          that phone, its version, and whether it is an iPhone or an Android phone.
+          that phone, which version and update it runs, and whether it is an iPhone or an Android
+          phone. If an error made the app crash, the next check also sends the error message, once
+          and cut to 1,024 characters. If an update failed to start, it sends that update&apos;s ID.
         </li>
         <li>
           <strong>Axiom (logs).</strong> The logs described above are sent to Axiom.

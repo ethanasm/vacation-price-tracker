@@ -99,6 +99,11 @@ describe("privacy page", () => {
     }
   });
 
+  it("says what the app's update check sends Expo, crash errors included", () => {
+    render(<PrivacyPage />);
+    expect(screen.getByText(/the next check also sends the error message/)).toBeInTheDocument();
+  });
+
   it("covers what people in the EU and UK must be told", () => {
     const { container } = render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Why we use it" })).toBeInTheDocument();
