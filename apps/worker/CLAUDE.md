@@ -67,7 +67,7 @@ a manual run is holding.
 Daily system-health digest (showbook's `runHealthCheck` analog). One activity
 (`run_health_check_activity`) runs independent checks in parallel — each catching
 its own errors → a `CheckResult{name, status: ok|warn|fail|unknown, summary}` —
-rolls them up, and emails a color-coded summary to `ADMIN_EMAILS` (copy to `HEALTH_EMAIL_CC`) via `ResendClient`
+rolls them up, and emails a color-coded summary to `ADMIN_EMAILS` (copy to `HEALTH_EMAIL_CC`, from `HEALTH_EMAIL_FROM` if set) via `ResendClient`
 (idempotency key `health-summary-{date}`; skips when `ADMIN_EMAILS`/`RESEND_API_KEY`
 unset; **never throws**). Checks: DB/Redis/Temporal connectivity, snapshot
 freshness, errored trips, notification-outbox failures, daily backstop usage

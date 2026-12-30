@@ -82,8 +82,8 @@ class ResendClient:
             fragment in self._from for fragment in _PLACEHOLDER_SENDER_FRAGMENTS
         ):
             raise EmailConfigError(
-                f"EMAIL_FROM is a placeholder ({self._from!r}); set a verified Resend "
-                "sender domain before sending in production."
+                f"The sender is a placeholder ({self._from!r}); set EMAIL_FROM to a verified Resend "
+                "domain before sending in production."
             )
 
     async def send(
