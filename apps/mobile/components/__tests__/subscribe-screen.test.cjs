@@ -47,7 +47,13 @@ const PLAN = {
 const WEB = { store: 'stripe', until: '2099-01-13T18:00:00Z', is_trial: false, will_renew: true, payment_failed: false };
 let queries;
 
-const settle = () => TestRenderer.act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+/** Wait until nothing is being asked any more, however slow the machine is. */
+async function settle() {
+  for (let quiet = 0, tries = 0; quiet < 3 && tries < 500; tries += 1) {
+    await TestRenderer.act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    quiet = queries.isFetching() + queries.isMutating() === 0 ? quiet + 1 : 0;
+  }
+}
 async function render(Component = SubscribeScreen) {
   let r;
   queries = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: 0 } } });
