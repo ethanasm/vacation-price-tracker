@@ -24,7 +24,7 @@ apps/worker/tests/       # pytest; integration tests marked `-m integration`
 |---------|--------------|
 | `pnpm nx run worker:lint` | `ruff check apps/worker/` |
 | `pnpm nx run worker:test` | `pytest apps/worker/tests -v` |
-| `pnpm nx run worker:test:coverage` | `pytest --cov=worker --cov-fail-under=95` (gate) |
+| `pnpm nx run worker:test:coverage` | `pytest -n auto --maxprocesses=4 --cov=worker --cov-fail-under=95` (gate, in parallel) |
 | `pnpm nx run worker:test:integration` | `pytest -m integration` (Temporal dev server) |
 | `pnpm nx run worker:dev` / `worker:start` | `python -m worker` |
 

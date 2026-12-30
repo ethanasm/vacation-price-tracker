@@ -30,7 +30,7 @@ apps/api/tests/        # pytest suite — SQLite via conftest get_db override
 |---------|--------------|
 | `pnpm nx run api:lint` | `ruff check apps/api/app apps/api/tests` |
 | `pnpm nx run api:test` | `pytest apps/api/tests -v` |
-| `pnpm nx run api:test:coverage` | `pytest --cov=app --cov-fail-under=95` (gate) |
+| `pnpm nx run api:test:coverage` | `pytest -n auto --maxprocesses=4 --cov=app --cov-fail-under=95` (gate, in parallel) |
 | `pnpm nx run api:dev` | HTTPS dev server (`run_ssl.py`) |
 | `pnpm nx run api:dev:http` | `uvicorn app.main:app --reload --port 8000` |
 

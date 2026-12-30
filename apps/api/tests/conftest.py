@@ -7,6 +7,7 @@ import os
 os.environ["LANGFUSE_PUBLIC_KEY"] = ""
 os.environ["LANGFUSE_SECRET_KEY"] = ""
 
+import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import uuid  # noqa: E402
 from unittest.mock import AsyncMock, MagicMock  # noqa: E402
@@ -16,6 +17,7 @@ import pytest_asyncio  # noqa: E402
 from app.core.constants import CookieNames, HeaderNames  # noqa: E402
 from app.db.deps import get_db  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
@@ -27,12 +29,12 @@ def anyio_backend():
     return "asyncio"
 
 
-@pytest_asyncio.fixture(scope="function")
-async def test_engine():
-    """Create a test database engine for each test.
+@pytest.fixture(scope="session")
+def schema_template(tmp_path_factory):
+    """An empty SQLite database with every table, built once per test process.
 
-    Uses a unique database file per test to avoid race conditions
-    when tests run in parallel.
+    Creating the tables is far slower than copying the finished file, so
+    `test_engine` copies this one for each test.
     """
     # Import all models so SQLAlchemy registers them with metadata
     from app.models import (
@@ -62,8 +64,23 @@ async def test_engine():
         DeviceToken,
     )
 
+    template = tmp_path_factory.mktemp("schema") / "template.db"
+    engine = create_engine(f"sqlite:///{template}")
+    SQLModel.metadata.create_all(engine)
+    engine.dispose()
+    return template
+
+
+@pytest_asyncio.fixture(scope="function")
+async def test_engine(schema_template):
+    """Create a test database engine for each test.
+
+    Uses a unique database file per test to avoid race conditions
+    when tests run in parallel.
+    """
     # Use unique file per test to avoid race conditions in parallel execution
     test_db_file = os.path.join(tempfile.gettempdir(), f"test_vacation_tracker_{uuid.uuid4().hex}.db")
+    shutil.copyfile(schema_template, test_db_file)
     test_database_url = f"sqlite+aiosqlite:///{test_db_file}"
 
     engine = create_async_engine(
@@ -71,9 +88,6 @@ async def test_engine():
         connect_args={"check_same_thread": False},
         poolclass=NullPool,
     )
-
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
 
     yield engine
 

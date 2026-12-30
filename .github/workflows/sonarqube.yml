@@ -130,7 +130,7 @@ jobs:
                 exit 1
               fi
               echo "$wf status: $status — waiting..."
-              sleep 20
+              sleep 5
             done
           done
 
