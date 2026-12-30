@@ -62,7 +62,8 @@ it, and a CI build can't make a new one.
 The prod domain, all three Google OAuth client IDs and RevenueCat's public iPhone
 key are already configured in `apps/mobile/eas.json` (real values, not placeholders).
 These same values appear in the OTA step of `.github/workflows/mobile-deploy.yml`; if
-any of them changes, update both files in sync.
+any of them changes, update both files in sync. A new Google ID also needs a new app
+version (section 5).
 
 The only remaining confirmation before the first store submit is that the bundle
 ids in `apps/mobile/eas.json` and `apps/mobile/app.config.ts` match the app
@@ -120,6 +121,19 @@ cannot be bypass-listed, so either:
 every install with the same `version`, so new-SDK JavaScript must never ship
 under a version an old-SDK binary uses. Pick one that no waiting release run
 could still compute. The release job keeps a manual bump and does not tag it.
+
+**New Google client IDs need the same hand-set `version`.** Android's sign-in return
+address is built into the app from its client ID, so the new IDs must never reach an
+older install over the air.
+
+- Hours before the build ships, turn on "Enable custom URI scheme" in the new Android
+  client's advanced settings, or Google refuses Android sign-in.
+- Before the build ships, add the new IDs to `GOOGLE_OAUTH_MOBILE_AUDIENCES` on the
+  API. Keep the old ones until nobody runs an older version.
+
+**Right before merging a hand-set version,** check that its `mobile-v` tag doesn't exist
+and that no Mobile Deploy run is waiting or running. If either is true, move to the next
+unused minor version. After merging, check that a release run is waiting for approval.
 
 ## 6. Self-hosted Android runner (mobile-e2e)
 

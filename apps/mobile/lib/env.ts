@@ -40,7 +40,7 @@ export function describeGoogleOAuthMisconfiguration(
   platform: 'ios' | 'android' | 'web',
 ): string | null {
   if (!GOOGLE_OAUTH_CLIENT_ID_WEB) {
-    return 'EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB is required (used as the ID-token audience on every platform).';
+    return 'EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB is required on every platform.';
   }
   if (platform === 'ios' && !GOOGLE_OAUTH_CLIENT_ID_IOS) {
     return 'EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_IOS is required for iOS sign-in.';
