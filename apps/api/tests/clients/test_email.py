@@ -55,6 +55,7 @@ async def test_send_posts_to_resend(monkeypatch):
         to="x@example.com",
         subject="Hi",
         html="<p>hi</p>",
+        cc=["copy@example.com"],
         headers={"List-Unsubscribe": "<https://app.test/u>"},
         idempotency_key="key-1",
     )
@@ -64,6 +65,7 @@ async def test_send_posts_to_resend(monkeypatch):
     assert call["url"] == email_module.RESEND_API_URL
     assert call["json"]["from"] == "App <a@verified.com>"
     assert call["json"]["to"] == "x@example.com"
+    assert call["json"]["cc"] == ["copy@example.com"]
     assert call["json"]["headers"] == {"List-Unsubscribe": "<https://app.test/u>"}
     assert call["headers"]["Authorization"] == "Bearer re_test"
     assert call["headers"]["Idempotency-Key"] == "key-1"
@@ -112,7 +114,7 @@ async def test_each_recipient_counts_toward_the_resend_limits(monkeypatch, limit
     monkeypatch.setattr(email_module.httpx, "AsyncClient", _FakeAsyncClient)
     client = ResendClient(api_key="re_test", from_address="App <a@verified.com>")
     await client.send(to="x@example.com", subject="Hi", html="<p>hi</p>")
-    await client.send(to=["x@example.com", "y@example.com"], subject="Hi", html="<p>hi</p>")
+    await client.send(to=["x@example.com"], cc=["y@example.com"], subject="Hi", html="<p>hi</p>")
 
     now = datetime.now(UTC)
     assert await limit_store.totals(f"{now:%Y-%m-%d}") == {"resend_emails_day": (3, 100)}
