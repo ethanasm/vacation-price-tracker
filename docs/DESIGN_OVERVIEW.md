@@ -148,5 +148,5 @@ erDiagram
 ## 7. Deployment
 
 - **Local:** `docker-compose.yml` runs every service.
-- **Production:** self-hosted from [`infra/docker-compose.prod.yml`](../infra/docker-compose.prod.yml), with images built on each merge to `main`. All ports bind to loopback, and a Cloudflare Tunnel brings in public traffic for the web app and API.
+- **Production:** a Google Cloud server, run from [`infra/docker-compose.prod.yml`](../infra/docker-compose.prod.yml), with images built on each merge to `main`. All ports bind to loopback, and a Cloudflare Tunnel brings in public traffic for the web app and API.
 - **Mobile:** EAS, described in [`mobile-cicd.md`](mobile-cicd.md).

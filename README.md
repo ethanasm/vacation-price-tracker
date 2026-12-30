@@ -268,7 +268,7 @@ mcp-review --last 3
 
 ## Deployment
 
-Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, worker, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
+Production runs on a Google Cloud server with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, worker, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
 
 - **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`. The `DEPLOY_RUNNER_LABELS` repo variable picks the runner; `*_MEM_LIMIT` settings and the `VPT_IMAGES_KEEP` repo variable cap memory and disk on a small host.
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
