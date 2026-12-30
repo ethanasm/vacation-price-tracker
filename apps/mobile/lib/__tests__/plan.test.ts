@@ -41,6 +41,10 @@ test('a date names the year only when it is another one', () => {
 test("a trial says when the first charge is, at the store's price", () => {
   const text = offer(PLAN, NOW, { ...DATES, price: '4,99 €', apple: true });
   assert.equal(text.button, 'Start free trial, then 4,99 € a month');
+  // On an iPhone the price is the headline, and the trial comes second.
+  assert.equal(text.title, '4,99 € a month');
+  assert.equal(text.lead, 'The first 14 days are free, for one trip. After that you pay monthly for up to 3 trips.');
+  assert.equal(offer(PLAN, NOW, DATES).title, 'Try it free for 14 days');
   assert.deepEqual(
     text.terms.map((term) => term.when),
     ['Today', 'January 13, 2027', 'Every month after'],
@@ -56,6 +60,9 @@ test('without a trial it charges today, and says the trips are kept', () => {
   assert.equal(text.button, 'Subscribe and pay $4.99 a month');
   assert.match(text.lead, /Your trips and their price history are saved/);
   assert.deepEqual(text.terms[0], { when: 'Today', what: '$4.99 for the first month.' });
+  const apple = offer(PLAN, NOW, { ...DATES, trialDays: 0, apple: true });
+  assert.equal(apple.title, 'Subscribe to keep tracking');
+  assert.equal(apple.button, 'Subscribe and pay $4.99 a month');
 });
 
 test('a failed first payment is named', () => {
