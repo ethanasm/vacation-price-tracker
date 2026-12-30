@@ -33,6 +33,9 @@ export function planDate(at: string | number, now: number, opts: DateOptions = {
 
 const SIGNS: Record<Plan["currency"], string> = { usd: "$", eur: "€", gbp: "£" };
 
+/** The website only: Apple sells in more countries than we do. */
+export const NOT_SOLD_HERE = "Not sold on our website in your country yet";
+
 /** "$4.99", "€5.99" */
 export function money(amount: number, currency: Plan["currency"]): string {
   return `${SIGNS[currency]}${amount.toFixed(2)}`;

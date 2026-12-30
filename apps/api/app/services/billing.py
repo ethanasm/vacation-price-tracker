@@ -11,6 +11,7 @@ repo: ``projects/release/plans/2026-12-30-stripe-standard.md``.
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -54,8 +55,16 @@ def billing_open() -> bool:
     return settings.billing_mode != "off"
 
 
+#: When the missing header was last logged, so it is said once an hour.
+_missing_country_said = float("-inf")
+
+
 def sold_in(country: str | None) -> bool:
     """Whether someone in ``country`` can start paying on the website."""
+    global _missing_country_said
+    if country is None and settings.billing_mode == "live" and time.monotonic() >= _missing_country_said + 3600:
+        _missing_country_said = time.monotonic()
+        logger.warning("Cloudflare sends no country, so nobody can subscribe", extra={"event": "billing.country.missing"})
     return plans.sold_in(country, live=settings.billing_mode == "live")
 
 
@@ -263,7 +272,7 @@ async def start_checkout(session: AsyncSession, user_id: uuid.UUID, country: str
             # Deleted in Stripe, by a request to erase personal data.
             user.stripe_customer_id = None
         else:
-            if await _found_paid(session, user, existing):
+            if await _found_paid(session, user, existing, country):
                 raise AlreadySubscribed()
             user = await _locked_user(session, user_id)
             if user is None:
@@ -282,8 +291,13 @@ async def start_checkout(session: AsyncSession, user_id: uuid.UUID, country: str
     return checkout["url"]
 
 
-async def _found_paid(session: AsyncSession, user: User, existing: list[dict[str, Any]]) -> bool:
-    """Whether the customer turns out to have a good subscription. Ones whose payment failed are cancelled."""
+async def _found_paid(
+    session: AsyncSession, user: User, existing: list[dict[str, Any]], country: str | None
+) -> bool:
+    """Whether the customer turns out to have a good subscription.
+
+    Ones whose payment failed are cancelled, unless the website wouldn't sell a new one.
+    """
     user_id = user.id
     running = [found["id"] for found in existing if found["status"] in stripe.RUNNING]
     if running:
@@ -298,6 +312,7 @@ async def _found_paid(session: AsyncSession, user: User, existing: list[dict[str
             extra={"event": "billing.checkout.unmatched", "user_id": str(user_id)},
         )
         raise ConflictError("You already have a subscription that isn't working. Please write to support before paying again.")
+    _require_sold_in(country)
     for found in existing:
         if found["status"] in stripe.UNPAID:
             await stripe.cancel(found["id"])
@@ -409,7 +424,14 @@ async def _remember_sale(session: AsyncSession, user_id: uuid.UUID, checkout: di
     row.currency = currency if currency in plans.PRICES else None
     row.country = ((checkout.get("customer_details") or {}).get("address") or {}).get("country")
     row.withdraw_until = _withdrawal_ends(started)
+    address = row.country
     await session.commit()
+    if address and not sold_in(address):
+        # Behind a VPN, or with an address abroad. The sale stands, and somebody has to look at it.
+        logger.error(
+            "Sold to an address where the website doesn't sell",
+            extra={"event": "billing.checkout.not_sold_here", "user_id": str(user_id), "country": address},
+        )
 
 
 async def _web_row(session: AsyncSession, user_id: uuid.UUID) -> Subscription | None:

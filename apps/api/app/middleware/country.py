@@ -6,5 +6,8 @@ from fastapi import Request
 
 
 def visitor_country(request: Request) -> str | None:
-    """The visitor's country (``DE``), or None without Cloudflare. It picks the currency, so a made-up one only changes that."""
+    """The visitor's country (``DE``), or None without Cloudflare. It picks the currency and whether the website sells.
+
+    Someone can hide it with a VPN. The billing address is looked at after paying.
+    """
     return request.headers.get("CF-IPCountry")

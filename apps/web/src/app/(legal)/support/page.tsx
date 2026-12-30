@@ -95,6 +95,12 @@ export default function SupportPage() {
         email us.
       </p>
 
+      <h2>Why can&apos;t I subscribe on the website?</h2>
+      <p>
+        The website sells subscriptions only in some countries so far, because each has its own tax
+        and consumer rules. A subscription you already have works everywhere.
+      </p>
+
       <h2>Can I book, change or cancel a booking here?</h2>
       <p>
         No. Vacation Price Tracker watches prices, and <strong>Book</strong> lists who

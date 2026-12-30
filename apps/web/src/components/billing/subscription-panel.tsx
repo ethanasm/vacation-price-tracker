@@ -1,17 +1,15 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { CreditCard } from "lucide-react";
-import { toast } from "sonner";
-import { usePageRestored } from "../../hooks/use-page-restored";
-import { api } from "../../lib/api";
-import { redirectTo } from "../../lib/navigation";
+import { useBillingPortal } from "../../hooks/use-billing-portal";
 import {
   APPLE_SUBSCRIPTIONS_URL,
   APPLE_WITHDRAWAL,
   inEurope,
   money,
+  NOT_SOLD_HERE,
   paysTwice,
   showsPlan,
   subscriptionText,
@@ -43,18 +41,7 @@ function Row({
   detail,
   children,
 }: Readonly<{ store: Plan["store"]; title: string; detail: string; children?: ReactNode }>) {
-  const [opening, setOpening] = useState(false);
-  usePageRestored(() => setOpening(false));
-
-  const openPortal = async () => {
-    setOpening(true);
-    try {
-      redirectTo(await api.billing.portal());
-    } catch {
-      setOpening(false);
-      toast.error("The billing page didn't open", { description: "Please try again in a minute." });
-    }
-  };
+  const { opening, openPortal } = useBillingPortal();
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -113,6 +100,13 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
     );
   }
   if (plan.subscriptions.length === 0) {
+    if (plan.checkout_open && !plan.sold_here) {
+      return (
+        <Frame>
+          <p className="text-[var(--wf-muted)]">You don&apos;t have a subscription. {NOT_SOLD_HERE}.</p>
+        </Frame>
+      );
+    }
     return (
       <Frame>
         <div className="flex flex-wrap items-center justify-between gap-4">
