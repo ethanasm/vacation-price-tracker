@@ -17,7 +17,7 @@ export default function LegalLayout({ children }: Readonly<{ children: ReactNode
       <header className={styles.header}>
         <Link href="/" className={styles.brand}>
           <Pictogram icon={Plane} size="sm" />
-          Price Tracker
+          Vacation Price Tracker
         </Link>
       </header>
       <main className={styles.main}>
