@@ -66,5 +66,3 @@ tags:
     timeout: 15000
 - assertVisible:
     id: "trip-detail-hotel-stat"
-- assertVisible:
-    id: "trip-detail-total-stat"

@@ -47,11 +47,13 @@ tags:
 - tapOn:
     id: "leg-row-1"
 
+# Centered: at the bottom edge a tap lands on the system's gesture bar.
 - scrollUntilVisible:
     element:
       id: "leg-option-1-1"
     direction: DOWN
     visibilityPercentage: 60
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "leg-option-1-1"
@@ -67,6 +69,7 @@ tags:
       id: "leg-track-cheapest-1"
     direction: DOWN
     visibilityPercentage: 60
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "leg-track-cheapest-1"
