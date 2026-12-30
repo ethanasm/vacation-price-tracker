@@ -1,8 +1,11 @@
 import asyncio
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import client as temporal_client
 from temporalio import common as temporal_common
 from temporalio import exceptions as temporal_exceptions
@@ -10,6 +13,7 @@ from temporalio import exceptions as temporal_exceptions
 from app.core.config import settings
 from app.core.errors import PriceCheckWorkflowStartFailed
 from app.db.temporal import get_temporal_client
+from app.models.trip_leg import TripTicket
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +60,41 @@ async def start_refresh_all_workflow(user_id: uuid.UUID, refresh_group_id: str) 
         id=refresh_group_id,
         task_queue=settings.temporal_task_queue,
     )
+
+
+# --- Work left behind by a deleted trip -------------------------------------------
+
+# Deleting a trip or an account waits this long at most for each cancellation.
+CANCEL_TIMEOUT_SECONDS = 2.0
+
+
+async def trip_workflow_ids(db: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> list[str]:
+    """The workflows that may be running for these trips. Ask before deleting them.
+
+    A check started by the daily run has another id and is not here: it finishes
+    the searches it has begun and ends when it saves, which finds no trip.
+    """
+    if not trip_ids:
+        return []
+    tickets = (await db.execute(select(TripTicket.id).where(TripTicket.trip_id.in_(trip_ids)))).scalars().all()
+    # The second is ``fare_sweep_workflow_id`` in the worker.
+    return [*(f"price-check-{trip_id}" for trip_id in trip_ids), *(f"fare-sweep-{ticket}" for ticket in tickets)]
+
+
+async def _cancel_workflow(workflow_id: str) -> bool:
+    try:
+        async with asyncio.timeout(CANCEL_TIMEOUT_SECONDS):
+            await get_temporal_client().get_workflow_handle(workflow_id).cancel()
+    except Exception:
+        # Not running, already finished, or Temporal unreachable. Either way the
+        # workflow ends by itself: the trip it reads and saves to is gone.
+        return False
+    return True
+
+
+async def cancel_workflows(workflow_ids: Sequence[str]) -> int:
+    """Cancel the ones still running. Best effort; returns how many were."""
+    return sum(await asyncio.gather(*(_cancel_workflow(workflow_id) for workflow_id in workflow_ids)))
 
 
 # Trip detail waits this long at most to hear if a check is running.

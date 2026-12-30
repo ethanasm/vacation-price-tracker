@@ -19,6 +19,7 @@ from app.core.constants import SEARCHAPI
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.snapshot_ticket import SnapshotTicketFares
+from app.models.trip import Trip
 from app.services.flight_memory import RECENT, FlightMemory
 from app.services.searchapi_sweep import Sweep
 from app.services.ticket_fares import SEARCH
@@ -26,7 +27,7 @@ from sqlalchemy import select
 from temporalio import activity
 
 from worker.activities.fare_store import save_fares
-from worker.activities.price_check import _owner_subject, load_trip_details
+from worker.activities.price_check import _owner_subject, billed_to, load_trip_details
 from worker.activities.search_plan import searches_due, tracked_trips
 from worker.activities.ticket_pricing import (
     fare_rule,
@@ -106,6 +107,11 @@ async def sweep_should_wait_activity(payload: FareSweepInput) -> bool:
     return due > 0 and not await _may_sweep(await _sweep_subject(await load_trip_details(payload["trip_id"])), due)
 
 
+async def _trip_exists(trip_id: str) -> bool:
+    async with AsyncSessionLocal() as session:
+        return (await session.execute(select(Trip.id).where(Trip.id == uuid.UUID(trip_id)))).first() is not None
+
+
 async def _newest_check(ticket_id: str, search: str) -> uuid.UUID | None:
     """The ticket's newest check, when it ran today and for the trip's present search.
 
@@ -143,11 +149,15 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
     snapshot_id = await _newest_check(payload["ticket_id"], search)
     if snapshot_id is None:
         return
-    started = False
+    started = gone = False
 
     async def _may_search() -> bool:
-        nonlocal started
+        nonlocal started, gone
         _heartbeat()
+        # Deleting a trip also cancels its sweep, but that can fail, and every search is paid.
+        gone = not await _trip_exists(payload["trip_id"])
+        if gone:
+            return False
         allowed = await _may_sweep(subject, await _due())
         if allowed and not started:
             # Before the first search, so a sweep cut short by a deploy does not spend its searches again.
@@ -169,7 +179,7 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
         may_search=_may_search,
         reused=lambda: memory.reused,
     )
-    with spend.bill_to(subject):
+    async with billed_to(subject):
         async for fares in sweep.run():
             await save_fares(snapshot_id, uuid.UUID(payload["ticket_id"]), fares, search)
     logger.log(
@@ -182,6 +192,6 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
             "reused": memory.reused,
             "priced": sweep.priced,
             "failed": sweep.failed,
-            "stopped": sweep.stopped,
+            "stopped": "trip_deleted" if gone else sweep.stopped,
         },
     )

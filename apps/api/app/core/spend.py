@@ -52,7 +52,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import anyio
@@ -392,6 +392,17 @@ class AllowanceStore:
     async def used(self, key: str) -> int:
         return int(await self._redis.get(key) or 0)
 
+    async def forget(self, user_id: str) -> None:
+        """Delete the user's own counters: every period of the plan, the day's dollar cap, and the day's requests."""
+        patterns = (
+            CacheKeys.allowance(user_id, "*", "*"),
+            f"mcpbg:{USER_USD}:user={user_id}:*",
+            f"mcpbg:*:user=user:{user_id}:*",  # named by middleware.rate_limit
+        )
+        keys = [key for pattern in patterns async for key in self._redis.scan_iter(match=pattern, count=500)]
+        if keys:
+            await self._redis.delete(*keys)
+
 
 class MemoryAllowanceStore:
     """The store in process memory, for tests."""
@@ -411,6 +422,10 @@ class MemoryAllowanceStore:
 
     async def used(self, key: str) -> int:
         return self._totals.get(key, 0)
+
+    async def forget(self, user_id: str) -> None:
+        prefix = CacheKeys.allowance(user_id, "", "").rstrip(":")
+        self._totals = {key: used for key, used in self._totals.items() if not key.startswith(f"{prefix}:")}
 
 
 _allowances: AllowanceStore | MemoryAllowanceStore = AllowanceStore(redis_client)
@@ -481,6 +496,27 @@ def utc_day(now: datetime | None = None) -> str:
     return (now or datetime.now(UTC)).astimezone(UTC).strftime("%Y%m%d")
 
 
+#: Who a deleted account's spend is counted under, so that the day's total stays right.
+DELETED_ACCOUNT = "deleted"
+
+#: Days whose ledger can still be there: kept ``CacheTTL.SPEND_LEDGER`` after the last write, which may come after midnight.
+LEDGER_DAYS = CacheTTL.SPEND_LEDGER // 86_400 + 2
+
+#: In one step. The new entry goes in first: a set that empties loses its expiry.
+FORGET_IN_LEDGER_LUA = """
+local spent = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if spent then
+    redis.call('ZINCRBY', KEYS[1], spent, ARGV[2])
+    redis.call('ZREM', KEYS[1], ARGV[1])
+end
+if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 1 then
+    redis.call('SADD', KEYS[2], ARGV[2])
+    redis.call('SREM', KEYS[2], ARGV[1])
+end
+return 1
+"""
+
+
 class SpendLedger:
     """Per-day paid spend by user, and who was refused at the cap, in Redis."""
 
@@ -506,6 +542,14 @@ class SpendLedger:
     async def capped(self, day: str) -> frozenset[str]:
         return frozenset(_text(user_id) for user_id in await self._redis.smembers(CacheKeys.spend_capped(day)))
 
+    async def forget(self, user_id: str) -> None:
+        """Count the user's spend under :data:`DELETED_ACCOUNT` instead, on every day still kept."""
+        now = datetime.now(UTC)
+        for days_ago in range(LEDGER_DAYS):
+            day = utc_day(now - timedelta(days=days_ago))
+            keys = CacheKeys.spend_ledger(day), CacheKeys.spend_capped(day)
+            await self._redis.eval(FORGET_IN_LEDGER_LUA, 2, *keys, user_id, DELETED_ACCOUNT)
+
 
 class MemoryLedger:
     """The ledger in process memory, for tests."""
@@ -529,6 +573,15 @@ class MemoryLedger:
 
     async def capped(self, day: str) -> frozenset[str]:
         return frozenset(self._capped.get(day, set()))
+
+    async def forget(self, user_id: str) -> None:
+        for users in self._spend.values():
+            if user_id in users:
+                users[DELETED_ACCOUNT] = users.get(DELETED_ACCOUNT, 0) + users.pop(user_id)
+        for capped in self._capped.values():
+            if user_id in capped:
+                capped.remove(user_id)
+                capped.add(DELETED_ACCOUNT)
 
 
 def _text(value: Any) -> str:
@@ -563,6 +616,17 @@ async def spend_report(day: str | None = None) -> SpendDay:
     """
     day = day or utc_day()
     return SpendDay(day=day, by_user=await _ledger.by_user(day), capped=await _ledger.capped(day))
+
+
+async def forget_user(user_id: str) -> None:
+    """Drop what is counted under a deleted account. The app-wide limits and the day's total keep its spend.
+
+    Raises whatever Redis raises. The counters expire by themselves if this fails.
+    """
+    try:
+        await _ledger.forget(user_id)
+    finally:
+        await _allowances.forget(user_id)
 
 
 async def _ledger_add(subject: Subject, day: str, delta_micros: int) -> None:
