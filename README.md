@@ -63,11 +63,8 @@ flowchart LR
     api -- chat searches --> providers
     api -- starts workflows --> temporal[Temporal]
     temporal --> worker[Worker]
-    temporal --> matrixworker[Matrix worker]
     worker --> pg
-    matrixworker --> pg
     worker --> providers[SearchApi]
-    matrixworker --> matrix[ITA Matrix]
     worker --> alerts[Resend, Expo Push]
 ```
 
@@ -88,8 +85,6 @@ Flights and hotels come from one paid source, [SearchApi](https://www.searchapi.
 - **When SearchApi can't answer.** The last price stays, with its date, and the check runs again later that day. There is no second source.
 - **Price history.** Each check keeps the fare it found for your flights, and a daily sweep looks up other flight combinations, cheapest first, so a flight you pick later usually has a history. Prices from before the move to SearchApi are never compared with prices after it.
 - **Limits.** The app makes at most `SEARCHAPI_DAILY_SEARCHES` searches a day (320 by default, which keeps a month inside a 10,000-search plan). One user's paid API use (SearchApi and Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default. The whole app may spend `GROQ_DAILY_USD_LIMIT` on Groq, also $0.50 a day; past that the assistant pauses for everyone until midnight UTC.
-
-SearchApi is in use when the `flight_provider` setting is `searchapi`. An admin changes it in Settings, with no redeploy. The other values (`skiplagged`, `kiwi`, `fast_flights`) are the earlier free sources, which are being removed.
 
 ### What the assistant can do
 
@@ -168,8 +163,7 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    # - GOOGLE_CLIENT_ID/SECRET: for sign-in
    # - GROQ_API_KEY: for the assistant
    # - SEARCHAPI_KEY: for flight and hotel prices (searchapi.io, paid per search)
-   # Without a SearchApi key, leave the flight_provider setting on its default.
-   # MOCK_SKIPLAGGED_API=true returns mock prices instead of live ones.
+   # Without a SearchApi key, set MOCK_PRICES=true for made-up prices.
    ```
 
 5. **Run services with Docker:**
@@ -273,10 +267,9 @@ mcp-review --last 3
 
 ## Deployment
 
-Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, two workers, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
+Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, worker, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
 
 - **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then rolls the server to that commit, backs up the database, runs migrations and waits for `/ready`.
-- **Two workers.** `worker` runs everything except ITA Matrix. `worker-matrix` serves the earlier multi-city source and gets no work once `flight_provider` is `searchapi`. It runs only the Matrix queue, on the host network, because Matrix connections sit idle for up to a minute and the Docker bridge on the current host drops them.
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
 - **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md). What is left before the App Store: [`APP_STORE.md`](APP_STORE.md).
 

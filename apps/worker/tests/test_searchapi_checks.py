@@ -1,4 +1,4 @@
-"""Price checks with SearchApi as the source: tickets, hotels, insights, the sweep and later retries."""
+"""Price checks through SearchApi: tickets, hotels, insights, the sweep and later retries."""
 
 from __future__ import annotations
 
@@ -20,14 +20,12 @@ from app.clients.searchapi import (
 from app.core import spend
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
-from app.models.app_setting import AppSetting
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
 from app.services.ticket_fares import search_digest, ticket_search
-from sqlalchemy import update
 from temporalio.exceptions import ApplicationError
 from test_fare_history import FakeRedis
 from test_price_check_activities import _rows, _ticket_payload, _trip_with_legs
@@ -44,7 +42,7 @@ def _united(token: str) -> tuple[Segment, ...]:
 
 
 OUT, OUT_2, BACK = "2027-05-04:UA1", "2027-05-04:UA2", "2027-05-18:UA8"
-SEARCH = ticket_search(search_digest(1, {}), "round_trip", "searchapi")
+SEARCH = ticket_search(search_digest(1, {}))
 
 
 def _hotel(name: str, total: str, **extra) -> HotelSearchHotel:
@@ -120,12 +118,8 @@ def api(monkeypatch):
     return fake
 
 
-def _searchapi_trip(**overrides) -> dict:
-    return _trip(price_source="searchapi", **overrides)
-
-
 async def test_a_ticket_is_priced_at_the_airlines_fare_with_a_seat(api):
-    result = await tp.price_ticket_activity({"trip": _searchapi_trip(), "ticket": _round_trip()})
+    result = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert (result["status"], result["price"], result["provider"]) == ("ok", "950.00", "searchapi")
     assert result["fare"]["seller"] == "United" and result["fare"]["seat"] == "free"
     assert [len(board["offers"]) for board in result["boards"]] == [2, 1]
@@ -135,7 +129,7 @@ async def test_a_ticket_is_priced_at_the_airlines_fare_with_a_seat(api):
 
 
 async def test_a_trip_that_counts_basic_fares_asks_for_them(api):
-    trip = _searchapi_trip()
+    trip = _trip()
     trip["flight_prefs"]["include_basic_fares"] = True
     api.fares = (SellerFare("United", Decimal(880), "Basic Economy", ("Seat selection for a fee",)),)
     result = await tp.price_ticket_activity({"trip": trip, "ticket": _round_trip()})
@@ -145,22 +139,18 @@ async def test_a_trip_that_counts_basic_fares_asks_for_them(api):
 
 async def test_a_ticket_with_only_left_out_fares_saves_what_they_cost(api):
     api.fares = (SellerFare("Agency", Decimal(870)),)
-    result = await tp.price_ticket_activity({"trip": _searchapi_trip(), "ticket": _round_trip()})
+    result = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert (result["status"], result["price"]) == ("no_fare", None)
     assert result["fare"]["seller"] == "Agency" and result["fare"]["left_out_price"] == "870.00"
 
 
-async def test_a_searchapi_outage_fails_the_ticket_and_asks_no_other_source(api, monkeypatch):
-    async def never(*_args, **_kwargs):
-        raise AssertionError("no other source is asked")
-
-    monkeypatch.setattr(tp, "_price_ticket", never)
+async def test_a_searchapi_outage_fails_the_ticket(api):
     api.error = SearchApiTransientError("down")
-    result = await tp.price_ticket_activity({"trip": _searchapi_trip(), "ticket": _round_trip()})
+    result = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
     assert (result["status"], result["price"], result["boards"]) == ("failed", None, [])
     api.error = GlobalBudgetExceeded("spent")
     with pytest.raises(ApplicationError):
-        await tp.price_ticket_activity({"trip": _searchapi_trip(), "ticket": _round_trip()})
+        await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
 
 
 # --- hotels ------------------------------------------------------------------
@@ -177,7 +167,7 @@ HOTEL_PREFS = {
 
 
 def _hotel_trip(**prefs) -> dict:
-    return _searchapi_trip(track_hotels=True, hotel_prefs={**HOTEL_PREFS, **prefs})
+    return _trip(track_hotels=True, hotel_prefs={**HOTEL_PREFS, **prefs})
 
 
 async def test_hotels_are_priced_for_the_whole_stay(api):
@@ -236,30 +226,21 @@ async def test_a_failed_hotel_search_is_raised_for_a_retry_and_a_spent_budget_is
 
 
 async def test_route_insights_come_through_searchapi(api):
-    payload = await pc._searchapi_insights(_searchapi_trip())
+    payload = await pc._searchapi_insights(_trip())
     assert payload["price_level"] == "low" and payload["typical_high"] == 1500 and payload["history"] == []
     assert api.queries[0].kind == "round_trip"
-    await pc._searchapi_insights(_searchapi_trip(is_round_trip=False, return_date=None))
+    await pc._searchapi_insights(_trip(is_round_trip=False, return_date=None))
     assert api.queries[1].kind == "one_way"
     api.error = SearchApiTransientError("down")
-    assert await pc._searchapi_insights(_searchapi_trip()) is None
+    assert await pc._searchapi_insights(_trip()) is None
 
 
-async def _use_searchapi(factory) -> None:
-    async with factory() as session:
-        session.add(AppSetting(name="flight_provider", description="source", value="searchapi"))
-        await session.commit()
-
-
-async def test_the_loaded_trip_names_its_source_and_fare_settings(worker_db):
+async def test_the_loaded_trip_names_its_fare_settings(worker_db):
     trip_id, _, _ = await _trip_with_legs(worker_db)
-    assert (await pc.load_trip_details(trip_id))["price_source"] != "searchapi"
-    await _use_searchapi(worker_db)
     async with worker_db() as session:
         session.add(TripFlightPrefs(trip_id=uuid.UUID(trip_id), include_basic_fares=True))
         await session.commit()
     trip = await pc.load_trip_details(trip_id)
-    assert trip["price_source"] == "searchapi"
     assert trip["flight_prefs"]["include_basic_fares"] is True
     assert trip["flight_prefs"]["include_agency_fares"] is False
 
@@ -280,12 +261,11 @@ async def checked(worker_db, monkeypatch, api):
 
     checked_left = {"left": 1000}
     monkeypatch.setattr(spend, "searches_remaining", remaining)
-    await _use_searchapi(worker_db)
     trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
     payload = _ticket_payload(trip_id, ticket_id, leg_ids)
     payload["ticket_results"][0]["fares"] = {"search": SEARCH, "": "950", f"{OUT}|{BACK}": "950"}
     snapshot_id = await pc.save_snapshot_activity(payload)
-    sweep = {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id, "kind": "searchapi"}
+    sweep = {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id}
     return sweep, checked_left, redis
 
 
@@ -311,6 +291,7 @@ async def test_the_sweep_leaves_a_reserve_and_reports_failures(worker_db, api, c
     budget["left"] = 10
     await fh.price_more_combinations_activity(sweep)
     assert api.queries == []
+    await fh.price_more_combinations_activity({**sweep, "ticket_id": str(uuid.uuid4())})
     budget["left"], redis.keys = 1000, {}
     api.error = SearchApiTransientError("down")
     caplog.clear()
@@ -318,16 +299,6 @@ async def test_the_sweep_leaves_a_reserve_and_reports_failures(worker_db, api, c
         await fh.price_more_combinations_activity(sweep)
     [record] = [r for r in caplog.records if getattr(r, "event", "") == "activity.price_more_combinations.done"]
     assert record.priced == 0 and record.failed >= 1
-
-
-async def test_the_sweep_does_nothing_for_another_source(worker_db, api, checked, monkeypatch):
-    sweep, _, _ = checked
-    await fh.price_more_combinations_activity({**sweep, "ticket_id": str(uuid.uuid4())})
-    async with worker_db() as session:
-        await session.execute(update(AppSetting).values(value="kiwi"))
-        await session.commit()
-    await fh.price_more_combinations_activity(sweep)
-    assert api.queries == []
 
 
 async def test_a_ticket_gets_an_even_share_of_the_days_searches(worker_db, checked, monkeypatch):
@@ -364,11 +335,6 @@ async def test_trips_whose_newest_check_failed_today_are_checked_again(worker_db
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     # Yesterday's check does not count: none ran today.
     await saved(midnight - timedelta(hours=1), {"flights": None, "hotels": None}, "ok")
-    # The earlier sources fall back to each other, so nothing is checked again for them.
-    assert await trips_activity.get_trips_to_retry() == []
-    async with worker_db() as session:
-        session.add(AppSetting(name="flight_provider", description="source", value="searchapi"))
-        await session.commit()
     assert await trips_activity.get_trips_to_retry() == [trip_id]
     await saved(midnight, {"flights": None, "hotels": None}, "failed")
     assert await trips_activity.get_trips_to_retry() == [trip_id]
@@ -376,6 +342,11 @@ async def test_trips_whose_newest_check_failed_today_are_checked_again(worker_db
     assert await trips_activity.get_trips_to_retry() == [trip_id]
     await saved(midnight + timedelta(microseconds=2), {"flights": None, "hotels": None}, "no_fare")
     assert await trips_activity.get_trips_to_retry() == []
+    # With the multi-city flag off no flight is priced, and asking again changes nothing.
+    await saved(midnight + timedelta(microseconds=3), {"flights": pc.NEEDS_TICKETS, "hotels": None}, "ok")
+    assert await trips_activity.get_trips_to_retry() == []
+    await saved(midnight + timedelta(microseconds=4), {"flights": pc.NEEDS_TICKETS, "hotels": "down"}, "ok")
+    assert await trips_activity.get_trips_to_retry() == [trip_id]
 
 
 async def test_the_retry_workflow_checks_each_trip_and_outlives_a_failure(monkeypatch):
@@ -399,7 +370,7 @@ async def test_the_retry_workflow_checks_each_trip_and_outlives_a_failure(monkey
     assert checked_ids[0] == ("PriceCheckWorkflow", "a", "price-check-a-run") and len(checked_ids) == 4
 
 
-async def test_the_sweep_workflow_pays_for_a_searchapi_sweep_once(monkeypatch):
+async def test_the_sweep_workflow_pays_for_a_sweep_once(monkeypatch):
     import worker.workflows.fare_sweep as module
 
     ran: list = []
@@ -408,7 +379,7 @@ async def test_the_sweep_workflow_pays_for_a_searchapi_sweep_once(monkeypatch):
         ran.append((activity, kwargs["retry_policy"].maximum_attempts))
 
     monkeypatch.setattr(module.workflow, "execute_activity", fake)
-    await module.FareSweepWorkflow().run({"trip_id": "t", "snapshot_id": "s", "ticket_id": "k", "kind": "searchapi"})
+    await module.FareSweepWorkflow().run({"trip_id": "t", "snapshot_id": "s", "ticket_id": "k"})
     assert ran == [(fh.price_more_combinations_activity, 1)]
 
 
@@ -423,17 +394,13 @@ async def test_a_named_view_must_belong_to_the_room_type_or_the_hotel(api):
     assert [offer["price"] for offer in found["offers"]] == [None, "1900"]
 
 
-async def test_a_trip_level_flight_search_saves_no_price(worker_db, api, monkeypatch):
-    monkeypatch.setattr(pc, "AsyncSessionLocal", worker_db)
-    async with worker_db() as session:
-        session.add(AppSetting(name="flight_provider", description="source", value="searchapi"))
-        await session.commit()
-    found = await pc.fetch_flights_activity(_searchapi_trip())
+async def test_a_trip_level_flight_search_saves_no_price(api):
+    found = await pc.fetch_flights_activity(_trip())
     assert found["offers"] == [] and found["error"] == pc.NEEDS_TICKETS and api.queries == []
 
 
 async def test_the_searches_a_check_needs_follow_the_trip():
-    trip = _searchapi_trip(tickets=[_round_trip()])
+    trip = _trip(tickets=[_round_trip()])
     assert pc._searches_needed(trip) == 6
     rooms = {**HOTEL_PREFS, "preferred_room_types": ["suite"]}
     assert pc._searches_needed({**trip, "track_hotels": True, "hotel_prefs": HOTEL_PREFS}) == 6 + pc.SEARCHAPI_HOTEL_PAGES

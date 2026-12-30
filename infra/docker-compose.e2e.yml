@@ -108,8 +108,8 @@ services:
       # no usable refresh token. Three hours covers build + lock wait + flows.
       # Loopback-only stack with a throwaway user, so the longer TTL is safe.
       ACCESS_TOKEN_EXPIRE_MINUTES: "180"
-      # Don't call the live Skiplagged provider during create-trip.
-      MOCK_SKIPLAGGED_API: "true"
+      # Don't make paid SearchApi searches during create-trip.
+      MOCK_PRICES: "true"
     ports:
       # The emulator reaches this at http://10.0.2.2:8010.
       - "127.0.0.1:8010:8000"
@@ -139,7 +139,7 @@ services:
       TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:-temporal:7233}
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-vacation-price-tracker-tasks}
-      MOCK_SKIPLAGGED_API: "true"
+      MOCK_PRICES: "true"
     depends_on:
       db:
         condition: service_healthy

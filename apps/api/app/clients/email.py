@@ -1,7 +1,7 @@
 """Resend email client.
 
 A thin async wrapper over Resend's REST API (https://resend.com/docs) built on
-``httpx`` — the same transport the Skiplagged client uses. When
+``httpx``. When
 ``RESEND_API_KEY`` is unset the client runs in **dry-run** mode: it logs what it
 would have sent and returns without making a network call, so the digest pipeline
 is safe to run in dev/CI without credentials.

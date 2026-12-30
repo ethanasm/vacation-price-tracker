@@ -5,7 +5,7 @@ import { useTheme } from '@/lib/theme';
 export interface SegmentedOption<V extends string> {
   value: V;
   label: string;
-  /** Per-segment testID (Maestro selectors such as `settings-setting-{name}-{value}`). */
+  /** Per-segment testID, for tests and Maestro. */
   testID?: string;
 }
 

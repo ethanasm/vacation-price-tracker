@@ -93,8 +93,8 @@ async def test_a_new_day_starts_over(caplog):
 @pytest.mark.asyncio
 async def test_a_limit_the_account_does_not_have_is_not_recorded(caplog, limit_store):
     await limits.count(limits.EMAILS_DAY, 5, 0, now=NOON)
-    await limits.observe("kiwi_calls", 5, 0, now=NOON)
-    await limits.observe("kiwi_calls", 0, 100, now=NOON)
+    await limits.observe("searchapi_searches", 5, 0, now=NOON)
+    await limits.observe("searchapi_searches", 0, 100, now=NOON)
     assert await limit_store.totals("2026-12-29") == {}
 
 
@@ -104,7 +104,7 @@ async def test_a_failing_store_never_breaks_the_call(caplog, monkeypatch):
     for method in ("add", "raise_to", "totals"):
         monkeypatch.setattr(limits._store, method, broken)
     await limits.count(limits.EMAILS_DAY, 1, 100)
-    await limits.observe("kiwi_calls", 1, 100)
+    await limits.observe("searchapi_searches", 1, 100)
     await limits.report_closing(NOON)
     assert len(_lines(caplog, "limit.usage_failed")) == 4
 
@@ -158,9 +158,9 @@ async def test_backstop_counters_report_their_use(caplog, monkeypatch):
     monkeypatch.setattr(
         quota._backend, "accumulate", AsyncMock(return_value=AccumulateResult(within=True, total=24_000, crossed=False))
     )
-    await quota.incr_and_check_global_budget("kiwi_calls", 1, 30_000, now=NOON)
+    await quota.incr_and_check_global_budget("searchapi_searches", 1, 30_000, now=NOON)
     [warning] = _lines(caplog, "limit.warning")
-    assert (warning.limit, warning.used, warning.cap) == ("kiwi_calls", 24_000, 30_000)
+    assert (warning.limit, warning.used, warning.cap) == ("searchapi_searches", 24_000, 30_000)
 
     await quota.incr_and_check_global_budget("something_else", 1, 30_000, now=NOON)
     assert len(_lines(caplog, "limit.usage")) == 1

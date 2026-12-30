@@ -57,9 +57,9 @@ pnpm verify
 Skip `pnpm verify --e2e` and any Playwright invocation in the sandbox — CI runs
 the full suite, that's the point of step 3.
 
-> Gotcha: a local `.env` with `MOCK_SKIPLAGGED_API=true` makes Nx-run worker
+> Gotcha: a local `.env` with `MOCK_PRICES=true` makes Nx-run worker
 > tests fail (Nx auto-loads `.env`, flipping the worker into mock mode). CI has
-> no `.env`, so it's green there. Run with `MOCK_SKIPLAGGED_API=false` locally.
+> no `.env`, so it's green there. Run with `MOCK_PRICES=false` locally.
 
 ### 3. Hand off to creating-prs
 

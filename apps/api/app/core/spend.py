@@ -1,10 +1,9 @@
-"""Per-user daily meters: dollars for paid APIs, calls for free providers.
+"""Per-user daily meters, in dollars, for paid APIs.
 
 The rule this module enforces: one user may cost at most
 ``USER_DAILY_USD_CAP`` per UTC day, summed across every paid API. The one budget
-all users draw from is the app's daily Groq limit, below. Free providers (Skiplagged, Kiwi,
-Google) cost nothing but can rate-limit or ban the server, so they get a
-per-user daily call count instead of dollars.
+all users draw from is the app's daily Groq limit, below. SearchApi's plan also
+has a number of searches a month, so the app has a daily count of those.
 
 How it works:
 
@@ -18,16 +17,15 @@ How it works:
   reconciled to the real cost after it. A reservation that does not fit is
   refused, so concurrent calls cannot jointly pass the cap. Prices come from
   one table, :data:`MODEL_PRICES`.
-- **Free providers** (:func:`charge_provider_call`). One unit per call against
-  the user's daily call budget, plus a smaller Google share.
+- **SearchApi searches** (:func:`searches_remaining`). What is left today of the
+  app's own count, or of what the user's dollar cap still pays for.
 - **Exempt users** (``COST_CAP_EXEMPT_EMAILS``) skip the per-user limits. Their
   usage still counts toward the global backstops.
 - **The app's Groq limit** (``GROQ_DAILY_USD_LIMIT``). Everyone's Groq spend
   together, exempt users included, held and settled with the user's own. Groq's
   monthly limit is shared with our other apps and stops them all when it runs
   out, so this one stops AI here for the rest of the day instead.
-- **Global backstops.** ``paid_usd`` here and the per-provider call breakers in
-  ``app.core.quota`` are sized at ``MAX_USERS`` x the per-user cap, so they
+- **Global backstop.** ``paid_usd`` here is sized at ``MAX_USERS`` x the per-user cap, so they
   only trip if admission or a per-user limit has failed.
 - **Fail closed.** Every limit here declares ``FailMode.CLOSED``: when Redis
   cannot answer, the call is refused (:class:`MeterUnavailable`).
@@ -81,6 +79,7 @@ from redis.exceptions import RedisError
 from app.core import limits
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
+from app.core.constants import SEARCHAPI
 from app.core.errors import AppError, DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.core.quota import _seconds_to_utc_midnight, global_budget_used
 from app.db.redis import redis_client
@@ -109,8 +108,6 @@ MODEL_PRICES: dict[str, ModelSpec] = {
     "openai/gpt-oss-120b": ModelSpec(input_per_mtok=0.33, output_per_mtok=0.71, context_window=131_072),
 }
 
-#: The ``api`` name SearchApi searches are charged under.
-SEARCHAPI = "searchapi"
 #: The app-wide daily count of SearchApi searches (``SEARCHAPI_DAILY_SEARCHES``).
 SEARCHAPI_SEARCHES = "searchapi_searches"
 
@@ -130,23 +127,15 @@ KEEP_PAID_TIMEOUT_SECONDS = 2.0
 #: Tokens the provider's chat template adds on top of the request we serialize.
 TEMPLATE_TOKEN_ALLOWANCE = 512
 
-#: Provider calls one full price check makes: 4 flight pages, 4 hotel pages,
-#: 20 hotel detail calls, 1 route-insights call, 1 spare.
-PRICE_CHECK_CALLS = 30
-
 #: SearchApi searches one price check makes at most in the usual case: up to 6
 #: flights and 3 seller lookups for the tickets, 3 pages of hotels.
 PRICE_CHECK_SEARCHES = 12
-
-#: Providers whose calls also draw on the user's Google share.
-GOOGLE_PROVIDERS = frozenset({"fast_flights"})
 
 # Limit names. They appear in Redis keys, so renaming one resets its counter.
 USER_USD = "user_usd"
 GLOBAL_USD = "paid_usd"
 GROQ_USD = "groq_usd"
-USER_PROVIDER_CALLS = "user_provider_calls"
-USER_GOOGLE_CALLS = "user_google_calls"
+
 
 def _price_table() -> PriceTable:
     """The library price table for :data:`MODEL_PRICES`, built per call so the table has one source."""
@@ -293,26 +282,6 @@ def _groq_usd_limit() -> Limit:
 
 def _paid_limits() -> tuple[Limit, Limit, Limit]:
     return _user_usd_limit(), _global_usd_limit(), _groq_usd_limit()
-
-
-def _user_calls_limit() -> Limit:
-    return Limit(
-        USER_PROVIDER_CALLS,
-        cap=settings.provider_daily_calls_per_user,
-        window=Window.DAY,
-        scope=Scope.USER,
-        fail_mode=FailMode.CLOSED,
-    )
-
-
-def _user_google_limit() -> Limit:
-    return Limit(
-        USER_GOOGLE_CALLS,
-        cap=settings.google_daily_calls_per_user,
-        window=Window.DAY,
-        scope=Scope.USER,
-        fail_mode=FailMode.CLOSED,
-    )
 
 
 def _governor(*limits: Limit) -> Governor:
@@ -749,72 +718,7 @@ async def global_paid_spend_today() -> int:
     return int(report[GLOBAL_USD]["total"])
 
 
-# --- Free providers ---------------------------------------------------------------
-
-
-async def charge_provider_call(provider: str) -> None:
-    """Count one call to a free provider against the current subject's day.
-
-    Raises:
-        UnattributedSpend: no subject is bound.
-        DailyLimitReached: the user's call budget (or Google share) is used up.
-            ``counter`` on the error names which.
-        MeterUnavailable: Redis cannot answer.
-    """
-    subject = _require_subject(provider)
-    if subject.exempt:
-        return
-    limits = [_user_calls_limit()]
-    if provider in GOOGLE_PROVIDERS:
-        limits.append(_user_google_limit())
-    try:
-        decision = await _governor(*limits).check(_context(subject))
-    except BackendUnavailable as exc:
-        raise _unavailable(exc) from exc
-    if decision.allowed:
-        return
-    counter = decision.limit.name if decision.limit else USER_PROVIDER_CALLS
-    logger.info(
-        "User reached a daily provider-call limit",
-        extra={
-            "event": "spend.provider_cap_reached",
-            "provider": provider,
-            "user_id": subject.user_id,
-            "limit": counter,
-        },
-    )
-    error = _price_check_limit_error(decision.retry_after)
-    error.counter = counter
-    raise error
-
-
-async def provider_calls_remaining(subject: Subject) -> int | None:
-    """Calls left in the subject's daily provider budget; ``None`` if exempt."""
-    if subject.exempt:
-        return None
-    try:
-        report = await _governor(_user_calls_limit()).status(_context(subject))
-    except BackendUnavailable as exc:
-        raise _unavailable(exc) from exc
-    return int(report[USER_PROVIDER_CALLS]["remaining"])
-
-
-async def google_calls_remaining(subject: Subject) -> int | None:
-    """Calls left in the subject's daily Google share; ``None`` if exempt."""
-    if subject.exempt:
-        return None
-    try:
-        report = await _governor(_user_google_limit()).status(_context(subject))
-    except BackendUnavailable as exc:
-        raise _unavailable(exc) from exc
-    return int(report[USER_GOOGLE_CALLS]["remaining"])
-
-
-async def ensure_provider_budget(subject: Subject, calls: int = PRICE_CHECK_CALLS) -> None:
-    """Refuse up front when the user cannot afford ``calls`` more provider calls."""
-    remaining = await provider_calls_remaining(subject)
-    if remaining is not None and remaining < calls:
-        raise _price_check_limit_error()
+# --- SearchApi searches ---------------------------------------------------------------
 
 
 async def searches_remaining(subject: Subject) -> int:
@@ -839,11 +743,6 @@ async def ensure_search_budget(subject: Subject, searches: int = PRICE_CHECK_SEA
     """Refuse up front when fewer than ``searches`` SearchApi searches are left today."""
     if await searches_remaining(subject) < searches:
         raise _price_check_limit_error()
-
-
-def is_google_share_error(exc: BaseException) -> bool:
-    """Whether ``exc`` is only the Google share running out (other providers may still answer)."""
-    return isinstance(exc, DailyLimitReached) and getattr(exc, "counter", None) == USER_GOOGLE_CALLS
 
 
 #: Errors that mean "stop spending": handled wherever a tripped global breaker is.

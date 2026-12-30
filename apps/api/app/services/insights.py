@@ -17,7 +17,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import ValidationError
 
-from app.core.app_settings import SEARCHAPI
+from app.core.constants import MOCK_SOURCE, SEARCHAPI
 from app.schemas.trip import FlightOffer, RouteInsights
 from app.services.excluded_offers import BoughtSide, OfferKind
 from app.services.purchases import format_money
@@ -147,11 +147,11 @@ def recorded_stay(raw_data: object) -> tuple[date | None, date | None]:
 def hotel_source(raw_data: object) -> str | None:
     """``SEARCHAPI`` when a snapshot's hotel prices came from it, else None.
 
-    It lists other hotels, at other sellers' prices, than Skiplagged does, so
-    their prices are never compared.
+    It lists other hotels, at other sellers' prices, than checks before it
+    did, so their prices are never compared.
     """
     hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
-    return SEARCHAPI if isinstance(hotels, dict) and hotels.get("provider") == SEARCHAPI else None
+    return SEARCHAPI if isinstance(hotels, dict) and hotels.get("provider") in (SEARCHAPI, MOCK_SOURCE) else None
 
 
 def priced_nights(raw_data: object, trip: _TripShape) -> tuple[date | None, date | None]:
@@ -571,3 +571,19 @@ def side_read(
         spark_label=spark_label,
         route=route,
     )
+
+
+def one_ticket_insights(insights: dict[str, Any] | None, cheapest: Decimal | None) -> dict[str, Any] | None:
+    """Google's route insights for a round trip priced as one ticket.
+
+    Google's level is for its lowest price, two one-way tickets included, so
+    "low" may be a price the one ticket does not reach. It is kept only when
+    the cheapest one-ticket price is within the low end of Google's usual range.
+    "Typical" and "high" stay: one ticket costs at least as much.
+    """
+    if insights is None or insights.get("price_level") != "low":
+        return insights
+    low = insights.get("typical_low")
+    if low is not None and cheapest is not None and cheapest <= Decimal(low):
+        return insights
+    return {**insights, "price_level": None, "price_level_code": None}

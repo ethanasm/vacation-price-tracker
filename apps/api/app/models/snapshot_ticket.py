@@ -54,8 +54,7 @@ class SnapshotLegOffers(SQLModel, table=True):
     """One leg's option board from one price check.
 
     ``offers`` is a list of options (at most 40). ``partial`` marks a board
-    that lists only the pinned flight (a multi-city leg priced with its pick
-    pinned). Rows older than 30 days are pruned, except each live leg's newest.
+    from before SearchApi that lists only the picked flight; it is no longer written. Rows older than 30 days are pruned, except each live leg's newest.
     """
 
     __tablename__ = "snapshot_leg_offers"

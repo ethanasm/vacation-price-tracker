@@ -54,16 +54,12 @@ import { useFeatures } from "@/context/FeaturesContext";
 import { LegRows } from "@/components/trip/leg-rows";
 import {
   arrivalDays,
-  boardComplete,
   flightSeries,
   flightsLabel,
   heroLabel,
   isPricing,
   shownBasisKey,
   withPick,
-  needsBoardLoad,
-  needsOneWayLoad,
-  oneWayLoadKey,
   priceCovers,
   routeChain,
   separatedLeg as findSeparatedLeg,
@@ -1109,10 +1105,6 @@ function ErrorState({
   );
 }
 
-/** How often trip detail is read while a multi-city board loads, and when to give up. */
-const BOARD_POLL_MS = 3000;
-const BOARD_LOAD_TIMEOUT_MS = 90_000;
-
 export default function TripDetailPage({
   params,
 }: Readonly<{
@@ -1262,111 +1254,6 @@ export default function TripDetailPage({
     [legRequest, tripId],
   );
 
-  // Multi-city boards load on request: opening a row whose board is
-  // partial or stale asks once, then trip detail is read every 3 seconds until
-  // the board is complete, giving up after 90 seconds.
-  const [boardLoads, setBoardLoads] = useState<Record<string, { startedAt: number; failed: boolean }>>({});
-  const [boardTick, setBoardTick] = useState(0);
-  const startBoardLoad = useCallback(
-    async (legId: string) => {
-      setBoardLoads((current) => ({ ...current, [legId]: { startedAt: Date.now(), failed: false } }));
-      try {
-        await api.trips.loadLegBoard(tripId, legId);
-      } catch (err) {
-        setBoardLoads((current) => ({ ...current, [legId]: { startedAt: 0, failed: true } }));
-        if (err instanceof ApiError && err.status === 409) await features.refresh();
-      }
-    },
-    [tripId, features],
-  );
-  // Opening a leg of a multi-city ticket also lists every leg's flights sold
-  // separately (a few seconds), asked once per ticket and set of boards.
-  const [oneWayLoads, setOneWayLoads] = useState<Record<string, { key: string; startedAt: number }>>({});
-  const oneWayAsked = useRef(new Set<string>());
-  const startOneWayLoad = useCallback(
-    async (legId: string, ticketId: string, key: string) => {
-      oneWayAsked.current.add(key);
-      setOneWayLoads((current) => ({ ...current, [ticketId]: { key, startedAt: Date.now() } }));
-      try {
-        await api.trips.loadLegOneWay(tripId, legId);
-      } catch {
-        // The one-ticket list stands on its own; the line just goes away.
-        setOneWayLoads(({ [ticketId]: _gone, ...rest }) => rest);
-      }
-    },
-    [tripId],
-  );
-  const handleOpenLeg = useCallback(
-    (legId: string) => {
-      const legs = trip?.legs ?? [];
-      const leg = legs.find((l) => l.id === legId);
-      const ticket = trip?.tickets?.find((t) => t.id === leg?.ticket_id);
-      if (leg && ticket && needsOneWayLoad(ticket, legs) && !oneWayAsked.current.has(oneWayLoadKey(ticket, legs))) {
-        void startOneWayLoad(legId, ticket.id, oneWayLoadKey(ticket, legs));
-      }
-      if (boardLoads[legId]) return;
-      if (leg && needsBoardLoad(leg, ticket)) void startBoardLoad(legId);
-    },
-    [boardLoads, trip, startBoardLoad, startOneWayLoad],
-  );
-  // A ticket whose legs all list their one-way fares is done, and so is one past the timeout.
-  useEffect(() => {
-    setOneWayLoads((current) => {
-      const now = Date.now();
-      const done = Object.keys(current).filter((ticketId) => {
-        const ticket = trip?.tickets?.find((t) => t.id === ticketId);
-        return (
-          !ticket || !needsOneWayLoad(ticket, trip?.legs ?? []) || now - current[ticketId].startedAt >= BOARD_LOAD_TIMEOUT_MS
-        );
-      });
-      if (done.length === 0) return current;
-      const next = { ...current };
-      for (const ticketId of done) delete next[ticketId];
-      return next;
-    });
-  }, [trip, boardTick]);
-  // A board that came back complete is done loading.
-  useEffect(() => {
-    setBoardLoads((current) => {
-      const done = Object.keys(current).filter((legId) => {
-        const leg = trip?.legs?.find((l) => l.id === legId);
-        return !leg || boardComplete(leg);
-      });
-      if (done.length === 0) return current;
-      const next = { ...current };
-      for (const legId of done) delete next[legId];
-      return next;
-    });
-  }, [trip]);
-  const boardsLoading = Object.values(boardLoads).some((load) => !load.failed) || Object.keys(oneWayLoads).length > 0;
-  useEffect(() => {
-    if (!boardsLoading) return;
-    const timer = setTimeout(() => {
-      const now = Date.now();
-      setBoardLoads((current) => {
-        const next = { ...current };
-        for (const [legId, load] of Object.entries(current)) {
-          if (!load.failed && now - load.startedAt >= BOARD_LOAD_TIMEOUT_MS) next[legId] = { ...load, failed: true };
-        }
-        return next;
-      });
-      setBoardTick((tick) => tick + 1);
-      void fetchTripDetails(false, true);
-    }, BOARD_POLL_MS);
-    return () => clearTimeout(timer);
-  }, [boardsLoading, boardTick, fetchTripDetails]);
-  const oneWayLoading = useMemo(
-    () => Object.fromEntries(Object.keys(oneWayLoads).map((ticketId) => [ticketId, true])),
-    [oneWayLoads],
-  );
-  const boardLoadStates = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(boardLoads).map(([legId, load]) => [legId, load.failed ? "failed" : "loading"] as const),
-      ),
-    [boardLoads],
-  );
-
   // Listen for SSE price updates for this trip
   const sseContext = useSSEContextOptional();
   const priceUpdates = sseContext?.priceUpdates;
@@ -1499,7 +1386,7 @@ export default function TripDetailPage({
       toast.success("Refresh started - prices will update automatically");
 
       // Poll refresh-status so we can surface upstream failures to the user.
-      // The workflow raises on Skiplagged errors (and does NOT save a snapshot),
+      // The workflow raises on SearchApi errors (and does NOT save a snapshot),
       // so we need this signal — there's no other channel that tells the UI
       // "the fetch failed" vs. "the fetch found nothing".
       pollRefreshStatus(refreshGroupId).catch(stopRefreshSpinner);
@@ -2101,10 +1988,6 @@ export default function TripDetailPage({
                   onPick={handlePick}
                   onGrouping={handleGrouping}
                   onRetry={() => void handleRefresh()}
-                  boardLoads={boardLoadStates}
-                  onOpen={handleOpenLeg}
-                  onRetryBoard={(legId) => void startBoardLoad(legId)}
-                  oneWayLoading={oneWayLoading}
                 />
               ) : trackFlights && (!trackHotels || offersTab === "flights") ? (
                 <FlightsList

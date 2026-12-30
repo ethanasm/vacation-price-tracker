@@ -1217,15 +1217,15 @@ async def test_refresh_tools_refuse_when_manual_refresh_is_switched_off(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tool_cls", [RefreshAllTripPricesTool, RefreshTripPricesTool])
-async def test_refresh_tools_refuse_when_the_user_is_out_of_provider_calls(
+async def test_refresh_tools_refuse_when_the_user_is_out_of_searches(
     test_session, monkeypatch, mock_redis, tool_cls
 ):
-    """Fewer than one check's worth of calls left today: no workflow, no lock taken."""
+    """Fewer searches left today than a check needs: no workflow, no lock taken."""
     from app.core.config import settings
 
     user = await create_test_user(test_session, f"refresh-broke-{tool_cls.__name__}@example.com")
     trip = await create_test_trip(test_session, user.id, "Broke Trip", TripStatus.ACTIVE)
-    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 29)
+    monkeypatch.setattr(settings, "searchapi_daily_searches", 11)
     monkeypatch.setattr("app.tools.trigger_refresh.redis_client", mock_redis)
     mock_all = AsyncMock()
     mock_one = AsyncMock()

@@ -3,14 +3,12 @@
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from unittest.mock import AsyncMock
 
 import pytest
 from app.core.feature_flags import FeatureFlags, set_feature_flag
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers
 from app.models.trip_prefs import TripHotelPrefs
-from app.routers import trip_legs as trip_legs_module
 from app.tools.get_trip_details import GetTripDetailsTool
 from app.tools.list_trips import ListTripsTool
 from sqlmodel import select
@@ -202,71 +200,6 @@ async def test_old_build_cannot_change_a_multi_city_route(api, test_session):
     assert [leg["destination"] for leg in renamed.json()["data"]["legs"]] == ["NRT", "KIX", "SFO"]
 
 
-@pytest.mark.asyncio
-async def test_board_load_starts_the_workflow(api, test_session, monkeypatch):
-    trigger = AsyncMock()
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_board_workflow", trigger)
-    trip = await _create(api, test_session)
-    leg_id = trip["legs"][1]["id"]
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{leg_id}/board")
-
-    assert response.status_code == 202, response.text
-    trigger.assert_awaited_once_with(uuid.UUID(trip["id"]), uuid.UUID(leg_id))
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("partial", "assumes", "started"),
-    [(False, {}, 0), (True, {}, 1), (False, {"0": "2027-05-04:UA837"}, 1)],
-    ids=["complete", "partial", "complete for other picks"],
-)
-async def test_board_load_searches_only_a_board_not_complete(api, test_session, monkeypatch, partial, assumes, started):
-    trigger = AsyncMock()
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_board_workflow", trigger)
-    trip = await _create(api, test_session)
-    snapshot = await _snapshot(test_session, trip)
-    leg_id = trip["legs"][1]["id"]
-    option = {"key": "2027-05-18:UA34", "price": "900", "price_kind": "total", "assumes": assumes}
-    test_session.add(
-        SnapshotLegOffers(
-            snapshot_id=snapshot.id,
-            leg_id=uuid.UUID(leg_id),
-            trip_id=snapshot.trip_id,
-            created_at=snapshot.created_at,
-            offers=[option],
-            partial=partial,
-        )
-    )
-    await test_session.commit()
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{leg_id}/board")
-
-    assert response.status_code == 202 and trigger.await_count == started
-
-
-@pytest.mark.asyncio
-async def test_board_load_is_only_for_a_multi_city_leg(api, test_session, monkeypatch):
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_board_workflow", AsyncMock())
-    await _signed_in(api, test_session, "rt-board@example.com")
-    trip = _create_trip(api, _build_trip_payload(), "idem-rt-board").json()["data"]
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][1]['id']}/board")
-
-    assert response.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_board_load_refused_when_flag_off(api, test_session, monkeypatch):
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_board_workflow", AsyncMock())
-    trip = await _create(api, test_session)
-    await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][0]['id']}/board")
-
-    assert response.status_code == 409
-
-
 async def _snapshot(test_session, trip: dict, price: str | None = None, at: datetime | None = None) -> PriceSnapshot:
     snapshot = PriceSnapshot(
         trip_id=uuid.UUID(trip["id"]),
@@ -344,26 +277,6 @@ async def test_a_multi_city_trip_gets_no_legacy_flight_offers(api, test_session)
 
 
 @pytest.mark.asyncio
-async def test_the_board_says_when_it_lists_only_the_pick(api, test_session):
-    trip = await _create(api, test_session)
-    snapshot = await _snapshot(test_session, trip, "900.00")
-    test_session.add(
-        SnapshotLegOffers(
-            snapshot_id=snapshot.id,
-            leg_id=uuid.UUID(trip["legs"][1]["id"]),
-            trip_id=uuid.UUID(trip["id"]),
-            offers=[{"key": "2027-05-10:NH5", "label": "NH5", "price": "900.00"}],
-            partial=True,
-        )
-    )
-    await test_session.commit()
-
-    legs = _detail(api, trip)["trip"]["legs"]
-
-    assert legs[1]["board"]["partial"] is True
-
-
-@pytest.mark.asyncio
 async def test_hotel_dates_save_and_check_out_must_follow_check_in(api, test_session):
     hotel = {"city": "Tokyo", "check_in": "2027-05-05", "check_out": "2027-05-10"}
     trip = await _create(api, test_session, hotel_prefs=hotel)
@@ -397,7 +310,6 @@ async def _signed_in_user_id(test_session, email: str) -> str:
     from app.models.user import User
 
     return str((await test_session.execute(select(User.id).where(User.email == email))).scalar_one())
-
 
 
 @pytest.mark.asyncio
@@ -443,87 +355,6 @@ async def _board(test_session, trip: dict, position: int, offers: list[dict], sn
 
 
 TOTAL = {"key": "2027-05-04:UA837", "label": "UA837", "price": "900.00", "price_kind": "total"}
-ONE_WAY = {"key": "2027-05-04:JL1", "label": "JL1", "price": "700.00", "price_kind": "one_way"}
-
-
-@pytest.mark.asyncio
-async def test_one_way_load_asks_for_the_tickets_legs_that_have_no_one_way_fares(api, test_session, monkeypatch):
-    trigger = AsyncMock()
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_one_way_workflow", trigger)
-    trip = await _create(api, test_session)
-    snapshot = await _snapshot(test_session, trip, "900.00")
-    await _board(test_session, trip, 0, [TOTAL, ONE_WAY], snapshot)
-    # A fare remembered on a one-ticket row counts too: the one-way search has answered for that leg.
-    await _board(test_session, trip, 1, [{**TOTAL, "key": "2027-05-10:NH5", "one_way_price": "650.00"}], snapshot)
-    await _board(test_session, trip, 2, [{**TOTAL, "key": "2027-05-18:UA34"}], snapshot)
-    await test_session.commit()
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][0]['id']}/one-way")
-
-    assert response.status_code == 202, response.text
-    trigger.assert_awaited_once_with(
-        uuid.UUID(trip["id"]), uuid.UUID(trip["legs"][0]["ticket_id"]), [uuid.UUID(trip["legs"][2]["id"])]
-    )
-
-
-@pytest.mark.asyncio
-async def test_one_way_load_leaves_out_an_opened_partial_leg_whose_board_load_searches_it(api, test_session, monkeypatch):
-    trigger = AsyncMock()
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_one_way_workflow", trigger)
-    trip = await _create(api, test_session)
-    snapshot = await _snapshot(test_session, trip, "900.00")
-    for position in range(3):
-        await _board(test_session, trip, position, [TOTAL], snapshot)
-    await test_session.commit()
-    from app.models.snapshot_ticket import SnapshotLegOffers as Offers
-
-    opened = await test_session.get(Offers, (snapshot.id, uuid.UUID(trip["legs"][1]["id"])))
-    opened.partial = True
-    await test_session.commit()
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][1]['id']}/one-way")
-
-    assert response.status_code == 202, response.text
-    legs = [uuid.UUID(trip["legs"][i]["id"]) for i in (0, 2)]
-    trigger.assert_awaited_once_with(uuid.UUID(trip["id"]), uuid.UUID(trip["legs"][0]["ticket_id"]), legs)
-
-
-@pytest.mark.asyncio
-async def test_one_way_load_starts_nothing_when_every_leg_has_its_fares(api, test_session, monkeypatch):
-    trigger = AsyncMock()
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_one_way_workflow", trigger)
-    trip = await _create(api, test_session)
-    snapshot = await _snapshot(test_session, trip, "900.00")
-    for position in range(3):
-        await _board(test_session, trip, position, [ONE_WAY], snapshot)
-    await test_session.commit()
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][1]['id']}/one-way")
-
-    assert response.status_code == 202, response.text
-    trigger.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_one_way_load_is_only_for_a_multi_city_leg(api, test_session, monkeypatch):
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_one_way_workflow", AsyncMock())
-    await _signed_in(api, test_session, "rt-one-way@example.com")
-    trip = _create_trip(api, _build_trip_payload(), "idem-rt-one-way").json()["data"]
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][1]['id']}/one-way")
-
-    assert response.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_one_way_load_refused_when_flag_off(api, test_session, monkeypatch):
-    monkeypatch.setattr(trip_legs_module, "trigger_leg_one_way_workflow", AsyncMock())
-    trip = await _create(api, test_session)
-    await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
-
-    response = api.post(f"/v1/trips/{trip['id']}/legs/{trip['legs'][0]['id']}/one-way")
-
-    assert response.status_code == 409
 
 
 BERLIN = [
@@ -542,67 +373,6 @@ async def _set_pick(test_session, trip: dict, position: int, key: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_flight_sold_separately_shows_both_flights_on_two_tickets(api, test_session):
-    trip = await _create(api, test_session, legs=BERLIN)
-    snapshot = await _snapshot(test_session, trip, "12157.00")
-    await _set_pick(test_session, trip, 0, OUT_KEY)
-    # The outbound on one ticket with the return, and on its own for 8928 (Google's one-way fare).
-    await _board(test_session, trip, 0, [{**TOTAL, "key": OUT_KEY, "price": "12157", "one_way_price": "8928"}], snapshot)
-    await _board(
-        test_session,
-        trip,
-        1,
-        [
-            {**TOTAL, "key": "2027-09-03:LH458", "price": "12157"},
-            {**ONE_WAY, "key": "2027-09-03:TP555,TP237", "price": "4214"},
-        ],
-        snapshot,
-    )
-    await test_session.commit()
-
-    legs = _detail(api, trip)["trip"]["legs"]
-
-    assert legs[0]["board"]["one_way_listed"] is True
-    assert Decimal(legs[0]["board"]["options"][0]["one_way_price"]) == Decimal("8928")
-    ret = {o["key"]: o for o in legs[1]["board"]["options"]}
-    assert Decimal(ret["2027-09-03:TP555,TP237"]["separate_total"]) == Decimal("13142")
-    assert ret["2027-09-03:LH458"]["separate_total"] is None
-
-
-@pytest.mark.asyncio
-async def test_no_two_ticket_total_without_the_other_flights_one_way_fare(api, test_session):
-    trip = await _create(api, test_session, legs=BERLIN)
-    snapshot = await _snapshot(test_session, trip, "12157.00")
-    await _set_pick(test_session, trip, 0, OUT_KEY)
-    # Google never listed the outbound on its own: no fare to add, so no total.
-    await _board(test_session, trip, 0, [{**TOTAL, "key": OUT_KEY, "price": "12157"}], snapshot)
-    await _board(test_session, trip, 1, [{**ONE_WAY, "key": "2027-09-03:TP555,TP237", "price": "4214"}], snapshot)
-    await test_session.commit()
-
-    legs = _detail(api, trip)["trip"]["legs"]
-
-    assert legs[0]["board"]["one_way_listed"] is False
-    assert legs[1]["board"]["options"][0]["separate_total"] is None
-
-
-@pytest.mark.asyncio
-async def test_no_two_ticket_total_on_a_ticket_of_three_flights(api, test_session):
-    # Booking one flight of three apart leaves the other two on one ticket, not on one-way fares.
-    trip = await _create(api, test_session)
-    snapshot = await _snapshot(test_session, trip, "900.00")
-    await _set_pick(test_session, trip, 0, TOTAL["key"])
-    await _set_pick(test_session, trip, 1, "2027-05-10:NH5")
-    await _board(test_session, trip, 0, [{**TOTAL, "one_way_price": "500"}], snapshot)
-    await _board(test_session, trip, 1, [{**TOTAL, "key": "2027-05-10:NH5", "one_way_price": "200"}], snapshot)
-    await _board(test_session, trip, 2, [{**ONE_WAY, "key": "2027-05-18:JL2"}], snapshot)
-    await test_session.commit()
-
-    legs = _detail(api, trip)["trip"]["legs"]
-
-    assert legs[2]["board"]["options"][0]["separate_total"] is None
-
-
-@pytest.mark.asyncio
 async def test_earlier_checks_for_other_nights_list_no_hotels(api, test_session):
     trip = await _create(
         api, test_session, hotel_prefs={"city": "Tokyo", "check_in": "2027-05-05", "check_out": "2027-05-10"}
@@ -616,7 +386,7 @@ async def test_earlier_checks_for_other_nights_list_no_hotels(api, test_session)
         hotel = {"id": "1", "name": "Stay", "price": 500, "total_price": 500}
         snapshot.hotel_price = Decimal("500.00")
         snapshot.total_price = Decimal("1400.00")
-        snapshot.raw_data = {"flights": {}, "hotels": {"data": [hotel], **nights}}
+        snapshot.raw_data = {"flights": {}, "hotels": {"provider": "searchapi", "data": [hotel], **nights}}
     await test_session.commit()
 
     history = _detail(api, trip)["price_history"]

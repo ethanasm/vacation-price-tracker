@@ -23,8 +23,6 @@ export type RefreshStatusResponse = components['schemas']['RefreshStatusResponse
 export type UserResponse = components['schemas']['UserResponse'];
 export type FeatureFlagItem = components['schemas']['FeatureFlagItem'];
 export type FeatureFlagsResponse = components['schemas']['FeatureFlagsResponse'];
-export type AppSettingItem = components['schemas']['AppSettingItem'];
-export type AppSettingsResponse = components['schemas']['AppSettingsResponse'];
 /** One user's access state and spend today (admin Users card). */
 export type UserAccessItem = components['schemas']['UserAccessItem'];
 export type UserAccessResponse = components['schemas']['UserAccessResponse'];
@@ -100,10 +98,6 @@ export interface ApiClient {
   getFeatures(): Promise<{ multi_city_trips: boolean }>;
   pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse>;
   setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse>;
-  /** Start filling a multi-city leg's board in the background (202); poll getTrip for it. */
-  loadLegBoard(tripId: string, legId: string): Promise<void>;
-  /** List the one-way fares of every leg on this multi-city leg's ticket (202, in the background). */
-  loadLegOneWay(tripId: string, legId: string): Promise<void>;
   /** Register this device's Expo push token for the signed-in user (upsert). */
   registerDeviceToken(body: DeviceTokenRegister): Promise<void>;
   /** Stop pushes to this device; a no-op when it isn't registered. */
@@ -112,8 +106,6 @@ export interface ApiClient {
   deleteAccount(): Promise<void>;
   listFeatureFlags(): Promise<FeatureFlagItem[]>;
   setFeatureFlag(name: string, enabled: boolean): Promise<FeatureFlagItem>;
-  listAppSettings(): Promise<AppSettingItem[]>;
-  setAppSetting(name: string, value: string): Promise<AppSettingItem>;
   listUserAccess(): Promise<UserAccessResponse>;
   setUserApproved(userId: string, approved: boolean): Promise<UserAccessItem>;
 }
@@ -466,21 +458,6 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       return legPatch(tripId, legId, 'grouping', { separate });
     },
 
-    async loadLegBoard(tripId, legId) {
-      // 202 with an empty body: the search runs in the background (up to a
-      // minute). 422 for a leg that is not on a multi-city ticket.
-      const path = `/v1/trips/${encodeURIComponent(tripId)}/legs/${encodeURIComponent(legId)}/board`;
-      const res = await request(path, { method: 'POST', headers: buildHeaders() });
-      await ensureOk(res, path);
-    },
-
-    async loadLegOneWay(tripId, legId) {
-      // 202 with an empty body: one search per leg without one-way fares, a few seconds each.
-      const path = `/v1/trips/${encodeURIComponent(tripId)}/legs/${encodeURIComponent(legId)}/one-way`;
-      const res = await request(path, { method: 'POST', headers: buildHeaders() });
-      await ensureOk(res, path);
-    },
-
     async registerDeviceToken(body) {
       await deviceToken('POST', body);
     },
@@ -513,23 +490,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       });
     },
 
-    async listAppSettings() {
-      const res = await requestJson<AppSettingsResponse>('/v1/app-settings', {
-        method: 'GET',
-        headers: buildHeaders(),
-      });
-      return res.settings;
-    },
-
-    async setAppSetting(name, value) {
-      return requestJson<AppSettingItem>(`/v1/app-settings/${encodeURIComponent(name)}`, {
-        method: 'PATCH',
-        headers: buildHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ value }),
-      });
-    },
-
-    // Admin only (403 otherwise), same as the flag and setting calls above.
+    // Admin only (403 otherwise), same as the flag calls above.
     async listUserAccess() {
       return requestJson<UserAccessResponse>('/v1/user-access', {
         method: 'GET',

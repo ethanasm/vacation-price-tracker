@@ -20,9 +20,6 @@ export type UserResponse = components["schemas"]["UserResponse"];
 export type FeatureFlagItem = components["schemas"]["FeatureFlagItem"];
 export type FeatureFlagsResponse = components["schemas"]["FeatureFlagsResponse"];
 
-// App settings (admin users, string-valued toggles like flight_provider)
-export type AppSettingItem = components["schemas"]["AppSettingItem"];
-export type AppSettingsResponse = components["schemas"]["AppSettingsResponse"];
 export type UserAccessItem = components["schemas"]["UserAccessItem"];
 export type UserAccessResponse = components["schemas"]["UserAccessResponse"];
 

@@ -58,7 +58,7 @@
     "db:migrate:new": "DATABASE_URL='postgresql+asyncpg://postgres:postgres@localhost:5432/vacation_tracker' uv run alembic revision --autogenerate -m",
     "graph": "nx graph",
     "reset": "nx reset",
-    "prod:up": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml up -d",
+    "prod:up": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml up -d --remove-orphans",
     "prod:down": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml down",
     "prod:pull": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml pull",
     "prod:ps": "docker compose --env-file .env.prod -f infra/docker-compose.prod.yml ps",
@@ -152,7 +152,8 @@
       "css-what@<8.1.0": ">=8.1.0 <9",
       "react-native-svg>css-select": ">=7.0.0 <8",
       "domutils@<4.1.0": ">=4.1.0 <5",
-      "parse5@>=7.0.0 <8.1.1": ">=8.1.1 <9"
+      "parse5@>=7.0.0 <8.1.1": ">=8.1.1 <9",
+      "ua-parser-js@>=1.0.0 <1.0.42": ">=1.0.42 <2"
     }
   }
 }

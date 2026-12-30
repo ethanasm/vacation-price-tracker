@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Mail, ShieldCheck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "../../../components/ui/panel";
 import { Pictogram } from "../../../components/ui/pictogram";
-import { Segmented } from "../../../components/ui/segmented";
 import { Switch } from "../../../components/ui/switch";
 import { Label } from "../../../components/ui/label";
 import { Button } from "../../../components/ui/button";
@@ -15,7 +14,7 @@ import { useFeatures } from "../../../context/FeaturesContext";
 import { SignBand } from "../../../components/shell/sign-band";
 import { DeleteAccountPanel } from "../../../components/settings/delete-account-panel";
 import { LegalLinks } from "../../../components/legal-links";
-import { api, type AppSettingItem, type FeatureFlagItem } from "../../../lib/api";
+import { api, type FeatureFlagItem } from "../../../lib/api";
 import { AdminUsersCard } from "../../../components/admin-users-card";
 
 // Names whose plain humanized form reads wrong.
@@ -28,28 +27,19 @@ function flagLabel(name: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-/** Humanize a snake_case setting value for display ("fast_flights" → "Fast Flights"). */
-function valueLabel(value: string): string {
-  return value
-    .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
 function AdminFlagsCard() {
   const [flags, setFlags] = useState<FeatureFlagItem[] | null>(null);
-  const [settings, setSettings] = useState<AppSettingItem[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [savingFlag, setSavingFlag] = useState<string | null>(null);
   const { refresh: refreshFeatures } = useFeatures();
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.featureFlags.list(), api.appSettings.list()])
-      .then(([flagsResponse, settingsResponse]) => {
+    api.featureFlags
+      .list()
+      .then((response) => {
         if (cancelled) return;
-        setFlags(flagsResponse.flags);
-        setSettings(settingsResponse.settings);
+        setFlags(response.flags);
       })
       .catch(() => {
         if (!cancelled) setLoadFailed(true);
@@ -78,25 +68,6 @@ function AdminFlagsCard() {
     }
   };
 
-  const handleSelectValue = async (name: string, value: string) => {
-    setSavingFlag(name);
-    try {
-      const updated = await api.appSettings.set(name, value);
-      setSettings((current) =>
-        (current ?? []).map((setting) =>
-          setting.name === name ? updated : setting,
-        ),
-      );
-      toast.success(`${flagLabel(name)} set to ${valueLabel(value)}`);
-    } catch {
-      toast.error("Failed to update setting", {
-        description: "Please try again.",
-      });
-    } finally {
-      setSavingFlag(null);
-    }
-  };
-
   return (
     <Panel className="mt-3">
       <PanelHeading icon={ShieldCheck}>Admin</PanelHeading>
@@ -106,37 +77,10 @@ function AdminFlagsCard() {
       </p>
       {loadFailed ? (
         <p className="text-[var(--wf-muted)]">Failed to load feature flags.</p>
-      ) : flags === null || settings === null ? (
+      ) : flags === null ? (
         <p className="text-[var(--wf-muted)]">Loading flags…</p>
       ) : (
-        <div className="grid gap-6">
-          <AdminSection title="Providers">
-          {settings.map((setting) => (
-            <div key={setting.name} className="grid justify-items-start gap-1.5">
-              <span className="text-sm font-bold">{flagLabel(setting.name)}</span>
-              <Segmented
-                label={flagLabel(setting.name)}
-                value={setting.value}
-                options={setting.allowed_values.map((value) => ({
-                  value,
-                  label: valueLabel(value),
-                }))}
-                onChange={(value) => {
-                  if (savingFlag === null && setting.value !== value) {
-                    handleSelectValue(setting.name, value);
-                  }
-                }}
-                className="max-w-full"
-                activation="manual"
-                disabled={savingFlag !== null}
-              />
-              <span className="text-[13px] text-[var(--wf-muted)]">
-                {setting.description}
-              </span>
-            </div>
-          ))}
-          </AdminSection>
-          <AdminSection title="Feature flags">
+        <div className="grid gap-4">
           {flags.map((flag) => (
             <ToggleRow
               key={flag.name}
@@ -149,22 +93,9 @@ function AdminFlagsCard() {
               ariaLabel={`${flagLabel(flag.name)} flag`}
             />
           ))}
-          </AdminSection>
         </div>
       )}
     </Panel>
-  );
-}
-
-function AdminSection({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="grid gap-4">
-      <h3 id={id} className="text-[15px] font-extrabold">
-        {title}
-      </h3>
-      {children}
-    </section>
   );
 }
 

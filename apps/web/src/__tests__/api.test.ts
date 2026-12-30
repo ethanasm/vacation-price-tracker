@@ -1399,34 +1399,6 @@ describe("API Client", () => {
     });
   });
 
-  describe("api.trips.loadLegBoard", () => {
-    it("posts to the leg's board and accepts the empty 202", async () => {
-      setCookie("csrf_token", "csrf-abc");
-      mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
-
-      await expect(api.trips.loadLegBoard("t1", "leg-1")).resolves.toBeUndefined();
-
-      const [url, options] = mockFetch.mock.calls[0];
-      expect(url).toBe("https://localhost:8000/v1/trips/t1/legs/leg-1/board");
-      expect(options.method).toBe("POST");
-      expect(new Headers(options.headers).get("X-CSRF-Token")).toBe("csrf-abc");
-    });
-
-    it("surfaces the server's detail on failure", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 422,
-        json: async () => ({ detail: "This flight is not on a multi-city ticket." }),
-      });
-
-      await expect(api.trips.loadLegBoard("t1", "leg-1")).rejects.toMatchObject({
-        status: 422,
-        message: "Failed to load flights",
-        detail: "This flight is not on a multi-city ticket.",
-      });
-    });
-  });
-
   describe("api.trips.markBought", () => {
     const body = {
       kind: "flight" as const,
@@ -2270,71 +2242,6 @@ describe("API Client", () => {
       });
       await expect(api.featureFlags.set("bogus", true)).rejects.toThrow(
         "Failed to update feature flag"
-      );
-    });
-  });
-
-  describe("api.appSettings", () => {
-    it("lists settings", async () => {
-      const payload = {
-        settings: [
-          {
-            name: "flight_provider",
-            description: "d",
-            value: "skiplagged",
-            allowed_values: ["skiplagged", "kiwi", "fast_flights"],
-          },
-        ],
-      };
-      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => payload });
-
-      const result = await api.appSettings.list();
-
-      expect(result).toEqual(payload);
-      expect(mockFetch).toHaveBeenCalledWith(
-        "https://localhost:8000/v1/app-settings",
-        expect.objectContaining({ credentials: "include" })
-      );
-    });
-
-    it("throws ApiError when the list fails", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 403,
-        json: async () => { throw new Error("no body"); },
-      });
-      await expect(api.appSettings.list()).rejects.toThrow("Failed to load app settings");
-    });
-
-    it("PATCHes a setting value and returns the updated item", async () => {
-      const updated = {
-        name: "flight_provider",
-        description: "d",
-        value: "fast_flights",
-        allowed_values: ["skiplagged", "kiwi", "fast_flights"],
-      };
-      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => updated });
-
-      const result = await api.appSettings.set("flight_provider", "fast_flights");
-
-      expect(result).toEqual(updated);
-      expect(mockFetch).toHaveBeenCalledWith(
-        "https://localhost:8000/v1/app-settings/flight_provider",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ value: "fast_flights" }),
-        })
-      );
-    });
-
-    it("throws ApiError with server detail when the setting update fails", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 400,
-        json: async () => ({ title: "Bad Request", detail: "Value not allowed." }),
-      });
-      await expect(api.appSettings.set("flight_provider", "expedia")).rejects.toThrow(
-        "Bad Request"
       );
     });
   });

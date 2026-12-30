@@ -69,7 +69,7 @@ class HotelPrefs(BaseModel):
     )
     city: Annotated[str | None, Field(max_length=200)] = Field(
         default=None,
-        description="Free-text city name sent to the Skiplagged hotel search (overrides destination airport)",
+        description="Free-text city name sent to the hotel search (overrides destination airport)",
     )
     room_selection_mode: RoomSelectionMode = Field(
         default=RoomSelectionMode.CHEAPEST,
@@ -525,9 +525,7 @@ class FlightOffer(BaseModel):
     return_flight: dict | None = None
     itineraries: list[FlightItinerary] = Field(default_factory=list)
     # True when the price covers a round trip whose return leg the provider
-    # does not itemize (fast-flights: Google's ranked page lists departing
-    # flights at the round-trip total, and its query protobuf cannot select an
-    # outbound to fetch the paired returns). Clients render "return included"
+    # does not itemize (an app build without boards, and older stored checks). Clients render "return included"
     # instead of a return itinerary.
     round_trip_total: bool = False
     # Provider-agnostic identity of this flight combination, stable across
@@ -540,15 +538,8 @@ class LegOptionOut(BaseModel):
     """One flight on a leg's board, priced the way it would be booked.
 
     ``price_kind`` is "from" (the cheapest ticket that includes this flight),
-    "total" (the ticket with the other legs as assumed) or "one_way" (this
-    flight alone; on a multi-city leg, a flight sold separately from the
-    ticket, listed below the one-ticket totals).
-
-    ``one_way_price`` is a one-ticket row's flight on its own, when the
-    one-way search listed it. ``separate_total`` is a one-way row's on a
-    two-flight multi-city ticket: what both flights cost on two tickets, this
-    fare plus the other flight's pick on its own (its one-way fare). It is
-    absent when the other flight has no pick or no one-way fare.
+    "total" (the ticket with the other legs as assumed) or "one_way" (a
+    one-way ticket).
     """
 
     key: str
@@ -562,8 +553,6 @@ class LegOptionOut(BaseModel):
     stop_airports: list[str] = Field(default_factory=list)
     carriers: list[str] = Field(default_factory=list)
     segments: list[FlightSegment] = Field(default_factory=list)
-    one_way_price: Decimal | None = None
-    separate_total: Decimal | None = None
     # The ticket's price is for this flight. With nothing picked it can differ from the
     # first row: the lowest listed price may be a fare the trip leaves out.
     priced: bool | None = None
@@ -572,17 +561,13 @@ class LegOptionOut(BaseModel):
 class LegBoard(BaseModel):
     """A leg's options from its newest check.
 
-    ``stale`` marks a return board priced with an outbound other than the one
-    now picked; ``assumes_label`` names the outbound it was priced with.
+    ``stale`` marks a board listed for an earlier flight other than the one
+    now picked; ``assumes_label`` names the flights it was listed for.
     """
 
     created_at: datetime
     stale: bool = False
     assumes_label: str | None = None
-    # The board lists only the picked flight; opening the leg loads the rest.
-    partial: bool = False
-    # The one-way search has answered for this board (rows of its own, or fares on one-ticket rows).
-    one_way_listed: bool = False
     options: list[LegOptionOut] = Field(default_factory=list)
 
 
@@ -593,25 +578,6 @@ class TripLegDetail(TripLegOut):
 
 
 TicketStatus = Literal["ok", "pick_not_found", "no_fare", "failed", "paused", "pricing", "pending"]
-
-
-class TwoTicketFlight(BaseModel):
-    """One flight of a round trip on its own one-way ticket."""
-
-    leg_id: uuid.UUID
-    key: str
-    label: str
-    price: Decimal
-    carriers: list[str] = Field(default_factory=list)
-
-
-class TwoTicketFare(BaseModel):
-    """What a round trip's flights cost as two one-way tickets, from the newest check."""
-
-    total: Decimal
-    # What the two tickets save against the one ticket; None when it has no price.
-    savings: Decimal | None = None
-    flights: list[TwoTicketFlight]
 
 
 class TicketFare(BaseModel):
@@ -637,16 +603,12 @@ class TripTicketOut(BaseModel):
     """One ticket of a trip and its price today.
 
     ``pricing``: a change is being priced now, and ``price`` is the fare the
-    newest boards already list for the current picks (absent when they list none).
+    newest check already found for the current picks (absent when it found none).
     ``pending``: no check has priced
     tickets for this trip yet. Otherwise the status of the newest check that
     priced the current flights, or ``failed`` when none did. ``no_fare``: the
     flights are sold only at fares the trip's settings leave out, and ``fare``
     is the cheapest of those.
-
-    A round trip's ``price`` is for one ticket. ``two_tickets`` is present only
-    when two one-way tickets for the current picks (the cheapest flight where
-    nothing is picked) cost less, or when no one ticket has these flights.
     """
 
     id: uuid.UUID
@@ -659,7 +621,6 @@ class TripTicketOut(BaseModel):
     provider: str | None = None
     priced_at: datetime | None = None
     status: TicketStatus
-    two_tickets: TwoTicketFare | None = None
     fare: TicketFare | None = None
 
 

@@ -1,16 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BOARD_LOAD_TIMEOUT_MS,
-  FINDING_FLIGHTS,
-  boardLoadState,
-  needsBoardLoad,
-  needsOneWayLoad,
-  oneWayLoadKey,
-  separateFare,
-  compareText,
-  pruneBoardStarts,
-  shouldRequestBoard,
   pausedFlightsLine,
   flightSeries,
   heroLabel,
@@ -23,15 +13,12 @@ import {
   optionCarriers,
   shownOption,
   priceColumnLabel,
-  optionGroups,
-  boardLoadText,
+  flightsCount,
   priceOnRow,
-  providerTag,
   ticketHeading,
   fareText,
   listNote,
   ticketPriceShown,
-  twoTicketNote,
   pricingListText,
   shownBasisKey,
   withPick,
@@ -51,8 +38,6 @@ const option = (key: string, label = key) => ({ key, label, price: "1446.00", pr
 const board = (keys: string[], extra: Partial<LegBoard> = {}): LegBoard => ({
   created_at: "2027-05-01T06:00:00Z",
   stale: false,
-  partial: false,
-  one_way_listed: false,
   assumes_label: null,
   options: keys.map((k) => option(k)),
   ...extra,
@@ -136,14 +121,6 @@ test("price column labels", () => {
   assert.equal(priceColumnLabel(ticket({ kind: "multi_city" }), inbound, null), "Total with your other flights");
 });
 
-test("provider tag names a fallback source on a round trip", () => {
-  assert.equal(providerTag(ticket({ provider: "skiplagged" })), "via Skiplagged today");
-  assert.equal(providerTag(ticket({ provider: "kiwi" })), "via Kiwi today, may be two tickets");
-  assert.equal(providerTag(ticket({ provider: "fast_flights" })), null);
-  assert.equal(providerTag(ticket({ provider: null })), null);
-  assert.equal(providerTag(ticket({ kind: "one_way", provider: "skiplagged" })), null);
-});
-
 test("routeChain", () => {
   const roundTripLegs = [
     { origin: "SFO", destination: "NRT" },
@@ -219,57 +196,10 @@ test("ticketTripTotal: no flight price means no total", () => {
   assert.equal(ticketTripTotal(null, 900, { trackFlights: false, trackHotels: true }), 900);
 });
 
-test("priceColumnLabel on a multi-city ticket's leg names the other flights", () => {
+test("a multi-city leg's price is for one ticket with the other flights", () => {
   const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1", "leg-2"] });
-  assert.equal(priceColumnLabel(multi, leg(), leg().board ?? null), "Total with your other flights");
+  assert.equal(priceColumnLabel(multi, leg(), leg().board ?? null), "One ticket from");
   assert.equal(priceColumnLabel(multi, leg({ id: "leg-2", position: 2 }), null), "Total with your other flights");
-});
-
-test("a multi-city leg needs its board loaded when it is partial or stale", () => {
-  const multi = ticket({ kind: "multi_city" });
-  assert.equal(needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), multi), true);
-  assert.equal(needsBoardLoad(leg({ board: board(["k"], { stale: true }) }), multi), true);
-  assert.equal(needsBoardLoad(leg(), multi), false);
-  // No price check yet: the row shows "Checking prices" rather than asking.
-  assert.equal(needsBoardLoad(leg({ board: null }), multi), false);
-  assert.equal(needsBoardLoad(leg({ board: undefined }), multi), false);
-  const pending = ticket({ kind: "multi_city", status: "pending" });
-  assert.equal(needsBoardLoad(leg({ board: board(["k"], { partial: true }) }), pending), false);
-  // Round-trip and one-way boards come with the daily check.
-  assert.equal(needsBoardLoad(leg({ board: null }), ticket()), false);
-  assert.equal(needsBoardLoad(leg({ board: null }), undefined), false);
-});
-
-test("boardLoadState: loading until the board is whole, timed out after 90 seconds", () => {
-  const multi = ticket({ kind: "multi_city" });
-  const partial = leg({ board: board(["k"], { partial: true }) });
-  assert.equal(boardLoadState(partial, multi, null, 1000), "idle");
-  assert.equal(boardLoadState(partial, multi, 1000, 1000 + 3000), "loading");
-  assert.equal(boardLoadState(partial, multi, 1000, 1000 + BOARD_LOAD_TIMEOUT_MS), "timed_out");
-  assert.equal(boardLoadState(leg(), multi, 1000, 1000 + 3000), "idle");
-  assert.equal(FINDING_FLIGHTS, "Finding flights. This takes up to a minute");
-});
-
-test("pruneBoardStarts forgets a leg whose board came back complete, so a later open asks again", () => {
-  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"] });
-  const partial = leg({ board: board(["k"], { partial: true }) });
-  const whole = leg({ id: "leg-1", position: 1 });
-  const starts = { "leg-0": 1000, "leg-1": 1000, gone: 1000 };
-  assert.deepEqual(pruneBoardStarts(starts, [partial, whole], [multi]), { "leg-0": 1000 });
-  // Nothing to forget: the same object, so React skips the update.
-  const kept = { "leg-0": 1000 };
-  assert.equal(pruneBoardStarts(kept, [partial], [multi]), kept);
-});
-
-test("shouldRequestBoard asks unless a load is under way", () => {
-  const multi = ticket({ kind: "multi_city" });
-  const partial = leg({ board: board(["k"], { partial: true }) });
-  assert.equal(shouldRequestBoard(partial, multi, null, 1000), true);
-  assert.equal(shouldRequestBoard(partial, multi, 1000, 1000 + 3000), false);
-  // A load that timed out (or was refused) asks again on the next open.
-  assert.equal(shouldRequestBoard(partial, multi, 1000, 1000 + BOARD_LOAD_TIMEOUT_MS), true);
-  assert.equal(shouldRequestBoard(leg(), multi, null, 1000), false);
-  assert.equal(shouldRequestBoard(undefined, multi, null, 1000), false);
 });
 
 test("the hero reads Hotel only while flight prices are paused", () => {
@@ -423,99 +353,17 @@ test("a time on another day than the leg names that day", () => {
   assert.equal(otherDay("bad", "2027-08-20"), null);
 });
 
-test("a multi-city leg lists one-ticket totals, then flights sold separately, each under its own heading", () => {
-  const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"] });
-  const mixed = (kinds: string[]): LegBoard => ({
-    ...board([]),
-    options: kinds.map((kind, i) => ({ ...option(`k${i}`), price_kind: kind })),
-  });
-  assert.deepEqual(
-    optionGroups(multi, leg(), mixed(["total", "total", "one_way"])).map((g) => [g.label, g.priceLabel, g.separate, g.options.map((o) => o.key)]),
-    [
-      ["2 flights on one ticket", "Total with your other flights", false, ["k0", "k1"]],
-      ["1 flight sold separately", "One way", true, ["k2"]],
-    ],
-  );
-  assert.deepEqual(
-    optionGroups(multi, leg(), mixed(["one_way", "one_way"])).map((g) => [g.label, g.priceLabel]),
-    [["2 flights sold separately", "One way"]],
-  );
-  assert.deepEqual(optionGroups(multi, leg(), mixed(["total"])).map((g) => [g.label, g.priceLabel]), [
-    ["1 flight", "Total with your other flights"],
-  ]);
-  const oneWay = ticket({ kind: "one_way", leg_ids: ["leg-0"] });
-  assert.deepEqual(optionGroups(oneWay, leg(), mixed(["one_way"])).map((g) => [g.label, g.priceLabel]), [["1 flight", "Price"]]);
-  assert.deepEqual(optionGroups(multi, leg(), null), [
-    { label: "0 flights", priceLabel: "Total with your other flights", separate: false, options: [] },
-  ]);
-});
-
-test("boardLoadText: finding flights until they are listed, then the one-ticket prices", () => {
-  assert.equal(boardLoadText("loading", false), FINDING_FLIGHTS);
-  assert.equal(boardLoadText("loading", true), "Getting prices on one ticket. This takes up to a minute");
-  assert.equal(boardLoadText("failed", false), "Couldn't load flights.");
-  assert.equal(boardLoadText("failed", true), "Couldn't get prices on one ticket.");
-});
-
-test("a multi-city pick Matrix can't sell on one ticket says so", () => {
+test("a multi-city pick that isn't sold on one ticket says so", () => {
   const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"], status: "pick_not_found" });
-  const separate = { ...option("k"), price_kind: "one_way" };
-  const listed = leg({ picked_key: "k", picked_label: "F9 1234", board: { ...board([]), options: [separate] } });
-  assert.equal(legRowState(listed, multi, false), "not_on_one_ticket");
-  assert.equal(legRowState(leg({ picked_key: "k", board: boardWithout("k") }), multi, false), "not_on_one_ticket");
-  assert.equal(rowSummary(listed, "not_on_one_ticket"), "F9 1234 isn't sold on one ticket with your other flights");
-  // A pick Matrix did price stays a pick; one-way and round-trip tickets keep their own states.
+  const missing = leg({ picked_key: "k", picked_label: "F9 1234", board: boardWithout("k") });
+  assert.equal(legRowState(missing, multi, false), "not_on_one_ticket");
+  assert.equal(rowSummary(missing, "not_on_one_ticket"), "F9 1234 isn't sold on one ticket with your other flights");
+  // A listed pick stays a pick; one-way and round-trip tickets keep their own states.
   const total = leg({ picked_key: "k", board: { ...board([]), options: [{ ...option("k"), price_kind: "total" }] } });
   assert.equal(legRowState(total, multi, false), "picked");
   assert.equal(
     legRowState(leg({ picked_key: "k", board: boardWithout("k") }), ticket({ status: "pick_not_found" }), false),
     "pick_not_listed",
-  );
-});
-
-
-const multi2 = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1"], price: "12157.00" });
-const listedBoard = (yes: boolean): LegBoard => ({ ...board(["k"]), one_way_listed: yes });
-
-test("opening a leg asks for one-way fares while any leg of the ticket has none", () => {
-  const legs = [leg({ board: listedBoard(true) }), leg({ id: "leg-1", board: listedBoard(false) })];
-  assert.equal(needsOneWayLoad(multi2, legs), true);
-  assert.equal(needsOneWayLoad(multi2, [legs[0], leg({ id: "leg-1", board: listedBoard(true) })]), false);
-  assert.equal(needsOneWayLoad(multi2, [legs[0], leg({ id: "leg-1", board: null })]), false);
-  assert.equal(needsOneWayLoad(ticket(), legs), false);
-  assert.equal(needsOneWayLoad(ticket({ kind: "multi_city", status: "pending" }), legs), false);
-  assert.equal(needsOneWayLoad(undefined, legs), false);
-});
-
-test("a new price check's boards are a new one-way ask", () => {
-  const before = [leg({ board: listedBoard(false) })];
-  const after = [leg({ board: { ...listedBoard(false), created_at: "2027-05-02T06:00:00Z" } })];
-  assert.notEqual(oneWayLoadKey(multi2, before), oneWayLoadKey(multi2, after));
-});
-
-test("a separate flight's two-ticket total breaks into the other flight's fare and compares with one ticket", () => {
-  const tp = { ...option("tp"), price: "4214.00", price_kind: "one_way", separate_total: "13142.00" };
-  assert.deepEqual(separateFare(tp, multi2), { total: 13142, otherFare: 8928, difference: 985 });
-  assert.equal(separateFare(tp, { ...multi2, status: "pricing" })?.difference, null);
-  assert.equal(separateFare(tp, { ...multi2, status: "pick_not_found", price: null })?.difference, null);
-  assert.equal(separateFare({ ...tp, separate_total: null }, multi2), null);
-  assert.equal(separateFare({ ...tp, price_kind: "total" }, multi2), null);
-  assert.equal(compareText(985, "$985"), "$985 more than one ticket");
-  assert.equal(compareText(-120, "$120"), "$120 less than one ticket");
-  assert.equal(compareText(0, "$0"), "Same as one ticket");
-});
-
-test("the separate group's heading says two tickets once the totals are known", () => {
-  const rows: LegBoard = {
-    ...board([]),
-    options: [
-      { ...option("k0"), price_kind: "total" },
-      { ...option("k1"), price_kind: "one_way", separate_total: "13142.00" },
-    ],
-  };
-  assert.deepEqual(
-    optionGroups(multi2, leg(), rows).map((g) => g.priceLabel),
-    ["Total with your other flights", "Total on two tickets"],
   );
 });
 
@@ -561,40 +409,6 @@ test("the verdict and chart keep the last flights until the new pick has a check
   assert.equal(shownBasisKey(history, null, "old", true), null);
 });
 
-const twoTickets = {
-  total: "1162",
-  savings: "191",
-  flights: [
-    { leg_id: "leg-0", key: "a", label: "BA284", price: "563", carriers: ["BA"] },
-    { leg_id: "leg-1", key: "b", label: "BA285", price: "599", carriers: [] },
-  ],
-};
-
-test("two cheaper tickets are named with their prices and what they save", () => {
-  const note = (over: Partial<TripTicketOut>) =>
-    twoTicketNote(ticket(over), (amount) => `$${amount}`, (code) => (code === "BA" ? "British Airways" : code));
-  assert.deepEqual(note({ two_tickets: twoTickets }), {
-    headline: "$191 less on two tickets: $1162",
-    detail: "British Airways BA284 for $563 and BA285 for $599, each booked one-way",
-    legId: "leg-1",
-  });
-  assert.deepEqual(note({ two_tickets: { ...twoTickets, savings: null } })?.headline, "$1162 on two tickets");
-  assert.deepEqual(note({}), null);
-});
-
-test("picked flights sold only on two tickets are not called missing", () => {
-  const gone = leg({ picked_key: "k", board: boardWithout("k") });
-  const unsold = ticket({ status: "pick_not_found", two_tickets: twoTickets });
-  assert.deepEqual(legRowState(gone, unsold, false), "not_on_one_ticket");
-  assert.deepEqual(legRowState(gone, { ...unsold, two_tickets: null }, false), "pick_not_listed");
-});
-
-test("a Kiwi round trip is not called one ticket", () => {
-  const legs = [leg(), leg({ id: "leg-1", origin: "NRT", destination: "SFO" })];
-  assert.deepEqual(ticketHeading(ticket({ provider: "kiwi" }), legs), "Both flights");
-  assert.deepEqual(ticketHeading(ticket({ provider: "fast_flights" }), legs), "One ticket for both flights");
-});
-
 const usd = (amount: string) => `$${amount}`;
 const fare = { seller: "United", name: "Business", seat: "free" as const, basic: false, sold_by_airline: true };
 
@@ -637,5 +451,10 @@ test("lists say their prices are the lowest from any seller", () => {
   assert.equal(listNote(ticket({ provider: "kiwi" })), null);
   const multi = ticket({ kind: "multi_city", provider: "searchapi" });
   assert.equal(priceColumnLabel(multi, leg(), board(["k"])), "One ticket from");
-  assert.equal(providerTag(ticket({ kind: "round_trip", provider: "searchapi" })), null);
+});
+
+test("flightsCount says how many flights a list has", () => {
+  assert.equal(flightsCount(board(["k", "j"])), "2 flights");
+  assert.equal(flightsCount(board(["k"])), "1 flight");
+  assert.equal(flightsCount(null), "0 flights");
 });

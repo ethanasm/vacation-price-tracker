@@ -4,7 +4,6 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from app.core.admission import may_use_app
-from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
 from app.core.telemetry import langfuse_context, observe
@@ -19,6 +18,8 @@ from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import and_, exists, func, or_, update
 from sqlmodel import select
 from temporalio import activity
+
+from worker.types import NEEDS_TICKETS
 
 logger = logging.getLogger(__name__)
 
@@ -152,12 +153,11 @@ async def get_trips_to_retry() -> list[str]:
     """Trips of admitted users whose newest check since midnight UTC failed on a side, or that had none.
 
     A check that ran and found the picked flights unlisted, or sold only at
-    fares the trip leaves out, did not fail.
+    fares the trip leaves out, did not fail. Neither did one whose flights are
+    not priced because the ``multi_city_trips`` flag is off: another would say the same.
     """
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     async with AsyncSessionLocal() as session:
-        if await price_source(session) != SEARCHAPI:
-            return []  # The other sources fall back to each other instead.
         rows = (
             await session.execute(
                 select(Trip.id, User.email, User.approved)
@@ -187,7 +187,7 @@ async def _check_failed(session: Any, trip_id: uuid.UUID, since: datetime) -> bo
     if newest is None:
         return True
     snapshot_id, errors = newest
-    if isinstance(errors, dict) and any(errors.values()):
+    if isinstance(errors, dict) and any(error and error != NEEDS_TICKETS for error in errors.values()):
         return True
     failed = await session.execute(
         select(SnapshotTicketPrice.ticket_id)

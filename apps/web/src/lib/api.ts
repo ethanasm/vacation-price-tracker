@@ -11,7 +11,6 @@
 export type {
   UserResponse as User,
   FeatureFlagItem,
-  AppSettingItem,
   UserAccessItem,
   UserAccessResponse,
   TripStatus,
@@ -58,8 +57,6 @@ import type {
   UserResponse,
   FeatureFlagItem as GeneratedFeatureFlagItem,
   FeatureFlagsResponse as GeneratedFeatureFlagsResponse,
-  AppSettingItem as GeneratedAppSettingItem,
-  AppSettingsResponse as GeneratedAppSettingsResponse,
   UserAccessItem as GeneratedUserAccessItem,
   UserAccessResponse as GeneratedUserAccessResponse,
   TripDetail as GeneratedTripDetail,
@@ -577,50 +574,6 @@ export const api = {
     },
   },
 
-  appSettings: {
-    /**
-     * List operator app settings (admin users only — 403 otherwise).
-     */
-    async list(): Promise<GeneratedAppSettingsResponse> {
-      const response = await fetchWithAuth("/v1/app-settings");
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new ApiError(
-          response.status,
-          error.title || "Failed to load app settings",
-          error.detail
-        );
-      }
-
-      return response.json();
-    },
-
-    /**
-     * Set an app setting's value (admin users only).
-     */
-    async set(name: string, value: string): Promise<GeneratedAppSettingItem> {
-      const response = await fetchWithAuth(`/v1/app-settings/${encodeURIComponent(name)}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ value }),
-      });
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new ApiError(
-          response.status,
-          error.title || "Failed to update app setting",
-          error.detail
-        );
-      }
-
-      return response.json();
-    },
-  },
-
   userAccess: {
     /**
      * List every user with their access state and today's spend, plus the
@@ -949,31 +902,6 @@ export const api = {
      */
     async setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse> {
       return legRequest(`/v1/trips/${tripId}/legs/${legId}/grouping`, { separate }, "Failed to change the booking");
-    },
-
-    /**
-     * Start loading a multi-city leg's full board (202, no body). The search
-     * runs in the background; poll trip detail until the board is complete.
-     */
-    async loadLegBoard(tripId: string, legId: string): Promise<void> {
-      const response = await fetchWithAuth(`/v1/trips/${tripId}/legs/${legId}/board`, { method: "POST" });
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new ApiError(response.status, error.title || "Failed to load flights", error.detail, error.type);
-      }
-    },
-
-    /**
-     * Start listing the one-way fares of a multi-city leg's ticket (202, no
-     * body): every leg of it gets the flights sold separately. Poll trip
-     * detail until each leg's board says ``one_way_listed``.
-     */
-    async loadLegOneWay(tripId: string, legId: string): Promise<void> {
-      const response = await fetchWithAuth(`/v1/trips/${tripId}/legs/${legId}/one-way`, { method: "POST" });
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new ApiError(response.status, error.title || "Failed to load flights", error.detail, error.type);
-      }
     },
 
     /**

@@ -20,9 +20,8 @@ export type OfferSelectionAction = SelectAction | { kind: 'offers'; before: Offe
 
 /**
  * The id in `after` of the offer `id` named in `before`, matched on the
- * client stable key, not the id: fast-flights numbers its offers by list
- * position, so an id can name a different itinerary in the next check, and
- * Kiwi re-issues ids on every search. Among offers sharing the key, the same
+ * client stable key, not the id: an id can be new on every check, or a list
+ * position that names a different itinerary in the next one. Among offers sharing the key, the same
  * id wins. Null when the offer is not listed any more.
  */
 function carryId<T extends { id: string }>(

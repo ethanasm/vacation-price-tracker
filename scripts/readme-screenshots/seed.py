@@ -6,8 +6,8 @@ rules, and one price snapshot per trip per day, so the real API computes the
 trip list, insights, charts and verdicts the screenshots show. The trip list
 sorts newest first, so history lengths also set the order (Lisbon on top).
 
-Snapshots store provider payloads the way the worker does: flights in Kiwi's
-structured shape, hotels in Skiplagged's detail shape (with a stay total).
+Snapshots store payloads the API can read: flights in the structured shape saved
+before SearchApi (Kiwi's), hotels in the worker's shape (with a stay total).
 Prices follow a seeded random walk shaped per trip, so reruns show the same
 prices; trip dates are offsets from today, so they never go stale. Usage: ``python seed.py <output-json>``; it writes the user id and
 trip ids there for the capture specs.
@@ -43,6 +43,8 @@ NAMESPACE = uuid.UUID("6f1c2d0e-4b7a-4e43-9a51-2f0d7c3b8e11")
 
 def fixed_id(name: str) -> uuid.UUID:
     return uuid.uuid5(NAMESPACE, name)
+
+
 # The latest snapshot is an hour old; each earlier one is a day before it.
 LATEST = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
 TODAY = LATEST.date()
@@ -305,8 +307,8 @@ def kiwi_leg(day: date, spec: Leg) -> dict:
 def flight_payload(trip: TripSpec, flight: Flight, price: int, index: int) -> dict:
     outbound = kiwi_leg(trip.depart, flight.outbound)
     inbound = kiwi_leg(trip.ret, flight.inbound) if trip.ret and flight.inbound else None
-    # The worker stores Kiwi's itinerary as returned (flat price, structured
-    # legs) plus the provider marker and the normalized stop counts.
+    # Kiwi's itinerary shape (flat price, structured legs), which names its parser,
+    # plus the normalized stop counts.
     return_stops = inbound["stops"] if inbound else None
     return {
         "id": f"{trip.key}-{flight.carrier}{flight.outbound.segments[0][1]}-{index}",
@@ -324,7 +326,7 @@ def flight_payload(trip: TripSpec, flight: Flight, price: int, index: int) -> di
 def hotel_payload(hotel: Hotel, price: int, index: int) -> dict:
     return {
         "id": f"hotel-{index}",
-        "provider": "skiplagged",
+        "provider": "searchapi",
         "name": hotel.name,
         "rating": {"stars": hotel.stars, "text": f"{hotel.stars} stars"},
         "address": hotel.address,
@@ -385,10 +387,8 @@ def snapshots_for(trip: TripSpec, trip_id: uuid.UUID) -> list[PriceSnapshot]:
             raw["flights"] = {"provider": "kiwi", "data": flights}
         if hotels:
             raw["hotels"] = {
-                "provider": "skiplagged",
+                "provider": "searchapi",
                 "data": hotels,
-                "searchUrl": f"https://skiplagged.com/hotels/{trip.destination.lower()}/"
-                f"{trip.depart.isoformat()}/{trip.ret.isoformat() if trip.ret else ''}",
             }
         taken_at = LATEST - timedelta(days=trip.days - 1 - n)
         rows.append(PriceSnapshot(
@@ -398,7 +398,7 @@ def snapshots_for(trip: TripSpec, trip_id: uuid.UUID) -> list[PriceSnapshot]:
             total_price=Decimal(total) if total else None,
             raw_data=raw,
             route_insights=route_insights(trip, day, flight_min) if flight_min else None,
-            provider="kiwi",
+            provider="searchapi",
             created_at=taken_at,
         ))
     return rows

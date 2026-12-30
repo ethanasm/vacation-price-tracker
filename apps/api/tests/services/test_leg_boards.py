@@ -6,8 +6,9 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from app.models.snapshot_ticket import SnapshotLegOffers
 from app.models.trip import Trip
-from app.models.trip_leg import TripTicket
+from app.models.trip_leg import TripLeg, TripTicket
 from app.models.user import User
 from app.schemas.trip import TripTicketOut
 from app.services import leg_boards
@@ -22,6 +23,27 @@ def test_parse_board_and_assumed_key_tolerate_junk():
     assert leg_boards._assumed_key(mixed, 0) is None
     assert leg_boards.label_from_key("2027-05-04:UA1,UA2") == "UA1 + UA2"
     assert leg_boards.label_from_key("nokey") == "nokey"
+
+
+def test_a_shared_ticket_lists_no_fares_sold_on_a_ticket_of_their_own():
+    """Boards saved before SearchApi can hold both kinds; a one-way price is not this ticket's."""
+    now = datetime.now(UTC)
+    ticket = uuid.uuid4()
+    legs = [
+        TripLeg(trip_id=uuid.uuid4(), ticket_id=ticket, position=i, origin=a, destination=b, depart_date=day)
+        for i, (a, b, day) in enumerate([("SFO", "BER", date(2027, 8, 20)), ("MUC", "SFO", date(2027, 9, 3))])
+    ]
+    offers = [
+        {"key": f"2027-08-20:{label}", "label": label, "price": price, "price_kind": kind, "stops": 0}
+        for label, price, kind in (("UA1", "900.00", "total"), ("TP5", "400.00", "one_way"))
+    ]
+    row = SnapshotLegOffers(snapshot_id=uuid.uuid4(), leg_id=legs[0].id, offers=offers, created_at=now)
+
+    shared = leg_boards._board(row, legs[0], TripShape(legs=legs, tickets=[]), {}, None)
+    alone = leg_boards._board(row, legs[0], TripShape(legs=legs[:1], tickets=[]), {}, None)
+
+    assert shared is not None and [o.label for o in shared.options] == ["UA1"]
+    assert alone is not None and [o.label for o in alone.options] == ["UA1", "TP5"]
 
 
 def test_series_since_is_the_first_check_instant_not_its_utc_day():

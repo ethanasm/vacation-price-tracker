@@ -40,7 +40,7 @@ class HotelSearchHotel(BaseModel):
     amenities: list[str] = []
     booking_link: str | None = None
     rooms: list[HotelRoom] = []
-    provider: str = "skiplagged"
+    provider: str = "searchapi"
     raw_data: dict[str, Any] | None = None
 
 
@@ -49,7 +49,7 @@ class HotelSearchResult(BaseModel):
     city: str
     checkin: str
     checkout: str
-    provider: str = "skiplagged"
+    provider: str = "searchapi"
     total_results: int = 0
     currency: str = "USD"
     success: bool = True

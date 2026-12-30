@@ -176,11 +176,6 @@ class FlightsNeedNewerApp(UnprocessableEntityError):
     detail = "Update the app to edit this trip's flights."
 
 
-class NotMultiCityLeg(UnprocessableEntityError):
-    type = problem_type("not-multi-city-leg")
-    detail = "This flight's list loads with the trip's daily check."
-
-
 class OneFlightTrip(UnprocessableEntityError):
     type = problem_type("one-flight-trip")
     detail = "This trip has one flight."
@@ -224,16 +219,6 @@ class RefreshGroupNotFound(NotFoundError):
 class RefreshWorkflowStartFailed(UpstreamServiceError):
     type = problem_type("refresh-workflow-start-failed")
     detail = "Failed to start refresh workflow."
-
-
-class LegBoardWorkflowStartFailed(UpstreamServiceError):
-    type = problem_type("leg-board-start-failed")
-    detail = "This flight's list could not be loaded. Try again."
-
-
-class LegOneWayWorkflowStartFailed(UpstreamServiceError):
-    type = problem_type("leg-one-way-start-failed")
-    detail = "The flights sold separately could not be loaded. Try again."
 
 
 class PriceCheckWorkflowStartFailed(UpstreamServiceError):

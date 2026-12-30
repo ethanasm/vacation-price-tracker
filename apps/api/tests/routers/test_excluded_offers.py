@@ -70,6 +70,7 @@ async def _snapshot(
                 "data": flights if flights is not None else [_kiwi_flight(300, "UA670"), _kiwi_flight(350, "UA672")]
             },
             "hotels": {
+                "provider": "searchapi",
                 "data": hotels if hotels is not None else [_stay_hotel("Ritz", 200), _stay_hotel("Kama", 250)]
             },
         },

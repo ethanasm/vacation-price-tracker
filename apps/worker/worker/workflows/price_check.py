@@ -19,11 +19,8 @@ with workflow.unsafe.imports_passed_through():
     # workflow sandbox doesn't re-import those modules under its restriction
     # checker. Re-importing worker.activities.price_check here unguarded was
     # the source of the workflow_sandbox._restrictions warning flood in prod.
-    from app.clients.fast_flights import PROVIDER_NAME as GOOGLE_PROVIDER
-    from app.core.app_settings import SEARCHAPI
-    from app.services.ticket_pricing import MATRIX_PROVIDER
+    from app.core.constants import SEARCHAPI
 
-    from worker.activities.matrix_pricing import price_multi_city_ticket_activity
     from worker.activities.notifications import (
         evaluate_notifications_activity,
         send_push_notification_activity,
@@ -39,27 +36,15 @@ with workflow.unsafe.imports_passed_through():
         snapshot_side_prices,
     )
     from worker.activities.ticket_pricing import price_ticket_activity
-    from worker.queues import MATRIX_TASK_QUEUE, MATRIX_TICKET_DEADLINE
     from worker.workflows.fare_sweep import FareSweepWorkflow, fare_sweep_workflow_id
-    from worker.workflows.leg_board import LegBoardWorkflow, leg_board_ahead_workflow_id
 
-# Route insights go through FastFlightsClient._fetch_page: up to 3 Google
-# fetches, each capped by FETCH_TIMEOUT_SECONDS (10s), with 1s + 2s backoff
-# between them, so ~33s worst case. Same ceiling as the flight fetch, which
-# makes the same Google calls.
+# One search, asked again when it fails.
 ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
-
-# One ticket: Google's two pages (45s bounded) then up to two fallback sweeps.
-PRICE_TICKET_TIMEOUT = timedelta(seconds=90)
-# One Matrix search (90 s client timeout). No schedule-to-start limit: a sweep
-# queues multi-city tickets behind one another on the Matrix queue.
-PRICE_MULTI_CITY_TIMEOUT = timedelta(seconds=100)
-# A ticket through SearchApi: one search per flight and up to three seller lookups, one
-# after another. Usually under 40 s; a step can take 43 s, and a walk can start over.
-PRICE_SEARCHAPI_TICKET_TIMEOUT = timedelta(minutes=5)
-HOTELS_TIMEOUT = timedelta(seconds=120)
+# One search per flight and up to three seller lookups, one after another.
+# Usually under 40 s; a step can take 43 s, and a walk can start over.
+PRICE_TICKET_TIMEOUT = timedelta(minutes=5)
 # Pages of up to 60 s each, one after another, then the rooms.
-SEARCHAPI_HOTELS_TIMEOUT = timedelta(minutes=5)
+HOTELS_TIMEOUT = timedelta(minutes=5)
 # Picks changed while a run was pricing: price the new picks this many more times.
 MAX_REPRICE_PASSES = 2
 
@@ -68,13 +53,8 @@ def _on_ticket_path(trip: TripDetails) -> bool:
     return bool(trip["track_flights"] and trip.get("pricing_path") == "legs" and trip.get("tickets"))
 
 
-def _through_searchapi(trip: TripDetails) -> bool:
-    """SearchApi prices every ticket. Set on the loaded trip, so a recorded run replays as it ran."""
-    return trip.get("price_source") == SEARCHAPI
-
-
 def _has_multi_city(trip: TripDetails) -> bool:
-    """Legs the summary route cannot describe: Google's insights would be for another trip."""
+    """Legs the summary route cannot describe: route insights would be for another trip."""
     if not trip.get("plain", True):
         return True
     return any(ticket["kind"] == "multi_city" for ticket in trip.get("tickets") or [])
@@ -95,7 +75,7 @@ class PriceCheckWorkflow:
             return skipped
 
         # Patched: runs started before per-ticket pricing replay the trip-level
-        # fetch. Asked only for trips on the ticket path, so legacy runs record
+        # fetch. Asked only for trips on the ticket path, so other runs record
         # no marker.
         use_tickets = _on_ticket_path(trip) and workflow.patched("ticket-pricing-v1")
         self._ticket_results: list[PriceTicketResult] = []
@@ -108,7 +88,7 @@ class PriceCheckWorkflow:
         # insights empty. Patched so runs started before this existed replay
         # without scheduling it.
         insights: Awaitable[dict[str, Any] | None] | None = None
-        # A multi-city trip has no single route to ask Google about.
+        # A multi-city trip has no single route to ask about.
         if trip["track_flights"] and not _has_multi_city(trip) and workflow.patched("route-insights-v1"):
             insights = workflow.execute_activity(
                 fetch_route_insights_activity,
@@ -162,7 +142,7 @@ class PriceCheckWorkflow:
         # message, so downstream filter/save still run and the error is persisted
         # alongside whatever data the successful side returned.
         for label in failed_labels:
-            by_label[label] = _failed_fetch_result(label, str(by_label[label]), trip)
+            by_label[label] = _failed_fetch_result(label, str(by_label[label]))
 
         normalized_flight: FetchResult = (
             by_label["flights"]  # type: ignore[assignment]
@@ -201,9 +181,6 @@ class PriceCheckWorkflow:
                 extra={"event": "workflow.price_check.nothing_tracked", "trip_id": trip_id},
             )
             return result
-
-        if use_tickets:
-            await self._load_boards_ahead(trip_id, snapshot_id)
 
         # Evaluate notification rules against the new snapshot. Idempotent on
         # snapshot_id, so this activity is safe to retry (unlike save_snapshot).
@@ -263,7 +240,7 @@ class PriceCheckWorkflow:
                     workflow.execute_activity(
                         fetch_hotels_activity,
                         trip,
-                        start_to_close_timeout=SEARCHAPI_HOTELS_TIMEOUT if _through_searchapi(trip) else HOTELS_TIMEOUT,
+                        start_to_close_timeout=HOTELS_TIMEOUT,
                         retry_policy=RetryPolicy(maximum_attempts=2),
                     ),
                 )
@@ -314,11 +291,8 @@ class PriceCheckWorkflow:
         failed; the per-ticket results land on ``self._ticket_results``.
         """
         tickets = trip.get("tickets") or []
-        # Patched: asked only when a multi-city ticket is present, so runs of
-        # other trips record no marker.
-        on_matrix = not _through_searchapi(trip) and _has_multi_city(trip) and workflow.patched("matrix-tickets-v1")
         outcomes = await asyncio.gather(
-            *(self._price_ticket(trip, ticket, on_matrix) for ticket in tickets),
+            *(self._price_ticket(trip, ticket) for ticket in tickets),
             return_exceptions=True,
         )
         results: list[PriceTicketResult] = [
@@ -338,61 +312,25 @@ class PriceCheckWorkflow:
             "error": None,
         }
 
-    def _price_ticket(self, trip: TripDetails, ticket: TicketData, on_matrix: bool) -> Awaitable[PriceTicketResult]:
-        if on_matrix and ticket["kind"] == "multi_city":
-            return workflow.execute_activity(
-                price_multi_city_ticket_activity,
-                {"trip": trip, "ticket": ticket},
-                task_queue=MATRIX_TASK_QUEUE,
-                start_to_close_timeout=PRICE_MULTI_CITY_TIMEOUT,
-                schedule_to_close_timeout=MATRIX_TICKET_DEADLINE,
-                retry_policy=RetryPolicy(maximum_attempts=1),
-            )
+    def _price_ticket(self, trip: TripDetails, ticket: TicketData) -> Awaitable[PriceTicketResult]:
         return workflow.execute_activity(
             price_ticket_activity,
             {"trip": trip, "ticket": ticket},
-            start_to_close_timeout=PRICE_SEARCHAPI_TICKET_TIMEOUT if _through_searchapi(trip) else PRICE_TICKET_TIMEOUT,
+            start_to_close_timeout=PRICE_TICKET_TIMEOUT,
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
 
-    async def _load_boards_ahead(self, trip_id: str, snapshot_id: str) -> None:
-        """Start listing the alternatives of each leg Matrix priced with its pick pinned.
-
-        One search per leg, side by side, that this run does not wait for: the
-        user finds the list filled instead of waiting up to a minute for it.
-        The load itself skips a board the save already completed.
-        """
-        leg_ids = [
-            board["leg_id"] for result in self._ticket_results for board in result["boards"] if board.get("partial")
-        ]
-        # Patched: asked only with a partial board, which only Matrix tickets have.
-        if not leg_ids or not workflow.patched("leg-boards-ahead-v1"):
-            return
-        for leg_id in leg_ids:
-            await workflow.start_child_workflow(
-                LegBoardWorkflow.run,
-                {"trip_id": trip_id, "leg_id": leg_id, "ahead_of": snapshot_id},
-                id=leg_board_ahead_workflow_id(leg_id, snapshot_id),
-                parent_close_policy=workflow.ParentClosePolicy.ABANDON,
-            )
-
     async def _start_fare_sweeps(self, trip_id: str, snapshot_id: str) -> None:
-        """Start pricing the combinations this check did not reach, without waiting for it.
-
-        A round trip Google answered lists returns for one outbound only; a
-        two-flight Matrix ticket with a pick pinned lists only what goes with it.
-        """
-        sweeps = [
-            (result["ticket_id"], kind) for result in self._ticket_results if (kind := _sweep_kind(result)) is not None
-        ]
+        """Start pricing the combinations this check did not reach, without waiting for it."""
+        sweeps = [r["ticket_id"] for r in self._ticket_results if r["provider"] == SEARCHAPI and r["boards"]]
         # Patched: asked only when there is something to sweep.
         if not sweeps or not workflow.patched("fare-sweep-v1"):
             return
-        for ticket_id, kind in sweeps:
+        for ticket_id in sweeps:
             try:
                 await workflow.start_child_workflow(
                     FareSweepWorkflow.run,
-                    {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id, "kind": kind},
+                    {"trip_id": trip_id, "snapshot_id": snapshot_id, "ticket_id": ticket_id},
                     id=fare_sweep_workflow_id(ticket_id),
                     parent_close_policy=workflow.ParentClosePolicy.ABANDON,
                 )
@@ -426,25 +364,12 @@ class PriceCheckWorkflow:
             try:
                 flight_result = await self._price_tickets(trip)
             except ApplicationError as exc:
-                flight_result = _failed_fetch_result("flights", str(exc), trip)
+                flight_result = _failed_fetch_result("flights", str(exc))
             saved = await self._filter_and_save(trip, flight_result, hotel_result, route_insights, True)
             if saved is None:  # pragma: no cover - flights are tracked on this path
                 break
             snapshot_id = saved
         return snapshot_id, flight_result
-
-
-def _sweep_kind(result: PriceTicketResult) -> str | None:
-    """Which sweep finds the ticket's other fares, or None when the check listed them all."""
-    if result["provider"] == SEARCHAPI:
-        return SEARCHAPI if result["boards"] else None
-    if len(result["boards"]) != 2:
-        return None
-    if result["provider"] == GOOGLE_PROVIDER:
-        return "round_trip"
-    if result["provider"] == MATRIX_PROVIDER and result["picks_key"]:
-        return "multi_city"
-    return None
 
 
 def _failed_ticket(ticket: TicketData) -> PriceTicketResult:
@@ -466,7 +391,7 @@ def _failed_ticket(ticket: TicketData) -> PriceTicketResult:
 async def _skip_for_budget(trip: TripDetails, trip_id: str) -> PriceCheckResult | None:
     """The skipped result when the trip's owner is out of budget, else ``None``.
 
-    The owner's daily provider-call budget is checked before any fetch. A user
+    The owner's daily search budget is checked before any fetch. A user
     who is out of budget skips today's check: no snapshot, no error, one log
     line from the activity. Patched so runs started before this existed replay
     without scheduling it.
@@ -506,9 +431,9 @@ def _skipped_fetch_result(label: str) -> FetchResult:
     }
 
 
-def _failed_fetch_result(label: str, error: str, trip: TripDetails) -> FetchResult:
+def _failed_fetch_result(label: str, error: str) -> FetchResult:
     return {
         "offers": [],
-        "raw": {"status": "error", "label": label, "provider": trip.get("price_source") or "skiplagged"},
+        "raw": {"status": "error", "label": label, "provider": SEARCHAPI},
         "error": error,
     }

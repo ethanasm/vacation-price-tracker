@@ -5,16 +5,11 @@ rate, which then became the stored hotel minimum and total. These tests pin the
 correction on each read path, not only the trip list and detail.
 """
 
-import sys
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
-from app.clients.fast_flights import FastFlightsClient
-from app.clients.kiwi import KiwiClient
-from app.clients.skiplagged import SkiplaggedClient
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_purchase import TripPurchase
@@ -26,12 +21,6 @@ from app.services.offers import parse_snapshot_offers
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.tools import GetTripDetailsTool, ListTripsTool
 
-from tests.clients.ff_fixtures import page_html
-from tests.clients.test_fast_flights import RETURN_PAGE as FF_RETURN_PAGE
-from tests.clients.test_fast_flights import _as_direct as ff_as_direct
-from tests.clients.test_fast_flights import _patch_fetch as ff_patch_fetch
-from tests.clients.test_fast_flights import _ua_direct as ff_ua_direct
-from tests.clients.test_kiwi import _itinerary as kiwi_itinerary
 from tests.tools.test_trip_tools import create_test_trip, create_test_user
 
 
@@ -320,108 +309,6 @@ def test_filter_offers_drops_excluded_keeps_unkeyed():
     assert filter_offers(flights, frozenset({FLIGHT_A})) == [flights[1]]
     assert filter_offers(hotels, frozenset({"h1:kama"})) == [hotels[0]]
     assert filter_offers(hotels, frozenset()) == hotels
-
-
-# ---------------------------------------------------------------------------
-# Parity: the parsed minimum equals the worker's stored minimum
-# ---------------------------------------------------------------------------
-# A removal recomputes a side from parsed offers, while untouched days keep
-# the worker's stored column. These pin, per provider, that the two agree on
-# realistic stored offers built by the real client normalizers and the
-# worker's own offer-dict and min-price code, so a removal's day doesn't
-# shift for reasons other than the removal.
-
-_WORKER_ROOT = Path(__file__).resolve().parents[2] / "worker"
-if str(_WORKER_ROOT) not in sys.path:
-    sys.path.insert(0, str(_WORKER_ROOT))
-
-from worker.activities.price_check import (  # noqa: E402
-    _extract_min_price as worker_min_price,
-)
-from worker.activities.price_check import (  # noqa: E402
-    _flight_to_offer_dict as worker_offer_dict,
-)
-
-
-def _skiplagged_card(trip_id, amount, return_departure="2026-08-29T10:00:00-10:00"):
-    return {
-        "type": "FlightCard",
-        "id": f"SFO-HNL-2026-08-22-2026-08-29-trip={trip_id}",
-        "airlines": "United Airlines",
-        "departure": {"airport": "SFO", "dateTime": "2026-08-22T07:00:00-07:00"},
-        "arrival": {"airport": "HNL", "dateTime": "2026-08-22T10:10:00-10:00"},
-        "duration": "6h 10m",
-        "layovers": 0,
-        "price": {"amount": amount, "currency": "USD"},
-        "deepLink": "https://skiplagged.com/flights/test",
-        "returnFlight": {
-            "departure": {"airport": "HNL", "dateTime": return_departure},
-            "arrival": {"airport": "SFO", "dateTime": "2026-08-29T18:20:00-07:00"},
-            "duration": "5h 20m",
-        },
-    }
-
-
-def _skiplagged_flights():
-    content = {
-        "flights": [
-            _skiplagged_card("UA670,UA555", 412.37),
-            _skiplagged_card("UA1234-UA22,UA555", 389.5),
-            _skiplagged_card("AS3361,AS3360", 0),  # degraded, unpriced
-            _skiplagged_card("HA11,HA12", 401),
-        ],
-        "pagination": {"totalAvailable": 4, "hasMoreResults": False},
-    }
-    result, _ = SkiplaggedClient()._parse_flights_response(
-        content, "SFO", "HNL", "2026-08-22", "2026-08-29"
-    )
-    return result.flights
-
-
-def _kiwi_flights():
-    response = {
-        "itineraries": [
-            kiwi_itinerary(price=412, itinerary_id="a_0|a_1"),
-            kiwi_itinerary(price=187, outbound_stops=1, itinerary_id="b_0|b_1"),
-            kiwi_itinerary(price=233, inbound_stops=1, itinerary_id="c_0|c_1"),
-        ]
-    }
-    return KiwiClient()._parse_flights_response(response, "USD", round_trip=True)
-
-
-async def _fast_flights_flights():
-    outbound_page = page_html(best=[ff_as_direct(1585)], other=[ff_ua_direct(1815)])
-
-    def fetcher(query, proxy=None):
-        return FF_RETURN_PAGE if query.flight_data[0].from_airport.airport == "OGG" else outbound_page
-
-    with ff_patch_fetch(side_effect=fetcher):
-        result = await FastFlightsClient(proxy=None).search_flights_all(
-            "SFO", "OGG", "2026-12-11", return_date="2026-12-18"
-        )
-    return result.flights
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["skiplagged", "kiwi", "fast_flights"])
-async def test_parsed_min_matches_stored_min_per_provider(provider):
-    if provider == "skiplagged":
-        flights = _skiplagged_flights()
-    elif provider == "kiwi":
-        flights = _kiwi_flights()
-    else:
-        flights = await _fast_flights_flights()
-    assert len(flights) >= 2
-
-    stored_items = [worker_offer_dict(flight) for flight in flights]
-    stored_min = worker_min_price(stored_items)
-    parsed, _ = parse_snapshot_offers({"flights": {"provider": provider, "data": stored_items}})
-
-    # Every priced stored offer parses and keys.
-    assert len(parsed) == len([i for i in stored_items if worker_min_price([i]) is not None])
-    assert all(offer.stable_key for offer in parsed)
-    assert stored_min is not None
-    assert min(offer.price for offer in parsed) == stored_min
 
 
 # ---------------------------------------------------------------------------

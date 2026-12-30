@@ -37,9 +37,8 @@ def extract_price(item: dict) -> str | None:
 def coerce_positive_price(raw: object) -> Decimal | None:
     """Coerce an extracted price to a positive Decimal, else None.
 
-    A missing, unparseable, zero, or negative price means the provider returned
-    an unpriced/degraded offer (e.g. Skiplagged occasionally returns itineraries
-    with ``amount: 0``). Such offers must not render as a real $0 fare, so they
+    A missing, unparseable, zero, or negative price means the source returned
+    an unpriced offer. Such offers must not render as a real $0 fare, so they
     are dropped from the offer list.
     """
     if raw is None:
@@ -54,7 +53,8 @@ def coerce_positive_price(raw: object) -> Decimal | None:
 def is_nightly_only_hotel(item: object) -> bool:
     """True for a worker-written hotel offer that has no stay total.
 
-    A hotel offer's price is the stay total from Skiplagged's detail call (every
+    These are rows from before SearchApi. An offer's price was the stay total from
+    Skiplagged's detail call (every
     night, every room, taxes and fees). When a detail call failed, the worker
     built the offer from search data, which has only a nightly room rate. Until
     2026-12-09 it stored that rate as ``price``; since then it stores it as

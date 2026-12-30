@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsPage from "@/app/trips/settings/page";
 
@@ -14,18 +14,12 @@ jest.mock("@/context/AuthContext", () => ({
 
 const mockList = jest.fn();
 const mockSet = jest.fn();
-const mockSettingsList = jest.fn();
-const mockSettingsSet = jest.fn();
 jest.mock("@/lib/api", () => ({
   api: {
     users: { updatePreferences: jest.fn() },
     featureFlags: {
       list: (...args: unknown[]) => mockList(...args),
       set: (...args: unknown[]) => mockSet(...args),
-    },
-    appSettings: {
-      list: (...args: unknown[]) => mockSettingsList(...args),
-      set: (...args: unknown[]) => mockSettingsSet(...args),
     },
   },
 }));
@@ -65,15 +59,6 @@ const FLAGS = [
   },
 ];
 
-const SETTINGS = [
-  {
-    name: "flight_provider",
-    description: "Which provider serves flight searches (hotels stay on Skiplagged).",
-    value: "skiplagged",
-    allowed_values: ["skiplagged", "kiwi", "fast_flights"],
-  },
-];
-
 function authAs(isAdmin: boolean) {
   mockUseAuth.mockReturnValue({
     user: {
@@ -91,7 +76,6 @@ describe("Settings admin flags card", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockList.mockResolvedValue({ flags: FLAGS });
-    mockSettingsList.mockResolvedValue({ settings: SETTINGS });
   });
 
   it("is hidden for non-admin users", () => {
@@ -99,7 +83,6 @@ describe("Settings admin flags card", () => {
     render(<SettingsPage />);
     expect(screen.queryByText("Admin")).not.toBeInTheDocument();
     expect(mockList).not.toHaveBeenCalled();
-    expect(mockSettingsList).not.toHaveBeenCalled();
     expect(screen.queryByTestId("admin-users-card")).not.toBeInTheDocument();
   });
 
@@ -158,127 +141,13 @@ describe("Settings admin flags card", () => {
   });
 });
 
-describe("Settings flight-provider switch", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockList.mockResolvedValue({ flags: FLAGS });
-    mockSettingsList.mockResolvedValue({ settings: SETTINGS });
-  });
-
-  it("renders a three-way switch with the active provider selected", async () => {
-    authAs(true);
-    render(<SettingsPage />);
-
-    expect(await screen.findByText("Flight provider")).toBeInTheDocument();
-    const group = screen.getByRole("radiogroup", { name: "Flight provider" });
-    expect(group).toBeInTheDocument();
-
-    const skiplagged = screen.getByRole("radio", { name: "Skiplagged" });
-    const kiwi = screen.getByRole("radio", { name: "Kiwi" });
-    const fastFlights = screen.getByRole("radio", { name: "Fast Flights" });
-    expect(skiplagged).toHaveAttribute("aria-checked", "true");
-    expect(kiwi).toHaveAttribute("aria-checked", "false");
-    expect(fastFlights).toHaveAttribute("aria-checked", "false");
-  });
-
-  it("selects a new provider and reflects the server response", async () => {
-    authAs(true);
-    mockSettingsSet.mockResolvedValue({
-      ...SETTINGS[0],
-      value: "fast_flights",
-    });
-    render(<SettingsPage />);
-
-    const fastFlights = await screen.findByRole("radio", { name: "Fast Flights" });
-    await userEvent.click(fastFlights);
-
-    expect(mockSettingsSet).toHaveBeenCalledWith("flight_provider", "fast_flights");
-    await waitFor(() =>
-      expect(screen.getByRole("radio", { name: "Fast Flights" })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      ),
-    );
-    expect(screen.getByRole("radio", { name: "Skiplagged" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-  });
-
-  it("does not call the API when clicking the already-active provider", async () => {
-    authAs(true);
-    render(<SettingsPage />);
-
-    const skiplagged = await screen.findByRole("radio", { name: "Skiplagged" });
-    await userEvent.click(skiplagged);
-
-    expect(mockSettingsSet).not.toHaveBeenCalled();
-  });
-
-  it("arrow keys move focus without saving; the switch is locked while a save runs", async () => {
-    authAs(true);
-    mockSettingsSet.mockReturnValue(new Promise(() => {})); // never settles
-    render(<SettingsPage />);
-
-    const skiplagged = await screen.findByRole("radio", { name: "Skiplagged" });
-    skiplagged.focus();
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-    expect(screen.getByRole("radio", { name: "Fast Flights" })).toHaveFocus();
-    expect(mockSettingsSet).not.toHaveBeenCalled();
-
-    await userEvent.keyboard("{Enter}");
-    expect(mockSettingsSet).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("radiogroup", { name: "Flight provider" })).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(screen.getByRole("radio", { name: "Kiwi" }));
-    expect(mockSettingsSet).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps prior selection and toasts on a failed update", async () => {
-    authAs(true);
-    mockSettingsSet.mockRejectedValue(new Error("500"));
-    render(<SettingsPage />);
-
-    const kiwi = await screen.findByRole("radio", { name: "Kiwi" });
-    await userEvent.click(kiwi);
-
-    await waitFor(() => expect(mockSettingsSet).toHaveBeenCalled());
-    expect(screen.getByRole("radio", { name: "Skiplagged" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    expect(screen.getByRole("radio", { name: "Kiwi" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-  });
-
-  it("shows an error state when the settings list fails to load", async () => {
-    authAs(true);
-    mockSettingsList.mockRejectedValue(new Error("403"));
-    render(<SettingsPage />);
-    expect(await screen.findByText(/failed to load feature flags/i)).toBeInTheDocument();
-  });
-});
-
 describe("Settings page scroll container", () => {
   it("wraps content in an internal scroll region (body is overflow:hidden)", () => {
     authAs(true);
     mockList.mockResolvedValue({ flags: FLAGS });
-    mockSettingsList.mockResolvedValue({ settings: SETTINGS });
     render(<SettingsPage />);
     const region = screen.getByTestId("settings-scroll-region");
     expect(region).toHaveClass("overflow-y-auto", "flex-1", "min-h-0");
-  });
-
-  it("splits the card into Providers and Feature flags", async () => {
-    authAs(true);
-    render(<SettingsPage />);
-    const providers = await screen.findByRole("region", { name: "Providers" });
-    const flags = screen.getByRole("region", { name: "Feature flags" });
-    expect(within(providers).getByRole("radiogroup", { name: "Flight provider" })).toBeInTheDocument();
-    expect(within(providers).queryByRole("switch")).not.toBeInTheDocument();
-    expect(within(flags).getAllByRole("switch")).toHaveLength(FLAGS.length);
-    expect(within(flags).getByRole("switch", { name: "Multi-city trips flag" })).toBeChecked();
   });
 
   it("refreshes the client features after a toggle", async () => {

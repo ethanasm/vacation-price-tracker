@@ -176,10 +176,6 @@ updates:
       python:
         patterns:
           - "*"
-        # A fast-flights bump needs a manual live check that CI does not run
-        # (apps/api/scripts/check_selected_outbound.py), so it gets its own PR.
-        exclude-patterns:
-          - "fast-flights"
         update-types:
           - "minor"
           - "patch"
