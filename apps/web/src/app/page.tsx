@@ -39,7 +39,7 @@ export default function HomePage() {
         <div className={styles.intro}>
           <div className={styles.brand}>
             <SignPict icon={Plane} />
-            Price Tracker
+            Vacation Price Tracker
           </div>
           <h1 className={styles.title}>Know when your trip gets cheaper.</h1>
           <p className={styles.lede}>
@@ -76,6 +76,12 @@ export default function HomePage() {
           </div>
           <p className={styles.note}>
             {apple ? "Google or Apple sign-in only." : "Google sign-in only."} We never store passwords.
+          </p>
+          {/* Google's app check reads this page: keep the full name, and say why we ask. */}
+          <p className={styles.note}>
+            Vacation Price Tracker uses Google sign-in to create your account and recognize you
+            when you come back. It stores your email address, which price alerts go to, and
+            Google&apos;s ID for you, but not your name or picture.
           </p>
           <SignUpTerms className={styles.note} />
         </section>
