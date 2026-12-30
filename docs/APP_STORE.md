@@ -66,10 +66,9 @@ reading, not legal advice.
 | Apple sign-in logo | The sign-in button | Not checked |
 
 - **No photos are shown at all,** so no Google or Wikimedia photo credits are missing.
-  The app draws a placeholder for every hotel, and
-  the search results' photos are not saved. The privacy policy still says hotel
-  photos load from the provider's servers, so correct that line. If photos are ever
-  added, they need a row here and their credit in the app first.
+  The app draws a placeholder for every hotel, and the search results' photos are not
+  saved. If photos are ever added, they need a row here, a line in the privacy policy
+  and their credit in the app first.
 - Fonts, icons and code are in [NOTICE.md](../NOTICE.md) and their packages.
 
 ## Build before submitting
@@ -115,9 +114,8 @@ reading, not legal advice.
 - [x] **A support page.** App Store Connect requires a Support URL, and guideline
   1.5 wants an easy way to reach you there. `/support` has the contact address and
   answers to common questions, opens signed out, and is linked from both sign-in
-  screens and from Settings on both surfaces. It covers cancelling and payment
-  problems. Its refund answer starts with the EU and the UK, so put the US first
-  before payments go live.
+  screens and from Settings on both surfaces. It covers cancelling, refunds
+  and payment problems.
 - [x] **Legal links before sign-in.** The app's sign-in screen links to Support,
   Privacy and Terms, as the website does.
 - [ ] **Price alerts on.** The listing promises them. Both flags are on in

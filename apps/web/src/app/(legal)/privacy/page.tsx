@@ -215,9 +215,8 @@ export default function PrivacyPage() {
           address and the requests you make.
         </li>
         <li>
-          <strong>Image hosts.</strong> Airline logos load from Kiwi.com&apos;s image server and
-          hotel photos load from the hotel search provider&apos;s image servers, straight from
-          your browser or phone. Those servers see your IP address.
+          <strong>Kiwi.com (airline logos).</strong> Airline logos load from Kiwi.com&apos;s
+          image server, straight from your browser or phone. That server sees your IP address.
         </li>
       </ul>
 
