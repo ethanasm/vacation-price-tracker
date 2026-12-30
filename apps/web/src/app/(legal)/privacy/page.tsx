@@ -83,7 +83,7 @@ export default function PrivacyPage() {
       <h2>Where it is stored</h2>
       <p>
         Your account, trips, price history, chat and the days you used the app are stored in a
-        PostgreSQL database on a server we operate. Sign-in sessions and usage counters are kept in a Redis store on the
+        PostgreSQL database on a server we run on Google Cloud in the United States. Sign-in sessions and usage counters are kept in a Redis store on the
         same server. All traffic reaches that server through Cloudflare.
       </p>
 
@@ -142,6 +142,10 @@ export default function PrivacyPage() {
           <strong>Axiom (logs).</strong> The logs described above are sent to Axiom.
         </li>
         <li>
+          <strong>Google Cloud (hosting).</strong> Runs the server that holds everything listed
+          under &ldquo;Where it is stored&rdquo;, and its backups.
+        </li>
+        <li>
           <strong>Cloudflare.</strong> Carries all traffic to the service, so it sees your IP
           address and the requests you make.
         </li>
@@ -195,7 +199,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Database backups.</strong> Nightly copies, kept for 30 days on the server and,
-          where off-site backup is turned on, in a private storage bucket.
+          where off-site backup is turned on, in a private Google Cloud storage bucket.
         </li>
         <li>
           <strong>AI request records in Langfuse.</strong> Kept until we delete them. They are

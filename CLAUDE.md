@@ -276,8 +276,8 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "searchapi.request.fa
   once per `kind` and UTC day), `users.stats` and `feature.usage` (hourly).
   `metrics.failed` (warn, at most hourly) names the reading that failed. Counts
   only: never put an email, a name or a user id in one. Query times need
-  `pg_stat_statements` preloaded, which the prod `db` command does. On the WSL
-  host "machine" numbers are the Linux VM's, not Windows'.
+  `pg_stat_statements` preloaded, which the prod `db` command does. "Machine"
+  numbers cover the whole server, which also runs Showbook.
 - **Don't add email addresses to log lines or error text.** Log `user_id`. Error
   text counts: it ships as `err.message`. The sign-in and sign-out lines in
   `routers/auth.py` still carry one, which the privacy page discloses.
@@ -502,10 +502,14 @@ outside the `creating-prs` skill too.
   runs db/redis/temporal/web/api/worker from GHCR images on loopback binds. Copy
   `.env.prod.example` → `.env.prod`. CI builds & pushes
   `ghcr.io/ethanasm/vpt-{web,api,worker}` on merge to `main`; `deploy.yml` rolls the
-  self-hosted host forward. Helper scripts: `pnpm prod:up`, `pnpm prod:db:migrate`,
+  server forward. Production runs on a Google Cloud server shared with Showbook:
+  the `DEPLOY_RUNNER_LABELS` repo variable sends deploys to its runner
+  (`vpt-deploy`). The Android e2e runner (`vpt-prod`) and `vpt-e2e` stack are on a
+  different machine, and pull request code must never run on the server.
+  Helper scripts: `pnpm prod:up`, `pnpm prod:db:migrate`,
   `pnpm prod:query` (admin SQL). Prod debugging:
   `.claude/skills/debugging-prod/SKILL.md`.
-- **OAuth ingress:** the home server has no port forwarding — a Cloudflare Tunnel
+- **OAuth ingress:** the server opens no web ports — a Cloudflare Tunnel
   fronts ingress; the Google callback is `https://<domain>/v1/auth/google/callback`
   (see `apps/api/CLAUDE.md`).
 - **Mobile:** built and released via **EAS**. `mobile-deploy.yml` (P4) does

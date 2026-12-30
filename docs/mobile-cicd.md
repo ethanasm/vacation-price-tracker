@@ -119,11 +119,11 @@ could still compute. The release job keeps a manual bump and does not tag it.
 
 ## 6. Self-hosted Android runner (mobile-e2e)
 
-`mobile.yml` runs on the existing self-hosted `vpt-prod` runner (the one
-`deploy.yml` uses). Add Android tooling once:
+`mobile.yml` runs on the self-hosted `vpt-prod` runner. Despite the label, that
+machine no longer runs production (section 7). Add Android tooling once:
 
 ```bash
-# On the prod box:
+# On the e2e box:
 bash scripts/setup-runner-android.sh   # Android SDK + AVD (vpt_e2e) + Maestro
 ```
 
@@ -139,7 +139,7 @@ own `SECRET_KEY`, `E2E_MODE=1` on the api, a sign-in allowlist pinned to
 `e2e@vpt.test`, the api on loopback `127.0.0.1:8010` which the emulator reaches
 at `http://10.0.2.2:8010`).
 
-**One-time operator bring-up on the prod box** (this is the human/ops step; the
+**One-time operator bring-up on the e2e box** (this is the human/ops step; the
 compose file itself is already in the repo):
 
 Create `.env.e2e` directly (no example template exists; mirror the structure of

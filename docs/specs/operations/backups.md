@@ -4,11 +4,15 @@ Nightly dump of the production database, kept 30 days, with an optional copy
 off the host. Script: `scripts/backup-postgres.mjs`, run as
 `pnpm prod:db:backup:nightly`.
 
-**Status: installed** on the prod host's crontab since 2026-12-12, local copies
-only. When production moves to another host, install it there (below) and replace
-the old host's cron line with a daily delete of dumps past 30 days, because this
-script is also what removes them. The deploy workflow also takes a
-`backups/pre-migrate-<sha>.dump` before each migration.
+**Status: installed** on the production server since 2026-12-29, at 08:30 UTC.
+A wrapper there runs this script with 14 days kept locally, then copies the dump
+to a private Google Cloud Storage bucket that deletes files at 29 days. So the
+script's own log line `off-box copy SKIPPED` is expected there. The deploy
+workflow also takes a `backups/pre-migrate-<sha>.dump` before each migration.
+
+When production moves to another host, install it there (below) and replace the
+old host's cron line with a daily delete of dumps past 29 days, because this
+script is also what removes them.
 
 ## What a run does
 
@@ -47,7 +51,7 @@ or chat created since the last run).
    `docker` (the deploy runner's user):
 
    ```cron
-   # 07:30 UTC nightly, clear of the 09:00 and 11:00 UTC e2e jobs on this box
+   # 07:30 UTC nightly; pick a time clear of the 06:00, 07:00, 10:00 and 16:00 UTC runs
    30 7 * * * cd /opt/vacation-price-tracker && /usr/bin/flock -n /tmp/vpt-backup.lock node scripts/backup-postgres.mjs >> /var/log/vpt-backup.log 2>&1
    ```
 
@@ -55,8 +59,7 @@ or chat created since the last run).
    absolute paths (`command -v node`, `command -v docker`) or add a `PATH=` line
    at the top of the crontab. Create the log file first if the user cannot write
    to `/var/log`: `sudo touch /var/log/vpt-backup.log && sudo chown "$USER" /var/log/vpt-backup.log`.
-   The host is a WSL box, where cron is not always running: check with
-   `service cron status`.
+   Check that cron runs with `systemctl status cron`.
 4. **Prove it works.** Run it once by hand and read the output:
 
    ```bash
