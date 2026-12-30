@@ -64,7 +64,7 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Pull images and bring stack up
+      - name: Pull images
         working-directory: /opt/vacation-price-tracker
         env:
           IMAGE_TAG: ${{ steps.sha.outputs.sha }}
@@ -79,16 +79,24 @@ jobs:
             echo "::warning::image pull failed (attempt $attempt); retrying in $((attempt * 20))s"
             sleep $((attempt * 20))
           done
-          pnpm prod:up
 
+      # The new code expects the new schema, so the database is updated before
+      # any app container is replaced. If the backup or a migration fails, the
+      # old version keeps running. The old code runs against the new schema
+      # until the last step, so migrations must work with both (see
+      # apps/api/CLAUDE.md).
       - name: Pre-migration DB backup
         working-directory: /opt/vacation-price-tracker
-        # Snapshot the DB before migrations so a bad migration has a recovery
-        # point. Writes backups/pre-migrate-<sha>.dump. A backup we can't take
-        # is exactly when we least want to migrate, so this is fatal.
+        # Writes backups/pre-migrate-<sha>.dump. A backup we can't take is
+        # exactly when we least want to migrate, so this is fatal. The database
+        # is started first in case the stack was down.
         env:
+          IMAGE_TAG: ${{ steps.sha.outputs.sha }}
           DEPLOY_SHA: ${{ steps.sha.outputs.sha }}
-        run: pnpm prod:db:backup
+        run: |
+          set -euo pipefail
+          pnpm prod:up --wait db
+          pnpm prod:db:backup
 
       - name: Run database migrations
         working-directory: /opt/vacation-price-tracker
@@ -96,11 +104,17 @@ jobs:
           IMAGE_TAG: ${{ steps.sha.outputs.sha }}
         run: pnpm prod:db:migrate
 
+      - name: Bring stack up
+        working-directory: /opt/vacation-price-tracker
+        env:
+          IMAGE_TAG: ${{ steps.sha.outputs.sha }}
+        run: pnpm prod:up
+
       - name: Post-deploy health gate
         working-directory: /opt/vacation-price-tracker
         # Block "deploy succeeded" until the api reports ready (DB + Redis +
         # Temporal all reachable). /ready returns 503 until they are; the curl
-        # retries cover the boot/migration window.
+        # retries cover the boot window.
         run: pnpm prod:health:ready
 
       # Only while deploys run on the mobile-e2e box. Once DEPLOY_RUNNER_LABELS

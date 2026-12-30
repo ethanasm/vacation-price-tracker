@@ -50,6 +50,11 @@ the SQLite test DB.
 - Migrations: `pnpm db:migrate` (= `alembic upgrade head`), `pnpm db:migrate:new "<msg>"`
   to autogenerate, `pnpm db:migrate:status` for current revision. `env.py` reads
   `DATABASE_URL`.
+- **A migration must also work with the code that is already live.** A deploy
+  migrates first and replaces the containers after, so the old version runs on
+  the new schema for a moment, and keeps running on it if the deploy fails
+  there. Add columns as nullable or with a server default. Drop or rename one
+  only in a later pull request, once no live code uses it.
 - **Revision ids must be ≤ 32 characters** — alembic records the current
   revision in `alembic_version.version_num VARCHAR(32)`, and a longer id makes
   every `alembic upgrade head` fail *while writing the version row*, rolling
