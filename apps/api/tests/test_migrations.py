@@ -475,5 +475,6 @@ def test_plans_migration_sql() -> None:
     assert "REFERENCES users (id) ON DELETE CASCADE" in up
     assert "PRIMARY KEY (user_id, store, sandbox)" in up
     assert "is_trial BOOLEAN NOT NULL" in up
+    assert "CREATE UNIQUE INDEX ix_users_stripe_customer_id" in up
     assert up.index("lock_timeout") < up.index("ALTER TABLE")
     assert "ALTER COLUMN google_sub SET NOT NULL" in down and "DELETE" not in down

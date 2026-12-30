@@ -6,6 +6,7 @@
   because an account can now have either or both. A check requires one.
 - ``users.apple_tokens``: Apple's refresh tokens, encrypted. Deleting an
   account has to revoke them.
+- ``users.stripe_customer_id``: the account's customer in Stripe, one per account.
 - ``subscriptions``: one row per account and store (``app_store``, ``stripe``),
   as last reported by the payment provider. Someone can pay in both, and one
   ending must not end the other. A test purchase (``sandbox``) has a row of its
@@ -50,6 +51,8 @@ def upgrade() -> None:
     op.add_column("users", sa.Column("free_access", sa.Boolean(), nullable=False, server_default=sa.text("true")))
     op.add_column("users", sa.Column("apple_sub", sa.String(255), nullable=True))
     op.add_column("users", sa.Column("apple_tokens", sa.Text(), nullable=True))
+    op.add_column("users", sa.Column("stripe_customer_id", sa.String(255), nullable=True))
+    op.create_index("ix_users_stripe_customer_id", "users", ["stripe_customer_id"], unique=True)
     op.create_index("ix_users_apple_sub", "users", ["apple_sub"], unique=True)
     op.alter_column("users", "google_sub", existing_type=sa.String(255), nullable=True)
     op.create_check_constraint("ck_users_has_sign_in", "users", "google_sub IS NOT NULL OR apple_sub IS NOT NULL")
@@ -84,6 +87,8 @@ def downgrade() -> None:
     op.alter_column("users", "google_sub", existing_type=sa.String(255), nullable=False)
     op.drop_constraint("ck_users_has_sign_in", "users", type_="check")
     op.drop_index("ix_users_apple_sub", table_name="users")
+    op.drop_index("ix_users_stripe_customer_id", table_name="users")
+    op.drop_column("users", "stripe_customer_id")
     op.drop_column("users", "apple_tokens")
     op.drop_column("users", "apple_sub")
     op.drop_column("users", "free_access")
