@@ -30,6 +30,14 @@ class Subscription(SQLModel, table=True):
     )
     #: The current period is the store's free trial.
     is_trial: bool = Field(sa_column=Column(Boolean, nullable=False))
+    #: Bought on the website: what it is charged in, and the billing address's country.
+    currency: str | None = Field(default=None, sa_column=Column(String(3), nullable=True))
+    country: str | None = Field(default=None, sa_column=Column(String(2), nullable=True))
+    #: Bought on the website: the end of the 14 days from subscribing, and later from the first payment.
+    #: Only people in the EU and the UK may use them (services.billing.can_withdraw_until).
+    withdraw_until: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     #: The newest webhook event applied. None when the row came from asking RevenueCat.
     last_event_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)

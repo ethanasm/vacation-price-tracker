@@ -4,7 +4,7 @@ import { BedDouble, Bell, Plane, type LucideIcon } from "lucide-react";
 import styles from "./page.module.css";
 import { ProviderButton } from "../components/provider-button";
 import { useAppleSignIn } from "../hooks/use-apple-sign-in";
-import { LegalLinks } from "../components/legal-links";
+import { LegalLinks, SignUpTerms } from "../components/legal-links";
 
 const FEATURES: { icon: LucideIcon; label: string }[] = [
   { icon: Plane, label: "Flights" },
@@ -77,6 +77,7 @@ export default function HomePage() {
           <p className={styles.note}>
             {apple ? "Google or Apple sign-in only." : "Google sign-in only."} We never store passwords.
           </p>
+          <SignUpTerms className={styles.note} />
         </section>
       </div>
       <footer className={styles.legal}>

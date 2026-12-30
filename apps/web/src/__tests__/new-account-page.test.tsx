@@ -31,6 +31,8 @@ it("offers the other sign-in to someone who already has an account", async () =>
 
 it("creates the account", async () => {
   await open({ provider: "google", email: "me@example.com" });
+  expect(screen.getByRole("link", { name: "terms" })).toHaveAttribute("href", "/terms");
+  expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy");
   expect(screen.getByText("me@example.com")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Sign in with Apple instead" })).toBeInTheDocument();
   mockFetch.mockResolvedValueOnce(answer(204));

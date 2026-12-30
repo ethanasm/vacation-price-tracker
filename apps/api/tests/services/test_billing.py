@@ -13,9 +13,17 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 from app.clients import revenuecat, stripe
+from app.clients.email import EmailSendError
 from app.core.cache_keys import CacheKeys
 from app.core.config import Settings, settings
-from app.core.errors import AlreadySubscribed, BillingClosed, BillingUnavailable, ConflictError, NoSubscriptionToManage
+from app.core.errors import (
+    AlreadySubscribed,
+    BillingClosed,
+    BillingUnavailable,
+    ConflictError,
+    NoSubscriptionToManage,
+    NothingToWithdraw,
+)
 from app.core.security import create_access_token
 from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription
@@ -43,7 +51,19 @@ class Wire:
         self.checkouts: dict[str, dict] = {}
         self.open_checkouts: list[dict] = []
         self.configurations: list[dict] = []
-        self.prices = [{"id": "price_1", "product": STRIPE_PRODUCT, "active": True}]
+        inside = {"tax_behavior": "inclusive"}
+        self.prices = [
+            {
+                "id": "price_1",
+                "product": STRIPE_PRODUCT,
+                "active": True,
+                "currency": "usd",
+                "unit_amount": 499,
+                "tax_behavior": "exclusive",
+                "currency_options": {"eur": {"unit_amount": 599, **inside}, "gbp": {"unit_amount": 499, **inside}},
+            }
+        ]
+        self.invoices: list[dict] = []
         self.fail: dict[tuple[str, str], tuple[int, dict]] = {}
         self.down: set[str] = set()
 
@@ -74,6 +94,7 @@ class Wire:
             "prices": {"data": self.prices},
             "customers": {"id": "cus_new"},
             "subscriptions": {"data": self.stripe_subscriptions},
+            "invoices": {"data": self.invoices},
             "billing_portal/configurations": {"data": self.configurations, "id": "bpc_new"},
             "billing_portal/sessions": {"url": "https://portal.example"},
         }.get(path, {})
@@ -554,6 +575,159 @@ async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkey
     monkeypatch.setattr(settings, "billing_mode", "off")
     with pytest.raises(BillingClosed):
         await billing.open_portal(test_session, user.id)
+
+
+# --- The EU and the UK --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("country", "currency"), [(None, None), ("US", None), ("NO", None), ("DE", "eur"), ("SE", "eur"), ("GB", "gbp")])
+async def test_checkout_is_in_the_visitors_money(test_session, wire, country, currency):
+    user = await _user(test_session)
+    await billing.start_checkout(test_session, user.id, country)
+    [form] = wire.sent("POST", "checkout/sessions")
+    assert form.get("currency") == currency
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"currency_options": {}},
+        {"currency_options": {"eur": {"unit_amount": 699, "tax_behavior": "inclusive"}}},
+        {"currency_options": {"eur": {"unit_amount": 599, "tax_behavior": "exclusive"}}},
+    ],
+)
+async def test_nothing_is_sold_at_another_price_than_shown(test_session, wire, change):
+    user = await _user(test_session)
+    wire.prices[0] |= change
+    with pytest.raises(BillingUnavailable):
+        await billing.start_checkout(test_session, user.id, "DE")
+    assert wire.sent("POST", "checkout/sessions") == []
+    assert await billing.start_checkout(test_session, user.id, "US")
+
+
+def _invoice(paid: int, intent: str = "pi_1") -> dict:
+    payment = {"status": "paid", "payment": {"type": "payment_intent", "payment_intent": intent}}
+    return {"amount_paid": paid, "payments": {"data": [payment] if paid else []}}
+
+
+async def _subscriber(session, wire, *, country="DE", currency="eur", **bought) -> User:
+    user = await _user(session, stripe_customer_id=f"cus_{uuid.uuid4().hex}")
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", **bought)}
+    wire.checkouts["cs_1"] = _paid(user, currency=currency, customer_details={"address": {"country": country}})
+    wire.stripe_subscriptions = [{"id": "sub_1", "status": "trialing", "created": 0}]
+    wire.invoices = [_invoice(0)]
+    assert await billing.finish_checkout(session, "cs_1", user.id)
+    return user
+
+
+@pytest.fixture
+def mail(monkeypatch):
+    send = AsyncMock()
+    monkeypatch.setattr(billing.ResendClient, "send", send)
+    return send
+
+
+async def test_withdrawing_in_the_trial_ends_it_and_is_confirmed(test_session, wire, mail):
+    user = await _subscriber(test_session, wire)
+    row = (await _rows(test_session, user))["stripe"]
+    assert (row.currency, row.country, billing.can_withdraw_until(row, NOW)) == ("eur", "DE", NOW + 13 * DAY)
+    await billing.withdraw(test_session, user.id)
+    assert await _state(test_session, user) == "ended"
+    assert wire.sent("POST", "refunds") == []
+    assert len(wire.sent("DELETE", "subscriptions/sub_1")) == 1
+    sent = mail.await_args.kwargs
+    assert sent["to"] == user.email and "nothing to pay back" in sent["html"] and "UTC" in sent["html"]
+    # A second press finds nothing left.
+    with pytest.raises(NothingToWithdraw):
+        await billing.withdraw(test_session, user.id)
+    assert mail.await_count == 1
+
+
+async def test_the_first_payment_gives_14_new_days_and_comes_back(test_session, wire, mail):
+    user = await _subscriber(test_session, wire, country="GB", currency="gbp")
+    row = (await _rows(test_session, user))["stripe"]
+    row.withdraw_until = NOW - DAY
+    await test_session.commit()
+    paid = _bought("stripe", kind="normal", started=NOW, ends=NOW + 30 * DAY)
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: paid}
+    await billing.refresh(test_session, user.id)
+    row = (await _rows(test_session, user))["stripe"]
+    assert as_utc(row.withdraw_until) >= NOW + 14 * DAY
+    first = row.withdraw_until
+    # Neither another reading nor the next month's payment starts them again.
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: paid | {"purchase_date": (NOW + DAY).isoformat()}}
+    await billing.refresh(test_session, user.id)
+    assert (await _rows(test_session, user))["stripe"].withdraw_until == first
+    wire.invoices = [_invoice(499)]
+    # Cancelling fails after the money went back: the next press finishes it.
+    wire.fail["DELETE", "subscriptions/sub_1"] = (500, {"error": {}})
+    with pytest.raises(BillingUnavailable):
+        await billing.withdraw(test_session, user.id)
+    await test_session.rollback()
+    await test_session.refresh(user)
+    assert mail.await_count == 0
+    del wire.fail["DELETE", "subscriptions/sub_1"]
+    wire.fail["POST", "refunds"] = (400, {"error": {"code": "charge_already_refunded"}})
+    await billing.withdraw(test_session, user.id)
+    assert [form["payment_intent"] for form in wire.sent("POST", "refunds")] == ["pi_1", "pi_1"]
+    assert await _state(test_session, user) == "ended"
+    assert "sent your last payment back in full" in mail.await_args.kwargs["html"]
+
+
+async def test_a_refund_stripe_refuses_changes_nothing(test_session, wire, mail):
+    user = await _subscriber(test_session, wire)
+    wire.invoices = [_invoice(599)]
+    wire.fail["POST", "refunds"] = (400, {"error": {"code": "other"}})
+    with pytest.raises(BillingUnavailable):
+        await billing.withdraw(test_session, user.id)
+    await test_session.rollback()
+    await test_session.refresh(user)
+    assert await _state(test_session, user) == "trial"
+    assert wire.sent("DELETE", "subscriptions/sub_1") == []
+
+
+async def test_who_cannot_withdraw(test_session, wire, mail, monkeypatch):
+    american = await _subscriber(test_session, wire, country="US", currency="usd")
+    apple = await _user(test_session)
+    wire.reported[str(apple.id)] = {"vpt_monthly": _bought()}
+    await billing.refresh(test_session, apple.id)
+    late = await _subscriber(test_session, wire)
+    (await _rows(test_session, late))["stripe"].withdraw_until = NOW - DAY
+    await test_session.commit()
+    for user_id in [user.id for user in (american, apple, late, await _user(test_session))]:
+        with pytest.raises(NothingToWithdraw):
+            await billing.withdraw(test_session, user_id)
+    assert wire.sent("DELETE", "subscriptions/sub_1") == []
+    monkeypatch.setattr(settings, "billing_mode", "off")
+    with pytest.raises(BillingClosed):
+        await billing.withdraw(test_session, american.id)
+
+
+async def test_without_a_billing_country_the_money_decides(test_session, wire):
+    user = await _subscriber(test_session, wire, country=None, currency="gbp")
+    assert billing.can_withdraw_until((await _rows(test_session, user))["stripe"], NOW)
+
+
+async def test_a_withdrawal_stands_when_its_email_fails(test_session, wire, mail, caplog):
+    user = await _subscriber(test_session, wire)
+    mail.side_effect = EmailSendError("down")
+    await billing.withdraw(test_session, user.id)
+    assert await _state(test_session, user) == "ended"
+    assert [r.event for r in caplog.records if r.levelname == "ERROR"] == ["billing.withdrawn.no_email"]
+
+
+async def test_the_plan_shows_the_visitors_price_and_the_buyers_right(client, test_session, wire, mail):
+    user = await _subscriber(test_session, wire)
+    client.headers["Authorization"] = f"Bearer {create_access_token(data={'sub': str(user.id)})}"
+    plan = client.get("/v1/account/plan", headers={"CF-IPCountry": "GB"}).json()
+    assert (plan["price"], plan["currency"]) == (4.99, "gbp")
+    [row] = plan["subscriptions"]
+    assert (row["price"], row["currency"]) == (5.99, "eur")
+    assert row["withdraw_until"] is not None
+    assert client.get("/v1/account/plan").json()["currency"] == "usd"
+    assert client.post("/v1/billing/withdraw").status_code == 204
+    again = client.post("/v1/billing/withdraw")
+    assert (again.status_code, again.json()["type"].rsplit("/")[-1]) == (409, "nothing-to-withdraw")
 
 
 # --- Deleting the account ---------------------------------------------------------

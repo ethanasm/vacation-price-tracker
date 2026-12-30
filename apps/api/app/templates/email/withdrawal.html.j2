@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="supported-color-schemes" content="light dark" />
+    <title>Vacation Price Tracker</title>
+    <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@500;700;800;900&amp;display=swap" rel="stylesheet" />
+    <style>
+      @media (prefers-color-scheme: dark) {
+        .wf-bg { background-color:#111316 !important; }
+        .wf-surface { background-color:#1E2126 !important; }
+        .wf-ink { color:#F4F5F6 !important; }
+        .wf-muted { color:#A9AFB8 !important; }
+        .wf-go { color:#4ADE9B !important; }
+        .wf-line { border-color:#33383F !important; }
+        .wf-btn { background-color:#FFCE00 !important; color:#1B1D21 !important; border-color:#FFCE00 !important; }
+      }
+    </style>
+    <!--[if mso]>
+    <style>body, table, td, p, a, h1, span, strong { font-family:Arial,Helvetica,sans-serif !important; }</style>
+    <![endif]-->
+  </head>
+  <body class="wf-bg" style="margin:0; padding:0; background-color:#EEF0F2; font-family:'Overpass',Arial,Helvetica,sans-serif; color:#1B1D21;">
+    <table role="presentation" class="wf-bg" width="100%" cellpadding="0" cellspacing="0" style="background-color:#EEF0F2; padding:24px 0;">
+      <tr>
+        <td align="center">
+          <table role="presentation" class="wf-surface" width="600" cellpadding="0" cellspacing="0" style="max-width:600px; width:100%; background-color:#FFFFFF; border-radius:8px; overflow:hidden;">
+            <tr>
+              <td style="background-color:#FFCE00; padding:24px 32px;">
+                <h1 style="margin:0; color:#1B1D21; font-size:28px; font-weight:900; line-height:1.15;">You withdrew from your subscription</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 8px;">
+                <p class="wf-ink" style="margin:0 0 16px; font-size:15px; line-height:1.4; font-weight:500; color:#1B1D21;">
+                  We received your withdrawal from the contract for the Vacation Price Tracker monthly subscription on
+                  <strong>{{ at }}</strong>. The contract has ended and you won't be charged again.
+                </p>
+                <p class="wf-ink" style="margin:0 0 16px; font-size:15px; line-height:1.4; font-weight:500; color:#1B1D21;">
+                  {% if refunded %}
+                  We sent your last payment back in full, to the way you paid. It can take your bank up to 10 days to show it.
+                  {% else %}
+                  You hadn't been charged, so there is nothing to pay back.
+                  {% endif %}
+                </p>
+                <p class="wf-ink" style="margin:0 0 16px; font-size:15px; line-height:1.4; font-weight:500; color:#1B1D21;">
+                  Your trips and their price history are saved. You can delete them with your account in
+                  <a href="{{ site }}/trips/settings" class="wf-ink" style="color:#1B1D21; font-weight:700;">Settings</a>.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td class="wf-muted wf-line" style="padding:20px 32px; border-top:2px solid #D9DDE2; font-size:13px; color:#555B66; line-height:1.5;">
+                <p style="margin:0;">Keep this email as proof. If you didn't do this, <a href="{{ site }}/terms#contact" class="wf-ink" style="color:#1B1D21; font-weight:700;">write to us</a>.</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

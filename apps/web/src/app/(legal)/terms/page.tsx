@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LEGAL_LAST_UPDATED, legalContactEmail, legalGoverningLaw } from "../../../lib/legal";
+import { LEGAL_LAST_UPDATED, OPERATOR_NAME, legalContactEmail, legalGoverningLaw } from "../../../lib/legal";
 import styles from "../legal.module.css";
 
 export const metadata: Metadata = {
@@ -18,7 +18,10 @@ export default function TermsPage() {
   return (
     <article className={styles.doc}>
       <h1>Terms of service</h1>
-      <p>By using Vacation Price Tracker you agree to these terms. They are short.</p>
+      <p>
+        By using Vacation Price Tracker you agree to these terms with {OPERATOR_NAME}, who runs it
+        (&quot;we&quot; below). They are short.
+      </p>
 
       <h2>The service</h2>
       <p>
@@ -80,8 +83,14 @@ export default function TermsPage() {
         </li>
         <li>
           <strong>Refunds.</strong> Ask the one who took the payment: Link for the website, Apple
-          for the iPhone app. Email us if you get stuck. Nothing here limits the rights the law
-          gives you.
+          for the iPhone app. Email us if you get stuck.
+        </li>
+        <li>
+          <strong>14 days to withdraw, in the EU and the UK.</strong> You can end the contract
+          without a reason within 14 days of subscribing, and again within 14 days of your first
+          payment. On the website, use &ldquo;Withdraw from contract here&rdquo; in Settings, or
+          email us: access ends right away and you get that payment back in full. In the iPhone
+          app, Apple handles it, in your Apple account under Purchase History.
         </li>
         <li>
           <strong>When it ends.</strong> The app locks and price checks stop. Your trips and their
@@ -127,9 +136,13 @@ export default function TermsPage() {
         The service is provided &quot;as is&quot; without warranty of any kind. To the extent the
         law allows, we are not liable for indirect, incidental or consequential losses arising
         from your use of it, including a fare you missed or a booking you made because of
-        something shown here. Our total liability for any claim related to the service is limited
+        something shown here. To the same extent, our total liability for any claim related to the service is limited
         to the amount you paid for it in the 12 months before the claim, which for a free
         account is zero.
+      </p>
+      <p>
+        Nothing in these terms takes away rights you have as a consumer under the law where you
+        live, or limits liability that the law does not let us limit.
       </p>
 
       <h2>Changes to these terms</h2>
@@ -141,7 +154,8 @@ export default function TermsPage() {
       <h2>Governing law</h2>
       <p>
         These terms are governed by the laws of {governingLaw}, without regard to
-        conflict-of-law rules.
+        conflict-of-law rules. If you live in the EU or the UK, you keep the consumer protection of
+        your own country&apos;s law and can go to court there.
       </p>
 
       <h2 id="contact">Contact</h2>

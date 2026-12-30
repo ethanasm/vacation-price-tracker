@@ -23,3 +23,20 @@ export function LegalLinks({ className }: Readonly<{ className?: string }>) {
     </nav>
   );
 }
+
+/** Beside every button that can create an account, so it is read before anything is stored. */
+export function SignUpTerms({ className }: Readonly<{ className?: string }>) {
+  return (
+    <p className={className}>
+      By continuing you agree to the{" "}
+      <Link href="/terms" className="underline">
+        terms
+      </Link>
+      . The{" "}
+      <Link href="/privacy" className="underline">
+        privacy policy
+      </Link>{" "}
+      says what we store and why.
+    </p>
+  );
+}

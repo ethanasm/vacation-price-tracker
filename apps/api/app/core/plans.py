@@ -10,9 +10,17 @@ on extra searches apply.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
-#: A month, in US dollars. The stores hold the price people are charged.
-PRICE_USD = 4.99
+Currency = Literal["usd", "eur", "gbp"]
+#: A month, by currency. Checkout refuses to start unless Stripe's price says exactly the same.
+#: Tax comes on top in dollars and is inside the others, as EU and UK law asks.
+PRICES: dict[Currency, float] = {"usd": 4.99, "eur": 5.99, "gbp": 4.99}
+EU_COUNTRIES = frozenset(
+    "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split()
+)
+#: Days someone in the EU or the UK can end the contract and get the money back.
+WITHDRAWAL_DAYS = 14
 TRIAL_DAYS = 14
 #: The product id in App Store Connect and the price's lookup key in Stripe. A new price is a new id,
 #: put first: the first one is sold, and the others keep their subscribers.
@@ -25,6 +33,13 @@ UNCONFIRMED_HOURS = 24
 EXTRAS_LEAVE = 45
 #: Trips an account may keep, past and paused ones included.
 STORED_TRIPS = 50
+
+
+def currency_for(country: str | None) -> Currency:
+    """What someone in ``country`` (ISO code) pays in. All of the EU pays in euros, also where that isn't the local money."""
+    if country == "GB":
+        return "gbp"
+    return "eur" if country in EU_COUNTRIES else "usd"
 
 
 @dataclass(frozen=True)

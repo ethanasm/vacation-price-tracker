@@ -18,6 +18,7 @@ from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.errors import BadRequestError, BillingClosed, BillingUnavailable
 from app.db.deps import get_db
 from app.db.redis import redis_client
+from app.middleware.country import visitor_country
 from app.routers.auth import UserResponse, get_current_user
 from app.services import billing
 from app.services.guards import RELEASE_IF_OWNER_LUA
@@ -65,10 +66,12 @@ async def one_at_a_time(current_user: UserResponse = Depends(get_current_user)) 
 
 @router.post("/checkout", response_model=RedirectResponse, dependencies=[Depends(one_at_a_time)])
 async def checkout(
-    db: AsyncSession = Depends(get_db), current_user: UserResponse = Depends(get_current_user)
+    country: str | None = Depends(visitor_country),
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
 ) -> RedirectResponse:
     """Start paying on the website. Refused (409 ``already-subscribed``) for an account that is open already."""
-    return RedirectResponse(url=await billing.start_checkout(db, uuid.UUID(current_user.id)))
+    return RedirectResponse(url=await billing.start_checkout(db, uuid.UUID(current_user.id), country))
 
 
 @router.post("/checkout/finish", response_model=FinishCheckoutResponse, dependencies=[Depends(one_at_a_time)])
@@ -88,6 +91,14 @@ async def portal(
 ) -> RedirectResponse:
     """Stripe's page for cancelling, changing the card and seeing invoices."""
     return RedirectResponse(url=await billing.open_portal(db, uuid.UUID(current_user.id)))
+
+
+@router.post("/withdraw", status_code=204, dependencies=[Depends(one_at_a_time)])
+async def withdraw(
+    db: AsyncSession = Depends(get_db), current_user: UserResponse = Depends(get_current_user)
+) -> None:
+    """End a website subscription at once with the last payment back (EU and UK, 14 days)."""
+    await billing.withdraw(db, uuid.UUID(current_user.id))
 
 
 @router.post("/refresh", status_code=204, dependencies=[Depends(one_at_a_time)])

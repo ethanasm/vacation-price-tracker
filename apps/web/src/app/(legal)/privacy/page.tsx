@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LEGAL_LAST_UPDATED, legalContactEmail } from "../../../lib/legal";
+import { LEGAL_LAST_UPDATED, OPERATOR_NAME, legalContactEmail, legalRepresentative } from "../../../lib/legal";
 import styles from "../legal.module.css";
 
 export const metadata: Metadata = {
@@ -22,15 +22,18 @@ export const dynamic = "force-dynamic";
 // services/account_deletion.py (deletion).
 export default function PrivacyPage() {
   const contact = legalContactEmail();
+  const representative = legalRepresentative();
 
   return (
     <article className={styles.doc}>
       <h1>Privacy policy</h1>
       <p>
         Vacation Price Tracker watches flight and hotel prices for trips you set up and tells you
-        when they drop. It is run by an individual developer (&quot;we&quot; below). It collects
-        what it needs to do that job, shows no ads, does not sell your data, and lets you delete
-        everything from Settings.
+        when they drop. It is run by {OPERATOR_NAME}, an individual developer in the United States
+        (&quot;we&quot; below). It collects
+        what it needs to do that job, shows no ads and does not sell your data. You can delete your
+        account from Settings, and <Link href="/account-deletion">this page</Link> lists the few
+        things that are kept.
       </p>
 
       <h2>What we collect</h2>
@@ -63,7 +66,9 @@ export default function PrivacyPage() {
         <li>
           <strong>Your subscription, if you have one.</strong> Where you subscribed (the website
           or the iPhone app), when it started and ends, whether it renews, whether a payment
-          failed, and the ID the payment service gave it. We never see or store your card number.
+          failed, and the ID the payment service gave it. For one bought on the website, also the
+          currency and the country of your billing address, which decide your price and your right
+          to withdraw. We never see or store your card number.
         </li>
         <li>
           <strong>Notification settings.</strong> Whether email and push notifications are on.
@@ -84,15 +89,48 @@ export default function PrivacyPage() {
         <li>
           <strong>Logs.</strong> Technical records of what the service did: event names, your
           account ID, trip IDs, and error details, including errors reported by the website and
-          the mobile app. Sign-in and sign-out entries include your email address.
+          the mobile app.
         </li>
       </ul>
+
+      <h2>Why we use it</h2>
+      <p>
+        If you are in the EU or the UK, the law asks for a reason for each use. These are ours.
+      </p>
+      <ul>
+        <li>
+          <strong>To give you the service you signed up for</strong> (a contract with you). Your
+          account, sign-in sessions, trips, price history, chat, email alerts and subscription.
+        </li>
+        <li>
+          <strong>Because you allowed it</strong> (consent). Push notifications. You can take that
+          back in your phone&apos;s settings at any time.
+        </li>
+        <li>
+          <strong>To run the service safely and at a cost we can carry</strong> (legitimate
+          interests). Logs, records of AI requests, the days you used the app, the check that a
+          free trial is used once, backups, and Cloudflare&apos;s protection against abuse. You can
+          object to these.
+        </li>
+      </ul>
+      <p>
+        You don&apos;t have to give us any of this, but without a sign-in and a trip there is
+        nothing for us to track. No decision with a legal or similarly serious effect on you is
+        made by a computer alone.
+      </p>
 
       <h2>Where it is stored</h2>
       <p>
         Your account, trips, price history, chat and the days you used the app are stored in a
         PostgreSQL database on a server we run on Google Cloud in the United States. Sign-in sessions and usage counters are kept in a Redis store on the
         same server. All traffic reaches that server through Cloudflare.
+      </p>
+      <p>
+        So if you live elsewhere, your data goes to the United States, where the law may protect it
+        less than at home. The companies below that handle it for us are bound by data terms that
+        include the EU&apos;s standard contractual clauses and the UK&apos;s version of them, or by
+        the EU-US Data Privacy Framework and its UK extension. Email us and we will tell you which
+        applies to a company, and send you a copy.
       </p>
 
       <h2>Services that receive your data</h2>
@@ -109,8 +147,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Groq (AI).</strong> The assistant runs on Groq. Each chat request sends your
-          message and the recent conversation, plus background the assistant needs: your email
-          address, the date your account was created, and a list of your trips (name, route,
+          message and the recent conversation, plus background the assistant needs: the date your account was created, and a list of your trips (name, route,
           dates, current price, and what you have bought). When you chat from a trip&apos;s page it
           also gets that trip&apos;s picked hotel, its price verdict and how its price changed this
           week. Results of searches the assistant runs
@@ -122,7 +159,7 @@ export default function PrivacyPage() {
           <strong>Langfuse (AI debugging).</strong> Each Groq request and response above is
           recorded in Langfuse, including its content, your account ID and the conversation ID, so
           we can debug wrong answers and watch costs. Flight and hotel searches and their results
-          are recorded there too.
+          are recorded there too. Records carry no email address, unless you type one.
         </li>
         <li>
           <strong>SearchApi (prices).</strong> SearchApi looks up Google Flights and Google Hotels
@@ -148,13 +185,14 @@ export default function PrivacyPage() {
         <li>
           <strong>RevenueCat (subscriptions).</strong> Tells us whether a subscription bought on
           the website or from Apple is running, so that one works in both places. It receives your
-          account ID and the purchase, and, from the iPhone app&apos;s subscribe screen, basic
+          account ID and the purchase, which for the website it reads from our Stripe account, and, from the iPhone app&apos;s subscribe screen, basic
           details about the phone such as its model, iOS version and country, and the identifier
           Apple gives our app on that phone. It does not receive your trips.
         </li>
         <li>
           <strong>Resend (email).</strong> Sends price alerts to your email address. The email
-          contains your trip names and prices. Every email has an unsubscribe link.
+          contains your trip names and prices, and an unsubscribe link. If you withdraw from a
+          subscription, Resend also sends the email that confirms it.
         </li>
         <li>
           <strong>Expo, Apple and Google (push notifications).</strong> A push notification goes
@@ -216,7 +254,9 @@ export default function PrivacyPage() {
           your account. Chat is also trimmed as described above.
         </li>
         <li>
-          <strong>Days you used the app.</strong> Until you delete your account.
+          <strong>Days you used the app, and your subscription record.</strong> Until you delete
+          your account. Stripe, Link and Apple keep their own records of payments you made, as the
+          law requires.
         </li>
         <li>
           <strong>Used free trials.</strong> A scrambled code made from your Google or Apple ID,
@@ -235,9 +275,8 @@ export default function PrivacyPage() {
           Cloud storage bucket. Each is deleted within 30 days.
         </li>
         <li>
-          <strong>AI request records in Langfuse.</strong> Kept until we delete them. They are
-          not removed automatically when you delete your account; see{" "}
-          <Link href="/account-deletion">how account deletion works</Link>.
+          <strong>AI request records in Langfuse.</strong> Deleted after about three weeks, or
+          within about a day of deleting your account.
         </li>
       </ul>
 
@@ -258,9 +297,27 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Get a copy, or fix something.</strong> Email the address below and we will send
-          you the data tied to your account or correct it.
+          you the data tied to your account, in a file other software can read, or correct it.
+        </li>
+        <li>
+          <strong>Object, or ask us to pause.</strong> Email us to object to a use listed under
+          &ldquo;Why we use it&rdquo;, or to ask us to stop using your data while a question about
+          it is open.
+        </li>
+        <li>
+          <strong>Complain.</strong> Please tell us first, so we can fix it. In the EU you can also
+          complain to{" "}
+          <a href="https://www.edpb.europa.eu/about-edpb/our-members_en">
+            your country&apos;s data protection authority
+          </a>
+          , and in the UK to the{" "}
+          <a href="https://ico.org.uk/make-a-complaint/">Information Commissioner&apos;s Office</a>.
         </li>
       </ul>
+      <p>
+        We answer within a month and don&apos;t charge for it. These choices are open to everyone,
+        wherever you live.
+      </p>
 
       <h2>Children</h2>
       <p>The service is not meant for children under 13, and we do not knowingly collect their data.</p>
@@ -272,6 +329,9 @@ export default function PrivacyPage() {
       <p>
         Questions or privacy requests: <a href={`mailto:${contact}`}>{contact}</a>.
       </p>
+      {representative ? (
+        <p>In the EU and the UK you can also write to our representative: {representative}.</p>
+      ) : null}
       <p className={styles.updated}>Last updated: {LEGAL_LAST_UPDATED}</p>
     </article>
   );

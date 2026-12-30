@@ -9,13 +9,14 @@ import {
   LEGAL_CONTACT_PLACEHOLDER,
   LEGAL_GOVERNING_LAW_PLACEHOLDER,
   LEGAL_LAST_UPDATED,
+  OPERATOR_NAME,
   legalContactEmail,
   legalGoverningLaw,
 } from "../lib/legal";
 
 jest.mock("../app/(legal)/legal.module.css", () => ({}));
 
-const ENV_KEYS = ["LEGAL_CONTACT_EMAIL", "LEGAL_GOVERNING_LAW"] as const;
+const ENV_KEYS = ["LEGAL_CONTACT_EMAIL", "LEGAL_GOVERNING_LAW", "LEGAL_REPRESENTATIVE"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 
 beforeEach(() => {
@@ -84,6 +85,25 @@ describe.each([
 });
 
 describe("privacy page", () => {
+  it("covers what people in the EU and UK must be told", () => {
+    const { container } = render(<PrivacyPage />);
+    expect(screen.getByRole("heading", { name: "Why we use it" })).toBeInTheDocument();
+    for (const words of [OPERATOR_NAME, "a contract with you", "consent", "legitimate interests", "standard contractual clauses", "stop using your data", "within a month"]) {
+      expect(container.textContent?.replace(/\s+/g, " ")).toContain(words);
+    }
+    expect(screen.getByRole("link", { name: /data protection authority/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Information Commissioner/ })).toBeInTheDocument();
+  });
+
+  it("names the EU and UK representative only once there is one", () => {
+    const { unmount } = render(<PrivacyPage />);
+    expect(screen.queryByText(/our representative/)).not.toBeInTheDocument();
+    unmount();
+    process.env.LEGAL_REPRESENTATIVE = " Rep Ltd, 1 Test Street, rep@deploy.test ";
+    render(<PrivacyPage />);
+    expect(screen.getByText(/our representative: Rep Ltd, 1 Test Street, rep@deploy.test\./)).toBeInTheDocument();
+  });
+
   it("names every outside service that receives data", () => {
     render(<PrivacyPage />);
     const services = within(
@@ -94,9 +114,9 @@ describe("privacy page", () => {
     }
   });
 
-  it("says what the chat sends to Groq, including the email address", () => {
+  it("says what the chat sends to Groq, without the email address", () => {
     render(<PrivacyPage />);
-    expect(screen.getByText(/your email\s+address, the date your account was created, and a list of your trips/)).toBeInTheDocument();
+    expect(screen.getByText(/background the assistant needs: the date\s+your account was created, and a list of your trips/)).toBeInTheDocument();
   });
 
   it("points at the in-app deletion control", () => {
@@ -107,6 +127,13 @@ describe("privacy page", () => {
 });
 
 describe("terms page", () => {
+  it("keeps the rights consumers have where they live", () => {
+    render(<TermsPage />);
+    expect(screen.getByText(/Nothing in these terms takes away rights you have as a consumer/)).toBeInTheDocument();
+    expect(screen.getByText(/can go to court there/)).toBeInTheDocument();
+    expect(screen.getByText(/14 days to withdraw, in the EU and the UK/)).toBeInTheDocument();
+  });
+
   it("states the governing law from the environment", () => {
     process.env.LEGAL_GOVERNING_LAW = "the State of Testing";
     render(<TermsPage />);
@@ -124,7 +151,7 @@ describe("account deletion page", () => {
     render(<AccountDeletionPage />);
     expect(screen.getByText("DELETE")).toBeInTheDocument();
     expect(screen.getByText(/Each backup is deleted 30 days after it was made/)).toBeInTheDocument();
-    expect(screen.getByText(/are not removed by the in-app deletion/)).toBeInTheDocument();
+    expect(screen.getByText(/are deleted within about a day/)).toBeInTheDocument();
   });
 });
 

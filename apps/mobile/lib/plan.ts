@@ -31,10 +31,21 @@ export function planDate(at: string | number, now: number, opts: DateOptions = {
   });
 }
 
-/** "$4.99" */
-export function usd(amount: number): string {
-  return `$${amount.toFixed(2)}`;
+const SIGNS: Record<Plan['currency'], string> = { usd: '$', eur: '€', gbp: '£' };
+
+/** "$4.99", "€5.99" */
+export function money(amount: number, currency: Plan['currency']): string {
+  return `${SIGNS[currency]}${amount.toFixed(2)}`;
 }
+
+/** Whether this visitor is in the EU or the UK, where VAT is in the price and 14 days to withdraw come with it. */
+export function inEurope(plan: Plan): boolean {
+  return plan.currency !== 'usd';
+}
+
+/** Settings, beside an Apple subscription in the EU and the UK. Apple does this part itself. */
+export const APPLE_WITHDRAWAL =
+  'To withdraw from it in the first 14 days, open Purchase History in your Apple account.';
 
 export interface Offer {
   title: string;
@@ -56,12 +67,27 @@ interface OfferOptions extends DateOptions {
 /** Until when cancelling still stops a payment. Apple charges in the last 24 hours. */
 const cancelBy = (apple: boolean) => (apple ? 'unless you cancel at least 24 hours before' : 'unless you cancel before then');
 
+/** What EU and UK law wants said right above the button. */
+function europeanTerms(plan: Plan, trial: boolean, apple: boolean): Offer['terms'] {
+  if (!inEurope(plan)) return [];
+  const days = trial ? 'within 14 days of subscribing, or of your first payment' : 'within 14 days of paying';
+  if (apple) {
+    return [{ when: 'If you change your mind', what: `You can withdraw ${days}, in your Apple account under Purchase History.` }];
+  }
+  const repeated = plan.currency === 'gbp' ? 'about every 6 months' : 'at least once a year';
+  return [
+    { when: 'If you change your mind', what: `You can withdraw ${days}. You get that payment back in full. There's a button in Settings.` },
+    { when: 'Reminders', what: `You get an email ${trial ? 'before the trial ends, and ' : ''}${repeated} while you subscribe.` },
+  ];
+}
+
 /** What the locked screen says, for someone who has never subscribed or whose time has ended. */
 export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
-  const price = opts.price ?? usd(plan.price_usd);
+  const price = opts.price ?? money(plan.price, plan.currency);
   const trialDays = opts.trialDays ?? (plan.trial_available ? plan.trial_days : 0);
   const trips = `up to ${plan.subscriber_trips} trips`;
   const monthly = { when: 'Every month after', what: `${price}, until you cancel. You can cancel at any time in Settings.` };
+  const europe = europeanTerms(plan, trialDays > 0, opts.apple === true);
   if (trialDays > 0) {
     return {
       title: `Try it free for ${trialDays} days`,
@@ -73,25 +99,26 @@ export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
           what: `Your first payment, ${price}, ${cancelBy(opts.apple === true)}.`,
         },
         monthly,
+        ...europe,
       ],
-      button: `Start ${trialDays}-day free trial`,
+      button: `Start free trial, then ${price} a month`,
     };
   }
   const saved = plan.trips_used > 0 ? 'Your trips and their price history are saved. ' : '';
-  const terms = [{ when: 'Today', what: `${price} for the first month.` }, monthly];
+  const terms = [{ when: 'Today', what: `${price} for the first month.` }, monthly, ...europe];
   if (plan.payment_failed) {
     return {
       title: "Your payment didn't go through",
       lead: `${saved}The first payment after your free trial failed, so price checks have stopped.`,
       terms,
-      button: 'Subscribe',
+      button: `Subscribe and pay ${price} a month`,
     };
   }
   return {
     title: 'Subscribe to keep tracking',
     lead: `${saved}A subscription tracks ${trips} and checks their prices every day.`,
     terms,
-    button: 'Subscribe',
+    button: `Subscribe and pay ${price} a month`,
   };
 }
 
@@ -165,7 +192,9 @@ export function deletionNote(plan: Plan | null | undefined, failed = false): str
   }
   if (unpaid === 'stripe') return 'This also cancels your subscription.';
   if (plan.subscriptions.some((found) => found.store === 'stripe')) {
-    return 'This also cancels your subscription, without a refund for the time left on it.';
+    const refundable = plan.subscriptions.some((found) => found.withdraw_until && !found.is_trial);
+    const note = 'This also cancels your subscription, without a refund for the time left on it.';
+    return refundable ? `${note} To get your last payment back, withdraw from the subscription first.` : note;
   }
   return null;
 }

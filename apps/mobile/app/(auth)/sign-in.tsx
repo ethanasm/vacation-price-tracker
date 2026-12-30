@@ -1,15 +1,19 @@
 import React from 'react';
-import { AccessibilityInfo, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
+import { WEB_URL } from '@/lib/env';
+import { legalLinks } from '@/lib/legal';
 import { useAuth, type SignInProvider } from '@/lib/auth';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
 import { PROVIDER_MARKS, PROVIDER_NAMES } from '@/components/provider-marks';
 
 /** Headline size per width class (wf.css `.signin h1`: 44, 64, 80). */
 const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as const;
+
+const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-deletion');
 
 /** Asked when no account uses this sign-in, so nobody ends up with two by accident. Web twin: /new-account. */
 function newAccountText(provider: SignInProvider, email: string | null, canSwitch: boolean): string {
@@ -39,6 +43,7 @@ export default function SignInScreen(): React.JSX.Element {
     );
   }, [asking, appleAvailable]);
   const c = tokens.color;
+  const note = { color: c.signMuted, fontFamily: tokens.font[500], fontSize: 13, lineHeight: 18 };
   const split = widthClass === 'expanded' || widthClass === 'wide';
   const gutter = PAGE_GUTTER[widthClass];
   const headlineSize = HEADLINE_SIZE[widthClass];
@@ -162,11 +167,25 @@ export default function SignInScreen(): React.JSX.Element {
                 </>
               )}
             </View>
-            {asking ? null : (
-              <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 12 }}>
-                We never store passwords.
-              </Text>
-            )}
+            {asking ? null : <Text style={[note, { marginTop: 12 }]}>We never store passwords.</Text>}
+            {/* Web twin: SignUpTerms. */}
+            <Text style={[note, { marginTop: asking ? 12 : 4 }]}>
+              By continuing you agree to the terms. The privacy policy says what we store and why.
+            </Text>
+            <View style={styles.legal}>
+              {LEGAL_LINKS.map(({ page, label, url }) => (
+                <Pressable
+                  key={page}
+                  accessibilityRole="link"
+                  accessibilityHint="Opens in your browser"
+                  onPress={() => void Linking.openURL(url).catch(() => {})}
+                  style={styles.legalLink}
+                  testID={`sign-in-${page}`}
+                >
+                  <Text style={[note, { fontFamily: tokens.font[700], textDecorationLine: 'underline' }]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -188,4 +207,6 @@ const styles = StyleSheet.create({
   cardSplit: { flex: 0.9 },
   alert: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderWidth: 2, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 14 },
   buttons: { gap: 10 },
+  legal: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 },
+  legalLink: { minHeight: 44, justifyContent: 'center' },
 });

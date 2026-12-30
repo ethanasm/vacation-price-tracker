@@ -40,7 +40,9 @@ const PLAN = {
   checkout_open: true,
   store: null,
   trial_available: true,
+  price: 4.99,
   price_usd: 4.99,
+  currency: 'usd',
   subscriber_trips: 3,
   trial_days: 14,
 };
@@ -170,7 +172,7 @@ it('leaves every way out open', async () => {
   for (const link of r.root.findAll((n) => n.type === 'rn-pressable' && n.props.accessibilityHint)) await press(link);
   assert.deepEqual(
     opened.map((url) => new URL(url).pathname + new URL(url).hash),
-    ['/terms#contact', '/privacy', '/terms'],
+    ['/support', '/privacy', '/terms'],
   );
   await press(button(r, 'subscribe-sign-out'));
   assert.equal(signedOut, 1);
@@ -196,6 +198,16 @@ it('Settings names a web subscription without a link, and warns about paying twi
   assert.match(words(r), /paying twice/);
   await press(button(r, 'settings-manage-subscription'));
   assert.deepEqual(opened, ['https://apps.apple.com/account/subscriptions']);
+});
+
+it('Settings says where to withdraw, in the EU and the UK', async () => {
+  const paid = { ...WEB, price: 5.99, currency: 'eur', withdraw_until: '2099-01-10T18:00:00Z' };
+  const apple = { ...WEB, store: 'app_store', price: null };
+  api.getPlan = async () => ({ ...PLAN, currency: 'eur', state: 'subscribed', subscriptions: [paid, apple] });
+  const text = words(await render(SubscriptionCard));
+  assert.match(text, /€5\.99 a month/);
+  assert.match(text, /cancel or withdraw from it, sign in on the website/);
+  assert.match(text, /open Purchase History in your Apple account/);
 });
 
 it('Settings shows nothing to a free account, and the price to a locked one', async () => {

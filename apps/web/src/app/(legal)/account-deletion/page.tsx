@@ -107,14 +107,14 @@ export default function AccountDeletionPage() {
         </li>
         <li>
           <strong>Logs.</strong> Log entries from before the deletion can still show your account
-          ID and, for sign-in and sign-out entries, your email address. Logs are deleted from
+          ID. Logs are deleted from
           Axiom after 30 days, and the small rolling copy on the server is overwritten as new
           entries arrive.
         </li>
         <li>
           <strong>AI request records.</strong> Records of your chat requests in Langfuse, our AI
-          debugging tool, are not removed by the in-app deletion. They include your account ID,
-          your email address and what you typed. Email us and we will delete them.
+          debugging tool, are deleted within about a day. Until then they show your account ID
+          and what you typed.
         </li>
         <li>
           <strong>A used free trial.</strong> If you had one, a scrambled code made from your Google

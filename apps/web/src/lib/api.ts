@@ -565,6 +565,11 @@ export const api = {
       return (await sendBilling<{ url: string }>("portal")).url;
     },
 
+    /** End the website subscription now, with the last payment back. For the EU and the UK, within 14 days. */
+    async withdraw(): Promise<void> {
+      await sendBilling<void>("withdraw");
+    },
+
     /** Read again from the stores what this account has paid for. */
     async refresh(): Promise<void> {
       await sendBilling<void>("refresh");

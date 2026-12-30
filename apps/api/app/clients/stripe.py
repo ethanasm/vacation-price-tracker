@@ -89,8 +89,9 @@ def webhook_is_genuine(body: bytes, signature: str) -> bool:
 
 
 async def prices(lookup_keys: tuple[str, ...]) -> list[dict[str, Any]]:
-    """The prices with these lookup keys. Their ids differ between the sandbox and live."""
-    return (await _call("GET", "prices", {"lookup_keys": list(lookup_keys)}))["data"]
+    """The prices with these lookup keys, in every currency. Their ids differ between the sandbox and live."""
+    params = {"lookup_keys": list(lookup_keys), "expand": ["data.currency_options"]}
+    return (await _call("GET", "prices", params))["data"]
 
 
 async def create_customer(user_id: str, email: str | None) -> str:
@@ -122,6 +123,28 @@ async def expire_open_checkouts(customer: str) -> None:
 async def subscriptions(customer: str) -> list[dict[str, Any]]:
     """The customer's subscriptions that have not ended."""
     return (await _call("GET", "subscriptions", {"customer": customer, "limit": 100}))["data"]
+
+
+async def last_payments(subscription_id: str) -> list[str]:
+    """What paid the subscription's newest invoice. Empty for a trial's, which is for nothing."""
+    params = {"subscription": subscription_id, "limit": 1, "expand": ["data.payments"]}
+    invoices = (await _call("GET", "invoices", params))["data"]
+    return [
+        found["payment"]["payment_intent"]
+        for invoice in invoices
+        if invoice["amount_paid"] > 0
+        for found in invoice["payments"]["data"]
+        if found["status"] == "paid" and found["payment"]["type"] == "payment_intent"
+    ]
+
+
+async def refund(payment_intent: str) -> None:
+    """Give all of it back. Given back already is fine."""
+    try:
+        await _call("POST", "refunds", {"payment_intent": payment_intent, "reason": "requested_by_customer"})
+    except StripeRefused as exc:
+        if exc.code != "charge_already_refunded":
+            raise
 
 
 async def cancel(subscription_id: str) -> None:

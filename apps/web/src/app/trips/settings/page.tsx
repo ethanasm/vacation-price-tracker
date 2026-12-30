@@ -190,6 +190,12 @@ export default function SettingsPage() {
     }
   };
 
+  // The account is locked now, and this page is one that stays open.
+  const handleWithdrawn = () => {
+    reloadPlan();
+    void refreshUser();
+  };
+
   return (
     // The app body is height:100vh + overflow:hidden (Aurora canvas), so every
     // route must scroll internally — without this wrapper the page clips at
@@ -212,7 +218,7 @@ export default function SettingsPage() {
             Back
           </Button>
 
-          <SubscriptionPanel plan={plan} failed={planFailed} onRetry={reloadPlan} />
+          <SubscriptionPanel plan={plan} failed={planFailed} onRetry={reloadPlan} onWithdrawn={handleWithdrawn} />
 
           <Panel>
             <PanelHeading icon={Mail}>Notifications</PanelHeading>
