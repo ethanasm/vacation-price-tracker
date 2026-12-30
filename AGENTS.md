@@ -5,8 +5,8 @@ repository. It covers **repo-wide conventions only** — app-specific detail liv
 per-app guides (see below).
 
 `AGENTS.md` is the only instruction file, here and in each app. Claude Code reads it
-from v2.1.277, but only when no `CLAUDE.md` or `CLAUDE.local.md` sits beside it or in
-a folder above, so don't add one.
+from v2.1.277, but only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`
+sits beside it or in a folder above, so don't add one.
 
 ## Per-App Guides
 
