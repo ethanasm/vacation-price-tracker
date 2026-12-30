@@ -10,7 +10,7 @@ runs this script with 14 days kept locally, then copies the dump to a private
 Google Cloud Storage bucket that deletes files at 29 days. Don't add the cron
 line below on that server too. So the
 script's own log line `off-box copy SKIPPED` is expected there. The deploy
-workflow also takes a `backups/pre-migrate-<sha>.dump` before each migration.
+workflow also takes a `backups/pre-migrate-<sha>-<run>.dump` before each migration.
 Keep the bucket's soft delete off: it holds deleted files for 7 more days by
 default, which would break the 30-day promise.
 
