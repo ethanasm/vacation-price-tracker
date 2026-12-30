@@ -319,9 +319,7 @@ See `.env.example` for all available configuration options.
 - `SECRET_KEY` - JWT signing key (generate with `openssl rand -hex 32`)
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` - OAuth credentials
 - `GROQ_API_KEY` - the assistant
-
-Flight and hotel sources need no keys.
+- `SEARCHAPI_KEY` - flight and hotel prices, paid per search (or `MOCK_PRICES=true` for made-up prices without a key)
 
 **Optional:**
-- `MOCK_PRICES=true` - mock prices instead of live ones
 - `RESEND_API_KEY` - price-drop emails (without it, sends are only logged)

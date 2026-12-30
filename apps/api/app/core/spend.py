@@ -136,6 +136,7 @@ USER_USD = "user_usd"
 GLOBAL_USD = "paid_usd"
 GROQ_USD = "groq_usd"
 
+
 def _price_table() -> PriceTable:
     """The library price table for :data:`MODEL_PRICES`, built per call so the table has one source."""
     return PriceTable(

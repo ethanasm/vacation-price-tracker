@@ -46,6 +46,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from worker.types import (
+    NEEDS_TICKETS,
     FetchResult,
     FilterInput,
     FilterOutput,
@@ -131,9 +132,6 @@ def _billed_to_owner[R](
             return await fn(trip)
 
     return wrapper
-
-
-NEEDS_TICKETS = "Flights are priced by ticket. Turn on the multi_city_trips flag."
 
 
 def _searches_needed(trip: TripDetails) -> int:
@@ -408,7 +406,8 @@ async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | N
     failure (including a used-up budget) yields ``None`` and the price check
     carries on.
     """
-    if not trip["track_flights"] or settings.mock_prices:
+    if not trip["track_flights"] or settings.mock_prices or trip.get("pricing_path") == "legacy":
+        # A trip that is not priced by ticket gets no flight price to put insights beside.
         return None
     cache_key = _route_insights_cache_key(trip)
     cached = await _cached_route_insights(cache_key)

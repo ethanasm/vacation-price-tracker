@@ -33,6 +33,7 @@ def extract_price(item: dict) -> str | None:
             return str(min(prices))
     return None
 
+
 def coerce_positive_price(raw: object) -> Decimal | None:
     """Coerce an extracted price to a positive Decimal, else None.
 
@@ -48,6 +49,7 @@ def coerce_positive_price(raw: object) -> Decimal | None:
         return None
     return value if value > 0 else None
 
+
 def is_nightly_only_hotel(item: object) -> bool:
     """True for a worker-written hotel offer that has no stay total.
 
@@ -61,6 +63,7 @@ def is_nightly_only_hotel(item: object) -> bool:
     date from the same 2026-04-15 commit), so that key tells them apart.
     """
     return isinstance(item, dict) and item.get("provider") == "skiplagged" and "total_price" not in item
+
 
 def hotel_stay_price(item: object) -> Decimal | None:
     """A hotel offer's stay total, or None if it has none (or no usable price)."""

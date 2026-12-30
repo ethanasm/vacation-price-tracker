@@ -152,7 +152,7 @@ feature flag (DB `feature_flags` table; see `app/core/feature_flags.py`).
 
 Hotels only. Star rating, room types and views are applied in-memory after
 fetching: `preferred_room_types` and `preferred_views` are matched against each
-room's `title` and, for views, the hotel's `amenityNames`. Airlines, stops and cabin
+room's `title` and, for views, the hotel's `amenities`. Airlines, stops and cabin
 are part of the flight search itself.
 
 ## Resilience

@@ -1,5 +1,8 @@
 from typing import Any, Literal, NotRequired, TypedDict
 
+# Saved as the flights error of a trip that is not priced by ticket.
+NEEDS_TICKETS = "Flights are priced by ticket. Turn on the multi_city_trips flag."
+
 
 class FlightPrefsData(TypedDict):
     airlines: list[str]

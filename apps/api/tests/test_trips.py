@@ -228,6 +228,7 @@ async def test_create_trip_rejects_when_limit_exceeded(client_with_csrf, test_se
     assert response_two.status_code == 400
     assert response_two.json()["detail"] == "Trip limit exceeded."
 
+
 @pytest.mark.asyncio
 async def test_create_trip_duplicate_idempotency(client_with_csrf, test_session, mock_redis, monkeypatch):
     user = await _create_user(test_session, email="dupe@example.com")
@@ -1629,6 +1630,7 @@ async def test_refresh_all_trips_reports_start_failure(client_with_csrf, test_se
     assert response.status_code == 502
     assert response.json()["detail"] == "Failed to start refresh workflow."
     mock_redis.delete.assert_awaited_once()
+
 
 @pytest.mark.asyncio
 async def test_refresh_status_returns_progress(client_with_csrf, test_session, mock_redis, monkeypatch):

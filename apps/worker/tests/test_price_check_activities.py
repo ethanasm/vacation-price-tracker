@@ -887,6 +887,7 @@ async def test_fetch_route_insights_activity_returns_none_on_any_error(monkeypat
 async def test_fetch_route_insights_activity_skips_hotel_only_trip(monkeypatch):
     asked = _insights_stub(monkeypatch)
     assert await pc.fetch_route_insights_activity(_trip_details() | {"track_flights": False}) is None
+    assert await pc.fetch_route_insights_activity(_trip_details() | {"pricing_path": "legacy"}) is None
     assert asked == []
 
 

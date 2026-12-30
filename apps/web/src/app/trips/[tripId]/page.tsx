@@ -1105,8 +1105,6 @@ function ErrorState({
   );
 }
 
-/** How often trip detail is read while a multi-city board loads, and when to give up. */
-
 export default function TripDetailPage({
   params,
 }: Readonly<{

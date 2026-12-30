@@ -342,6 +342,11 @@ async def test_trips_whose_newest_check_failed_today_are_checked_again(worker_db
     assert await trips_activity.get_trips_to_retry() == [trip_id]
     await saved(midnight + timedelta(microseconds=2), {"flights": None, "hotels": None}, "no_fare")
     assert await trips_activity.get_trips_to_retry() == []
+    # With the multi-city flag off no flight is priced, and asking again changes nothing.
+    await saved(midnight + timedelta(microseconds=3), {"flights": pc.NEEDS_TICKETS, "hotels": None}, "ok")
+    assert await trips_activity.get_trips_to_retry() == []
+    await saved(midnight + timedelta(microseconds=4), {"flights": pc.NEEDS_TICKETS, "hotels": "down"}, "ok")
+    assert await trips_activity.get_trips_to_retry() == [trip_id]
 
 
 async def test_the_retry_workflow_checks_each_trip_and_outlives_a_failure(monkeypatch):

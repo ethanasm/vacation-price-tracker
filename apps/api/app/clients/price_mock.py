@@ -13,7 +13,14 @@ from __future__ import annotations
 
 import logging
 import random
+import re
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
+
+from app.core.constants import MOCK_SOURCE
+from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
+from app.schemas.hotel_search import HotelSearchHotel, HotelSearchResult
 
 logger = logging.getLogger(__name__)
 
@@ -430,3 +437,84 @@ def mock_hotel_search(
             "hasMoreResults": has_more,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# The same data in the shape the assistant's searches read
+# ---------------------------------------------------------------------------
+
+
+def _local(card_time: str) -> datetime:
+    """``2026-06-15T15:50+1:00+02:00`` as local time: 15:50 a day later."""
+    day, clock, later = re.match(r"(.{10})T(\d\d:\d\d)(?:\+(\d))?:00", card_time).groups()
+    return datetime.fromisoformat(f"{day}T{clock}") + timedelta(days=int(later or 0))
+
+
+def mock_flight_result(*, origin: str, destination: str, departure_date: str, **search: Any) -> FlightSearchResult:
+    """``mock_flight_search`` as the search result a real answer is parsed into."""
+    found = mock_flight_search(origin, destination, departure_date, **search)
+    round_trip = bool(search.get("return_date"))
+    flights = []
+    for card in found["flights"]:
+        hours, minutes = re.match(r"(\d+)h (\d+)m", card["duration"]).groups()
+        amount = Decimal(str(card["price"]["amount"]))
+        flights.append(
+            FlightSearchFlight(
+                departure_airport=card["departure"]["airport"],
+                arrival_airport=card["arrival"]["airport"],
+                departure_time=_local(card["departure"]["dateTime"]),
+                arrival_time=_local(card["arrival"]["dateTime"]),
+                airline_name=card["airlines"],
+                carrier_code=card["id"].rsplit("trip=", 1)[1][:2],
+                duration_minutes=int(hours) * 60 + int(minutes),
+                **leg_stops(card["layovers"], None, round_trip=round_trip),
+                price_amount=amount,
+                price_display=f"${amount:,}",
+                provider=MOCK_SOURCE,
+            )
+        )
+    return FlightSearchResult(
+        flights=flights,
+        origin=origin,
+        destination=destination,
+        departure_date=departure_date,
+        return_date=search.get("return_date"),
+        is_round_trip=round_trip,
+        provider=MOCK_SOURCE,
+        total_results=found["pagination"]["totalAvailable"],
+    )
+
+
+def mock_hotel_result(
+    *, city: str, checkin: str, checkout: str, adults: int, sort: str, limit: int | None, offset: int
+) -> HotelSearchResult:
+    """``mock_hotel_search`` as the search result a real answer is parsed into: one room's prices."""
+    found = mock_hotel_search(
+        city, checkin, checkout, adults, sort=sort, limit=len(_MOCK_HOTELS) if limit is None else limit, offset=offset
+    )
+    nights = max(1, (date.fromisoformat(checkout) - date.fromisoformat(checkin)).days)
+    hotels = []
+    for card in found["results"]:
+        nightly = Decimal(str(card["price"]["amount"]))
+        hotels.append(
+            HotelSearchHotel(
+                id=card["id"],
+                name=card["name"],
+                star_rating=card["rating"]["stars"],
+                price_per_night=nightly,
+                price_total=nightly * nights,
+                price_currency=card["price"]["currency"],
+                chain=card["chain"],
+                address=card["location"],
+                amenities=card["amenities"],
+                provider=MOCK_SOURCE,
+            )
+        )
+    return HotelSearchResult(
+        hotels=hotels,
+        city=city,
+        checkin=checkin,
+        checkout=checkout,
+        provider=MOCK_SOURCE,
+        total_results=found["pagination"]["totalAvailable"],
+    )

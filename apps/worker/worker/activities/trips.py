@@ -19,6 +19,8 @@ from sqlalchemy import and_, exists, func, or_, update
 from sqlmodel import select
 from temporalio import activity
 
+from worker.types import NEEDS_TICKETS
+
 logger = logging.getLogger(__name__)
 
 # Statuses that should no longer be refreshed by scheduled/manual runs.
@@ -151,7 +153,8 @@ async def get_trips_to_retry() -> list[str]:
     """Trips of admitted users whose newest check since midnight UTC failed on a side, or that had none.
 
     A check that ran and found the picked flights unlisted, or sold only at
-    fares the trip leaves out, did not fail.
+    fares the trip leaves out, did not fail. Neither did one whose flights are
+    not priced because the ``multi_city_trips`` flag is off: another would say the same.
     """
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     async with AsyncSessionLocal() as session:
@@ -184,7 +187,7 @@ async def _check_failed(session: Any, trip_id: uuid.UUID, since: datetime) -> bo
     if newest is None:
         return True
     snapshot_id, errors = newest
-    if isinstance(errors, dict) and any(errors.values()):
+    if isinstance(errors, dict) and any(error and error != NEEDS_TICKETS for error in errors.values()):
         return True
     failed = await session.execute(
         select(SnapshotTicketPrice.ticket_id)

@@ -27,6 +27,7 @@ from typing import Any, Literal
 
 import httpx
 
+from app.clients.price_mock import mock_flight_result, mock_hotel_result
 from app.core import spend
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
@@ -502,8 +503,21 @@ class SearchApiClient:
         """One search in the shape the assistant and the trip-level fetch read.
 
         A round trip lists departing flights at the round trip's lowest total;
-        the returns are not itemized (``return_stops`` stays unknown).
+        the returns are not itemized (``return_stops`` stays unknown). With
+        ``MOCK_PRICES`` on, nothing is sent and the flights are made up.
         """
+        if settings.mock_prices:
+            return mock_flight_result(
+                origin=origin,
+                destination=destination,
+                departure_date=departure_date,
+                return_date=return_date,
+                adults=adults,
+                max_stops=max_stops,
+                sort=sort,
+                limit=limit,
+                offset=offset,
+            )
         slices = [Slice(origin, destination, departure_date)]
         if return_date:
             slices.append(Slice(destination, origin, return_date))
@@ -550,8 +564,13 @@ class SearchApiClient:
         Vacation rentals and places without a price are left out. SearchApi has
         no rooms setting: ``rooms`` is accepted for the shared interface and
         prices are for one room, which callers must say. When a later page fails, the
-        pages before it are returned with ``error`` set.
+        pages before it are returned with ``error`` set. With ``MOCK_PRICES``
+        on, nothing is sent and the hotels are made up.
         """
+        if settings.mock_prices:
+            return mock_hotel_result(
+                city=city, checkin=checkin, checkout=checkout, adults=adults, sort=sort, limit=limit, offset=offset
+            )
         del rooms
         params = {
             "engine": "google_hotels",

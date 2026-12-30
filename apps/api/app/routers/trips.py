@@ -530,7 +530,7 @@ async def create_trip(
 
     await db.refresh(trip)
     # The first check is not gated here: the worker charges it to this user's
-    # daily provider budget and skips it when that is used up, which is what
+    # daily spend cap and skips it when that is used up, which is what
     # stops delete-and-recreate from buying unlimited checks.
     try:
         await trigger_price_check_workflow(trip.id)
@@ -820,7 +820,7 @@ async def refresh_all_trips(
     """Trigger a manual refresh for all active trips."""
     user_id = uuid.UUID(current_user.id)
     # Kill switch, then room for at least one check in the caller's daily
-    # provider budget. The worker gates each trip's check after that.
+    # spend cap. The worker gates each trip's check after that.
     await guards.require_manual_refresh(db, spend.subject_for(current_user.id, current_user.email))
     refresh_group_id = f"refresh-{uuid.uuid4()}"
     lock_key = CacheKeys.refresh_lock(str(user_id))
@@ -1105,7 +1105,7 @@ async def refresh_trip(
 
     await guards.require_manual_refresh(db, spend.subject_for(current_user.id, current_user.email))
 
-    # One check is about 30 provider calls, so a trip is refreshed on demand at
+    # One check is about 12 paid searches, so a trip is refreshed on demand at
     # most once per cooldown window.
     cooldown = await guards.claim_trip_cooldown(redis_client, trip_id)
     if cooldown is not None:
