@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Run an APL query against the production Axiom dataset and pretty-print the
 // result. This is the read counterpart to prod-query.mjs (which hits Postgres):
-// app logs from api + worker are shipped to one Axiom dataset and this is the
-// supported way for the operator (and Claude Code) to read them.
+// all our apps ship their logs to one Axiom dataset (filter on app == "vpt"),
+// and this is the supported way for the operator (and Claude Code) to read them.
 //
 // Prefer this over the raw `curl .../_apl` recipe — it handles the auth headers,
 // JSON escaping, and the column-oriented "tabular" response shape (which is

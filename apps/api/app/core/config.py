@@ -257,8 +257,8 @@ class Settings(BaseSettings):
         return (self.langfuse_environment or self.environment).lower()
 
     # Axiom (structured app-log shipping) — leave token/dataset blank to disable
-    # (stdout-only). One shared dataset for api + worker + web, distinguished by
-    # the `service` field. The `fields` map field bounds the column schema.
+    # (stdout-only). All our apps share one dataset: `app` is "vpt" here, and
+    # `service` tells api from worker. The `fields` map field bounds the column schema.
     axiom_token: str = ""  # ingest-only API token
     axiom_dataset: str = ""  # e.g. apps-prod
     # Read access (the ingest token can't query). A Personal Access Token with
