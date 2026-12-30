@@ -50,7 +50,7 @@ PAT helper is the reliable path. Raw `curl` (below) is the fallback.
 
 ```bash
 pnpm prod:axiom "['vacation-price-tracker-prod'] | where _time > ago(24h) | summarize count() by service, level"
-pnpm prod:axiom --json "['vacation-price-tracker-prod'] | where level == 'error' | take 20"
+pnpm prod:axiom --json "['vacation-price-tracker-prod'] | where level == 'error' and service startswith 'vpt-' | take 20"
 ```
 
 APL gotchas (each one cost a wasted query the first time):
@@ -74,7 +74,7 @@ Raw fallback (if the helper is unavailable):
 curl -sS -X POST "https://api.axiom.co/v1/datasets/_apl?format=tabular" \
   -H "Authorization: Bearer $AXIOM_QUERY_TOKEN" -H "X-AXIOM-ORG-ID: ${AXIOM_ORG_ID:-showbook-egap}" \
   -H "Content-Type: application/json" \
-  -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") | sort by _time desc"}'
+  -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and service startswith \"vpt-\" | sort by _time desc"}'
 ```
 
 When Axiom retention has rolled off (or it's unconfigured), `docker logs` is the
