@@ -36,6 +36,7 @@ import {
 } from "@/lib/leg-board";
 
 export interface LegRowsTrip {
+  flight_basis_key?: string | null;
   legs?: TripLegDetail[];
   tickets?: TripTicketOut[];
   purchases?: { kind: string }[];

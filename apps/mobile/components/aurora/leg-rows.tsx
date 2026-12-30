@@ -37,6 +37,7 @@ import { AirlineChip, AirlineChipPair } from './airline-chip';
 import { OfferRadio, PickTag } from './offer-row-parts';
 
 export interface LegRowsTrip {
+  flight_basis_key?: string | null;
   legs?: TripLegDetail[];
   tickets?: TripTicketOut[];
   purchases?: { kind: string }[];

@@ -446,7 +446,9 @@ test("lists say their prices are the lowest from any seller", () => {
   const search = ticket({ provider: "searchapi", price: "900" });
   assert.match(listNote(leg({ board: board(["k"]) }), search, false) ?? '', /^“From” is the lowest price from any seller/);
   const known = board(["k", "j"]);
-  known.options!.forEach((option) => (option.fare_price = "950"));
+  known.options!.forEach((option) => {
+      option.fare_price = "950";
+    });
   assert.deepEqual(optionPrice(known.options![1], leg({ picked_key: "k", board: known }), search, false), { price: "950", from: false });
   assert.equal(listNote(leg({ picked_key: "k", board: known }), search, false), null);
   assert.equal(listNote(leg({ board: board(["k"]) }), ticket({ provider: "kiwi" }), false), null);
