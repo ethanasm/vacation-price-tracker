@@ -2,14 +2,14 @@
 
 - ``users.free_access``: the account never pays. True for every account that
   exists now, and for new ones until subscriptions are switched on.
-- ``users.trial_started_at``: when the account's free trial began.
 - ``users.apple_sub``: the Apple account's id. ``google_sub`` becomes optional,
   because an account can now have either or both. A check requires one.
 - ``users.apple_tokens``: Apple's refresh tokens, encrypted. Deleting an
   account has to revoke them.
 - ``subscriptions``: one row per account and store (``app_store``, ``stripe``),
   as last reported by the payment provider. Someone can pay in both, and one
-  ending must not end the other.
+  ending must not end the other. The free trial is the store's own, so
+  ``is_trial`` says that the current period is one.
 - ``used_trials``: a keyed hash of each sign-in identity that has used its
   trial. It outlives the account, so deleting it does not start another trial.
 
@@ -46,7 +46,6 @@ def upgrade() -> None:
     # Give up rather than queue every request behind a lock on ``users``.
     op.execute("SET LOCAL lock_timeout = '5s'")
     op.add_column("users", sa.Column("free_access", sa.Boolean(), nullable=False, server_default=sa.text("true")))
-    op.add_column("users", _time("trial_started_at", nullable=True))
     op.add_column("users", sa.Column("apple_sub", sa.String(255), nullable=True))
     op.add_column("users", sa.Column("apple_tokens", sa.Text(), nullable=True))
     op.create_index("ix_users_apple_sub", "users", ["apple_sub"], unique=True)
@@ -57,6 +56,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
         sa.Column("store", sa.String(16), primary_key=True),
         sa.Column("product_id", sa.String(100), nullable=False),
+        sa.Column("is_trial", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         _time("period_started_at"),
         _time("expires_at"),
         _time("grace_until", nullable=True),
@@ -84,5 +84,4 @@ def downgrade() -> None:
     op.drop_index("ix_users_apple_sub", table_name="users")
     op.drop_column("users", "apple_tokens")
     op.drop_column("users", "apple_sub")
-    op.drop_column("users", "trial_started_at")
     op.drop_column("users", "free_access")
