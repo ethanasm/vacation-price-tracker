@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react';
-import { ActivityIndicator, View, Text, StyleSheet } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Platform, View, Text, StyleSheet } from 'react-native';
 import { ArrowDown, ArrowUp, BedDouble, Plane } from '@/lib/icons';
 import { useTheme, formatUsd } from '@/lib/theme';
 import { CHECKING_PRICE } from '@/lib/leg-board';
@@ -34,6 +34,10 @@ export function PairTotalHero({
   const c = tokens.color;
   const display = tokens.type.priceDisplay;
   const size = display.byWidth?.[widthClass] ?? display.fontSize;
+  // Android reads the note through its live region; iOS needs an announcement.
+  React.useEffect(() => {
+    if (checking && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(CHECKING_PRICE);
+  }, [checking]);
   const words = trend ? `${trend.percent.replace(/^[-+]/, '')} since the last check` : null;
   const unknown = waiting || total === null;
   const below = waiting || (!unknown && trend !== null && !lastPicksPrice);

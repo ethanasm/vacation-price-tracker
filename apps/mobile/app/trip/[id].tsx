@@ -549,13 +549,15 @@ function TripDetailBody({
   // One side alone is not a total to plot.
   const flightNow = onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null;
   const oneSideNow = trackFlights && trackHotels && (!flightNow || !hotelTotal);
+  const checksShownLine = pricingNow && !legChange.isPending && seriesKey === ticketBasisKey;
   const chart = buildChartSeries(chartHistory, totalMissing || oneSideNow ? null : tripTotal, selectedHotel ? hotelTotal : null, {
     bothSides: trackFlights && trackHotels,
     selectedFlightKey,
     nowSelectedFlight: flightNow,
     view: chartView,
     // Today keeps its place on the new flights' line. The last pick's line has no use for one.
-    checking: pricingNow && !savingPick && seriesKey === ticketBasisKey,
+    checking: checksShownLine,
+    nowIsLastPicks: checksShownLine && priceUpdating,
   });
   // Google's flight-route band is about flights: hidden once they aren't tracked.
   const routeInsights = latestRouteInsights(history, { trackFlights });
@@ -730,7 +732,7 @@ function TripDetailBody({
         <AlertLine
           trip={trip}
           prices={
-            priceUpdating || flightsPaused
+            lastPicksPrice || flightsPaused
               ? { total: null, flight: null, hotel: selectedHotel ? hotelTotal : null }
               : alertPrices(
                   { total: heroTotal, flight: flightNow, hotel: selectedHotel ? hotelTotal : null },
@@ -749,7 +751,7 @@ function TripDetailBody({
   const verdictPanel = (
     <PairVerdictCard
       verdict={trip.verdict ?? null}
-      updating={checking || priceUpdating || (pricingNow && trip.verdict?.current == null)}
+      updating={checking}
       {...verdictNames}
       asks={[
         ...TRIP_QUESTIONS.map((question) => ({
@@ -851,7 +853,7 @@ function TripDetailBody({
           {checking ? CHECKING_PRICE : `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`}
         </Text>
       ) : null}
-      {chart.points.length > 0 ? (
+      {chart.points.some((point) => !point.empty) ? (
         <View style={styles.chartBody}>
           <PriceChart
             points={chart.points}
@@ -869,7 +871,9 @@ function TripDetailBody({
       ) : (
         <View style={styles.emptyBox}>
           <Pictogram icon={Clock} tone="mute" />
-          <Text style={[styles.emptyText, { color: c.muted, fontFamily: tokens.font[600] }]}>No price history yet</Text>
+          <Text style={[styles.emptyText, { color: c.muted, fontFamily: tokens.font[600] }]}>
+            {checking ? 'Their first price goes here' : 'No price history yet'}
+          </Text>
         </View>
       )}
     </Panel>
@@ -1113,7 +1117,7 @@ function TripDetailBody({
       <CollapsedBar
         trip={trip}
         top={insets.top}
-        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : heroTotal === null ? '—' : formatUsd(heroTotal)}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : heroTotal === null || lastPicksPrice ? '—' : formatUsd(heroTotal)}
         opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
         shown={barShown}
         onBack={() => router.back()}

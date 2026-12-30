@@ -80,7 +80,7 @@ export function PairVerdictStrip({
           <span data-testid="verdict-chip">{shown.chip}</span>
         </div>
       )}
-      <h3 className={styles.headline}>{shown?.line ?? (updating ? "Checking your new pick's price" : "Waiting for the next check")}</h3>
+      <h3 className={styles.headline}>{shown?.line ?? (updating ? "Checking these flights' price" : "Waiting for the next check")}</h3>
       {names && <p className={styles.note}>{names}</p>}
       {shown && <Gauge verdict={shown} />}
       {shown?.detail && <p className={styles.footnote}>{shown.detail}</p>}

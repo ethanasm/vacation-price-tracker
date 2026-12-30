@@ -253,7 +253,7 @@ describe("a new pick on a round trip", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Checking today's price");
     expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2027-05-06,2027-05-07");
     expect(screen.getAllByText("Checking today's price")).toHaveLength(2);
-    expect(screen.getByText("Checking your new pick's price")).toBeInTheDocument();
+    expect(screen.getByText("Checking these flights' price")).toBeInTheDocument();
     expect(screen.getByTestId("book-flight")).toBeDisabled();
     expect(mockMute).toHaveBeenCalledWith("t1");
     // The returns were priced for the other outbound.
@@ -288,6 +288,23 @@ describe("a new pick on a round trip", () => {
     expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", both);
     // An animated line would draw itself again on every read.
     expect(screen.getByTestId("chart-line")).toHaveAttribute("data-animated", "false");
+  });
+
+  test("saving a split leaves the chart alone until a check runs", async () => {
+    const trip = pricingTrip("1510.00", false);
+    trip.tickets[0].status = "pick_not_found";
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+    const found = { ...snap("06", "k3", "1510"), id: "found", created_at: yesterday };
+    getDetails.mockResolvedValue({ data: { trip, price_history: [found] } });
+    (api.trips.setLegGrouping as jest.Mock).mockReturnValue(new Promise(() => {}));
+    await renderPage();
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-book-separately-0"));
+    });
+    expect(api.trips.setLegGrouping).toHaveBeenCalled();
+    expect(screen.getAllByText("Checking today's price").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", localDayKey(yesterday));
   });
 
   test("with no listed price the last total stays, marked as updating", async () => {
@@ -567,6 +584,20 @@ describe("multi-city trips", () => {
       jest.advanceTimersByTime(30000);
     });
     expect(getDetails.mock.calls.length).toBe(before + 3);
+    // Nothing is being checked as far as the page knows, so nothing says so.
+    expect(screen.queryByText(/^Checking (today's price|these flights' price)?$/)).not.toBeInTheDocument();
+    // A new pick is checked again, and the page follows it.
+    pickFlight.mockResolvedValue({ trip: pricing, price_history: HISTORY });
+    getDetails.mockResolvedValue({ data: { trip: pricing, price_history: HISTORY } });
+    fireEvent.click(screen.getByTestId("leg-row-0"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("leg-option-0-1"));
+    });
+    expect(screen.getAllByText("Checking today's price").length).toBeGreaterThan(0);
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(getDetails.mock.calls.length).toBe(before + 4);
   });
 
   test.each([true, false])("paused flights read paused with the last price, flag %s", async (flag) => {

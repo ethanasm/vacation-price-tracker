@@ -1219,9 +1219,14 @@ export default function TripDetailPage({
   // The pick being saved. The rows show it over whatever the server last said.
   const [pendingPick, setPendingPick] = useState<{ legId: string; key: string | null } | null>(null);
 
+  // Failed reads in a row while a ticket is being priced (see the poll below).
+  const [pricingMisses, setPricingMisses] = useState(0);
+
   const applyDetail = useCallback((data: { trip: TripDetail; price_history: PriceSnapshot[] }) => {
     setTrip(data.trip);
     setPriceHistory(data.price_history);
+    // Any answer from the server, a saved pick included, starts a stopped poll again.
+    setPricingMisses(0);
     dispatchSelection({
       type: "offersLoaded",
       snapshot: offerSnapshot(data.price_history, trackedSides(data.trip)),
@@ -1276,12 +1281,11 @@ export default function TripDetailPage({
   // MAX_PRICING_MISSES failures in a row (a lost session, a deleted trip) the
   // page says so once and stops.
   const pricingNow = onTicketPath && isPricing(trip?.tickets ?? []);
-  const [pricingMisses, setPricingMisses] = useState(0);
   useEffect(() => {
     if (!pricingNow || pricingMisses >= MAX_PRICING_MISSES) return;
     const timer = setTimeout(async () => {
       const landed = await fetchTripDetails(false, true);
-      setPricingMisses((misses) => (landed ? 0 : misses + 1));
+      if (!landed) setPricingMisses((misses) => misses + 1);
     }, 3000);
     return () => clearTimeout(timer);
   }, [pricingNow, trip, pricingMisses, fetchTripDetails]);
@@ -1297,10 +1301,11 @@ export default function TripDetailPage({
   // From the tap until the new flights' prices are in. Every panel says so together, and
   // changes once more when they land.
   const savingPick = pendingPick !== null;
-  const checking = savingPick || busyLegId !== null || (pricingNow && pricingMisses < MAX_PRICING_MISSES);
+  const checkRunning = pricingNow && pricingMisses < MAX_PRICING_MISSES;
+  const checking = savingPick || busyLegId !== null || checkRunning;
   // Today keeps its place on the new flights' line. The last pick's line has no use for one.
   const checkingDay =
-    checking && !savingPick && seriesKey === ticketBasisKey ? localDayKey(new Date().toISOString()) : null;
+    checkRunning && busyLegId === null && seriesKey === ticketBasisKey ? localDayKey(new Date().toISOString()) : null;
 
   // The page already shows a new pick's price, so its check lands without a toast.
   const muteTripToasts = useSSEContextOptional()?.muteTripToasts;
@@ -1842,7 +1847,7 @@ export default function TripDetailPage({
           {detail && <small>{detail}</small>}
         </div>
         {isFlight && lastPicksPrice ? (
-          <span className={`${styles.sideAmount} ${styles.priceUpdating}`}>Checking</span>
+          <span className={`${styles.sideAmount} ${styles.priceUpdating}`}>{checking ? "Checking" : formatPrice(null)}</span>
         ) : (
           <span className={styles.sideAmount}>{formatPrice(price)}</span>
         )}
@@ -2033,7 +2038,7 @@ export default function TripDetailPage({
         actions={bandActions}
         slim={{
           title: slimRoute || `${trip.origin_airport} → ${trip.destination_code}`,
-          aside: allBooked || effectiveTotalPrice == null ? null : formatPrice(effectiveTotalPrice),
+          aside: allBooked || lastPicksPrice || effectiveTotalPrice == null ? null : formatPrice(effectiveTotalPrice),
         }}
       />
 
@@ -2107,7 +2112,7 @@ export default function TripDetailPage({
                 <AlertLine
                   trip={trip}
                   prices={
-                    priceUpdating || flightsPaused
+                    lastPicksPrice || flightsPaused
                       ? { total: null, flight: null, hotel: effectiveHotelPrice }
                       : alertPrices(
                           { total: effectiveTotalPrice, flight: effectiveFlightPrice, hotel: effectiveHotelPrice },
@@ -2121,9 +2126,9 @@ export default function TripDetailPage({
 
             <div className={styles.verdictSlot}>
               <PairVerdictStrip
-                verdict={trip.verdict ?? null}
+                verdict={priceUpdating || (pricingNow && trip.verdict?.current == null) ? null : (trip.verdict ?? null)}
                 {...verdictNames}
-                updating={checking || priceUpdating || (pricingNow && trip.verdict?.current == null)}
+                updating={checking}
               >
                 {TRIP_QUESTIONS.map((text) => (
                   <Button key={text} variant="outline" size="sm" disabled={chatBusy} onClick={() => ask(text)}>

@@ -423,6 +423,8 @@ export interface ChartSeriesOptions {
    * point only holds today's place (`empty`), so nothing rescales when it lands.
    */
   checking?: boolean;
+  /** The price now is still another pick's, so this line gets no Now point from it. */
+  nowIsLastPicks?: boolean;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -556,30 +558,36 @@ export function buildChartSeries(
     lastDay.day === today &&
     currentTotal !== null &&
     (lastDay.total === undefined || Math.round(lastDay.total) === Math.round(currentTotal));
-  if (checkedToday) points.pop();
+  if (checkedToday && !options.nowIsLastPicks) points.pop();
   const awaitsToday = options.checking === true && lastDay?.day !== today;
-  points.push({
-    label: 'Now',
-    nowDay: today,
-    ...(checkedToday ? { provider: lastDay.provider } : {}),
-    total: currentTotal ?? undefined,
-    hotel: currentHotel ?? undefined,
-    // Without a key the days already price the picked flights (the ticket path),
-    // so their price now continues that line rather than starting another.
-    minFlight:
-      (selectedFlightKey ? null : nowSelectedFlight) ??
-      (lastDay ? lastDay.minFlight : Math.max((currentTotal ?? 0) - (currentHotel ?? 0), 0)),
-    selectedFlight: selectedFlightKey ? (nowSelectedFlight ?? lastSelectedFlight ?? undefined) : undefined,
-    ...(awaitsToday ? { empty: true } : {}),
-  });
-  const nowPoint = points[points.length - 1];
+  if (awaitsToday) {
+    // A place and no values: any here would stretch the price scale.
+    points.push({ label: 'Now', nowDay: today, total: 0, hotel: 0, minFlight: 0, empty: true });
+  } else if (!options.nowIsLastPicks) {
+    points.push({
+      label: 'Now',
+      nowDay: today,
+      ...(checkedToday ? { provider: lastDay.provider } : {}),
+      total: currentTotal ?? undefined,
+      hotel: currentHotel ?? undefined,
+      // Without a key the days already price the picked flights (the ticket path),
+      // so their price now continues that line rather than starting another.
+      minFlight:
+        (selectedFlightKey ? null : nowSelectedFlight) ??
+        (lastDay ? lastDay.minFlight : Math.max((currentTotal ?? 0) - (currentHotel ?? 0), 0)),
+      selectedFlight: selectedFlightKey ? (nowSelectedFlight ?? lastSelectedFlight ?? undefined) : undefined,
+    });
+  }
+  const nowMinFlight = points[points.length - 1]?.minFlight;
   // The badge shows the view's hero value: the live selected price, else the cheapest.
   const heroNow =
-    view === 'flight'
-      ? (nowSelectedFlight ?? nowPoint.minFlight)
-      : view === 'hotel'
-        ? nowPoint.hotel
-        : currentTotal;
+    view === 'hotel'
+      ? currentHotel
+      : options.nowIsLastPicks
+        ? null
+        : view === 'flight'
+          ? (nowSelectedFlight ?? (awaitsToday ? null : nowMinFlight))
+          : currentTotal;
   const nowLabel = heroNow == null ? null : `Now $${Math.round(heroNow).toLocaleString('en-US')}`;
   return { points, nowLabel, view };
 }

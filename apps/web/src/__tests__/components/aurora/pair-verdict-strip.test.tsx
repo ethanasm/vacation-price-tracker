@@ -63,7 +63,7 @@ describe("PairVerdictStrip", () => {
 
   it("does not show the last pick's verdict while a new pick is being priced", () => {
     render(<PairVerdictStrip verdict={verdict()} updating {...names} />);
-    expect(screen.getByText("Checking your new pick's price")).toBeInTheDocument();
+    expect(screen.getByText("Checking these flights' price")).toBeInTheDocument();
     expect(screen.queryByText("Lowest in 23 days")).not.toBeInTheDocument();
     expect(screen.queryByTestId("verdict-gauge")).not.toBeInTheDocument();
   });

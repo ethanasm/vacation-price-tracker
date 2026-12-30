@@ -14,7 +14,7 @@ from app.services.trip_legs import SEARCHAPI_MARK, _basis_key, flight_basis_key
 from sqlmodel import delete, select
 
 from tests.routers.test_trip_detail_legs import OUT, RET, _detail, _opt, _shape
-from tests.routers.test_trip_legs import _pick, _trip, api  # noqa: F401 - api is a fixture
+from tests.routers.test_trip_legs import _group, _pick, _trip, api  # noqa: F401 - api is a fixture
 
 A, B, R = f"{OUT}:UA837", f"{OUT}:NH7", f"{RET}:UA838"
 OUT_BOARD = [_opt("UA837", OUT, "1300"), {**_opt("NH7", OUT, "1310"), "priced": True}]
@@ -112,10 +112,36 @@ async def test_a_new_pick_the_newest_check_missed_shows_the_fare_on_its_row(api,
     assert body["legs"][1]["board"]["options"][0]["fare_price"] == "1450.00"
     assert (body["tickets"][0]["status"], body["tickets"][0]["price"]) == ("pricing", "1450.00")
     assert (body["current_flight_price"], body["total_price"]) == ("1450.00", "1450.00")
+    # Another outbound's returns say nothing about this pair: its own row still shows the fare.
+    boards = (await test_session.execute(select(SnapshotLegOffers).order_by(SnapshotLegOffers.created_at.desc()))).scalars().all()
+    returns = next(row for row in boards if row.offers[0]["key"] == R)
+    returns.offers = [{**returns.offers[0], "assumes": {"0": A}, "price": "1600"}]
+    await test_session.commit()
+    stale = _detail(api, trip)["trip"]
+    assert (stale["legs"][1]["board"]["stale"], stale["tickets"][0]["price"]) == (True, "1450.00")
+    # A newer return list for this very pair asks more, or no longer has it: the fare is out of date.
+    for changed in ({"price": "1600"}, {"key": f"{RET}:UA9"}):
+        returns.offers = [{**returns.offers[0], "assumes": {"0": B}, "price": "1310", **changed}]
+        await test_session.commit()
+        assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
     # A fare under today's listed price is out of date: neither the row nor the total uses it.
     assert _pick(api, trip, 1, None).status_code == 200
     assert _pick(api, trip, 0, A).status_code == 200
     assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
+
+
+async def test_one_ticket_with_no_known_fare_leaves_the_last_checks_flight_price(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None, track_hotels=False)
+    assert _group(api, trip, 1, True).status_code == 200
+    now = datetime.now(UTC)
+    await _check(test_session, trip, at=now - timedelta(hours=20), fares={B: "1450"})
+    await _check(test_session, trip, at=now - timedelta(hours=1), fares={"": "1400"})
+    assert _pick(api, trip, 0, B).status_code == 200
+    assert _pick(api, trip, 1, R).status_code == 200
+    body = _detail(api, trip)["trip"]
+    assert [ticket["price"] for ticket in body["tickets"]] == ["1450.00", None]
+    # Never one ticket's fare as if it were the whole trip's.
+    assert (body["current_flight_price"], body["total_price"]) == ("1400.00", None)
 
 
 async def test_a_pick_waits_for_its_check_and_no_longer(api, test_session, monkeypatch):  # noqa: F811

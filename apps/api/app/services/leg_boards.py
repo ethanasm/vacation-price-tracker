@@ -329,17 +329,25 @@ def _with_known_fares(
 
 
 def _fare_on_row(legs: list[TripLegDetail], ticket_legs: list[TripLeg], known: dict[str, Decimal]) -> Decimal | None:
-    """The fare the lists already show for a ticket's picks, so its price and its picked rows agree."""
+    """The fare looked up for a ticket's picks, when the newest lists still allow it.
+
+    Every list made for these flights must have the pick at no more than the fare:
+    one that asks more, or no longer has it, says the fare is out of date. At least one row must
+    show the fare, so the ticket's price and its picked rows agree.
+    """
     fare = known.get(picks_key(ticket_legs))
+    if fare is None:
+        return None
     ids = {leg.id for leg in ticket_legs}
-    shown = [
-        option.fare_price
-        for leg in legs
-        if leg.id in ids and leg.board is not None
-        for option in leg.board.options
-        if option.key == leg.picked_key
-    ]
-    return fare if fare in shown else None
+    shown = False
+    for leg in legs:
+        if leg.id not in ids or not leg.picked_key or leg.board is None or leg.board.stale:
+            continue
+        option = next((option for option in leg.board.options if option.key == leg.picked_key), None)
+        if option is None or option.price > fare:
+            return None
+        shown = shown or option.fare_price == fare
+    return fare if shown else None
 
 
 def _price_from_rows(
