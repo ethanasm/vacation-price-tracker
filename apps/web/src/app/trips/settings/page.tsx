@@ -15,7 +15,6 @@ import { SignBand } from "../../../components/shell/sign-band";
 import { DeleteAccountPanel } from "../../../components/settings/delete-account-panel";
 import { SubscriptionPanel } from "../../../components/billing/subscription-panel";
 import { usePlan } from "../../../hooks/use-plan";
-import { SignInPanel } from "../../../components/settings/sign-in-panel";
 import { LegalLinks } from "../../../components/legal-links";
 import { api, type FeatureFlagItem } from "../../../lib/api";
 import { AdminUsersCard } from "../../../components/admin-users-card";
@@ -238,8 +237,6 @@ export default function SettingsPage() {
 
           {user.is_admin && <AdminFlagsCard />}
           {user.is_admin && <AdminUsersCard currentUserId={user.id} />}
-
-          <SignInPanel user={user} />
 
           <DeleteAccountPanel plan={plan} planFailed={planFailed} />
 

@@ -7,13 +7,7 @@ const API_BASE =
 
 export const PROVIDER_NAMES: Record<SignInProvider, string> = { google: "Google", apple: "Apple" };
 
-export const PROVIDERS = ["google", "apple"] as const satisfies readonly SignInProvider[];
-
-/**
- * Where a sign-in button goes. `connect` adds the provider to the signed-in
- * account; `join` signs in to an account and connects the sign-in that had none.
- */
-export function signInUrl(provider: SignInProvider, purpose?: "connect" | "join"): string {
-  const url = `${API_BASE}/v1/auth/${provider}/start`;
-  return purpose ? `${url}?${purpose}=true` : url;
+/** Where a sign-in button goes. */
+export function signInUrl(provider: SignInProvider): string {
+  return `${API_BASE}/v1/auth/${provider}/start`;
 }

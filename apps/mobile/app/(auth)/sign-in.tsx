@@ -16,32 +16,26 @@ const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as con
 const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-deletion');
 
 /** Asked when no account uses this sign-in, so nobody ends up with two by accident. Web twin: /new-account. */
-function newAccountText(provider: SignInProvider, email: string | null, canSwitch: boolean): string {
-  const name = PROVIDER_NAMES[provider];
-  const other = PROVIDER_NAMES[provider === 'google' ? 'apple' : 'google'];
-  const found = `No account uses ${email ?? `this ${name} sign-in`} yet.`;
-  return canSwitch
-    ? `${found} If you already use Price Tracker with ${other}, sign in with that instead. We'll add ${name} to your account, so either one opens it.`
-    : `${found} If you already use Price Tracker with ${other}, open it there first and connect ${name} in Settings.`;
+function newAccountText(provider: SignInProvider, email: string | null): string {
+  return `No account uses ${email ?? `this ${PROVIDER_NAMES[provider]} sign-in`} yet. If you already have an account, go back and sign in the way you did the first time.`;
 }
 
 export default function SignInScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const { signIn, isSigningIn, error, appleAvailable, asking, createAccount, signInInstead, dismissAsking } = useAuth();
+  const { signIn, isSigningIn, error, appleAvailable, asking, createAccount, dismissAsking } = useAuth();
   // Which button shows the spinner.
   const [pressed, setPressed] = React.useState<SignInProvider | 'create'>('google');
   const press = (button: SignInProvider | 'create', action: () => Promise<void>): Promise<void> => {
     setPressed(button);
     return action();
   };
-  const other: SignInProvider = asking?.provider === 'google' ? 'apple' : 'google';
   // The card's words change in place, which VoiceOver doesn't notice.
   React.useEffect(() => {
     if (!asking || Platform.OS !== 'ios') return;
     AccessibilityInfo.announceForAccessibility(
-      `Create a new account? ${newAccountText(asking.provider, asking.email, appleAvailable)}`,
+      `Create a new account? ${newAccountText(asking.provider, asking.email)}`,
     );
-  }, [asking, appleAvailable]);
+  }, [asking]);
   const c = tokens.color;
   const note = { color: c.signMuted, fontFamily: tokens.font[500], fontSize: 13, lineHeight: 18 };
   const split = widthClass === 'expanded' || widthClass === 'wide';
@@ -107,7 +101,7 @@ export default function SignInScreen(): React.JSX.Element {
             </Text>
             <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 15, lineHeight: 21, marginTop: 4, marginBottom: 16 }}>
               {asking
-                ? newAccountText(asking.provider, asking.email, appleAvailable)
+                ? newAccountText(asking.provider, asking.email)
                 : 'Sign in to create your first trip and start tracking prices.'}
             </Text>
             {error ? (
@@ -129,18 +123,7 @@ export default function SignInScreen(): React.JSX.Element {
                     disabled={isSigningIn}
                     testID="new-account-create"
                   />
-                  {appleAvailable ? (
-                    <Button
-                      label={`Sign in with ${PROVIDER_NAMES[other]} instead`}
-                      variant="secondary"
-                      icon={PROVIDER_MARKS[other]}
-                      onPress={() => void press(other, signInInstead)}
-                      loading={isSigningIn && pressed === other}
-                      disabled={isSigningIn}
-                      testID="new-account-other"
-                    />
-                  ) : null}
-                  <Button label="Back" variant="quiet" onPress={dismissAsking} disabled={isSigningIn} testID="new-account-back" />
+                  <Button label="Back to sign in" variant="quiet" onPress={dismissAsking} disabled={isSigningIn} testID="new-account-back" />
                 </>
               ) : (
                 <>

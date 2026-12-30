@@ -3,7 +3,7 @@
  * account?" becomes a VPT session. No Expo/RN imports so node:test can run it
  * directly (mirrors showbook's auth-helpers.ts split from auth.ts).
  */
-import { isMobileTokenResponse, type SessionData, type SessionUser, type SignInProvider } from './contract';
+import { isMobileTokenResponse, type SessionData, type SignInProvider } from './contract';
 
 export interface SignInArgs {
   apiUrl: string;
@@ -38,24 +38,6 @@ export function exchangeAppleCodeForSession(args: SignInArgs & { code: string })
 
 export function createAccount(args: SignInArgs & { ticket: string }): Promise<SessionData> {
   return requestSession(args, '/v1/auth/new-account/mobile', { ticket: args.ticket }, 'sign_in_expired');
-}
-
-/** Connect the sign-in that had no account to the one just opened. False when it was not possible. */
-export async function joinAccount(
-  args: SignInArgs & { ticket: string; provider: SignInProvider; accessToken: string },
-): Promise<boolean> {
-  try {
-    const res = await (args.fetchImpl ?? fetch)(endpointOf(args.apiUrl, '/v1/auth/join'), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${args.accessToken}` },
-      body: JSON.stringify({ ticket: args.ticket }),
-    });
-    if (!res.ok) return false;
-    const user = (await res.json()) as Partial<SessionUser> & { sign_in_methods?: unknown };
-    return Array.isArray(user.sign_in_methods) && user.sign_in_methods.includes(args.provider);
-  } catch {
-    return false;
-  }
 }
 
 /** Whether this server offers Sign in with Apple. False when it can't be asked, or is older. */
@@ -188,7 +170,7 @@ export function describeSignInError(err: unknown): string {
       case 'not_approved':
         return 'This account is waiting for approval or has been turned off.';
       case 'sign_in_in_use':
-        return 'An account with this email address uses a different sign-in. Use the one you signed up with.';
+        return 'An account with this email address uses a different sign-in. Sign in the way you did the first time.';
       case 'sign_in_expired':
         return 'That sign-in timed out. Please sign in again.';
       case 'apple_error':

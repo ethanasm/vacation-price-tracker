@@ -25,7 +25,6 @@ from app.core.errors import (
     BadRequestError,
     NoAccountYet,
     NotFoundError,
-    SignInInUse,
 )
 from app.core.google_verify import GoogleIdentity, GoogleTokenError, verify_google_id_token
 from app.core.security import create_access_token, create_refresh_token, get_cookie_params
@@ -46,7 +45,7 @@ class UserResponse(BaseModel):
     email_notifications_enabled: bool = True
     push_notifications_enabled: bool = True
     is_admin: bool = False
-    #: The ways this account signs in.
+    #: The ways this account signs in. Read only by app versions up to 0.9.0.
     sign_in_methods: list[Literal["google", "apple"]] = []
 
 
@@ -243,10 +242,12 @@ async def set_web_session(response: Response, user: User) -> None:
     _set_auth_cookies(response, create_access_token(data=jwt_data), refresh_token)
 
 
-async def issue_web_session(user: User, path: str = "/trips") -> RedirectResponse:
-    """Sign the browser in and send it to its trips, or another page."""
-    response = RedirectResponse(url=f"{settings.frontend_url}{path}")
+async def issue_web_session(user: User) -> RedirectResponse:
+    """Sign the browser in and send it to its trips."""
+    response = RedirectResponse(url=f"{settings.frontend_url}/trips")
     await set_web_session(response, user)
+    # Going back to the question about a new account must not find it still open.
+    response.delete_cookie(TICKET_COOKIE, path=TICKET_PATH)
     return response
 
 
@@ -308,41 +309,12 @@ def ask_mobile(new: NewAccount) -> NoAccountYet:
     )
 
 
-async def finish_web_sign_in(db: AsyncSession, user: User, *, joining: bool, ticket: str | None) -> RedirectResponse:
-    """Sign the browser in. ``joining`` also connects the sign-in it was asked about, held in ``ticket``."""
-    if not joining:
-        return await issue_web_session(user)
-    joined = await sign_in.finish_joining(db, user, ticket)
-    path = f"/trips/settings?connected={joined}" if joined else "/trips/settings?error=not_connected"
-    response = await issue_web_session(user, path)
-    response.delete_cookie(TICKET_COOKIE, path=TICKET_PATH)
-    return response
-
-
 # --- Google -------------------------------------------------------------------------
-
-#: The signed-in account a round trip to Google adds it to, in the OAuth session cookie.
-CONNECT_KEY = "connect_user_id"
-#: The person was asked about a new account and said they already have one.
-JOIN_KEY = "join"
 
 
 @router.get("/v1/auth/google/start")
-async def start_google_auth(
-    request: Request, connect: bool = False, join: bool = False, db: AsyncSession = Depends(get_db)
-):
-    """Redirects the user to Google for authentication.
-
-    ``connect`` adds Google to the signed-in account. ``join`` opens an existing
-    account and connects the sign-in the person was just asked about.
-    """
-    request.session.pop(CONNECT_KEY, None)
-    request.session[JOIN_KEY] = join
-    if connect:
-        try:
-            request.session[CONNECT_KEY] = (await get_current_user(request, db)).id
-        except AuthenticationRequired:
-            return RedirectResponse(url=settings.frontend_url)
+async def start_google_auth(request: Request):
+    """Redirects the user to Google for authentication."""
     # Behind the prod reverse proxy (Cloudflare Tunnel), the request reaching
     # uvicorn is plain http on loopback, so request.url_for() would build an
     # http/internal callback that fails Google's redirect_uri_mismatch. Use the
@@ -357,8 +329,6 @@ async def start_google_auth(
 @router.get("/v1/auth/google/callback")
 async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_db)):
     """Handles the callback from Google and issues JWT tokens."""
-    connecting = request.session.pop(CONNECT_KEY, None)
-    joining = request.session.pop(JOIN_KEY, False)
     token = await oauth.google.authorize_access_token(request)
     user_info = token.get("userinfo")
 
@@ -366,19 +336,13 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
         raise BadRequestError("Failed to get user info from Google.")
     if not user_info.get("sub") or not user_info.get("email"):
         raise BadRequestError("Missing required user info from Google.")
-    identity = Identity("google", user_info["sub"], user_info["email"], user_info.get("email_verified"))
-
-    if connecting:
-        user = await db.get(User, uuid.UUID(connecting))
-        if user is None or not _may_continue(user):
-            return RedirectResponse(url=settings.frontend_url)
-        back = f"{settings.frontend_url}/trips/settings"
-        try:
-            await sign_in.connect(db, user, identity)
-        except SignInInUse:
-            return RedirectResponse(url=f"{back}?error=google_in_use")
-        logger.info("Google connected", extra={"event": "auth.google.connected", "user_id": str(user.id)})
-        return RedirectResponse(url=f"{back}?connected=google")
+    identity = Identity(
+        "google",
+        user_info["sub"],
+        user_info["email"],
+        user_info.get("email_verified"),
+        google_hosted=bool(user_info.get("hd")),
+    )
 
     try:
         user = await sign_in.sign_in(db, identity, create=False)
@@ -388,7 +352,7 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
     except NewAccount as new:
         return ask_web(new)
     logger.info("User logged in", extra={"event": "auth.google.success", "user_id": str(user.id)})
-    return await finish_web_sign_in(db, user, joining=joining, ticket=request.cookies.get(TICKET_COOKIE))
+    return await issue_web_session(user)
 
 
 def _verified_google_identity(id_token: str) -> Identity:
@@ -410,7 +374,7 @@ def _verified_google_identity(id_token: str) -> Identity:
             extra={"event": "auth.mobile.token_invalid"},
         )
         raise AuthenticationRequired("invalid_google_token") from None
-    return Identity("google", google.sub, google.email, google.email_verified)
+    return Identity("google", google.sub, google.email, google.email_verified, google_hosted=google.hosted)
 
 
 @router.post("/v1/auth/mobile-token", response_model=MobileTokenResponse)
@@ -767,19 +731,3 @@ async def get_me(
     """Who is signed in, and whether the app is open to them. The clients ask this first."""
     account = await load_account(db, current_user.id)
     return CurrentUserResponse(**current_user.model_dump(), locked=not account.may_check)
-
-
-@router.post("/v1/auth/google/connect", response_model=UserResponse)
-async def connect_google(
-    payload: MobileTokenRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: UserResponse = Depends(get_current_user),
-) -> UserResponse:
-    """Add Google to the signed-in account, from the app."""
-    identity = _verified_google_identity(payload.id_token)
-    user = await db.get(User, uuid.UUID(current_user.id))
-    if user is None:
-        raise AuthenticationRequired("Not authenticated")
-    await sign_in.connect(db, user, identity)
-    logger.info("Google connected", extra={"event": "auth.google.connected", "user_id": str(user.id)})
-    return _user_response(user)

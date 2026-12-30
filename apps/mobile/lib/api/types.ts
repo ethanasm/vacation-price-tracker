@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * Start Apple Auth
-         * @description Go to Apple's sign-in page. ``connect`` and ``join`` are as for Google.
+         * @description Go to Apple's sign-in page.
          */
         get: operations["start_apple_auth_v1_auth_apple_start_get"];
         put?: never;
@@ -104,26 +104,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/apple/connect": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Connect Apple
-         * @description Add Apple to the signed-in account, from the app.
-         */
-        post: operations["connect_apple_v1_auth_apple_connect_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/auth/new-account": {
         parameters: {
             query?: never;
@@ -168,28 +148,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/join": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Join Account
-         * @description Connect the sign-in the app was asked about to the account the person then opened.
-         *
-         *     ``sign_in_methods`` in the answer says whether it worked.
-         */
-        post: operations["join_account_v1_auth_join_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/auth/google/start": {
         parameters: {
             query?: never;
@@ -200,9 +158,6 @@ export interface paths {
         /**
          * Start Google Auth
          * @description Redirects the user to Google for authentication.
-         *
-         *     ``connect`` adds Google to the signed-in account. ``join`` opens an existing
-         *     account and connects the sign-in the person was just asked about.
          */
         get: operations["start_google_auth_v1_auth_google_start_get"];
         put?: never;
@@ -362,26 +317,6 @@ export interface paths {
         get: operations["get_me_v1_auth_me_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/auth/google/connect": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Connect Google
-         * @description Add Google to the signed-in account, from the app.
-         */
-        post: operations["connect_google_v1_auth_google_connect_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2902,10 +2837,7 @@ export interface operations {
     };
     start_apple_auth_v1_auth_apple_start_get: {
         parameters: {
-            query?: {
-                connect?: boolean;
-                join?: boolean;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -2919,15 +2851,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2972,39 +2895,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MobileTokenResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    connect_apple_v1_auth_apple_connect_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppleCodeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3089,45 +2979,9 @@ export interface operations {
             };
         };
     };
-    join_account_v1_auth_join_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TicketRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     start_google_auth_v1_auth_google_start_get: {
         parameters: {
-            query?: {
-                connect?: boolean;
-                join?: boolean;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -3141,15 +2995,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3303,39 +3148,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentUserResponse"];
-                };
-            };
-        };
-    };
-    connect_google_v1_auth_google_connect_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MobileTokenRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

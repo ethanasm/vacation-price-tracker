@@ -7,7 +7,6 @@ import {
   exchangeAppleCodeForSession,
   exchangeGoogleIdTokenForSession,
   fetchAppleEnabled,
-  joinAccount,
   requestAppleCode,
   requestGoogleIdToken,
 } from '../exchange';
@@ -171,21 +170,6 @@ test('a sign-in no account uses is a question, not a failure', async () => {
   );
 });
 
-test('joining says whether the other sign-in was connected', async () => {
-  const join = (fetchImpl: typeof fetch) =>
-    joinAccount({ ...api, ticket: 't', provider: 'apple', accessToken: 'jwt', fetchImpl });
-  assert.equal(
-    await join(async (_url, init) => {
-      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer jwt');
-      return jsonResponse({ sign_in_methods: ['google', 'apple'] });
-    }),
-    true,
-  );
-  assert.equal(await join(async () => jsonResponse({ sign_in_methods: ['google'] })), false);
-  assert.equal(await join(async () => jsonResponse({}, 500)), false);
-  assert.equal(await join(async () => Promise.reject(new Error('offline'))), false);
-});
-
 test('Apple is offered only when the server says so', async () => {
   assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => jsonResponse({ apple: true }) }), true);
   assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => jsonResponse({}, 404) }), false);
@@ -203,6 +187,7 @@ test('the new sign-in errors have their own words', () => {
   for (const code of ['sign_in_in_use', 'sign_in_expired', 'apple_error']) {
     assert.doesNotMatch(describeSignInError(new Error(code)), /Google|check your connection/);
   }
+  assert.match(describeSignInError(new Error('sign_in_in_use')), /the way you did the first time/);
 });
 
 test("waiting for Google's token ends, whatever happened to it", async () => {

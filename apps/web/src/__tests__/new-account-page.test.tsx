@@ -22,11 +22,10 @@ async function open(info: unknown) {
   await screen.findByRole("heading", { name: "Create a new account?" });
 }
 
-it("offers the other sign-in to someone who already has an account", async () => {
+it("sends someone who already has an account back to sign in", async () => {
   await open({ provider: "apple", email: null });
-  expect(screen.getByText(/No account uses this Apple sign-in yet/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Sign in with Google instead" }));
-  expect(redirectTo).toHaveBeenCalledWith(`${API}/google/start?join=true`);
+  expect(screen.getByText(/No account uses this Apple sign-in yet.*the way you did the first time/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/");
 });
 
 it("creates the account", async () => {
@@ -34,7 +33,6 @@ it("creates the account", async () => {
   expect(screen.getByRole("link", { name: "terms" })).toHaveAttribute("href", "/terms");
   expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy");
   expect(screen.getByText("me@example.com")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Sign in with Apple instead" })).toBeInTheDocument();
   mockFetch.mockResolvedValueOnce(answer(204));
   await userEvent.click(screen.getByRole("button", { name: "Create a new account" }));
   await waitFor(() => expect(redirectTo).toHaveBeenCalledWith("/trips"));

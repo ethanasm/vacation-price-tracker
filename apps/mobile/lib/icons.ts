@@ -38,7 +38,6 @@ export { default as EyeOff } from 'lucide-react-native/icons/eye-off';
 export { default as FileText } from 'lucide-react-native/icons/file-text';
 export { default as Hotel } from 'lucide-react-native/icons/hotel';
 export { default as CreditCard } from 'lucide-react-native/icons/credit-card';
-export { default as KeyRound } from 'lucide-react-native/icons/key-round';
 export { default as LogOut } from 'lucide-react-native/icons/log-out';
 export { default as Mail } from 'lucide-react-native/icons/mail';
 export { default as MessageCircle } from 'lucide-react-native/icons/message-circle';

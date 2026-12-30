@@ -1049,26 +1049,6 @@ test('the device token is registered with POST and removed with DELETE, both wit
   ]);
 });
 
-test('connectSignIn sends a Google token or an Apple code to its own address', async () => {
-  const sent: [string, unknown][] = [];
-  const client = createApiClient({
-    baseUrl: 'https://api.test',
-    getToken: () => 'jwt',
-    refresh: async () => false,
-    fetchImpl: async (url, init) => {
-      sent.push([new URL(String(url)).pathname, JSON.parse(String(init?.body))]);
-      return jsonResponse({ id: 'u1', sign_in_methods: ['google', 'apple'] });
-    },
-  });
-  await client.connectSignIn({ provider: 'google', idToken: 'g' });
-  const user = await client.connectSignIn({ provider: 'apple', code: 'a' });
-  assert.deepEqual(sent, [
-    ['/v1/auth/google/connect', { id_token: 'g' }],
-    ['/v1/auth/apple/connect', { code: 'a' }],
-  ]);
-  assert.deepEqual(user.sign_in_methods, ['google', 'apple']);
-});
-
 test('the plan and the fresh look at the stores have their own calls', async () => {
   const seen: string[] = [];
   const client = createApiClient({

@@ -66,7 +66,6 @@ code to `POST /v1/auth/apple/mobile-token`. The button shows only when the phone
 supports it and `GET /v1/auth/options` says the server has it on, so an
 over-the-air update is safe on builds without the permission. When a sign-in has
 no account, `useAuth().asking` is set and the sign-in screen asks before one is made.
-`components/sign-in-card.tsx` in Settings connects the other one.
 
 ## Subscriptions
 
