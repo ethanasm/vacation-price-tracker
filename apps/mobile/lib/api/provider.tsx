@@ -4,15 +4,17 @@
  * call useApiClient().listTrips() etc.
  */
 import React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { API_URL } from '@/lib/env';
 import { useAuth } from '@/lib/auth';
 import { configureTelemetry } from '@/lib/telemetry';
-import { createApiClient, type ApiClient } from './client';
+import { createApiClient, type ApiClient, type CurrentUser } from './client';
 
 const ApiClientContext = React.createContext<ApiClient | null>(null);
 
 export function ApiClientProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const { getToken, refresh } = useAuth();
+  const queryClient = useQueryClient();
   const refreshRef = React.useRef(refresh);
   React.useEffect(() => {
     refreshRef.current = refresh;
@@ -25,6 +27,14 @@ export function ApiClientProvider({ children }: { children: React.ReactNode }): 
       baseUrl: API_URL,
       getToken,
       refresh: () => refreshRef.current(),
+      // The gate in app/_layout.tsx follows this and shows the subscribe screen.
+      onLocked: () => {
+        const known = queryClient.setQueryData<CurrentUser>(['me'], (current) =>
+          current ? { ...current, locked: true } : current,
+        );
+        // Not loaded yet, after a start without a connection: ask now.
+        if (!known) void queryClient.invalidateQueries({ queryKey: ['me'] });
+      },
     });
   });
 

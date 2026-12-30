@@ -1,4 +1,4 @@
-import { AuthError, ApiError, api, fetchWithAuth, sellerUrl } from "../lib/api";
+import { AuthError, ApiError, LOCKED_EVENT, api, fetchWithAuth, sellerUrl } from "../lib/api";
 
 // Mock fetch globally
 const mockFetch = jest.fn();
@@ -1264,6 +1264,7 @@ describe("API Client", () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 403,
+        clone() { return this; },
         json: async () => ({ title: "Forbidden", detail: "Cannot delete active trip" }),
       });
 
@@ -2165,6 +2166,54 @@ describe("API Client", () => {
     });
   });
 
+  describe("api.billing", () => {
+    const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body, clone() { return this; } });
+
+    it("loads the plan", async () => {
+      mockFetch.mockResolvedValueOnce(answer({ state: "new" }));
+      await expect(api.billing.plan()).resolves.toEqual({ state: "new" });
+      mockFetch.mockResolvedValueOnce(answer({ title: "Broken" }, 500));
+      await expect(api.billing.plan()).rejects.toThrow("Broken");
+    });
+
+    it("asks for the payment page, the billing page and a fresh look", async () => {
+      mockFetch.mockResolvedValueOnce(answer({ url: "https://a" }));
+      await expect(api.billing.checkout()).resolves.toBe("https://a");
+      mockFetch.mockResolvedValueOnce(answer({ url: "https://b" }));
+      await expect(api.billing.portal()).resolves.toBe("https://b");
+      mockFetch.mockResolvedValueOnce(answer(undefined, 204));
+      await expect(api.billing.refresh()).resolves.toBeUndefined();
+      expect(mockFetch.mock.calls.slice(-3).map(([url]) => url.split("/v1/")[1])).toEqual([
+        "billing/checkout",
+        "billing/portal",
+        "billing/refresh",
+      ]);
+    });
+
+    it("sends the payment to finish", async () => {
+      mockFetch.mockResolvedValueOnce(answer({ finished: true }));
+      await expect(api.billing.finishCheckout("cs_1")).resolves.toBe(true);
+      expect(mockFetch.mock.calls.at(-1)?.[1].body).toBe('{"session_id":"cs_1"}');
+    });
+
+    it("keeps the reason a payment was refused", async () => {
+      mockFetch.mockResolvedValueOnce(answer({ title: "Already subscribed", detail: "Open already." }, 409));
+      await expect(api.billing.checkout()).rejects.toMatchObject({ status: 409, detail: "Open already." });
+    });
+
+    it("tells the page when any answer says to subscribe first", async () => {
+      const locked = jest.fn();
+      globalThis.addEventListener(LOCKED_EVENT, locked);
+      mockFetch.mockResolvedValueOnce(answer({ type: "https://x/problems/subscription-required" }, 403));
+      await expect(api.billing.plan()).rejects.toThrow();
+      expect(locked).toHaveBeenCalledTimes(1);
+      mockFetch.mockResolvedValueOnce(answer({ type: "https://x/problems/forbidden" }, 403));
+      await expect(api.billing.plan()).rejects.toThrow();
+      expect(locked).toHaveBeenCalledTimes(1);
+      globalThis.removeEventListener(LOCKED_EVENT, locked);
+    });
+  });
+
   describe("api.featureFlags", () => {
     it("lists flags", async () => {
       const payload = { flags: [{ name: "beta_optimizer", description: "d", enabled: false }] };
@@ -2183,6 +2232,7 @@ describe("API Client", () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 403,
+        clone() { return this; },
         json: async () => ({ title: "Forbidden", detail: "Admin access required." }),
       });
       await expect(api.featureFlags.list()).rejects.toThrow("Forbidden");
@@ -2253,6 +2303,7 @@ describe("API Client", () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 403,
+        clone() { return this; },
         json: async () => { throw new Error("no body"); },
       });
       const error = await api.userAccess.list().catch((e) => e);

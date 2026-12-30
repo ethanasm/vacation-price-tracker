@@ -15,7 +15,7 @@ import type {
   UseChatReturn,
 } from "../lib/chat-types";
 import { fetchWithAuth } from "../lib/api";
-import { dailyLimitFromError, dailyLimitFromProblem, errorFromChunk, type DailyLimit } from "../lib/limits";
+import { dailyLimitFromError, dailyLimitFromProblem, errorFromChunk, limitTimeout, type DailyLimit } from "../lib/limits";
 
 const DEFAULT_API_ENDPOINT = "/api/chat";
 const CSRF_COOKIE_NAME = "csrf_token";
@@ -352,7 +352,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
   // The daily limit lives in memory only: it lifts at its reset time (or on reload).
   useEffect(() => {
     if (!dailyLimit) return;
-    const timer = setTimeout(() => setDailyLimit(null), Math.max(0, dailyLimit.resetAt - Date.now()));
+    const timer = setTimeout(() => setDailyLimit(null), limitTimeout(dailyLimit));
     return () => clearTimeout(timer);
   }, [dailyLimit]);
 

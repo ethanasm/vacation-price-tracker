@@ -25,7 +25,7 @@ export default function TermsPage() {
         Vacation Price Tracker watches flight and hotel prices for trips you set up, shows how
         they change over time, and can alert you when a price drops below a target you choose. It
         is a tracker, not a travel agent: you cannot book anything here, and we are not a party to
-        any booking you make elsewhere. The service is free and is provided as it is.
+        any booking you make elsewhere. The service is provided as it is.
       </p>
 
       <h2>Prices are not guaranteed</h2>
@@ -52,6 +52,43 @@ export default function TermsPage() {
         misunderstand a request or state something that is wrong. Check what it did, and check any
         price or itinerary it mentions, before you act on it.
       </p>
+
+      <h2>Subscriptions</h2>
+      <p>
+        Some accounts are free. Everyone else needs a subscription to use the service. The
+        website and the app show the price, the free trial if there is one, and the date of the
+        first payment before you agree to anything.
+      </p>
+      <ul>
+        <li>
+          <strong>Free trial.</strong> You add a way to pay when the trial starts. Unless you
+          cancel before it ends, the first payment is taken that day. With Apple, cancel at least
+          24 hours before it ends. There is one trial per person.
+        </li>
+        <li>
+          <strong>Renewal.</strong> A subscription renews every month at the price you agreed to
+          until you cancel it. If the price changes, you are told first.
+        </li>
+        <li>
+          <strong>Cancelling.</strong> Cancel at any time from Settings, or with Apple if you
+          subscribed in the iPhone app. You keep access until the end of the time you paid for.
+        </li>
+        <li>
+          <strong>Who takes the payment.</strong> On the website, Link (part of Stripe) sells the
+          subscription, collects any tax and appears on your statement as LINK.COM. In the iPhone
+          app, Apple does. One subscription works in both places.
+        </li>
+        <li>
+          <strong>Refunds.</strong> Ask the one who took the payment: Link for the website, Apple
+          for the iPhone app. Email us if you get stuck. Nothing here limits the rights the law
+          gives you.
+        </li>
+        <li>
+          <strong>When it ends.</strong> The app locks and price checks stop. Your trips and their
+          history are kept, and come back if you subscribe again, without prices for the days in
+          between.
+        </li>
+      </ul>
 
       <h2>Your account</h2>
       <ul>
@@ -91,8 +128,8 @@ export default function TermsPage() {
         law allows, we are not liable for indirect, incidental or consequential losses arising
         from your use of it, including a fare you missed or a booking you made because of
         something shown here. Our total liability for any claim related to the service is limited
-        to the amount you paid for it in the 12 months before the claim, which for a free service
-        is zero.
+        to the amount you paid for it in the 12 months before the claim, which for a free
+        account is zero.
       </p>
 
       <h2>Changes to these terms</h2>
@@ -107,7 +144,7 @@ export default function TermsPage() {
         conflict-of-law rules.
       </p>
 
-      <h2>Contact</h2>
+      <h2 id="contact">Contact</h2>
       <p>
         Questions: <a href={`mailto:${contact}`}>{contact}</a>.
       </p>

@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { DELETE_CONFIRMATION, DeleteAccountPanel } from "../components/settings/delete-account-panel";
-import { api } from "../lib/api";
+import { ApiError, api } from "../lib/api";
 
 const mockRedirectTo = jest.fn();
 jest.mock("../lib/navigation", () => ({
@@ -14,6 +14,15 @@ jest.mock("sonner", () => ({
 }));
 
 jest.mock("../lib/api", () => ({
+  ApiError: class ApiError extends Error {
+    constructor(
+      public status: number,
+      message: string,
+      public detail: string,
+    ) {
+      super(message);
+    }
+  },
   api: { users: { deleteAccount: jest.fn() } },
 }));
 
@@ -109,4 +118,16 @@ it("clears the typed word when the dialog is cancelled", async () => {
   await user.click(screen.getByRole("button", { name: "Delete account" }));
   await screen.findByRole("alertdialog");
   expect(screen.getByLabelText(/to confirm/)).toHaveValue("");
+});
+
+it("says why when the subscription could not be cancelled", async () => {
+  mockDelete.mockRejectedValue(new ApiError(503, "Unavailable", "Your subscription couldn't be cancelled, so nothing was deleted."));
+  const { user } = await openDialog();
+  await user.type(screen.getByLabelText(/to confirm/), DELETE_CONFIRMATION);
+  await user.click(confirmButton());
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Failed to delete account", {
+      description: "Your subscription couldn't be cancelled, so nothing was deleted.",
+    }),
+  );
 });

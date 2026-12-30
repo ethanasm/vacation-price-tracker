@@ -24,6 +24,8 @@ function asProblemError(err: unknown): ProblemError | null {
 export const DAILY_LIMIT_CODE = 'daily_limit_reached';
 
 const DAILY_LIMIT = 'daily-limit-reached';
+/** A plan's allowance for the whole period, which can take weeks to come back. */
+const PLAN_LIMIT = 'allowance-used-up';
 const REFRESH_COOLDOWN = 'refresh-cooldown';
 const FEATURE_DISABLED = 'feature-disabled';
 const METER_UNAVAILABLE = 'meter-unavailable';
@@ -36,6 +38,12 @@ const PRICE_CHECK_LIMIT =
 export function problemSlug(type: unknown): string | null {
   if (typeof type !== 'string' || !type) return null;
   return type.slice(type.lastIndexOf('/') + 1) || null;
+}
+
+/** Today's limit or the plan's: the clients treat them alike, apart from when they reset. */
+function isUsedUp(type: unknown): boolean {
+  const slug = problemSlug(type);
+  return slug === DAILY_LIMIT || slug === PLAN_LIMIT;
 }
 
 function text(value: unknown): string | null {
@@ -66,9 +74,32 @@ export function formatClock(at: number, opts: { locale?: string; timeZone?: stri
     .replace(/[  ]/g, ' ');
 }
 
-/** 'Resets at 4:00 PM.' */
-export function formatResetTime(resetAt: number, opts?: { locale?: string; timeZone?: string }): string {
-  return `Resets at ${formatClock(resetAt, opts)}.`;
+/** 'Resets at 4:00 PM.', or 'Resets on January 14.' when that is more than a day away. */
+export function formatResetTime(
+  resetAt: number,
+  opts: { locale?: string; timeZone?: string; now?: number } = {},
+): string {
+  if (!isDaysAway(resetAt, opts.now)) return `Resets at ${formatClock(resetAt, opts)}.`;
+  const date = new Date(resetAt).toLocaleDateString(opts.locale, {
+    month: 'long',
+    day: 'numeric',
+    timeZone: opts.timeZone,
+  });
+  return `Resets on ${date}.`;
+}
+
+function isDaysAway(at: number, now: number = Date.now()): boolean {
+  return at - now > 24 * 3_600_000;
+}
+
+/** The notice's heading. */
+export function limitTitle(limit: DailyLimit, now?: number): string {
+  return isDaysAway(limit.resetAt, now) ? 'Plan limit reached' : 'Daily limit reached';
+}
+
+/** How long to wait before clearing a limit, in ms. Timers can't be set further ahead than this caps it. */
+export function limitTimeout(limit: DailyLimit, now: number = Date.now()): number {
+  return Math.min(Math.max(0, limit.resetAt - now), 2 ** 31 - 1);
 }
 
 /** The daily assistant limit: the server's sentence and when it lifts. */
@@ -93,7 +124,7 @@ export class DailyLimitError extends Error {
 export function dailyLimitFromProblem(status: number, body: unknown): DailyLimitError | null {
   if (status !== 429 || typeof body !== 'object' || body === null) return null;
   const problem = body as { type?: unknown; detail?: unknown; retry_after?: unknown };
-  if (problemSlug(problem.type) !== DAILY_LIMIT) return null;
+  if (!isUsedUp(problem.type)) return null;
   return new DailyLimitError(text(problem.detail), problem.retry_after);
 }
 
@@ -110,14 +141,14 @@ export function dailyLimitFromError(err: unknown, now: number = Date.now()): Dai
     return { message: err.message, resetAt: resetAtFrom(err.retryAfter, now) };
   }
   const problem = asProblemError(err);
-  if (problem?.status === 429 && problemSlug(problem.type) === DAILY_LIMIT) {
+  if (problem?.status === 429 && isUsedUp(problem.type)) {
     return { message: text(problem.detail) ?? DEFAULT_ASSISTANT_LIMIT, resetAt: resetAtFrom(problem.retryAfter, now) };
   }
   return null;
 }
 
 /** The notice text: the server's sentence plus the local reset time. */
-export function formatDailyLimit(limit: DailyLimit, opts?: { locale?: string; timeZone?: string }): string {
+export function formatDailyLimit(limit: DailyLimit, opts?: { locale?: string; timeZone?: string; now?: number }): string {
   return `${limit.message} ${formatResetTime(limit.resetAt, opts)}`;
 }
 
@@ -152,7 +183,12 @@ export function refreshErrorCopy(
     case DAILY_LIMIT:
       return {
         title: 'Daily limit reached',
-        message: `${PRICE_CHECK_LIMIT} ${formatResetTime(resetAtFrom(problem.retryAfter, now), opts)}`,
+        message: `${PRICE_CHECK_LIMIT} ${formatResetTime(resetAtFrom(problem.retryAfter, now), { ...opts, now })}`,
+      };
+    case PLAN_LIMIT:
+      return {
+        title: 'Plan limit reached',
+        message: `${text(problem.detail) ?? PRICE_CHECK_LIMIT} ${formatResetTime(resetAtFrom(problem.retryAfter, now), { ...opts, now })}`,
       };
     case REFRESH_COOLDOWN: {
       const wait = seconds(problem.retryAfter);

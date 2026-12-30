@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { refreshAccessToken } from "../lib/api";
+import { announceLock, refreshAccessToken } from "../lib/api";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000";
 
@@ -268,7 +268,7 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
     }
   }, [router]);
 
-  const checkAuthStatus = useCallback(async (): Promise<boolean> => {
+  const checkAuthStatus = useCallback(async (): Promise<boolean | "locked"> => {
     try {
       const response = await fetch(`${API_BASE_URL}/v1/sse/status`, {
         credentials: "include",
@@ -278,7 +278,7 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
         // does, so renew it here; the caller then reconnects.
         return (await refreshAccessToken()) !== "refused";
       }
-      return response.ok;
+      return (await announceLock(response)) ? "locked" : response.ok;
     } catch {
       // Network error - let the SSE connection attempt handle it
       return true;
@@ -360,6 +360,12 @@ export function useSSE(options: UseSSEOptions = {}): UseSSEReturn {
       // This is async but we handle the result inside the callback
       checkAuthStatus().then((isAuthenticated) => {
         if (!isMountedRef.current || connectionId !== connectionIdRef.current) return;
+
+        if (isAuthenticated === "locked") {
+          // Signed in, but not subscribed: the locked screen takes over, and there is nothing to retry.
+          updateConnectionState("disconnected");
+          return;
+        }
 
         if (!isAuthenticated) {
           handleAuthError();

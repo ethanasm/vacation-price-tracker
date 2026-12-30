@@ -5,6 +5,7 @@ import DashboardLayout from "../app/trips/layout";
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
+  usePathname: () => "/trips",
   useRouter: () => ({
     push: mockPush,
     replace: mockReplace,

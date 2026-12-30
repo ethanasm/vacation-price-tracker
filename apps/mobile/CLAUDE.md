@@ -68,6 +68,24 @@ over-the-air update is safe on builds without the permission. When a sign-in has
 no account, `useAuth().asking` is set and the sign-in screen asks before one is made.
 `components/sign-in-card.tsx` in Settings connects the other one.
 
+## Subscriptions
+
+`GET /v1/auth/me` says `locked` when the account needs a subscription, and any 403
+`subscription-required` sets it too (`onLocked` in `api/client.ts`). The gate in
+`app/_layout.tsx` then allows only `/subscribe` and `/settings`.
+
+- `lib/store.ios.ts` is Apple's store through `react-native-purchases`; `lib/store.ts`
+  (Android, web, tests) is null, and Android builds leave the SDK out
+  (`expo.autolinking` in `package.json`). The store is also null without
+  `EXPO_PUBLIC_REVENUECAT_IOS_KEY`, and on an installed app from before the SDK was
+  added, which an over-the-air update still reaches. Keep that check.
+- The phone never decides who gets in. After a purchase or restore, `lib/subscribe.ts`
+  asks the server to read RevenueCat (`POST /v1/billing/refresh`).
+- RevenueCat learns who someone is only on the subscribe screen, so free accounts
+  never reach it. The privacy page says so.
+- Apple's rules: a web subscription is named without a link, and no screen links to the
+  website's payment page.
+
 ## Push notifications
 
 `lib/push-registration.ts` (pure, tested) keeps the server's device-token row in
@@ -99,6 +117,11 @@ until Android has Firebase credentials. Rules:
 | `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_IOS` | iOS sign-in |
 | `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_ANDROID` | Android sign-in |
 | `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB` | Sign-in on every platform (used as the ID-token audience even on native). |
+| `EXPO_PUBLIC_REVENUECAT_IOS_KEY` | Buying in the iPhone app (RevenueCat's public key, `appl_…`). Unset: the subscribe screen sells nothing. |
+
+A variable goes in **both** `eas.json` (builds) and the `Push OTA update` step of
+`.github/workflows/mobile-deploy.yml`: `eas update` doesn't read `eas.json`, so one missing
+there is empty after the next over-the-air update. `lib/__tests__/ota-env.test.ts` compares them.
 
 ## Commands
 

@@ -89,7 +89,7 @@ describe("privacy page", () => {
     const services = within(
       screen.getByRole("heading", { name: "Services that receive your data" }).parentElement as HTMLElement,
     );
-    for (const name of [/Google \(sign-in\)/, /Groq/, /Langfuse/, /SearchApi \(prices\)/, /Resend/, /Expo, Apple and Google/, /Axiom/, /Google Cloud \(hosting\)/, /Cloudflare/]) {
+    for (const name of [/Google \(sign-in\)/, /Groq/, /Langfuse/, /SearchApi \(prices\)/, /Stripe and Link/, /RevenueCat/, /Apple \(payments/, /Resend/, /Expo, Apple and Google/, /Axiom/, /Google Cloud \(hosting\)/, /Cloudflare/]) {
       expect(services.getAllByText(name).length).toBeGreaterThan(0);
     }
   });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LEGAL_LAST_UPDATED, legalContactEmail } from "../../../lib/legal";
+import { APPLE_SUBSCRIPTIONS_URL } from "../../../lib/plan";
 import styles from "../legal.module.css";
 
 export const metadata: Metadata = {
@@ -40,6 +41,19 @@ export default function AccountDeletionPage() {
         </li>
       </ol>
 
+      <h2>If you have a subscription</h2>
+      <ul>
+        <li>
+          <strong>Bought on the website:</strong> deleting your account cancels it. The time left
+          on it is not refunded.
+        </li>
+        <li>
+          <strong>Bought in the iPhone app:</strong> only you can cancel it. Do that first in{" "}
+          <a href={APPLE_SUBSCRIPTIONS_URL}>your Apple subscriptions</a>, or Apple keeps charging
+          you.
+        </li>
+      </ul>
+
       <h2>By email</h2>
       <p>
         If you cannot sign in, email <a href={`mailto:${contact}`}>{contact}</a> from the address
@@ -72,6 +86,10 @@ export default function AccountDeletionPage() {
           <strong>Days you used the app.</strong> The list of dates we use to count active users.
         </li>
         <li>
+          <strong>Your subscription record.</strong> Here and at RevenueCat, which tells us whether
+          a subscription is running.
+        </li>
+        <li>
           <strong>Sign-in sessions.</strong> You are signed out everywhere, on every device.
         </li>
       </ul>
@@ -97,6 +115,15 @@ export default function AccountDeletionPage() {
           <strong>AI request records.</strong> Records of your chat requests in Langfuse, our AI
           debugging tool, are not removed by the in-app deletion. They include your account ID,
           your email address and what you typed. Email us and we will delete them.
+        </li>
+        <li>
+          <strong>A used free trial.</strong> If you had one, a scrambled code made from your Google
+          or Apple ID and the date it started, so that a trial is given once. It can&apos;t be turned
+          back into your ID or your email address.
+        </li>
+        <li>
+          <strong>Payment records.</strong> Stripe, Link and Apple keep their records of payments
+          you made, as the law requires.
         </li>
         <li>
           <strong>Other services&apos; own records.</strong> Resend keeps its record of emails we

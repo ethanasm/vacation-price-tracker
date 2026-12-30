@@ -26,6 +26,7 @@ jest.mock("../../../components/admin-users-card", () => ({ AdminUsersCard: () =>
 
 jest.mock("../../../lib/api", () => ({
   api: {
+    billing: { plan: () => Promise.reject(new Error("not asked")) },
     auth: { options: jest.fn().mockResolvedValue({ apple: false }) },
     users: { updatePreferences: jest.fn(), deleteAccount: jest.fn() },
     featureFlags: { list: jest.fn(), set: jest.fn() },

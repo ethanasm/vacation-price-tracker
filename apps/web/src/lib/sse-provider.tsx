@@ -181,7 +181,9 @@ export function SSEProvider({
   // Defer auto-connect to an effect below: useSSE's auto-connect only runs once
   // on mount, so if autoConnect flips from false (auth loading) to true we'd
   // never connect. Handle the transition imperatively with connect/disconnect.
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  // A locked account has no live updates to miss, so it gets no "disconnected" notice.
+  const listens = isAuthenticated && !user?.locked;
   const sseOptions: UseSSEOptions = useMemo(
     () => ({
       autoConnect: false,
@@ -204,12 +206,12 @@ export function SSEProvider({
 
   useEffect(() => {
     if (!autoConnect) return;
-    if (isAuthenticated) {
+    if (listens) {
       connect();
     } else {
       disconnect();
     }
-  }, [autoConnect, isAuthenticated, connect, disconnect]);
+  }, [autoConnect, listens, connect, disconnect]);
 
   const getPriceUpdate = useCallback(
     (tripId: string) => {

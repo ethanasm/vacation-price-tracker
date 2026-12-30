@@ -26,6 +26,7 @@ Module._load = function patched(request, ...rest) {
 const { afterEach, beforeEach, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const TestRenderer = require('react-test-renderer');
+const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
 const { AuthProvider, useAuth } = require('../../lib/auth/index.tsx');
 const { ApiClientProvider, useApiClient } = require('../../lib/api/provider.tsx');
 const { createPushRegistrar } = require('../../lib/push-registration.ts');
@@ -78,7 +79,7 @@ beforeEach(async () => {
     return Response.json({}, { status });
   };
   await act(async () => {
-    TestRenderer.create(h(AuthProvider, null, h(ApiClientProvider, null, h(Grab, { onRender: keep }))));
+    TestRenderer.create(h(QueryClientProvider, { client: new QueryClient() }, h(AuthProvider, null, h(ApiClientProvider, null, h(Grab, { onRender: keep })))));
   });
   assert.equal(auth.user.id, 'A');
 });

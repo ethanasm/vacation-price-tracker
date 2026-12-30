@@ -5,6 +5,7 @@ import { api, AuthError } from "../lib/api";
 
 // Mock the api module
 jest.mock("../lib/api", () => ({
+  LOCKED_EVENT: "vpt:locked",
   api: {
     auth: {
       me: jest.fn(),
@@ -47,6 +48,43 @@ describe("AuthContext", () => {
   });
 
   describe("AuthProvider", () => {
+    it("locks the app when an answer says to subscribe first", async () => {
+      mockAuthMe.mockResolvedValueOnce({ id: "1", email: "a@b.com", locked: false } as never);
+      function Lock() {
+        return <span data-testid="locked">{String(useAuth().user?.locked)}</span>;
+      }
+      render(<AuthProvider><Lock /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId("locked")).toHaveTextContent("false"));
+      act(() => {
+        globalThis.dispatchEvent(new Event("vpt:locked"));
+      });
+      expect(screen.getByTestId("locked")).toHaveTextContent("true");
+    });
+
+    it("remembers a lock that is heard of first, and keeps the user through a lost connection", async () => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      mockAuthMe.mockResolvedValueOnce({ id: "1", email: "a@b.com", locked: false } as never);
+      const answers: boolean[] = [];
+      function Probe() {
+        const { user, lockedEarly, refreshUser } = useAuth();
+        return (
+          <button type="button" onClick={async () => answers.push(await refreshUser())}>
+            {`${user?.email ?? "none"} ${lockedEarly}`}
+          </button>
+        );
+      }
+      render(<AuthProvider><Probe /></AuthProvider>);
+      act(() => {
+        globalThis.dispatchEvent(new Event("vpt:locked"));
+      });
+      expect(screen.getByRole("button")).toHaveTextContent("none true");
+      await waitFor(() => expect(screen.getByRole("button")).toHaveTextContent("a@b.com true"));
+      mockAuthMe.mockRejectedValueOnce(new Error("offline"));
+      await userEvent.click(screen.getByRole("button"));
+      await waitFor(() => expect(answers).toEqual([false]));
+      expect(screen.getByRole("button")).toHaveTextContent("a@b.com");
+    });
+
     it("fetches user on mount", async () => {
       const mockUser = { id: "123", email: "test@example.com", email_notifications_enabled: true, push_notifications_enabled: true, is_admin: false, sign_in_methods: ["google" as const] };
       mockAuthMe.mockResolvedValueOnce(mockUser);

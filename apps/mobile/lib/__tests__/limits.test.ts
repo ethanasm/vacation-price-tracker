@@ -9,6 +9,8 @@ import {
   formatClock,
   formatDailyLimit,
   formatResetTime,
+  limitTimeout,
+  limitTitle,
   nextUtcMidnight,
   problemSlug,
   refreshErrorCopy,
@@ -53,7 +55,7 @@ describe('reset time', () => {
     assert.equal(formatClock(NOW + FOUR_HOURS * 1000, LA), '4:00 PM');
     // 0.4s short of the minute still reads as the minute.
     assert.equal(formatClock(NOW + FOUR_HOURS * 1000 - 400, LA), '4:00 PM');
-    assert.equal(formatResetTime(NOW + FOUR_HOURS * 1000, LA), 'Resets at 4:00 PM.');
+    assert.equal(formatResetTime(NOW + FOUR_HOURS * 1000, { ...LA, now: NOW }), 'Resets at 4:00 PM.');
   });
 
   it("formats in the runtime's own zone by default", () => {
@@ -106,7 +108,7 @@ describe('daily assistant limit', () => {
   it('reads the limit from a DailyLimitError', () => {
     const limit = dailyLimitFromError(new DailyLimitError('Out for today.', FOUR_HOURS), NOW);
     assert.deepEqual(limit, { message: 'Out for today.', resetAt: NOW + FOUR_HOURS * 1000 });
-    assert.equal(limit && formatDailyLimit(limit, LA), 'Out for today. Resets at 4:00 PM.');
+    assert.equal(limit && formatDailyLimit(limit, { ...LA, now: NOW }), 'Out for today. Resets at 4:00 PM.');
   });
 
   it('reads the limit from an ApiError (the 429 before the stream starts)', () => {
@@ -207,5 +209,29 @@ describe('refreshErrorCopy', () => {
     assert.equal(refreshErrorCopy(undefined), null);
     const noDetail = Object.assign(new Error('x'), { type: `${PROBLEMS}/feature-disabled`, detail: '' });
     assert.equal(refreshErrorCopy(noDetail), null);
+  });
+});
+
+describe("a plan's limit", () => {
+  const err = new ApiError(429, 'Used up', "You've used this month's price checks.", `${PROBLEMS}/allowance-used-up`, {
+    limit: 'price_checks',
+    retryAfter: 10 * 24 * 60 * 60,
+  });
+  const words = "You've used this month's price checks. Resets on December 22.";
+
+  it('names the day it comes back, for the assistant and for a refresh', () => {
+    const limit = dailyLimitFromError(err, NOW);
+    assert.equal(limit && limitTitle(limit, NOW), 'Plan limit reached');
+    assert.equal(limit && formatDailyLimit(limit, { ...LA, now: NOW }), words);
+    assert.deepEqual(refreshErrorCopy(err, NOW, LA), { title: 'Plan limit reached', message: words });
+  });
+
+  it('keeps the daily heading for a limit that lifts today', () => {
+    assert.equal(limitTitle({ message: '', resetAt: NOW + 5000 }, NOW), 'Daily limit reached');
+  });
+
+  it('never sets a timer further ahead than one can hold', () => {
+    assert.equal(limitTimeout({ message: '', resetAt: NOW + 5000 }, NOW), 5000);
+    assert.equal(limitTimeout({ message: '', resetAt: NOW + 60 * 86_400_000 }, NOW), 2 ** 31 - 1);
   });
 });

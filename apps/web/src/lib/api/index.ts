@@ -15,6 +15,7 @@ import type { components, operations } from "./types";
 
 // User
 export type UserResponse = components["schemas"]["UserResponse"];
+export type CurrentUserResponse = components["schemas"]["CurrentUserResponse"];
 
 // Sign-in
 export type SignInOptions = components["schemas"]["SignInOptions"];

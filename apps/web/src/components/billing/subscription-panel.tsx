@@ -1,0 +1,132 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { CreditCard } from "lucide-react";
+import { toast } from "sonner";
+import { usePageRestored } from "../../hooks/use-page-restored";
+import { api } from "../../lib/api";
+import { redirectTo } from "../../lib/navigation";
+import {
+  APPLE_SUBSCRIPTIONS_URL,
+  paysTwice,
+  showsPlan,
+  subscriptionText,
+  UNPAID_DETAIL,
+  unpaidStore,
+  usd,
+  type Plan,
+} from "../../lib/plan";
+import { Button } from "../ui/button";
+import { Panel } from "../ui/panel";
+import { Pictogram } from "../ui/pictogram";
+
+function Frame({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <Panel className="mb-3">
+      <h2 className="mb-3 flex items-center gap-2.5 text-lg font-extrabold">
+        <Pictogram icon={CreditCard} size="sm" tone="mute" />
+        Subscription
+      </h2>
+      {children}
+    </Panel>
+  );
+}
+
+/** One subscription, with the way to the store that holds it. */
+function Row({ store, title, detail }: Readonly<{ store: Plan["store"]; title: string; detail: string }>) {
+  const [opening, setOpening] = useState(false);
+  usePageRestored(() => setOpening(false));
+
+  const openPortal = async () => {
+    setOpening(true);
+    try {
+      redirectTo(await api.billing.portal());
+    } catch {
+      setOpening(false);
+      toast.error("The billing page didn't open", { description: "Please try again in a minute." });
+    }
+  };
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0 flex-1 basis-64">
+        <p className="font-bold">
+          {title} {store === "app_store" ? "with Apple" : "on the website"}
+        </p>
+        <p className="text-[13px] text-[var(--wf-muted)]">{detail}</p>
+      </div>
+      {store === "app_store" ? (
+        <Button asChild variant="outline" size="sm">
+          <a href={APPLE_SUBSCRIPTIONS_URL}>Manage subscription</a>
+        </Button>
+      ) : (
+        <Button variant="outline" size="sm" onClick={openPortal} disabled={opening}>
+          {opening ? "Opening…" : "Manage subscription"}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+interface SubscriptionPanelProps {
+  plan: Plan | null;
+  /** The plan didn't load. */
+  failed?: boolean;
+  onRetry?: () => void;
+}
+
+/** Settings: what the person pays for, and the store where they change or cancel it. */
+export function SubscriptionPanel({ plan, failed = false, onRetry }: Readonly<SubscriptionPanelProps>) {
+  if (!plan && failed) {
+    return (
+      <Frame>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="text-[var(--wf-muted)]">This didn&apos;t load.</p>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      </Frame>
+    );
+  }
+  if (!showsPlan(plan)) return null;
+  const unpaid = unpaidStore(plan);
+
+  if (unpaid) {
+    return (
+      <Frame>
+        <ul>
+          <Row store={unpaid} title="Payment problem" detail={UNPAID_DETAIL} />
+        </ul>
+      </Frame>
+    );
+  }
+  if (plan.subscriptions.length === 0) {
+    return (
+      <Frame>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="text-[var(--wf-muted)]">You don&apos;t have a subscription.</p>
+          <Button asChild size="sm">
+            <Link href="/trips">See the price</Link>
+          </Button>
+        </div>
+      </Frame>
+    );
+  }
+  return (
+    <Frame>
+      {paysTwice(plan) ? (
+        <p role="alert" className="mb-4 font-bold">
+          You&apos;re paying twice: with Apple and on the website. One is enough for both, so cancel the other.
+        </p>
+      ) : null}
+      <ul className="grid gap-4">
+        {plan.subscriptions.map((found) => {
+          const price = found.store === "app_store" ? null : usd(plan.price_usd);
+          return <Row key={`${found.store} ${found.until}`} store={found.store} {...subscriptionText(found, price, Date.now())} />;
+        })}
+      </ul>
+    </Frame>
+  );
+}

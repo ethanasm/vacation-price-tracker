@@ -1,0 +1,322 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import DashboardLayout from "../app/trips/layout";
+import SubscribedPage from "../app/trips/subscribed/page";
+import { SubscribeScreen } from "../components/billing/subscribe-screen";
+import { SubscriptionPanel } from "../components/billing/subscription-panel";
+import { ApiError, api } from "../lib/api";
+import { redirectTo } from "../lib/navigation";
+import type { Plan } from "../lib/plan";
+
+const mockReplace = jest.fn();
+const mockPush = jest.fn();
+const mockRouter = { replace: mockReplace, push: mockPush };
+let mockPath = "/trips";
+jest.mock("next/navigation", () => ({ useRouter: () => mockRouter, usePathname: () => mockPath }));
+jest.mock("../lib/navigation", () => ({ redirectTo: jest.fn() }));
+const mockError = jest.fn();
+jest.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => mockError(...args) } }));
+jest.mock("../components/shell/sign-band", () => ({
+  SignBand: ({ title }: { title: string }) => <h1>{title}</h1>,
+}));
+const mockAuth = {
+  user: { id: "u1", email: "sam@example.com", locked: true } as { id: string; email: string; locked: boolean } | null,
+  isLoading: false,
+  lockedEarly: false,
+  logout: jest.fn().mockResolvedValue(undefined),
+  refreshUser: jest.fn().mockResolvedValue(true),
+};
+jest.mock("../context/AuthContext", () => ({ useAuth: () => mockAuth }));
+
+const PLAN: Plan = {
+  subscriptions_enabled: true,
+  state: "new",
+  trips_used: 0,
+  trips_allowed: 0,
+  until: null,
+  will_renew: false,
+  payment_failed: false,
+  subscriptions: [],
+  checkout_open: true,
+  store: null,
+  trial_available: true,
+  price_usd: 4.99,
+  subscriber_trips: 3,
+  trial_days: 14,
+};
+const WEB = {
+  store: "stripe" as const,
+  until: "2099-01-13T18:00:00Z",
+  is_trial: false,
+  will_renew: true,
+  payment_failed: false,
+};
+
+const plan = jest.spyOn(api.billing, "plan");
+const checkout = jest.spyOn(api.billing, "checkout");
+const portal = jest.spyOn(api.billing, "portal");
+const refresh = jest.spyOn(api.billing, "refresh");
+const finish = jest.spyOn(api.billing, "finishCheckout");
+const me = jest.spyOn(api.auth, "me");
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPath = "/trips";
+  mockAuth.user = { id: "u1", email: "sam@example.com", locked: true };
+  mockAuth.isLoading = false;
+  mockAuth.lockedEarly = false;
+  plan.mockResolvedValue(PLAN);
+  refresh.mockResolvedValue(undefined);
+});
+
+describe("the lock", () => {
+  const page = <DashboardLayout>the trips</DashboardLayout>;
+
+  it("shows the subscribe screen in place of a page", async () => {
+    render(page);
+    expect(await screen.findByRole("button", { name: "Start 14-day free trial" })).toBeInTheDocument();
+    expect(screen.queryByText("the trips")).not.toBeInTheDocument();
+  });
+
+  it.each(["/trips/settings", "/trips/subscribed"])("leaves %s open", (path) => {
+    mockPath = path;
+    render(page);
+    expect(screen.getByText("the trips")).toBeInTheDocument();
+  });
+
+  it("is not there for an open account", () => {
+    mockAuth.user = { id: "u1", email: "sam@example.com", locked: false };
+    render(page);
+    expect(screen.getByText("the trips")).toBeInTheDocument();
+  });
+});
+
+describe("a lock heard about before the account", () => {
+  it.each([
+    [true, false],
+    [false, true],
+  ])("lockedEarly %s shows the page: %s", (early, shown) => {
+    mockAuth.user = null;
+    mockAuth.isLoading = true;
+    mockAuth.lockedEarly = early;
+    render(<DashboardLayout>the trips</DashboardLayout>);
+    expect(screen.queryByText("the trips") !== null).toBe(shown);
+  });
+});
+
+/** Back, with the page as it was left. */
+const comeBack = (persisted: boolean) =>
+  act(() => {
+    globalThis.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+  });
+
+describe("SubscribeScreen", () => {
+  it("can be used again after Back from Stripe", async () => {
+    checkout.mockResolvedValue("https://checkout.stripe.com/c/1");
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    comeBack(false);
+    expect(screen.getByRole("button", { name: "Opening the payment page…" })).toBeDisabled();
+    comeBack(true);
+    expect(screen.getByRole("button", { name: "Start 14-day free trial" })).toBeEnabled();
+  });
+
+  it.each([
+    ["a subscription that doesn't work", "conflict", false],
+    ["one we can't open yet", "already-subscribed", true],
+  ])("says why it won't sell: %s", async (_name, type, locked) => {
+    me.mockResolvedValue({ locked } as never);
+    checkout.mockRejectedValue(new ApiError(409, "Conflict", "Please write to support.", `https://x/${type}`));
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await waitFor(() => expect(mockError.mock.calls[0][1].description).toBe("Please write to support."));
+    expect(mockAuth.refreshUser).not.toHaveBeenCalled();
+  });
+
+  it("says when signing out failed", async () => {
+    mockAuth.logout.mockRejectedValueOnce(new Error("offline"));
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(mockError.mock.calls[0][0]).toContain("Couldn't sign you out"));
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("opens Stripe's page and says what the statement shows", async () => {
+    checkout.mockResolvedValue("https://checkout.stripe.com/c/1");
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    expect(redirectTo).toHaveBeenCalledWith("https://checkout.stripe.com/c/1");
+    expect(screen.getByText(/LINK\.COM/)).toBeInTheDocument();
+  });
+
+  it("opens the app when the account turns out to be paid", async () => {
+    me.mockResolvedValue({ locked: false } as never);
+    checkout.mockRejectedValue(new ApiError(409, "Conflict", "Already subscribed", "https://x/already-subscribed"));
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await waitFor(() => expect(mockAuth.refreshUser).toHaveBeenCalled());
+    expect(mockError).not.toHaveBeenCalled();
+  });
+
+  it("says nobody was charged when the payment page doesn't open", async () => {
+    checkout.mockRejectedValue(new ApiError(503, "Unavailable"));
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start 14-day free trial" }));
+    await waitFor(() => expect(mockError.mock.calls[0][1].description).toContain("haven't been charged"));
+  });
+
+  it("sends someone whose Apple payment failed to Apple", async () => {
+    plan.mockResolvedValue({ ...PLAN, state: "ended", trial_available: false, payment_failed: true, store: "app_store" });
+    render(<SubscribeScreen />);
+    expect(await screen.findByRole("link", { name: "Fix payment with Apple" })).toHaveAttribute(
+      "href",
+      "https://apps.apple.com/account/subscriptions",
+    );
+    expect(screen.queryByRole("button", { name: "Subscribe" })).not.toBeInTheDocument();
+  });
+
+  it("offers no payment while payments are closed, and every way out", async () => {
+    plan.mockResolvedValue({ ...PLAN, checkout_open: false });
+    render(<SubscribeScreen />);
+    expect(await screen.findByText(/aren't open yet/)).toBeInTheDocument();
+    for (const name of ["Settings and delete account", "Contact support", "Privacy", "Terms"]) {
+      expect(screen.getByRole("link", { name })).toBeInTheDocument();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(mockAuth.logout).toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith("/");
+  });
+
+  it("checks again, and says when nothing was found", async () => {
+    me.mockResolvedValueOnce({ locked: true } as never).mockResolvedValueOnce({ locked: false } as never);
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mockError.mock.calls[0][0]).toContain("No subscription found"));
+    expect(mockAuth.refreshUser).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mockAuth.refreshUser).toHaveBeenCalled());
+  });
+
+  it("says when the check itself failed", async () => {
+    refresh.mockRejectedValue(new ApiError(503, "Unavailable"));
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mockError.mock.calls[0][0]).toContain("Couldn't check"));
+  });
+
+  it("can ask for the plan again", async () => {
+    plan.mockRejectedValueOnce(new ApiError(500, "no"));
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Start 14-day free trial" })).toBeInTheDocument();
+  });
+});
+
+describe("SubscriptionPanel", () => {
+  it("shows nothing for a free account", () => {
+    const { container } = render(<SubscriptionPanel plan={{ ...PLAN, state: "free" }} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("opens the store each subscription was bought in, and warns about paying twice", async () => {
+    portal.mockResolvedValue("https://billing.stripe.com/p/1");
+    render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [WEB, { ...WEB, store: "app_store" }] }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("paying twice");
+    expect(screen.getByRole("link", { name: "Manage subscription" })).toHaveAttribute(
+      "href",
+      "https://apps.apple.com/account/subscriptions",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1");
+  });
+
+  it("says when the billing page doesn't open", async () => {
+    portal.mockRejectedValue(new ApiError(503, "no"));
+    render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [WEB] }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    await waitFor(() => expect(mockError).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed first payment manageable, in either store", async () => {
+    const unpaid = { ...PLAN, state: "ended" as const, payment_failed: true };
+    portal.mockResolvedValue("https://billing.stripe.com/p/1");
+    const { rerender } = render(<SubscriptionPanel plan={{ ...unpaid, store: "stripe" }} />);
+    expect(screen.getByText("Payment problem on the website")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1");
+    comeBack(true);
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
+    rerender(<SubscriptionPanel plan={{ ...unpaid, store: "app_store" }} />);
+    expect(screen.getByRole("link", { name: "Manage subscription" })).toHaveAttribute(
+      "href",
+      "https://apps.apple.com/account/subscriptions",
+    );
+  });
+
+  it("offers another try when the plan didn't load", async () => {
+    const retry = jest.fn();
+    render(<SubscriptionPanel plan={null} failed onRetry={retry} />);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("points an ended account to the price", () => {
+    render(<SubscriptionPanel plan={{ ...PLAN, state: "ended" }} />);
+    expect(screen.getByRole("link", { name: "See the price" })).toHaveAttribute("href", "/trips");
+  });
+});
+
+describe("SubscribedPage", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    globalThis.history.replaceState(null, "", "/trips/subscribed?session_id=cs_test_1");
+  });
+  afterEach(() => jest.useRealTimers());
+  const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+  it("opens the app once the payment is through, asking again when it isn't yet", async () => {
+    finish.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<SubscribedPage />);
+    expect(screen.getByText("Setting up your subscription…")).toBeInTheDocument();
+    await pass(0);
+    await pass(2_000);
+    await pass(4_000);
+    expect(screen.getByText("You're all set")).toBeInTheDocument();
+    expect(finish).toHaveBeenCalledWith("cs_test_1");
+    expect(mockAuth.refreshUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("says not to pay again when it takes long, and can check again", async () => {
+    finish.mockResolvedValue(false);
+    render(<SubscribedPage />);
+    for (const wait of [0, 2_000, 4_000, 8_000]) await pass(wait);
+    expect(screen.getByText(/Don't pay again/)).toBeInTheDocument();
+    finish.mockResolvedValue(true);
+    act(() => screen.getByRole("button", { name: "Check again" }).click());
+    await pass(0);
+    expect(screen.getByText("You're all set")).toBeInTheDocument();
+  });
+
+  it("doesn't say all set while the app hasn't heard", async () => {
+    finish.mockResolvedValue(true);
+    mockAuth.refreshUser.mockResolvedValueOnce(false);
+    render(<SubscribedPage />);
+    await pass(0);
+    expect(screen.getByText(/Don't pay again/)).toBeInTheDocument();
+  });
+
+  it("goes to the trips without a payment to look for", () => {
+    globalThis.history.replaceState(null, "", "/trips/subscribed");
+    render(<SubscribedPage />);
+    expect(mockReplace).toHaveBeenCalledWith("/trips");
+  });
+
+  it("stops asking once the person has left", async () => {
+    finish.mockResolvedValue(false);
+    const { unmount } = render(<SubscribedPage />);
+    unmount();
+    await pass(20_000);
+    expect(finish).not.toHaveBeenCalled();
+  });
+});

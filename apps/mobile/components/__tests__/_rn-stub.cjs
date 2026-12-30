@@ -92,8 +92,18 @@ const Alert = {
   },
 };
 
+// Tests call `listeners` to bring the app back to the foreground.
+const AppState = {
+  listeners: new Set(),
+  addEventListener(_event, listener) {
+    AppState.listeners.add(listener);
+    return { remove: () => AppState.listeners.delete(listener) };
+  },
+};
+
 module.exports = {
   Alert,
+  AppState,
   View,
   Text,
   ScrollView,
