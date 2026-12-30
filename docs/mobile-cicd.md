@@ -59,10 +59,10 @@ it, and a CI build can't make a new one.
 
 ## 2. Confirm bundle ids match store records
 
-The prod domain and all three Google OAuth client IDs are already configured in
-`apps/mobile/eas.json` (real values, not placeholders). These same values appear
-in the OTA step of `.github/workflows/mobile-deploy.yml`; if the prod API domain
-or OAuth client IDs are ever rotated, update both files in sync.
+The prod domain, all three Google OAuth client IDs and RevenueCat's public iPhone
+key are already configured in `apps/mobile/eas.json` (real values, not placeholders).
+These same values appear in the OTA step of `.github/workflows/mobile-deploy.yml`; if
+any of them changes, update both files in sync.
 
 The only remaining confirmation before the first store submit is that the bundle
 ids in `apps/mobile/eas.json` and `apps/mobile/app.config.ts` match the app
