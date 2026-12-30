@@ -22,6 +22,12 @@ function advance(ms: number) {
   }
 }
 
+/** The verdict row's colours, without repeats. */
+function verdictTones(container: HTMLElement) {
+  const flaps = [...container.querySelectorAll<HTMLElement>("[data-flap]")].slice(-7);
+  return [...new Set(flaps.map((flap) => flap.dataset.flap))];
+}
+
 const LAST_DAY = [" DEC 29", " $1,324", " $1,842", " $3,166", "BUY NOW"];
 
 describe("DeparturesBoard", () => {
@@ -49,28 +55,41 @@ describe("DeparturesBoard", () => {
   it("opens on the drop, then plays the days that led to it", () => {
     const { container } = render(<DeparturesBoard />);
     expect(rows(container)).toEqual(LAST_DAY);
+    expect(verdictTones(container)).toEqual(["buy"]);
     expect(screen.getByText("Alert sent")).toBeInTheDocument();
 
     advance(1800);
     expect(screen.queryByText("Alert sent")).not.toBeInTheDocument();
     advance(2000);
     expect(rows(container)).toEqual([" DEC  8", " $1,720", " $1,976", " $3,696", "WAIT   "]);
+    expect(verdictTones(container)).toEqual(["wait"]);
 
     advance(1200 + 3200 * 2 + 2000);
     expect(rows(container)).toEqual(LAST_DAY);
+    expect(verdictTones(container)).toEqual(["buy"]);
     expect(screen.getByText("Alert sent")).toBeInTheDocument();
   });
 
   it("stops while paused and carries on after", () => {
     const { container } = render(<DeparturesBoard />);
-    act(() => screen.getByRole("button", { name: "Pause" }).click());
+    act(() => screen.getByRole("button", { name: "Pause the example board" }).click());
     advance(20_000);
     expect(rows(container)).toEqual(LAST_DAY);
 
-    act(() => screen.getByRole("button", { name: "Play" }).click());
+    act(() => screen.getByRole("button", { name: "Play the example board" }).click());
     advance(1800);
     advance(2000);
     expect(rows(container)?.[4]).toBe("WAIT   ");
+  });
+
+  it("finishes the change it is in when paused halfway through it", () => {
+    const { container } = render(<DeparturesBoard />);
+    advance(2100);
+    expect(rows(container)).not.toEqual([" DEC  8", " $1,720", " $1,976", " $3,696", "WAIT   "]);
+    act(() => screen.getByRole("button", { name: "Pause the example board" }).click());
+    advance(20_000);
+    expect(rows(container)).toEqual([" DEC  8", " $1,720", " $1,976", " $3,696", "WAIT   "]);
+    expect(verdictTones(container)).toEqual(["wait"]);
   });
 
   it("stays on the finished board with reduced motion, also when it comes on halfway", () => {

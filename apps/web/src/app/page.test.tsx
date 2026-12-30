@@ -28,7 +28,7 @@ describe("HomePage (sign-in)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Track the flights and hotel for a trip together. Every morning the price is checked, and you hear when it's time to buy.",
+        "Track the flights and hotel for a trip together. Every morning the price is checked, and you hear when it drops.",
       ),
     ).toBeInTheDocument();
   });

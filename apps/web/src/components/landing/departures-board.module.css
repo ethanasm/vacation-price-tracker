@@ -2,7 +2,9 @@
 .wrap {
   display: grid;
   gap: 4px;
+  width: 100%;
   min-width: 0;
+  max-width: 600px;
 }
 
 .board {
@@ -10,7 +12,7 @@
   padding: clamp(18px, 2.4vw, 32px);
   border-radius: 12px;
   background: var(--wf-sign-ink);
-  color: #fff;
+  color: var(--wf-paper);
 }
 
 .head {
@@ -25,14 +27,14 @@
 .route {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: 34px;
+  gap: clamp(4px, 2.5vw, 10px);
+  font-size: clamp(22px, 9vw, 34px);
   font-weight: 900;
   line-height: 1;
 }
 
 .dates {
-  color: #c9cdd3;
+  color: var(--wf-sign-soft);
   font-size: 15px;
   font-weight: 600;
 }
@@ -42,10 +44,12 @@
   gap: 10px;
 }
 
+/* Where a row gets too narrow, its label sits over its flaps. */
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
 }
 
 .label {
@@ -59,13 +63,13 @@
 .cells {
   container-type: inline-size;
   display: flex;
-  flex: 1;
+  flex: 1 1 130px;
   gap: 1.4%;
   min-width: 0;
 }
 
 .flap {
-  --flap: #34383f;
+  --flap: var(--wf-sign-flap);
   position: relative;
   flex: 1;
   aspect-ratio: 0.74;
@@ -73,11 +77,11 @@
 }
 
 .wait {
-  --flap: #a8380a;
+  --flap: var(--wf-sign-hold);
 }
 
 .buy {
-  --flap: #006b46;
+  --flap: var(--wf-sign-go);
 }
 
 .half {
@@ -173,8 +177,8 @@
 .sent {
   padding: 5px 12px;
   border-radius: var(--wf-radius-chip);
-  background: #4ade9b;
-  color: #111316;
+  background: var(--wf-sign-go);
+  color: var(--wf-paper);
   font-weight: 800;
 }
 
@@ -195,6 +199,7 @@
 
 .foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;

@@ -98,7 +98,7 @@ function HowItWorks() {
               </div>
             </div>
             <h3>You hear when it drops</h3>
-            <p>Set a price, or ask about any drop. The alert comes by email or on your phone.</p>
+            <p>Set a price, or ask about any drop. The alert comes by email.</p>
           </li>
         </ol>
       </div>
@@ -119,7 +119,7 @@ export default function HomePage() {
   }, []);
 
   return (
-    <main className={styles.main}>
+    <main className={styles.main} data-landing="">
       <div className={styles.wrap}>
         <header className={styles.header}>
           <div className={styles.brand}>
@@ -135,7 +135,7 @@ export default function HomePage() {
             <h1 className={styles.title}>Know when your trip gets cheaper.</h1>
             <p className={styles.lede}>
               Track the flights and hotel for a trip together. Every morning the price is checked,
-              and you hear when it&apos;s time to buy.
+              and you hear when it drops.
             </p>
             {failed ? (
               <p role="alert" className={styles.failed}>
@@ -151,7 +151,10 @@ export default function HomePage() {
 
       <HowItWorks />
 
-      <section className={styles.facts} aria-label="What you can count on">
+      <section className={styles.facts} aria-labelledby="facts-heading">
+        <h2 id="facts-heading" className={styles.hidden}>
+          What you can count on
+        </h2>
         <ul className={styles.wrap}>
           {FACTS.map(({ icon: Icon, title, text }) => (
             <li key={title}>

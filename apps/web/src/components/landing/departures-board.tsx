@@ -39,7 +39,7 @@ function Flap({ char, tone, seed, delay }: Readonly<{ char: string; tone: Tone; 
 
   const { from, to, flips } = face;
   return (
-    <span className={cn(styles.flap, styles[face.tone])} data-flap="">
+    <span className={cn(styles.flap, styles[face.tone])} data-flap={face.tone}>
       <span className={cn(styles.half, styles.top)}>
         <i>{to}</i>
       </span>
@@ -133,7 +133,12 @@ export function DeparturesBoard() {
       <div className={styles.foot}>
         <span>Example trip and prices.</span>
         {still ? null : (
-          <button type="button" className={styles.pause} onClick={() => setPaused((p) => !p)}>
+          <button
+            type="button"
+            className={styles.pause}
+            aria-label={paused ? "Play the example board" : "Pause the example board"}
+            onClick={() => setPaused((p) => !p)}
+          >
             {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
             {paused ? "Play" : "Pause"}
           </button>

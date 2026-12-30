@@ -15,6 +15,7 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -52,6 +53,7 @@
 
 .hero {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 40px 64px;
   align-items: center;
   padding-block: 16px 48px;
@@ -65,10 +67,12 @@
 
 .title {
   margin: 0;
-  font-size: clamp(44px, 6vw, 84px);
+  /* A phone at 200% zoom is about 195px wide, so the headings shrink there. */
+  font-size: max(clamp(28px, 13.5vw, 44px), min(6vw, 84px));
   font-weight: 900;
   line-height: 0.98;
   letter-spacing: -0.025em;
+  overflow-wrap: break-word;
   text-wrap: balance;
 }
 
@@ -95,8 +99,10 @@
 /* White in both themes, so the controls read the sign's ink, not the page's. */
 .main .provider {
   --wf-ink: var(--wf-sign-ink);
-  flex: 1 1 210px;
+  flex: 1 1 min(210px, 100%);
+  min-width: 0;
   min-height: 52px;
+  white-space: normal;
   background: var(--wf-paper);
   font-size: 16px;
   font-weight: 800;
@@ -125,7 +131,7 @@
 
 .heading {
   margin: 0;
-  font-size: clamp(32px, 4vw, 52px);
+  font-size: max(clamp(28px, 10vw, 32px), min(4vw, 52px));
   font-weight: 900;
   line-height: 1.04;
   letter-spacing: -0.02em;
@@ -152,6 +158,14 @@
   line-height: 1.15;
 }
 
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .steps p,
 .facts p {
   max-width: 40ch;
@@ -168,15 +182,15 @@
   display: grid;
   place-items: center;
   min-height: 190px;
-  padding: 24px;
+  padding: 24px clamp(10px, 6vw, 24px);
   border-radius: 12px;
   background: var(--wf-sign);
   color: var(--wf-sign-ink);
 }
 
 .form {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
   font-size: 15px;
@@ -185,6 +199,7 @@
 }
 
 .form > span {
+  flex: 1 1 66px;
   padding: 12px 4px;
   border: 2px solid var(--wf-sign-ink);
   border-radius: var(--wf-radius-control);
@@ -193,11 +208,11 @@
 
 .form .formRoute {
   display: flex;
-  grid-column: 1 / -1;
+  flex-basis: 100%;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  font-size: 30px;
+  font-size: clamp(20px, 8vw, 30px);
   font-weight: 900;
   line-height: 1;
 }
@@ -217,7 +232,7 @@
 }
 
 .bars span:last-child {
-  background: #006b46;
+  background: var(--wf-sign-go);
 }
 
 /* Where the browser can tie motion to scrolling, the bars grow as they come into view. */
@@ -247,7 +262,7 @@
   border: 2px solid var(--wf-sign-ink);
   border-radius: 14px;
   background: var(--wf-paper);
-  color: #555b66;
+  color: var(--wf-sign-muted);
   font-size: 15px;
 }
 
@@ -259,9 +274,10 @@
 }
 
 .facts {
+  position: relative;
   padding-block: clamp(48px, 6vw, 80px);
-  background: #1b1d21;
-  color: #fff;
+  background: var(--wf-sign-ink);
+  color: var(--wf-paper);
 }
 
 .facts ul {
@@ -274,11 +290,12 @@
 }
 
 .facts p {
-  color: #c9cdd3;
+  color: var(--wf-sign-soft);
 }
 
 .closing {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 32px 64px;
   align-items: start;
   padding-block: clamp(56px, 7vw, 96px) clamp(48px, 6vw, 80px);
@@ -286,7 +303,7 @@
 
 .closingTitle {
   margin: 0;
-  font-size: clamp(36px, 4.6vw, 60px);
+  font-size: max(clamp(28px, 10vw, 36px), min(4.6vw, 60px));
   font-weight: 900;
   line-height: 1.02;
   letter-spacing: -0.02em;
@@ -304,7 +321,7 @@
 }
 
 /* Between phone and desktop, each step is a row: picture, then words. */
-@media (min-width: 600px) and (max-width: 959px) {
+@media (min-width: 700px) and (max-width: 1099px) {
   .steps {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -330,7 +347,7 @@
   }
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1100px) {
   .hero,
   .closing {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -341,12 +358,13 @@
   }
 }
 
-/* From expanded the app body is pinned and does not scroll, so this page scrolls itself. */
-@media (min-width: 1100px) {
-  .main {
-    flex: none;
-    height: 100vh;
-    height: 100dvh;
-    overflow-y: auto;
-  }
+/* From expanded the app body is pinned and each page scrolls its panels. This page
+   is one long document, so it lets the window scroll: jump links and Page Down need it. */
+:global(html:has([data-landing])),
+:global(body:has([data-landing])) {
+  height: auto;
+}
+
+:global(body:has([data-landing])) {
+  overflow: visible;
 }
