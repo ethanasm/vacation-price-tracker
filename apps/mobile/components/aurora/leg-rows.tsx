@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArrowRight, ChevronDown } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
@@ -9,6 +9,7 @@ import {
   carrierNames,
   fareText,
   listNote,
+  optionPrice,
   groupingAction,
   itinerarySteps,
   layoverText,
@@ -17,7 +18,10 @@ import {
   optionCarriers,
   flightsCount,
   priceColumnLabel,
+  isPricing,
   pricingListText,
+  SLOW_PRICING_MS,
+  SLOW_PRICING_TEXT,
   priceOnRow,
   rowSummary,
   shownOption,
@@ -33,6 +37,7 @@ import { AirlineChip, AirlineChipPair } from './airline-chip';
 import { OfferRadio, PickTag } from './offer-row-parts';
 
 export interface LegRowsTrip {
+  flight_basis_key?: string | null;
   legs?: TripLegDetail[];
   tickets?: TripTicketOut[];
   purchases?: { kind: string }[];
@@ -200,6 +205,21 @@ export function LegRows({
   const [flightsOf, setFlightsOf] = React.useState<string | null>(null);
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
+  // A check that takes long says so. The wait starts over with each new pick.
+  const pricing = isPricing(tickets);
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    if (!pricing) return;
+    const timer = setTimeout(() => {
+      setSlow(true);
+      // Android reads the line through its live region; iOS needs an announcement.
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(SLOW_PRICING_TEXT);
+    }, SLOW_PRICING_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [pricing, trip.flight_basis_key]);
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === 'flight');
   const muted = { color: c.muted, fontFamily: tokens.font[500] };
   const strong = { color: c.ink, fontFamily: tokens.font[800] };
@@ -250,6 +270,11 @@ export function LegRows({
           </View>
         );
       })}
+      {slow ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.small, { color: c.ink, fontFamily: tokens.font[700] }]}>
+          {SLOW_PRICING_TEXT}
+        </Text>
+      ) : null}
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
         const state = stateOf(leg);
@@ -261,12 +286,12 @@ export function LegRows({
         const detail = detailParts(leg, state);
         const price = !flightsBought && priceOnRow(ticket) ? priceText(ticketPriceShown(ticket, [state]), ticket?.price) : null;
         const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatMoneyString) : null;
-        const note = listNote(ticket);
         const canOpen = state !== 'bought';
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
         // One save at a time: two answers could land out of order.
         const busy = busyLegId !== null;
+        const note = listNote(leg, ticket, busy);
         const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
         // This list was priced for another pick: it is the old one until the new prices land.
@@ -353,7 +378,7 @@ export function LegRows({
                       <Text style={[styles.small, styles.flex, muted]}>{updating}</Text>
                     </View>
                   ) : null}
-                  {note && options.length > 0 ? <Text style={[styles.small, styles.empty, muted]}>{note}</Text> : null}
+                  {note ? <Text style={[styles.small, styles.empty, muted]}>{note}</Text> : null}
                     <View
                       testID={`leg-board-list-${leg.position}`}
                       role="group"
@@ -387,14 +412,15 @@ export function LegRows({
                         const pick = () => {
                           if (!busy && !picked) onPick(leg.id, option.key);
                         };
-                        const shownPrice = formatMoneyString(option.price);
+                        const { price, from } = optionPrice(option, leg, ticket, busy);
+                        const shownPrice = formatMoneyString(price);
                         return (
                           <View key={option.key} style={index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
                           <View style={styles.optionRow}>
                           <Pressable
                             testID={`leg-option-${leg.position}-${index}`}
                             accessibilityRole="radio"
-                            accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${shownPrice}`}
+                            accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${from ? 'from ' : ''}${shownPrice}`}
                             accessibilityState={{ checked: picked, disabled: busy }}
                             onPress={pick}
                             style={styles.option}
@@ -419,6 +445,11 @@ export function LegRows({
                             </View>
                           </Pressable>
                           <View style={styles.optionEnd}>
+                            {from ? (
+                              <Text accessible={false} importantForAccessibility="no" onPress={pick} style={[styles.small, muted]}>
+                                from
+                              </Text>
+                            ) : null}
                             {/* The radio already says the price; this copy is a wider target for a tap. */}
                             <Text
                               accessible={false}

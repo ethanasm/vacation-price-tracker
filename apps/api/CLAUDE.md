@@ -386,6 +386,9 @@ The env knobs are all in `.env.example`.
   economy in the US and Canada, and basic fares exist in other cabins, so the
   tracked fare is always decided by `fare_rules.py` from the seller lookup.
 - **"No results" is HTTP 200 with an `error`**, not a failure.
+- **Some searches never answer.** After `SLOW_ANSWER_SECONDS` (20) the search is sent
+  again beside the first, up to 3 tries, and the first answer counts. Each try uses
+  one of the day's searches and stays in the user's spend. `searchapi.slow_retry` logs it.
 - **Every search is metered before it is sent:** `SEARCHAPI_DAILY_SEARCHES` for
   the app, retries included, and $0.004 (`FLAT_CALL_PRICES`) to the user's cap,
   given back when the search failed.

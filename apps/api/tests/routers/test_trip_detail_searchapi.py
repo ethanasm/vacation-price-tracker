@@ -3,12 +3,15 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
+from app.models.trip_leg import TripLeg, TripTicket
+from app.routers import trips as trips_module
 from app.services.ticket_fares import repriced_since, same_search, search_digest, ticket_search
 from app.services.trip_legs import SEARCHAPI_MARK, _basis_key, flight_basis_key
-from sqlmodel import select
+from sqlmodel import delete, select
 
 from tests.routers.test_trip_detail_legs import OUT, RET, _detail, _opt, _shape
 from tests.routers.test_trip_legs import _pick, _trip, api  # noqa: F401 - api is a fixture
@@ -62,11 +65,12 @@ async def _check(test_session, trip, *, at=None, status="ok", price="1400", fare
 
 async def test_detail_names_the_fare_and_the_flight_it_is_for(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session, flight_prefs=None)
-    await _check(test_session, trip, fare={**FARE, "left_out_price": "1250.00"})
+    await _check(test_session, trip, fare={**FARE, "left_out_price": "1250.00", "left_out": {**FARE, "name": "Basic", "basic": True}})
     body = _detail(api, trip)["trip"]
     [ticket] = body["tickets"]
     assert (ticket["status"], ticket["price"], ticket["provider"]) == ("ok", "1400.00", "searchapi")
     assert (ticket["fare"]["seller"], ticket["fare"]["seat"], ticket["fare"]["left_out_price"]) == ("ANA", "free", "1250.00")
+    assert (ticket["fare"]["left_out"]["name"], ticket["fare"]["left_out"]["basic"]) == ("Basic", True)
     outbound, back = (leg["board"] for leg in body["legs"])
     assert [o["priced"] for o in outbound["options"]] == [None, True]
     assert (back["assumes_label"], back["stale"]) == ("NH7", False)
@@ -93,6 +97,114 @@ async def test_a_new_pick_shows_only_a_fare_already_looked_up(api, test_session)
     assert body["legs"][1]["board"]["stale"] is True
     assert _pick(api, trip, 0, B).status_code == 200
     assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
+
+
+async def test_a_pick_waits_for_its_check_and_no_longer(api, test_session, monkeypatch):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    now = datetime.now(UTC)
+    await _check(test_session, trip, at=now - timedelta(hours=1))
+    assert _pick(api, trip, 0, A).status_code == 200
+    state = AsyncMock()
+    monkeypatch.setattr(trips_module, "price_check_running", state)
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+
+    async def status(running, seconds):
+        state.return_value = running
+        leg.picked_at = datetime.now(UTC) - timedelta(seconds=seconds)
+        ticket.created_at = now - timedelta(hours=2)
+        await test_session.commit()
+        [shown] = _detail(api, trip)["trip"]["tickets"]
+        assert shown["provider"] == "searchapi"  # Its lists still read "from".
+        return shown["status"]
+
+    assert await status(False, 5) == "pricing"  # The check may be about to start.
+    assert await status(False, 30) == "failed"
+    assert await status(True, 400) == "pricing"
+    assert await status(None, 100) == "pricing"
+    assert await status(None, 200) == "failed"
+    asked = state.await_count
+    assert await status(True, 700) == "failed"
+    assert state.await_count == asked  # Long over: not asked.
+
+
+async def test_a_cleared_pick_does_not_lend_its_row_another_flights_price(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=4))
+    assert _pick(api, trip, 0, A).status_code == 200
+    # The check priced A for its pick, and its sweep found the open ticket cheaper with B.
+    await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=1), price="1500", fares={"": "1400", f"{A}|-": "1500"})
+
+    def priced():
+        body = _detail(api, trip)["trip"]
+        return body["tickets"][0]["status"], body["tickets"][0]["price"], [o["priced"] for o in body["legs"][0]["board"]["options"]]
+
+    assert priced() == ("pricing", "1500.00", [None, None])
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    leg.picked_at = datetime.now(UTC) - timedelta(hours=2)
+    for ticket in (await test_session.execute(select(TripTicket))).scalars():
+        ticket.created_at = datetime.now(UTC) - timedelta(hours=3)
+    await test_session.commit()
+    assert priced() == ("ok", "1500.00", [None, True])
+    assert _pick(api, trip, 0, None).status_code == 200
+    assert priced() == ("pricing", "1400.00", [None, None])
+
+
+async def test_a_failed_check_of_an_earlier_pick_keeps_the_newest_fare_found(api, test_session, monkeypatch):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None, track_hotels=False)
+    now = datetime.now(UTC)
+    await _check(test_session, trip, at=now - timedelta(days=4))
+    assert _pick(api, trip, 0, A).status_code == 200
+    await _check(test_session, trip, at=now - timedelta(days=3), fares={f"{A}|-": "1400"})
+    assert _pick(api, trip, 0, B).status_code == 200
+    await _check(test_session, trip, at=now - timedelta(hours=1), price="1450", fares={f"{B}|-": "1450", f"{A}|-": "1900"})
+    assert _pick(api, trip, 0, A).status_code == 200
+    state = AsyncMock(return_value=True)
+    monkeypatch.setattr(trips_module, "price_check_running", state)
+
+    def shown():
+        body = _detail(api, trip)["trip"]
+        [ticket] = body["tickets"]
+        return ticket["status"], ticket["price"], ticket["fare"] is None, body["total_price"], body["verdict"]["current"]
+
+    assert shown() == ("pricing", "1900.00", True, "1900.00", "1900.00")
+    state.return_value = False
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    leg.picked_at = datetime.now(UTC) - timedelta(seconds=30)
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+    ticket.created_at = now - timedelta(days=5)
+    await test_session.commit()
+    assert shown() == ("ok", "1900.00", True, "1900.00", "1900.00")
+
+
+async def test_lists_from_an_earlier_source_keep_its_name(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    snapshot = await _check(test_session, trip, at=datetime.now(UTC) - timedelta(hours=1), fare=None, provider="kiwi")
+    await test_session.execute(delete(SnapshotTicketFares).where(SnapshotTicketFares.snapshot_id == snapshot.id))
+    await test_session.commit()
+    body = _detail(api, trip)["trip"]
+    assert body["legs"][0]["board"]["options"] and body["tickets"][0]["provider"] == "kiwi"
+
+
+async def test_the_lists_show_the_fares_looked_up_for_the_trips_settings(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    now = datetime.now(UTC)
+
+    def fares():
+        body = _detail(api, trip)["trip"]
+        return [[option["fare_price"] for option in leg["board"]["options"]] for leg in body["legs"]]
+
+    # Too old to stand, then one under today's listed price: neither is shown.
+    await _check(test_session, trip, at=now - timedelta(hours=30), fares={f"{A}|-": "1500"})
+    await _check(test_session, trip, at=now - timedelta(hours=3), fares={f"{A}|-": "1250"})
+    assert fares() == [[None, None], [None]]
+    # The newest answer counts, wherever today's sweep saved it. The return is priced with the flight its list assumed.
+    await _check(test_session, trip, at=now - timedelta(hours=2), fares={f"{A}|-": "1450", f"{B}|{R}": "1400"})
+    await _check(test_session, trip, at=now - timedelta(hours=1), fares={f"{A}|-": "1460"})
+    assert fares() == [["1460.00", None], ["1400.00"]]
+    # With basic fares on, these answer another question.
+    assert api.patch(f"/v1/trips/{trip['id']}", json={"flight_prefs": {"cabin": "economy", "include_basic_fares": True}}).status_code == 200
+    assert fares() == [[None, None], [None]]
 
 
 async def test_history_starts_over_at_the_switch(api, test_session):  # noqa: F811

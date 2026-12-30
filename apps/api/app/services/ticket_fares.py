@@ -17,6 +17,7 @@ import json
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -168,6 +169,24 @@ async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares
         else:
             total = {sid: _plus(total[sid], price) for sid, price in found.items() if sid in total}
     return CurrentFares({sid: fare for sid, fare in (total or {}).items() if sid not in other}, other, search)
+
+
+async def fares_since(
+    session: AsyncSession, ticket_id: uuid.UUID, search: str | None, since: datetime
+) -> dict[str, Decimal]:
+    """Every fare looked up for a ticket since then, each at its newest, for the trip's ``search`` alone."""
+    if search is None:
+        return {}
+    rows = await session.execute(
+        select(SnapshotTicketFares.fares)  # type: ignore[call-overload]
+        .where(SnapshotTicketFares.ticket_id == ticket_id, SnapshotTicketFares.created_at >= since)
+        .order_by(SnapshotTicketFares.created_at)  # type: ignore[arg-type]
+    )
+    known: dict[str, Decimal] = {}
+    for fares in rows.scalars().all():
+        if fares.get(SEARCH) == ticket_search(search):
+            known |= {key: Decimal(fare).quantize(_CENTS) for key, fare in fares.items() if key != SEARCH}
+    return known
 
 
 def _plus(a: Decimal | None, b: Decimal | None) -> Decimal | None:

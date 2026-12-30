@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AirlineChip } from "@/components/aurora/airline-chip";
@@ -13,12 +13,16 @@ import {
   groupingAction,
   itinerarySteps,
   layoverText,
+  optionPrice,
   otherDay,
   legRowState,
   optionCarriers,
   flightsCount,
   priceColumnLabel,
+  isPricing,
   pricingListText,
+  SLOW_PRICING_MS,
+  SLOW_PRICING_TEXT,
   priceOnRow,
   rowSummary,
   shownOption,
@@ -32,6 +36,7 @@ import {
 } from "@/lib/leg-board";
 
 export interface LegRowsTrip {
+  flight_basis_key?: string | null;
   legs?: TripLegDetail[];
   tickets?: TripTicketOut[];
   purchases?: { kind: string }[];
@@ -207,6 +212,17 @@ export function LegRows({
   const [flightsOf, setFlightsOf] = useState<string | null>(null);
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
+  // A check that takes long says so. The wait starts over with each new pick.
+  const pricing = isPricing(tickets);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pricing) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_PRICING_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [pricing, trip.flight_basis_key]);
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === "flight");
   const stateOf = (leg: TripLegDetail) =>
     legRowState(
@@ -248,6 +264,11 @@ export function LegRows({
           </div>
         );
       })}
+      {slow && (
+        <p role="status" className="px-0.5 text-sm font-bold">
+          {SLOW_PRICING_TEXT}
+        </p>
+      )}
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
         const state = stateOf(leg);
@@ -258,7 +279,6 @@ export function LegRows({
         const detail = detailParts(leg, state);
         const rowPriceShown = !flightsBought && priceOnRow(ticket) ? ticketPriceShown(ticket, [state]) : null;
         const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatPrice) : null;
-        const note = listNote(ticket);
         const canOpen = state !== "bought";
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -266,6 +286,7 @@ export function LegRows({
         const updating = pricingListText(leg, ticket, outbound?.picked_label);
         // One save at a time: two answers could land out of order.
         const busy = busyLegId !== null;
+        const note = listNote(leg, ticket, busy);
         const grouping = groupingAction(ticket);
 
         return (
@@ -359,7 +380,7 @@ export function LegRows({
                       {updating}
                     </p>
                   )}
-                  {note && options.length > 0 && <p className="pt-3 text-sm text-[var(--wf-muted)]">{note}</p>}
+                  {note && <p className="pt-3 text-sm text-[var(--wf-muted)]">{note}</p>}
                     <div
                       role="group"
                       aria-label={flightsCount(leg.board ?? null)}
@@ -382,6 +403,7 @@ export function LegRows({
                           stopsText(option.stops, option.stop_airports ?? []),
                           option.duration_minutes ? formatDuration(option.duration_minutes) : null,
                         ].filter((part): part is string => Boolean(part));
+                        const shownPrice = optionPrice(option, leg, ticket, busy);
                         const flightsKey = `${leg.id}:${option.key}`;
                         // A nonstop's one flight is already the option itself, so only connections open.
                         const hasFlights = (option.segments ?? []).length > 1;
@@ -444,13 +466,15 @@ export function LegRows({
                               </span>
                             </span>
                             <span className="sr-only">
-                              , {formatPrice(option.price)}
+                              , {shownPrice.from && "from "}
+                              {formatPrice(shownPrice.price)}
                             </span>
                           </button>
                           <span className={cn("flex flex-col items-end", busy || picked ? "" : "cursor-pointer")}>
                             {/* The radio says the price to assistive tech; this copy is a wider pointer target. */}
-                            <span aria-hidden="true" className="text-lg font-extrabold" onClick={pick}>
-                              {formatPrice(option.price)}
+                            <span aria-hidden="true" className="whitespace-nowrap text-right text-lg font-extrabold" onClick={pick}>
+                              {shownPrice.from && <span className="block text-sm leading-tight font-semibold text-[var(--wf-muted)] @md:inline">from </span>}
+                              {formatPrice(shownPrice.price)}
                             </span>
                             {hasFlights && (
                               <button

@@ -229,6 +229,28 @@ describe('LegRows', () => {
     }
   });
 
+  it('says when a check is slow, and stops saying it with a new pick', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { r } = render({ trip: withTicket({ status: 'pricing', price: null }) });
+    const shown = () => /taking longer than usual/.test(textOf(r.root));
+    TestRenderer.act(() => t.mock.timers.tick(44_000));
+    assert.equal(shown(), false);
+    TestRenderer.act(() => t.mock.timers.tick(2_000));
+    assert.equal(shown(), true);
+    const picked = { ...withTicket({ status: 'pricing', price: null }), flight_basis_key: 'new' };
+    TestRenderer.act(() =>
+      r.update(
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(LegRows, { trip: picked, busyLegId: null, onPick() {}, onGrouping() {}, onRetry() {} }),
+        ),
+      ),
+    );
+    assert.equal(shown(), false);
+    TestRenderer.act(() => r.unmount());
+  });
+
   it('says Pricing once, over the rows, while the shared ticket is priced', () => {
     const { r } = render({ trip: withTicket({ status: 'pricing', price: null }) });
     assert.match(textOf(viewByTestID(r, 'ticket-price-0')), /Pricing/);
@@ -245,7 +267,7 @@ describe('LegRows', () => {
     press(r, 'leg-row-0');
     assert.equal(viewByTestID(r, 'leg-board-updating-0'), undefined);
     press(r, 'leg-row-1');
-    assert.match(textOf(viewByTestID(r, 'leg-board-updating-1')), /Getting return prices for UA837/);
+    assert.match(textOf(viewByTestID(r, 'leg-board-updating-1')), /Getting prices with UA837/);
   });
 
   it("shows a stale return's outbound, without the return's times or logos", () => {
@@ -399,5 +421,15 @@ describe('LegRows', () => {
     press(r, 'leg-row-0');
     assert.equal(byTestID(r, 'leg-option-flights-toggle-0-0').length, 0);
     assert.equal(byTestID(r, 'leg-option-flights-toggle-0-1').length, 0);
+  });
+});
+
+describe('LegRows with SearchApi prices', () => {
+  it("shows the tracked price on the pick and 'from' on the other flights", () => {
+    const tickets = [{ ...trip().tickets[0], provider: 'searchapi', price: '1700.00' }];
+    const { r } = render({ trip: trip({ tickets }) });
+    press(r, 'leg-row-0');
+    assert.match(byTestID(r, 'leg-option-0-0')[0].props.accessibilityLabel, /, \$1,700$/);
+    assert.match(byTestID(r, 'leg-option-0-1')[0].props.accessibilityLabel, /, from \$1,510$/);
   });
 });

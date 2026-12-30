@@ -2476,6 +2476,74 @@
         "title": "ExcludedOfferCreate",
         "description": "Remove a flight combination or hotel from a trip's tracking."
       },
+      "FareTerms": {
+        "properties": {
+          "seller": {
+            "type": "string",
+            "title": "Seller"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "seat": {
+            "type": "string",
+            "enum": [
+              "free",
+              "fee",
+              "none",
+              "unknown"
+            ],
+            "title": "Seat",
+            "default": "unknown"
+          },
+          "basic": {
+            "type": "boolean",
+            "title": "Basic",
+            "default": false
+          },
+          "sold_by_airline": {
+            "type": "boolean",
+            "title": "Sold By Airline",
+            "default": true
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
+          },
+          "refunds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refunds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seller"
+        ],
+        "title": "FareTerms",
+        "description": "A fare: who sells it and what it includes.\n\n``seat``: \"free\" is a seat included, \"fee\" one for a fee, \"none\" no choice\nof seat, and \"unknown\" a seller that doesn't say."
+      },
       "FeatureFlagItem": {
         "properties": {
           "name": {
@@ -3230,6 +3298,17 @@
               }
             ],
             "title": "Priced"
+          },
+          "fare_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fare Price"
           }
         },
         "type": "object",
@@ -4125,6 +4204,16 @@
               }
             ],
             "title": "Left Out Price"
+          },
+          "left_out": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FareTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4132,7 +4221,7 @@
           "seller"
         ],
         "title": "TicketFare",
-        "description": "The fare a ticket is priced at: who sells it and what it includes.\n\n``seat``: \"free\" is a seat included, \"fee\" one for a fee, \"none\" no choice\nof seat, and \"unknown\" a seller that doesn't say."
+        "description": "The fare a ticket is priced at."
       },
       "TripCreate": {
         "properties": {

@@ -1239,6 +1239,39 @@ export interface components {
              */
             offer_key: string;
         };
+        /**
+         * FareTerms
+         * @description A fare: who sells it and what it includes.
+         *
+         *     ``seat``: "free" is a seat included, "fee" one for a fee, "none" no choice
+         *     of seat, and "unknown" a seller that doesn't say.
+         */
+        FareTerms: {
+            /** Seller */
+            seller: string;
+            /** Name */
+            name?: string | null;
+            /**
+             * Seat
+             * @default unknown
+             * @enum {string}
+             */
+            seat: "free" | "fee" | "none" | "unknown";
+            /**
+             * Basic
+             * @default false
+             */
+            basic: boolean;
+            /**
+             * Sold By Airline
+             * @default true
+             */
+            sold_by_airline: boolean;
+            /** Changes */
+            changes?: string | null;
+            /** Refunds */
+            refunds?: string | null;
+        };
         /** FeatureFlagItem */
         FeatureFlagItem: {
             /** Name */
@@ -1571,6 +1604,8 @@ export interface components {
             segments?: components["schemas"]["FlightSegment"][];
             /** Priced */
             priced?: boolean | null;
+            /** Fare Price */
+            fare_price?: string | null;
         };
         /**
          * MobileTokenRequest
@@ -1902,10 +1937,7 @@ export interface components {
         ThresholdType: "trip_total" | "flight_total" | "hotel_total";
         /**
          * TicketFare
-         * @description The fare a ticket is priced at: who sells it and what it includes.
-         *
-         *     ``seat``: "free" is a seat included, "fee" one for a fee, "none" no choice
-         *     of seat, and "unknown" a seller that doesn't say.
+         * @description The fare a ticket is priced at.
          */
         TicketFare: {
             /** Seller */
@@ -1934,6 +1966,7 @@ export interface components {
             refunds?: string | null;
             /** Left Out Price */
             left_out_price?: string | null;
+            left_out?: components["schemas"]["FareTerms"] | null;
         };
         /**
          * TripCreate

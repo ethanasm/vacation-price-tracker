@@ -67,7 +67,7 @@ class FareChoice:
     fare: Fare | None
     # The cheapest fare the trip's settings leave out, when it costs less than ``price`` or nothing else is sold.
     left_out_price: Decimal | None = None
-    # That fare, only without a price.
+    # That fare.
     left_out: Fare | None = None
 
 
@@ -188,8 +188,11 @@ def choose_fare(
     allowed, left_out = _sort_fares(sellers, rule, cabin, listed, airline_names)
     if allowed:
         fare, by_airline = _tracked(allowed, rule)
-        cheaper = min((item[0].price for item in left_out if item[0].price < fare.price), default=None)
-        return FareChoice(fare.price, _describe(fare, by_airline), cheaper)
+        cheaper = [item for item in left_out if item[0].price < fare.price]
+        if not cheaper:
+            return FareChoice(fare.price, _describe(fare, by_airline))
+        other, other_by_airline = _cheapest(cheaper)
+        return FareChoice(fare.price, _describe(fare, by_airline), other.price, _describe(other, other_by_airline))
     if left_out:
         fare, by_airline = _cheapest(left_out)
         return FareChoice(None, None, fare.price, _describe(fare, by_airline))
