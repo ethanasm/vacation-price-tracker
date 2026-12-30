@@ -1,23 +1,108 @@
 "use client";
-import { useEffect, useState } from "react";
-import { BedDouble, Bell, Plane, type LucideIcon } from "lucide-react";
+import { type CSSProperties, useEffect, useState } from "react";
+import { ArrowDown, ArrowRight, Check, Clock, Plane, type LucideIcon } from "lucide-react";
 import styles from "./page.module.css";
+import { DeparturesBoard } from "../components/landing/departures-board";
 import { ProviderButton } from "../components/provider-button";
 import { useAppleSignIn } from "../hooks/use-apple-sign-in";
 import { LegalLinks, SignUpTerms } from "../components/legal-links";
 
-const FEATURES: { icon: LucideIcon; label: string }[] = [
-  { icon: Plane, label: "Flights" },
-  { icon: BedDouble, label: "Hotels" },
-  { icon: Bell, label: "Price alerts" },
+const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
+  {
+    icon: Check,
+    title: "Fares you can buy",
+    text: "A flight price is what someone is charging for exactly those flights. Nothing is estimated.",
+  },
+  {
+    icon: Clock,
+    title: "Buy or wait, with a reason",
+    text: "Today's price is compared with your trip's own history and what the route usually costs.",
+  },
+  {
+    icon: ArrowDown,
+    title: "You book it yourself",
+    text: "We track prices and point you to who sells the trip. We don't take bookings or payments for it.",
+  },
 ];
 
-/** Ink pictogram on the sign colour: the sign-in screen is sign-coloured in both themes. */
-function SignPict({ icon: Icon, small = false }: Readonly<{ icon: LucideIcon; small?: boolean }>) {
+/** Two weeks of the example trip's total, as bar heights in percent. The last day is the drop. */
+const BARS = [100, 95, 85, 87, 76, 71, 63, 67, 56, 59, 52, 54, 49, 27];
+
+function PlaneTile() {
   return (
-    <span className={small ? `${styles.pict} ${styles.pictSm}` : styles.pict} aria-hidden="true">
-      <Icon size={20} strokeWidth={2.5} />
+    <span className={styles.pict} aria-hidden="true">
+      <Plane size={20} strokeWidth={2.5} />
     </span>
+  );
+}
+
+function SignInButtons({ apple }: Readonly<{ apple: boolean }>) {
+  return (
+    <div className={styles.providers}>
+      <ProviderButton provider="google" className={styles.provider}>
+        Sign in with Google
+      </ProviderButton>
+      {apple ? (
+        <ProviderButton provider="apple" className={styles.provider}>
+          Sign in with Apple
+        </ProviderButton>
+      ) : null}
+    </div>
+  );
+}
+
+function HowItWorks() {
+  return (
+    <section className={styles.how} aria-labelledby="how-heading">
+      <div className={styles.wrap}>
+        <h2 id="how-heading" className={styles.heading}>
+          Set it up once, then leave it alone.
+        </h2>
+        <ol className={styles.steps}>
+          <li>
+            <div className={styles.pic} aria-hidden="true">
+              <div className={styles.form}>
+                <span className={styles.formRoute}>
+                  SFO <ArrowRight size={22} strokeWidth={3} /> LIS
+                </span>
+                <span>May 26</span>
+                <span>Jun 5</span>
+                <span>2 adults</span>
+              </div>
+            </div>
+            <h3>Add the trip</h3>
+            <p>Airports, dates, travelers and a hotel city. Then pick the flights and hotel you like.</p>
+          </li>
+          <li>
+            <div className={styles.pic} aria-hidden="true">
+              <div className={styles.bars}>
+                {BARS.map((height, i) => (
+                  <span
+                    key={i}
+                    style={{ height: `${height}%`, "--day": i } as CSSProperties}
+                  />
+                ))}
+              </div>
+            </div>
+            <h3>It checks every morning</h3>
+            <p>Flights and hotel are priced together, so you see one total and how it has moved.</p>
+          </li>
+          <li>
+            <div className={styles.pic} aria-hidden="true">
+              <div className={styles.push}>
+                <PlaneTile />
+                <span>
+                  <strong>Lisbon dropped to $3,166</strong>
+                  $34 below your alert
+                </span>
+              </div>
+            </div>
+            <h3>You hear when it drops</h3>
+            <p>Set a price, or ask about any drop. The alert comes by email.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
   );
 }
 
@@ -34,61 +119,76 @@ export default function HomePage() {
   }, []);
 
   return (
-    <main className={styles.main}>
-      <div className={styles.grid}>
-        <div className={styles.intro}>
+    <main className={styles.main} data-landing="">
+      <div className={styles.wrap}>
+        <header className={styles.header}>
           <div className={styles.brand}>
-            <SignPict icon={Plane} />
+            <PlaneTile />
             Vacation Price Tracker
           </div>
-          <h1 className={styles.title}>Know when your trip gets cheaper.</h1>
-          <p className={styles.lede}>
-            Track the flights and hotel for a trip together, see how today&apos;s
-            price compares with its own history, and get an email when it drops.
-          </p>
-          <ul className={styles.features}>
-            {FEATURES.map(({ icon, label }) => (
-              <li key={label}>
-                <SignPict icon={icon} small />
-                {label}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <section className={styles.card} aria-labelledby="signin-heading">
-          <h2 id="signin-heading">Ready to get started?</h2>
-          <p>Sign in to create your first trip and start tracking prices.</p>
-          {failed ? (
-            <p role="alert" className={styles.failed}>
-              The sign-in didn&apos;t work. Please try again.
+          <a href="#signin" className={styles.jump}>
+            Sign in
+          </a>
+        </header>
+        <div className={styles.hero}>
+          <div className={styles.intro}>
+            <h1 className={styles.title}>Know when your trip gets cheaper.</h1>
+            <p className={styles.lede}>
+              Track the flights and hotel for a trip together. Every morning the price is checked,
+              and you hear when it drops.
             </p>
-          ) : null}
-          <div className={styles.providers}>
-            <ProviderButton provider="google" className={styles.provider}>
-              Sign in with Google
-            </ProviderButton>
-            {apple ? (
-              <ProviderButton provider="apple" className={styles.provider}>
-                Sign in with Apple
-              </ProviderButton>
+            {failed ? (
+              <p role="alert" className={styles.failed}>
+                The sign-in didn&apos;t work. Please try again.
+              </p>
             ) : null}
+            <SignInButtons apple={apple} />
+            <SignUpTerms className={styles.note} />
           </div>
-          <p className={styles.note}>
-            {apple ? "Google or Apple sign-in only." : "Google sign-in only."} We never store passwords.
-          </p>
-          {/* Google's app check reads this page: keep the full name, and say why we ask. */}
-          <p className={styles.note}>
-            Vacation Price Tracker uses Google sign-in to create your account and recognize you
-            when you come back. It stores your email address, which price alerts go to, and
-            Google&apos;s ID for you, but not your name or picture.
-          </p>
-          <SignUpTerms className={styles.note} />
-        </section>
+          <DeparturesBoard />
+        </div>
       </div>
-      <footer className={styles.legal}>
-        <LegalLinks />
-      </footer>
+
+      <HowItWorks />
+
+      <section className={styles.facts} aria-labelledby="facts-heading">
+        <h2 id="facts-heading" className={styles.hidden}>
+          What you can count on
+        </h2>
+        <ul className={styles.wrap}>
+          {FACTS.map(({ icon: Icon, title, text }) => (
+            <li key={title}>
+              <Icon size={32} strokeWidth={2.5} aria-hidden="true" />
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section id="signin" className={styles.wrap} aria-labelledby="signin-heading">
+        <div className={styles.closing}>
+          <h2 id="signin-heading" className={styles.closingTitle}>
+            Put your next trip on watch.
+          </h2>
+          <div className={styles.signIn}>
+            <SignInButtons apple={apple} />
+            <p className={styles.note}>
+              {apple ? "Google or Apple sign-in only." : "Google sign-in only."} We never store passwords.
+            </p>
+            {/* Google's app check reads this page: keep the full name, and say why we ask. */}
+            <p className={styles.note}>
+              Vacation Price Tracker uses Google sign-in to create your account and recognize you
+              when you come back. It stores your email address, which price alerts go to, and
+              Google&apos;s ID for you, but not your name or picture.
+            </p>
+            <SignUpTerms className={styles.note} />
+          </div>
+        </div>
+        <footer className={styles.legal}>
+          <LegalLinks />
+        </footer>
+      </section>
     </main>
   );
 }

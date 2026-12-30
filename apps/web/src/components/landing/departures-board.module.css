@@ -1,0 +1,240 @@
+/* The board keeps the sign's own colours in both themes, like the page around it. */
+.wrap {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  max-width: 600px;
+}
+
+.board {
+  min-width: 0;
+  padding: clamp(18px, 2.4vw, 32px);
+  border-radius: 12px;
+  background: var(--wf-sign-ink);
+  color: var(--wf-paper);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-bottom: 22px;
+}
+
+.route {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(4px, 2.5vw, 10px);
+  font-size: clamp(22px, 9vw, 34px);
+  font-weight: 900;
+  line-height: 1;
+}
+
+.dates {
+  color: var(--wf-sign-soft);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.rows {
+  display: grid;
+  gap: 10px;
+}
+
+/* Where a row gets too narrow, its label sits over its flaps. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.label {
+  flex: none;
+  width: 66px;
+  color: var(--wf-sign);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cells {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 130px;
+  gap: 1.4%;
+  min-width: 0;
+}
+
+.flap {
+  --flap: var(--wf-sign-flap);
+  position: relative;
+  flex: 1;
+  aspect-ratio: 0.74;
+  perspective: 260px;
+}
+
+.wait {
+  --flap: var(--wf-sign-hold);
+}
+
+.buy {
+  --flap: var(--wf-sign-go);
+}
+
+.half {
+  position: absolute;
+  inset-inline: 0;
+  height: calc(50% - 0.5px);
+  overflow: hidden;
+  background: var(--flap);
+}
+
+.top {
+  top: 0;
+  border-radius: 5px 5px 0 0;
+}
+
+.bottom {
+  bottom: 0;
+  border-radius: 0 0 5px 5px;
+}
+
+/* Each half holds the whole character and shows its own side of it. */
+.half i {
+  position: absolute;
+  inset-inline: 0;
+  display: grid;
+  place-items: center;
+  height: calc(200% + 1px);
+  padding-top: 0.12em;
+  font-size: 12.6cqw;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.top i {
+  top: 0;
+}
+
+.bottom i {
+  bottom: 0;
+}
+
+.moving {
+  position: absolute;
+  inset: 0;
+  perspective: 260px;
+}
+
+.fall {
+  transform-origin: 50% 100%;
+  animation: fall 70ms ease-in forwards;
+}
+
+.land {
+  transform-origin: 50% 0;
+  animation: land 80ms 70ms ease-out backwards;
+}
+
+@keyframes fall {
+  to {
+    transform: rotateX(-90deg);
+  }
+}
+
+@keyframes land {
+  from {
+    transform: rotateX(90deg);
+  }
+}
+
+.alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 54px;
+  padding-top: 18px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.alertRule {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.alertRule svg {
+  color: var(--wf-sign);
+}
+
+.sent {
+  padding: 5px 12px;
+  border-radius: var(--wf-radius-chip);
+  background: var(--wf-sign-go);
+  color: var(--wf-paper);
+  font-weight: 800;
+}
+
+.sentIn {
+  animation: sent 380ms 1700ms ease-out backwards;
+}
+
+@keyframes sent {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--wf-sign-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--wf-sign-ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pause:focus-visible {
+  outline-color: var(--wf-sign-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fall,
+  .land,
+  .sentIn {
+    animation: none;
+  }
+
+  .moving {
+    display: none;
+  }
+}
