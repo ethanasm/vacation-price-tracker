@@ -35,9 +35,17 @@ if [ "$THEN" != "$NOW" ]; then
 apps/mobile/eas.json (build)"
 fi
 
-# The resolved versions of the app's own packages. The whole lockfile would
-# refuse a release after every web-only update.
-mobile_packages() { git show "$1:pnpm-lock.yaml" | awk '/^  apps\/mobile:$/ {on=1; next} /^  [^ ]/ {on=0} on'; }
+# The resolved versions of the app's own packages, and of every Expo, React
+# Native and Hermes package, because native modules such as expo-modules-core
+# come in through others. The whole lockfile would refuse a release after every
+# web-only update.
+mobile_packages() {
+  git show "$1:pnpm-lock.yaml" | awk '
+    /^  apps\/mobile:$/ { app = 1; next }
+    /^  [^ ]/ { app = 0 }
+    /^[^ ]/ { packages = ($0 == "packages:") }
+    app || (packages && /^  [^ ]*:$/ && /[ \x27\/@-](expo|react-native|hermes)[\/@-]/)'
+}
 THEN="$(mobile_packages "$TAG")"
 NOW="$(mobile_packages HEAD)"
 if [ "$THEN" != "$NOW" ]; then
@@ -46,7 +54,7 @@ pnpm-lock.yaml (apps/mobile)"
 fi
 
 if [ -n "$CHANGED" ]; then
-  echo "::error::Native files changed since $TAG. Run this from the $TAG tag, or ship a new preview release first."
+  echo "::error::Native files changed since $TAG. Ship a new preview release first. (A build, but not an update, can also run from the $TAG tag.)"
   echo "$CHANGED"
   exit 1
 fi

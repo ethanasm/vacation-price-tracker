@@ -94,7 +94,7 @@ Settings → Secrets and variables → Actions → Secrets:
 ## 4. Release approval gate (`mobile-release` environment)
 
 `mobile-deploy.yml`'s `release` job targets the `mobile-release` environment.
-GitHub auto-creates it (no protection) on first run, so releases ship
+So does its `ota` job when the target is `production` (section 6). GitHub auto-creates it (no protection) on first run, so releases ship
 immediately until you arm the gate:
 
 Settings → Environments → `mobile-release` → check **Required reviewers** → add
@@ -152,7 +152,8 @@ that environment they would run at once.
 
 **Send a production update** (JavaScript only, no store review):
 
-1. Try the change on TestFlight first. Merging it already sent it there.
+1. Try the change on TestFlight first. A JavaScript-only merge is
+   sent there once its Mobile Deploy run succeeds.
 2. Run the workflow from `main`: target `production`, mode `update`. It sends
    everything on that commit, not only the latest merge.
 3. Approve it. Phones download it on the next cold start and run it on the one after.
@@ -163,20 +164,29 @@ version in the App Store: release the newer version instead.
 
 **Make an App Store build:**
 
+Before the first one, open TestFlight's internal group in App Store Connect and check
+whether it gets every new build automatically. If it does, testers get this build too.
+
 1. The version must have been through TestFlight, and its `mobile-vX.Y.Z` tag must
    exist. The workflow never bumps a production build.
 2. Run the workflow: target `production`, mode `build`, platform `ios`.
-3. Approve it. It uploads to App Store Connect and stops there. Attach the build to the
-   version and send it for review by hand. On Android it leaves a draft on Play's
-   production track.
+3. Approve it. It uploads to App Store Connect and stops there.
+4. Attach that build to the version and send it for review by hand. The TestFlight build
+   has the same version, so go by the build number: the build's page on expo.dev, linked
+   in the run's log, shows the `production` profile and its number.
+
+Android production isn't set up. The workflow would leave a draft on Play's production
+track, but the upload account is only known to have access to the testing tracks. Give it
+permission to release to production first, or the upload fails after the build.
 
 Apple also lists that build in TestFlight. A tester who installs it moves to the
 `production` channel and stops getting the automatic updates until they install the next
-preview build, so keep it out of the testers' group, or use it for one last check.
+preview build.
 
 `scripts/mobile-production-guard.sh` refuses both modes when the version has no tag, the
 commit is not on `main`, or native code changed since the tag. In the last case, make a
-new preview release first, or run the workflow from the tag.
+new preview release first. A build can also run from the tag. Never run an update from the
+tag: it would send that version's original JavaScript and undo every update since.
 
 **Undo a production update** from `apps/mobile`, signed in to Expo:
 
@@ -184,8 +194,9 @@ new preview release first, or run the workflow from the tag.
 pnpm dlx eas-cli update:rollback   # pick an earlier update on the production branch, or the embedded one
 ```
 
-A production release and a preview release never run together: one waiting for approval
-holds back the other. Approve or reject it rather than leaving it.
+A production build and a preview release never run together. One waiting for approval
+holds back the next, and GitHub cancels a queued one when a newer one arrives. Before
+starting a production build, check that no release is waiting.
 
 ## 7. Self-hosted Android runner (mobile-e2e)
 

@@ -203,12 +203,16 @@ Use the release candidate from TestFlight.
 - [x] Encryption declaration. The app declares no non-exempt encryption
   (`usesNonExemptEncryption: false`). Recheck it if dependencies change.
 - [ ] App Review contact name, email and phone number.
-- [ ] Set the version to 1.0.0 in `apps/mobile/app.config.ts` in its own PR. Merging
-  it starts a TestFlight release and tags `mobile-v1.0.0`. A JavaScript fix after that
-  keeps 1.0.0. A native fix gets the next version, and that one goes to the App Store.
+- [ ] Set the version to 1.0.0 in `apps/mobile/app.config.ts` in its own PR, after the
+  [checks for a hand-set version](mobile-cicd.md#5-versioning--branch-ruleset-bypass-for-the-version-bump-push).
+  Merging it queues a TestFlight release, which tags `mobile-v1.0.0` once approved. If
+  that run is rejected or cancelled first, start it by hand: target `preview`, mode
+  `build`, platform `all`, `bump: none`. Any other `bump` skips past 1.0.0.
+  A JavaScript fix after that keeps 1.0.0. A native fix gets the next version, and that
+  one goes to the App Store.
 - [ ] Make the App Store build: Mobile Deploy with target `production`, mode `build`,
-  platform `ios`. Never submit a `preview-store` build, because it would take every
-  merge.
+  platform `ios`. Submit the build number that run made. The TestFlight build of the
+  same version is also in the list, and it would take every merge.
 - [ ] Submit for review separately, after everything above.
 
 ## Store listing draft

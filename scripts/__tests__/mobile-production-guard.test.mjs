@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), "..");
-const lockfile = (mobile, web = "1.0.0") =>
-	`importers:\n\n  apps/mobile:\n    dependencies:\n      expo:\n        version: ${mobile}\n\n  apps/web:\n    dependencies:\n      next:\n        version: ${web}\n`;
+const lockfile = (mobile, web = "1.0.0", core = "58.0.0") =>
+	`importers:\n\n  apps/mobile:\n    dependencies:\n      expo:\n        version: ${mobile}\n\n  apps/web:\n    dependencies:\n      next:\n        version: ${web}\n\npackages:\n\n  '@opentelemetry/exporter@${web}':\n    resolution: {}\n\n  expo-modules-core@${core}:\n    resolution: {}\n\nsnapshots:\n\n  next@${web}: {}\n`;
 const eas = (channel, track = "internal") =>
 	JSON.stringify({ build: { production: { channel } }, submit: { production: { track } } });
 
@@ -58,14 +58,15 @@ test("passes on the tagged build and after changes that don't reach the binary",
 	});
 });
 
-for (const [path, content] of [
+for (const [path, content, note] of [
 	["apps/mobile/package.json", "{}"],
 	["apps/mobile/plugins/with-thing.ts", "export {};"],
 	["apps/mobile/assets/icon.png", "png"],
 	["apps/mobile/eas.json", eas("preview")],
 	["pnpm-lock.yaml", lockfile("58.0.1")],
+	["pnpm-lock.yaml", lockfile("58.0.0", "1.0.0", "58.0.1"), "a native package pulled in by another"],
 ]) {
-	test(`refuses a change to ${path} since the tag`, () => {
+	test(`refuses a change to ${path}${note ? ` (${note})` : ""} since the tag`, () => {
 		withRepo(({ commit, guard }) => {
 			commit(path, content);
 			const { ok, output } = guard();
