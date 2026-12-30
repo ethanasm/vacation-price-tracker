@@ -2,6 +2,7 @@ import hmac
 import json
 import logging
 import uuid
+from typing import Literal
 
 import jwt
 from authlib.integrations.starlette_client import OAuth
@@ -13,8 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.admins import is_admin_email
-from app.core.admission import has_free_seat, is_admitted
-from app.core.auth_allowlist import parse_allowlist, should_allow_sign_in
+from app.core.admission import is_admitted
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims, TokenType
@@ -23,7 +23,9 @@ from app.core.errors import (
     AppError,
     AuthenticationRequired,
     BadRequestError,
+    NoAccountYet,
     NotFoundError,
+    SignInInUse,
 )
 from app.core.google_verify import GoogleIdentity, GoogleTokenError, verify_google_id_token
 from app.core.security import create_access_token, create_refresh_token, get_cookie_params
@@ -31,7 +33,8 @@ from app.db.deps import get_db
 from app.db.redis import redis_client
 from app.metrics.activity import activity_log
 from app.models.user import User
-from app.services.accounts import set_up_new_user
+from app.services import sign_in
+from app.services.sign_in import Identity, NewAccount, SignInRefused
 
 
 class UserResponse(BaseModel):
@@ -42,6 +45,8 @@ class UserResponse(BaseModel):
     email_notifications_enabled: bool = True
     push_notifications_enabled: bool = True
     is_admin: bool = False
+    #: The ways this account signs in.
+    sign_in_methods: list[Literal["google", "apple"]] = []
 
 
 def _user_response(user: "User") -> UserResponse:
@@ -52,6 +57,9 @@ def _user_response(user: "User") -> UserResponse:
         email_notifications_enabled=user.email_notifications_enabled,
         push_notifications_enabled=user.push_notifications_enabled,
         is_admin=is_admin_email(user.email),
+        sign_in_methods=[
+            name for name, sub in (("google", user.google_sub), ("apple", user.apple_sub)) if sub
+        ],
     )
 
 
@@ -59,6 +67,8 @@ class MobileTokenRequest(BaseModel):
     """Body the native app POSTs: a Google ID token obtained via Expo AuthSession."""
 
     id_token: str
+    #: The app can ask "create a new account?". Older versions can't, and get one made.
+    ask_new: bool = False
 
 
 class MobileTokenResponse(BaseModel):
@@ -121,16 +131,6 @@ def _is_still_allowed(email: str | None) -> bool:
 def _may_continue(user: User) -> bool:
     """Whether an existing account may keep using the app: approved and still allowed."""
     return bool(user.approved) and _is_still_allowed(user.email)
-
-
-def _new_user(*, google_sub: str, email: str) -> User:
-    """A new account, approved unless sign-ups wait for an admin.
-
-    An admin's own account is always approved: with approval required and an
-    empty database there would be nobody to approve them.
-    """
-    approved = is_admin_email(email) or not settings.signup_requires_approval
-    return User(google_sub=google_sub, email=email, approved=approved)
 
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
@@ -227,9 +227,116 @@ async def _store_refresh_token(user_id: uuid.UUID, refresh_token: str) -> None:
     )
 
 
+# --- What every provider's sign-in ends with ----------------------------------------
+
+
+async def set_web_session(response: Response, user: User) -> None:
+    jwt_data = _build_jwt_data(user.id)
+    refresh_token = create_refresh_token(data=jwt_data)
+    await _store_refresh_token(user.id, refresh_token)
+    _set_auth_cookies(response, create_access_token(data=jwt_data), refresh_token)
+
+
+async def issue_web_session(user: User, path: str = "/trips") -> RedirectResponse:
+    """Sign the browser in and send it to its trips, or another page."""
+    response = RedirectResponse(url=f"{settings.frontend_url}{path}")
+    await set_web_session(response, user)
+    return response
+
+
+async def issue_mobile_session(user: User) -> MobileTokenResponse:
+    """The JWT pair the app keeps and sends as ``Authorization: Bearer``."""
+    jwt_data = _build_jwt_data(user.id)
+    access_token = create_access_token(data=jwt_data)
+    refresh_token = create_refresh_token(data=jwt_data)
+    await _store_refresh_token(user.id, refresh_token)
+    return MobileTokenResponse(access_token=access_token, refresh_token=refresh_token, user=_user_response(user))
+
+
+def log_refusal(prefix: str, refused: SignInRefused) -> None:
+    """``prefix`` is ``auth.google``, ``auth.apple`` or ``auth.mobile``."""
+    if refused.reason == "full":
+        extra = {"event": "auth.signup.full", "max_users": settings.max_users}
+    else:
+        extra = {"event": f"{prefix}.{refused.reason}"}
+    if refused.user is not None:
+        extra["user_id"] = str(refused.user.id)
+    logger.warning("Sign-in refused: %s", refused.reason, extra=extra)
+
+
+def web_refusal(refused: SignInRefused) -> RedirectResponse:
+    reason = {"full": "?reason=full", "not_approved": "?reason=approval", "in_use": "?reason=in-use"}
+    return RedirectResponse(url=f"{settings.frontend_url}/access-denied{reason.get(refused.reason, '')}")
+
+
+def mobile_refusal(refused: SignInRefused) -> AccessDenied:
+    detail = {"full": "signups_full", "not_approved": "not_approved", "in_use": "sign_in_in_use"}
+    return AccessDenied(detail.get(refused.reason, "access_denied"))
+
+
+#: Holds the ticket of a sign-in that has no account yet, while the website asks about it.
+TICKET_COOKIE = "vpt_new_sign_in"
+TICKET_PATH = "/v1/auth"
+
+
+def ask_web(new: NewAccount) -> RedirectResponse:
+    """Send the browser to the page that asks whether to create an account."""
+    response = RedirectResponse(url=f"{settings.frontend_url}/new-account")
+    response.set_cookie(
+        TICKET_COOKIE,
+        sign_in.ticket_for(new.identity),
+        max_age=sign_in.TICKET_SECONDS,
+        **(get_cookie_params() | {"path": TICKET_PATH}),
+    )
+    return response
+
+
+def ask_mobile(new: NewAccount) -> NoAccountYet:
+    identity = new.identity
+    return NoAccountYet(
+        extra={
+            "ticket": sign_in.ticket_for(identity),
+            "provider": identity.provider,
+            "email": None if identity.email_hidden else identity.email,
+        }
+    )
+
+
+async def finish_web_sign_in(db: AsyncSession, user: User, *, joining: bool, ticket: str | None) -> RedirectResponse:
+    """Sign the browser in. ``joining`` also connects the sign-in it was asked about, held in ``ticket``."""
+    if not joining:
+        return await issue_web_session(user)
+    joined = await sign_in.finish_joining(db, user, ticket)
+    path = f"/trips/settings?connected={joined}" if joined else "/trips/settings?error=not_connected"
+    response = await issue_web_session(user, path)
+    response.delete_cookie(TICKET_COOKIE, path=TICKET_PATH)
+    return response
+
+
+# --- Google -------------------------------------------------------------------------
+
+#: The signed-in account a round trip to Google adds it to, in the OAuth session cookie.
+CONNECT_KEY = "connect_user_id"
+#: The person was asked about a new account and said they already have one.
+JOIN_KEY = "join"
+
+
 @router.get("/v1/auth/google/start")
-async def start_google_auth(request: Request):
-    """Redirects the user to Google for authentication."""
+async def start_google_auth(
+    request: Request, connect: bool = False, join: bool = False, db: AsyncSession = Depends(get_db)
+):
+    """Redirects the user to Google for authentication.
+
+    ``connect`` adds Google to the signed-in account. ``join`` opens an existing
+    account and connects the sign-in the person was just asked about.
+    """
+    request.session.pop(CONNECT_KEY, None)
+    request.session[JOIN_KEY] = join
+    if connect:
+        try:
+            request.session[CONNECT_KEY] = (await get_current_user(request, db)).id
+        except AuthenticationRequired:
+            return RedirectResponse(url=settings.frontend_url)
     # Behind the prod reverse proxy (Cloudflare Tunnel), the request reaching
     # uvicorn is plain http on loopback, so request.url_for() would build an
     # http/internal callback that fails Google's redirect_uri_mismatch. Use the
@@ -244,79 +351,60 @@ async def start_google_auth(request: Request):
 @router.get("/v1/auth/google/callback")
 async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_db)):
     """Handles the callback from Google and issues JWT tokens."""
+    connecting = request.session.pop(CONNECT_KEY, None)
+    joining = request.session.pop(JOIN_KEY, False)
     token = await oauth.google.authorize_access_token(request)
     user_info = token.get("userinfo")
 
     if not user_info:
         raise BadRequestError("Failed to get user info from Google.")
-
-    google_sub = user_info.get("sub")
-    email = user_info.get("email")
-
-    if not google_sub or not email:
+    if not user_info.get("sub") or not user_info.get("email"):
         raise BadRequestError("Missing required user info from Google.")
+    identity = Identity("google", user_info["sub"], user_info["email"], user_info.get("email_verified"))
 
-    # Gate sign-in against the configured allowlist (open sign-up if unset).
-    if not should_allow_sign_in(
-        email=email,
-        email_verified=user_info.get("email_verified"),
-        emails=parse_allowlist(settings.auth_allowed_emails),
-        domains=parse_allowlist(settings.auth_allowed_domains),
-    ):
-        logger.warning(
-            "Sign-in denied by allowlist: email=%s", email, extra={"event": "auth.google.denied"}
+    if connecting:
+        user = await db.get(User, uuid.UUID(connecting))
+        if user is None or not _may_continue(user):
+            return RedirectResponse(url=settings.frontend_url)
+        back = f"{settings.frontend_url}/trips/settings"
+        try:
+            await sign_in.connect(db, user, identity)
+        except SignInInUse:
+            return RedirectResponse(url=f"{back}?error=google_in_use")
+        logger.info("Google connected", extra={"event": "auth.google.connected", "user_id": str(user.id)})
+        return RedirectResponse(url=f"{back}?connected=google")
+
+    try:
+        user = await sign_in.sign_in(db, identity, create=False)
+    except SignInRefused as refused:
+        log_refusal("auth.google", refused)
+        return web_refusal(refused)
+    except NewAccount as new:
+        return ask_web(new)
+    logger.info("User logged in", extra={"event": "auth.google.success", "user_id": str(user.id)})
+    return await finish_web_sign_in(db, user, joining=joining, ticket=request.cookies.get(TICKET_COOKIE))
+
+
+def _verified_google_identity(id_token: str) -> Identity:
+    audiences = settings.google_oauth_mobile_audiences_list
+    if not audiences:
+        # Missing config is an operator error, not a client error → 500. AppError
+        # is the 500-status base in app/core/errors.py.
+        logger.error(
+            "mobile-token called but GOOGLE_OAUTH_MOBILE_AUDIENCES is unset",
+            extra={"event": "auth.mobile.config_error"},
         )
-        return RedirectResponse(url=f"{settings.frontend_url}/access-denied")
-    if not is_admitted(email):
-        logger.warning("Sign-in denied by block list", extra={"event": "auth.google.blocked"})
-        return RedirectResponse(url=f"{settings.frontend_url}/access-denied")
-
-    # Find existing user or create a new one
-    result = await db.execute(select(User).where(User.google_sub == google_sub))
-    user = result.scalars().first()
-
-    if not user:
-        # A new account needs a free seat (MAX_USERS). Existing accounts keep theirs.
-        if not await has_free_seat(db):
-            logger.warning(
-                "Sign-up refused: all seats are taken",
-                extra={"event": "auth.signup.full", "max_users": settings.max_users},
-            )
-            return RedirectResponse(url=f"{settings.frontend_url}/access-denied?reason=full")
-        user = _new_user(google_sub=google_sub, email=email)
-        await set_up_new_user(db, user)
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-
-    if not user.approved:
-        # Turned off by an admin, or a new account waiting for approval.
+        raise AppError("Mobile auth is not configured.")
+    try:
+        google: GoogleIdentity = verify_google_id_token(id_token, audiences)
+    except GoogleTokenError:
+        # Never log the raw token (CWE-117); the event name is enough to triage.
         logger.warning(
-            "Sign-in denied: account is not approved",
-            extra={"event": "auth.google.not_approved", "user_id": str(user.id)},
+            "Mobile Google ID token verification failed",
+            extra={"event": "auth.mobile.token_invalid"},
         )
-        return RedirectResponse(url=f"{settings.frontend_url}/access-denied?reason=approval")
-
-    # Create access and refresh tokens
-    jwt_data = _build_jwt_data(user.id)
-    access_token = create_access_token(data=jwt_data)
-    refresh_token = create_refresh_token(data=jwt_data)
-
-    # Store refresh token in Redis (or a DB table) for rotation and validation
-    await _store_refresh_token(user.id, refresh_token)
-
-    logger.info(
-        "User logged in: id=%s email=%s",
-        user.id,
-        user.email,
-        extra={"event": "auth.google.success", "user_id": str(user.id)},
-    )
-
-    response = RedirectResponse(url=f"{settings.frontend_url}/trips")
-
-    # Set cookies
-    _set_auth_cookies(response, access_token, refresh_token)
-    return response
+        raise AuthenticationRequired("invalid_google_token") from None
+    return Identity("google", google.sub, google.email, google.email_verified)
 
 
 @router.post("/v1/auth/mobile-token", response_model=MobileTokenResponse)
@@ -327,79 +415,19 @@ async def mobile_token(
     """Exchange a Google ID token (from the native app) for the same JWT pair the
     web OAuth callback issues. Returns the pair in the body — the mobile client
     stores it in expo-secure-store and sends `Authorization: Bearer`."""
-    audiences = settings.google_oauth_mobile_audiences_list
-    if not audiences:
-        # Missing config is an operator error, not a client error → 500. AppError
-        # is the 500-status base in app/core/errors.py.
-        logger.error(
-            "mobile-token called but GOOGLE_OAUTH_MOBILE_AUDIENCES is unset",
-            extra={"event": "auth.mobile.config_error"},
-        )
-        raise AppError("Mobile auth is not configured.")
-
+    identity = _verified_google_identity(payload.id_token)
     try:
-        identity: GoogleIdentity = verify_google_id_token(payload.id_token, audiences)
-    except GoogleTokenError:
-        # Never log the raw token (CWE-117); the event name is enough to triage.
-        logger.warning(
-            "Mobile Google ID token verification failed",
-            extra={"event": "auth.mobile.token_invalid"},
-        )
-        raise AuthenticationRequired("invalid_google_token") from None
-
-    if not should_allow_sign_in(
-        email=identity.email,
-        email_verified=identity.email_verified,
-        emails=parse_allowlist(settings.auth_allowed_emails),
-        domains=parse_allowlist(settings.auth_allowed_domains),
-    ):
-        logger.info(
-            "Mobile sign-in denied by allowlist",
-            extra={"event": "auth.mobile.denied"},
-        )
-        raise AccessDenied("access_denied")
-    if not is_admitted(identity.email):
-        logger.warning("Mobile sign-in denied by block list", extra={"event": "auth.mobile.blocked"})
-        raise AccessDenied("access_denied")
-
-    result = await db.execute(select(User).where(User.google_sub == identity.sub))
-    user = result.scalars().first()
-    if not user:
-        # A new account needs a free seat (MAX_USERS). Existing accounts keep theirs.
-        if not await has_free_seat(db):
-            logger.warning(
-                "Mobile sign-up refused: all seats are taken",
-                extra={"event": "auth.signup.full", "max_users": settings.max_users},
-            )
-            raise AccessDenied("signups_full")
-        user = _new_user(google_sub=identity.sub, email=identity.email)
-        await set_up_new_user(db, user)
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-
-    if not user.approved:
-        logger.warning(
-            "Mobile sign-in denied: account is not approved",
-            extra={"event": "auth.mobile.not_approved", "user_id": str(user.id)},
-        )
-        raise AccessDenied("not_approved")
-
-    jwt_data = _build_jwt_data(user.id)
-    access_token = create_access_token(data=jwt_data)
-    refresh_token = create_refresh_token(data=jwt_data)
-    await _store_refresh_token(user.id, refresh_token)
-
+        user = await sign_in.sign_in(db, identity, create=not payload.ask_new)
+    except SignInRefused as refused:
+        log_refusal("auth.mobile", refused)
+        raise mobile_refusal(refused) from None
+    except NewAccount as new:
+        raise ask_mobile(new) from None
     logger.info(
         "Mobile sign-in successful",
-        extra={"event": "auth.mobile.success", "user_id": str(user.id)},
+        extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "google"},
     )
-
-    return MobileTokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        user=_user_response(user),
-    )
+    return await issue_mobile_session(user)
 
 
 async def _extract_refresh_body_token(request: Request) -> str | None:
@@ -506,12 +534,7 @@ async def refresh_token(
         return MobileTokenResponse(
             access_token=new_access_token,
             refresh_token=new_refresh_token,
-            user=UserResponse(
-                id=str(user.id),
-                email=user.email,
-                email_notifications_enabled=user.email_notifications_enabled,
-                push_notifications_enabled=user.push_notifications_enabled,
-            ),
+            user=_user_response(user),
         )
 
     response = Response("Tokens refreshed.", status_code=200)
@@ -731,4 +754,20 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
         raise AuthenticationRequired("Not authenticated")
 
     activity_log.record(user.id)
+    return _user_response(user)
+
+
+@router.post("/v1/auth/google/connect", response_model=UserResponse)
+async def connect_google(
+    payload: MobileTokenRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+) -> UserResponse:
+    """Add Google to the signed-in account, from the app."""
+    identity = _verified_google_identity(payload.id_token)
+    user = await db.get(User, uuid.UUID(current_user.id))
+    if user is None:
+        raise AuthenticationRequired("Not authenticated")
+    await sign_in.connect(db, user, identity)
+    logger.info("Google connected", extra={"event": "auth.google.connected", "user_id": str(user.id)})
     return _user_response(user)

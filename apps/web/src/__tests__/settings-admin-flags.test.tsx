@@ -16,6 +16,7 @@ const mockList = jest.fn();
 const mockSet = jest.fn();
 jest.mock("@/lib/api", () => ({
   api: {
+    auth: { options: jest.fn().mockResolvedValue({ apple: false }) },
     users: { updatePreferences: jest.fn() },
     featureFlags: {
       list: (...args: unknown[]) => mockList(...args),

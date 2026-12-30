@@ -35,12 +35,12 @@ These can stop a release, so settle them before the rest.
   left out on December 28, 2026 because ITA Matrix was for personal use only.
   SearchApi prices them now, like every other trip, so the question about rights
   to the prices covers them too.
-- [ ] **Sign in with Apple.** Google is the only way in.
+- [ ] **Sign in with Apple.** Built for iPhone and the website, with token
+  revocation on account deletion. Left: the key in the production settings, one
+  build with the new permission (see `docs/mobile-cicd.md`), and a try on a phone.
   [Guideline 4.8](https://developer.apple.com/app-store/review/guidelines/)
   requires a second login service that collects only name and email, lets people
   hide their email and does not track them for ads. Sign in with Apple meets it.
-  Account deletion must then also revoke the Apple token. The website needs the
-  same button, so someone who signs up on iPhone can sign in there.
 - [ ] **Permission before AI chat.**
   [Guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/)
   requires explicit permission before personal data goes to third-party AI, and

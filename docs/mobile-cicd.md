@@ -53,6 +53,10 @@ auto-initialize the remote build number / `versionCode` on either platform, so
 Android (built only in CI) needs no equivalent step. To seed either explicitly,
 use `pnpm dlx eas-cli build:version:set`.
 
+Run the same command once after a permission (an Apple "capability") is added to
+the app, such as Sign in with Apple: the saved provisioning profile doesn't have
+it, and a CI build can't make a new one.
+
 ## 2. Confirm bundle ids match store records
 
 The prod domain and all three Google OAuth client IDs are already configured in

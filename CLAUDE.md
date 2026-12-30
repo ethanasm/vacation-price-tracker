@@ -30,7 +30,7 @@ monitor price fluctuations and get notified when costs drop below custom thresho
 - **Mobile:** Expo SDK 58 + Expo Router (`apps/mobile`) — iOS + Android.
 - **Backend:** FastAPI (Python 3.12), SQLModel/PostgreSQL — owns the DB (`apps/api`)
 - **Orchestration:** Temporal SDK for Python (`apps/worker`)
-- **Auth:** Google OAuth 2.0 only (no local passwords)
+- **Auth:** Google and Apple sign-in (no local passwords); one account can have both
 - **LLM:** Groq (GPT OSS 120B) with MCP tool integration
 
 ## Cross-platform parity
@@ -511,7 +511,8 @@ outside the `creating-prs` skill too.
   `pnpm prod:query` (admin SQL). Prod debugging:
   `.claude/skills/debugging-prod/SKILL.md`.
 - **OAuth ingress:** the server opens no web ports — a Cloudflare Tunnel
-  fronts ingress; the Google callback is `https://<domain>/v1/auth/google/callback`
+  fronts ingress; the callbacks are `https://<domain>/v1/auth/google/callback`
+  and `.../v1/auth/apple/callback`
   (see `apps/api/CLAUDE.md`).
 - **Mobile:** built and released via **EAS**. `mobile-deploy.yml` (P4) does
   continuous **OTA** (JS-only) updates to the `preview` channel plus an

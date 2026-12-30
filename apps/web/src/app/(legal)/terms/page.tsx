@@ -56,7 +56,7 @@ export default function TermsPage() {
       <h2>Your account</h2>
       <ul>
         <li>
-          You sign in with Google. Keep that account secure: anyone who can use it can use your
+          You sign in with Google or Apple. Keep that account secure: anyone who can use it can use your
           Vacation Price Tracker account.
         </li>
         <li>Sign-in may be limited to invited accounts.</li>

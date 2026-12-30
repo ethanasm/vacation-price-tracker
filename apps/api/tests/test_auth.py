@@ -31,6 +31,7 @@ def _make_request(path: str, method: str = "GET", cookies: dict[str, str] | None
         "path": path,
         "headers": headers,
         "query_string": b"",
+        "session": {},
     }
     return Request(scope)
 

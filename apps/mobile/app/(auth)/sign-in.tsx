@@ -1,44 +1,43 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
-import { useAuth } from '@/lib/auth';
-import { GOOGLE_G } from '@/lib/brand/google-g';
+import { useAuth, type SignInProvider } from '@/lib/auth';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
-
-/** Original 4-color Google "G" mark drawn from four quarter-arc paths. */
-function GoogleGlyph(): React.JSX.Element {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 48 48" accessibilityRole="image">
-      <Path
-        fill={GOOGLE_G.blue}
-        d="M47.5 24.5c0-1.6-.14-3.16-.41-4.66H24v9.42h13.2c-.57 3.06-2.3 5.66-4.9 7.4v6.14h7.92C44.86 38.6 47.5 32.1 47.5 24.5z"
-      />
-      <Path
-        fill={GOOGLE_G.green}
-        d="M24 48c6.6 0 12.14-2.18 16.18-5.92l-7.92-6.14c-2.2 1.48-5.02 2.36-8.26 2.36-6.36 0-11.74-4.3-13.66-10.08H2.16v6.34C6.18 42.62 14.42 48 24 48z"
-      />
-      <Path
-        fill={GOOGLE_G.yellow}
-        d="M10.34 28.22c-.5-1.48-.78-3.06-.78-4.72s.28-3.24.78-4.72v-6.34H2.16A23.96 23.96 0 0 0 0 23.5c0 3.86.92 7.52 2.16 10.86l8.18-6.14z"
-      />
-      <Path
-        fill={GOOGLE_G.red}
-        d="M24 9.5c3.6 0 6.82 1.24 9.36 3.66l7.02-7.02C36.14 2.16 30.6 0 24 0 14.42 0 6.18 5.38 2.16 13.5l8.18 6.34C12.26 13.8 17.64 9.5 24 9.5z"
-      />
-    </Svg>
-  );
-}
+import { PROVIDER_MARKS, PROVIDER_NAMES } from '@/components/provider-marks';
 
 /** Headline size per width class (wf.css `.signin h1`: 44, 64, 80). */
 const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as const;
 
+/** Asked when no account uses this sign-in, so nobody ends up with two by accident. Web twin: /new-account. */
+function newAccountText(provider: SignInProvider, email: string | null, canSwitch: boolean): string {
+  const name = PROVIDER_NAMES[provider];
+  const other = PROVIDER_NAMES[provider === 'google' ? 'apple' : 'google'];
+  const found = `No account uses ${email ?? `this ${name} sign-in`} yet.`;
+  return canSwitch
+    ? `${found} If you already use Price Tracker with ${other}, sign in with that instead. We'll add ${name} to your account, so either one opens it.`
+    : `${found} If you already use Price Tracker with ${other}, open it there first and connect ${name} in Settings.`;
+}
+
 export default function SignInScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const { signIn, isSigningIn, error } = useAuth();
+  const { signIn, isSigningIn, error, appleAvailable, asking, createAccount, signInInstead, dismissAsking } = useAuth();
+  // Which button shows the spinner.
+  const [pressed, setPressed] = React.useState<SignInProvider | 'create'>('google');
+  const press = (button: SignInProvider | 'create', action: () => Promise<void>): Promise<void> => {
+    setPressed(button);
+    return action();
+  };
+  const other: SignInProvider = asking?.provider === 'google' ? 'apple' : 'google';
+  // The card's words change in place, which VoiceOver doesn't notice.
+  React.useEffect(() => {
+    if (!asking || Platform.OS !== 'ios') return;
+    AccessibilityInfo.announceForAccessibility(
+      `Create a new account? ${newAccountText(asking.provider, asking.email, appleAvailable)}`,
+    );
+  }, [asking, appleAvailable]);
   const c = tokens.color;
   const split = widthClass === 'expanded' || widthClass === 'wide';
   const gutter = PAGE_GUTTER[widthClass];
@@ -98,9 +97,13 @@ export default function SignInScreen(): React.JSX.Element {
               { backgroundColor: c.paper, borderColor: c.signInk, borderRadius: tokens.radius.panel },
             ]}
           >
-            <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 22 }}>Ready to get started?</Text>
+            <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 22 }}>
+              {asking ? 'Create a new account?' : 'Ready to get started?'}
+            </Text>
             <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 15, lineHeight: 21, marginTop: 4, marginBottom: 16 }}>
-              Sign in to create your first trip and start tracking prices.
+              {asking
+                ? newAccountText(asking.provider, asking.email, appleAvailable)
+                : 'Sign in to create your first trip and start tracking prices.'}
             </Text>
             {error ? (
               <View
@@ -111,24 +114,59 @@ export default function SignInScreen(): React.JSX.Element {
                 <Text style={{ flex: 1, color: c.signInk, fontFamily: tokens.font[700], fontSize: 14.5 }}>{error}</Text>
               </View>
             ) : null}
-            <View style={styles.buttonRow}>
-              <Button
-                label="Continue with Google"
-                variant="secondary"
-                onPress={() => void signIn()}
-                loading={isSigningIn}
-                testID="sign-in-google-button"
-                accessibilityLabel="Continue with Google"
-              />
-              {isSigningIn ? null : (
-                <View style={styles.glyph} pointerEvents="none">
-                  <GoogleGlyph />
-                </View>
+            <View style={styles.buttons}>
+              {asking ? (
+                <>
+                  <Button
+                    label="Create a new account"
+                    onPress={() => void press('create', createAccount)}
+                    loading={isSigningIn && pressed === 'create'}
+                    disabled={isSigningIn}
+                    testID="new-account-create"
+                  />
+                  {appleAvailable ? (
+                    <Button
+                      label={`Sign in with ${PROVIDER_NAMES[other]} instead`}
+                      variant="secondary"
+                      icon={PROVIDER_MARKS[other]}
+                      onPress={() => void press(other, signInInstead)}
+                      loading={isSigningIn && pressed === other}
+                      disabled={isSigningIn}
+                      testID="new-account-other"
+                    />
+                  ) : null}
+                  <Button label="Back" variant="quiet" onPress={dismissAsking} disabled={isSigningIn} testID="new-account-back" />
+                </>
+              ) : (
+                <>
+                  <Button
+                    label="Continue with Google"
+                    variant="secondary"
+                    icon={PROVIDER_MARKS.google}
+                    onPress={() => void press('google', () => signIn('google'))}
+                    loading={isSigningIn && pressed === 'google'}
+                    disabled={isSigningIn}
+                    testID="sign-in-google-button"
+                  />
+                  {appleAvailable ? (
+                    <Button
+                      label="Continue with Apple"
+                      variant="secondary"
+                      icon={PROVIDER_MARKS.apple}
+                      onPress={() => void press('apple', () => signIn('apple'))}
+                      loading={isSigningIn && pressed === 'apple'}
+                      disabled={isSigningIn}
+                      testID="sign-in-apple-button"
+                    />
+                  ) : null}
+                </>
               )}
             </View>
-            <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 12 }}>
-              We never store passwords.
-            </Text>
+            {asking ? null : (
+              <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 12 }}>
+                We never store passwords.
+              </Text>
+            )}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -149,13 +187,5 @@ const styles = StyleSheet.create({
   card: { width: '100%', maxWidth: 440, borderWidth: 2, padding: 22 },
   cardSplit: { flex: 0.9 },
   alert: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderWidth: 2, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 14 },
-  buttonRow: { justifyContent: 'center' },
-  glyph: {
-    position: 'absolute',
-    left: 18,
-    top: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  buttons: { gap: 10 },
 });

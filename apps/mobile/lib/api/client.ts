@@ -100,6 +100,8 @@ export interface ApiClient {
   ): Promise<Response>;
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
+  /** Add Google or Apple to the signed-in account. 409 when it opens another one. */
+  connectSignIn(proof: { provider: 'google'; idToken: string } | { provider: 'apple'; code: string }): Promise<UserResponse>;
   getFeatures(): Promise<{ multi_city_trips: boolean }>;
   /** Save the hotel the trip is priced by (an offer's stable_key), or null to track the cheapest. */
   pickHotel(tripId: string, key: string | null): Promise<TripDetailResponse>;
@@ -451,6 +453,14 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       return requestJson<UserResponse>('/v1/auth/me', {
         method: 'GET',
         headers: buildHeaders(),
+      });
+    },
+
+    async connectSignIn(proof) {
+      return requestJson<UserResponse>(`/v1/auth/${proof.provider}/connect`, {
+        method: 'POST',
+        headers: buildHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify(proof.provider === 'google' ? { id_token: proof.idToken } : { code: proof.code }),
       });
     },
 

@@ -47,7 +47,7 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 | Worker (`apps/worker`) | Temporal SDK for Python |
 | Storage | PostgreSQL (trips and price history), Redis (idempotency keys, rate limits, spend counters, sessions) |
 | Assistant | Groq (GPT OSS 120B) calling the app's own tools |
-| Sign-in | Google OAuth 2.0 only, no local passwords |
+| Sign-in | Google or Apple, no local passwords |
 | Delivery | Resend (email), Expo Push (iOS) |
 | Logs | Structured logs to stdout, shipped to Axiom when configured |
 | Tests and quality | pytest, Jest, Playwright, Maestro, Ruff, Biome, SonarCloud |

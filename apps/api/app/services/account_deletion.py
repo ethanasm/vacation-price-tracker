@@ -31,6 +31,7 @@ import uuid
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import apple_auth
 from app.core.cache_keys import CacheKeys
 from app.db.redis import redis_client
 from app.db.temporal import get_temporal_client
@@ -192,7 +193,10 @@ async def cancel_user_workflows(trip_ids: list[uuid.UUID], refresh_group_id: str
 
 async def delete_account(db: AsyncSession, user_id: uuid.UUID) -> None:
     """Permanently delete a user: database rows, Redis sessions and caches, in-flight workflows."""
+    apple = (await db.execute(select(User.apple_sub, User.apple_tokens).where(User.id == user_id))).first()
     trip_ids = await delete_user_rows(db, user_id)
+    if apple is not None and apple.apple_sub:
+        await apple_auth.revoke(apple.apple_tokens, str(user_id))
     refresh_group_id = await purge_user_redis(user_id, trip_ids)
     cancelled = await cancel_user_workflows(trip_ids, refresh_group_id)
     logger.info(

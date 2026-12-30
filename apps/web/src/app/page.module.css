@@ -109,7 +109,17 @@
   color: var(--wf-muted);
 }
 
-.card .google {
+.card .failed {
+  color: inherit;
+  font-weight: 700;
+}
+
+.providers {
+  display: grid;
+  gap: 10px;
+}
+
+.card .provider {
   width: 100%;
   white-space: normal;
   text-align: center;

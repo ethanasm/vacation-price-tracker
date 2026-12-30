@@ -1,6 +1,5 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
-import type { LucideIcon } from '@/lib/icons';
 import { useTheme, type Tokens } from '@/lib/theme';
 import { useOnSign } from './sign-band';
 
@@ -54,7 +53,8 @@ export function Button({
   label: string;
   onPress: () => void;
   variant?: ButtonVariant;
-  icon?: LucideIcon;
+  /** A Lucide icon, or a brand mark that ignores `color`. */
+  icon?: React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
   loading?: boolean;
   disabled?: boolean;
   testID?: string;

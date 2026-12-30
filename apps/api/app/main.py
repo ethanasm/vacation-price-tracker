@@ -39,6 +39,7 @@ from app.middleware.security_headers import security_headers_middleware
 from app.routers import (
     account,
     admin,
+    apple_auth,
     auth,
     booking,
     chat,
@@ -182,6 +183,7 @@ app.include_router(notifications.router)
 app.include_router(device_tokens.router)
 app.include_router(users.router)
 app.include_router(account.router)
+app.include_router(apple_auth.router)
 app.include_router(telemetry.router)
 app.include_router(admin.router)
 app.include_router(feature_flags.router)

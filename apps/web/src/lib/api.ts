@@ -10,6 +10,7 @@
 // =============================================================================
 export type {
   UserResponse as User,
+  NewAccountInfo,
   FeatureFlagItem,
   UserAccessItem,
   UserAccessResponse,
@@ -58,6 +59,8 @@ export type {
 
 import type {
   UserResponse,
+  SignInOptions,
+  NewAccountInfo,
   FeatureFlagItem as GeneratedFeatureFlagItem,
   FeatureFlagsResponse as GeneratedFeatureFlagsResponse,
   UserAccessItem as GeneratedUserAccessItem,
@@ -468,6 +471,32 @@ export const api = {
       }
 
       return response.json();
+    },
+
+    /** Ways to sign in besides Google. Needs no sign-in. */
+    async options(): Promise<SignInOptions> {
+      const response = await fetch(`${API_BASE_URL}/v1/auth/options`);
+      if (!response.ok) throw new ApiError(response.status, "Failed to load sign-in options");
+      return response.json();
+    },
+
+    /** The sign-in that no account uses yet. 404 once it is answered or too old. */
+    async newAccount(): Promise<NewAccountInfo> {
+      const response = await fetch(`${API_BASE_URL}/v1/auth/new-account`, { credentials: "include" });
+      if (!response.ok) throw new ApiError(response.status, "Failed to load the sign-in");
+      return response.json();
+    },
+
+    /** Create an account for it, and sign in. */
+    async createAccount(): Promise<void> {
+      const response = await fetch(
+        `${API_BASE_URL}/v1/auth/new-account`,
+        withCsrfHeaders({ method: "POST", credentials: "include" }),
+      );
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to create the account", error.detail);
+      }
     },
 
     /**

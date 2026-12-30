@@ -4,6 +4,8 @@
  * matching FastAPI endpoint. Keep this file and the P5 endpoint in lockstep.
  */
 
+export type SignInProvider = 'google' | 'apple';
+
 export interface SessionUser {
   id: string;
   email: string;
@@ -19,6 +21,8 @@ export interface SessionData {
 /** Request body the device POSTs to /v1/auth/mobile-token. */
 export interface MobileTokenRequest {
   id_token: string;
+  /** Answer 409 `no-account-yet` instead of creating an account. */
+  ask_new?: boolean;
 }
 
 /** Success (200) body the endpoint must return. */
