@@ -219,7 +219,8 @@ async def _only_picks_changed(trip: TripDetails, ticket_id: str, picks_key: str)
     """Whether the ticket's last check answered the same search for other picks.
 
     That is how a check started by a new pick looks. The daily check, a refresh
-    and an edit of the search ask for everything again.
+    and an edit of the search ask for everything again, unless the pick's own
+    check was never saved: then the next one follows the pick.
     """
     try:
         async with AsyncSessionLocal() as session:

@@ -5,8 +5,10 @@ import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import httpx
 import pytest
-from app.clients.searchapi import FlightList, SearchApiTransientError
+from app.clients.searchapi import FlightList, SearchApiRateLimitError, SearchApiTransientError
+from app.core import spend
 from app.core.errors import GlobalBudgetExceeded
 from app.services.flight_memory import RECENT, FlightMemory
 from app.services.searchapi_pricing import price_ticket
@@ -20,7 +22,6 @@ PICKS = [key(0, "UA1"), key(1, "UA9")]
 class Redis:
     def __init__(self) -> None:
         self.keys: dict[str, str] = {}
-        self.tokens: dict[str, dict[str, str]] = {}
         self.down = False
 
     def _check(self) -> None:
@@ -33,18 +34,17 @@ class Redis:
 
     async def set(self, name, value, ex):
         self._check()
-        assert ex == 3600
+        assert ex == (3 * 86400 if ":tokens:" in name else 3600)
         self.keys[name] = value
 
-    async def hmget(self, name, fields):
+    async def mget(self, names):
         self._check()
-        return [self.tokens.get(name, {}).get(field) for field in fields]
+        return [self.keys.get(name) for name in names]
 
-    async def hset(self, name, mapping):
-        self.tokens.setdefault(name, {}).update(mapping)
 
-    async def expire(self, name, seconds):
-        assert name in self.tokens and seconds == 3 * 86400
+def age_tokens(redis, mark: str) -> None:
+    for name in [name for name in redis.keys if ":tokens:" in name]:
+        redis.keys[name] = json.dumps({flight: mark + token for flight, token in json.loads(redis.keys[name]).items()})
 
 
 async def check(google, redis, picks=PICKS, **ages):
@@ -117,8 +117,7 @@ async def test_a_pick_no_longer_listed_is_not_found_and_what_was_asked_ahead_sto
 async def test_a_kept_token_that_stopped_working_is_replaced(empty):
     google, redis = Google(dict(FARES)), Redis()
     await check(google, redis)
-    [kept] = redis.tokens.values()
-    kept.update({field: f"old:{token}" for field, token in kept.items()})
+    age_tokens(redis, "old:")
     real_list, real_sellers = google.list_flights, google.list_sellers
 
     def refuse(real):
@@ -143,7 +142,9 @@ async def test_recent_lists_are_reused_only_when_allowed_and_young():
     assert (priced.price.price, asked, memory.reused) == (950, 1, 2)
     _, memory, asked = await check(google, redis, lists=RECENT, sellers=RECENT)
     assert (asked, memory.reused) == (0, 3)
-    for name, saved in redis.keys.items():
+    for name, saved in list(redis.keys.items()):
+        if ":tokens:" in name:
+            continue
         at = (datetime.now(UTC) - RECENT - timedelta(minutes=1)).isoformat()
         redis.keys[name] = json.dumps({**json.loads(saved), "at": at})
     _, memory, asked = await check(google, redis, lists=RECENT, sellers=RECENT)
@@ -156,9 +157,8 @@ async def test_an_answer_that_is_not_believed_is_asked_again_not_remembered():
     priced, _, asked = await check(google, redis)
     assert (priced.price.price, asked) == (950, 5)
     google.wrong = [5000]
-    memory = FlightMemory(google, redis, query(2))
     await check(google, redis, [key(0, "UA2"), key(1, "UA8")])
-    priced, memory, _ = await check(google, redis, [key(0, "UA2"), key(1, "UA9")], lists=RECENT)
+    priced, _, _ = await check(google, redis, [key(0, "UA2"), key(1, "UA9")], lists=RECENT)
     assert priced.price.price == Decimal(710)
 
 
@@ -187,3 +187,79 @@ async def test_a_spent_budget_stops_the_check():
     google.list_sellers = spent  # type: ignore[method-assign]
     with pytest.raises(GlobalBudgetExceeded):
         await check(google, redis)
+
+
+@pytest.mark.parametrize("wrong", ["list", "sellers"])
+async def test_a_kept_token_that_answers_for_other_flights_is_replaced(wrong):
+    google, redis = Google(dict(FARES)), Redis()
+    await check(google, redis)
+    age_tokens(redis, "old:")
+    real_list, real_sellers = google.list_flights, google.list_sellers
+
+    async def lists(query, token=None):
+        old = token and token.startswith("old:")
+        # The first flights again, not the ones that follow.
+        return await real_list(query, (None if wrong == "list" else token[4:]) if old else token)
+
+    async def sellers(query, token):
+        old = token.startswith("old:")
+        return await real_sellers(query, ("UA2/UA8" if wrong == "sellers" else token[4:]) if old else token)
+
+    google.list_flights, google.list_sellers = lists, sellers  # type: ignore[method-assign]
+    priced, _, asked = await check(google, redis)
+    assert (priced.price.price, asked) == (950, 4)
+    # The wrong answer was not kept.
+    priced, memory, asked = await check(google, redis, lists=RECENT, sellers=RECENT)
+    assert (priced.price.price, asked, memory.reused) == (950, 0, 3)
+
+
+async def test_no_searches_left_or_no_answer_is_not_asked_again():
+    google, redis = Google(dict(FARES)), Redis()
+    await check(google, redis)
+    silent = SearchApiTransientError("did not answer")
+    silent.__cause__ = httpx.ReadTimeout("slow")
+    for error in (SearchApiRateLimitError("none left"), silent):
+        asked = []
+
+        async def fail(_query, token, error=error, asked=asked):
+            asked.append(token)
+            raise error
+
+        google.list_sellers = fail  # type: ignore[method-assign]
+        with pytest.raises(type(error)):
+            await check(google, redis)
+        assert len(asked) == 1
+
+
+async def test_a_budget_stop_leaves_no_lookup_running():
+    google = Google({"UA1/UA7": 900, "UA1/UA8": 910, "UA1/UA9": 920}, discount=100)
+    real, finished = google.list_sellers, []
+
+    async def lookup(query, token):
+        if token == "UA1/UA8":
+            raise GlobalBudgetExceeded("spent")
+        await asyncio.sleep(0.01)
+        finished.append(token)
+        return await real(query, token)
+
+    google.list_sellers = lookup  # type: ignore[method-assign]
+    with pytest.raises(GlobalBudgetExceeded):
+        await price_ticket(google, query(2), [None, None], positions=[0, 1])
+    assert finished == ["UA1/UA7", "UA1/UA9"]
+
+
+async def test_a_cancelled_search_stays_charged():
+    subject = spend.Subject(user_id="u", exempt=False)
+
+    async def sent():
+        with spend.bill_to(subject):
+            async with spend.paid_call(spend.SEARCHAPI):
+                await asyncio.sleep(10)
+
+    before = await spend.searches_remaining(subject)
+    task = asyncio.create_task(sent())
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert await spend.searches_remaining(subject) == before - 1

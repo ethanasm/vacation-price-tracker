@@ -140,15 +140,23 @@ async def list_leg(client: FlightSource, query: FlightQuery, chosen: Sequence[st
     return Step(list(options.values()), tokens, found.lowest, found.airline_names)
 
 
-def _check_flights(sellers: SellerList, keys: Sequence[str]) -> None:
-    """Raise unless the sellers' answer names exactly the flights in ``keys`` (it may name none)."""
+def names_flights(sellers: SellerList, keys: Sequence[str]) -> bool:
+    """Whether a sellers' answer is about exactly the flights in ``keys`` (it may name none)."""
     named = [segment.designator for segment in sellers.segments]
     asked = [flight for key in keys for flight in key.partition(":")[2].split(",")]
     days = {segment.departure[:10] for segment in sellers.segments if segment.departure}
-    if named and (named != asked or (days and not {key.partition(":")[0] for key in keys} <= days)):
+    return not named or (named == asked and (not days or {key.partition(":")[0] for key in keys} <= days))
+
+
+def _check_flights(sellers: SellerList, keys: Sequence[str]) -> None:
+    if not names_flights(sellers, keys):
         logger.warning(
             "Sellers were listed for other flights than the ones asked about",
-            extra={"event": "searchapi.sellers_mismatch", "asked": asked, "named": named},
+            extra={
+                "event": "searchapi.sellers_mismatch",
+                "asked": list(keys),
+                "named": [segment.designator for segment in sellers.segments],
+            },
         )
         raise SearchApiMismatch("SearchApi listed sellers for other flights")
 
@@ -211,7 +219,12 @@ async def _look_up(
     settled = first.price if isinstance(first, FareChoice) else None
     # Listed prices only rise, and a fare is hardly ever under its listed price.
     rest = [o for o in candidates[1:] if settled is None or Decimal(o["price"]) < settled]
-    return found + list(await asyncio.gather(*(ask(option) for option in rest)))
+    answers = await asyncio.gather(*(ask(option) for option in rest), return_exceptions=True)
+    for answer in answers:  # Raised only now, so no lookup is left running.
+        if isinstance(answer, BaseException):
+            raise answer
+        found.append(answer)
+    return found
 
 
 async def _choose_ticket(

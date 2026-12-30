@@ -367,8 +367,9 @@ The env knobs are all in `.env.example`.
   picked flights asks for its lists and its sellers at the same time (tokens 18
   hours old gave live prices, tried 2026-12-30). It keeps answers for an hour: a
   check after a new pick reuses the lists, never the sellers; the sweep reuses
-  both. A refresh and the daily check reuse nothing. A token that stops working is
-  replaced by a new one, at the cost of a search.
+  both. A refresh and the daily check reuse nothing. A kept token that brings
+  nothing, an error or other flights is replaced by a new one, which costs that
+  search and its retries.
 - **`searchapi.request.timed`** logs `duration_ms`, `step` (`first_list`,
   `next_flights`, `sellers`) and `answered` for every request.
 - **Prices are for the whole party and the whole ticket.** Don't multiply by adults.

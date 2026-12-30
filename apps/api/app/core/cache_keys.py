@@ -81,9 +81,9 @@ class CacheKeys:
         return f"flights:answer:{search}:{kind}:{flights}"
 
     @staticmethod
-    def flight_tokens(search: str) -> str:
-        """Hash of chosen flights to the token that asks what follows them."""
-        return f"flights:tokens:{search}"
+    def flight_tokens(search: str, flights: str) -> str:
+        """The tokens of one list, the one after ``flights``: each listed flight to what asks for more about it."""
+        return f"flights:tokens:{search}:{flights}"
 
     @staticmethod
     def spend_ledger(day: str) -> str:

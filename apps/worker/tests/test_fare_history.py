@@ -36,14 +36,8 @@ class FakeRedis:
     async def get(self, key):
         return self.keys.get(key)
 
-    async def hmget(self, name, fields):
-        return [self.keys.get(name, {}).get(field) for field in fields]
-
-    async def hset(self, name, mapping):
-        self.keys.setdefault(name, {}).update(mapping)
-
-    async def expire(self, name, seconds):
-        return name in self.keys
+    async def mget(self, names):
+        return [self.keys.get(name) for name in names]
 
 
 @pytest.fixture

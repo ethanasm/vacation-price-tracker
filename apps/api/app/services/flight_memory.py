@@ -26,11 +26,19 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 from pydantic import TypeAdapter
 
-from app.clients.searchapi import FlightList, FlightQuery, SearchApiError, SellerList
+from app.clients.searchapi import (
+    FlightList,
+    FlightQuery,
+    SearchApiError,
+    SearchApiNotConfigured,
+    SearchApiRateLimitError,
+    SellerList,
+)
 from app.core.cache_keys import CacheKeys, CacheTTL
-from app.services.searchapi_pricing import FlightSource, itinerary_key
+from app.services.searchapi_pricing import FlightSource, itinerary_key, names_flights
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +52,19 @@ _LISTS: TypeAdapter[FlightList] = TypeAdapter(FlightList)
 _SELLERS: TypeAdapter[SellerList] = TypeAdapter(SellerList)
 
 
-class NothingListed(SearchApiError):
-    """A kept token brought no flights or no sellers: it may be out of date."""
+class TokenOutOfDate(SearchApiError):
+    """A kept token brought nothing, or an answer about other flights."""
+
+
+def _worth_a_new_token(exc: SearchApiError) -> bool:
+    """Whether the kept token may be at fault. It is not when nothing got through or no searches are left."""
+    return not isinstance(exc, SearchApiRateLimitError | SearchApiNotConfigured) and not isinstance(
+        exc.__cause__, httpx.HTTPError
+    )
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256("|".join(path).encode()).hexdigest()[:32]
 
 
 class FlightMemory:
@@ -98,6 +117,8 @@ class FlightMemory:
             try:
                 return await ahead
             except SearchApiError as exc:
+                if not _worth_a_new_token(exc):
+                    raise
                 logger.info(
                     "A search with a kept token failed; asking with a new one",
                     extra={"event": "searchapi.look_ahead.failed", "kind": kind, "error_type": type(exc).__name__},
@@ -112,14 +133,21 @@ class FlightMemory:
         found: FlightList | SellerList
         if kind == "list":
             found = await self._client.list_flights(self._query, token)
-            if found.itineraries:
+            if self._answers(path, found):
                 await self._keep(kind, path, _LISTS.dump_json(found).decode(), self._learn(path, found))
         else:
             assert token is not None
             found = await self._client.list_sellers(self._query, token)
-            if found.fares:
+            if self._answers(path, found):
                 await self._keep(kind, path, _SELLERS.dump_json(found).decode(), {})
         return found
+
+    def _answers(self, path: Path, found: FlightList | SellerList) -> bool:
+        """Whether an answer is about the flights asked for, by the checks the walk makes, and not empty."""
+        if isinstance(found, SellerList):
+            return bool(found.fares) and names_flights(found, path)
+        day = self._query.slices[len(path)].depart_date
+        return any((itinerary_key(i) or "").startswith(day) for i in found.itineraries)
 
     # -- asking ahead -------------------------------------------------------
 
@@ -137,7 +165,8 @@ class FlightMemory:
         if not paths:
             return
         try:
-            kept = await self._redis.hmget(CacheKeys.flight_tokens(self._search), ["|".join(path) for path in paths])
+            lists = await self._redis.mget([CacheKeys.flight_tokens(self._search, _digest(path[:-1])) for path in paths])
+            kept = [json.loads(tokens).get(path[-1]) if tokens else None for path, tokens in zip(paths, lists, strict=True)]
         except Exception as exc:  # noqa: BLE001 - the memory is an optimization
             self._log_redis("read", exc)
             return
@@ -151,8 +180,8 @@ class FlightMemory:
         if known is not None:
             return known
         found = await self._ask(kind, path, token)
-        if not (found.itineraries if kind == "list" else found.fares):
-            raise NothingListed("A kept token brought nothing")
+        if not self._answers(path, found):
+            raise TokenOutOfDate("A kept token did not bring the flights asked for")
         return found
 
     async def close(self) -> None:
@@ -166,19 +195,18 @@ class FlightMemory:
     # -- Redis --------------------------------------------------------------
 
     def _learn(self, path: Path, found: FlightList) -> dict[str, str]:
-        """Note which flights each listed token stands for; the same as Redis fields."""
+        """Note which flights each listed token stands for; returns the tokens by the flight they add."""
         tokens: dict[str, str] = {}
         # Lowest price last: a flight listed twice keeps its cheaper token, as the walk does.
         for itinerary in sorted(found.itineraries, key=lambda i: (i.price is None, i.price or 0), reverse=True):
             key = itinerary_key(itinerary)
             if key is not None and itinerary.token is not None:
                 self._paths[itinerary.token] = (*path, key)
-                tokens["|".join((*path, key))] = itinerary.token
+                tokens[key] = itinerary.token
         return tokens
 
     def _key(self, kind: str, path: Path) -> str:
-        flights = hashlib.sha256("|".join(path).encode()).hexdigest()[:32]
-        return CacheKeys.flight_answer(self._search, kind, flights)
+        return CacheKeys.flight_answer(self._search, kind, _digest(path))
 
     async def _recall(self, kind: str, path: Path) -> Any | None:
         age = self._lists_age if kind == "list" else self._sellers_age
@@ -205,9 +233,8 @@ class FlightMemory:
         try:
             await self._redis.set(self._key(kind, path), entry, ex=CacheTTL.FLIGHT_ANSWER)
             if tokens:
-                name = CacheKeys.flight_tokens(self._search)
-                await self._redis.hset(name, mapping=tokens)
-                await self._redis.expire(name, CacheTTL.FLIGHT_TOKENS)
+                name = CacheKeys.flight_tokens(self._search, _digest(path))
+                await self._redis.set(name, json.dumps(tokens), ex=CacheTTL.FLIGHT_TOKENS)
         except Exception as exc:  # noqa: BLE001 - the memory is an optimization
             self._log_redis("write", exc)
 
