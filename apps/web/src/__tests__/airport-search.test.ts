@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { airports } from "../data/airports";
 import { BUSIEST_AIRPORTS, COUNTRY_NAMES, PLACES } from "../data/places";
 import { findAirportByCode, searchAirports } from "../lib/airport-search";
@@ -15,6 +17,25 @@ const FIRST: [string, string[]][] = [
   ["portland", ["PDX", "PWM"]],
   ["uk", ["LHR"]],
   ["og", ["OGG"]],
+  ["sydney", ["SYD"]],
+  ["manchester", ["MAN", "MHT"]],
+  ["athens", ["ATH"]],
+  ["florence", ["FLR"]],
+  ["naples", ["NAP"]],
+  ["bucharest", ["OTP"]],
+  ["dallas", ["DFW", "DAL"]],
+  ["hobart", ["HBA"]],
+  ["san jose", ["SJC", "SJO"]],
+  ["mexico city", ["MEX"]],
+  ["nagoya", ["NGO"]],
+  ["tromso", ["TOS"]],
+  ["wroclaw", ["WRO"]],
+  ["michigan", ["DTW"]],
+  ["virginia", ["IAD", "DCA"]],
+  ["ohio", ["CMH", "CLE"]],
+  ["usa", ["ATL"]],
+  ["russia", ["SVO", "LED"]],
+  ["London, United Kingdom", ["LHR", "LGW"]],
 ];
 
 describe("searchAirports", () => {
@@ -41,5 +62,24 @@ describe("findAirportByCode", () => {
     expect(findAirportByCode(" muc ")?.city).toBe("Munich");
     expect(findAirportByCode("MU")).toBeNull();
     expect(findAirportByCode("ZZZ")).toBeNull();
+  });
+});
+
+describe("the iOS copy", () => {
+  // The two apps share no package, so each has its own file. Only quotes, imports and header comments differ.
+  const read = (path: string) => {
+    const text = readFileSync(join(__dirname, "../../..", path), "utf8");
+    return text
+      .replace(/^\/\*\*[\s\S]*?\*\/\n/, "")
+      .replace(/^import .*$/gm, "")
+      .replace(/['"]/g, "'")
+      .trim();
+  };
+
+  it.each([
+    ["web/src/data/places.ts", "mobile/lib/places-data.ts"],
+    ["web/src/lib/airport-search.ts", "mobile/lib/locations.ts"],
+  ])("%s says the same as %s", (web, mobile) => {
+    expect(read(web)).toBe(read(mobile));
   });
 });

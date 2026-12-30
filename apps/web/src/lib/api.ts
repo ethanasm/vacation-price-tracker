@@ -162,9 +162,6 @@ function problemError(response: Response, body: Record<string, unknown>, fallbac
 // Extended types for UI features (not in OpenAPI spec yet)
 // =============================================================================
 
-// Location result for airport autocomplete
-// Uses static airport data instead of API
-
 // Flight offer from search results (Phase 2+ feature)
 export interface FlightOffer {
   id: string;

@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { AirportAutocomplete } from "../components/trip-form/airport-autocomplete";
 import type { Location } from "../components/trip-form/airport-autocomplete";
 
@@ -188,7 +189,8 @@ describe("AirportAutocomplete", () => {
       expect(screen.getByRole("textbox")).toHaveAccessibleDescription("Munich Airport");
     });
 
-    it("closes the list when focus moves to another field, not into the list", () => {
+    it("closes the list once Tab leaves it", async () => {
+      const user = userEvent.setup();
       defaultProps.searchLocations.mockReturnValue(mockLocations);
       render(
         <>
@@ -196,11 +198,12 @@ describe("AirportAutocomplete", () => {
           <button type="button">Next field</button>
         </>
       );
-      const input = screen.getByPlaceholderText("Search airports...");
-      fireEvent.change(input, { target: { value: "LA" } });
-      fireEvent.blur(input, { relatedTarget: screen.getByRole("button", { name: /LAX/ }) });
-      expect(screen.getByRole("button", { name: /LAX/ })).toBeInTheDocument();
-      fireEvent.blur(input, { relatedTarget: screen.getByRole("button", { name: "Next field" }) });
+      await user.click(screen.getByPlaceholderText("Search airports..."));
+      fireEvent.change(screen.getByPlaceholderText("Search airports..."), { target: { value: "LA" } });
+      await user.tab();
+      expect(screen.getByRole("button", { name: /LAX/ })).toHaveFocus();
+      for (const _ of mockLocations) await user.tab();
+      expect(screen.getByRole("button", { name: "Next field" })).toHaveFocus();
       expect(screen.queryByRole("button", { name: /LAX/ })).not.toBeInTheDocument();
     });
 

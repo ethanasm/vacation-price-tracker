@@ -38,6 +38,8 @@ export function AirportAutocomplete({
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Whether what's in the field was typed as a search, rather than picked or filled in.
+  const searched = useRef(false);
 
   // The airport a full code stands for, said under the field once the list is closed.
   const picked = isOpen ? null : findAirportByCode(value);
@@ -64,6 +66,7 @@ export function AirportAutocomplete({
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = e.target.value;
     onChange(newValue);
+    searched.current = true;
     search(newValue);
   };
 
@@ -72,6 +75,7 @@ export function AirportAutocomplete({
     onSelect?.(location);
     setIsOpen(false);
     setResults([]);
+    searched.current = false;
     inputRef.current?.blur();
   };
 
@@ -117,7 +121,15 @@ export function AirportAutocomplete({
   }, []);
 
   return (
-    <div className={styles.container} ref={containerRef}>
+    <div
+      className={styles.container}
+      ref={containerRef}
+      onBlur={(event) => {
+        // Tabbing on closes the list; focus moving into it does not.
+        const next = event.relatedTarget;
+        if (next && !event.currentTarget.contains(next)) setIsOpen(false);
+      }}
+    >
       <div className={styles.inputWrapper}>
         <Plane
           className={styles.inputIcon}
@@ -129,14 +141,12 @@ export function AirportAutocomplete({
           value={value}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
-          onFocus={() => value.length >= 2 && results.length > 0 && setIsOpen(true)}
-          aria-describedby={picked ? `${id}-airport` : undefined}
-          onBlur={(event) => {
-            // Tabbing on closes the list; focus moving into it does not.
-            const next = event.relatedTarget;
-            if (next && !containerRef.current?.contains(next)) setIsOpen(false);
-            onBlur?.();
+          onFocus={() => {
+            // A picked airport has nothing left to choose; a search that failed says so again.
+            if (value.length >= 2 && searched.current) setIsOpen(true);
           }}
+          aria-describedby={picked ? `${id}-airport` : undefined}
+          onBlur={onBlur}
           placeholder={placeholder}
           disabled={disabled}
           className={styles.input}
@@ -150,13 +160,10 @@ export function AirportAutocomplete({
         </p>
       )}
 
-      {isOpen && results.length === 0 && (
-        <div className={dropdown}>
-          <p role="status" className={styles.empty}>
-            No airport found. Try a city or an airport code.
-          </p>
-        </div>
-      )}
+      {/* Always there, so screen readers announce the text when it comes. */}
+      <p role="status" className={isOpen && results.length === 0 ? `${dropdown} ${styles.empty}` : "sr-only"}>
+        {isOpen && results.length === 0 ? "No airport found. Try a city or an airport code." : ""}
+      </p>
 
       {isOpen && results.length > 0 && (
         <div className={dropdown}>

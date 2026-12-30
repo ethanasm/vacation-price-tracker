@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, Text, TextInput, Pressable, Keyboard, StyleSheet } from 'react-native';
+import { AccessibilityInfo, View, Text, TextInput, Platform, Pressable, Keyboard, StyleSheet } from 'react-native';
 import { Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { searchAirports, findAirportByCode, type LocationResult } from '@/lib/locations';
 
 const MAX_SUGGESTIONS = 5;
+const NO_AIRPORT = 'No airport found. Try a city or an airport code.';
 
 /**
  * Airport typeahead field — the mobile twin of web's AirportAutocomplete.
@@ -67,6 +68,8 @@ export function AirportField({
   const { tokens } = useTheme();
   const [results, setResults] = React.useState<LocationResult[]>([]);
   const [open, setOpen] = React.useState(false);
+  // Whether what's in the field was typed as a search, rather than picked or filled in.
+  const searched = React.useRef(false);
   const blurTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   React.useEffect(() => () => {
@@ -81,12 +84,16 @@ export function AirportField({
       return;
     }
     const found = searchAirports(text.trim()).slice(0, MAX_SUGGESTIONS);
+    searched.current = true;
     setResults(found);
     setOpen(true);
+    // Android speaks the message itself (its live region); VoiceOver has to be told.
+    if (found.length === 0 && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(NO_AIRPORT);
   }
 
   function select(location: LocationResult): void {
     if (blurTimer.current) clearTimeout(blurTimer.current);
+    searched.current = false;
     onChangeText(location.code);
     setResults([]);
     setOpen(false);
@@ -94,7 +101,8 @@ export function AirportField({
   }
 
   function handleFocus(): void {
-    setOpen(results.length > 0 && value.trim().length >= 2);
+    // A picked airport has nothing left to choose; a search that failed says so again.
+    setOpen(searched.current && value.trim().length >= 2);
   }
 
   function handleBlur(): void {
@@ -150,7 +158,7 @@ export function AirportField({
               accessibilityLiveRegion="polite"
               style={[styles.empty, { color: c.muted, fontFamily: tokens.font[500] }]}
             >
-              No airport found. Try a city or an airport code.
+              {NO_AIRPORT}
             </Text>
           </View>
         ) : null}
