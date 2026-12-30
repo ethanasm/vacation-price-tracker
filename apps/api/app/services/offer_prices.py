@@ -7,6 +7,7 @@ other's module at load time.
 
 from decimal import Decimal, InvalidOperation
 
+
 def extract_price(item: dict) -> str | None:
     """Extract price from various API response formats."""
     if "price" in item:

@@ -828,7 +828,7 @@ def test_budget_application_error_is_non_retryable():
 
 
 # ---------------------------------------------------------------------------
-# Provider selection (flight_provider app setting)
+# Provider selection
 # ---------------------------------------------------------------------------
 
 
