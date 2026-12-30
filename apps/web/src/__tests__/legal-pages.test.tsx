@@ -88,8 +88,15 @@ describe("privacy page", () => {
   it("says whether anyone tracks visitors across sites, and how Do Not Track is treated", () => {
     const { container } = render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Tracking across other sites and apps" })).toBeInTheDocument();
-    expect(container.textContent).toMatch(/no advertising or social network code/);
-    expect(container.textContent).toMatch(/Do Not Track or Global Privacy Control signal/);
+    const text = container.textContent?.replace(/\s+/g, " ");
+    for (const words of [
+      "We don't follow you across other companies' websites or apps",
+      "We also don't let other companies follow you across sites from here",
+      "Do Not Track or Global Privacy Control signal",
+      "the service works the same with or without one",
+    ]) {
+      expect(text).toContain(words);
+    }
   });
 
   it("covers what people in the EU and UK must be told", () => {

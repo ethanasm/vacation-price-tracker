@@ -21,7 +21,8 @@ export const dynamic = "force-dynamic";
 // worker activities/notifications.py (Resend, Expo push),
 // services/account_deletion.py (deletion). "Tracking across other sites and
 // apps" holds only while no ad, social or cross-site analytics code is added to
-// either client; the web app's CSP blocks such scripts.
+// either client, and RevenueCat's ad attribution stays off. The web app's CSP
+// blocks such scripts; nothing blocks them in the mobile app.
 export default function PrivacyPage() {
   const contact = legalContactEmail();
   const representative = legalRepresentative();
@@ -200,10 +201,12 @@ export default function PrivacyPage() {
           <strong>Expo, Apple and Google (push notifications).</strong> A push notification goes
           through Expo&apos;s push service and then Apple or Google to reach your phone. They
           receive your push token and the notification text, which names the trip and its price.
+          To set this up, the app also sends Expo a random ID made for the app on that phone.
         </li>
         <li>
           <strong>Expo (app updates).</strong> The mobile app checks Expo&apos;s update service
-          for a newer version when it starts.
+          for a newer version when it starts. That check sends another random ID made for the app on
+          that phone, its version, and whether it is an iPhone or an Android phone.
         </li>
         <li>
           <strong>Axiom (logs).</strong> The logs described above are sent to Axiom.
@@ -252,10 +255,14 @@ export default function PrivacyPage() {
       <h2>Tracking across other sites and apps</h2>
       <p>
         We don&apos;t follow you across other companies&apos; websites or apps, and we don&apos;t
-        buy or receive data about what you do there. We also don&apos;t let other companies follow
-        you here: the website and the mobile app contain no advertising or social network code, and
-        no code that follows you from one site or app to another. The services listed above get
-        only what is described there, to make a feature work.
+        buy data about you. All we hear about you from other companies is the sign-in and
+        subscription details described above. We also don&apos;t let other companies follow you
+        across sites from here: our website and mobile app contain no advertising or social network
+        code, and no code that follows you from one site or app to another.
+      </p>
+      <p>
+        That covers our own pages. Once a link or button takes you to another site, such as a
+        seller, Google or Stripe, that site&apos;s privacy policy applies, and it may track you.
       </p>
       <p>
         Some browsers can send a Do Not Track or Global Privacy Control signal. There is no such

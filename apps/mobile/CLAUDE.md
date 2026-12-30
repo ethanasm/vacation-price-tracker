@@ -164,6 +164,13 @@ e2e APK is a release build, so the Maestro job catches crashes on the screens
 it opens. It does not cover real Google sign-in, notifications or OTA updates;
 check those by hand on a store build.
 
+## Privacy page
+
+The website's privacy page says this app has no advertising, social network or
+cross-site tracking code, and what each outside service receives. Before adding
+an SDK, or turning on RevenueCat's ad attribution, check that page
+(`apps/web/src/app/(legal)/privacy/page.tsx`) and change it in the same PR.
+
 ## Test coverage
 
 An **80%** line / branch / function gate **scoped to `apps/mobile/lib/**` only** —
