@@ -887,12 +887,11 @@ async def test_a_busy_revenuecat_is_told_again(test_session, wire, naps, status)
     assert (naps, len(wire.sent("POST", "receipts"))) == ([1, 3], 4)
     assert (await _rows(test_session, user))["stripe"].untold_since is not None
     # The recheck tells it too, but not while somebody may still be at it.
-    assert await billing.report_untold(test_session) == 0
+    assert await billing.untold(test_session) == []
     await _set(test_session, user, untold_since=NOW - timedelta(hours=1))
-    assert await billing.report_untold(test_session) == 1
+    assert await billing.untold(test_session) == [(user.id, "sub_1")]
     wire.fail.clear()
-    assert await billing.report_untold(test_session) == 0
-    assert len(wire.sent("POST", "receipts")) == 6
+    await billing.report_again(test_session, user.id, "sub_1")
     assert (await _rows(test_session, user))["stripe"].untold_since is None
 
 
@@ -907,17 +906,86 @@ async def test_revenuecat_may_ask_for_a_longer_wait(test_session, wire, naps, mo
     assert naps == waits
 
 
-async def test_one_report_at_a_time(test_session, wire, naps, monkeypatch):
+async def test_a_report_waits_for_the_one_before_it(test_session, wire, naps, monkeypatch):
     user = await _payer(test_session, wire, _web())
-    await _set(test_session, user, telling_until=NOW + timedelta(minutes=1))
+    await _set(test_session, user, telling_until=datetime.now(UTC) + timedelta(minutes=1))
     created = _event("customer.subscription.created", _labelled(user))
     with pytest.raises(BillingUnavailable):
         await billing.apply_stripe_event(test_session, created)
-    assert (naps, wire.sent("POST", "receipts")) == ([1, 3], [])
-    # Whoever had the turn never gave it back.
-    await _set(test_session, user, telling_until=NOW - timedelta(minutes=1))
+    assert (sum(naps), wire.sent("POST", "receipts")) == (billing.REPORT_LIMIT, [])
+    assert (await _rows(test_session, user))["stripe"].untold_since is not None
+    # The other one finishes meanwhile.
+    other = await _turn(test_session, user)
+
+    async def finish(_seconds: float) -> None:
+        await billing._finish_report(test_session, user.id, other, told=True)
+        # What the waiting one has to say is news to RevenueCat still.
+        assert (await _rows(test_session, user))["stripe"].untold_since is not None
+        await test_session.commit()
+
+    monkeypatch.setattr(billing.asyncio, "sleep", finish)
     await billing.apply_stripe_event(test_session, created)
-    assert len(wire.sent("POST", "receipts")) == 1
+    row = (await _rows(test_session, user))["stripe"]
+    assert (len(wire.sent("POST", "receipts")), row.untold_since, row.telling_until) == (1, None, None)
+
+
+async def _turn(session, user) -> datetime:
+    await _set(session, user, telling_until=None)
+    return await billing._start_report(session, user.id)
+
+
+async def test_a_turn_that_ran_out_is_not_given_back(test_session, wire):
+    user = await _payer(test_session, wire, _web())
+    slow = await _turn(test_session, user)
+    await _set(test_session, user, telling_until=NOW - timedelta(minutes=1))
+    now = await billing._start_report(test_session, user.id)
+    await billing._finish_report(test_session, user.id, slow, told=True)
+    row = (await _rows(test_session, user))["stripe"]
+    assert as_utc(row.telling_until) == now + billing.REPORT_HELD
+    assert as_utc(row.untold_since) == now
+
+
+async def test_news_that_could_not_be_read_is_told_later(test_session, wire):
+    user = await _payer(test_session, wire, _web())
+    wire.fail["GET", f"subscribers/{user.id}"] = (429, {})
+    for kind, status in (("created", "trialing"), ("deleted", "canceled")):
+        await _set(test_session, user, untold_since=None)
+        with pytest.raises(BillingUnavailable):
+            event = _event(f"customer.subscription.{kind}", _labelled(user, status=status))
+            await billing.apply_stripe_event(test_session, event)
+        assert (await _rows(test_session, user))["stripe"].untold_since is not None
+
+
+async def test_a_refund_while_only_revenuecat_is_busy(test_session, wire, naps):
+    user = await _payer(test_session, wire, _web(status="active"))
+    wire.invoices, wire.charges["ch_1"] = [_invoice(499)], _charge()
+    wire.fail["POST", "receipts"] = (429, {"code": 7638})
+    with pytest.raises(BillingUnavailable):
+        await billing.apply_stripe_event(test_session, _event("charge.refunded", _charge()))
+    assert (await _state(test_session, user), _cancelled(wire), naps) == ("ended", ["subscriptions/sub_1"], [1, 3])
+
+
+@pytest.mark.parametrize(("code", "state"), [("resource_missing", "ended"), ("api_key_expired", "subscribed")])
+async def test_a_refund_for_a_customer_erased_in_stripe(test_session, wire, code, state):
+    user = await _payer(test_session, wire, _web(status="active"))
+    wire.charges["ch_1"] = _charge()
+    wire.fail["GET", "subscriptions"] = (400, {"error": {"code": code}})
+    refunded = _event("charge.refunded", _charge())
+    if state == "ended":
+        await billing.apply_stripe_event(test_session, refunded)
+    else:
+        with pytest.raises(BillingUnavailable):
+            await billing.apply_stripe_event(test_session, refunded)
+    assert await _state(test_session, user) == state
+
+
+async def test_of_two_running_ones_each_refund_is_looked_up(test_session, wire):
+    older, newer = _web("sub_older", status="active"), _web("sub_newer", status="active", started=NOW)
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.stripe_subscriptions, wire.invoices, wire.charges["ch_1"] = [older, newer], [_invoice(499)], _charge()
+    await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "ended"
+    assert _cancelled(wire) == ["subscriptions/sub_older", "subscriptions/sub_newer"]
 
 
 async def test_nothing_is_reported_without_a_website_subscription(test_session, wire, monkeypatch):
@@ -926,7 +994,7 @@ async def test_nothing_is_reported_without_a_website_subscription(test_session, 
     await billing.apply_stripe_event(test_session, _event("customer.subscription.deleted", over))
     assert wire.sent("POST", "receipts") == []
     monkeypatch.setattr(settings, "billing_mode", "off")
-    assert await billing.report_untold(test_session) == 0
+    assert await billing.untold(test_session) == []
 
 
 async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkeypatch):
@@ -1164,7 +1232,7 @@ async def test_a_withdrawn_subscription_is_not_asked_about_right_away(test_sessi
     tell = AsyncMock(side_effect=BillingUnavailable())
     monkeypatch.setattr(revenuecat, "record_stripe_purchase", tell)
     await billing.withdraw(test_session, user.id)
-    tell.assert_awaited_once_with(str(user.id), "sub_1")
+    assert [call.args for call in tell.await_args_list] == [(str(user.id), "sub_1")]
     assert user.id not in await billing.accounts_to_recheck(test_session)
     assert mail.await_count == 1
 

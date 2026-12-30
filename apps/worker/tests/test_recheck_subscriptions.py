@@ -25,11 +25,14 @@ async def test_every_due_account_is_read_and_a_failure_stops_none(worker_db, mon
 
     monkeypatch.setattr(subscriptions.billing, "accounts_to_recheck", AsyncMock(return_value=due))
     monkeypatch.setattr(subscriptions.billing, "refresh", refresh)
-    report = AsyncMock(return_value=0)
-    monkeypatch.setattr(subscriptions.billing, "report_untold", report)
+    # What RevenueCat wasn't told is told again, and there too a failure stops none.
+    waiting = [(uuid.uuid4(), "sub_1"), (uuid.uuid4(), "sub_2")]
+    report = AsyncMock(side_effect=[error, None])
+    monkeypatch.setattr(subscriptions.billing, "untold", AsyncMock(return_value=waiting))
+    monkeypatch.setattr(subscriptions.billing, "report_again", report)
     result = await ActivityEnvironment().run(subscriptions.recheck_subscriptions_activity)
     assert (result, read) == ({"due": 3, "failed": fails}, due)
-    report.assert_awaited_once()
+    assert [call.args[1:] for call in report.await_args_list] == waiting
 
 
 async def test_nothing_is_due_while_billing_is_off(worker_db, monkeypatch):

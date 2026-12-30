@@ -48,11 +48,11 @@ def _retry_after(response: httpx.Response) -> float:
 
 async def _call(
     method: str, path: str, *, key: str, accept: tuple[int, ...] = (200, 201), headers: dict[str, str] | None = None,
-    json: dict[str, Any] | None = None,
+    json: dict[str, Any] | None = None, timeout: float = TIMEOUT_SECONDS,
 ) -> httpx.Response:  # fmt: skip
     sent = {"Authorization": f"Bearer {key}", **(headers or {})}
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.request(method, f"{API}/{path}", headers=sent, json=json)
     except httpx.HTTPError as exc:
         logger.warning("RevenueCat did not answer", exc_info=exc, extra={"event": "billing.revenuecat.unreachable"})
@@ -82,7 +82,7 @@ async def subscriptions(user_id: str) -> dict[str, dict[str, Any]]:
         raise BillingUnavailable() from exc
 
 
-async def record_stripe_purchase(user_id: str, subscription_id: str) -> None:
+async def record_stripe_purchase(user_id: str, subscription_id: str, *, timeout: float) -> None:
     """Tell RevenueCat about a web purchase. It ignores the ones nobody reports, which keeps the four apps apart."""
     await _call(
         "POST",
@@ -90,6 +90,7 @@ async def record_stripe_purchase(user_id: str, subscription_id: str) -> None:
         key=settings.revenuecat_stripe_public_key,
         headers={"X-Platform": "stripe"},
         json={"app_user_id": user_id, "fetch_token": subscription_id},
+        timeout=timeout,
     )
 
 

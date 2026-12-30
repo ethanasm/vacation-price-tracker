@@ -45,7 +45,7 @@ class Subscription(SQLModel, table=True):
     refunded_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
-    #: Since when RevenueCat has yet to hear of this one, and until when somebody is telling it.
+    #: When there was last something RevenueCat still has to be told, and until when somebody is telling it.
     untold_since: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )

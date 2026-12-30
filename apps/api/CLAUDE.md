@@ -317,8 +317,8 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
   passes the news on to RevenueCat. Never `checkout.session.completed` or `invoice.created`: Stripe
   holds the buyer on its page, or renewals, until every app on the account has answered.
 - **RevenueCat takes one report of a purchase at a time** and answers 429 to the second. Report only
-  through `_report`: it takes a turn in the database, waits 1 and 3 seconds, and leaves `untold_since`
-  on the row when it fails, for Stripe's next try and the worker's recheck.
+  through `_report`: it takes a turn in the database, waits 1 and 3 seconds after a 429, stops after 10, and
+  leaves `untold_since` on the row when it fails, for Stripe's next try and the worker's recheck.
 - **A full refund of the newest payment ends access at once** (`_refund`): saved first, then cancelled
   in Stripe, then reported. `refunded_at` keeps that `subscription_id` closed whatever anyone says later.
   Part of the money, or an earlier month's, ends nothing and logs `billing.refund.ignored`.
