@@ -464,6 +464,15 @@ async def test_a_capped_owners_sweep_leaves_half_of_what_they_may_spend(monkeypa
     assert await fh._may_sweep(spend.Subject("b", exempt=False), 0) is False
 
 
+@pytest.mark.parametrize(("left", "sweeps"), [(46, True), (45, False)])
+async def test_a_plans_sweep_leaves_searches_for_refreshes_and_picks(monkeypatch, left, sweeps):
+    async def remaining(subject):
+        return 300 if subject.exempt or subject.allowance is None else left
+
+    monkeypatch.setattr(spend, "searches_remaining", remaining)
+    assert await fh._may_sweep(spend.Subject("c", allowance=spend.Allowance("p", 0, 1, 1, 0)), 0) is sweeps
+
+
 async def test_checks_are_due_until_nothing_will_run_them_today(worker_db, checked, monkeypatch):
     sweep, _, _ = checked
     monkeypatch.setattr(settings, "auth_allowed_emails", "")

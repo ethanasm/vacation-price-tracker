@@ -1,0 +1,55 @@
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import Boolean, Column, ForeignKey, String, text
+from sqlalchemy.sql import func
+from sqlmodel import DateTime, Field, SQLModel
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Subscription(SQLModel, table=True):
+    """An account's subscription in one store, as the payment provider last reported it. Kept after it ends."""
+
+    __tablename__ = "subscriptions"
+
+    user_id: uuid.UUID = Field(sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True))
+    #: "app_store" or "stripe". Someone can pay in both.
+    store: str = Field(sa_column=Column(String(16), primary_key=True))
+    #: Bought in a store's test mode. TestFlight testers and Apple's reviewers do that in production.
+    sandbox: bool = Field(default=False, sa_column=Column(Boolean, primary_key=True))
+    product_id: str = Field(sa_column=Column(String(100), nullable=False))
+    period_started_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    #: Set while a payment has failed: checks go on until then.
+    grace_until: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    will_renew: bool = Field(
+        default=True, sa_column=Column(Boolean, server_default=text("true"), nullable=False)
+    )
+    #: The current period is the store's free trial.
+    is_trial: bool = Field(sa_column=Column(Boolean, nullable=False))
+    #: The newest webhook event applied. None when the row came from asking RevenueCat.
+    last_event_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    created_at: datetime = Field(
+        default_factory=_now, sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    )
+    updated_at: datetime = Field(
+        default_factory=_now,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False),
+    )
+
+
+class UsedTrial(SQLModel, table=True):
+    """A sign-in identity that has used its free trial.
+
+    Only a keyed hash, tied to no account, so it can outlive a deleted one.
+    """
+
+    __tablename__ = "used_trials"
+
+    identity_hash: str = Field(sa_column=Column(String(64), primary_key=True))
+    started_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

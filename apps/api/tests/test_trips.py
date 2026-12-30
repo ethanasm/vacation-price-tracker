@@ -226,7 +226,7 @@ async def test_create_trip_rejects_when_limit_exceeded(client_with_csrf, test_se
 
     assert response_one.status_code == 201
     assert response_two.status_code == 400
-    assert response_two.json()["detail"] == "Trip limit exceeded."
+    assert response_two.json()["detail"] == "Trip limit reached (1)."
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,7 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -36,6 +37,7 @@ from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
+from app.services.accounts import allowance_of, load_account, uncovered_trips
 from app.services.insights import one_ticket_insights
 from app.services.offers import hotel_name_key
 from app.services.ticket_fares import FARE_SETTINGS
@@ -109,7 +111,14 @@ async def _owner_subject(trip: TripDetails) -> spend.Subject:
     """Who pays for this trip's provider calls: the trip's owner."""
     user_id = trip.get("user_id")
     if user_id:
-        return spend.Subject(user_id=user_id, exempt=bool(trip.get("owner_exempt", False)))
+        allowance = trip.get("owner_allowance")
+        return spend.Subject(
+            user_id=user_id,
+            exempt=bool(trip.get("owner_exempt", False)),
+            allowance=spend.Allowance(**allowance) if allowance else None,
+            # A check may use the searches kept for checks. A sweep clears this.
+            daily_check=True,
+        )
     return await _load_owner_subject(trip["trip_id"])
 
 
@@ -139,6 +148,12 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
     the cron stops spending on a user who is out of budget. The meter each
     search is charged to is still the hard limit; this is the early exit. An unreadable meter raises, and Temporal retries the activity.
     """
+    if not trip.get("owner_may_check", True):
+        logger.info(
+            "Skipping price check: the owner's plan does not cover the trip",
+            extra={"event": "price_check.skipped_plan", "trip_id": trip["trip_id"], "user_id": trip.get("user_id")},
+        )
+        return {"admitted": False, "reason": "not_covered"}
     if settings.mock_prices:
         return {"admitted": True, "reason": None}
     subject = await _owner_subject(trip)
@@ -193,7 +208,9 @@ async def load_trip_details(trip_id: str) -> TripDetails:
         ticket_fields = await _ticket_fields(session, trip, track_flights)
         if ticket_fields["pricing_path"] == "paused":
             track_flights = False
-        owner_email = (await session.execute(select(User.email).where(User.id == trip.user_id))).scalars().first()
+        account = await load_account(session, trip.user_id)
+        allowance = await allowance_of(session, account)
+        covered = trip.id not in await uncovered_trips(session, [account])
 
         logger.info(
             "Loaded trip details for trip_id=%s",
@@ -203,7 +220,9 @@ async def load_trip_details(trip_id: str) -> TripDetails:
         return {
             "trip_id": str(trip.id),
             "user_id": str(trip.user_id),
-            "owner_exempt": spend.is_exempt_email(owner_email),
+            "owner_exempt": account.exempt,
+            "owner_may_check": account.may_check and covered,
+            "owner_allowance": asdict(allowance) if allowance else None,
             "origin_airport": trip.origin_airport,
             "destination_code": trip.destination_code,
             "is_round_trip": trip.is_round_trip,

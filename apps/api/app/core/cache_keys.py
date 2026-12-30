@@ -86,6 +86,11 @@ class CacheKeys:
         return f"flights:tokens:{search}:{flights}"
 
     @staticmethod
+    def allowance(user_id: str, period: str, api: str) -> str:
+        """What a user's plan has paid for since ``period`` began, in USD millionths."""
+        return f"spend:allowance:{user_id}:{period}:{api}"
+
+    @staticmethod
     def spend_ledger(day: str) -> str:
         """Sorted set of user id to paid spend (USD millionths) for one UTC day. Reporting only."""
         return f"spend:ledger:{day}"

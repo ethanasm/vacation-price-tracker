@@ -6,17 +6,18 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.constants import CabinClass, StopsMode, ThresholdType
+from app.core.errors import SubscriptionRequired, TripLimitExceeded
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.schemas.mcp import ToolResult
 from app.schemas.trip import TripCreate
+from app.services import accounts
 from app.tools.base import BaseTool
 
 
@@ -64,16 +65,15 @@ class CreateTripTool(BaseTool):
 
         user_uuid = uuid.UUID(user_id)
 
-        # Pre-validation checks
-        validation_error = await self._validate_trip_creation(args, user_uuid, db)
-        if validation_error:
-            return validation_error
-
         # Parse and validate trip data
         trip_create_result = self._build_trip_create(args)
         if isinstance(trip_create_result, ToolResult):
             return trip_create_result
         trip_create = trip_create_result
+
+        validation_error = await self._validate_trip_creation(args, user_uuid, db)
+        if validation_error:
+            return validation_error
 
         # Persist trip and related data
         trip = await self._persist_trip(trip_create, user_uuid, db)
@@ -152,17 +152,16 @@ class CreateTripTool(BaseTool):
         self, args: dict[str, Any], user_uuid: uuid.UUID, db: AsyncSession
     ) -> ToolResult | None:
         """Validate trip creation constraints. Returns error ToolResult or None if valid."""
-        # Check trip limit
-        count_stmt = select(func.count()).select_from(Trip).where(Trip.user_id == user_uuid)
-        trip_count = (await db.execute(count_stmt)).scalar_one()
-        if trip_count >= settings.max_trips_per_user:
-            return self.error(f"Trip limit reached ({settings.max_trips_per_user})")
-
         # Check for duplicate name
         existing = await db.execute(select(Trip.id).where(Trip.user_id == user_uuid, Trip.name == args.get("name")))
         if existing.first():
             return self.error(f"A trip named '{args.get('name')}' already exists")
 
+        # Last: the place it takes is held until the trip is saved.
+        try:
+            await accounts.hold_room_for_trip(db, user_uuid, new=True)
+        except (SubscriptionRequired, TripLimitExceeded) as exc:
+            return self.error(str(exc.detail))
         return None
 
     def _build_trip_create(self, args: dict[str, Any]) -> TripCreate | ToolResult:

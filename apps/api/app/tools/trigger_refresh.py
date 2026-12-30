@@ -10,28 +10,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import spend
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.constants import TripStatus
-from app.core.errors import DailyLimitReached, FeatureDisabled, MeterUnavailable
+from app.core.errors import DailyLimitReached, FeatureDisabled, MeterUnavailable, SubscriptionRequired
 from app.db.redis import redis_client
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
-from app.services import guards
+from app.services import accounts, guards
 from app.services.excluded_offers import load_trip_exclusions
 from app.services.purchases import has_side_to_track
 from app.services.temporal import start_refresh_all_workflow, trigger_price_check_workflow
 from app.tools.base import BaseTool
 
 
-async def _refresh_refusal(db: AsyncSession, user_id: str) -> str | None:
+async def _refresh_refusal(db: AsyncSession, user_id: str, *, trips: int = 1) -> str | None:
     """Why a manual refresh may not start for this user, or None when it may.
 
     The same gate as the REST refresh routes: the kill switch, then the
     caller's daily provider budget. The chat route binds the billing subject;
     without one the user is treated as not exempt.
     """
-    subject = spend.current_subject() or spend.Subject(user_id=user_id)
     try:
-        await guards.require_manual_refresh(db, subject)
-    except (FeatureDisabled, DailyLimitReached, MeterUnavailable) as exc:
+        subject = spend.current_subject() or await accounts.billing_subject(db, user_id, None)
+        await guards.require_manual_refresh(db, subject, trips=trips)
+    except (FeatureDisabled, DailyLimitReached, MeterUnavailable, SubscriptionRequired) as exc:
         return str(exc.detail)
     return None
 
@@ -66,7 +66,7 @@ class RefreshAllTripPricesTool(BaseTool):
             ToolResult with workflow ID or error if refresh is in progress.
         """
         user_uuid = uuid.UUID(user_id)
-        refusal = await _refresh_refusal(db, user_id)
+        refusal = await _refresh_refusal(db, user_id, trips=await accounts.checked_trips(db, user_uuid))
         if refusal:
             return self.error(refusal)
 

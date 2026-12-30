@@ -5,6 +5,28 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/v1/account/plan": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Get Plan",
+        "description": "The caller's plan. Old clients never ask, and the limits hold for them all the same.",
+        "operationId": "get_plan_v1_account_plan_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/google/start": {
       "get": {
         "tags": [
@@ -3447,6 +3469,98 @@
         ],
         "title": "PickedHotel",
         "description": "The hotel the trip is priced by. A check that does not list it has no hotel price."
+      },
+      "PlanResponse": {
+        "properties": {
+          "subscriptions_enabled": {
+            "type": "boolean",
+            "title": "Subscriptions Enabled"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "free",
+              "new",
+              "trial",
+              "subscribed",
+              "ended"
+            ],
+            "title": "State"
+          },
+          "trips_used": {
+            "type": "integer",
+            "title": "Trips Used"
+          },
+          "trips_allowed": {
+            "type": "integer",
+            "title": "Trips Allowed"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "will_renew": {
+            "type": "boolean",
+            "title": "Will Renew",
+            "default": false
+          },
+          "payment_failed": {
+            "type": "boolean",
+            "title": "Payment Failed",
+            "default": false
+          },
+          "store": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "app_store",
+                  "stripe"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Store"
+          },
+          "trial_available": {
+            "type": "boolean",
+            "title": "Trial Available",
+            "default": false
+          },
+          "price_usd": {
+            "type": "number",
+            "title": "Price Usd",
+            "default": 4.99
+          },
+          "subscriber_trips": {
+            "type": "integer",
+            "title": "Subscriber Trips",
+            "default": 3
+          },
+          "trial_days": {
+            "type": "integer",
+            "title": "Trial Days",
+            "default": 14
+          }
+        },
+        "type": "object",
+        "required": [
+          "subscriptions_enabled",
+          "state",
+          "trips_used",
+          "trips_allowed"
+        ],
+        "title": "PlanResponse"
       },
       "PriceSnapshotResponse": {
         "properties": {

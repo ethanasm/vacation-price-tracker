@@ -37,6 +37,7 @@ from app.middleware.rate_limit import rate_limit_middleware
 from app.middleware.request_log import RequestLogMiddleware
 from app.middleware.security_headers import security_headers_middleware
 from app.routers import (
+    account,
     admin,
     auth,
     booking,
@@ -169,15 +170,18 @@ app.add_middleware(RequestLogMiddleware)
 
 # Include routers
 app.include_router(auth.router, tags=["auth"])
-app.include_router(chat.router, tags=["chat"])
-app.include_router(sse.router, tags=["sse"])
-app.include_router(trips.router, tags=["trips"])
-app.include_router(trip_legs.router)
+# Locked once a trial or subscription has ended (booking locks its one signed-in route itself).
+_LOCKED = [Depends(account.require_open_account)]
+app.include_router(chat.router, tags=["chat"], dependencies=_LOCKED)
+app.include_router(sse.router, tags=["sse"], dependencies=_LOCKED)
+app.include_router(trips.router, tags=["trips"], dependencies=_LOCKED)
+app.include_router(trip_legs.router, dependencies=_LOCKED)
 app.include_router(booking.router)
-app.include_router(insights.router, tags=["insights"])
+app.include_router(insights.router, tags=["insights"], dependencies=_LOCKED)
 app.include_router(notifications.router)
 app.include_router(device_tokens.router)
 app.include_router(users.router)
+app.include_router(account.router)
 app.include_router(telemetry.router)
 app.include_router(admin.router)
 app.include_router(feature_flags.router)

@@ -156,7 +156,9 @@ notification flag is on, so push works with email off. Clients read the ones tha
 `chat` (assistant + AI insights summary) and `manual_refresh` (the refresh
 buttons and the chat refresh tool). The `app_settings` table is unused since the
 `flight_provider` setting went away; a later migration can drop it.
-`MAX_TRIPS_PER_USER` (default 10) stays an env limit.
+`MAX_TRIPS_PER_USER` (default 10) stays an env limit. `subscriptions` (default off)
+turns on plans: `core/plans.py` is the one place for the price and limits, and
+`services/accounts.py` works out what an account may do (see `apps/api/CLAUDE.md`).
 
 **Cost ceilings are per user, with one shared exception.** One user may cost at most
 `USER_DAILY_USD_CAP` (default $0.50) per UTC day, summed over every paid API
@@ -307,7 +309,7 @@ Detailed phase checklists live in the knowledge vault
 
 ## Important Constraints
 
-- Max 10 trips per user (`MAX_TRIPS_PER_USER`).
+- Max 10 trips per user (`MAX_TRIPS_PER_USER`), or the plan's limit once `subscriptions` is on.
 - One user costs at most `USER_DAILY_USD_CAP` per day across all paid APIs, and
   the only cost limit shared between users is the app's daily Groq limit,
   `GROQ_DAILY_USD_LIMIT` (see Environment Configuration).

@@ -18,12 +18,13 @@ from app.core.errors import AlreadyBought, FeatureDisabled, NotPricedYet, SideNo
 from app.db.deps import get_db
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip_prefs import TripHotelPrefs
+from app.routers.account import require_open_account
 from app.routers.auth import UserResponse, get_current_user
 from app.routers.trips import _owned_trip, trip_detail_response
 from app.schemas.base import APIResponse
 from app.schemas.booking import BookingOptions, BookingRequest
 from app.schemas.trip import TripDetailResponse
-from app.services import guards
+from app.services import accounts, guards
 from app.services.booking import booking_options, find_link
 from app.services.trip_legs import stay_dates
 
@@ -41,7 +42,11 @@ async def _hotels_from_searchapi(db: AsyncSession, detail: TripDetailResponse) -
     return isinstance(hotels, dict) and hotels.get("provider") in ("searchapi", MOCK_SOURCE)
 
 
-@router.post("/v1/trips/{trip_id}/booking-options", response_model=APIResponse[BookingOptions])
+@router.post(
+    "/v1/trips/{trip_id}/booking-options",
+    response_model=APIResponse[BookingOptions],
+    dependencies=[Depends(require_open_account)],
+)
 async def list_booking_options(
     trip_id: uuid.UUID,
     payload: BookingRequest,
@@ -58,7 +63,7 @@ async def list_booking_options(
     if payload.kind == "hotel" and not await _hotels_from_searchapi(db, detail):
         raise NotPricedYet()
     prefs = (await db.execute(select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip.id))).scalars().first()
-    subject = spend.subject_for(current_user.id, current_user.email)
+    subject = await accounts.billing_subject(db, current_user.id, current_user.email)
 
     async def before_search() -> None:
         try:

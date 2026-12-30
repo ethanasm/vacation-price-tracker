@@ -407,7 +407,7 @@ async def _skip_for_budget(trip: TripDetails, trip_id: str) -> PriceCheckResult 
     if admission["admitted"]:
         return None
     wf_logger(logger).info(
-        "Price check skipped; the trip owner is out of budget for today",
+        "Price check skipped",
         extra={
             "event": "workflow.price_check.skipped",
             "trip_id": trip_id,

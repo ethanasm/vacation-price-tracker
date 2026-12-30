@@ -70,6 +70,10 @@ class TripDetails(TypedDict):
     # payloads loaded before these existed; the activities look the owner up then.
     user_id: NotRequired[str]
     owner_exempt: NotRequired[bool]
+    # False when the owner has no trial or subscription, or it covers fewer trips: nothing is checked.
+    owner_may_check: NotRequired[bool]
+    # What the owner's plan allows this period (``spend.Allowance`` as a dict).
+    owner_allowance: NotRequired[dict[str, Any] | None]
 
 
 class PriceTicketInput(TypedDict):
@@ -138,7 +142,7 @@ class SaveSnapshotInput(TypedDict):
 class PriceCheckAdmission(TypedDict):
     admitted: bool
     # Why the check was skipped: "provider_budget" when the owner has too few
-    # searches left today.
+    # searches left today, "not_covered" when their plan does not cover the trip.
     reason: str | None
 
 

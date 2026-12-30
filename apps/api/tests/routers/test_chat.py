@@ -40,6 +40,18 @@ from fastapi.testclient import TestClient
 # =============================================================================
 
 
+@pytest.fixture(autouse=True)
+def _no_plans(monkeypatch):
+    """The database doubles here hold no flags; tests/services/test_accounts.py covers plans."""
+    from app.core import spend
+    from app.services import accounts
+
+    async def subject(_db, user_id, email):
+        return spend.subject_for(user_id, email)
+
+    monkeypatch.setattr(accounts, "billing_subject", subject)
+
+
 @pytest.fixture
 def mock_user():
     """Create a mock authenticated user."""

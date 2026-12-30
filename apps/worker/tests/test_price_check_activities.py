@@ -37,8 +37,10 @@ class DummySession:
         self.added = None
 
     async def get(self, _model, _id):
-        if _model.__name__ == "AppSetting":
+        if _model.__name__ == "FeatureFlag":
             return None
+        if _model.__name__ == "User":
+            return SimpleNamespace(id=_id, email="owner@example.com")
         return self._trip
 
     async def execute(self, *_args, **_kwargs):
@@ -142,7 +144,7 @@ async def test_load_trip_details(monkeypatch):
     )
 
     session = DummySession(
-        trip, [DummyResult(flight_prefs), DummyResult(hotel_prefs), DummyResult([]), DummyResult("owner@example.com")]
+        trip, [DummyResult(flight_prefs), DummyResult(hotel_prefs), DummyResult([])]
     )
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
@@ -186,7 +188,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
     )
 
     session = DummySession(
-        trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([]), DummyResult("owner@example.com")]
+        trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([])]
     )
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
@@ -223,7 +225,7 @@ async def test_load_trip_details_reports_a_bought_side_as_untracked(monkeypatch,
         track_hotels=True,
     )
     session = DummySession(
-        trip, [DummyResult(None), DummyResult(None), DummyResult(bought), DummyResult("owner@example.com")]
+        trip, [DummyResult(None), DummyResult(None), DummyResult(bought)]
     )
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
@@ -258,7 +260,7 @@ async def test_load_trip_details_one_way(monkeypatch):
     )
 
     session = DummySession(
-        trip, [DummyResult(flight_prefs), DummyResult(None), DummyResult([]), DummyResult("owner@example.com")]
+        trip, [DummyResult(flight_prefs), DummyResult(None), DummyResult([])]
     )
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
@@ -1127,7 +1129,7 @@ async def test_load_trip_details_names_the_owner_and_their_exemption(monkeypatch
     )
     monkeypatch.setattr(pc.settings, "cost_cap_exempt_emails", "Owner@Example.com")
     session = DummySession(
-        trip, [DummyResult(None), DummyResult(None), DummyResult([]), DummyResult("owner@example.com")]
+        trip, [DummyResult(None), DummyResult(None), DummyResult([])]
     )
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
@@ -1145,7 +1147,7 @@ async def test_owner_subject_comes_from_the_payload_without_a_lookup(monkeypatch
     monkeypatch.setattr(pc, "_load_owner_subject", no_lookup)
     trip = _trip_details() | {"user_id": "owner-1", "owner_exempt": True}
 
-    assert await pc._owner_subject(trip) == pc.spend.Subject(user_id="owner-1", exempt=True)
+    assert await pc._owner_subject(trip) == pc.spend.Subject(user_id="owner-1", exempt=True, daily_check=True)
 
 
 class _RowResult:
@@ -1207,7 +1209,7 @@ async def test_a_checks_searches_are_billed_to_the_trip_owner(monkeypatch):
 
     await pc.fetch_hotels_activity(trip | {"user_id": "owner-7", "owner_exempt": False})
     [(_, subject)] = asked
-    assert subject == pc.spend.Subject(user_id="owner-7")
+    assert subject == pc.spend.Subject(user_id="owner-7", daily_check=True)
 
 
 @pytest.mark.asyncio
@@ -1363,7 +1365,7 @@ async def test_load_trip_details_gives_the_stay_dates(monkeypatch):
         picked_hotel_key="h1:kama",
     )
     session = DummySession(
-        trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([]), DummyResult("owner@example.com")]
+        trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([])]
     )
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
