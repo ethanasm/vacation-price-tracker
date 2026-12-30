@@ -6,7 +6,8 @@
  */
 import type { TripCreate } from './api/client';
 import type { ChatFormRequest } from './chat-stream';
-import { MAX_DATE_DAYS_OUT, addDaysIso, parseIsoDate } from './trip-form';
+import { MIN_STAR_RATING_ANY, MIN_STAR_RATINGS, type StopsMode } from './trip-filters';
+import { MAX_DATE_DAYS_OUT, addDaysIso, parseIsoDate, type RoomsChoice } from './trip-form';
 
 /** `component` the API sends for the trip form. */
 export const TRIP_FORM_COMPONENT = 'create-trip-form';
@@ -24,14 +25,22 @@ export interface TripFormSeed {
   adults: string;
   roundTrip: boolean;
   cabin: Cabin;
-  nonStopOnly: boolean;
+  stopsMode: StopsMode;
+  airlines: string[];
   includeBasicFares: boolean;
   includeAgencyFares: boolean;
   hotelCity: string;
+  /** The rooms already asked for; null sizes them from the travelers. */
+  rooms: RoomsChoice | null;
+  minStarRating: string;
+  roomTypes: string[];
+  views: string[];
 }
 
 export type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
 const CABINS: readonly Cabin[] = ['economy', 'premium_economy', 'business', 'first'];
+
+const STOPS: readonly StopsMode[] = ['any', '1-stop', 'nonstop'];
 
 /** The plain form. Its dates are empty: a made-up date gets priced by mistake. */
 export function defaultTripFormSeed(): TripFormSeed {
@@ -44,15 +53,44 @@ export function defaultTripFormSeed(): TripFormSeed {
     adults: '1',
     roundTrip: true,
     cabin: 'economy',
-    nonStopOnly: false,
+    stopsMode: 'any',
+    airlines: [],
     includeBasicFares: false,
     includeAgencyFares: false,
     hotelCity: '',
+    rooms: null,
+    minStarRating: MIN_STAR_RATING_ANY,
+    roomTypes: [],
+    views: [],
   };
 }
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/** The text entries of a list, each once. */
+function texts(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
+}
+
+function airlineCodes(value: unknown): string[] {
+  const codes = texts(value).map((code) => code.toUpperCase());
+  return [...new Set(codes)].filter((code) => /^[A-Z0-9]{2}$/.test(code));
+}
+
+function whole(value: unknown, max: number): number | null {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+}
+
+/** The rooms the chat gave, filling in whichever half it left out from the travelers, as on web. */
+function seededRooms(prefilled: Record<string, unknown>, adults: number): RoomsChoice | null {
+  const rooms = whole(prefilled.hotel_rooms, 9);
+  const adultsPerRoom = whole(prefilled.adults_per_room, 4);
+  if (!rooms && !adultsPerRoom) return null;
+  const count = rooms ?? Math.ceil(adults / (adultsPerRoom ?? 1));
+  return { rooms: count, adultsPerRoom: adultsPerRoom ?? Math.min(4, Math.ceil(adults / count)) };
 }
 
 function airportCode(value: unknown): string {
@@ -76,6 +114,7 @@ export function chatTripFormSeed(prefilled: Record<string, unknown>, today: stri
   // A departure with no return gets a week, to change if it's wrong.
   const weekLater = departDate ? addDaysIso(departDate, DEFAULT_NIGHTS) : '';
   const adults = Number(prefilled.adults);
+  const adultsText = Number.isInteger(adults) && adults >= 1 && adults <= 9 ? String(adults) : seed.adults;
   return {
     name: text(prefilled.name).slice(0, 100),
     origin: airportCode(prefilled.origin_airport),
@@ -83,13 +122,18 @@ export function chatTripFormSeed(prefilled: Record<string, unknown>, today: stri
     departDate,
     returnDate:
       dateWithin(prefilled.return_date, addDaysIso(departDate || today, 1), max) || (weekLater <= max ? weekLater : ''),
-    adults: Number.isInteger(adults) && adults >= 1 && adults <= 9 ? String(adults) : seed.adults,
+    adults: adultsText,
     roundTrip: prefilled.is_round_trip !== false,
     cabin: CABINS.find((cabin) => cabin === prefilled.cabin) ?? seed.cabin,
-    nonStopOnly: prefilled.stops_mode === 'nonstop',
+    stopsMode: STOPS.find((mode) => mode === prefilled.stops_mode) ?? seed.stopsMode,
+    airlines: airlineCodes(prefilled.airlines),
     includeBasicFares: prefilled.include_basic_fares === true,
     includeAgencyFares: prefilled.include_agency_fares === true,
     hotelCity: text(prefilled.hotel_city).slice(0, 200),
+    rooms: seededRooms(prefilled, Number(adultsText)),
+    minStarRating: MIN_STAR_RATINGS.find((o) => o.value === String(prefilled.min_star_rating))?.value ?? seed.minStarRating,
+    roomTypes: texts(prefilled.room_types),
+    views: texts(prefilled.views),
   };
 }
 
@@ -112,7 +156,13 @@ export function refilledForm(request: ChatFormRequest, trip: TripCreate): ChatFo
       stops_mode: trip.flight_prefs?.stops_mode,
       include_basic_fares: trip.flight_prefs?.include_basic_fares,
       include_agency_fares: trip.flight_prefs?.include_agency_fares,
+      airlines: trip.flight_prefs?.airlines,
       hotel_city: trip.hotel_prefs?.city,
+      hotel_rooms: trip.hotel_prefs?.rooms,
+      adults_per_room: trip.hotel_prefs?.adults_per_room,
+      min_star_rating: trip.hotel_prefs?.min_star_rating,
+      room_types: trip.hotel_prefs?.preferred_room_types,
+      views: trip.hotel_prefs?.preferred_views,
     },
   };
 }

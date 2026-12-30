@@ -20,6 +20,14 @@
   border-radius: var(--wf-radius-control);
 }
 
+.summary {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--wf-muted);
+  overflow-wrap: anywhere;
+}
+
 .sectionTitleText {
   flex: 1 1 auto;
   min-width: 0;

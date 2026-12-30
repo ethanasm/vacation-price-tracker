@@ -13,8 +13,10 @@ import {
   tripTypeOfLegs,
   type AlertForm,
   type FlightLegRow,
+  type RoomsChoice,
   type TripType,
 } from './trip-form';
+import { minStars, type StopsMode } from './trip-filters';
 
 type TripDetail = components['schemas']['TripDetail'];
 type TripUpdate = components['schemas']['TripUpdate'];
@@ -36,11 +38,17 @@ export interface TripEditForm {
   adults: string;
   flightEnabled: boolean;
   cabin: CabinClass;
-  nonStopOnly: boolean;
+  stopsMode: StopsMode;
+  airlines: string[];
   includeBasicFares: boolean;
   includeAgencyFares: boolean;
   hotelEnabled: boolean;
   hotelCity: string;
+  /** Rooms picked on this screen; null keeps or resizes the saved ones (editedRooms). */
+  rooms: RoomsChoice | null;
+  minStarRating: string;
+  roomTypes: string[];
+  views: string[];
   alert: AlertForm;
 }
 
@@ -57,13 +65,12 @@ export function seedAlert(trip: Pick<TripDetail, 'notification_prefs'>): AlertFo
 
 /**
  * The hotel rooms an edit saves. They follow the number of travelers until
- * someone picks their own (on web, which has the room fields), and then they
- * stay, unless they no longer fit everyone.
+ * someone picks their own, and then they stay, unless they no longer fit everyone.
  */
 export function editedRooms(
   trip: Pick<TripDetail, 'adults' | 'hotel_prefs'>,
   adults: number,
-): { rooms: number; adultsPerRoom: number } {
+): RoomsChoice {
   const saved = trip.hotel_prefs;
   const suggested = hotelOccupancy(adults);
   if (!saved) return suggested;
@@ -152,14 +159,8 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
   if (form.flightEnabled) {
     const existing = trip.flight_prefs;
     body.flight_prefs = {
-      airlines: existing?.airlines ?? [],
-      // The toggle only distinguishes nonstop from "not nonstop" — keep a
-      // saved '1-stop' preference instead of collapsing it to 'any'.
-      stops_mode: form.nonStopOnly
-        ? 'nonstop'
-        : existing?.stops_mode && existing.stops_mode !== 'nonstop'
-          ? existing.stops_mode
-          : 'any',
+      airlines: form.airlines,
+      stops_mode: form.stopsMode,
       max_stops: existing?.max_stops ?? null,
       cabin: form.cabin,
       include_basic_fares: form.includeBasicFares,
@@ -168,15 +169,15 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
   }
   if (form.hotelEnabled) {
     const existing = trip.hotel_prefs;
-    const { rooms, adultsPerRoom } = editedRooms(trip, adults);
+    const { rooms, adultsPerRoom } = form.rooms ?? editedRooms(trip, adults);
     body.hotel_prefs = {
       rooms,
       adults_per_room: adultsPerRoom,
       city: form.hotelCity.trim(),
       room_selection_mode: existing?.room_selection_mode ?? 'cheapest',
-      preferred_room_types: existing?.preferred_room_types ?? [],
-      preferred_views: existing?.preferred_views ?? [],
-      min_star_rating: existing?.min_star_rating ?? null,
+      preferred_room_types: form.roomTypes,
+      preferred_views: form.views,
+      min_star_rating: minStars(form.minStarRating),
       // Multi-city sets its own stay; otherwise the server uses the flight dates.
       check_in: multiCity ? (form.hotelCheckIn ?? '').trim() || null : null,
       check_out: multiCity ? (form.hotelCheckOut ?? '').trim() || null : null,

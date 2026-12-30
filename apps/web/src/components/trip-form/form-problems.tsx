@@ -28,6 +28,11 @@ export function FormProblems({ errors, show }: Readonly<{ errors: TripFormErrors
   );
 }
 
+/** True when a field holds text it couldn't turn into a choice. Saving would drop it without a word. */
+export function hasUnfinishedText(form: HTMLElement): boolean {
+  return form.querySelector("[data-unfinished]") !== null;
+}
+
 /**
  * Go to the first field with an error, after the errors have been drawn. An
  * error sits beside its field, so the field is the first control next to it.
@@ -35,7 +40,7 @@ export function FormProblems({ errors, show }: Readonly<{ errors: TripFormErrors
 export function focusFirstProblem(form: HTMLElement): void {
   requestAnimationFrame(() => {
     const error = form.querySelector('[data-field-error]:not([data-empty="true"])');
-    const control = error?.parentElement?.querySelector<HTMLElement>("input, button");
+    const control = error?.parentElement?.querySelector<HTMLElement>("input, button:not([aria-label^='Remove'])");
     control?.scrollIntoView?.({ block: "center" });
     control?.focus({ preventScroll: true });
   });

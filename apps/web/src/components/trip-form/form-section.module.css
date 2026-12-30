@@ -40,8 +40,7 @@
 }
 
 /* Field grids: one column at compact, paired from medium (700). */
-.gridTwo,
-.gridThree {
+.gridTwo {
   display: grid;
   gap: 16px;
   grid-template-columns: minmax(0, 1fr);
@@ -50,10 +49,6 @@
 @media (min-width: 700px) {
   .gridTwo {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .gridThree {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

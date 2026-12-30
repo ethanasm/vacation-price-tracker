@@ -13,6 +13,8 @@ export interface CollapsibleSectionProps {
   badge?: string;
   badgeKind?: ChipKind;
   badgeIcon?: LucideIcon;
+  /** What the closed section holds, in one line. */
+  summary?: string;
   isOpen: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -24,11 +26,14 @@ export function CollapsibleSection({
   badge,
   badgeKind = "learn",
   badgeIcon,
+  summary,
   isOpen,
   onToggle,
   children,
 }: CollapsibleSectionProps) {
   const contentId = useId();
+  const summaryId = useId();
+  const shownSummary = isOpen ? undefined : summary;
   return (
     <section className={shared.section}>
       <h2 className={shared.sectionTitle}>
@@ -38,6 +43,7 @@ export function CollapsibleSection({
           onClick={onToggle}
           aria-expanded={isOpen}
           aria-controls={contentId}
+          aria-describedby={shownSummary ? summaryId : undefined}
         >
           <span className={styles.sectionTitleText}>{title}</span>
           <span className={styles.sectionMeta}>
@@ -53,6 +59,11 @@ export function CollapsibleSection({
           </span>
         </button>
       </h2>
+      {shownSummary && (
+        <p id={summaryId} className={styles.summary}>
+          {shownSummary}
+        </p>
+      )}
       <div
         id={contentId}
         className={`${shared.sectionContent} ${styles.sectionContent} ${!isOpen ? styles.sectionCollapsed : ""}`}

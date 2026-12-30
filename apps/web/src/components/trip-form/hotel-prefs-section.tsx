@@ -17,9 +17,9 @@ import type { Purchase } from "../../lib/api";
 import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
 import { trackingBadge } from "./tracking-badge";
+import { hotelSummary, roomsTooSmall } from "../../lib/trip-filters";
 import { TagInput } from "./tag-input";
 import {
-  ROOM_SELECTION_MODES,
   ROOM_TYPES,
   VIEW_TYPES,
   ROOM_COUNTS,
@@ -71,7 +71,6 @@ export interface HotelPrefsSectionProps {
   travelers: string;
   city?: string;
   cityError?: string;
-  roomSelectionMode: string;
   roomTypes: string[];
   views: string[];
   minStarRating: string;
@@ -84,7 +83,6 @@ export interface HotelPrefsSectionProps {
   onRoomsChange: (value: string) => void;
   onAdultsPerRoomChange: (value: string) => void;
   onCityChange?: (value: string) => void;
-  onRoomSelectionModeChange: (value: string) => void;
   onRoomTypesChange: (value: string[]) => void;
   onViewsChange: (value: string[]) => void;
   onMinStarRatingChange: (value: string) => void;
@@ -100,7 +98,6 @@ export function HotelPrefsSection({
   travelers,
   city = "",
   cityError,
-  roomSelectionMode,
   roomTypes,
   views,
   minStarRating,
@@ -112,18 +109,21 @@ export function HotelPrefsSection({
   onRoomsChange,
   onAdultsPerRoomChange,
   onCityChange = () => {},
-  onRoomSelectionModeChange,
   onRoomTypesChange,
   onViewsChange,
   onMinStarRatingChange,
   stay,
 }: HotelPrefsSectionProps) {
   const disabled = !trackEnabled;
-  const fits = Number(rooms) * Number(adultsPerRoom);
-  const tooSmall = trackEnabled && fits < Number(travelers);
+  const tooSmall = trackEnabled ? roomsTooSmall(Number(rooms), Number(adultsPerRoom), Number(travelers)) : null;
+  const summary = [
+    city.trim(),
+    hotelSummary({ rooms: Number(rooms), adultsPerRoom: Number(adultsPerRoom), minStarRating, roomTypes, views }),
+  ];
   return (
     <CollapsibleSection
       title="Hotel Preferences"
+      summary={trackEnabled && !purchase ? summary.filter(Boolean).join(" · ") : undefined}
       {...trackingBadge(purchase ? PURCHASE_COPY.hotel.chip : null, trackEnabled)}
       isOpen={isOpen}
       onToggle={onToggle}
@@ -199,7 +199,7 @@ export function HotelPrefsSection({
             {stay.error && <span className={shared.fieldError} data-field-error>{stay.error}</span>}
           </div>
         )}
-        <div className={shared.gridThree}>
+        <div className={shared.gridTwo}>
           <div className={shared.field}>
             <Label className={shared.fieldLabel}>Rooms</Label>
             <Select value={rooms} onValueChange={onRoomsChange} disabled={disabled}>
@@ -234,29 +234,10 @@ export function HotelPrefsSection({
               </SelectContent>
             </Select>
           </div>
-          <div className={shared.field}>
-            <Label className={shared.fieldLabel}>Room Selection</Label>
-            <Select
-              value={roomSelectionMode}
-              onValueChange={onRoomSelectionModeChange}
-              disabled={disabled}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROOM_SELECTION_MODES.map((m) => (
-                  <SelectItem key={m.value} value={m.value}>
-                    {m.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
         </div>
         {tooSmall && (
           <p role="status" className={shared.fieldWarning}>
-            These rooms fit {fits} of your {travelers} travelers. Add a room, or more adults per room.
+            {tooSmall}
           </p>
         )}
         <div className={shared.gridTwo}>

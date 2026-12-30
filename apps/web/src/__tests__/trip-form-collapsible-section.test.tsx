@@ -49,4 +49,16 @@ describe("CollapsibleSection", () => {
     expect(header).toHaveAttribute("aria-expanded", "false");
     expect(header).toHaveAttribute("aria-controls", screen.getByText("Content").parentElement?.id);
   });
+
+  it("says what it holds while closed", () => {
+    const section = (isOpen: boolean) => (
+      <CollapsibleSection title="Details" summary="Economy · any stops" isOpen={isOpen} onToggle={jest.fn()}>
+        <div>Content</div>
+      </CollapsibleSection>
+    );
+    const { rerender } = render(section(false));
+    expect(screen.getByRole("button", { name: "Details" })).toHaveAccessibleDescription("Economy · any stops");
+    rerender(section(true));
+    expect(screen.queryByText("Economy · any stops")).not.toBeInTheDocument();
+  });
 });

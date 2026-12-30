@@ -6,6 +6,7 @@
  * departure within [today, today + 359 days], return strictly after
  * departure. Lives in lib/ so the rules sit under the coverage gate.
  */
+import { AIRLINE_NOT_FOUND, airlineCode } from './airlines';
 
 export const MAX_DATE_DAYS_OUT = 359;
 
@@ -311,6 +312,8 @@ export interface TripFormValues {
   departDate: string;
   returnDate: string;
   flightEnabled: boolean;
+  /** An airline typed and not yet added. */
+  airlineText?: string;
   hotelEnabled: boolean;
   hotelCity: string;
   /** The trip's flights are bought: they count as covered for the tracking rule (edit form only). */
@@ -327,6 +330,7 @@ export interface TripFormErrors {
   departDate?: string;
   returnDate?: string;
   tracking?: string;
+  airlines?: string;
   hotelCity?: string;
   hotelCheckIn?: string;
   hotelCheckOut?: string;
@@ -336,7 +340,7 @@ export interface TripFormErrors {
 
 /** Field order used to pick the "first" error for the legacy single-message API. */
 const ERROR_FIELD_ORDER: (keyof TripFormErrors)[] = [
-  'name', 'origin', 'destination', 'departDate', 'returnDate', 'legs', 'tracking', 'hotelCity',
+  'name', 'origin', 'destination', 'departDate', 'returnDate', 'legs', 'tracking', 'airlines', 'hotelCity',
   'hotelCheckIn', 'hotelCheckOut',
 ];
 
@@ -391,6 +395,10 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
   // renamed or have its alert edited.
   if (!(values.flightEnabled || values.flightBought) && !(values.hotelEnabled || values.hotelBought)) {
     errors.tracking = 'Track at least flights or hotels.';
+  }
+  // Text that fits no one airline would be dropped by saving.
+  if (values.flightEnabled && values.airlineText?.trim() && !airlineCode(values.airlineText)) {
+    errors.airlines = AIRLINE_NOT_FOUND;
   }
   if (values.hotelEnabled) {
     if (!values.hotelCity.trim()) errors.hotelCity = 'Hotel city is required when tracking hotels.';
@@ -546,6 +554,11 @@ export function alertPayload(alert: AlertForm): {
   };
 }
 
+export interface RoomsChoice {
+  rooms: number;
+  adultsPerRoom: number;
+}
+
 /**
  * Hotel occupancy derived from the trip's traveler count instead of a
  * hardcoded 2-adult double: as few rooms as the API's 4-adults-per-room cap
@@ -553,17 +566,10 @@ export function alertPayload(alert: AlertForm): {
  * rooms × adultsPerRoom never books meaningfully past the party size
  * (5 adults → 2 rooms × 3, not 2 × 4).
  */
-export function hotelOccupancy(adults: number): { rooms: number; adultsPerRoom: number } {
+export function hotelOccupancy(adults: number): RoomsChoice {
   const total = Math.min(9, Math.max(1, Math.trunc(adults) || 1));
   const rooms = Math.ceil(total / 4);
   return { rooms, adultsPerRoom: Math.ceil(total / rooms) };
-}
-
-/** Human summary of rooms: "1 room · 2 adults", "2 rooms · 4 adults each". */
-export function describeRooms({ rooms, adultsPerRoom }: { rooms: number; adultsPerRoom: number }): string {
-  const roomsLabel = rooms === 1 ? '1 room' : `${rooms} rooms`;
-  const adultsLabel = adultsPerRoom === 1 ? '1 adult' : `${adultsPerRoom} adults${rooms > 1 ? ' each' : ''}`;
-  return `${roomsLabel} · ${adultsLabel}`;
 }
 
 /** 'Aug 20' short date for name suggestions. */

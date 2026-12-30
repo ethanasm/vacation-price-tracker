@@ -76,6 +76,25 @@ describe("the chat trip form", () => {
     );
   });
 
+  it("doesn't drop an airline it couldn't read: the form stays, open at that field", () => {
+    const onSubmit = jest.fn();
+    const prefilled = { name: "Hawaii", origin_airport: "SFO", destination_code: "HNL", depart_date: isoIn(70), hotel_city: "Honolulu" };
+    render(<ChatTripForm prefilled={prefilled} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    const airlines = screen.getByLabelText("Airlines");
+    fireEvent.change(airlines, { target: { value: "aegean" } });
+    fireEvent.blur(airlines);
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^Flight Preferences/ })).toHaveAttribute("aria-expanded", "true");
+    expect(airlines).toHaveAccessibleDescription("Pick an airline from the list, or type its two-letter code.");
+    fireEvent.change(airlines, { target: { value: "A3" } });
+    fireEvent.blur(airlines);
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ flight_prefs: expect.objectContaining({ airlines: ["A3"] }) })
+    );
+  });
+
   it("leaves the return empty when a week later is past the last bookable day", () => {
     const onSubmit = jest.fn();
     render(<ChatTripForm prefilled={{ depart_date: isoIn(356) }} onSubmit={onSubmit} onCancel={jest.fn()} />);

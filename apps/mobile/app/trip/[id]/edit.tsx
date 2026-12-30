@@ -2,9 +2,8 @@
  * Edit-trip modal — the mobile twin of web's /trips/[tripId]/edit. Loads the
  * trip, seeds the same grouped Aurora form as trip/new (airport typeahead,
  * calendar date pickers, adults select, round-trip toggle), and PATCHes a
- * TripUpdate via useApiClient().updateTrip. Pref fields the mobile form
- * doesn't expose (airlines, max stops, room types, views, star rating) are
- * preserved from the loaded trip rather than reset, and
+ * TripUpdate via useApiClient().updateTrip. The one pref the form doesn't show
+ * (max stops) is preserved from the loaded trip rather than reset, and
  * disabling flight/hotel tracking omits the prefs object entirely so the
  * saved preferences survive a re-enable. The "Removed from tracking" section
  * lists the trip's removed flights and hotels; Restore acts at once, not on Save.
@@ -49,6 +48,8 @@ import {
   editedRooms,
   tripTypeForTrip,
 } from '@/lib/trip-edit';
+import { flightSummary, MIN_STAR_RATING_ANY, type HotelFilters } from '@/lib/trip-filters';
+import { withTypedAirline } from '@/lib/airlines';
 import { REMOVED_NOTICE_MS, isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
 import {
   UNDO_FAILED_TITLE,
@@ -62,7 +63,6 @@ import {
 import {
   adjustReturnDate,
   MAX_DATE_DAYS_OUT,
-  describeRooms,
   addDaysIso,
   addLegRow,
   defaultHotelDates,
@@ -76,14 +76,16 @@ import {
   tripTypeOptions,
   validateTripFormFields,
   type FlightLegRow,
+  type RoomsChoice,
   type TripFormErrors,
   type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
-import { AuroraCard, Button, SegmentedControl, SignBand, type SegmentedOption } from '@/components/aurora';
+import { AuroraCard, Button, SegmentedControl, SignBand } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
-import { FARE_SETTINGS } from '@/lib/fare-settings';
 import { ToggleRow } from '@/components/aurora/toggle-row';
+import { FlightFiltersFields, type FlightFilterForm } from '@/components/aurora/flight-filters-fields';
+import { HotelFiltersFields } from '@/components/aurora/hotel-filters-fields';
 import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
@@ -95,14 +97,6 @@ import { PurchaseRecord } from '@/components/aurora/purchase-record';
 import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
 import { useFeatures } from '@/components/use-features';
 import { invalidateTrip } from '@/lib/trip-queries';
-
-type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
-const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
-  { value: 'economy', label: 'Economy' },
-  { value: 'premium_economy', label: 'Premium' },
-  { value: 'business', label: 'Business' },
-  { value: 'first', label: 'First' },
-];
 
 // 1–9 adults, matching the API bound and web's traveler select.
 const ADULT_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
@@ -120,6 +114,7 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   returnDate: 'details',
   legs: 'details',
   tracking: 'flight',
+  airlines: 'flight',
   hotelCity: 'hotel',
   hotelCheckIn: 'hotel',
   hotelCheckOut: 'hotel',
@@ -201,10 +196,14 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   // A bought side's switch is off, whatever its stored flag says.
   const [flightEnabled, setFlightEnabled] = React.useState(trip.track_flights && !bought.flight);
   const [flightExpanded, setFlightExpanded] = React.useState(false);
-  const [cabin, setCabin] = React.useState<Cabin>(trip.flight_prefs?.cabin ?? 'economy');
-  const [nonStopOnly, setNonStopOnly] = React.useState(trip.flight_prefs?.stops_mode === 'nonstop');
-  const [includeBasicFares, setIncludeBasicFares] = React.useState(trip.flight_prefs?.include_basic_fares ?? false);
-  const [includeAgencyFares, setIncludeAgencyFares] = React.useState(trip.flight_prefs?.include_agency_fares ?? false);
+  const [flightFilters, setFlightFilters] = React.useState<FlightFilterForm>(() => ({
+    cabin: trip.flight_prefs?.cabin ?? 'economy',
+    stopsMode: trip.flight_prefs?.stops_mode ?? 'any',
+    airlines: trip.flight_prefs?.airlines ?? [],
+    airlineText: '',
+    includeBasicFares: trip.flight_prefs?.include_basic_fares ?? false,
+    includeAgencyFares: trip.flight_prefs?.include_agency_fares ?? false,
+  }));
 
   const [hotelEnabled, setHotelEnabled] = React.useState(trip.track_hotels && !bought.hotel);
 
@@ -219,6 +218,23 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     setHotelEnabled(next.hotel);
   }
   const [hotelCity, setHotelCity] = React.useState(trip.hotel_prefs?.city ?? '');
+  // Rooms picked here; until then they are the saved ones, resized for new travelers.
+  const [rooms, setRooms] = React.useState<RoomsChoice | null>(null);
+  const [hotelPicks, setHotelPicks] = React.useState(() => ({
+    minStarRating: String(trip.hotel_prefs?.min_star_rating ?? MIN_STAR_RATING_ANY),
+    roomTypes: trip.hotel_prefs?.preferred_room_types ?? [],
+    views: trip.hotel_prefs?.preferred_views ?? [],
+  }));
+  const hotelFilters = { ...(rooms ?? editedRooms(trip, Number(adults))), ...hotelPicks };
+
+  function changeHotelFilters(next: HotelFilters): void {
+    const { rooms: count, adultsPerRoom, ...picks } = next;
+    if (count !== hotelFilters.rooms || adultsPerRoom !== hotelFilters.adultsPerRoom) {
+      setRooms({ rooms: count, adultsPerRoom });
+    }
+    setHotelPicks(picks);
+  }
+
   // Multi-city stay: the saved one, else the first and last flight dates.
   // It follows the flight dates until edited, and a saved stay equal to them
   // (trip creation always saves one) still follows them.
@@ -333,12 +349,12 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
           hotelCheckOut,
           adults,
           flightEnabled,
-          cabin,
-          nonStopOnly,
-          includeBasicFares,
-          includeAgencyFares,
+          ...flightFilters,
+          airlines: withTypedAirline(flightFilters.airlines, flightFilters.airlineText),
           hotelEnabled,
           hotelCity,
+          rooms,
+          ...hotelPicks,
           alert,
         }),
       ),
@@ -435,6 +451,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
         departDate,
         returnDate,
         flightEnabled,
+        airlineText: flightFilters.airlineText,
         hotelEnabled,
         hotelCity,
         hotelCheckIn,
@@ -447,6 +464,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     );
     setErrors(next);
     if (!hasNoErrors(next)) {
+      if (next.airlines) setFlightExpanded(true);
       const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => firstMessage(next[key]));
       const cardY = firstField ? cardYs.current[ERROR_CARD[firstField]] : undefined;
       const firstLeg = next.legs?.findIndex(Boolean) ?? -1;
@@ -625,13 +643,9 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   expanded={flightExpanded}
                   onToggleExpanded={() => setFlightExpanded((e) => !e)}
                   testID="edit-trip-flight-prefs"
+                  summary={flightSummary(flightFilters)}
                 >
-                  <Text style={[styles.subLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Cabin</Text>
-                  <SegmentedControl options={CABIN_OPTIONS} value={cabin} onChange={setCabin} testID="edit-trip-cabin" />
-                  <View style={{ height: 6 }} />
-                  <ToggleRow title="Non-stop only" subtitle="Only track non-stop flights" value={nonStopOnly} onValueChange={setNonStopOnly} testID="edit-trip-nonstop" />
-                  <ToggleRow title={FARE_SETTINGS.basic.title} subtitle={FARE_SETTINGS.basic.hint} value={includeBasicFares} onValueChange={setIncludeBasicFares} testID="edit-trip-basic-fares" />
-                  <ToggleRow title={FARE_SETTINGS.agencies.title} subtitle={FARE_SETTINGS.agencies.hint} value={includeAgencyFares} onValueChange={setIncludeAgencyFares} testID="edit-trip-agency-fares" />
+                  <FlightFiltersFields value={flightFilters} onChange={(next) => { setFlightFilters(next); clearError('airlines'); }} airlineError={errors.airlines} testIDPrefix="edit-trip" />
                 </CollapsibleSection>
               )}
               {undoNoticeLine('flight')}
@@ -659,7 +673,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   title="Hotel tracking"
                   subtitle={
                     hotelEnabled
-                      ? `${describeRooms(editedRooms(trip, Number(adults)))} · your other hotel settings are kept`
+                      ? 'The cheapest hotel that matches'
                       : 'Off — this trip tracks flight prices only'
                   }
                   value={hotelEnabled}
@@ -729,6 +743,12 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                       </View>
                     </View>
                   ) : null}
+                  <HotelFiltersFields
+                    value={hotelFilters}
+                    onChange={changeHotelFilters}
+                    travelers={Number(adults)}
+                    testIDPrefix="edit-trip"
+                  />
                 </View>
               ) : null}
             </AuroraCard>

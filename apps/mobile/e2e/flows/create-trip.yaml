@@ -143,7 +143,10 @@ tags:
 # persisted. The form stays put on a validation/API error, so a detail-only stat
 # block is the unambiguous success signal. trips-list.yaml / trip-detail.yaml
 # separately verify the row from fresh launches reading the server-fed list.
+#
+# Until the first price lands the detail shows its waiting panel in place of the
+# stat blocks, so any of the three (testIDs match as regexes) proves the screen.
 - assertVisible:
-    id: "trip-detail-total-stat"
+    id: "trip-detail-total-stat|initial-fetch-indicator|first-check-empty"
 - assertVisible:
     text: "Maestro Test Trip"

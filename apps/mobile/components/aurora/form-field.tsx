@@ -24,6 +24,9 @@ export function FormField({
   autoCorrect = false,
   maxLength,
   error,
+  onBlur,
+  onSubmitEditing,
+  returnKeyType,
 }: {
   label: string;
   value: string;
@@ -38,6 +41,9 @@ export function FormField({
   maxLength?: number;
   /** Inline validation message; tints the field and renders below it. */
   error?: string | null;
+  onBlur?: () => void;
+  onSubmitEditing?: () => void;
+  returnKeyType?: TextInputProps['returnKeyType'];
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -56,6 +62,9 @@ export function FormField({
           autoCapitalize={autoCapitalize}
           autoCorrect={autoCorrect}
           maxLength={maxLength}
+          onBlur={onBlur}
+          onSubmitEditing={onSubmitEditing}
+          returnKeyType={returnKeyType}
           style={[
             styles.input,
             {
