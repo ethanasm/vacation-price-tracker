@@ -4,22 +4,21 @@ This file provides guidance to AI coding assistants when working with code in th
 repository. It covers **repo-wide conventions only** — app-specific detail lives in
 per-app guides (see below).
 
-`AGENTS.md` is the only instruction file, here and in each app. Claude Code reads it
-from v2.1.277, but only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`
-sits beside it or in a folder above, so don't add one.
+`CLAUDE.md` is the only instruction file, here and in each app. Don't add an
+`AGENTS.md`.
 
 ## Per-App Guides
 
-Each app has its own `AGENTS.md` with the detail for that surface. **Read the
+Each app has its own `CLAUDE.md` with the detail for that surface. **Read the
 relevant one before working in an app:**
 
-- [`apps/web/AGENTS.md`](apps/web/AGENTS.md) — Next.js frontend (file naming, flight
+- [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md) — Next.js frontend (file naming, flight
   rendering, lockfile rule, debug-web).
-- [`apps/api/AGENTS.md`](apps/api/AGENTS.md) — FastAPI backend (owns the DB,
+- [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) — FastAPI backend (owns the DB,
   SearchApi client, LLM/MCP tools, **`POST /v1/admin/sql`**, auth/CORS/CSRF).
-- [`apps/worker/AGENTS.md`](apps/worker/AGENTS.md) — Temporal workflows
+- [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) — Temporal workflows
   (PriceCheck/RefreshAll/Optimizer, post-fetch filtering).
-- [`apps/mobile/AGENTS.md`](apps/mobile/AGENTS.md) — Expo app (Expo Router screens,
+- [`apps/mobile/CLAUDE.md`](apps/mobile/CLAUDE.md) — Expo app (Expo Router screens,
   REST/JWT auth bridge, Aurora design tokens, Maestro e2e flows, `apps/mobile/lib/**`-scoped
   coverage gate).
 
@@ -102,7 +101,7 @@ trip's fare settings may leave out. The hotel keeps updating.
   verdict and the chart compare a day only with days that priced the same flights.
   Hotel-only thresholds ignore the key.
 - **Every fare looked up is kept** (`snapshot_ticket_fares`), and a sweep after the
-  check looks up more combinations (see `apps/worker/AGENTS.md`), so a new pick
+  check looks up more combinations (see `apps/worker/CLAUDE.md`), so a new pick
   shows its history at once. Days that did not find those flights are left out,
   never estimated (the chart line runs over them); `flight_series_since` is the
   first day found. Only checks of the same search count: the same travelers,
@@ -134,7 +133,7 @@ sweep (`services/flight_memory.py`); route insights are kept for 24 hours.
   Redis (24h TTL).
 - **Post-fetch filtering:** hotel star rating, room type and view preferences are
   filtered in-memory by the worker. Details:
-  [`apps/worker/AGENTS.md`](apps/worker/AGENTS.md).
+  [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md).
 
 ## Environment Configuration
 
@@ -176,7 +175,7 @@ and the daily health email carries yesterday's spend summary. `COST_CAP_EXEMPT_E
 caps skip (set in the deployment env; never commit real addresses). Chat and
 manual refresh **fail closed** when Redis is down. **A new paid API must charge
 this meter before it ships** (`spend.paid_call`, price in `FLAT_CALL_PRICES`).
-Details in [`apps/api/AGENTS.md`](apps/api/AGENTS.md).
+Details in [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md).
 
 ## Directory Structure
 
@@ -507,11 +506,11 @@ outside the `creating-prs` skill too.
   `.claude/skills/debugging-prod/SKILL.md`.
 - **OAuth ingress:** the home server has no port forwarding — a Cloudflare Tunnel
   fronts ingress; the Google callback is `https://<domain>/v1/auth/google/callback`
-  (see `apps/api/AGENTS.md`).
+  (see `apps/api/CLAUDE.md`).
 - **Mobile:** built and released via **EAS**. `mobile-deploy.yml` (P4) does
   continuous **OTA** (JS-only) updates to the `preview` channel plus an
   approval-gated **native release** (EAS build → submit to TestFlight + Play
   internal) that auto-bumps the `mobile-v*` tag. Maestro e2e runs via
   `mobile.yml`'s **E2E Test** job on the self-hosted runner against the isolated
-  `vpt-e2e` stack. Details: [`apps/mobile/AGENTS.md`](apps/mobile/AGENTS.md) and
+  `vpt-e2e` stack. Details: [`apps/mobile/CLAUDE.md`](apps/mobile/CLAUDE.md) and
   `docs/mobile-cicd.md` (added by P4).

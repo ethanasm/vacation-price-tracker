@@ -27,9 +27,8 @@ OUT_DIR="$ROOT/docs/screenshots"
 PIDS=()
 PORTS_CHECKED=0
 
-# `next dev` rewrites next-env.d.ts and can update its block in AGENTS.md; put both back.
+# `next dev` rewrites next-env.d.ts; put it back.
 cp apps/web/next-env.d.ts "$WORK/next-env.d.ts"
-cp apps/web/AGENTS.md "$WORK/AGENTS.md"
 
 cleanup() {
   local status=$?
@@ -43,7 +42,6 @@ cleanup() {
   fi
   wait 2>/dev/null || true
   cp "$WORK/next-env.d.ts" apps/web/next-env.d.ts || true
-  cp "$WORK/AGENTS.md" apps/web/AGENTS.md || true
   if [ "$status" -ne 0 ]; then
     echo "Logs kept in $WORK" >&2
   else

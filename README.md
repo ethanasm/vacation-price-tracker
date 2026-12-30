@@ -112,7 +112,7 @@ vacation-price-tracker/
 └── .env.example          # Configuration template (.env.prod.example for production)
 ```
 
-Each app has an `AGENTS.md` with its conventions and details.
+Each app has a `CLAUDE.md` with its conventions and details.
 
 ## Scheduled jobs (cron)
 
@@ -123,7 +123,7 @@ The worker bootstraps two daily Temporal schedules on startup (UTC):
 | `DAILY_REFRESH_CRON` | `0 6 * * *` | Refresh all active trips, then send per-user price-drop digests. |
 | `DAILY_HEALTH_CRON` | `0 7 * * *` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. This also runs at the end of each daily refresh; the schedule is the fallback. |
 
-See [`apps/worker/AGENTS.md`](apps/worker/AGENTS.md) for details.
+See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
 
 ## Setup
 
@@ -274,7 +274,7 @@ Production is self-hosted with Docker Compose ([`infra/docker-compose.prod.yml`]
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.
 - **Mobile.** EAS ships over-the-air updates and store builds. See [`docs/mobile-cicd.md`](docs/mobile-cicd.md). What is left before the App Store: [`docs/APP_STORE.md`](docs/APP_STORE.md).
 
-[`apps/api/AGENTS.md`](apps/api/AGENTS.md) covers sign-in, CORS, CSRF, and the cost and abuse limits.
+[`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) covers sign-in, CORS, CSRF, and the cost and abuse limits.
 
 ## License
 

@@ -16,6 +16,10 @@ if (process.argv.includes("build") && !process.env.NEXT_PUBLIC_SITE_URL) {
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Stop `next dev` from writing its own AGENTS.md here: the instructions for
+  // coding agents are in CLAUDE.md. Each option controls one block of that file.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       {

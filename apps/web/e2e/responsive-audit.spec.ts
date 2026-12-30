@@ -34,8 +34,7 @@ import { AUDIT_ROUTES } from "./audit-routes";
  *   AUDIT_BASE_URL=http://localhost:3210 pnpm exec playwright test --project=audit
  *
  * Note: `next dev` rewrites `next-env.d.ts` in apps/web; revert it before
- * committing. After a Next.js upgrade it may also update its own block in
- * `AGENTS.md`; commit that with the upgrade.
+ * committing.
  *
  * `NEXT_PUBLIC_API_URL` points at an origin that never answers: every request
  * to it is served by `page.route` from `e2e/fixtures/audit/<fixture>.json`.

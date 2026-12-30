@@ -1,7 +1,7 @@
 # Vacation Price Tracker Mobile (`apps/mobile`)
 
 Expo SDK 58 + Expo Router app (iOS + Android). Read the
-[repo-root `AGENTS.md`](../../AGENTS.md) first for project-wide conventions and
+[repo-root `CLAUDE.md`](../../CLAUDE.md) first for project-wide conventions and
 the **Cross-platform parity** rules; this file covers what's specific to the
 mobile app.
 
