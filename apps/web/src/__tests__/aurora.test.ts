@@ -44,8 +44,8 @@ describe("airlineLogoUrl", () => {
     // Logo.dev's public key. The secret one starts with sk_.
     expect(url.searchParams.get("token")).toMatch(/^pk_/);
   });
-  it("covers every airline we can name", () => {
-    expect(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code))).toEqual([]);
+  it("covers every airline we can name but AirAsia", () => {
+    expect(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code))).toEqual(["AK"]);
   });
   it("returns null for an airline we don't know", () => {
     expect(airlineLogoUrl("ZZ")).toBeNull();

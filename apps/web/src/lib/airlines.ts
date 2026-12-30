@@ -87,7 +87,10 @@ export const AIRLINE_NAMES: Record<string, string> = {
   ZG: "ZIPAIR",
 };
 
-/** Each airline's own website, which is how Logo.dev looks up its logo. */
+/**
+ * Each airline's own website, which is how Logo.dev looks up its logo. AirAsia is
+ * left out: its site brings up its travel app's logo.
+ */
 const AIRLINE_DOMAINS: Record<string, string> = {
   UA: "united.com",
   AA: "aa.com",
@@ -140,7 +143,6 @@ const AIRLINE_DOMAINS: Record<string, string> = {
   LA: "latamairlines.com",
   AM: "aeromexico.com",
   AI: "airindia.com",
-  AK: "airasia.com",
   AT: "royalairmaroc.com",
   AZ: "ita-airways.com",
   BF: "frenchbee.com",
@@ -175,7 +177,7 @@ const AIRLINE_DOMAINS: Record<string, string> = {
 };
 
 /** Made to be public: it only loads logos. The secret key must never be here. */
-const LOGO_DEV_KEY = "pk_PLACEHOLDER";
+const LOGO_DEV_KEY = "pk_L-dCSi9rSCy97jQVNhDcXg";
 
 /**
  * A square logo for an airline we know, or null, which shows its code instead.
@@ -185,7 +187,7 @@ const LOGO_DEV_KEY = "pk_PLACEHOLDER";
 export function airlineLogoUrl(code?: string | null): string | null {
   const domain = AIRLINE_DOMAINS[(code ?? "").trim().toUpperCase()];
   if (!domain) return null;
-  return `https://img.logo.dev/${domain}?token=${LOGO_DEV_KEY}&size=64&retina=true&format=png&fallback=404`;
+  return `https://img.logo.dev/${domain}?token=${LOGO_DEV_KEY}&size=64&retina=true&format=png&trimpad=0&fallback=404`;
 }
 
 /** Other names people type. */
