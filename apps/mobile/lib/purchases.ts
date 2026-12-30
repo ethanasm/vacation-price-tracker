@@ -176,7 +176,7 @@ export function markPrefill(
   price: string | number | null | undefined,
   today: string,
 ): PurchaseForm {
-  return { label: label ?? '', price: priceInput(price), date: today };
+  return { label: (label ?? '').slice(0, MAX_LABEL), price: priceInput(price), date: today };
 }
 
 // Whole digits, then optionally 1 or 2 decimals: `12.` and `.5` are refused, as on web.
@@ -266,9 +266,11 @@ export function withPurchaseSlots(points: ChartPoint[], days: readonly string[])
   const first = dated[0]?.day;
   if (first === undefined) return points;
   const have = new Set(dated.map((p) => p.day));
+  // A purchase made today sits on the Now point.
+  const now = points.find((p) => p.nowDay !== undefined)?.nowDay;
   const slots: ChartPoint[] = [];
   for (const day of days) {
-    if (day < first || have.has(day)) continue;
+    if (day < first || have.has(day) || (now !== undefined && day >= now)) continue;
     have.add(day);
     slots.push({ day, label: purchaseDayLabel(day), total: 0, hotel: 0, minFlight: 0, empty: true });
   }

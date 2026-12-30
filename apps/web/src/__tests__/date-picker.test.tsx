@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { addDays } from "date-fns";
-import { DatePicker, monthBounds } from "../components/ui/date-picker";
-import { monthsBetween } from "../components/ui/calendar";
+import { DatePicker } from "../components/ui/date-picker";
+import { monthBounds, monthsBetween } from "../components/ui/calendar";
 
 // The trip form's range: today to 359 days out.
 const FROM = new Date(2026, 11, 12);

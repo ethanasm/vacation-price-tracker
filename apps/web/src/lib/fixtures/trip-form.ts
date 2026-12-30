@@ -61,7 +61,7 @@ export const tripFormErrorsFixture: TripFormErrors = {
   destinationCode: "Enter a valid 3-letter airport code",
   departDate: "Departure date is required",
   returnDate: "Return date must be after departure",
-  thresholdValue: "Enter a valid price threshold",
+  thresholdValue: "Enter a price above $0, or leave it blank",
 };
 
 export const tripPayloadFixture: TripPayload = {

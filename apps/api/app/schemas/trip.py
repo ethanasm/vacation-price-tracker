@@ -111,17 +111,17 @@ class NotificationPrefs(BaseModel):
         description="What price to compare against threshold",
     )
     threshold_value: Decimal = Field(
-        description="Price threshold for notifications",
+        description="Alert at or below this price; 0 means no price was set, so any drop alerts",
         ge=0,
         decimal_places=2,
     )
     notify_without_threshold: bool = Field(
         default=False,
-        description="Send notification on every refresh regardless of threshold",
+        description="Alert on any drop since the last check, ignoring threshold_value",
     )
     email_enabled: bool = Field(
         default=True,
-        description="Enable email notifications",
+        description="Whether the alert is on, by email and push",
     )
 
 

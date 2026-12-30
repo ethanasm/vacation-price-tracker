@@ -94,6 +94,7 @@ function MultiCityForm({ pickedPositions = [] }: Readonly<{ pickedPositions?: nu
         isOpen
         rooms="1"
         adultsPerRoom="2"
+        travelers="1"
         roomSelectionMode="cheapest"
         roomTypes={[]}
         views={[]}

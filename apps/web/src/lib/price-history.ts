@@ -75,9 +75,11 @@ export interface DailyPricePoint {
   day: string;
   /** Short, human-readable axis label, e.g. "Jul 15". */
   label: string;
-  total: number;
-  minFlight: number;
-  minHotel: number;
+  /** Unset when the day's checks missed a tracked side: one side alone is not the trip's total. */
+  total?: number;
+  /** Unset when the day's checks have no price for that side. */
+  minFlight?: number;
+  minHotel?: number;
   selectedFlight?: number;
   selectedHotel?: number;
   /**
@@ -102,7 +104,13 @@ export const PROVIDER_META: Record<string, { label: string }> = {
 interface AggregateOptions {
   selectedFlightKey?: string | null;
   selectedHotelKey?: string | null;
+  /** The trip tracks flights and a hotel, so a check with one of them is not a total. */
+  bothSides?: boolean;
 }
+
+/** Whether a check priced both the flights and the hotel. */
+const isComplete = (snapshot: PriceSnapshot): boolean =>
+  parsePrice(snapshot.flight_price) !== null && parsePrice(snapshot.hotel_price) !== null;
 
 const snapshotTotal = (snapshot: PriceSnapshot): number | null => {
   const minFlight = parsePrice(snapshot.flight_price);
@@ -150,6 +158,10 @@ export function selectedOfferDailyMin<T>(
  * snapshots (cheapest match wins) and carry their last known price forward
  * across days where the selected offer wasn't returned at all.
  *
+ * On a trip that tracks both sides, a check that missed one never stands for the
+ * day when another has both, and alone it gives that day no total. (When no check
+ * ever had both, the side there is stands as the total, as in the hero.)
+ *
  * Input may be in any order (the API returns newest-first); output is always
  * sorted oldest -> newest.
  */
@@ -158,6 +170,8 @@ export function aggregateDailyPriceHistory(
   options: AggregateOptions = {}
 ): DailyPricePoint[] {
   const { selectedFlightKey, selectedHotelKey } = options;
+  const needBoth = Boolean(options.bothSides) && priceHistory.some(isComplete);
+  const isPartial = (snapshot: PriceSnapshot) => needBoth && !isComplete(snapshot);
 
   // Group snapshots by the viewer's calendar day, tracking the cheapest-total snapshot.
   const cheapestByDay = new Map<string, PriceSnapshot>();
@@ -172,7 +186,9 @@ export function aggregateDailyPriceHistory(
     snapshotsByDay.set(day, [...(snapshotsByDay.get(day) ?? []), snapshot]);
     const existing = cheapestByDay.get(day);
     const existingTotal = existing ? snapshotTotal(existing) : null;
-    if (existingTotal === null || total < existingTotal) {
+    const existingPartial = existing !== undefined && isPartial(existing);
+    const better = existingPartial === isPartial(snapshot) ? total < (existingTotal ?? Infinity) : existingPartial;
+    if (existingTotal === null || better) {
       cheapestByDay.set(day, snapshot);
     }
   }
@@ -187,8 +203,9 @@ export function aggregateDailyPriceHistory(
   return days.map((day) => {
     const snapshot = cheapestByDay.get(day) as PriceSnapshot;
     const daySnapshots = snapshotsByDay.get(day) ?? [];
-    const minFlight = parsePrice(snapshot.flight_price) ?? 0;
-    const minHotel = parsePrice(snapshot.hotel_price) ?? 0;
+    const partial = isPartial(snapshot);
+    const minFlight = parsePrice(snapshot.flight_price) ?? (partial ? undefined : 0);
+    const minHotel = parsePrice(snapshot.hotel_price) ?? (partial ? undefined : 0);
 
     let selectedHotel: number | undefined;
     if (selectedHotelKey) {
@@ -225,7 +242,7 @@ export function aggregateDailyPriceHistory(
     return {
       day,
       label: formatDayLabel(day),
-      total: minFlight + minHotel,
+      total: partial ? undefined : (minFlight ?? 0) + (minHotel ?? 0),
       minFlight,
       selectedFlight,
       minHotel,
@@ -313,6 +330,18 @@ export function fittedDomain(
   if (values.length === 0) return undefined;
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const pad = Math.max((max - min) * 0.1, max * 0.03, 1);
+  const pad = Math.max((max - min) * 0.1, max * 0.01, 1);
   return [Math.max(0, Math.floor(min - pad)), Math.ceil(max + pad)];
+}
+
+/** Round axis numbers (steps of 1, 2, 2.5 or 5 times a power of ten) inside a fitted range. */
+export function fittedTicks([lo, hi]: [number, number]): number[] {
+  const span = hi - lo;
+  if (!Number.isFinite(span) || span <= 0) return [lo];
+  const rawStep = span / 4;
+  const pow = 10 ** Math.floor(Math.log10(rawStep));
+  const step = Math.max(1, [1, 2, 2.5, 5].map((m) => m * pow).find((s) => s >= rawStep) ?? 10 * pow);
+  const ticks: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
+  return ticks;
 }

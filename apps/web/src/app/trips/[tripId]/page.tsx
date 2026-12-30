@@ -19,7 +19,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -53,11 +53,14 @@ import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
 import { LegRows } from "@/components/trip/leg-rows";
 import {
+  arrivalDays,
   flightSeries,
+  flightsLabel,
   heroLabel,
   isPricing,
   shownBasisKey,
   withPick,
+  priceCovers,
   routeChain,
   separatedLeg as findSeparatedLeg,
 } from "@/lib/leg-board";
@@ -69,6 +72,7 @@ import {
   parsePrice,
   availableChartViews,
   fittedDomain,
+  fittedTicks,
   mergeRouteHistory,
   routeBand,
   routeHistoryPoints,
@@ -86,6 +90,7 @@ import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
+import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withGaps } from "@/lib/chart-scale";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
 import { EMPTY_SELECTION, carrySelection, type OfferSelection } from "@/lib/offer-selection";
 import {
@@ -176,6 +181,16 @@ function providerLabel(provider: string): string {
     .join(" ");
 }
 
+/** The series a view plots: the total, or that side's pick (else the day's cheapest). */
+function plottedKey(view: ChartView, flightKey: string | null, hotelKey: string | null) {
+  if (view === "total") return "total";
+  if (view === "flight") return flightKey ? "selectedFlight" : "minFlight";
+  return hotelKey ? "selectedHotel" : "minHotel";
+}
+
+/** A chart row and where its day sits on the x-axis (see dayNumber). */
+type PlacedRow = ChartRow & { x: number };
+
 function PriceHistoryChart({
   chartData: trackedData,
   view,
@@ -186,6 +201,7 @@ function PriceHistoryChart({
   selectedFlightKey,
   selectedFlightLabel,
   purchases = [],
+  alert = null,
 }: {
   /** Daily aggregated tracked data; can be empty (e.g. only degraded snapshots). */
   chartData: DailyPricePoint[];
@@ -200,6 +216,8 @@ function PriceHistoryChart({
   selectedFlightLabel?: string;
   /** Bought sides, each marked on its own day (see withPurchaseDays). */
   purchases?: Purchase[];
+  /** The price the alert waits for, when it watches this view's side. */
+  alert?: number | null;
 }) {
   if (trackedData.length === 0) {
     return (
@@ -210,27 +228,32 @@ function PriceHistoryChart({
     );
   }
 
-  const isTotal = view === "total";
   const isFlight = view === "flight";
   // Google's data lives in the Flight view only; other views plot tracked days.
   const baseRows: ChartRow[] = isFlight ? mergeRouteHistory(trackedData, routePoints) : trackedData;
   // A purchase day with no check gets an empty slot so its marker sits on its own date.
-  const { rows: chartData, markers } = withPurchaseDays(baseRows, purchases);
+  const { rows: datedRows, markers } = withPurchaseDays(baseRows, purchases);
+  // Days sit at their true distance, and the line breaks where no check ran.
+  const chartData: PlacedRow[] = withGaps(datedRows).map((row) => ({ ...row, x: dayNumber(row.day) }));
   const showRoute = isFlight && routePoints.length > 0;
   const showBand = isFlight && band !== null;
   // One line per view: Total draws the total only; Flight and Hotel draw the
   // pick (the cheapest that day when nothing is picked).
-  const flightKey = selectedFlightKey ? "selectedFlight" : "minFlight";
-  const hotelKey = selectedHotelKey ? "selectedHotel" : "minHotel";
-  const lineKey = isTotal ? "total" : isFlight ? flightKey : hotelKey;
-  // Total keeps Recharts' default scale (unchanged); Flight/Hotel fit their own.
-  const domain = isTotal
-    ? undefined
-    : fittedDomain(chartData, isFlight ? [flightKey, "routeHistory"] : [hotelKey], showBand ? band : null);
+  const lineKey = plottedKey(view, selectedFlightKey, selectedHotelKey);
+  // Every view fits its own prices: from $0, a $240 drop on a $15,000 trip is a flat line.
+  const fitted = fittedDomain(chartData, isFlight ? [lineKey, "routeHistory"] : [lineKey], showBand ? band : null);
+  const domain = fitted && withAlertPrice(fitted, alert);
+  const showAlert = alert !== null && domain !== undefined && alert >= domain[0] && alert <= domain[1];
+  const lowest = lowestPoint(chartData, (row) => row[lineKey]);
+  const firstX = chartData[0].x;
+  const lastX = chartData[chartData.length - 1].x;
+  // The line breaks at every day without a price, a purchase day or a check that missed a side included.
+  const priced = chartData.map((row) => row[lineKey] !== undefined);
+  const hasGaps = priced.slice(priced.indexOf(true), priced.lastIndexOf(true)).includes(false);
 
   const chartConfig = {
     total: { label: "Total", color: "var(--wf-ink)" },
-    minFlight: { label: "Flight (min)", color: "var(--wf-ink)" },
+    minFlight: { label: selectedFlightLabel ?? "Flight (min)", color: "var(--wf-ink)" },
     selectedFlight: { label: selectedFlightLabel ?? "Selected Flight", color: "var(--wf-ink)" },
     routeHistory: { label: "Route history (Google)", color: "var(--wf-muted)" },
     minHotel: { label: "Hotel (min)", color: "var(--wf-ink)" },
@@ -240,9 +263,14 @@ function PriceHistoryChart({
   return (
     <ChartContainer config={chartConfig} className={styles.chartContainer}>
       <LineChart accessibilityLayer data={chartData} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+        <CartesianGrid strokeDasharray="3 3" vertical={false} syncWithTicks />
         <XAxis
-          dataKey="label"
+          dataKey="x"
+          type="number"
+          // One day still needs a width to sit in the middle of.
+          domain={firstX === lastX ? [firstX - 1, lastX + 1] : [firstX, lastX]}
+          ticks={chartData.filter((row) => row.label).map((row) => row.x)}
+          tickFormatter={(x) => chartData.find((row) => row.x === x)?.label ?? ""}
           tickLine={false}
           axisLine={false}
           tickMargin={8}
@@ -254,15 +282,17 @@ function PriceHistoryChart({
           tickLine={false}
           axisLine={false}
           tickMargin={4}
-          tickFormatter={(v) => `$${v}`}
+          tickFormatter={(v) => `$${Number(v).toLocaleString("en-US")}`}
           fontSize={12}
-          width={52}
+          width={56}
           domain={domain}
+          ticks={domain && fittedTicks(domain)}
         />
         <ChartTooltip
           cursor={false}
           content={
             <ChartTooltipContent
+              labelFormatter={(_, payload) => (payload[0]?.payload as ChartRow | undefined)?.label}
               formatter={(value, name, item) => {
                 // The plotted line names the day's provider.
                 const provider =
@@ -282,11 +312,12 @@ function PriceHistoryChart({
         {showBand && band && (
           <ReferenceArea y1={band.low} y2={band.high} fill="var(--wf-soft)" fillOpacity={0.8} ifOverflow="extendDomain" />
         )}
+        {showAlert && <ReferenceLine y={alert} stroke="var(--wf-blue)" strokeWidth={2} strokeDasharray="6 4" />}
         {/* A bought side's purchase day ("Flights bought · $512"). */}
         {markers.map((marker) => (
           <ReferenceLine
             key={marker.label}
-            x={marker.x}
+            x={dayNumber(marker.day)}
             stroke="var(--wf-ink)"
             strokeWidth={2}
             strokeDasharray="4 4"
@@ -313,40 +344,83 @@ function PriceHistoryChart({
             connectNulls
           />
         )}
+        {/* Days with no check: a thin dotted link, not a price. */}
+        {hasGaps && (
+          <Line
+            dataKey={lineKey}
+            type="linear"
+            stroke="var(--wf-muted)"
+            strokeWidth={2}
+            strokeDasharray="2 5"
+            dot={false}
+            activeDot={false}
+            tooltipType="none"
+            connectNulls
+          />
+        )}
         <Line
           dataKey={lineKey}
-          type="monotone"
+          type="linear"
           stroke={`var(--color-${lineKey})`}
           strokeWidth={3}
           dot={{ r: 3, fill: `var(--color-${lineKey})`, strokeWidth: 0 }}
-          connectNulls
         />
+        {lowest && (
+          <ReferenceDot
+            x={lowest.point.x}
+            y={lowest.value}
+            ifOverflow="visible"
+            // Over the day dots, and its own circle: ChartContainer clears the stroke of Recharts' dots.
+            zIndex={1000}
+            shape={({ cx, cy }: { cx?: number; cy?: number }) => (
+              <circle cx={cx} cy={cy} r={6} fill="var(--wf-surface)" stroke="var(--wf-ink)" strokeWidth={3} />
+            )}
+          />
+        )}
       </LineChart>
     </ChartContainer>
   );
 }
 
-/** The chart's legend: one entry per drawn line. Total needs none. */
+/** The chart's legend: one entry per drawn line, plus the lowest and alert prices. */
 function ChartLegend({
   view,
   flightLabel,
   hotelLabel,
   showRoute,
   showBand,
+  lowest,
+  alert,
 }: Readonly<{
   view: ChartView;
   flightLabel: string;
   hotelLabel: string;
   showRoute: boolean;
   showBand: boolean;
+  lowest: { price: number; label: string } | null;
+  alert: number | null;
 }>) {
-  if (view === "total") return null;
+  if (view === "total" && !lowest && alert === null) return null;
   return (
-    <div className={styles.legend}>
-      <span>
-        <i className={styles.legendLine} aria-hidden="true" />
-        {view === "flight" ? flightLabel : hotelLabel}
-      </span>
+    <div className={styles.legend} data-testid="chart-legend">
+      {view !== "total" && (
+        <span>
+          <i className={styles.legendLine} aria-hidden="true" />
+          {view === "flight" ? flightLabel : hotelLabel}
+        </span>
+      )}
+      {lowest && (
+        <span>
+          <i className={styles.legendLowest} aria-hidden="true" />
+          Lowest {formatPrice(lowest.price)}, {lowest.label}
+        </span>
+      )}
+      {alert !== null && (
+        <span>
+          <i className={styles.legendAlert} aria-hidden="true" />
+          Alert below {formatPrice(alert)}
+        </span>
+      )}
       {view === "flight" && showRoute && (
         <span>
           <i className={styles.legendDashed} aria-hidden="true" />
@@ -468,6 +542,13 @@ function resolveTripErrorMessage(err: unknown): string {
   return "Failed to load trip";
 }
 
+/** An arrival time with the days it lands after takeoff: "4:35 PM +1". */
+function arrivalText(departure: string | null | undefined, arrival: string | null | undefined): string | null {
+  if (!arrival) return null;
+  const days = arrivalDays(departure, arrival);
+  return days ? `${formatFlightTime(arrival)} ${days}` : formatFlightTime(arrival);
+}
+
 /**
  * Extract display data from a flight offer for rendering
  */
@@ -498,15 +579,15 @@ function extractFlightDisplayData(flight: ApiFlightOffer) {
       return t ? formatFlightTime(t) : null;
     })(),
     outboundArrTime: (() => {
-      const t = outboundLastSegment?.arrival_time ?? flight.arrival_time;
-      return t ? formatFlightTime(t) : null;
+      return arrivalText(
+        firstSegment?.departure_time ?? flight.departure_time,
+        outboundLastSegment?.arrival_time ?? flight.arrival_time,
+      );
     })(),
     returnDepTime: returnFirstSegment?.departure_time
       ? formatFlightTime(returnFirstSegment.departure_time)
       : null,
-    returnArrTime: returnLastSegment?.arrival_time
-      ? formatFlightTime(returnLastSegment.arrival_time)
-      : null,
+    returnArrTime: arrivalText(returnFirstSegment?.departure_time, returnLastSegment?.arrival_time),
   };
 }
 
@@ -1460,12 +1541,14 @@ export default function TripDetailPage({
       seriesKey
         ? aggregateDailyPriceHistory(flightSeries(priceHistory, seriesKey), {
             selectedHotelKey: selection.selectedHotelId,
+            bothSides: trackFlights && trackHotels,
           })
         : aggregateDailyPriceHistory(priceHistory, {
             selectedFlightKey: selection.selectedFlightId,
             selectedHotelKey: selection.selectedHotelId,
+            bothSides: trackFlights && trackHotels,
           }),
-    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, seriesKey]
+    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, seriesKey, trackFlights, trackHotels]
   );
   const routePoints = useMemo(
     () => routeHistoryPoints(routeInsights, trackedChartData[0]?.day ?? null),
@@ -1528,7 +1611,14 @@ export default function TripDetailPage({
 
   const effectiveHotelPrice = selectedHotel ? parsePrice(selectedHotel.price) : hotelPriceValue;
   const effectiveFlightPrice = selectedFlight ? parsePrice(selectedFlight.price) : flightPriceValue;
-  const selectedFlightLabel = selectedFlight ? flightDisplayLabel(selectedFlight) : undefined;
+  // On the ticket path the legs carry the flights: "Lufthansa LH459 + Austrian OS73".
+  const ticketFlightsLabel = onTicketPath
+    ? flightsLabel(
+        (pendingPick ? withPick(trip, pendingPick.legId, pendingPick.key) : trip).legs ?? [],
+        (code) => getAirlineName(code),
+      )
+    : null;
+  const selectedFlightLabel = selectedFlight ? flightDisplayLabel(selectedFlight) : (ticketFlightsLabel ?? undefined);
   const selectedHotelLabel = selectedHotel ? selectedHotel.name ?? undefined : undefined;
   // One set of pick names for the hero breakdown and the verdict strip.
   const pair = pairLabels({
@@ -1574,6 +1664,17 @@ export default function TripDetailPage({
     });
   };
   const tracksSide = (kind: PurchaseKind) => (kind === "flight" ? trackFlights : trackHotels);
+  // The line follows these flights only once each is picked and the new pick is priced;
+  // until then it is each day's cheapest, whichever flights those were.
+  const chartFlightLabel =
+    selectedFlight || (!pendingPick && seriesKey === ticketBasisKey && (trip.legs ?? []).every((leg) => leg.picked_key))
+      ? selectedFlightLabel
+      : undefined;
+  const chartLowest = lowestPoint(
+    trackedChartData,
+    (row) => row[plottedKey(chartView, selectedFlightKey, selectedHotelKey)],
+  );
+  const chartAlert = alertPrice(trip, chartView, { trackFlights, trackHotels });
   const nowValue =
     chartView === "flight" ? effectiveFlightPrice : chartView === "hotel" ? effectiveHotelPrice : effectiveTotalPrice;
   const record = (purchase: Purchase) => (
@@ -1789,6 +1890,11 @@ export default function TripDetailPage({
                 </p>
               )}
               {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
+              {trackFlights && !flightsPaused && (
+                <p className={styles.coversNote} data-testid="price-covers">
+                  {priceCovers(trip.flight_prefs?.cabin, trip.adults)}
+                </p>
+              )}
               {splitNote}
             </section>
 
@@ -1827,10 +1933,12 @@ export default function TripDetailPage({
               {trackedChartData.length > 0 && (
                 <ChartLegend
                   view={chartView}
-                  flightLabel={selectedFlightKey ? (selectedFlightLabel ?? "Selected Flight") : "Flight (min)"}
+                  flightLabel={chartFlightLabel ?? (selectedFlightKey ? "Selected Flight" : "Flight (min)")}
                   hotelLabel={selectedHotelKey ? (selectedHotelLabel ?? "Selected Hotel") : "Hotel (min)"}
                   showRoute={routePoints.length > 0}
                   showBand={routeTypicalBand !== null}
+                  lowest={chartLowest && { price: chartLowest.value, label: chartLowest.point.label }}
+                  alert={chartAlert}
                 />
               )}
               <PriceHistoryChart
@@ -1841,8 +1949,9 @@ export default function TripDetailPage({
                 selectedHotelKey={selectedHotelKey}
                 selectedHotelLabel={selectedHotelLabel}
                 selectedFlightKey={selectedFlightKey}
-                selectedFlightLabel={selectedFlightLabel}
+                selectedFlightLabel={chartFlightLabel}
                 purchases={purchases}
+                alert={chartAlert}
               />
             </section>
 

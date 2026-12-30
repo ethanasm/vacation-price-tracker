@@ -3,8 +3,8 @@
  * trip, seeds the same grouped Aurora form as trip/new (airport typeahead,
  * calendar date pickers, adults select, round-trip toggle), and PATCHes a
  * TripUpdate via useApiClient().updateTrip. Pref fields the mobile form
- * doesn't expose (airlines, max stops, rooms, room types, views, star rating,
- * email toggle) are preserved from the loaded trip rather than reset, and
+ * doesn't expose (airlines, max stops, room types, views, star rating) are
+ * preserved from the loaded trip rather than reset, and
  * disabling flight/hotel tracking omits the prefs object entirely so the
  * saved preferences survive a re-enable. The "Removed from tracking" section
  * lists the trip's removed flights and hotels; Restore acts at once, not on Save.
@@ -45,7 +45,8 @@ import {
   formLegsFromTrip,
   legPickNotes,
   pickNoteFields,
-  seedThreshold,
+  seedAlert,
+  editedRooms,
   tripTypeForTrip,
 } from '@/lib/trip-edit';
 import { REMOVED_NOTICE_MS, isRestoreGone, removedOfferGroups } from '@/lib/removed-offers';
@@ -59,17 +60,17 @@ import {
   type BoughtSides,
 } from '@/lib/purchases';
 import {
+  adjustReturnDate,
   MAX_DATE_DAYS_OUT,
+  describeRooms,
   addDaysIso,
   addLegRow,
-  adjustReturnDate,
   defaultHotelDates,
   firstMessage,
   hasNoErrors,
   isCustomStay,
   removeLegRow,
   setLegRow,
-  sanitizeDecimal,
   startLegs,
   todayIso,
   tripTypeOptions,
@@ -86,6 +87,8 @@ import { ToggleRow } from '@/components/aurora/toggle-row';
 import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
+import { DateRangeField } from '@/components/aurora/date-range-field';
+import { PriceAlertCard } from '@/components/aurora/price-alert-card';
 import { SelectField } from '@/components/aurora/select-field';
 import { RemovedOffersSection } from '@/components/aurora/removed-offers-section';
 import { PurchaseRecord } from '@/components/aurora/purchase-record';
@@ -236,7 +239,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multiCity, firstLegDate, lastLegDate]);
 
-  const [threshold, setThreshold] = React.useState(() => seedThreshold(trip));
+  const [alert, setAlert] = React.useState(() => seedAlert(trip));
 
   const [errors, setErrors] = React.useState<TripFormErrors>({});
 
@@ -306,13 +309,9 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     clearError('destination');
   }
 
-  function onDepartChange(iso: string): void {
-    const prevDepart = departDate;
-    setDepartDate(iso);
-    // Keep the trip length when the departure moves instead of silently
-    // clearing the return (adjustReturnDate leaves an explicitly-valid
-    // return untouched).
-    setReturnDate(adjustReturnDate(prevDepart, iso, returnDate, maxDate));
+  function changeDates(depart: string, returns: string): void {
+    setDepartDate(depart);
+    setReturnDate(returns);
     clearError('departDate');
     clearError('returnDate');
   }
@@ -340,7 +339,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
           includeAgencyFares,
           hotelEnabled,
           hotelCity,
-          threshold,
+          alert,
         }),
       ),
     onSuccess: () => {
@@ -549,43 +548,39 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                 {pickNote('destination')}
               </View>
               <View
-                style={styles.dateRow}
                 onLayout={(e) => {
                   fieldYs.current.departDate = e.nativeEvent.layout.y;
                   fieldYs.current.returnDate = e.nativeEvent.layout.y;
                 }}
               >
-                <View style={styles.dateCol}>
-                  <DateField
-                    label="Depart"
-                    value={departDate}
-                    onChange={onDepartChange}
+                {isRoundTrip ? (
+                  <DateRangeField
+                    departDate={departDate}
+                    returnDate={returnDate}
+                    onChange={changeDates}
                     minDate={minDepart}
                     maxDate={maxDate}
-                    placeholder="Select date"
-                    testID="edit-trip-depart-input"
-                    accessibilityLabel="Departure date"
-                    error={errors.departDate}
+                    departError={errors.departDate}
+                    returnError={errors.returnDate}
+                    departNote={pickNote('departDate')}
+                    returnNote={pickNote('returnDate')}
+                    testIDPrefix="edit-trip"
                   />
-                  {pickNote('departDate')}
-                </View>
-                {isRoundTrip ? (
-                  <View style={styles.dateCol}>
+                ) : (
+                  <>
                     <DateField
-                      label="Return"
-                      value={returnDate}
-                      onChange={(iso) => { setReturnDate(iso); clearError('returnDate'); }}
-                      minDate={departDate ? addDaysIso(departDate, 1) : minDepart}
+                      label="Depart"
+                      value={departDate}
+                      onChange={(iso) => changeDates(iso, adjustReturnDate(departDate, iso, returnDate, maxDate))}
+                      minDate={minDepart}
                       maxDate={maxDate}
-                      initialMonthDate={departDate || undefined}
-                      placeholder="Select date"
-                      testID="edit-trip-return-input"
-                      accessibilityLabel="Return date"
-                      error={errors.returnDate}
+                      testID="edit-trip-depart-input"
+                      accessibilityLabel="Departure date"
+                      error={errors.departDate}
                     />
-                    {pickNote('returnDate')}
-                  </View>
-                ) : null}
+                    {pickNote('departDate')}
+                  </>
+                )}
               </View>
               </>
               )}
@@ -664,7 +659,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   title="Hotel tracking"
                   subtitle={
                     hotelEnabled
-                      ? 'Room count, room types, and views keep your saved preferences'
+                      ? `${describeRooms(editedRooms(trip, Number(adults)))} · your other hotel settings are kept`
                       : 'Off — this trip tracks flight prices only'
                   }
                   value={hotelEnabled}
@@ -739,31 +734,16 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
             </AuroraCard>
           </View>
 
-          <AuroraCard style={styles.card}>
-            <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>Alert me when…</Text>
-            <FormField
-              label="Total drops below ($)"
-              value={threshold}
-              onChangeText={(t) => setThreshold(sanitizeDecimal(t))}
-              placeholder="800"
-              keyboardType="decimal-pad"
-              maxLength={9}
-            />
-            <Text style={[styles.hint, { color: c.muted, fontFamily: tokens.font[500] }]}>
-              Leave blank to be notified on every price refresh.
-            </Text>
-            {/* How the alert applies now that a side is bought (API copy, verbatim). */}
-            {/* Hidden while an undo is in flight or until its refetch lands:
-                the reason describes the purchase that is going away. */}
-            {trip.alert_adjustment?.reason && !undo.isPending && !undoAwaitingRefetch ? (
-              <Text
-                testID="alert-adjustment-reason"
-                style={[styles.hint, { color: c.muted, fontFamily: tokens.font[600], marginTop: 8 }]}
-              >
-                {trip.alert_adjustment.reason}
-              </Text>
-            ) : null}
-          </AuroraCard>
+          <PriceAlertCard
+            value={alert}
+            onChange={setAlert}
+            trackFlights={flightEnabled}
+            trackHotels={hotelEnabled}
+            // Hidden while an undo is in flight or until its refetch lands:
+            // the reason describes the purchase that is going away.
+            adjustmentReason={undo.isPending || undoAwaitingRefetch ? null : trip.alert_adjustment?.reason}
+            testIDPrefix="edit-trip"
+          />
 
           <RemovedOffersSection
             groups={removedOfferGroups(trip.excluded_offers ?? [], restoredIds)}

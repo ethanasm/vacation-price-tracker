@@ -11,6 +11,7 @@ from app.core.constants import ThresholdType
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services.purchases import rearm_if_changed
 from app.tools.base import BaseTool
 
 
@@ -81,29 +82,38 @@ class SetNotificationTool(BaseTool):
         except ValueError:
             threshold_type = ThresholdType.TRIP_TOTAL
 
+        # A price of 0 means none: alert on any drop.
+        any_drop = threshold_decimal == 0
+
         # Get or create notification rule
         rule_result = await db.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
         notification_rule = rule_result.scalars().first()
 
         if notification_rule:
             # Update existing rule
+            rearm_if_changed(notification_rule, threshold_type, threshold_decimal, any_drop)
             notification_rule.threshold_type = threshold_type
             notification_rule.threshold_value = threshold_decimal
+            # Asking for an alert turns it on, and a price replaces "any drop".
+            notification_rule.notify_without_threshold = any_drop
+            notification_rule.email_enabled = True
         else:
             # Create new rule
             notification_rule = NotificationRule(
                 trip_id=trip_id,
                 threshold_type=threshold_type,
                 threshold_value=threshold_decimal,
+                notify_without_threshold=any_drop,
             )
             db.add(notification_rule)
 
         await db.commit()
 
         type_label = threshold_type.value.replace("_", " ")
+        condition = "drops at all" if any_drop else f"drops below ${threshold_decimal}"
         return self.success(
             {
-                "message": f"Alert set: Notify when {type_label} drops below ${threshold_decimal}",
+                "message": f"Alert set: Notify when {type_label} {condition}",
                 "trip_id": str(trip_id),
                 "trip_name": trip.name,
                 "threshold_type": threshold_type.value,

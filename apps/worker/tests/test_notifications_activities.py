@@ -196,6 +196,19 @@ async def test_evaluate_notify_without_threshold_on_drop(session_factory):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("threshold", "any_drop"), [("0", False), ("0", True), ("3000", True)])
+async def test_an_any_drop_alert_names_no_target(session_factory, threshold, any_drop):
+    # A price of 0 is an alert with none set, so it fires on any drop too.
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal(threshold), notify_without_threshold=any_drop)
+    await _add_snapshot(session_factory, trip_id, total=3000, created_at=BASE_TIME)
+    snap_id = await _add_snapshot(session_factory, trip_id, total=2800, created_at=BASE_TIME + timedelta(hours=1))
+
+    assert await wn.evaluate_notifications_activity(str(snap_id)) is True
+    rows = await _outbox_rows(session_factory, trip_id)
+    assert [row.threshold_value for row in rows] == [None]
+
+
+@pytest.mark.asyncio
 async def test_notify_without_threshold_alerts_on_every_drop(session_factory):
     # Regression: the re-arm logic must not swallow consecutive drops for
     # "notify on any drop" rules (threshold is just a low floor).

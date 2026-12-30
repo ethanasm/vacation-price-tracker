@@ -178,7 +178,7 @@ describe("CreateTripPage", () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
-  it("shows validation error when form is invalid", async () => {
+  it("says what is missing instead of submitting an invalid form", async () => {
     const user = userEvent.setup();
     const validate = jest.fn().mockReturnValue(false);
     const getPayload = jest.fn();
@@ -187,15 +187,17 @@ describe("CreateTripPage", () => {
       createHookReturn({
         validate,
         getPayload,
+        isValid: false,
+        errors: { hotelCity: "City is required", destinationCode: "Choose an airport", departDate: "Required" },
       })
     );
 
     render(<CreateTripPage />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create Trip" }));
 
-    const { toast } = jest.requireMock("sonner");
-    expect(toast.error).toHaveBeenCalledWith("Please fix the errors before submitting");
+    expect(screen.getByRole("alert")).toHaveTextContent("Still needed: To airport, departure date, hotel city.");
     expect(getPayload).not.toHaveBeenCalled();
   });
 

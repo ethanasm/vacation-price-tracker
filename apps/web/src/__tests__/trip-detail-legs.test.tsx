@@ -15,12 +15,15 @@ jest.mock("recharts", () => ({
       {children}
     </div>
   ),
-  Line: () => null,
+  Line: ({ strokeDasharray, dataKey }: { strokeDasharray?: string; dataKey: string }) => (
+    <div data-testid={strokeDasharray ? "chart-gap-link" : "chart-line"} data-key={dataKey} />
+  ),
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
+  ReferenceDot: () => <div data-testid="chart-lowest" />,
   ReferenceArea: () => null,
-  ReferenceLine: () => null,
+  ReferenceLine: ({ y }: { y?: number }) => (y === undefined ? null : <div data-testid="chart-alert">{y}</div>),
 }));
 jest.mock("@/components/ui/chart", () => ({
   ChartContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -608,5 +611,67 @@ describe("multi-city trips", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Getting prices with your new pick. This takes up to a minute");
       expect(screen.getByRole("group", { name: "1 flight" })).toHaveAttribute("aria-busy", "true");
     });
+  });
+});
+
+describe("naming the flights and reading the chart", () => {
+  const PICKED = {
+    ...TRIP,
+    adults: 2,
+    flight_prefs: { cabin: "business", airlines: [], stops_mode: "any" },
+    notification_prefs: {
+      threshold_type: "trip_total",
+      threshold_value: "1450.00",
+      notify_without_threshold: false,
+      email_enabled: true,
+    },
+    legs: [
+      { ...TRIP.legs[0], picked_key: "2027-05-04:UA837", picked_label: "UA837" },
+      { ...TRIP.legs[1], picked_key: "2027-05-18:UA838", picked_label: "UA838" },
+    ],
+  };
+  const show = async (trip: unknown, price_history: unknown[]) => {
+    getDetails.mockResolvedValue({ data: { trip, price_history } });
+    await renderPage();
+  };
+  // Checks on May 7 and 4: May 5 and 6 had none.
+  const GAPPED = [snap("07", "k2", "1446"), snap("04", "k2", "1500")];
+
+  test("names the picked flights, in the legend and the bought form", async () => {
+    await show(PICKED, GAPPED);
+    expect(screen.getByTestId("price-covers")).toHaveTextContent("Business, total for 2 adults");
+    expect(screen.getByTestId("chart-legend")).toHaveTextContent("UA837 + UA838");
+    fireEvent.click(screen.getByTestId("mark-bought-flight"));
+    expect(screen.getByDisplayValue("UA837 + UA838")).toBeInTheDocument();
+  });
+
+  test("the line of an unpicked trip is the day's cheapest, not today's flights", async () => {
+    await show(TRIP, GAPPED);
+    expect(screen.getByTestId("chart-legend")).toHaveTextContent("Flight (min)");
+    expect(screen.getByTestId("chart-legend")).not.toHaveTextContent("UA837");
+  });
+
+  test("marks the lowest price, a near alert price and the days with no check", async () => {
+    await show(PICKED, GAPPED);
+    expect(screen.getByTestId("chart-legend")).toHaveTextContent("Lowest $1,446, May 7");
+    expect(screen.getByTestId("chart-legend")).toHaveTextContent("Alert below $1,450");
+    expect(screen.getByTestId("chart-alert")).toHaveTextContent("1450");
+    expect(screen.getByTestId("chart-lowest")).toBeInTheDocument();
+    expect(screen.getByTestId("chart-gap-link")).toHaveAttribute("data-key", "minFlight");
+  });
+
+  test("only names a far alert price, and links nothing when every day was checked", async () => {
+    const far = { ...PICKED, notification_prefs: { ...PICKED.notification_prefs, threshold_value: "500.00" } };
+    await show(far, [snap("07", "k2", "1446"), snap("06", "k2", "1500")]);
+    expect(screen.getByTestId("chart-legend")).toHaveTextContent("Alert below $500");
+    expect(screen.queryByTestId("chart-alert")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chart-gap-link")).not.toBeInTheDocument();
+  });
+
+  test("links over a purchase day that had no check", async () => {
+    const hotel = { id: "p", kind: "hotel", price: "900.00", purchased_on: "2027-05-06", label: "Eviva", created_at: "2027-05-06T12:00:00Z" };
+    await show({ ...PICKED, purchases: [hotel] }, [snap("07", "k2", "1446"), snap("05", "k2", "1500")]);
+    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2027-05-05,2027-05-06,2027-05-07");
+    expect(screen.getByTestId("chart-gap-link")).toBeInTheDocument();
   });
 });

@@ -5,13 +5,13 @@ import { chatTripFormSeed, defaultTripFormSeed, getChatTripForm, refilledForm, s
 
 const TODAY = '2027-05-01';
 
-test('the plain form leaves tomorrow and returns a week later', () => {
-  assert.deepEqual(defaultTripFormSeed(TODAY), {
+test('the plain form starts without dates', () => {
+  assert.deepEqual(defaultTripFormSeed(), {
     name: '',
     origin: '',
     destination: '',
-    departDate: '2027-05-02',
-    returnDate: '2027-05-09',
+    departDate: '',
+    returnDate: '',
     adults: '1',
     roundTrip: true,
     cabin: 'economy',
@@ -20,7 +20,7 @@ test('the plain form leaves tomorrow and returns a week later', () => {
     includeAgencyFares: false,
     hotelCity: '',
   });
-  assert.deepEqual(chatTripFormSeed({}, TODAY), defaultTripFormSeed(TODAY));
+  assert.deepEqual(chatTripFormSeed({}, TODAY), defaultTripFormSeed());
 });
 
 test('keeps everything the user already told the assistant', () => {
@@ -67,9 +67,11 @@ test('drops values the form could not hold', () => {
     },
     TODAY,
   );
-  assert.deepEqual(seed, defaultTripFormSeed(TODAY));
+  assert.deepEqual(seed, defaultTripFormSeed());
   assert.equal(chatTripFormSeed({ name: 'x'.repeat(150) }, TODAY).name.length, 100);
-  assert.equal(chatTripFormSeed({ depart_date: '2027-04-30' }, TODAY).departDate, '2027-05-02');
+  assert.equal(chatTripFormSeed({ depart_date: '2027-04-30' }, TODAY).departDate, '');
+  // A return alone is still a date the user gave.
+  assert.equal(chatTripFormSeed({ return_date: '2027-06-14' }, TODAY).returnDate, '2027-06-14');
 });
 
 test('hands the chat form to the modal', () => {

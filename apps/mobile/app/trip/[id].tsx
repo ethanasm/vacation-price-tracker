@@ -32,6 +32,7 @@ import { Pictogram } from '@/components/aurora/pictogram';
 import { StatusChip } from '@/components/aurora/status-chip';
 import { OnSignProvider } from '@/components/aurora/sign-band';
 import { PriceChart } from '@/components/aurora/price-chart';
+import { alertPrice } from '@/lib/chart-scale';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { PairSide, PairTotalHero } from '@/components/aurora/pair-total-hero';
 import { PairVerdictCard } from '@/components/aurora/pair-verdict-card';
@@ -39,6 +40,7 @@ import { ChartViewSwitch } from '@/components/aurora/chart-view-switch';
 import { FlightRow } from '@/components/aurora/flight-row';
 import { HotelRow } from '@/components/aurora/hotel-row';
 import {
+  airlineName,
   initialSelection,
   computeTripTotal,
   buildChartSeries,
@@ -57,12 +59,14 @@ import {
 import { computePairVerdict, formatLocalShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import {
   flightSeries,
+  flightsLabel,
   heroLabel,
   isPricing,
   pausedFlightsLine,
   routeChain,
   separatedLeg as findSeparatedLeg,
   shownBasisKey,
+  priceCovers,
   ticketTripTotal,
   withPick,
 } from '@/lib/leg-board';
@@ -476,10 +480,14 @@ function TripDetailBody({
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
   // On the ticket path the chart starts again with the current flights.
   const chartHistory = seriesKey ? flightSeries(history, seriesKey) : history;
-  const chart = buildChartSeries(chartHistory, tripTotal, hotelTotal, {
+  // One side alone is not a total to plot.
+  const flightNow = onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null;
+  const oneSideNow = trackFlights && trackHotels && (!flightNow || !hotelTotal);
+  const chart = buildChartSeries(chartHistory, totalMissing || oneSideNow ? null : tripTotal, hotelTotal, {
+    bothSides: trackFlights && trackHotels,
     selectedFlightKey,
     selectedHotelKey,
-    nowSelectedFlight: onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null,
+    nowSelectedFlight: flightNow,
     nowSelectedHotel: selectedHotel ? hotelTotal : null,
     nowCheapestHotel: cheapestHotelOffer,
     view: chartView,
@@ -495,10 +503,22 @@ function TripDetailBody({
   // Google's flight-route band is about flights: hidden once they aren't tracked.
   const routeInsights = latestRouteInsights(history, { trackFlights });
   // One set of pick names for the hero breakdown and the verdict card.
+  // On the ticket path the legs carry the flights: "Lufthansa LH459 + Austrian OS73".
+  const pickedFlights = onTicketPath
+    ? flightsLabel(rowsTrip.legs ?? [], airlineName)
+    : selectedFlight
+      ? (flightDisplayLabel(selectedFlight) ?? null)
+      : null;
+  // The line follows these flights only once each is picked and the new pick is priced;
+  // until then it is each day's cheapest, whichever flights those were.
+  const chartFlights =
+    !onTicketPath || (!saving && seriesKey === ticketBasisKey && (rowsTrip.legs ?? []).every((leg) => leg.picked_key))
+      ? pickedFlights
+      : null;
   const pair = pairLabels({
     trackFlights,
     trackHotels,
-    flightLabel: selectedFlight ? flightDisplayLabel(selectedFlight) : null,
+    flightLabel: pickedFlights,
     hotelLabel: selectedHotel?.name ?? null,
   });
 
@@ -513,7 +533,7 @@ function TripDetailBody({
     // No pick: the hero's figure for that side ($0 leaves the price blank).
     const heroPrice = kind === 'flight' ? flightPrice : hotelTotal;
     // The label the hero shows for the pick: the flights label or the hotel name.
-    const label = kind === 'flight' ? (selectedFlight ? pair.flightLabel : null) : (selectedHotel?.name ?? null);
+    const label = kind === 'flight' ? pickedFlights : (selectedHotel?.name ?? null);
     setMarkRequest({
       kind,
       initial: markPrefill(label, pick?.price ?? heroPrice, todayIso()),
@@ -623,6 +643,11 @@ function TripDetailBody({
           flightBasisKey: ticketBasisKey,
         })}
       />
+      {trackFlights && !flightsPaused ? (
+        <Text testID="price-covers" style={[styles.priceCovers, { color: c.muted, fontFamily: tokens.font[600] }]}>
+          {priceCovers(trip.flight_prefs?.cabin, trip.adults)}
+        </Text>
+      ) : null}
       {splitNote}
     </Panel>
   );
@@ -717,8 +742,9 @@ function TripDetailBody({
             showHotel={trackHotels}
             view={chartView}
             routeInsights={routeInsights}
-            selectedFlightLabel={selectedFlight ? flightDisplayLabel(selectedFlight) : null}
+            selectedFlightLabel={chartFlights}
             selectedHotelLabel={selectedHotel?.name ?? null}
+            alert={alertPrice(trip, chartView, { trackFlights, trackHotels })}
             markers={purchases.map((p) => ({ kind: p.kind, day: p.purchased_on, label: purchaseMarkerLabel(p) }))}
             height={widthClass === 'compact' ? 200 : 240}
           />
@@ -1196,6 +1222,7 @@ const styles = StyleSheet.create({
   fact: { fontSize: 14.5, paddingRight: 12 },
   bandActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   pickLabel: { fontSize: 14.5 },
+  priceCovers: { fontSize: 13.5, marginTop: 8 },
   bookedPrice: { marginTop: 6, marginBottom: 10 },
   sides: { overflow: 'hidden' },
   side: { padding: 16 },

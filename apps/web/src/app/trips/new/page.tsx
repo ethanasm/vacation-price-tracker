@@ -10,6 +10,7 @@ import {
   HotelPrefsSection,
   NotificationSection,
 } from "../../../components/trip-form";
+import { FormProblems, focusFirstProblem } from "../../../components/trip-form/form-problems";
 import { useRevealHotelCity } from "../../../components/trip-form/hotel-prefs-section";
 import { stayDates } from "../../../components/trip-form/validation";
 import { useFeatures } from "../../../context/FeaturesContext";
@@ -31,7 +32,8 @@ function generateIdempotencyKey(): string {
 export default function CreateTripPage() {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { formData, setters, errors, isValid, validate, getPayload } = useTripForm();
+  const [showProblems, setShowProblems] = useState(false);
+  const { formData, setters, errors, validate, getPayload } = useTripForm(undefined, { fillFromDestination: true });
   const features = useFeatures();
   const stay = stayDates(formData);
   useRevealHotelCity({
@@ -46,11 +48,12 @@ export default function CreateTripPage() {
     return api.locations.search(query);
   }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (!validate()) {
-      toast.error("Please fix the errors before submitting");
+      setShowProblems(true);
+      focusFirstProblem(e.currentTarget);
       return;
     }
 
@@ -146,6 +149,7 @@ export default function CreateTripPage() {
             trackEnabled={formData.trackHotels}
             rooms={formData.hotelPrefs.rooms}
             adultsPerRoom={formData.hotelPrefs.adultsPerRoom}
+            travelers={formData.adults}
             city={formData.hotelPrefs.city}
             cityError={errors.hotelCity}
             roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
@@ -178,6 +182,8 @@ export default function CreateTripPage() {
             thresholdType={formData.notificationPrefs.thresholdType}
             thresholdValue={formData.notificationPrefs.thresholdValue}
             emailEnabled={formData.notificationPrefs.emailEnabled}
+            trackFlights={formData.trackFlights}
+            trackHotels={formData.trackHotels}
             errors={errors}
             onThresholdTypeChange={setters.setThresholdType}
             onThresholdValueChange={setters.setThresholdValue}
@@ -186,6 +192,7 @@ export default function CreateTripPage() {
 
           {/* Actions */}
           <div className={styles.actions}>
+            <FormProblems errors={errors} show={showProblems} />
             <Button
               type="button"
               variant="outline"
@@ -194,7 +201,7 @@ export default function CreateTripPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting || !isValid}>
+            <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? "Creating..." : "Create Trip"}
             </Button>
           </div>

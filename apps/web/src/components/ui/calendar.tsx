@@ -1,6 +1,7 @@
 "use client"
 
 import type * as React from "react"
+import { addMonths, startOfMonth } from "date-fns"
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { DayPicker, useDayPicker, type MonthCaptionProps } from "react-day-picker"
 
@@ -22,6 +23,24 @@ export function monthsBetween(start: Date, end: Date): Date[] {
     months.push(new Date(Math.floor(n / 12), n % 12, 1))
   }
   return months
+}
+
+/**
+ * The months the calendar can show: the allowed range. An end the caller
+ * leaves open (the hotel stay dates) falls back to a window around the shown
+ * month, so the arrows stop somewhere and the month select stays short.
+ */
+export function monthBounds(
+  fromDate: Date | undefined,
+  toDate: Date | undefined,
+  shown: Date | undefined,
+): { startMonth: Date; endMonth: Date } {
+  // The month, not the instant: the bounds stay the same from render to render.
+  const anchor = startOfMonth(shown ?? new Date())
+  return {
+    startMonth: fromDate ?? addMonths(anchor, -12),
+    endMonth: toDate ?? addMonths(anchor, 24),
+  }
 }
 
 function monthKey(date: Date): string {
@@ -77,6 +96,11 @@ function MonthCaption({
   )
 }
 
+// The number sits in a button with its own ink color, so the fill sets the
+// button's color too: ink on the fill can't be read in either theme.
+const SELECTED_DAY =
+  "bg-[var(--wf-primary)]! [&>button]:text-[var(--wf-on-primary)]! [&>button]:hover:bg-[var(--wf-primary)]!"
+
 const NAV_BUTTON =
   "size-11 p-0 aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent"
 
@@ -115,11 +139,11 @@ function Calendar({
           buttonVariants({ variant: "ghost" }),
           "size-11 p-0 font-normal w-full text-[var(--wf-ink)] hover:bg-[var(--wf-soft)] aria-selected:opacity-100"
         ),
-        range_start: "rounded-l-[var(--wf-radius-control)] bg-[var(--wf-soft)]",
-        range_middle: "rounded-none",
-        range_end: "rounded-r-[var(--wf-radius-control)] bg-[var(--wf-soft)]",
-        selected:
-          "rounded-[var(--wf-radius-control)] bg-[var(--wf-primary)] text-[var(--wf-on-primary)] hover:bg-[var(--wf-primary)] focus:bg-[var(--wf-primary)]",
+        // A range fills its two ends and shades the days between; `selected` covers them all.
+        range_start: cn("rounded-l-[var(--wf-radius-control)]", SELECTED_DAY),
+        range_middle: "rounded-none! bg-[var(--wf-soft)]",
+        range_end: cn("rounded-r-[var(--wf-radius-control)]", SELECTED_DAY),
+        selected: props.mode === "range" ? "" : cn("rounded-[var(--wf-radius-control)]", SELECTED_DAY),
         // No today chip on a day you cannot pick: it read as a selectable day.
         today:
           "rounded-[var(--wf-radius-control)] bg-[var(--wf-soft)] data-[disabled=true]:bg-transparent",

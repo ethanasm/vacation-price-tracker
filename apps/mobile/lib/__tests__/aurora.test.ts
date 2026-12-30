@@ -32,7 +32,6 @@ import {
   segmentMetaLabel,
   durationLabel,
   airlineLogoUrl,
-  yAxisTicks,
   fittedTicks,
   routeHistoryPoints,
   viewSeriesKeys,
@@ -474,6 +473,59 @@ test('buildChartSeries matches a selected hotel by stable key', () => {
   assert.deepEqual(points.map((p) => p.selectedHotel), [450, 450]);
 });
 
+const priced = (at: string, flight: string | null, hotel: string | null) =>
+  ({ created_at: `2025-08-${at}Z`, flight_price: flight, hotel_price: hotel }) as never;
+
+test('buildChartSeries: a check that missed a side has no total', () => {
+  const history = [priced('10T12:00:00', '13000', '2000'), priced('11T12:00:00', null, '2000')];
+  const { points } = buildChartSeries(history, 15100, 2000, { bothSides: true, today: '2025-08-12' });
+  assert.deepEqual(points.map((p) => [p.total, p.minFlight, p.hotel]), [
+    [15000, 13000, 2000],
+    [undefined, undefined, 2000],
+    [15100, undefined, 2000],
+  ]);
+});
+
+test('buildChartSeries: a check with both sides stands for the day over a cheaper half', () => {
+  const whole = priced('10T12:00:00', '13000', '2000');
+  const half = priced('10T13:00:00', null, '1900');
+  for (const history of [[whole, half], [half, whole]]) {
+    const { points } = buildChartSeries(history, 15000, 2000, { bothSides: true, today: '2025-08-12' });
+    assert.equal(points[0].total, 15000);
+  }
+  // With no complete check at all, the side there is stands as the total.
+  assert.equal(buildChartSeries([half], 1900, 1900, { bothSides: true, today: '2025-08-12' }).points[0].total, 1900);
+});
+
+test('buildChartSeries: a cheaper check earlier today keeps its own point', () => {
+  const { points } = buildChartSeries([priced('10T12:00:00', '14000', null)], 15400, 0, { today: '2025-08-10' });
+  assert.deepEqual(points.map((p) => [p.label, p.total]), [['Aug 10', 14000], ['Now', 15400]]);
+});
+
+test('buildChartSeries: no total now means no Now price and no badge', () => {
+  const { points, nowLabel } = buildChartSeries([priced('10T12:00:00', '14000', null)], null, 0, { today: '2025-08-10' });
+  assert.deepEqual(points.map((p) => p.total), [14000, undefined]);
+  assert.equal(nowLabel, null);
+});
+
+test('buildChartSeries: a check made today is the Now point', () => {
+  const history = [
+    { created_at: '2025-08-01T12:00:00Z', flight_price: '200', hotel_price: '650' },
+    { created_at: '2025-08-10T12:00:00Z', flight_price: '180', hotel_price: '620', provider: 'kiwi' },
+  ] as never[];
+  const { points } = buildChartSeries(history, 800, 620, { today: '2025-08-10' });
+  assert.deepEqual(points.map((p) => p.label), ['Aug 1', 'Now']);
+  assert.equal(points[1].nowDay, '2025-08-10');
+  assert.equal(points[1].provider, 'kiwi');
+});
+
+test('buildChartSeries: without a selected key the price now continues the flight line', () => {
+  const history = [{ created_at: '2025-08-01T12:00:00Z', flight_price: '200', hotel_price: null }] as never[];
+  const { points } = buildChartSeries(history, 210, 0, { nowSelectedFlight: 210 });
+  assert.deepEqual(points.map((p) => p.minFlight), [200, 210]);
+  assert.equal(points[1].selectedFlight, undefined);
+});
+
 test('buildChartSeries drops degraded snapshots (no priced component)', () => {
   const history = [
     { created_at: '2026-07-06T06:00:00Z', flight_price: null, hotel_price: null } as never,
@@ -483,19 +535,6 @@ test('buildChartSeries drops degraded snapshots (no priced component)', () => {
   // degraded Jul 6 dropped: Jul 7 + Now
   assert.equal(points.length, 2);
   assert.equal(points[0].minFlight, 180);
-});
-
-// --- y-axis ticks ---
-
-test('yAxisTicks picks clean rounded steps covering the max', () => {
-  assert.deepEqual(yAxisTicks(280), [0, 100, 200, 300]);
-  assert.deepEqual(yAxisTicks(789), [0, 200, 400, 600, 800]);
-  assert.deepEqual(yAxisTicks(1000), [0, 250, 500, 750, 1000]);
-});
-
-test('yAxisTicks falls back to the legacy $0–$1000 scale for empty data', () => {
-  assert.deepEqual(yAxisTicks(0), [0, 250, 500, 750, 1000]);
-  assert.deepEqual(yAxisTicks(Number.NaN), [0, 250, 500, 750, 1000]);
 });
 
 test('buildChartSeries skips a snapshot whose created_at is not a time', () => {
@@ -661,7 +700,7 @@ const viewOpts = {
 };
 
 test('buildChartSeries defaults to the total view and pins the full point shape', () => {
-  const { points, nowLabel, view } = buildChartSeries(viewHistory, 415, 125, viewOpts);
+  const { points, nowLabel, view } = buildChartSeries(viewHistory, 415, 125, { ...viewOpts, today: '2025-08-03' });
   assert.equal(view, 'total');
   assert.equal(nowLabel, 'Now $415');
   assert.deepEqual(points, [
@@ -687,6 +726,7 @@ test('buildChartSeries defaults to the total view and pins the full point shape'
     },
     {
       label: 'Now',
+      nowDay: '2025-08-03',
       total: 415,
       hotel: 125,
       minFlight: 280,

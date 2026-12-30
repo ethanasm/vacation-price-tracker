@@ -6,8 +6,9 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from app.models.snapshot_ticket import SnapshotLegOffers
 from app.models.trip import Trip
-from app.models.trip_leg import SnapshotLegOffers, TripLeg, TripTicket
+from app.models.trip_leg import TripLeg, TripTicket
 from app.models.user import User
 from app.schemas.trip import TripTicketOut
 from app.services import leg_boards

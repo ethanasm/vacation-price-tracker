@@ -1,5 +1,6 @@
 import { act, render, waitFor } from "@testing-library/react";
 import type { TripFormData } from "../components/trip-form/types";
+import { renderHook } from "@testing-library/react";
 import { useTripForm, tripDetailToFormData } from "../lib/hooks/use-trip-form";
 import type { TripDetail } from "../lib/api";
 
@@ -14,8 +15,15 @@ function HookHarness({
   initialData?: Partial<TripFormData>;
   hookRef: HookRef;
 }) {
-  hookRef.current = useTripForm(initialData);
+  // Dates start empty, and a payload needs them.
+  hookRef.current = useTripForm({ departDate: inDays(1), returnDate: inDays(8), ...initialData });
   return null;
+}
+
+function inDays(days: number): Date {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date;
 }
 
 describe("useTripForm", () => {
@@ -458,6 +466,11 @@ describe("tripDetailToFormData", () => {
     expect(formData.returnDate?.getDate()).toBe(22);
   });
 
+  it("starts a trip without hotel settings at rooms for everyone", () => {
+    const { hotelPrefs } = tripDetailToFormData({ ...baseTripDetail, adults: 4, hotel_prefs: null });
+    expect([hotelPrefs.rooms, hotelPrefs.adultsPerRoom]).toEqual(["1", "4"]);
+  });
+
   it("handles null dates", () => {
     const tripWithNullDates: TripDetail = {
       ...baseTripDetail,
@@ -554,7 +567,23 @@ describe("tripDetailToFormData", () => {
     // Notification prefs defaults
     expect(formData.notificationPrefs.thresholdType).toBe("trip_total");
     expect(formData.notificationPrefs.thresholdValue).toBe("");
-    expect(formData.notificationPrefs.emailEnabled).toBe(false);
+    expect(formData.notificationPrefs.emailEnabled).toBe(true);
+  });
+
+  it("shows an any-drop alert as a blank price, so the trip can be saved", () => {
+    for (const notify of [true, false]) {
+      const formData = tripDetailToFormData({
+        ...baseTripDetail,
+        notification_prefs: {
+          threshold_type: "trip_total",
+          threshold_value: "0.00",
+          notify_without_threshold: notify,
+          email_enabled: true,
+        },
+      });
+      expect(formData.notificationPrefs.thresholdValue).toBe("");
+      expect(formData.notificationPrefs.emailEnabled).toBe(true);
+    }
   });
 
   it("handles one-way trips", () => {
@@ -729,7 +758,7 @@ describe("useTripForm multi-city", () => {
     act(() => hookRef.current?.setters.setLeg(0, { origin: "SFO", destination: "", date: day(10) }));
     expect(hookRef.current?.errors.legs).toBeUndefined();
     act(() => hookRef.current?.setters.blurLeg(0));
-    await waitFor(() => expect(hookRef.current?.errors.legs?.[0]).toBe("Enter a valid 3-letter airport code"));
+    await waitFor(() => expect(hookRef.current?.errors.legs?.[0]).toBe("Choose an airport"));
     expect(hookRef.current?.errors.legs?.[1]).toBeUndefined();
   });
 
@@ -760,7 +789,7 @@ describe("useTripForm multi-city", () => {
     act(() => {
       hookRef.current?.validate();
     });
-    await waitFor(() => expect(hookRef.current?.errors.legs?.[1]).toBe("Enter a valid 3-letter airport code"));
+    await waitFor(() => expect(hookRef.current?.errors.legs?.[1]).toBe("Choose an airport"));
   });
 
   it("round trip and one-way send no legs on create and clear the hotel stay", () => {
@@ -898,5 +927,109 @@ describe("tripDetailToFormData legs", () => {
     expect(hotel("2027-05-04", "2027-05-18").checkOut).toBeUndefined();
     expect(hotel("2027-05-05", "2027-05-10").checkIn?.getDate()).toBe(5);
     expect(hotel("2027-05-05", "2027-05-10").checkOut?.getDate()).toBe(10);
+  });
+});
+
+describe("useTripForm alerts", () => {
+  const prefs = (act_: (setters: ReturnType<typeof useTripForm>["setters"]) => void) => {
+    const { result } = renderHook(() => useTripForm({ departDate: inDays(1), returnDate: inDays(8) }));
+    act(() => act_(result.current.setters));
+    return result.current.getPayload().notification_prefs;
+  };
+
+  it("a new trip alerts on any drop", () => {
+    expect(prefs(() => {})).toEqual({
+      threshold_type: "trip_total",
+      threshold_value: 0,
+      notify_without_threshold: true,
+      email_enabled: true,
+    });
+  });
+
+  it("a typed price is saved, also while the alert is off", () => {
+    expect(prefs((s) => s.setThresholdValue("3000"))).toMatchObject({
+      threshold_value: 3000,
+      notify_without_threshold: false,
+      email_enabled: true,
+    });
+    expect(
+      prefs((s) => {
+        s.setThresholdValue("3000");
+        s.setEmailEnabled(false);
+      })
+    ).toMatchObject({ threshold_value: 3000, notify_without_threshold: false, email_enabled: false });
+  });
+});
+
+describe("useTripForm rooms", () => {
+  const rooms = (result: { current: ReturnType<typeof useTripForm> }) => {
+    const { hotelPrefs } = result.current.formData;
+    return `${hotelPrefs.rooms}x${hotelPrefs.adultsPerRoom}`;
+  };
+
+  it("follow the number of travelers", () => {
+    const { result } = renderHook(() => useTripForm());
+    expect(rooms(result)).toBe("1x1");
+    act(() => result.current.setters.setAdults("4"));
+    expect(rooms(result)).toBe("1x4");
+    act(() => result.current.setters.setAdults("5"));
+    expect(rooms(result)).toBe("2x3");
+  });
+
+  it("stay as chosen once the traveler changes them", () => {
+    const { result } = renderHook(() => useTripForm());
+    act(() => result.current.setters.setAdults("4"));
+    act(() => {
+      result.current.setters.setRooms("2");
+      result.current.setters.setAdultsPerRoom("2");
+    });
+    act(() => result.current.setters.setAdults("6"));
+    expect(rooms(result)).toBe("2x2");
+  });
+});
+
+describe("useTripForm filling in the name and hotel city", () => {
+  const create = (initial?: Partial<TripFormData>) =>
+    renderHook(() => useTripForm(initial, { fillFromDestination: true })).result;
+
+  it("names the trip and its hotel city after the destination, and keeps up with changes", () => {
+    const result = create();
+    act(() => result.current.setters.setDestinationCode("OGG"));
+    expect(result.current.formData.name).toBe("Kahului");
+    expect(result.current.formData.hotelPrefs.city).toBe("Kahului");
+
+    act(() => {
+      result.current.setters.setDepartDate(new Date(2027, 7, 20));
+      result.current.setters.setReturnDate(new Date(2027, 7, 27));
+    });
+    expect(result.current.formData.name).toBe("Kahului · Aug 20–27");
+
+    act(() => result.current.setters.setDestinationCode("MUC"));
+    expect(result.current.formData.name).toBe("Munich · Aug 20–27");
+    expect(result.current.formData.hotelPrefs.city).toBe("Munich");
+  });
+
+  it("never replaces what the traveler typed, even an emptied field", () => {
+    const result = create();
+    act(() => result.current.setters.setName("Honeymoon"));
+    act(() => result.current.setters.setDestinationCode("OGG"));
+    expect(result.current.formData.name).toBe("Honeymoon");
+
+    act(() => result.current.setters.setCity(""));
+    act(() => result.current.setters.setDestinationCode("MUC"));
+    expect(result.current.formData.hotelPrefs.city).toBe("");
+  });
+
+  it("uses the first flight of a multi-city trip, through the last flight's date", () => {
+    const result = create({ originAirport: "SFO", destinationCode: "MUC", departDate: new Date(2027, 7, 25) });
+    act(() => result.current.setters.setTripType("multi_city"));
+    act(() => result.current.setters.setLeg(1, { origin: "VIE", destination: "BOS", date: new Date(2027, 8, 9) }));
+    expect(result.current.formData.name).toBe("Munich · Aug 25 – Sep 9");
+  });
+
+  it("leaves an existing trip alone", () => {
+    const { result } = renderHook(() => useTripForm());
+    act(() => result.current.setters.setDestinationCode("OGG"));
+    expect(result.current.formData.name).toBe("");
   });
 });
