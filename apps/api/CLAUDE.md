@@ -141,7 +141,7 @@ and clears the auth cookies.
   explicitly rather than on Starlette's defaults: `Secure` in production,
   10-minute lifetime, and signed with `OAUTH_SESSION_SECRET_KEY` when set so it
   doesn't share `SECRET_KEY` with the JWTs.
-- OAuth callbacks need a public URL (home server has no port forwarding) — a
+- OAuth callbacks need a public URL (the server opens no web ports) — a
   Cloudflare Tunnel fronts ingress; callback URL is
   `https://<domain>/v1/auth/google/callback`.
 - **CORS:** `CORS_ALLOWED_ORIGINS` is a comma-separated allowlist

@@ -110,8 +110,7 @@ Use the release candidate from TestFlight.
 - [ ] iPad, in both orientations. The app supports iPad, so Apple reviews it there.
   Set `supportsTablet` to false instead if iPad is not ready.
 - [ ] iPhone Duo, folded and unfolded.
-- [ ] The server is up for the whole review. It moved from a home machine
-  to a Google Cloud server on December 29, 2026. An outage during review is a
+- [ ] The server is up for the whole review. An outage during review is a
   rejection.
 
 ## App Store Connect

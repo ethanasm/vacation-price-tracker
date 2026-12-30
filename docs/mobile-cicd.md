@@ -119,11 +119,13 @@ could still compute. The release job keeps a manual bump and does not tag it.
 
 ## 6. Self-hosted Android runner (mobile-e2e)
 
-`mobile.yml` runs on the existing self-hosted `vpt-prod` runner (the one
-`deploy.yml` uses). Add Android tooling once:
+`mobile.yml` runs on the self-hosted `vpt-prod` runner. Despite the label, that
+machine no longer runs production (section 7), and `pnpm prod:up` must not be run
+there: it would start a second live worker. If `DEPLOY_RUNNER_LABELS` is unset,
+`deploy.yml` falls back to that machine, so keep it set. Add Android tooling once:
 
 ```bash
-# On the prod box:
+# On the e2e box:
 bash scripts/setup-runner-android.sh   # Android SDK + AVD (vpt_e2e) + Maestro
 ```
 
@@ -139,7 +141,7 @@ own `SECRET_KEY`, `E2E_MODE=1` on the api, a sign-in allowlist pinned to
 `e2e@vpt.test`, the api on loopback `127.0.0.1:8010` which the emulator reaches
 at `http://10.0.2.2:8010`).
 
-**One-time operator bring-up on the prod box** (this is the human/ops step; the
+**One-time operator bring-up on the e2e box** (this is the human/ops step; the
 compose file itself is already in the repo):
 
 Create `.env.e2e` directly (no example template exists; mirror the structure of
@@ -165,8 +167,8 @@ pnpm e2e:db:migrate  # alembic upgrade head inside the api image
 docker compose --env-file .env.e2e -f infra/docker-compose.e2e.yml restart api worker
 ```
 
-**Refreshes after that are automatic:** `deploy.yml` re-pulls the e2e stack on
-every prod deploy, pinned via `IMAGE_TAG` to the same commit SHA prod just
+**Refreshes after that are automatic.** While prod deploys run on this same box,
+`deploy.yml` re-pulls the e2e stack on every one, pinned via `IMAGE_TAG` to the same commit SHA prod just
 rolled to, then migrates and checks `/ready`. The deploy job fails loudly if
 the stack exists but `.env.e2e` has gone missing (a silent skip is how a stale
 e2e backend goes unnoticed for weeks), and warns — without failing the prod

@@ -18,6 +18,8 @@ const nextConfig = {
   poweredByHeader: false,
   // Stop `next dev` from writing its own AGENTS.md here: the instructions for
   // coding agents are in CLAUDE.md. Each option controls one block of that file.
+  // agentUpgrade also turns off Next's upgrade and security-advisory notices;
+  // `pnpm audit --prod` in `pnpm verify` covers advisories.
   agentRules: false,
   experimental: { agentUpgrade: false },
   async headers() {
