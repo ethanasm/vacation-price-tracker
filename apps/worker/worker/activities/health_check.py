@@ -501,6 +501,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
         )
         await ResendClient().send(
             to=recipients,
+            cc=settings.health_email_cc_list,
             subject=subject,
             html=html,
             idempotency_key=f"health-summary-{now.strftime('%Y%m%d')}",

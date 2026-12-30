@@ -148,6 +148,7 @@ async def _seed(factory, *, snapshots_24h=1, error_trips=0, failed_outbox=0):
 @pytest.mark.asyncio
 async def test_sends_digest_to_admins(configured, monkeypatch):
     fake = _FakeResend()
+    monkeypatch.setattr(hc.settings, "health_email_cc", "alerts@example.com")
     monkeypatch.setattr(hc, "ResendClient", lambda: fake)
     await _seed(configured, snapshots_24h=3)
 
@@ -158,6 +159,7 @@ async def test_sends_digest_to_admins(configured, monkeypatch):
     assert len(fake.calls) == 1
     call = fake.calls[0]
     assert call["to"] == ["ops@example.com"]
+    assert call["cc"] == ["alerts@example.com"]
     assert call["subject"].startswith("[VPT health]")
     assert call["idempotency_key"].startswith("health-summary-")
 
