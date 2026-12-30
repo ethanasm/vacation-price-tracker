@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToString } from "react-dom/server";
 import HomePage from "./page";
 
 const mockRedirectTo = jest.fn();
@@ -59,6 +60,20 @@ describe("HomePage (sign-in)", () => {
     expect(
       screen.getByText("Google sign-in only. We never store passwords."),
     ).toBeInTheDocument();
+  });
+
+  it("gives Google's app check the name, the reason and the privacy policy without scripts", () => {
+    const page = document.createElement("div");
+    page.innerHTML = renderToString(<HomePage />);
+
+    // getByText throws when it finds nothing; the page isn't attached to the document.
+    expect(within(page).getByText("Vacation Price Tracker")).toBeTruthy();
+    expect(
+      within(page).getByText(
+        "Vacation Price Tracker uses Google sign-in to create your account and recognize you when you come back. It stores your email address, which price alerts go to, and Google's ID for you, but not your name or picture.",
+      ),
+    ).toBeTruthy();
+    expect(within(page).getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy");
   });
 
   it("links the support and legal pages from the footer, signed out", () => {
