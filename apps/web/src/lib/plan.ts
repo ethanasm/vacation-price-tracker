@@ -51,8 +51,9 @@ export const NOT_SOLD_HERE = "Not sold on our website in your country yet";
 export function money(amount: number, currency: Plan["currency"]): string {
   const sign = SIGNS[currency];
   if (!sign.startsWith(" ")) return `${sign}${amount.toFixed(2)}`;
-  const [whole, cents] = amount.toFixed(2).split(".");
-  return `${whole.replace(/\B(?=(\d{3})+$)/g, ",")}${cents === "00" ? "" : `.${cents}`}${sign}`;
+  const digits = Number.isInteger(amount) ? 0 : 2;
+  const number = amount.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${number}${sign}`;
 }
 
 /** Whether this visitor is in the EU or the UK, where VAT is in the price and 14 days to withdraw come with it. */

@@ -24,6 +24,7 @@ API = "https://api.stripe.com/v1"
 API_VERSION = "2026-12-16.endive"
 APP = "vpt"
 TIMEOUT_SECONDS = 15.0
+SESSIONS = "checkout/sessions"
 #: Only these open the app.
 RUNNING = ("trialing", "active")
 #: Running once, and waiting for a payment, which Stripe may still take.
@@ -109,23 +110,23 @@ async def create_customer(user_id: str, email: str | None) -> str:
 
 
 async def create_checkout(params: dict[str, Any]) -> dict[str, Any]:
-    return await _call("POST", "checkout/sessions", params)
+    return await _call("POST", SESSIONS, params)
 
 
 async def checkout_session(session_id: str) -> dict[str, Any]:
-    return await _call("GET", f"checkout/sessions/{session_id}")
+    return await _call("GET", f"{SESSIONS}/{session_id}")
 
 
 async def checkouts_of(subscription_id: str) -> list[dict[str, Any]]:
     """The checkout a subscription was bought in."""
-    return (await _call("GET", "checkout/sessions", {"subscription": subscription_id}))["data"]
+    return (await _call("GET", SESSIONS, {"subscription": subscription_id}))["data"]
 
 
 async def expire_open_checkouts(customer: str) -> None:
     """Close payment pages still open in another tab, so that only one can be paid."""
-    for session in (await _call("GET", "checkout/sessions", {"customer": customer, "status": "open"}))["data"]:
+    for session in (await _call("GET", SESSIONS, {"customer": customer, "status": "open"}))["data"]:
         try:
-            await _call("POST", f"checkout/sessions/{session['id']}/expire")
+            await _call("POST", f"{SESSIONS}/{session['id']}/expire")
         except StripeRefused as exc:
             # Paid or expired a moment ago. Whoever asked looks at the subscriptions next.
             if exc.status != 400:

@@ -604,8 +604,8 @@ def can_withdraw_until(row: Subscription, now: datetime) -> datetime | None:
     if row.store != "stripe" or row.withdraw_until is None or as_utc(row.withdraw_until) <= now:
         return None
     # By billing address, or by the page they bought from: every price but the dollar one comes with the promise.
-    europe = {plans.currency_for(row.country), row.currency or "usd"} != {"usd"}
-    return as_utc(row.withdraw_until) if europe else None
+    dollars = plans.currency_for(row.country) == "usd" and (row.currency or "usd") == "usd"
+    return None if dollars else as_utc(row.withdraw_until)
 
 
 async def withdraw(session: AsyncSession, user_id: uuid.UUID) -> None:
