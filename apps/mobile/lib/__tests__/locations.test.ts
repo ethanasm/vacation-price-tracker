@@ -2,8 +2,62 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { findAirportByCode, searchAirports } from '../locations';
+import { airports } from '../airports-data';
+import { BUSIEST_AIRPORTS, COUNTRY_NAMES, PLACES } from '../places-data';
+
+const FIRST: [string, string[]][] = [
+  ['Hawaii', ['HNL', 'OGG', 'KOA', 'LIH']],
+  ['maui', ['OGG']],
+  ['NYC', ['JFK', 'EWR', 'LGA']],
+  ['new york', ['JFK', 'LGA', 'EWR']],
+  ['london', ['LHR', 'LGW']],
+  ['san', ['SAN', 'SFO']],
+  ['japan', ['HND', 'NRT']],
+  ['zurich', ['ZRH']],
+  ['St. Lucia', ['UVF', 'SLU']],
+  ['portland', ['PDX', 'PWM']],
+  ['uk', ['LHR']],
+  ['og', ['OGG']],
+  ['sydney', ['SYD']],
+  ['manchester', ['MAN', 'MHT']],
+  ['athens', ['ATH']],
+  ['florence', ['FLR']],
+  ['naples', ['NAP']],
+  ['bucharest', ['OTP']],
+  ['dallas', ['DFW', 'DAL']],
+  ['hobart', ['HBA']],
+  ['san jose', ['SJC', 'SJO']],
+  ['mexico city', ['MEX']],
+  ['nagoya', ['NGO']],
+  ['tromso', ['TOS']],
+  ['wroclaw', ['WRO']],
+  ['michigan', ['DTW']],
+  ['virginia', ['IAD', 'DCA']],
+  ['ohio', ['CMH', 'CLE']],
+  ['usa', ['ATL']],
+  ['russia', ['SVO', 'LED']],
+  ['London, United Kingdom', ['LHR', 'LGW']],
+];
 
 describe('searchAirports', () => {
+  for (const [query, codes] of FIRST) {
+    it(`"${query}" starts with ${codes.join(', ')}`, () => {
+      assert.deepEqual(searchAirports(query).slice(0, codes.length).map((r) => r.code), codes);
+    });
+  }
+
+  it('names the country, and finds nothing for a word no airport has', () => {
+    assert.equal(searchAirports('MUC')[0].country, 'Germany');
+    assert.deepEqual(searchAirports('zzzz'), []);
+  });
+
+  it('lists only airports it has, and names every country', () => {
+    const known = new Set(airports.map((a) => a.code));
+    const listed = [...BUSIEST_AIRPORTS, ...PLACES.flatMap((p) => p.airports)];
+    assert.deepEqual(listed.filter((code) => !known.has(code)), []);
+    assert.deepEqual(airports.filter((a) => !COUNTRY_NAMES[a.country]), []);
+  });
+
   it('returns nothing for queries under 2 characters', () => {
     assert.deepEqual(searchAirports(''), []);
     assert.deepEqual(searchAirports('s'), []);

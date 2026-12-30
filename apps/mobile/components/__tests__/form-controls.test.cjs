@@ -161,6 +161,14 @@ describe('AirportField', () => {
     assert.deepEqual(calls, ['sea', 'SEA']);
   });
 
+  it('says so when no airport matches', () => {
+    const r = render(
+      React.createElement(AirportField, { label: 'From', value: '', onChangeText: () => {}, testID: 'af' }),
+    );
+    TestRenderer.act(() => byTestId(r, 'af').props.onChangeText('xyzzy'));
+    assert.ok(byTestId(r, 'af-no-results'));
+  });
+
   it('shows no suggestions for short queries', () => {
     const r = render(
       React.createElement(AirportField, { label: 'From', value: '', onChangeText: () => {}, testID: 'af' }),
