@@ -18,6 +18,7 @@ from app.services import insights_loader
 from app.services.excluded_offers import load_exclusions
 from app.services.insights import CARD_TTL, MEMO_TTL, NO_RETURN, Signature
 from app.services.insights_loader import build_insights, removed_digest, side_points
+from app.services.insights_summary import fallback_summary, summary_facts
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete, event
 
@@ -1055,5 +1056,14 @@ async def test_a_picked_hotel_is_named_and_its_missing_price_leaves_no_total(tes
     assert c.hotels.spark_label.startswith("Your hotel, last 5 days")
 
     await snap(test_session, trip, NOW - timedelta(minutes=5), flight=350, hotel=None)
-    c = card(await build(test_session, me), trip)
+    response = await build(test_session, me)
+    c = card(response, trip)
     assert (c.headline, c.cheapest_now) == ("Your hotel wasn't in the last check", None)
+    # One missed check: no price now and no advice to buy, only the last price, dated.
+    assert (c.hotels.action, c.hotels.chip, c.hotels.line) == ("learning", None, "Not in the last check")
+    assert (c.hotels.current, c.hotels.trend, c.hotels.detail) == (None, None, "Last price $260, Jan 5")
+    assert c.hotels.points and "now" not in c.hotels.spark_label
+    facts, _ = summary_facts(response, NOW.date())
+    hotel = facts["trips"][0]["hotel"]
+    assert hotel["read"] == "Not in the last check" and "now" not in hotel
+    assert fallback_summary(response) == "Good prices now: Maui flights."
