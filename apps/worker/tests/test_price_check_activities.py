@@ -5,12 +5,16 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from app.clients.searchapi import ticket_query
-from app.core.constants import CabinClass, RoomSelectionMode, StopsMode
+from app.core import spend
+from app.core.constants import SEARCHAPI, CabinClass, RoomSelectionMode, StopsMode
 from app.core.errors import GlobalBudgetExceeded
 from app.models.price_snapshot import PriceSnapshot
+from sqlalchemy.exc import IntegrityError
+from temporalio.exceptions import ApplicationError
 from worker.activities import price_check as pc
 
 OWNER_ID = uuid.UUID("00000000-0000-0000-0000-0000000000b1")
@@ -293,8 +297,10 @@ async def test_load_trip_details_not_found(monkeypatch):
     session = DummySession(None, [])
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
-    with pytest.raises(ValueError, match="Trip not found"):
+    with pytest.raises(ApplicationError, match="Trip not found") as gone:
         await pc.load_trip_details(str(uuid.uuid4()))
+    # Retried, a check of a deleted trip would run forever, and the daily run with it.
+    assert gone.value.non_retryable and gone.value.type == pc.TRIP_GONE
 
 
 @pytest.mark.asyncio
@@ -1186,7 +1192,7 @@ async def test_owner_lookup_fails_when_the_trip_is_gone(monkeypatch):
     lookup = pc._load_owner_subject.__wrapped__
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(_RowSession(None)))
 
-    with pytest.raises(ValueError, match="owner not found"):
+    with pytest.raises(ApplicationError, match="Trip not found"):
         await lookup(str(uuid.uuid4()))
 
 
@@ -1425,3 +1431,32 @@ async def test_route_insights_stand_for_a_trip_that_is_not_one_round_trip(worker
         ticket.kind = "one_way"
         for results in (None, [result], [result, result]):
             assert await pc._route_insights_for(session, low, results) is low
+
+
+@pytest.mark.asyncio
+async def test_a_snapshot_of_a_deleted_trip_says_the_trip_is_gone(worker_db, monkeypatch):
+    """Postgres refuses the row; SQLite here does not check foreign keys, so the refusal is made by hand."""
+    refusal = IntegrityError("insert", {}, Exception("foreign key"))
+    monkeypatch.setattr(pc, "_save_snapshot", AsyncMock(side_effect=refusal))
+    with pytest.raises(ApplicationError) as gone:
+        await pc.save_snapshot_activity({"trip_id": str(uuid.uuid4())})
+    assert gone.value.non_retryable and gone.value.type == pc.TRIP_GONE
+
+    trip_id, _, _ = await _trip_with_legs(worker_db)
+    with pytest.raises(IntegrityError):
+        await pc.save_snapshot_activity({"trip_id": trip_id})
+
+
+@pytest.mark.asyncio
+async def test_a_search_that_outlives_its_owner_leaves_no_spend_under_them(worker_db, caplog):
+    trip_id, _, _ = await _trip_with_legs(worker_db)
+    owner = (await pc.load_trip_details(trip_id))["user_id"]
+    gone = str(uuid.uuid4())
+    for user_id in (owner, gone):
+        async with pc.billed_to(spend.Subject(user_id)), spend.paid_call(SEARCHAPI):
+            pass
+    assert (await spend.spend_report()).by_user == {owner: 4000, spend.DELETED_ACCOUNT: 4000}
+
+    async with pc.billed_to(spend.Subject("not-an-id")):
+        pass
+    assert "spend.forget_failed" in [getattr(record, "event", None) for record in caplog.records]

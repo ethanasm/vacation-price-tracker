@@ -6,7 +6,7 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
+from temporalio.exceptions import ActivityError, ApplicationError, WorkflowAlreadyStartedError
 
 from worker.types import FetchResult, PriceCheckResult, PriceTicketResult, TicketData, TripDetails
 from worker.wf_logging import wf_logger
@@ -26,6 +26,7 @@ with workflow.unsafe.imports_passed_through():
         send_push_notification_activity,
     )
     from worker.activities.price_check import (
+        TRIP_GONE,
         admit_price_check_activity,
         fetch_flights_activity,
         fetch_hotels_activity,
@@ -38,6 +39,8 @@ with workflow.unsafe.imports_passed_through():
     from worker.activities.ticket_pricing import price_ticket_activity
     from worker.workflows.fare_sweep import FareSweepWorkflow, fare_sweep_workflow_id
 
+# Retries ride out a database outage, but end: the daily run waits for every check.
+LOAD_TRIP_TIMEOUT = timedelta(hours=1)
 # One search, asked again when it fails.
 ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
 # One search per flight and up to three seller lookups, partly at the same time.
@@ -64,10 +67,23 @@ def _has_multi_city(trip: TripDetails) -> bool:
 class PriceCheckWorkflow:
     @workflow.run
     async def run(self, trip_id: str) -> PriceCheckResult:
+        try:
+            return await self._check(trip_id)
+        except ActivityError as exc:
+            if not (isinstance(exc.cause, ApplicationError) and exc.cause.type == TRIP_GONE):
+                raise
+            wf_logger(logger).info(
+                "Price check ended: its trip was deleted",
+                extra={"event": "workflow.price_check.trip_gone", "trip_id": trip_id},
+            )
+            return _skipped_result("trip_deleted")
+
+    async def _check(self, trip_id: str) -> PriceCheckResult:
         trip = await workflow.execute_activity(
             load_trip_details,
             trip_id,
             start_to_close_timeout=timedelta(seconds=10),
+            schedule_to_close_timeout=LOAD_TRIP_TIMEOUT,
         )
 
         skipped = await _skip_for_budget(trip, trip_id)
@@ -357,6 +373,7 @@ class PriceCheckWorkflow:
                 load_trip_details,
                 trip["trip_id"],
                 start_to_close_timeout=timedelta(seconds=10),
+                schedule_to_close_timeout=LOAD_TRIP_TIMEOUT,
             )
             if not _on_ticket_path(fresh) or fresh.get("flight_basis_key") == trip.get("flight_basis_key"):
                 break
@@ -414,12 +431,16 @@ async def _skip_for_budget(trip: TripDetails, trip_id: str) -> PriceCheckResult 
             "reason": admission["reason"],
         },
     )
+    return _skipped_result(admission["reason"])
+
+
+def _skipped_result(reason: str | None) -> PriceCheckResult:
     return {
         "success": False,
         "snapshot_id": None,
         "flight_error": None,
         "hotel_error": None,
-        "skipped": admission["reason"],
+        "skipped": reason,
     }
 
 

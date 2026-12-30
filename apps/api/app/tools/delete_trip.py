@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
+from app.services.temporal import cancel_workflows, trip_workflow_ids
 from app.tools.base import BaseTool
 
 
@@ -69,8 +70,10 @@ class DeleteTripTool(BaseTool):
         trip_name = trip.name
 
         # Delete trip (cascade will handle related records)
+        running = await trip_workflow_ids(db, [trip.id])
         await db.delete(trip)
         await db.commit()
+        await cancel_workflows(running)
 
         return self.success(
             {

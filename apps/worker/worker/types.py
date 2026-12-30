@@ -154,5 +154,5 @@ class PriceCheckResult(TypedDict):
     hotel_error: str | None
     # Whether the snapshot has a price: a source can answer with no fares at all.
     priced: NotRequired[bool]
-    # Set when the check never ran (see PriceCheckAdmission.reason).
+    # Set when the check never ran (see PriceCheckAdmission.reason), or its trip was deleted ("trip_deleted").
     skipped: NotRequired[str | None]
