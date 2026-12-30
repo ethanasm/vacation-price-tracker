@@ -73,12 +73,17 @@ export default function SupportPage() {
 
       <h2>How do I subscribe?</h2>
       <p>
-        Sign in. If your account needs a subscription, the next screen shows the price, how long the
-        free trial is if you get one, and the day of the first payment. On the website you pay by card or
-        another method on Stripe&apos;s page. In the iPhone app you pay with your Apple account.
-        You add a way to pay when the trial starts, and nothing is charged until it ends. One
-        subscription works on the website and in the app, so subscribe in only one of them and sign in
-        the same way on both.
+        On the website or in the iPhone app. Sign in, and if your account needs a subscription, the
+        next screen shows the price and the day of the first payment before you agree to anything.
+        On the website you pay on Stripe&apos;s page. In the iPhone app you pay with your Apple
+        account. The website doesn&apos;t sell in every country yet, and the Android app
+        doesn&apos;t sell subscriptions.
+      </p>
+      <p>
+        If you get a free trial, you add a way to pay when it starts, and the first payment is taken
+        when it ends. With Apple that can be up to 24 hours earlier. Without a trial, you pay for the
+        first month right away. One subscription works on the website and in the app, so subscribe in
+        only one of them, and sign in the same way on both.
       </p>
 
       <h2>How do I change or cancel my subscription?</h2>

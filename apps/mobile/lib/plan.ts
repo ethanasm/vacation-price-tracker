@@ -1,7 +1,8 @@
 /**
  * The words about a trial, a subscription and its end, from what
  * `GET /v1/account/plan` answers. No components and no fetching, so tests cover
- * it directly. Kept in step with apps/web/src/lib/plan.ts.
+ * it directly. Kept in step with apps/web/src/lib/plan.ts, except that Apple's trial
+ * offer leads with the price.
  */
 import type { components } from './api/types';
 
@@ -110,7 +111,7 @@ export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
       ...(opts.apple
         ? {
             title: `${price} a month`,
-            lead: `The first ${trialDays} days are free, for one trip. After that you can track ${trips}.`,
+            lead: `The first ${trialDays} days are free, for one trip. After that you pay monthly for ${trips}.`,
           }
         : {
             title: `Try it free for ${trialDays} days`,
