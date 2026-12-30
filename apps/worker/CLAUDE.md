@@ -106,8 +106,8 @@ off, removed or blocked stops costing calls. Steps:
    the trip's fare settings may leave out.
 2. `fetch_hotels_activity` lists the cheapest hotels, up to 40, priced for the whole
    stay. SearchApi has no rooms setting, so two or more rooms are one room's price
-   times the rooms. Rooms are looked up for the 8 cheapest hotels only when the trip
-   asks for a room type or a view.
+   times the rooms. Rooms are looked up for the 8 cheapest hotels (fewer under a plan)
+   only when the trip asks for a room type or a view.
    Alongside steps 1-2 (same `gather`), when the trip tracks flights:
    `fetch_route_insights_activity` asks for the route's price insights (verdict and
    typical band), one search, cached for a day. Best-effort: one attempt, 60s
@@ -141,10 +141,21 @@ A check looks up few combinations, so `PriceCheckWorkflow` starts a
 `FareSweepWorkflow` after the save (`workflows/fare_sweep.py`, id
 `fare-sweep-{ticket_id}`, abandoned so the check doesn't wait,
 `workflow.patched("fare-sweep-v1")`). `price_more_combinations_activity` follows the
-picks first and then the cheapest listed flights, up to `SEARCHAPI_SWEEP_MAX` (60)
-searches a ticket and an even share of the day's searches after
-`SEARCHAPI_CHECK_RESERVE`. Answers the check just got are reused and don't count. So not every combination has a price every day; one it
-did not reach has no entry.
+picks first and then the cheapest listed flights. Answers the check just got are
+reused and don't count. Not every combination has a price every day; one it did not
+reach has no entry.
+
+**Checks come before sweeps** (`activities/search_plan.py`). A sweep uses only what is
+left after `SEARCHAPI_CHECK_RESERVE` or what checks still to run today need, whichever
+is more. While they need its searches it waits, for up to an hour
+(`sweep_should_wait_activity`, `workflow.patched("checks-first-v1")`). Tickets of
+exempt owners share the rest first, up to `SEARCHAPI_SWEEP_MAX` (60) each; the others
+get `extra_searches` (10) at most from what remains.
+
+**How far a check looks** follows the owner's plan (`app/core/plans.py`, `plan_check`).
+An exempt owner's check has no limit. Anyone else's fits `check_searches` (9): a round
+trip with a hotel gets the same check, and a trip that asks for a room type or a view
+looks at fewer hotels.
 
 ### RunOptimizerWorkflow (Phase 4, not built)
 Would survey date ranges for the cheapest dates. Gated behind the `beta_optimizer`

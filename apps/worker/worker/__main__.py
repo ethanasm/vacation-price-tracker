@@ -15,7 +15,7 @@ from temporalio.worker.workflow_sandbox import (
     SandboxRestrictions,
 )
 
-from worker.activities.fare_history import price_more_combinations_activity
+from worker.activities.fare_history import price_more_combinations_activity, sweep_should_wait_activity
 from worker.activities.health_check import run_health_check_activity
 from worker.activities.notifications import (
     evaluate_notifications_activity,
@@ -109,6 +109,7 @@ def _worker(client: Client) -> Worker:
             save_snapshot_activity,
             price_ticket_activity,
             price_more_combinations_activity,
+            sweep_should_wait_activity,
             evaluate_notifications_activity,
             send_push_notification_activity,
             get_pending_digest_user_ids,

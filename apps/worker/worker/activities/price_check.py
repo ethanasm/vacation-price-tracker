@@ -38,7 +38,6 @@ from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.insights import one_ticket_insights
 from app.services.offers import hotel_name_key
-from app.services.searchapi_pricing import OPEN_LOOKUPS
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
 from sqlalchemy import delete, func, tuple_
@@ -46,6 +45,7 @@ from sqlmodel import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from worker.activities.search_plan import trip_plan
 from worker.types import (
     NEEDS_TICKETS,
     FetchResult,
@@ -69,11 +69,7 @@ VIEW_KEYWORDS = {
 PRICE_FIELDS = ("price", "total_price", "amount")
 NESTED_PRICE_FIELDS = ("total", "total_price", "amount", "grandTotal", "base")
 
-# SearchApi hotel lists: 20 places a page, vacation rentals among them.
-SEARCHAPI_HOTEL_PAGES = 3
 SEARCHAPI_MAX_HOTELS = 40
-# Each is a paid search, made only for a trip that asks for a room type or a view.
-SEARCHAPI_ROOM_LOOKUPS = 8
 
 
 def _budget_application_error(exc: Exception) -> ApplicationError:
@@ -135,19 +131,6 @@ def _billed_to_owner[R](
     return wrapper
 
 
-def _searches_needed(trip: TripDetails) -> int:
-    """SearchApi searches the trip's check makes in the usual case: lists, sellers, insights, hotels and rooms."""
-    needed = 0
-    if trip["track_flights"]:
-        needed += sum(len(ticket["legs"]) + OPEN_LOOKUPS for ticket in trip.get("tickets") or []) + 1
-    if trip["track_hotels"]:
-        needed += SEARCHAPI_HOTEL_PAGES
-        if trip["hotel_prefs"].get("preferred_room_types") or trip["hotel_prefs"].get("preferred_views"):
-            # The picked hotel's rooms are looked up as well when it isn't among the cheapest.
-            needed += SEARCHAPI_ROOM_LOOKUPS + (1 if trip["hotel_prefs"].get("picked_hotel_key") else 0)
-    return needed
-
-
 @activity.defn
 async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
     """Decide whether the trip's owner can afford a price check today.
@@ -159,7 +142,7 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
     if settings.mock_prices:
         return {"admitted": True, "reason": None}
     subject = await _owner_subject(trip)
-    remaining, needed = await spend.searches_remaining(subject), _searches_needed(trip)
+    remaining, needed = await spend.searches_remaining(subject), trip_plan(trip).searches
     if remaining < needed:
         logger.info(
             "Skipping price check: owner is out of searches for today",
@@ -421,6 +404,8 @@ async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | N
             extra={"event": "activity.route_insights.cached", "trip_id": trip["trip_id"]},
         )
         return cached
+    if not trip_plan(trip).insights:
+        return None
     payload = await _searchapi_insights(trip)
     if payload is not None:
         await _store_route_insights(cache_key, payload)
@@ -546,7 +531,7 @@ async def _searchapi_hotels(
     times the rooms, and says so. A hotel's rooms are looked up only when the
     trip asks for a room type or a view, which the list doesn't name.
     """
-    client = SearchApiClient()
+    client, plan = SearchApiClient(), trip_plan(trip)
     adults = hotel_prefs["adults_per_room"]
     try:
         found = await client.search_hotels(
@@ -555,7 +540,7 @@ async def _searchapi_hotels(
             checkout=checkout,
             adults=adults,
             min_stars=hotel_prefs.get("min_star_rating"),
-            max_pages=SEARCHAPI_HOTEL_PAGES,
+            max_pages=plan.hotel_pages,
             sort="price",
         )
     except BUDGET_STOP_ERRORS as exc:
@@ -570,7 +555,7 @@ async def _searchapi_hotels(
     hotels = _cheapest_and_pick(found.hotels, SEARCHAPI_MAX_HOTELS, hotel_prefs)
     named_rooms: dict[str, list[HotelRoom]] = {}
     if hotel_prefs.get("preferred_room_types") or hotel_prefs.get("preferred_views"):
-        looked_up = _cheapest_and_pick(hotels, SEARCHAPI_ROOM_LOOKUPS, hotel_prefs)
+        looked_up = _cheapest_and_pick(hotels, plan.room_lookups, hotel_prefs)
 
         async def _rooms(hotel: HotelSearchHotel) -> list[HotelRoom]:
             try:

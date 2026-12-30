@@ -137,7 +137,7 @@ async def test_main_reports_metrics_under_its_own_process_name(monkeypatch):
 
 
 def test_the_worker_serves_the_sweep_with_the_price_checks(monkeypatch):
-    from worker.activities.fare_history import price_more_combinations_activity
+    from worker.activities.fare_history import price_more_combinations_activity, sweep_should_wait_activity
     from worker.activities.ticket_pricing import price_ticket_activity
     from worker.workflows.fare_sweep import FareSweepWorkflow
 
@@ -147,4 +147,4 @@ def test_the_worker_serves_the_sweep_with_the_price_checks(monkeypatch):
     (main,) = workers.made
     assert main["task_queue"] == worker_main.settings.temporal_task_queue
     assert FareSweepWorkflow in main["workflows"]
-    assert {price_more_combinations_activity, price_ticket_activity} <= set(main["activities"])
+    assert {price_more_combinations_activity, sweep_should_wait_activity, price_ticket_activity} <= set(main["activities"])

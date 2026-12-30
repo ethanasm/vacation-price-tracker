@@ -20,6 +20,7 @@ from app.clients.searchapi import (
 from app.core import spend
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
+from app.core.plans import STANDARD
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
@@ -31,7 +32,7 @@ from test_fare_history import FakeRedis
 from test_price_check_activities import _rows, _ticket_payload, _trip_with_legs
 from test_ticket_pricing_activity import _round_trip, _trip
 from worker.activities import fare_history as fh
-from worker.activities import fare_store
+from worker.activities import fare_store, search_plan
 from worker.activities import price_check as pc
 from worker.activities import ticket_pricing as tp
 from worker.activities import trips as trips_activity
@@ -208,7 +209,7 @@ HOTEL_PREFS = {
 
 
 def _hotel_trip(**prefs) -> dict:
-    return _trip(track_hotels=True, hotel_prefs={**HOTEL_PREFS, **prefs})
+    return _trip(track_hotels=True, owner_exempt=True, hotel_prefs={**HOTEL_PREFS, **prefs})
 
 
 async def test_hotels_are_priced_for_the_whole_stay(api):
@@ -358,14 +359,125 @@ async def test_the_sweep_leaves_a_reserve_and_reports_failures(worker_db, api, c
     assert record.priced == 0 and record.failed >= 1
 
 
-async def test_a_ticket_gets_an_even_share_of_the_days_searches(worker_db, checked, monkeypatch):
+def _need(*, exempt=True, tickets=1, searches=6) -> search_plan.TripNeed:
+    return search_plan.TripNeed(uuid.uuid4(), exempt, tickets, searches)
+
+
+async def test_exempt_tickets_share_what_checks_leave_before_the_others(worker_db, checked, monkeypatch):
     exempt, capped = spend.Subject("a", exempt=True), spend.Subject("b", exempt=False)
-    monkeypatch.setattr(settings, "searchapi_daily_searches", 130)
+    trips: list = []
+
+    async def tracked(_session):
+        return trips
+
+    monkeypatch.setattr(fh, "tracked_trips", tracked)
+    monkeypatch.setattr(settings, "searchapi_daily_searches", 320)
     monkeypatch.setattr(settings, "searchapi_check_reserve", 100)
-    assert await fh._searchapi_share(exempt) == 27
-    monkeypatch.setattr(settings, "searchapi_daily_searches", 10_000)
-    assert await fh._searchapi_share(exempt) == fh.SEARCHAPI_SWEEP_MAX
-    assert fh._searchapi_reserve(capped) <= fh._searchapi_reserve(exempt) == 100
+
+    async def shares():
+        return await fh._searchapi_share(exempt), await fh._searchapi_share(capped)
+
+    trips[:] = [_need(tickets=2)]
+    assert await shares() == (fh.SEARCHAPI_SWEEP_MAX, STANDARD.extra_searches)
+    # 198 searches: 60 each for two exempt tickets, and 78 over 13 others.
+    trips[:] = [_need(tickets=2), *[_need(exempt=False) for _ in range(13)]]
+    assert await shares() == (60, 6)
+    # Checks need 270: 45 are left, all for the exempt ticket.
+    trips[:] = [_need(searches=0), *[_need(exempt=False, searches=9) for _ in range(30)]]
+    assert await shares() == (45, 0)
+    trips[:] = [_need(searches=400)]
+    assert await shares() == (0, 0)
+
+
+async def test_a_sweep_waits_for_the_checks_still_to_run(worker_db, api, checked, monkeypatch):
+    sweep, left, _ = checked
+    due = {"searches": 200}
+
+    async def searches_due(_session, _trips):
+        return due["searches"]
+
+    monkeypatch.setattr(fh, "searches_due", searches_due)
+    monkeypatch.setattr(settings, "searchapi_check_reserve", 100)
+    left["left"] = 200
+    assert await fh.sweep_should_wait_activity(sweep) is True
+    await fh.price_more_combinations_activity(sweep)
+    assert api.queries == []
+    left["left"] = 201
+    assert await fh.sweep_should_wait_activity(sweep) is False
+    # Nothing due: a day with few searches left is not worth waiting for.
+    due["searches"], left["left"] = 0, 50
+    assert await fh.sweep_should_wait_activity(sweep) is False
+    monkeypatch.setattr(settings, "mock_prices", True)
+    assert await fh.sweep_should_wait_activity(sweep) is False
+
+
+async def test_a_capped_owners_sweep_leaves_half_of_what_they_may_spend(worker_db, checked, monkeypatch):
+    async def remaining(subject):
+        return 300 if subject.exempt else 62
+
+    async def nothing_due(_session, _trips):
+        return 0
+
+    monkeypatch.setattr(spend, "searches_remaining", remaining)
+    monkeypatch.setattr(fh, "searches_due", nothing_due)
+    monkeypatch.setattr(settings, "user_daily_usd_cap", 0.50)
+    assert await fh._may_sweep(spend.Subject("a", exempt=True)) is True
+    assert await fh._may_sweep(spend.Subject("b", exempt=False)) is False
+
+
+async def test_checks_are_due_until_the_daily_run_has_done_them(worker_db, checked, monkeypatch):
+    sweep, _, _ = checked
+    monkeypatch.setattr(settings, "auth_allowed_emails", "")
+    monkeypatch.setattr(settings, "daily_refresh_cron", "0 6 * * *")
+    [snapshot] = await _rows(worker_db, PriceSnapshot)
+    day = snapshot.created_at.replace(tzinfo=UTC, hour=0, minute=0, second=0, microsecond=0)
+
+    async def due_at(hour: int, saved_hour: int | None = None) -> int:
+        async with worker_db() as session:
+            if saved_hour is not None:
+                row = await session.get(PriceSnapshot, snapshot.id)
+                row.created_at = day + timedelta(hours=saved_hour)
+                await session.commit()
+            trips = await search_plan.tracked_trips(session)
+            assert [str(trip.trip_id) for trip in trips] == [sweep["trip_id"]] and trips[0].tickets == 1
+            return await search_plan.searches_due(session, trips, day + timedelta(hours=hour))
+
+    needed = search_plan.trip_plan(await pc.load_trip_details(sweep["trip_id"])).searches
+    # A check made before the daily run is made again by it.
+    assert await due_at(5, saved_hour=1) == needed
+    assert await due_at(7) == needed
+    assert await due_at(7, saved_hour=6) == 0
+    # A schedule that is not one time a day: any check since midnight counts.
+    monkeypatch.setattr(settings, "daily_refresh_cron", "0 */6 * * *")
+    assert await due_at(7, saved_hour=1) == 0
+
+
+@pytest.mark.parametrize(
+    ("shape", "plan"),
+    [
+        # A round trip with a hotel gets the same check as an exempt owner's.
+        ({"tickets": ((2, False),), "hotels": True}, (9, 3, True, 3, 0)),
+        ({"tickets": ((2, True),), "hotels": True}, (7, 1, True, 3, 0)),
+        # Rooms are paid for one by one, so fewer hotels are asked about.
+        ({"tickets": ((2, False),), "hotels": True, "rooms": True}, (9, 2, True, 1, 3)),
+        ({"tickets": ((2, True),), "hotels": True, "rooms": True, "picked_hotel": True}, (9, 1, True, 1, 3)),
+        ({"flights": False, "hotels": True, "rooms": True}, (9, 1, False, 1, 8)),
+        # What a check cannot do without is asked even when it does not fit.
+        ({"tickets": ((6, False), (4, False)), "hotels": True}, (13, 1, False, 1, 0)),
+    ],
+)
+def test_a_standard_check_fits_its_searches(shape, plan):
+    assert search_plan.plan_check(search_plan.CheckShape(exempt=False, **{"flights": True, **shape})) == search_plan.CheckPlan(
+        *plan
+    )
+
+
+async def test_a_standard_check_looks_as_far_as_its_plan(api):
+    trip = _trip(tickets=[_round_trip()], owner_exempt=False)
+    rooms = {**HOTEL_PREFS, "preferred_room_types": ["suite"]}
+    api.hotels.hotels[:] = [_hotel(f"Inn {n}", str(1000 + n)) for n in range(12)]
+    await pc.fetch_hotels_activity({**trip, "track_hotels": True, "hotel_prefs": rooms})
+    assert len(api.room_calls) == 3
 
 
 # --- checking again after a failure ---------------------------------------------
@@ -427,17 +539,27 @@ async def test_the_retry_workflow_checks_each_trip_and_outlives_a_failure(monkey
     assert checked_ids[0] == ("PriceCheckWorkflow", "a", "price-check-a-run") and len(checked_ids) == 4
 
 
-async def test_the_sweep_workflow_pays_for_a_sweep_once(monkeypatch):
+@pytest.mark.parametrize("waits", [0, 2, 99])
+async def test_the_sweep_workflow_waits_for_checks_and_pays_once(monkeypatch, waits):
     import worker.workflows.fare_sweep as module
 
-    ran: list = []
+    ran, slept = [], []
 
     async def fake(activity, payload, **kwargs):
-        ran.append((activity, kwargs["retry_policy"].maximum_attempts))
+        ran.append(activity)
+        if activity is fh.sweep_should_wait_activity:
+            return len(slept) < waits
+        assert kwargs["retry_policy"].maximum_attempts == 1
 
+    async def sleep(duration):
+        slept.append(duration)
+
+    monkeypatch.setattr(module.workflow, "patched", lambda _id: True)
+    monkeypatch.setattr(module.workflow, "sleep", sleep)
     monkeypatch.setattr(module.workflow, "execute_activity", fake)
     await module.FareSweepWorkflow().run({"trip_id": "t", "snapshot_id": "s", "ticket_id": "k"})
-    assert ran == [(fh.price_more_combinations_activity, 1)]
+    assert len(slept) == min(waits, module.CHECKS_FIRST_TRIES)
+    assert ran[-1] is fh.price_more_combinations_activity and ran.count(ran[-1]) == 1
 
 
 async def test_a_named_view_must_belong_to_the_room_type_or_the_hotel(api):
@@ -456,13 +578,17 @@ async def test_a_trip_level_flight_search_saves_no_price(api):
     assert found["offers"] == [] and found["error"] == pc.NEEDS_TICKETS and api.queries == []
 
 
+def _needed(trip) -> int:
+    return search_plan.trip_plan(trip).searches
+
+
 async def test_the_searches_a_check_needs_follow_the_trip():
-    trip = _trip(tickets=[_round_trip()])
-    assert pc._searches_needed(trip) == 6
+    trip = _trip(tickets=[_round_trip()], owner_exempt=True)
+    assert _needed(trip) == 6
     rooms = {**HOTEL_PREFS, "preferred_room_types": ["suite"]}
-    assert pc._searches_needed({**trip, "track_hotels": True, "hotel_prefs": HOTEL_PREFS}) == 6 + pc.SEARCHAPI_HOTEL_PAGES
+    assert _needed({**trip, "track_hotels": True, "hotel_prefs": HOTEL_PREFS}) == 6 + search_plan.HOTEL_PAGES
     everything = {**trip, "track_hotels": True, "hotel_prefs": rooms}
-    assert pc._searches_needed(everything) == 6 + pc.SEARCHAPI_HOTEL_PAGES + pc.SEARCHAPI_ROOM_LOOKUPS
+    assert _needed(everything) == 6 + search_plan.HOTEL_PAGES + search_plan.ROOM_LOOKUPS
 
 
 async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(api):
@@ -475,7 +601,7 @@ async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(a
     found = await pc.fetch_hotels_activity(_hotel_trip(**pick))
     assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS + 1
     assert "Inn 43" in [offer["name"] for offer in found["offers"]]
-    assert len(api.room_calls) == pc.SEARCHAPI_ROOM_LOOKUPS + 1 and api.room_calls[-1] == "Inn 43"
+    assert len(api.room_calls) == search_plan.ROOM_LOOKUPS + 1 and api.room_calls[-1] == "Inn 43"
     trip = _hotel_trip(**pick)
     unpicked = _hotel_trip(preferred_room_types=["suite"])
-    assert pc._searches_needed(trip) == pc._searches_needed(unpicked) + 1
+    assert _needed(trip) == _needed(unpicked) + 1
