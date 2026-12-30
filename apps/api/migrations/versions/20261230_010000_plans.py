@@ -8,10 +8,12 @@
   account has to revoke them.
 - ``subscriptions``: one row per account and store (``app_store``, ``stripe``),
   as last reported by the payment provider. Someone can pay in both, and one
-  ending must not end the other. The free trial is the store's own, so
+  ending must not end the other. A test purchase (``sandbox``) has a row of its
+  own, so it never replaces a real one. The free trial is the store's own, so
   ``is_trial`` says that the current period is one.
 - ``used_trials``: a keyed hash of each sign-in identity that has used its
-  trial. It outlives the account, so deleting it does not start another trial.
+  trial. It outlives the account, so the app can refuse a second trial in
+  Stripe. Apple decides about its own, by Apple account.
 
 Deploy-ahead rule: the deploy starts new images before running migrations, so
 this revision ships ahead of any code that reads or writes the columns. Merge
@@ -55,13 +57,13 @@ def upgrade() -> None:
         "subscriptions",
         sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
         sa.Column("store", sa.String(16), primary_key=True),
+        sa.Column("sandbox", sa.Boolean(), primary_key=True),
         sa.Column("product_id", sa.String(100), nullable=False),
-        sa.Column("is_trial", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column("is_trial", sa.Boolean(), nullable=False),
         _time("period_started_at"),
         _time("expires_at"),
         _time("grace_until", nullable=True),
         sa.Column("will_renew", sa.Boolean(), nullable=False, server_default=sa.text("true")),
-        sa.Column("sandbox", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         # The provider's own time for the newest event applied, so a late one is ignored.
         _time("last_event_at"),
         _time("created_at", now=True),

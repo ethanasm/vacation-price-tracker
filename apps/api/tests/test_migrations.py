@@ -473,6 +473,7 @@ def test_plans_migration_sql() -> None:
     assert "ALTER COLUMN google_sub DROP NOT NULL" in up
     assert "CHECK (google_sub IS NOT NULL OR apple_sub IS NOT NULL)" in up
     assert "REFERENCES users (id) ON DELETE CASCADE" in up
-    assert "PRIMARY KEY (user_id, store)" in up
+    assert "PRIMARY KEY (user_id, store, sandbox)" in up
+    assert "is_trial BOOLEAN NOT NULL" in up
     assert up.index("lock_timeout") < up.index("ALTER TABLE")
     assert "ALTER COLUMN google_sub SET NOT NULL" in down and "DELETE" not in down
