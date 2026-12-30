@@ -294,7 +294,6 @@ def build_user_context(
     trip_prices = trip_prices or {}
     context_parts = [
         "\n## Current User Context\n",
-        f"- **User Email**: {user.email}",
         f"- **Account Created**: {user.created_at.strftime('%B %d, %Y')}",
     ]
 

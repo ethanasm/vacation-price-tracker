@@ -45,11 +45,10 @@ These can stop a release, so settle them before the rest.
   [Guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/)
   requires explicit permission before personal data goes to third-party AI, and
   naming who receives it. The assistant sends Groq the message, the recent
-  conversation, the account's email address and creation date, the trips with what
+  conversation, the account's creation date, the trips with what
   was bought, and search results. Langfuse records all of that. The home page
   summary also goes to Groq. The privacy policy has the full list. Ask before the first use of either, and keep
-  both working or hidden when the answer is no. Consider not sending the email
-  address at all.
+  both working or hidden when the answer is no.
 - [ ] **Reviewer access.** Guideline 2.1(a) asks for a working demo account when
   an app has a login. Google sign-in can ask a reviewer for a code sent to
   someone else's phone, and the allowlist would refuse them anyway. Build a way in

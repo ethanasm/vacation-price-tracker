@@ -279,8 +279,9 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "searchapi.request.fa
   `pg_stat_statements` preloaded, which the prod `db` command does. "Machine"
   numbers cover the whole server, which also runs Showbook.
 - **Don't add email addresses to log lines or error text.** Log `user_id`. Error
-  text counts: it ships as `err.message`. The sign-in and sign-out lines in
-  `routers/auth.py` still carry one, which the privacy page discloses.
+  text counts: it ships as `err.message`.
+- **Don't put an email address in a prompt.** Prompts go to Groq and are kept in
+  Langfuse for three weeks.
 - Clients never write to Axiom directly — the browser
   (`apps/web/src/lib/telemetry.ts`) and the Expo app
   (`apps/mobile/lib/telemetry.ts`) relay best-effort events to

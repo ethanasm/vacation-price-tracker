@@ -646,7 +646,7 @@ class TestLogout:
         assert response.text == "Logged out successfully."
 
     @pytest.mark.asyncio
-    async def test_logout_with_valid_token_clears_refresh(self, test_session, mock_redis, monkeypatch):
+    async def test_logout_with_valid_token_clears_refresh(self, test_session, mock_redis, monkeypatch, caplog):
         """Test logout clears refresh token for valid user."""
         user = User(google_sub="logout_user", email="logout-success@example.com")
         set_test_timestamps(user)
@@ -665,10 +665,13 @@ class TestLogout:
             method="POST",
             cookies={CookieNames.REFRESH_TOKEN: refresh_token},
         )
-        response = await auth_module.logout(request, db=test_session)
+        with caplog.at_level("INFO"):
+            response = await auth_module.logout(request, db=test_session)
 
         assert response.status_code == 200
         assert response.body.decode() == "Logged out successfully."
+        assert "User logged out" in caplog.text
+        assert user.email not in caplog.text
         # Only this session's key is revoked — other devices stay signed in.
         # The grace record goes with it so the session can't be replayed back.
         mock_redis.delete.assert_called_once_with(

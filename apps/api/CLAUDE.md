@@ -122,9 +122,12 @@ and clears the auth cookies.
   keys. `test_every_user_linked_table_is_covered` fails when a new table
   with a user or trip FK is missing from the list: add it there (before its
   parent), not to a test allowlist.
-- It does **not** purge Langfuse traces, Axiom logs or backups. The public
-  `/account-deletion` and `/privacy` pages (`apps/web/src/app/(legal)`) say so;
-  keep those pages in step with what this service deletes.
+- Langfuse traces go within a day: the worker's daily job deletes those whose
+  account no longer exists (`apps/worker/CLAUDE.md`, "Chat records"), and all of them after
+  three weeks. Axiom logs and backups are **not** purged. The public
+  `/account-deletion` and `/privacy` pages (`apps/web/src/app/(legal)`) must
+  match what is deleted. They still say Langfuse records stay until someone emails;
+  update them once the daily job has run in production.
 
 ## Auth, CORS, CSRF
 
