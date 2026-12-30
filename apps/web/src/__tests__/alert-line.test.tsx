@@ -44,6 +44,7 @@ describe("AlertLine", () => {
       email_enabled: true,
     });
     await waitFor(() => expect(screen.queryByTestId("alert-editor")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Change/ })).toHaveFocus();
   });
 
   it("refuses a price that isn't one", async () => {
@@ -87,6 +88,21 @@ describe("AlertLine", () => {
     expect(screen.getByText("No price alert")).toBeInTheDocument();
   });
 
+  it("keeps the trip's budget when a side is bought", async () => {
+    const { onSave, user } = setup({
+      ...BELOW_15K,
+      alert: { threshold_type: "hotel_total", threshold_value: "3000" },
+      purchases: [{ kind: "flight", price: "12000" }] as Trip["purchases"],
+    });
+    await user.click(screen.getByRole("button", { name: /Change/ }));
+    const field = screen.getByLabelText("Alert me when the hotel is below");
+    await user.clear(field);
+    await user.type(field, "2500{Enter}");
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ threshold_type: "trip_total", threshold_value: 14_500 }),
+    );
+  });
+
   it("warns when the alert can't reach the user", () => {
     setup({ ...BELOW_15K, alert_blocked: "Turn on notifications in Settings to get this alert." });
     expect(screen.getByTestId("alert-blocked")).toHaveTextContent("Turn on notifications in Settings");
@@ -120,6 +136,8 @@ describe("the trips list", () => {
     is_round_trip: true,
     status: "ACTIVE",
     total_price: 14_758,
+    flight_price: 12_000,
+    hotel_price: 2_758,
     alert: BELOW_15K.alert,
     updated_at: null,
     purchases: [],
@@ -129,6 +147,14 @@ describe("the trips list", () => {
   it("says how far the total is from the alert", () => {
     render(<TripRow trip={row} actions={null} />);
     expect(screen.getByTestId("trip-row-alert")).toHaveTextContent("$242 below your $15,000 alert");
+  });
+
+  it("gives no gap to a total that is missing a side", () => {
+    const partial = { ...row, total_price: 900, flight_price: 900, hotel_price: null };
+    const { rerender } = render(<TripRow trip={partial} actions={null} />);
+    expect(screen.getByTestId("trip-row-alert")).toHaveTextContent("Alert below $15,000");
+    rerender(<TripRow trip={{ ...partial, track_hotels: false }} actions={null} />);
+    expect(screen.getByTestId("trip-row-alert")).toHaveTextContent("$14,100 below your $15,000 alert");
   });
 
   it.each([

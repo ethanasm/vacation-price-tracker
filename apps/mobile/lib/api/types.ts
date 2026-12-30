@@ -1805,6 +1805,11 @@ export interface components {
              */
             kind: "flight" | "hotel";
             /**
+             * Picked
+             * @default false
+             */
+            picked: boolean;
+            /**
              * Action
              * @enum {string}
              */

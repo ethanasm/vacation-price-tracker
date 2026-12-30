@@ -344,3 +344,9 @@ async def test_a_failed_prune_does_not_fail_the_activity(session_factory, monkey
 
     with patch.object(notif.ExpoPushClient, "send", send_then_lose_the_database):
         assert await notif.send_push_notification_activity(str(snapshot_id)) == 1
+
+
+@pytest.mark.parametrize("price", ["1000", "999.80"])
+def test_push_at_the_alert_price_says_at(price):
+    _, body = notif._format_push("Maui", Decimal(price), notif.ThresholdType.TRIP_TOTAL, Decimal("1000"))
+    assert body == "Maui is now $1,000, at your $1,000 alert. Tap to see the latest prices."

@@ -361,6 +361,7 @@ def _side(
     now: datetime,
     basis_key: str | None = None,
     stay: tuple[date, date | None] | None = None,
+    picked: bool = False,
 ) -> SideInsight:
     """One side's read from the trip's rows (newest first), cut at a search change."""
     newest_at = rows[0][0] if rows else None
@@ -373,8 +374,18 @@ def _side(
         if kind == "flight" and run and newest_at is not None:
             # The run is the newest len(run) rows: Google's band is read from those only.
             route = latest_route_band([(row[0], row[4]) for row in rows[: len(run)]], newest_at)
-    read = side_read(kind, run, bought=bought, route=route, depart_date=trip.depart_date, newest_at=newest_at, now=now)
+    read = side_read(
+        kind,
+        run,
+        bought=bought,
+        route=route,
+        depart_date=trip.depart_date,
+        newest_at=newest_at,
+        now=now,
+        picked=picked,
+    )
     fields = dataclasses.asdict(read)
+    fields["picked"] = picked
     fields["points"] = [SparkPoint(day=day, price=price) for day, price in read.points]
     return SideInsight.model_validate(fields)
 
@@ -395,8 +406,11 @@ def _build_card(
     paid_total = sum((side.price for side in bought), Decimal(0)) if bought else None
     all_booked = bool(bought) and not has_side_to_track(trip, bought)
 
+    picked = exclusions.picked_hotel is not None and trip.track_hotels and not hotel_bought
     cheapest_now = None
-    if rows:
+    # Without the picked hotel's price the flights alone are not the trip's.
+    unlisted = picked and bool(rows) and rows[0][2] is None
+    if rows and not unlisted:
         _, flight, hotel, _, _ = rows[0]
         cheapest_now = _total(None if flight_bought else flight, None if hotel_bought else hotel)
 
@@ -405,14 +419,16 @@ def _build_card(
         if trip.track_flights or flight_bought:
             flights = _side("flight", rows, trip, flight_bought, now=now, basis_key=basis_key)
         if trip.track_hotels or hotel_bought:
-            hotels = _side("hotel", rows, trip, hotel_bought, now=now, stay=stay)
+            hotels = _side("hotel", rows, trip, hotel_bought, now=now, stay=stay, picked=picked)
 
     if all_booked and paid_total is not None:
         headline = f"Everything's booked · {format_money(paid_total)} paid"
+    elif unlisted:
+        headline = "Your hotel wasn't in the last check"
     elif cheapest_now is None:
         headline = "No prices yet"
     else:
-        headline = f"Cheapest now {format_money(cheapest_now)}"
+        headline = f"{'Now' if picked else 'Cheapest now'} {format_money(cheapest_now)}"
 
     return TripInsight(
         trip_id=trip.id,

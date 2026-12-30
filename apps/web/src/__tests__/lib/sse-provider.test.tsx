@@ -255,7 +255,7 @@ describe("SSEProvider", () => {
       expect(mockToastSuccess).toHaveBeenCalledWith(
         "Price updated for Test Trip",
         expect.objectContaining({
-          description: "New total: $500.00",
+          description: "Flights: $500.00, no trip total yet",
         })
       );
     });
@@ -295,7 +295,7 @@ describe("SSEProvider", () => {
       expect(mockToastSuccess).toHaveBeenCalledWith(
         "Price updated for Test Trip",
         expect.objectContaining({
-          description: "New total: $N/A",
+          description: "No trip total yet",
         })
       );
     });

@@ -83,13 +83,13 @@ import type {
   InsightsSummary as GeneratedInsightsSummary,
 } from "./api/index";
 
+/** The hotel a trip is priced by. */
+export type PickedHotel = NonNullable<GeneratedTripDetail["picked_hotel"]>;
+
 /**
  * Extended TripDetail with track_flights/track_hotels flags and hotel city field.
  * The generated OpenAPI type does not yet include these fields (added in Task 9).
  */
-/** The hotel a trip is priced by. */
-export type PickedHotel = NonNullable<GeneratedTripDetail["picked_hotel"]>;
-
 export type TripDetail = Omit<GeneratedTripDetail, "hotel_prefs" | "flights_paused"> & {
   track_flights?: boolean;
   track_hotels?: boolean;

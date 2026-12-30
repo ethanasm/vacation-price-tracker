@@ -71,6 +71,7 @@ describe('copy', () => {
   it('labels the sides and the summary source', () => {
     assert.equal(sideLabel('flight'), 'Cheapest flights');
     assert.equal(sideLabel('hotel'), 'Cheapest hotel');
+    assert.equal(sideLabel('hotel', true), 'Your hotel');
     assert.equal(summaryKicker('ai'), 'AI summary');
     assert.equal(summaryKicker('fallback'), 'Summary');
   });

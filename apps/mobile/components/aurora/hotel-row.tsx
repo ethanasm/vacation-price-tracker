@@ -55,7 +55,7 @@ export function HotelRow({
       <Pressable
         testID={`hotel-option-${offer.id}`}
         accessibilityRole="button"
-        accessibilityLabel={offer.name}
+        accessibilityLabel={`${offer.name}, ${offer.price == null ? 'no price' : formatUsd(total)}${cheapest && !picked ? ', cheapest' : ''}`}
         accessibilityState={{ selected: picked, disabled: picking }}
         disabled={picking}
         onPress={picked ? undefined : onPick}

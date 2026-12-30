@@ -18,6 +18,7 @@ from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
+from app.services.excluded_offers import Exclusions, PickedHotel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, select
@@ -1389,3 +1390,42 @@ async def test_an_alert_with_nothing_moved_has_no_note(session_factory):
     assert await wn.evaluate_notifications_activity(str(newest)) is True
     [row] = await _outbox_rows(session_factory, trip_id)
     assert row.threshold_note is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("newest_price", "alerts"), [(200, True), (260, False)])
+async def test_a_drop_across_a_check_without_the_pick_is_against_the_last_that_lists_it(
+    session_factory, newest_price, alerts
+):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
+    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    await _two_stay_checks(session_factory, trip_id, {"kama": 260}, {"ritz": 150})
+    newest = await _add_snapshot(
+        session_factory, trip_id, total=300 + newest_price, flight=300, hotel=newest_price,
+        created_at=datetime.now(UTC) + timedelta(hours=1), raw_data=_stays_raw(kama=newest_price),
+    )
+
+    assert await wn.evaluate_notifications_activity(str(newest)) is alerts
+    rows = await _outbox_rows(session_factory, trip_id)
+    assert [(row.old_price, row.new_price) for row in rows] == ([(560, 500)] if alerts else [])
+
+
+@pytest.mark.asyncio
+async def test_the_first_check_that_lists_the_pick_is_no_drop(session_factory):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
+    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    _, newest = await _two_stay_checks(session_factory, trip_id, {"ritz": 900}, {"kama": 200})
+    assert await wn.evaluate_notifications_activity(str(newest)) is False
+
+
+def test_an_earlier_fare_gives_no_total_without_the_picked_hotel():
+    previous = PriceSnapshot(
+        trip_id=uuid.uuid4(), total_price=Decimal("450"), flight_price=Decimal("300"), hotel_price=Decimal("150"),
+        raw_data=_stays_raw(ritz=150),
+    )
+    picked = Exclusions(picked_hotel=PickedHotel(key="h1:kama", name="Kama"))
+    fare = Decimal("280")
+    assert wn._price_at_fare(previous, wn.ThresholdType.TRIP_TOTAL, picked, fare) is None
+    assert wn._price_at_fare(previous, wn.ThresholdType.FLIGHT_TOTAL, picked, fare) == fare

@@ -34,8 +34,9 @@ export function actionTone(action: InsightAction): InsightTone {
   }
 }
 
-/** Row label. "Cheapest" keeps the card apart from the trip page's pick. */
-export function sideLabel(kind: SideInsight["kind"]): string {
+/** Row label. "Cheapest" unless it is the hotel you picked. */
+export function sideLabel(kind: SideInsight["kind"], picked = false): string {
+  if (picked) return "Your hotel";
   return kind === "flight" ? "Cheapest flights" : "Cheapest hotel";
 }
 

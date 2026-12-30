@@ -43,8 +43,9 @@ export function actionTone(action: SideAction): InsightTone {
   }
 }
 
-/** Row label. "Cheapest", because the home card reads the cheapest offer, not your pick. */
-export function sideLabel(kind: SideKind): string {
+/** Row label. "Cheapest" unless it is the hotel you picked. */
+export function sideLabel(kind: SideKind, picked = false): string {
+  if (picked) return 'Your hotel';
   return kind === 'flight' ? 'Cheapest flights' : 'Cheapest hotel';
 }
 
@@ -103,7 +104,7 @@ export function sparklinePath(points: readonly SparkInput[], width: number, heig
   return sparklineGeometry(points, width, height, pad)?.path ?? '';
 }
 
-type LabelSide = Pick<SideInsight, 'kind' | 'chip' | 'line' | 'detail' | 'spark_label'>;
+type LabelSide = Pick<SideInsight, 'kind' | 'picked' | 'chip' | 'line' | 'detail' | 'spark_label'>;
 type LabelCard = Pick<TripInsight, 'name' | 'depart_date' | 'return_date' | 'headline'> & {
   flights: LabelSide | null;
   hotels: LabelSide | null;
@@ -121,7 +122,7 @@ export function insightCardLabel(card: LabelCard): string {
   const parts = [`${card.name}, ${insightDates(card.depart_date, card.return_date)}`, card.headline];
   for (const side of [card.flights, card.hotels]) {
     if (!side) continue;
-    const label = sideLabel(side.kind);
+    const label = sideLabel(side.kind, side.picked);
     if (side.chip) parts.push(`${label}: ${side.chip}`, side.line);
     else parts.push(`${label}: ${side.line}`);
     if (side.detail) parts.push(side.detail);

@@ -102,13 +102,19 @@ async def test_the_users_own_settings_and_devices_count(api, test_session, flags
     user.email_notifications_enabled = False
     test_session.add(user)
     await test_session.commit()
-    off = "Turn on notifications in Settings to get this alert."
+    off = "Turn on email notifications in Settings to get this alert."
 
     await flags(email=True, push=False)
     assert await alert_blocked_reason(test_session, owner) == off
     await flags(email=True, push=True)
     assert await alert_blocked_reason(test_session, owner) == off
+    # Only the iPhone app can turn push on, so web's Settings would be a dead end.
+    await flags(email=False, push=True)
+    assert await alert_blocked_reason(test_session, owner) == (
+        "Turn on push notifications in the iPhone app to get this alert."
+    )
     test_session.add(DeviceToken(user_id=owner, expo_push_token="ExponentPushToken[reach]", platform="ios"))
     await test_session.commit()
     assert await alert_blocked_reason(test_session, owner) is None
+    await flags(email=True, push=True)
     assert await alert_blocked_reason(test_session, uuid.uuid4()) == off

@@ -96,7 +96,7 @@ import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
 import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withGaps } from "@/lib/chart-scale";
-import type { AlertPrefs } from "@/lib/alert-line";
+import { alertPrices, type AlertPrefs } from "@/lib/alert-line";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
 import { EMPTY_SELECTION, carrySelection, cheapestFlightKey, type OfferSelection } from "@/lib/offer-selection";
 import { cheapestHotel, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "@/lib/hotel-pick";
@@ -974,8 +974,10 @@ function HotelRow({
         role="radio"
         aria-checked={isPicked}
         className={styles.orowPick}
-        disabled={isPicking || !hotel.stable_key}
-        onClick={() => !isPicked && onPick(hotel)}
+        disabled={!hotel.stable_key}
+        // Not `disabled` while a pick saves: that would drop the keyboard focus.
+        aria-disabled={isPicking || !hotel.stable_key}
+        onClick={() => !isPicked && !isPicking && onPick(hotel)}
       >
         <span className={styles.radio} aria-hidden="true" />
         <HotelPhoto alt={hotel.name} />
@@ -1043,6 +1045,7 @@ function HotelsList({
   nights: number;
   isFetching?: boolean;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
   if (hotels.length === 0) {
     if (isFetching) {
       return <OffersFetching kind="hotel" />;
@@ -1057,7 +1060,7 @@ function HotelsList({
 
   return (
     <>
-    <div role="radiogroup" aria-label="Hotels" className={`${styles.offerList} ${styles.hotelList}`}>
+    <div ref={listRef} tabIndex={-1} role="radiogroup" aria-label="Hotels" className={`${styles.offerList} ${styles.hotelList}`}>
       {hotels.map((hotel) => {
         const stableKey = hotelStableKey(hotel);
         return (
@@ -1083,7 +1086,11 @@ function HotelsList({
         data-testid="hotel-track-cheapest"
         disabled={isPicking}
         className="mt-3 font-bold underline underline-offset-[3px]"
-        onClick={() => onPickHotel(null)}
+        onClick={() => {
+          // This button goes away with the pick.
+          listRef.current?.focus();
+          onPickHotel(null);
+        }}
       >
         Track the cheapest
       </button>
@@ -2080,7 +2087,10 @@ export default function TripDetailPage({
                   prices={
                     priceUpdating || flightsPaused
                       ? { total: null, flight: null, hotel: effectiveHotelPrice }
-                      : { total: effectiveTotalPrice, flight: effectiveFlightPrice, hotel: effectiveHotelPrice }
+                      : alertPrices(
+                          { total: effectiveTotalPrice, flight: effectiveFlightPrice, hotel: effectiveHotelPrice },
+                          { trackFlights, trackHotels },
+                        )
                   }
                   onSave={saveAlert}
                 />

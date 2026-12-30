@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowLeftRight, ArrowRight, Check, Clock, Pause, Plane } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { Pictogram } from "@/components/ui/pictogram";
-import { alertListLine, type PriceAlert } from "@/lib/alert-line";
+import { alertListLine, alertPrices, type PriceAlert } from "@/lib/alert-line";
 import type { Purchase } from "@/lib/api";
 import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
 import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, purchaseOf } from "@/lib/purchases";
@@ -26,6 +26,8 @@ export interface TripSummary {
   /** Each side's newest price, for an alert on that side. */
   flight_price?: number | null;
   hotel_price?: number | null;
+  track_flights?: boolean;
+  track_hotels?: boolean;
   /** The price alert in force; null or missing when it is off. */
   alert?: PriceAlert | null;
   /** Last price refresh; null until the first refresh lands. */
@@ -107,11 +109,16 @@ export const TripRow = forwardRef<HTMLDivElement, TripRowProps>(function TripRow
   const alertLine =
     trip.all_booked || trip.status === "EXPIRED"
       ? null
-      : alertListLine(trip.alert, {
-          total: trip.total_price,
-          flight: trip.flight_price ?? null,
-          hotel: trip.hotel_price ?? null,
-        });
+      : alertListLine(
+          trip.alert,
+          alertPrices(
+            { total: trip.total_price, flight: trip.flight_price ?? null, hotel: trip.hotel_price ?? null },
+            {
+              trackFlights: trip.track_flights !== false && purchaseOf(trip.purchases, "flight") === null,
+              trackHotels: trip.track_hotels !== false && purchaseOf(trip.purchases, "hotel") === null,
+            },
+          ),
+        );
   const RouteIcon = trip.is_round_trip ? ArrowLeftRight : ArrowRight;
   return (
     // biome-ignore lint/a11y/useFocusableInteractive: a static table row, not a grid; its link and Actions button take focus

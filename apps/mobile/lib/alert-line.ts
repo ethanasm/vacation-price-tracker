@@ -66,6 +66,12 @@ export function alertFieldLabel(type: AlertType): string {
   return WATCHED[type].label;
 }
 
+/** The prices an alert is held to: no total when one of two tracked sides has no price. */
+export function alertPrices(prices: AlertPrices, sides: { trackFlights: boolean; trackHotels: boolean }): AlertPrices {
+  const partial = sides.trackFlights && sides.trackHotels && (prices.flight === null) !== (prices.hotel === null);
+  return partial ? { ...prices, total: null } : prices;
+}
+
 /**
  * How far the price is from the alert: '$242 below your alert'. `named` adds
  * the alert price, for places that don't show it already. Null for an alert on
@@ -106,33 +112,60 @@ export function parseAlertPrice(text: string): number | null {
   return value > 0 && value <= MAX_ALERT_PRICE ? value : null;
 }
 
+/** What an alert editor holds: the watched side, the price in its field, and how a change is saved. */
+export interface AlertDraft {
+  /** The side the field is about. */
+  type: AlertType;
+  price: string;
+  /** The rule a change is saved as: the trip's budget stays one after a purchase. */
+  savedType: AlertType;
+  /** Already paid, added back to the price when the rule is the trip's budget. */
+  paid: number;
+  /** The stored rule, kept as it is when the alert is turned off. */
+  rule: AlertType;
+  stored: number;
+}
+
 /**
- * What the editor starts from: the side the alert watches and the price in its
- * field. With one side bought and no alert in force, the side still open.
+ * What the editor starts from. With one side bought, the price is for the side
+ * still open; a trip budget is still saved as one, so undoing the purchase
+ * brings it back.
  */
 export function alertDraft(trip: {
   alert?: PriceAlert | null;
   notification_prefs?: { threshold_type?: AlertType; threshold_value?: string | number } | null;
-  purchases?: readonly { kind: string }[];
-}): { type: AlertType; price: string } {
+  purchases?: readonly { kind: string; price?: string | number }[];
+}): AlertDraft {
   const asText = (value: number | null) => (value === null ? '' : String(value));
-  if (trip.alert) return { type: trip.alert.threshold_type, price: asText(alertValue(trip.alert)) };
-  const bought = trip.purchases ?? [];
-  if (bought.length > 0) return { type: bought[0].kind === 'flight' ? 'hotel_total' : 'flight_total', price: '' };
-  const saved = Number(trip.notification_prefs?.threshold_value ?? 0);
+  const stored = Number(trip.notification_prefs?.threshold_value ?? 0);
+  const rule = trip.notification_prefs?.threshold_type ?? 'trip_total';
+  const [bought] = trip.purchases ?? [];
+  if (!bought) {
+    const value = trip.alert ? alertValue(trip.alert) : stored > 0 ? stored : null;
+    return { type: trip.alert?.threshold_type ?? rule, price: asText(value), savedType: rule, paid: 0, rule, stored };
+  }
+  const open: AlertType = bought.kind === 'flight' ? 'hotel_total' : 'flight_total';
+  const budget = rule === 'trip_total';
   return {
-    type: trip.notification_prefs?.threshold_type ?? 'trip_total',
-    price: asText(saved > 0 ? saved : null),
+    type: open,
+    price: asText(alertValue(trip.alert)),
+    savedType: budget ? rule : open,
+    paid: budget ? Number(bought.price ?? 0) : 0,
+    rule,
+    stored,
   };
 }
 
-export type AlertChange = { kind: 'below'; price: number } | { kind: 'any' } | { kind: 'off'; price: number | null };
+export type AlertChange = { kind: 'below'; price: number } | { kind: 'any' } | { kind: 'off' };
 
 /** The `notification_prefs` that save a change. Turning it off keeps its price for next time. */
-export function alertPrefs(type: AlertType, change: AlertChange): AlertPrefs {
+export function alertPrefs(draft: AlertDraft, change: AlertChange): AlertPrefs {
+  let value = 0;
+  if (change.kind === 'below') value = Math.round((change.price + draft.paid) * 100) / 100;
+  if (change.kind === 'off') value = draft.stored;
   return {
-    threshold_type: type,
-    threshold_value: change.kind === 'any' ? 0 : (change.price ?? 0),
+    threshold_type: change.kind === 'off' ? draft.rule : draft.savedType,
+    threshold_value: value,
     notify_without_threshold: change.kind === 'any',
     email_enabled: change.kind !== 'off',
   };

@@ -9,6 +9,7 @@ import {
   alertPrefs,
   alertSummary,
   parseAlertPrice,
+  type AlertDraft,
   type AlertPrefs,
   type AlertPrices,
 } from '@/lib/alert-line';
@@ -62,7 +63,7 @@ export function AlertLine({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
-  const [draft, setDraft] = React.useState<ReturnType<typeof alertDraft> | null>(null);
+  const [draft, setDraft] = React.useState<AlertDraft | null>(null);
   const [invalid, setInvalid] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const alert = trip.alert ?? null;
@@ -85,7 +86,7 @@ export function AlertLine({
     const submit = () => {
       const price = parseAlertPrice(draft.price);
       if (price === null) setInvalid(true);
-      else void save(alertPrefs(draft.type, { kind: 'below', price }));
+      else void save(alertPrefs(draft, { kind: 'below', price }));
     };
     return (
       <View testID="alert-editor" style={[styles.editor, { borderTopColor: c.line }]}>
@@ -106,14 +107,14 @@ export function AlertLine({
             label="Alert on any drop"
             testID="alert-any-drop"
             disabled={saving}
-            onPress={() => void save(alertPrefs(draft.type, { kind: 'any' }))}
+            onPress={() => void save(alertPrefs(draft, { kind: 'any' }))}
           />
           {alert ? (
             <TextLink
               label="Turn off"
               testID="alert-off"
               disabled={saving}
-              onPress={() => void save(alertPrefs(draft.type, { kind: 'off', price: parseAlertPrice(draft.price) }))}
+              onPress={() => void save(alertPrefs(draft, { kind: 'off' }))}
             />
           ) : null}
           <TextLink label="Cancel" disabled={saving} onPress={close} />

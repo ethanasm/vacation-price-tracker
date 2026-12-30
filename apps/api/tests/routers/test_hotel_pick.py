@@ -9,7 +9,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from app.core.constants import NotificationStatus, ThresholdType
+from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
+from app.models.price_snapshot import PriceSnapshot
+from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
 from sqlmodel import select
 
@@ -181,3 +185,33 @@ async def test_a_pick_is_ignored_while_the_trip_does_not_track_hotels(api, test_
         assert Decimal(trip["total_price"]) == 500
     # Turned back on, the pick is still theirs.
     assert api.patch(f"/v1/trips/{trip_id}", json={"track_hotels": True}).json()["data"]["picked_hotel"]["key"] == KAMA
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", [None, KAMA])
+async def test_a_changed_pick_drops_alerts_waiting_for_the_digest(api, test_session, key):
+    trip_id = await _trip(api, test_session, "pending@example.com")
+    await _snapshot(test_session, trip_id, age=timedelta(days=1))
+    await _snapshot(test_session, trip_id)
+    if key is None:
+        _pick(api, trip_id, KAMA)
+    owner = (await test_session.execute(select(Trip.user_id).where(Trip.id == uuid.UUID(trip_id)))).scalar_one()
+    checks = (
+        await test_session.execute(select(PriceSnapshot.id).where(PriceSnapshot.trip_id == uuid.UUID(trip_id)))
+    ).scalars().all()
+    kinds = (ThresholdType.TRIP_TOTAL, ThresholdType.FLIGHT_TOTAL)
+    for kind, snapshot_id in zip(kinds, checks, strict=True):
+        test_session.add(
+            NotificationOutbox(
+                user_id=owner, trip_id=uuid.UUID(trip_id), snapshot_id=snapshot_id, threshold_type=kind,
+                old_price=Decimal("520"), new_price=Decimal("500"),
+            )
+        )
+    await test_session.commit()
+
+    _pick(api, trip_id, key)
+
+    test_session.expire_all()
+    rows = (await test_session.execute(select(NotificationOutbox))).scalars().all()
+    pending = [row.threshold_type for row in rows if row.status == NotificationStatus.PENDING]
+    assert pending == [ThresholdType.FLIGHT_TOTAL]

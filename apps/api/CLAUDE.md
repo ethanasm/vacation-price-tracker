@@ -89,6 +89,11 @@ the SQLite test DB.
   trip by it. A check that does not list it has no hotel price and **no total**:
   never the cheapest hotel in its place. Ignored while hotels aren't tracked;
   cleared when that hotel is removed or the hotel's city changes.
+- The worker prices the picked hotel wherever it ranks (`_cheapest_and_pick`), and
+  an any-drop alert compares with the last check that lists it. Changing the pick
+  drops alerts still waiting for the digest.
+- After a purchase the clients still save a trip budget as `trip_total` (the typed
+  price plus what was paid), so undoing the purchase brings the budget back.
 - `trip.alert` is the alert in force after any purchase (`threshold_value` null:
   any drop); clients read it, not `notification_prefs`, to show the alert.
   `trip.alert_blocked` says why no alert can reach the user (`services/alert_reach.py`,

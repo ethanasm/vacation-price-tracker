@@ -66,6 +66,8 @@ function mapApiTripToDisplayTrip(trip: TripResponse): DisplayTrip {
     total_price: trip.total_price ? Number.parseFloat(trip.total_price) : null,
     flight_price: trip.current_flight_price ? Number.parseFloat(trip.current_flight_price) : null,
     hotel_price: trip.current_hotel_price ? Number.parseFloat(trip.current_hotel_price) : null,
+    track_flights: trip.track_flights,
+    track_hotels: trip.track_hotels,
     alert: trip.alert,
     updated_at: trip.last_refreshed || null,
     purchases,

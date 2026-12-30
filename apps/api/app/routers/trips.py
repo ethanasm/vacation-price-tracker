@@ -1349,12 +1349,12 @@ _SIDE_THRESHOLD: dict[OfferKind, ThresholdType] = {
 
 
 async def _drain_pending_alerts(db: AsyncSession, trip_id: uuid.UUID, kind: OfferKind) -> None:
-    """Keep alerts enqueued before a purchase from going out after it.
+    """Keep alerts enqueued before a purchase or a new hotel pick from going out after it.
 
     A pending trip-total or same-side row was priced with the side that is now
-    bought, so the digest would report a number that no longer applies. The
-    other side's rows still hold. Marked sent, the way the digest drains rows
-    it won't send.
+    bought, or with another hotel, so the digest would report a number that no
+    longer applies. The other side's rows still hold. Marked sent, the way the
+    digest drains rows it won't send.
     """
     await db.execute(
         update(NotificationOutbox)
@@ -1374,7 +1374,13 @@ async def _clear_hotel_pick(db: AsyncSession, trip_id: uuid.UUID, key: str | Non
         return
     prefs.picked_hotel_key = None
     prefs.picked_hotel_name = None
+    await _hotel_pick_changed(db, trip_id)
+
+
+async def _hotel_pick_changed(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    """The last alert, and any still waiting for the digest, were about another hotel."""
     await clear_alert_marker(db, trip_id)
+    await _drain_pending_alerts(db, trip_id, "hotel")
 
 
 @router.put("/v1/trips/{trip_id}/hotel-pick", response_model=APIResponse[TripDetailResponse])
@@ -1403,8 +1409,7 @@ async def pick_hotel(
             prefs = TripHotelPrefs(trip_id=trip.id)
             db.add(prefs)
         if prefs.picked_hotel_key != payload.key:
-            # The alert's last price was another hotel's.
-            await clear_alert_marker(db, trip.id)
+            await _hotel_pick_changed(db, trip.id)
         prefs.picked_hotel_key = payload.key
         prefs.picked_hotel_name = name[:300]
     await db.commit()

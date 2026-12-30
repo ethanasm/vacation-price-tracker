@@ -6,7 +6,7 @@ import { Button } from './button';
 import { Pictogram } from './pictogram';
 import { TripInsightRows } from './trip-insight-card';
 import { useTheme } from '@/lib/theme';
-import { alertListLine } from '@/lib/alert-line';
+import { alertListLine, alertPrices } from '@/lib/alert-line';
 import { formatMoneyString, isRefreshStale, parsePrice } from '@/lib/aurora';
 import { routeLine } from '@/lib/leg-board';
 import type { TripInsight, TripSummary } from '@/lib/api/client';
@@ -89,11 +89,20 @@ export function TripCard({
   const alertLine =
     booked || trip.status === 'expired'
       ? null
-      : alertListLine(trip.alert, {
-          total: parsePrice(trip.total_price),
-          flight: parsePrice(trip.current_flight_price),
-          hotel: parsePrice(trip.current_hotel_price),
-        });
+      : alertListLine(
+          trip.alert,
+          alertPrices(
+            {
+              total: parsePrice(trip.total_price),
+              flight: parsePrice(trip.current_flight_price),
+              hotel: parsePrice(trip.current_hotel_price),
+            },
+            {
+              trackFlights: trip.track_flights !== false && !purchases.some((p) => p.kind === 'flight'),
+              trackHotels: trip.track_hotels !== false && !purchases.some((p) => p.kind === 'hotel'),
+            },
+          ),
+        );
   const line = layout === 'line';
 
   const codes = (

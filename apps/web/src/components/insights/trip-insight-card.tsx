@@ -21,7 +21,7 @@ function SideRow({ side, tripId }: Readonly<{ side: SideInsight; tripId: string 
   return (
     <div className={styles.side} data-testid={`insight-side-${side.kind}-${tripId}`}>
       <div className={styles.sideHead}>
-        <span className={styles.sideLabel}>{sideLabel(side.kind)}</span>
+        <span className={styles.sideLabel}>{sideLabel(side.kind, side.picked)}</span>
         {side.chip && (
           <Chip kind={TONE_CHIP[tone].kind} icon={TONE_CHIP[tone].icon} className={TONE_CLASS[tone]}>
             {side.chip}

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import {
   alertPrefs,
   alertSummary,
   parseAlertPrice,
+  type AlertDraft,
   type AlertPrefs,
   type AlertPrices,
 } from "@/lib/alert-line";
@@ -32,13 +33,21 @@ export function AlertLine({
 }>) {
   const fieldId = useId();
   const errorId = useId();
-  const [draft, setDraft] = useState<ReturnType<typeof alertDraft> | null>(null);
+  const [draft, setDraft] = useState<AlertDraft | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
   const alert = trip.alert ?? null;
   const gap = alertGap(alert, prices);
   const reason = trip.alert_adjustment?.reason;
   const Icon = alert ? Bell : BellOff;
+
+  // Closing the editor removes the focused control: give focus back to the button that opened it.
+  const changeRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (draft === null && returnFocus.current) changeRef.current?.focus();
+    returnFocus.current = draft !== null;
+  }, [draft]);
 
   const close = () => {
     setDraft(null);
@@ -55,7 +64,7 @@ export function AlertLine({
     if (!draft) return;
     const price = parseAlertPrice(draft.price);
     if (price === null) setInvalid(true);
-    else void save(alertPrefs(draft.type, { kind: "below", price }));
+    else void save(alertPrefs(draft, { kind: "below", price }));
   };
 
   if (draft) {
@@ -99,7 +108,7 @@ export function AlertLine({
             type="button"
             className={styles.link}
             disabled={saving}
-            onClick={() => void save(alertPrefs(draft.type, { kind: "any" }))}
+            onClick={() => void save(alertPrefs(draft, { kind: "any" }))}
           >
             Alert on any drop
           </button>
@@ -108,7 +117,7 @@ export function AlertLine({
               type="button"
               className={styles.link}
               disabled={saving}
-              onClick={() => void save(alertPrefs(draft.type, { kind: "off", price: parseAlertPrice(draft.price) }))}
+              onClick={() => void save(alertPrefs(draft, { kind: "off" }))}
             >
               Turn off
             </button>
@@ -138,7 +147,7 @@ export function AlertLine({
           </span>
         )}
       </div>
-      <button type="button" className={styles.link} onClick={() => setDraft(alertDraft(trip))}>
+      <button ref={changeRef} type="button" className={styles.link} onClick={() => setDraft(alertDraft(trip))}>
         {alert ? "Change" : "Set an alert"}
         {alert && <span className="sr-only"> the price alert</span>}
       </button>

@@ -123,6 +123,14 @@ async function selectHotel(name: RegExp) {
 }
 
 describe("Trip detail selection → total (verified)", () => {
+  it("keeps the keyboard focus in the hotel list when the pick is cleared", async () => {
+    await renderPage();
+    await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());
+    await selectHotel(/Riverhouse/i);
+    await userEvent.click(await screen.findByRole("button", { name: /Track the cheapest/ }));
+    expect(screen.getByRole("radiogroup", { name: "Hotels" })).toHaveFocus();
+  });
+
   it("Alaska (non-stop) + Riverhouse = $789", async () => {
     await renderPage();
     await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());

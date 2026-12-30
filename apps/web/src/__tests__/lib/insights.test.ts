@@ -49,6 +49,7 @@ describe("sideLabel", () => {
   it("names the cheapest side, so the card is never read as the trip page's pick", () => {
     expect(sideLabel("flight")).toBe("Cheapest flights");
     expect(sideLabel("hotel")).toBe("Cheapest hotel");
+    expect(sideLabel("hotel", true)).toBe("Your hotel");
   });
 });
 

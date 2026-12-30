@@ -32,7 +32,7 @@ import { Pictogram } from '@/components/aurora/pictogram';
 import { StatusChip } from '@/components/aurora/status-chip';
 import { OnSignProvider } from '@/components/aurora/sign-band';
 import { PriceChart } from '@/components/aurora/price-chart';
-import type { AlertPrefs } from '@/lib/alert-line';
+import { alertPrices, type AlertPrefs } from '@/lib/alert-line';
 import { alertPrice } from '@/lib/chart-scale';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { AlertLine } from '@/components/aurora/alert-line';
@@ -118,7 +118,7 @@ import {
 import { sideRowCount, stayNights, tripFacts, tripLayout, type TripPanel } from '@/lib/trip-layout';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
-import { alertChanged, invalidateTrip, purchaseChanged, refreshTripDetail, storeTripDetail } from '@/lib/trip-queries';
+import { alertChanged, invalidateTrip, invalidateTripLists, purchaseChanged, refreshTripDetail, storeTripDetail } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
@@ -433,7 +433,10 @@ function TripDetailBody({
   const hotelPick = useMutation({
     mutationFn: (pick: PickedHotel | null) => api.pickHotel(trip.id, pick?.key ?? null),
     onMutate: (pick) => storeTripDetail(queryClient, trip.id, withHotelPick({ trip, price_history: history }, pick)),
-    onSuccess: (data) => storeTripDetail(queryClient, trip.id, data),
+    onSuccess: (data) => {
+      void invalidateTripLists(queryClient);
+      return storeTripDetail(queryClient, trip.id, data);
+    },
     onError: (err) => {
       // The save may have gone through without its answer: read what the server has.
       void refreshTripDetail(queryClient, trip.id);
@@ -772,11 +775,10 @@ function TripDetailBody({
           prices={
             priceUpdating || flightsPaused
               ? { total: null, flight: null, hotel: selectedHotel ? hotelTotal : null }
-              : {
-                  total: heroTotal,
-                  flight: noPrices ? null : flightPrice,
-                  hotel: selectedHotel ? hotelTotal : null,
-                }
+              : alertPrices(
+                  { total: heroTotal, flight: flightNow, hotel: selectedHotel ? hotelTotal : null },
+                  { trackFlights, trackHotels },
+                )
           }
           onSave={saveAlert}
         />

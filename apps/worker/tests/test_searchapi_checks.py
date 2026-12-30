@@ -439,3 +439,19 @@ async def test_the_searches_a_check_needs_follow_the_trip():
     assert pc._searches_needed({**trip, "track_hotels": True, "hotel_prefs": HOTEL_PREFS}) == 6 + pc.SEARCHAPI_HOTEL_PAGES
     everything = {**trip, "track_hotels": True, "hotel_prefs": rooms}
     assert pc._searches_needed(everything) == 6 + pc.SEARCHAPI_HOTEL_PAGES + pc.SEARCHAPI_ROOM_LOOKUPS
+
+
+async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(api):
+    hotels = [_hotel(f"Inn {n}", str(1000 + n)) for n in range(pc.SEARCHAPI_MAX_HOTELS + 5)]
+    api.hotels.hotels[:] = hotels
+    found = await pc.fetch_hotels_activity(_hotel_trip())
+    assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS
+
+    pick = {"picked_hotel_key": "h1:inn 43", "preferred_room_types": ["suite"]}
+    found = await pc.fetch_hotels_activity(_hotel_trip(**pick))
+    assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS + 1
+    assert "Inn 43" in [offer["name"] for offer in found["offers"]]
+    assert len(api.room_calls) == pc.SEARCHAPI_ROOM_LOOKUPS + 1 and api.room_calls[-1] == "Inn 43"
+    trip = _hotel_trip(**pick)
+    unpicked = _hotel_trip(preferred_room_types=["suite"])
+    assert pc._searches_needed(trip) == pc._searches_needed(unpicked) + 1

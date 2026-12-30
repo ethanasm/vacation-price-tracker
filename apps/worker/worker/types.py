@@ -23,6 +23,8 @@ class HotelPrefsData(TypedDict):
     # Absent from payloads recorded before multi-city trips.
     check_in: NotRequired[str]
     check_out: NotRequired[str | None]
+    # The hotel the user picked (its stable key), which every check must price.
+    picked_hotel_key: NotRequired[str | None]
 
 
 class LegData(TypedDict):

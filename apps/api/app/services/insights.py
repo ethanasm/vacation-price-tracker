@@ -412,6 +412,11 @@ class SideRead:
     route: RouteBandValue | None
 
 
+def row_label(kind: OfferKind, *, picked: bool = False) -> str:
+    """What a side's prices are of: the cheapest, or the hotel the user picked."""
+    return "Your hotel" if picked else _ROW_LABELS[kind]
+
+
 def _booked(kind: OfferKind, bought: BoughtSide) -> SideRead:
     return SideRead(
         kind=kind,
@@ -494,12 +499,14 @@ def side_read(
     depart_date: date,
     newest_at: datetime | None,
     now: datetime,
+    picked: bool = False,
 ) -> SideRead:
     """Read one side of a trip: where its cheapest price today sits in its own run.
 
     ``run`` is the side's points for the trip's current search (see
     :func:`current_run`). ``newest_at`` is the trip's newest snapshot, priced
-    or not; ``route`` is ignored for hotels.
+    or not; ``route`` is ignored for hotels. ``picked`` says the run is one
+    picked hotel's.
     """
     if bought is not None:
         return _booked(kind, bought)
@@ -546,7 +553,7 @@ def side_read(
         lows = [price for _, price in window]
         span = (window[-1][0] - window[0][0]).days + 1
         spark_label = (
-            f"{_ROW_LABELS[kind]}, last {span} days: low {format_money(min(lows))}, "
+            f"{row_label(kind, picked=picked)}, last {span} days: low {format_money(min(lows))}, "
             f"high {format_money(max(lows))}, now {format_money(current)}"
         )
 

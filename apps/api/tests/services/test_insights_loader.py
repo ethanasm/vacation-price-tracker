@@ -11,6 +11,7 @@ from app.core.constants import TripStatus
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_prefs import TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.services import insights_loader
@@ -1039,3 +1040,20 @@ async def test_an_edited_search_rebuilds_a_cached_card(test_session, redis):
     prefs.cabin = CabinClass.BUSINESS
     await test_session.commit()
     assert card(await build(test_session, me), trip).flights.points == []
+
+
+async def test_a_picked_hotel_is_named_and_its_missing_price_leaves_no_total(test_session, redis):
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    test_session.add(TripHotelPrefs(trip_id=trip.id, picked_hotel_key="h1:kama", picked_hotel_name="Kama"))
+    await test_session.commit()
+    await daily(test_session, trip, [400, 390, 380, 370, 360], [250, 240, 230, 220, 210])
+
+    c = card(await build(test_session, me), trip)
+    assert (c.headline, c.cheapest_now) == ("Now $620", D(620))
+    assert c.hotels.picked and not c.flights.picked
+    assert c.hotels.spark_label.startswith("Your hotel, last 5 days")
+
+    await snap(test_session, trip, NOW - timedelta(minutes=5), flight=350, hotel=None)
+    c = card(await build(test_session, me), trip)
+    assert (c.headline, c.cheapest_now) == ("Your hotel wasn't in the last check", None)

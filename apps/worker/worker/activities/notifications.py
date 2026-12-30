@@ -151,14 +151,28 @@ def _comparable_previous_price(
     return _price_for(previous, threshold_type, exclusions)
 
 
+def _needs_picked_hotel(threshold_type: ThresholdType, exclusions: Exclusions) -> bool:
+    """Whether the price is one picked hotel's, alone or in a total."""
+    return (
+        threshold_type != ThresholdType.FLIGHT_TOTAL
+        and exclusions.picked_hotel is not None
+        and exclusions.bought_kind("hotel") is None
+    )
+
+
 def _price_at_fare(
     previous: PriceSnapshot, threshold_type: ThresholdType, exclusions: Exclusions, fare: Decimal
 ) -> Decimal | None:
-    """The previous check's price with its flights at ``fare``; none for flights since bought."""
+    """The previous check's price with its flights at ``fare``; none for flights since bought.
+
+    None too for a total without the picked hotel.
+    """
     _, hotel, _ = snapshot_prices(previous, exclusions)
     flight = None if exclusions.bought_kind("flight") is not None else fare
-    if threshold_type == ThresholdType.FLIGHT_TOTAL or hotel is None:
+    if threshold_type == ThresholdType.FLIGHT_TOTAL:
         return flight
+    if hotel is None:
+        return None if _needs_picked_hotel(threshold_type, exclusions) else flight
     return hotel if flight is None else flight + hotel
 
 
@@ -177,19 +191,39 @@ def _hotel_source_changed(snapshot: PriceSnapshot, previous: PriceSnapshot) -> b
     )
 
 
-async def _last_check(session, snapshot: PriceSnapshot) -> PriceSnapshot | None:
-    return (
-        await session.execute(
-            select(PriceSnapshot)
-            .where(PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at)
-            .order_by(PriceSnapshot.created_at.desc())
-            .limit(1)
+# How many checks back to look for one that lists the picked hotel.
+_PICK_LOOKBACK = 14
+
+
+async def _last_check(
+    session, snapshot: PriceSnapshot, threshold_type: ThresholdType, exclusions: Exclusions
+) -> PriceSnapshot | None:
+    """The check before this one. With a hotel picked, the last that lists it, so a drop spanning a gap counts."""
+    needs_pick = _needs_picked_hotel(threshold_type, exclusions)
+    earlier = (
+        (
+            await session.execute(
+                select(PriceSnapshot)
+                .where(PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at)
+                .order_by(PriceSnapshot.created_at.desc())
+                .limit(_PICK_LOOKBACK if needs_pick else 1)
+            )
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .all()
+    )
+    if needs_pick:
+        return next((check for check in earlier if snapshot_prices(check, exclusions)[1] is not None), None)
+    return earlier[0] if earlier else None
 
 
 async def _comparable_check(
-    session, snapshot: PriceSnapshot, rule: NotificationRule, threshold_type: ThresholdType, trip: Trip
+    session,
+    snapshot: PriceSnapshot,
+    rule: NotificationRule,
+    threshold_type: ThresholdType,
+    trip: Trip,
+    exclusions: Exclusions,
 ) -> PriceSnapshot | None:
     """The check before this one, unless it answers another question.
 
@@ -198,7 +232,7 @@ async def _comparable_check(
     After a change of nights the last alert was about other nights too, so its
     marker is cleared and the new price can alert.
     """
-    previous = await _last_check(session, snapshot)
+    previous = await _last_check(session, snapshot, threshold_type, exclusions)
     if previous is None:
         return None
     if threshold_type != ThresholdType.FLIGHT_TOTAL and _stay_changed(snapshot, previous, trip):
@@ -361,7 +395,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         if price is None or _is_partial_trip_total(snapshot, trip, threshold_type, exclusions):
             return False
 
-        previous = await _comparable_check(session, snapshot, rule, threshold_type, trip)
+        previous = await _comparable_check(session, snapshot, rule, threshold_type, trip, exclusions)
         # The previous snapshot is read with today's purchases too, so buying
         # a side never reads as a drop in what's left.
         same_flights = await _fare_for_same_flights(session, snapshot, previous)
@@ -508,8 +542,9 @@ def _format_push(
         body = f"{trip_name} is now ${new_price:,.0f}"
     else:
         body = f"{side} for {trip_name} are now ${new_price:,.0f}"
-    if threshold_value is not None and new_price < threshold_value:
-        body += f", {_whole(threshold_value - new_price)} below your {_whole(threshold_value)} alert"
+    if threshold_value is not None and new_price <= threshold_value:
+        gap = _whole(threshold_value - new_price)
+        body += f", {'at' if gap == '$0' else gap + ' below'} your {_whole(threshold_value)} alert"
     return title, f"{body}. {note or 'Tap to see the latest prices.'}"
 
 
