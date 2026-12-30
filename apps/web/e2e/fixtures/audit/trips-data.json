@@ -295,6 +295,74 @@
                   "typical_low": 560,
                   "typical_high": 720
                 }
+              },
+              "verdict": {
+                "kind": "trip",
+                "picked": false,
+                "action": "buy_now",
+                "chip": "Buy now",
+                "line": "Lowest in 21 days, and flights are below the usual $1,480 to $1,900",
+                "detail": "Falling since Mon · Usual range from Google",
+                "current": "1528",
+                "low": "1528",
+                "high": "1711",
+                "paid": null,
+                "low_on": "2026-12-10",
+                "counted_days": 21,
+                "days_tracked": 21,
+                "trend": "down",
+                "trend_since": "2026-12-03",
+                "stale": false,
+                "last_priced_at": "2026-12-10T09:00:00Z",
+                "points": [
+                  {
+                    "day": "2026-12-01",
+                    "price": 1702
+                  },
+                  {
+                    "day": "2026-12-02",
+                    "price": 1688
+                  },
+                  {
+                    "day": "2026-12-03",
+                    "price": 1711
+                  },
+                  {
+                    "day": "2026-12-04",
+                    "price": 1640
+                  },
+                  {
+                    "day": "2026-12-05",
+                    "price": 1655
+                  },
+                  {
+                    "day": "2026-12-06",
+                    "price": 1622
+                  },
+                  {
+                    "day": "2026-12-07",
+                    "price": 1631
+                  },
+                  {
+                    "day": "2026-12-08",
+                    "price": 1590
+                  },
+                  {
+                    "day": "2026-12-09",
+                    "price": 1604
+                  },
+                  {
+                    "day": "2026-12-10",
+                    "price": 1528
+                  }
+                ],
+                "spark_label": "Trip total, last 10 days: low $1,528, high $1,711, now $1,528",
+                "route": {
+                  "price_level": "low",
+                  "typical_low": 1480,
+                  "typical_high": 1900
+                },
+                "since": "2026-11-20T09:00:00Z"
               }
             },
             {
@@ -439,6 +507,74 @@
                   "typical_low": 560,
                   "typical_high": 720
                 }
+              },
+              "verdict": {
+                "kind": "trip",
+                "picked": false,
+                "action": "wait",
+                "chip": "Wait",
+                "line": "$1,380 above the Sep 28 low of $11,808, but flights are below the usual $12,480 to $14,900",
+                "detail": "Falling since Mon · Usual range from Google · Last checked Dec 10",
+                "current": "13188",
+                "low": "11808",
+                "high": "14120",
+                "paid": null,
+                "low_on": "2026-12-10",
+                "counted_days": 21,
+                "days_tracked": 21,
+                "trend": "down",
+                "trend_since": "2026-12-03",
+                "stale": false,
+                "last_priced_at": "2026-12-10T09:00:00Z",
+                "points": [
+                  {
+                    "day": "2026-12-01",
+                    "price": 1702
+                  },
+                  {
+                    "day": "2026-12-02",
+                    "price": 1688
+                  },
+                  {
+                    "day": "2026-12-03",
+                    "price": 1711
+                  },
+                  {
+                    "day": "2026-12-04",
+                    "price": 1640
+                  },
+                  {
+                    "day": "2026-12-05",
+                    "price": 1655
+                  },
+                  {
+                    "day": "2026-12-06",
+                    "price": 1622
+                  },
+                  {
+                    "day": "2026-12-07",
+                    "price": 1631
+                  },
+                  {
+                    "day": "2026-12-08",
+                    "price": 1590
+                  },
+                  {
+                    "day": "2026-12-09",
+                    "price": 1604
+                  },
+                  {
+                    "day": "2026-12-10",
+                    "price": 1528
+                  }
+                ],
+                "spark_label": "Trip total, last 10 days: low $1,528, high $1,711, now $1,528",
+                "route": {
+                  "price_level": "low",
+                  "typical_low": 1480,
+                  "typical_high": 1900
+                },
+                "since": "2026-11-20T09:00:00Z"
               }
             },
             {
@@ -518,7 +654,75 @@
                   "typical_high": 720
                 }
               },
-              "hotels": null
+              "hotels": null,
+              "verdict": {
+                "kind": "trip",
+                "picked": false,
+                "action": "learning",
+                "chip": null,
+                "line": "Your hotel wasn't in the last check",
+                "detail": "Last total $1,528, Dec 9",
+                "current": null,
+                "low": "1528",
+                "high": "1711",
+                "paid": null,
+                "low_on": "2026-12-10",
+                "counted_days": 21,
+                "days_tracked": 21,
+                "trend": "down",
+                "trend_since": "2026-12-03",
+                "stale": false,
+                "last_priced_at": "2026-12-10T09:00:00Z",
+                "points": [
+                  {
+                    "day": "2026-12-01",
+                    "price": 1702
+                  },
+                  {
+                    "day": "2026-12-02",
+                    "price": 1688
+                  },
+                  {
+                    "day": "2026-12-03",
+                    "price": 1711
+                  },
+                  {
+                    "day": "2026-12-04",
+                    "price": 1640
+                  },
+                  {
+                    "day": "2026-12-05",
+                    "price": 1655
+                  },
+                  {
+                    "day": "2026-12-06",
+                    "price": 1622
+                  },
+                  {
+                    "day": "2026-12-07",
+                    "price": 1631
+                  },
+                  {
+                    "day": "2026-12-08",
+                    "price": 1590
+                  },
+                  {
+                    "day": "2026-12-09",
+                    "price": 1604
+                  },
+                  {
+                    "day": "2026-12-10",
+                    "price": 1528
+                  }
+                ],
+                "spark_label": "Trip total, last 10 days: low $1,528, high $1,711, now $1,528",
+                "route": {
+                  "price_level": "low",
+                  "typical_low": 1480,
+                  "typical_high": 1900
+                },
+                "since": "2026-11-20T09:00:00Z"
+              }
             },
             {
               "trip_id": "trip-d",
@@ -597,6 +801,74 @@
                   "typical_low": 560,
                   "typical_high": 720
                 }
+              },
+              "verdict": {
+                "kind": "trip",
+                "picked": false,
+                "action": "typical",
+                "chip": "Usual price",
+                "line": "Within the usual $480 to $720",
+                "detail": "Steady since Tue · Usual range from Google",
+                "current": "548",
+                "low": "520",
+                "high": "720",
+                "paid": null,
+                "low_on": "2026-12-10",
+                "counted_days": 21,
+                "days_tracked": 21,
+                "trend": "down",
+                "trend_since": "2026-12-03",
+                "stale": false,
+                "last_priced_at": "2026-12-10T09:00:00Z",
+                "points": [
+                  {
+                    "day": "2026-12-01",
+                    "price": 1702
+                  },
+                  {
+                    "day": "2026-12-02",
+                    "price": 1688
+                  },
+                  {
+                    "day": "2026-12-03",
+                    "price": 1711
+                  },
+                  {
+                    "day": "2026-12-04",
+                    "price": 1640
+                  },
+                  {
+                    "day": "2026-12-05",
+                    "price": 1655
+                  },
+                  {
+                    "day": "2026-12-06",
+                    "price": 1622
+                  },
+                  {
+                    "day": "2026-12-07",
+                    "price": 1631
+                  },
+                  {
+                    "day": "2026-12-08",
+                    "price": 1590
+                  },
+                  {
+                    "day": "2026-12-09",
+                    "price": 1604
+                  },
+                  {
+                    "day": "2026-12-10",
+                    "price": 1528
+                  }
+                ],
+                "spark_label": "Trip total, last 10 days: low $1,528, high $1,711, now $1,528",
+                "route": {
+                  "price_level": "low",
+                  "typical_low": 1480,
+                  "typical_high": 1900
+                },
+                "since": "2026-11-20T09:00:00Z"
               }
             },
             {
@@ -741,6 +1013,74 @@
                   "typical_low": 560,
                   "typical_high": 720
                 }
+              },
+              "verdict": {
+                "kind": "trip",
+                "picked": false,
+                "action": "buy_now",
+                "chip": "Buy now",
+                "line": "Lowest in 21 days, and flights are below the usual $1,480 to $1,900",
+                "detail": "Falling since Mon · Usual range from Google",
+                "current": "1528",
+                "low": "1528",
+                "high": "1711",
+                "paid": null,
+                "low_on": "2026-12-10",
+                "counted_days": 21,
+                "days_tracked": 21,
+                "trend": "down",
+                "trend_since": "2026-12-03",
+                "stale": false,
+                "last_priced_at": "2026-12-10T09:00:00Z",
+                "points": [
+                  {
+                    "day": "2026-12-01",
+                    "price": 1702
+                  },
+                  {
+                    "day": "2026-12-02",
+                    "price": 1688
+                  },
+                  {
+                    "day": "2026-12-03",
+                    "price": 1711
+                  },
+                  {
+                    "day": "2026-12-04",
+                    "price": 1640
+                  },
+                  {
+                    "day": "2026-12-05",
+                    "price": 1655
+                  },
+                  {
+                    "day": "2026-12-06",
+                    "price": 1622
+                  },
+                  {
+                    "day": "2026-12-07",
+                    "price": 1631
+                  },
+                  {
+                    "day": "2026-12-08",
+                    "price": 1590
+                  },
+                  {
+                    "day": "2026-12-09",
+                    "price": 1604
+                  },
+                  {
+                    "day": "2026-12-10",
+                    "price": 1528
+                  }
+                ],
+                "spark_label": "Trip total, last 10 days: low $1,528, high $1,711, now $1,528",
+                "route": {
+                  "price_level": "low",
+                  "typical_low": 1480,
+                  "typical_high": 1900
+                },
+                "since": "2026-11-20T09:00:00Z"
               }
             }
           ],

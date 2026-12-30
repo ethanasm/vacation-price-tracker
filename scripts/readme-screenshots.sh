@@ -96,8 +96,10 @@ wait_for() {
 
 echo "==> Seeding $DB_NAME"
 docker exec "$DB_CONTAINER" psql -q -U "$DB_USER" -c "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)" -c "CREATE DATABASE $DB_NAME"
-(cd apps/api && api_env uv run python ../../scripts/readme-screenshots/seed.py "$WORK/seed.json") >"$WORK/seed.log" 2>&1 \
-  || { tail -30 "$WORK/seed.log" >&2; exit 1; }
+for script in seed legs; do
+  (cd apps/api && api_env uv run python "../../scripts/readme-screenshots/$script.py" "$WORK/seed.json") >"$WORK/seed.log" 2>&1 \
+    || { tail -30 "$WORK/seed.log" >&2; exit 1; }
+done
 USER_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ids"]["user"])' "$WORK/seed.json")"
 TOKEN="$(cd apps/api && uv run python -c '
 import sys, time, jwt

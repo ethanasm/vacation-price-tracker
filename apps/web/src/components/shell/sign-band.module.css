@@ -77,7 +77,61 @@
   --wf-on-status: var(--wf-sign);
 }
 
+/* ---------- the slim bar, once the band has scrolled away ---------- */
+
+.bandEnd {
+  display: block;
+  height: 1px;
+}
+
+.slim {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 4px 16px 4px 8px;
+  background: var(--wf-sign);
+  color: var(--wf-sign-ink);
+}
+
+.slimBack {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: var(--wf-sign-ink);
+}
+
+.slimBack:focus-visible {
+  outline: 3px solid var(--wf-sign-ink);
+  outline-offset: -3px;
+}
+
+.slimTitle {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slimAside {
+  flex: none;
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 900;
+}
+
 @media (min-width: 700px) {
+  .slim {
+    padding: 4px 24px 4px 14px;
+  }
+
   .band {
     padding: 0 24px 18px;
   }
@@ -88,6 +142,10 @@
 }
 
 @media (min-width: 1100px) {
+  .slim {
+    padding: 4px 32px 4px 22px;
+  }
+
   .band {
     padding: 0 32px 18px;
   }

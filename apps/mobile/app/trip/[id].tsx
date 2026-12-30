@@ -60,7 +60,7 @@ import {
   type HotelOffer,
   type PriceSnapshot,
 } from '@/lib/aurora';
-import { computePairVerdict, formatLocalShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
+import { formatLocalShortDate, latestRouteInsights, pairLabels, pairTrend } from '@/lib/pair-verdict';
 import {
   flightSeries,
   flightsLabel,
@@ -74,6 +74,7 @@ import {
   ticketTripTotal,
   withPick,
 } from '@/lib/leg-board';
+import { TRIP_QUESTIONS } from '@/lib/trip-chat';
 import { FEATURES_KEY } from '@/lib/features';
 import { useFeatures } from '@/components/use-features';
 import { LegRows } from '@/components/aurora/leg-rows';
@@ -545,13 +546,6 @@ function TripDetailBody({
     nowSelectedFlight: flightNow,
     view: chartView,
   });
-  const verdict = computePairVerdict(history, {
-    selectedFlightKey,
-    trackFlights,
-    trackHotels,
-    now: new Date(),
-    flightBasisKey: seriesKey,
-  });
   // Google's flight-route band is about flights: hidden once they aren't tracked.
   const routeInsights = latestRouteInsights(history, { trackFlights });
   // One set of pick names for the hero breakdown and the verdict card.
@@ -733,7 +727,23 @@ function TripDetailBody({
     </Panel>
   );
 
-  const verdictPanel = <PairVerdictCard verdict={verdict} insights={routeInsights} {...pair} />;
+  // The verdict is about the trip's saved picks. In the combinations list a pick is
+  // only looked at, never saved, so the verdict stays about the cheapest.
+  const verdictNames = onTicketPath || !flightsPicked ? pair : { flightLabel: null, hotelLabel: null };
+  const verdictPanel = (
+    <PairVerdictCard
+      verdict={trip.verdict ?? null}
+      updating={priceUpdating || (pricingNow && trip.verdict?.current == null)}
+      {...verdictNames}
+      asks={[
+        ...TRIP_QUESTIONS.map((question) => ({
+          label: question as string,
+          onPress: () => router.push({ pathname: '/trip/[id]/chat', params: { id: trip.id, q: question } }),
+        })),
+        { label: 'Ask something else', onPress: () => router.push(`/trip/${trip.id}/chat`) },
+      ]}
+    />
+  );
 
   // One row per side: its purchase record, or the tracked pick with its mark button.
   const sideRows = (['flight', 'hotel'] as const).flatMap((kind) => {

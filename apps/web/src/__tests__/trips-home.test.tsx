@@ -138,11 +138,12 @@ describe("Trips home rows", () => {
     expect(link).toHaveAttribute("href", "/trips/1");
   });
 
-  it("puts the summary line above the rows and Refresh all, Delete all, New trip in the band", async () => {
+  it("puts the summary line above the rows and Refresh all and New trip in the band", async () => {
     render(<DashboardPage />);
     expect(await screen.findByRole("heading", { name: "2 trips" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh all" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Delete all" })).toBeEnabled();
+    // Deleting is one trip at a time, from its own Actions menu.
+    expect(screen.queryByRole("button", { name: /delete all/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New trip" })).toHaveAttribute("href", "/trips/new");
   });
 
@@ -152,7 +153,6 @@ describe("Trips home rows", () => {
     expect(await screen.findByRole("heading", { name: "No trips yet" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "New trip" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Refresh all" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Delete all" })).toBeDisabled();
   });
 });
 

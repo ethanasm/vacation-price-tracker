@@ -1996,6 +1996,19 @@
             ],
             "title": "Thread Id",
             "description": "Conversation thread ID. If not provided, creates a new conversation."
+          },
+          "trip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trip Id",
+            "description": "The trip whose page the message was sent from. The assistant then knows its verdict and prices."
           }
         },
         "type": "object",
@@ -2003,7 +2016,7 @@
           "message"
         ],
         "title": "ChatRequest",
-        "description": "Request body for sending a chat message.\n\nAttributes:\n    message: The user's message content.\n    thread_id: Optional conversation thread ID. If not provided,\n              a new conversation will be created."
+        "description": "Request body for sending a chat message.\n\nAttributes:\n    message: The user's message content.\n    thread_id: Optional conversation thread ID. If not provided,\n              a new conversation will be created.\n    trip_id: The trip whose page the message was sent from, if any."
       },
       "ChatResponse": {
         "properties": {
@@ -3593,7 +3606,8 @@
             "type": "string",
             "enum": [
               "flight",
-              "hotel"
+              "hotel",
+              "trip"
             ],
             "title": "Kind"
           },
@@ -3610,7 +3624,8 @@
               "buy_now",
               "good_price",
               "wait",
-              "above_low"
+              "above_low",
+              "typical"
             ],
             "title": "Action"
           },
@@ -3775,6 +3790,18 @@
                 "type": "null"
               }
             ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
           }
         },
         "type": "object",
@@ -3800,7 +3827,7 @@
           "route"
         ],
         "title": "SideInsight",
-        "description": "The buy-now-or-wait read for one side (flights or hotel) of a trip."
+        "description": "The buy-now-or-wait verdict for a trip's total, or for one side of it."
       },
       "SparkPoint": {
         "properties": {
@@ -4296,6 +4323,16 @@
             ],
             "title": "Separated From Price"
           },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideInsight"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "flights_paused": {
             "type": "boolean",
             "title": "Flights Paused",
@@ -4427,6 +4464,16 @@
           "headline": {
             "type": "string",
             "title": "Headline"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideInsight"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "flights": {
             "anyOf": [

@@ -27,19 +27,29 @@
   }
 }
 
+/* A page that scrolls whole, its band included, says so with data-scroll. */
+@media (min-width: 1100px) {
+  .main:has(> [data-scroll="page"]) {
+    overflow-y: auto;
+  }
+}
+
+/* Keep what is tabbed to clear of the slim bar. */
+.main:has(> [data-scroll="page"]) {
+  scroll-padding-top: 72px;
+}
+
 /* The sign band is full-bleed: cancel the frame's side gutters. SignBand
    itself stays mount-agnostic. */
 .main > header {
   margin: 0 calc(-1 * var(--g)) 20px;
 }
 
-/* Home: insights, trip list and chat on named grid areas (wf.css .home).
-   - Compact and medium: insights above the list; the chat is a drawer.
-   - Expanded: insights column beside the list; with chat open, insights
-     become a band over list and chat.
-   - Wide: insights, list and chat side by side.
-   Insights render nothing when there is nothing to read, so each layout
-   has a variant without them (:has). */
+/* Home: the summary, trip list and chat on named grid areas (wf.css .home).
+   The summary is a band over the rest at every width; the chat is a drawer
+   below expanded and a column beside the list from there. The summary
+   renders nothing when there is nothing to read, so each layout has a
+   variant without it (:has). */
 .home {
   display: grid;
   gap: 20px;
@@ -85,51 +95,35 @@
     flex: 1;
     min-height: 0;
     align-items: stretch;
-    grid-template-columns: 300px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    grid-template-areas: "ins list";
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .home:not(:has(> .insightsArea)) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "list";
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .home.chatOpen {
     grid-template-columns: minmax(0, 1fr) 360px;
-    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
       "ins ins"
       "list chat";
   }
 
   .home.chatOpen:not(:has(> .insightsArea)) {
-    grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "list chat";
   }
 
-  .insightsArea,
   .listArea {
     min-height: 0;
     overflow-y: auto;
   }
-
-  /* The band over list and chat keeps the list's room: capped, scrolling. */
-  .home.chatOpen > .insightsArea {
-    max-height: 40vh;
-  }
 }
 
-@media (min-width: 1400px) {
-  .home.chatOpen {
-    grid-template-columns: 300px minmax(0, 1fr) 360px;
-    grid-template-rows: minmax(0, 1fr);
-    grid-template-areas: "ins list chat";
-  }
-
-  .home.chatOpen > .insightsArea {
-    max-height: none;
-  }
+/* Under the rows: where the verdicts come from. */
+.footnote {
+  margin: 4px 2px 0;
+  font-size: 12.5px;
+  color: var(--wf-muted);
 }
 
 /* Column header: what the list holds and when prices last moved. */

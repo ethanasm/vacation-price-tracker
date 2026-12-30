@@ -46,8 +46,8 @@ function hasEveryTrackedSide(snapshot: PriceSnapshot, { trackFlights, trackHotel
  *
  * Both offer lists come from one check so the picked pair's total is a price
  * that was quoted together. A check that missed a tracked side is skipped, the
- * same way the pair verdict (`lib/pair-verdict.ts`) doesn't price the pair from
- * it. Mirrors `apps/web/src/lib/offer-snapshot.ts`.
+ * same way the API's verdict has no total for it (`services/insights_loader.py`).
+ * Mirrors `apps/web/src/lib/offer-snapshot.ts`.
  */
 export function offerSnapshot(
   history: PriceSnapshot[],

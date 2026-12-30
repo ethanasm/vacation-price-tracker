@@ -5,13 +5,11 @@ import { CircleAlert, RefreshCw } from '@/lib/icons';
 import { AuroraCard } from './aurora-card';
 import { Button } from './button';
 import { Pictogram } from './pictogram';
-import { TripInsightCard } from './trip-insight-card';
 import { useTheme } from '@/lib/theme';
 import type { ApiClient } from '@/lib/api/client';
 import {
   INSIGHTS_ERROR,
   INSIGHTS_FOOTNOTE,
-  INSIGHTS_HEADING,
   INSIGHTS_RETRY,
   hasInsightCards,
   reportInsightsLoadFailed,
@@ -22,38 +20,22 @@ import { INSIGHTS_KEY, insightsSummaryKey } from '@/lib/trip-queries';
 export type InsightsApi = Pick<ApiClient, 'getInsights' | 'getInsightsSummary'>;
 
 /**
- * The home screen's insights (wf.css `.ins`): a summary across the trips,
- * then one card per active trip, then the footnote (web twin:
- * components/insights/insights-column.tsx). The screen places it: the trip
- * list's header below expanded, a 300 column beside the list from expanded (and in a big medium window, lib/layout/trips-layout).
- * `columns` pairs the cards up (medium). On a phone (`cards={false}`) each
- * trip row carries its own reads (trip-card.tsx), so the section is only the
- * summary, with no heading, cards or footnote; `InsightsFootnote` goes under
- * the list instead.
+ * The summary across the trips, above the list. Each trip's own verdict is on
+ * its card (trip-verdict.tsx), so this is the only insight that isn't about
+ * one trip (web twin: components/insights/insights-summary.tsx).
  *
- * The cards load first; the summary is requested only once they have, so the
- * cards never wait on the LLM. A failed summary is hidden and the cards stay.
- * A failed cards load shows an inline message with Try again and logs
- * `insights.load_failed`. With no cards there is no section at all.
+ * The verdicts load first; the summary is requested only once they have, so
+ * they never wait on the LLM. A failed summary is hidden. Failed verdicts show
+ * an inline message with Try again and log `insights.load_failed`. With no
+ * active trip there is no section at all.
  */
-export function InsightsSection({
-  api,
-  onOpenTrip,
-  columns = 1,
-  cards: withCards = true,
-}: {
-  api: InsightsApi;
-  onOpenTrip: (tripId: string) => void;
-  columns?: 1 | 2;
-  /** False when the trip rows show the reads themselves: summary only. */
-  cards?: boolean;
-}): React.JSX.Element | null {
+export function InsightsSection({ api }: { api: InsightsApi }): React.JSX.Element | null {
   const { tokens } = useTheme();
   const c = tokens.color;
   const cards = useQuery({ queryKey: INSIGHTS_KEY, queryFn: () => api.getInsights() });
   const showCards = hasInsightCards(cards.data);
   const summary = useQuery({
-    // Keyed on the cards' load so it refetches after them; the old text stays up meanwhile.
+    // Keyed on the verdicts' load so it refetches after them; the old text stays up meanwhile.
     queryKey: insightsSummaryKey(cards.dataUpdatedAt),
     queryFn: () => api.getInsightsSummary(),
     enabled: showCards,
@@ -67,16 +49,14 @@ export function InsightsSection({
     if (isError) reportInsightsLoadFailed(error);
   }, [isError, error, errorUpdatedAt]);
 
-  if (cards.data && !showCards) return null;
-
   function body(): React.ReactNode {
     // Only with nothing to show: a failed background refetch keeps the
-    // cards it already has.
+    // verdicts it already has.
     if (cards.isError && !cards.data) {
       return (
         <AuroraCard style={styles.error}>
           <Pictogram icon={CircleAlert} tone="stop" />
-          <Text style={[styles.errorText, { color: c.ink, fontFamily: tokens.font[700] }]}>{INSIGHTS_ERROR}</Text>
+          <Text style={[styles.errorText, { color: c.ink, fontFamily: tokens.font[600] }]}>{INSIGHTS_ERROR}</Text>
           <Button
             label={INSIGHTS_RETRY}
             variant="secondary"
@@ -87,70 +67,36 @@ export function InsightsSection({
         </AuroraCard>
       );
     }
-    if (!cards.data) {
-      // Summary only: hold the summary's place rather than a card's.
-      if (!withCards) return <SummarySkeleton testID="insights-loading" />;
-      return (
-        <View testID="insights-loading">
-          <AuroraCard>
-            <SkeletonLine width="45%" height={14} />
-            <SkeletonLine width="70%" height={12} top={10} />
-            <SkeletonLine width="60%" height={12} top={6} />
-          </AuroraCard>
-        </View>
-      );
-    }
+    if (summary.isPending) return <SummarySkeleton />;
+    if (!summary.isSuccess) return null;
     return (
-      <>
-        {summary.isPending ? (
-          <SummarySkeleton testID="insights-summary-loading" />
-        ) : summary.isSuccess ? (
-          // wf.css `.sum`: the inverse panel, ink in light and sign in dark (`primary`).
-          // Kicker in `onPrimary`; body in `surface` (white on ink, near-ink on sign).
-          <View
-            testID="insights-summary"
-            style={[styles.summary, { backgroundColor: c.primary, borderRadius: tokens.radius.panel }]}
-          >
-            <Text style={[styles.kicker, { color: c.onPrimary, fontFamily: tokens.font[800] }]}>
-              {summaryKicker(summary.data.source)}
-            </Text>
-            <Text style={[styles.summaryText, { color: c.surface, fontFamily: tokens.font[500] }]}>
-              {summary.data.text}
-            </Text>
-          </View>
-        ) : null}
-        {withCards ? (
-          <>
-            <View style={columns === 2 ? styles.cardsPaired : styles.cards}>
-              {cards.data?.trips.map((insight) => (
-                <View key={insight.trip_id} style={columns === 2 ? styles.cardPaired : null}>
-                  <TripInsightCard insight={insight} onPress={() => onOpenTrip(insight.trip_id)} />
-                </View>
-              ))}
-            </View>
-            <InsightsFootnote />
-          </>
-        ) : null}
-      </>
+      // wf.css `.sum`: the inverse panel, ink in light and sign in dark (`primary`).
+      // Kicker in `onPrimary`; body in `surface` (white on ink, near-ink on sign).
+      <View
+        testID="insights-summary"
+        style={[styles.summary, { backgroundColor: c.primary, borderRadius: tokens.radius.panel }]}
+      >
+        <Text style={[styles.kicker, { color: c.onPrimary, fontFamily: tokens.font[800] }]}>
+          {summaryKicker(summary.data.source)}
+        </Text>
+        <Text style={[styles.summaryText, { color: c.surface, fontFamily: tokens.font[500] }]}>
+          {summary.data.text}
+        </Text>
+      </View>
     );
   }
 
-  // Summary only, and the summary failed: nothing to show, so no empty gap.
-  if (!withCards && cards.data && !summary.isPending && !summary.isSuccess) return null;
-
-  return (
-    <View testID="insights" style={withCards ? styles.section : styles.sectionSummary}>
-      {withCards ? (
-        <Text accessibilityRole="header" style={[styles.heading, { color: c.ink, fontFamily: tokens.font[800] }]}>
-          {INSIGHTS_HEADING}
-        </Text>
-      ) : null}
-      {body()}
+  if (cards.data && !showCards) return null;
+  const content = body();
+  // The summary failed: nothing to show, so no empty gap.
+  return content ? (
+    <View testID="insights" style={styles.section}>
+      {content}
     </View>
-  );
+  ) : null;
 }
 
-/** Where the reads come from. Under the cards, or under the trip list on a phone. */
+/** Where the verdicts come from, under the trip list. */
 export function InsightsFootnote(): React.JSX.Element {
   const { tokens } = useTheme();
   return (
@@ -160,11 +106,11 @@ export function InsightsFootnote(): React.JSX.Element {
   );
 }
 
-function SummarySkeleton({ testID }: { testID: string }): React.JSX.Element {
+function SummarySkeleton(): React.JSX.Element {
   const { tokens } = useTheme();
   return (
     <View
-      testID={testID}
+      testID="insights-loading"
       style={[styles.summary, { backgroundColor: tokens.color.surface, borderRadius: tokens.radius.panel }]}
     >
       <SkeletonLine width="92%" height={12} />
@@ -187,16 +133,10 @@ function SkeletonLine({
 }
 
 const styles = StyleSheet.create({
-  section: { gap: 10, marginBottom: 20 },
-  sectionSummary: { marginBottom: 12 },
-  heading: { fontSize: 18, lineHeight: 24 },
+  section: { marginBottom: 12 },
   summary: { paddingVertical: 14, paddingHorizontal: 16, gap: 2 },
   kicker: { fontSize: 12.5 },
   summaryText: { fontSize: 14.5, lineHeight: 21 },
-  cards: { gap: 10 },
-  cardsPaired: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  // Two per row; an odd last card takes the full row.
-  cardPaired: { flexGrow: 1, flexBasis: '40%', minWidth: 0 },
   footnote: { fontSize: 12.5, lineHeight: 17, marginHorizontal: 2 },
   error: { alignItems: 'center', gap: 10, paddingVertical: 24 },
   errorText: { fontSize: 15, textAlign: 'center' },

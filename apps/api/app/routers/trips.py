@@ -90,6 +90,7 @@ from app.services.excluded_offers import (
     load_trip_exclusions,
 )
 from app.services.insights import hotel_source, priced_nights
+from app.services.insights_loader import insight_cards
 from app.services.leg_boards import TicketView, load_ticket_view, recently_changed
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
@@ -1047,6 +1048,8 @@ async def trip_detail_response(
     )
     if detail.alert is not None:
         detail.alert_blocked = await alert_blocked_reason(db, trip.user_id)
+    [card] = await insight_cards(db, [trip], now=datetime.now(UTC))
+    detail.verdict = card.verdict
     detail.legs = view.legs
     detail.tickets = view.tickets
     if trip.track_flights and not exclusions.bought_kind("flight"):

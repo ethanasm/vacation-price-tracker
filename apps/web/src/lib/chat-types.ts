@@ -135,6 +135,8 @@ export interface SendMessageOptions {
 export interface UseChatOptions {
   api?: string;
   threadId?: string;
+  /** The trip whose page the chat is on; the assistant then answers about it. */
+  tripId?: string;
   onError?: (error: Error) => void;
   onToolCall?: (toolCall: ToolCall) => void;
   onToolResult?: (result: ToolResult) => void;

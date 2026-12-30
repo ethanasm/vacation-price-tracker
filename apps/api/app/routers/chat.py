@@ -37,6 +37,7 @@ from app.schemas.chat import (
 from app.services.chat import ChatService, chat_service
 from app.services.conversation import ConversationService, conversation_service
 from app.services.guards import require_chat
+from app.services.trip_chat import trip_focus
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -169,6 +170,9 @@ async def send_message(
 
     # Get user's trips for context injection
     trips, trip_prices, trip_purchases, trip_routes = await _get_user_trips_for_context(user_id, db)
+    # Another user's trip, or one deleted since, is not in the list: the message is then answered without it.
+    open_trip = next((trip for trip in trips if trip.id == request.trip_id), None)
+    focus = await trip_focus(db, open_trip) if open_trip is not None else None
 
     async def generate() -> AsyncGenerator[str, None]:
         """Generate SSE chunks from the chat service."""
@@ -183,6 +187,7 @@ async def send_message(
                 trip_prices=trip_prices,
                 trip_purchases=trip_purchases,
                 trip_routes=trip_routes,
+                trip_focus=focus,
             ):
                 yield f"data: {chunk.model_dump_json()}\n\n"
 

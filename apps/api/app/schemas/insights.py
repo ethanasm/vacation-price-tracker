@@ -28,12 +28,12 @@ class RouteBand(BaseModel):
 
 
 class SideInsight(BaseModel):
-    """The buy-now-or-wait read for one side (flights or hotel) of a trip."""
+    """The buy-now-or-wait verdict for a trip's total, or for one side of it."""
 
-    kind: Literal["flight", "hotel"]
+    kind: Literal["flight", "hotel", "trip"]
     # The hotel the user picked, not the cheapest one.
     picked: bool = False
-    action: Literal["booked", "learning", "buy_now", "good_price", "wait", "above_low"]
+    action: Literal["booked", "learning", "buy_now", "good_price", "wait", "above_low", "typical"]
     chip: str | None
     line: str
     detail: str | None
@@ -51,6 +51,8 @@ class SideInsight(BaseModel):
     points: list[SparkPoint]
     spark_label: str | None
     route: RouteBand | None
+    # The first check with a price in this series; clients show its day on the viewer's clock.
+    since: datetime | None = None
 
 
 class TripInsight(BaseModel):
@@ -66,6 +68,8 @@ class TripInsight(BaseModel):
     cheapest_now: Decimal | None
     paid_total: Decimal | None
     headline: str
+    # The one verdict the trips list and the trip page both show; None once everything is booked.
+    verdict: SideInsight | None = None
     flights: SideInsight | None
     hotels: SideInsight | None
 

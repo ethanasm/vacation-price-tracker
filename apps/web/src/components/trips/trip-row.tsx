@@ -4,11 +4,12 @@ import { AlertTriangle, ArrowLeftRight, ArrowRight, Check, Clock, Pause, Plane }
 import { Chip } from "@/components/ui/chip";
 import { Pictogram } from "@/components/ui/pictogram";
 import { alertListLine, alertPrices, type PriceAlert } from "@/lib/alert-line";
-import type { Purchase } from "@/lib/api";
+import type { Purchase, SideInsight } from "@/lib/api";
 import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
 import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, purchaseOf } from "@/lib/purchases";
 import { routeChain } from "@/lib/leg-board";
 import styles from "./trip-row.module.css";
+import { VerdictLine } from "./verdict-line";
 
 export type TripStatus = "ACTIVE" | "PAUSED" | "ERROR" | "EXPIRED";
 
@@ -85,11 +86,12 @@ export function tripTotalText(trip: TripSummary): string {
   return trip.all_booked ? bookedLine(trip.purchases) : formatPrice(trip.total_price);
 }
 
-type TripRowProps = Readonly<{ trip: TripSummary; actions: ReactNode }> & HTMLAttributes<HTMLDivElement>;
+type TripRowProps = Readonly<{ trip: TripSummary; actions: ReactNode; verdict?: SideInsight | null }> & HTMLAttributes<HTMLDivElement>;
 
 /**
  * One trip on the home list. Compact: codes and total, then name and chips,
- * then dates and Actions. From medium: one line. The name's link stretches
+ * then dates and Actions. From medium: one line. The trip's verdict goes under
+ * both, in the words the trip page uses. The name's link stretches
  * over the row; `actions` (the labelled Actions menu) sits above it.
  * Extra props land on the row so a context-menu trigger can wrap it.
  */
@@ -103,7 +105,7 @@ export function TripRowList({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 export const TripRow = forwardRef<HTMLDivElement, TripRowProps>(function TripRow(
-  { trip, actions, className, ...rest },
+  { trip, actions, verdict, className, ...rest },
   ref,
 ) {
   const alertLine =
@@ -172,6 +174,9 @@ export const TripRow = forwardRef<HTMLDivElement, TripRowProps>(function TripRow
       </div>
       <div role="cell" className={styles.actions}>
         {actions}
+      </div>
+      <div role="cell" className={styles.verdictCell}>
+        {verdict && <VerdictLine verdict={verdict} tripId={trip.id} />}
       </div>
     </div>
   );

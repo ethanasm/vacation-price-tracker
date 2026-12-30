@@ -8,7 +8,7 @@ export { PriceChart } from './price-chart';
 export { ChartViewSwitch } from './chart-view-switch';
 export { PairVerdictCard } from './pair-verdict-card';
 export { Sparkline } from './sparkline';
-export { TripInsightCard } from './trip-insight-card';
+export { TripVerdict } from './trip-verdict';
 export { InsightsSection, type InsightsApi } from './insights-section';
 export { SignBand, OnSignProvider, useOnSign, type SignBandProps } from './sign-band';
 export { Pictogram, pictogramColors, type PictogramTone } from './pictogram';

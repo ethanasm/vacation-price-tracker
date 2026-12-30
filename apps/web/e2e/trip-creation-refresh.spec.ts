@@ -40,7 +40,6 @@ test.describe("Trip Creation and Price Refresh", () => {
     await expect(page).toHaveURL(/\/trips$/, { timeout: 15_000 });
 
     // The new trip should appear in the list — find by its unique name and click
-    // Scoped to the table: the insights column's card links to the trip too.
     const tripLink = page.getByRole("table").getByRole("link", { name: tripName });
     await expect(tripLink).toBeVisible({ timeout: 10_000 });
     await tripLink.click();

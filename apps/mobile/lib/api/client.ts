@@ -87,7 +87,7 @@ export interface ApiClient {
   undoPurchase(tripId: string, purchaseId: string): Promise<void>;
   getInsights(): Promise<InsightsResponse>;
   getInsightsSummary(): Promise<InsightsSummary>;
-  sendChatMessage(body: { message: string; thread_id?: string }): Promise<Response>;
+  sendChatMessage(body: { message: string; thread_id?: string; trip_id?: string }): Promise<Response>;
   /** Answer the form a chat tool asked for; streams the tool's result and the assistant's reply. */
   submitChatForm(
     toolCallId: string,

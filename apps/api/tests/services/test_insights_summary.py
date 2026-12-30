@@ -41,8 +41,8 @@ def side(kind="flight", action="learning", **overrides) -> SideInsight:
     fields = {
         "kind": kind,
         "action": action,
-        "chip": None,
-        "line": "Tracking for 3 days",
+        "chip": "Still learning" if action == "learning" else None,
+        "line": "Lowest so far, only 3 days tracked",
         "detail": None,
         "current": None,
         "low": None,
@@ -103,7 +103,12 @@ def trip(
     origin="SFO",
     destination="HNL",
     trip_id: uuid.UUID | None = None,
+    verdict: SideInsight | None = None,
 ) -> TripInsight:
+    """A card. Its verdict is ``verdict``, else the first side's that isn't booked."""
+    tracked = next((read for read in (flights, hotels) if read is not None and read.action != "booked"), None)
+    if verdict is None and tracked is not None:
+        verdict = tracked.model_copy(update={"kind": "trip"})
     return TripInsight(
         trip_id=trip_id or uuid.uuid4(),
         name=name,
@@ -115,6 +120,7 @@ def trip(
         cheapest_now=None if cheapest_now is None else D(cheapest_now),
         paid_total=None if paid_total is None else D(paid_total),
         headline="Cheapest now $1,700",
+        verdict=verdict,
         flights=flights,
         hotels=hotels,
     )
@@ -237,6 +243,14 @@ def test_facts_carry_codes_dates_and_formatted_money_but_no_names():
                 "days_to_departure": 57,
                 "cheapest_now": "$1,700",
                 "all_booked": False,
+                "total": {
+                    "action": "buy_now",
+                    "read": "Lowest in 21 days",
+                    "detail": "Falling since Tue",
+                    "now": "$1,488",
+                    "low": "$1,488",
+                    "low_on": "2027-01-04",
+                },
                 "flights": {
                     "action": "buy_now",
                     "read": "Lowest in 21 days",
@@ -284,7 +298,7 @@ def test_facts_hash_changes_with_a_read_but_not_a_rename():
     trip_id = uuid.uuid4()
     base = insights(trip("Maui", trip_id=trip_id, flights=buy_now()))
     renamed = insights(trip("Big Island", trip_id=trip_id, flights=buy_now()))
-    moved = insights(trip("Maui", trip_id=trip_id, flights=side(line="Tracking for 4 days")))
+    moved = insights(trip("Maui", trip_id=trip_id, flights=side(line="Lowest so far, only 4 days tracked")))
 
     def hashed(response):
         return facts_hash(summary_facts(response, TODAY)[0])
@@ -412,29 +426,29 @@ def test_fill_refs_substitutes_each_ref_once():
 # --- fallback_summary --------------------------------------------------------
 
 
-def test_fallback_lists_good_prices_by_trip_order():
+def test_fallback_lists_good_trips_in_order():
     response = insights(
         trip("Maui", flights=buy_now("flight"), hotels=side("hotel", "good_price")),
         trip("Tokyo", flights=wait("flight")),
+        trip("Lima", hotels=side("hotel", "good_price")),
     )
 
-    assert fallback_summary(response) == "Good prices now: Maui flights and Maui hotel."
+    assert fallback_summary(response) == "Good prices now: Maui and Lima."
 
 
 def test_fallback_caps_at_three_and_counts_the_rest():
-    response = insights(
-        trip("A", flights=buy_now("flight"), hotels=buy_now("hotel")),
-        trip("B", flights=buy_now("flight"), hotels=side("hotel", "good_price")),
-        trip("C", flights=buy_now("flight")),
-    )
+    three = [trip(name, flights=buy_now("flight")) for name in "ABC"]
 
-    assert fallback_summary(response) == "Good prices now: A flights, A hotel, B flights and 2 more."
+    assert fallback_summary(insights(*three)) == "Good prices now: A, B and C."
+    assert fallback_summary(insights(*three, trip("D", hotels=buy_now("hotel")))) == "Good prices now: A, B, C and 1 more."
 
 
-def test_fallback_three_items_join_with_and():
-    response = insights(trip("A", flights=buy_now("flight"), hotels=buy_now("hotel")), trip("B", flights=buy_now()))
+def test_fallback_follows_the_verdict_not_a_side():
+    cheap_flights = trip("Maui", flights=buy_now("flight"), hotels=wait("hotel"), verdict=wait("trip"))
+    cheap_total = trip("Lima", flights=wait("flight"), hotels=wait("hotel"), verdict=buy_now("trip"))
 
-    assert fallback_summary(response) == "Good prices now: A flights, A hotel and B flights."
+    assert fallback_summary(insights(cheap_flights)) == "Nothing is at a good price right now."
+    assert fallback_summary(insights(cheap_total)) == "Good prices now: Lima."
 
 
 def test_fallback_still_learning_with_booked_tail():
@@ -457,7 +471,7 @@ def test_fallback_good_price_with_booked_tail():
         trip("A", flights=booked("flight", "512.50"), hotels=buy_now("hotel"), paid_total="512.50"),
     )
 
-    assert fallback_summary(response) == "Good prices now: A hotel. You've booked $512.50 so far."
+    assert fallback_summary(response) == "Good prices now: A. You've booked $512.50 so far."
 
 
 def test_fallback_everything_booked():
@@ -576,7 +590,7 @@ async def test_user_at_the_dollar_cap_falls_back_for_15_minutes_with_a_refund(re
     result = await get_summary(USER, GOOD, now=NOW)
 
     assert result.source == "fallback"
-    assert result.text == "Good prices now: Maui flights."
+    assert result.text == "Good prices now: Maui."
     assert quota.charges() == 1 and quota.refunds() == 1
     cached = _cached(redis)
     assert (cached["reason"], cached["ttl"]) == ("user_budget", int(FALLBACK_TTL.total_seconds()))
@@ -592,7 +606,7 @@ async def test_assistant_switched_off_gives_the_plain_text_with_no_call_or_cache
     result = await get_summary(USER, GOOD, now=NOW, ai_enabled=False)
 
     assert result.source == "fallback"
-    assert result.text == "Good prices now: Maui flights."
+    assert result.text == "Good prices now: Maui."
     assert fake.calls == [] and quota.events == [] and redis.calls == []
 
 
@@ -640,7 +654,7 @@ async def test_a_429_then_a_timeout_refunds_and_falls_back(redis, quota, groq, m
     result = await get_summary(USER, GOOD, now=NOW)
 
     assert result.source == "fallback"
-    assert result.text == "Good prices now: Maui flights."
+    assert result.text == "Good prices now: Maui."
     assert quota.refunds() == 1
     assert (_cached(redis)["reason"], _cached(redis)["ttl"]) == ("timeout", 15 * 60)
 
@@ -661,7 +675,7 @@ async def test_rejected_text_falls_back_for_48h_without_a_refund(redis, quota, g
     result = await get_summary(USER, GOOD, now=NOW)
 
     assert result.source == "fallback"
-    assert result.text == "Good prices now: Maui flights."
+    assert result.text == "Good prices now: Maui."
     assert quota.charges() == 1 and quota.refunds() == 0
     cached = _cached(redis)
     assert (cached["reason"], cached["ttl"]) == (reason, 48 * 3600)
@@ -680,7 +694,7 @@ async def test_a_cached_fallback_is_rebuilt_with_current_names_and_no_call(redis
     result = await get_summary(USER, insights(trip("Kauai", trip_id=trip_id, flights=buy_now())), now=later)
 
     assert result.source == "fallback"
-    assert result.text == "Good prices now: Kauai flights."
+    assert result.text == "Good prices now: Kauai."
     assert result.generated_at == NOW
     assert fake.calls == [] and quota.events == []
 

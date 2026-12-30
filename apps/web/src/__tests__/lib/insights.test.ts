@@ -1,4 +1,4 @@
-import { INSIGHTS_COPY, actionTone, sideLabel, sparklinePath } from "@/lib/insights";
+import { INSIGHTS_COPY, actionTone, sparklinePath } from "@/lib/insights";
 
 const pts = (...prices: number[]) =>
   prices.map((price, i) => ({ day: `2026-12-${String(i + 1).padStart(2, "0")}`, price }));
@@ -38,18 +38,11 @@ describe("actionTone", () => {
     ["good_price", "good"],
     ["wait", "warn"],
     ["above_low", "warn"],
+    ["typical", "neutral"],
     ["learning", "neutral"],
     ["booked", "neutral"],
   ] as const)("%s reads %s", (action, tone) => {
     expect(actionTone(action)).toBe(tone);
-  });
-});
-
-describe("sideLabel", () => {
-  it("names the cheapest side, so the card is never read as the trip page's pick", () => {
-    expect(sideLabel("flight")).toBe("Cheapest flights");
-    expect(sideLabel("hotel")).toBe("Cheapest hotel");
-    expect(sideLabel("hotel", true)).toBe("Your hotel");
   });
 });
 

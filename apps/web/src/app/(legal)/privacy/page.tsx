@@ -100,7 +100,9 @@ export default function PrivacyPage() {
           <strong>Groq (AI).</strong> The assistant runs on Groq. Each chat request sends your
           message and the recent conversation, plus background the assistant needs: your email
           address, the date your account was created, and a list of your trips (name, route,
-          dates, current price, and what you have bought). Results of searches the assistant runs
+          dates, current price, and what you have bought). When you chat from a trip&apos;s page it
+          also gets that trip&apos;s picked hotel, its price verdict and how its price changed this
+          week. Results of searches the assistant runs
           are sent back to Groq so it can answer. Groq also writes conversation titles, from your
           first message and the reply, and the summary on the home page, from price figures about
           your trips without their names.

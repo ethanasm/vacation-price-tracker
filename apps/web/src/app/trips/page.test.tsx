@@ -110,7 +110,6 @@ jest.mock("@/lib/api", () => ({
       refreshAll: jest.fn(),
       getRefreshStatus: jest.fn(),
       delete: jest.fn(),
-      deleteAll: jest.fn(),
       updateStatus: jest.fn(),
       refresh: jest.fn(),
     },
@@ -230,8 +229,9 @@ const orlandoInsights = {
         paid_total: null,
         headline: "Cheapest now $2,137.50",
         flights: null,
-        hotels: {
-          kind: "hotel",
+        hotels: null,
+        verdict: {
+          kind: "trip",
           action: "good_price",
           chip: "Good price",
           line: "$12 above its low of $1,233",
@@ -359,7 +359,7 @@ describe("DashboardPage", () => {
       // The rows are an ARIA table; its headers are for assistive tech only.
       const headers = (await screen.findAllByRole("columnheader"))
         .map((th) => th.textContent?.trim());
-      expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
+      expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions", "Verdict"]);
 
       await waitFor(() => {
         expect(api.trips.list).toHaveBeenCalled();
@@ -437,7 +437,7 @@ describe("DashboardPage", () => {
     });
   });
 
-  describe("Insights column", () => {
+  describe("Insights", () => {
     it("renders while the trip list is still loading", async () => {
       (api.trips.list as jest.Mock).mockReturnValue(new Promise(() => {}));
       render(<DashboardPage />);
@@ -446,11 +446,13 @@ describe("DashboardPage", () => {
       expect(document.querySelectorAll(".skeletonRow").length).toBeGreaterThan(0);
     });
 
-    it("renders the cards next to the trips, the table's link still unique within the table", async () => {
+    it("puts each trip's verdict on its row, under the summary", async () => {
       (api.insights.get as jest.Mock).mockResolvedValue(orlandoInsights);
       render(<DashboardPage />);
 
-      expect(await screen.findByTestId("insight-card-1")).toBeInTheDocument();
+      const verdict = await screen.findByTestId("trip-verdict-1");
+      expect(verdict).toHaveTextContent("Good price");
+      expect(verdict).toHaveTextContent("$12 above its low of $1,233");
       expect(await screen.findByText("Good prices now: Orlando Family Vacation hotel.")).toBeInTheDocument();
       const table = screen.getByRole("table");
       expect(within(table).getByRole("link", { name: "Orlando Family Vacation" })).toHaveAttribute("href", "/trips/1");
@@ -1609,110 +1611,4 @@ describe("DashboardPage", () => {
     });
   });
 
-  describe("Delete all functionality", () => {
-    it("deletes all trips successfully", async () => {
-      const user = userEvent.setup();
-      (api.trips.deleteAll as jest.Mock).mockResolvedValue({
-        data: { deleted_count: 3 },
-      });
-
-      render(<DashboardPage />);
-
-      // Wait for trips to load
-      await waitFor(() => {
-        expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
-      });
-
-      // Find and click the Delete All button to open dialog
-      const deleteAllButton = screen.getByRole("button", { name: /Delete All/i });
-      await user.click(deleteAllButton);
-
-      // Confirm in the dialog
-      const confirmButton = screen.getByRole("button", { name: /^Delete All$/i });
-      await user.click(confirmButton);
-
-      // Check toast message
-      await waitFor(() => {
-        expect(toast.success).toHaveBeenCalledWith("3 trips deleted");
-      });
-    });
-
-    it("shows singular message when deleting 1 trip", async () => {
-      (api.trips.list as jest.Mock).mockResolvedValue({
-        data: [mockApiTrips[0]],
-        meta: { page: 1, total: 1 },
-      });
-      (api.trips.deleteAll as jest.Mock).mockResolvedValue({
-        data: { deleted_count: 1 },
-      });
-
-      const user = userEvent.setup();
-
-      render(<DashboardPage />);
-
-      // Wait for trips to load
-      await waitFor(() => {
-        expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
-      });
-
-      // Find and click the Delete All button to open dialog
-      const deleteAllButton = screen.getByRole("button", { name: /Delete All/i });
-      await user.click(deleteAllButton);
-
-      // Confirm in the dialog
-      const confirmButton = screen.getByRole("button", { name: /^Delete All$/i });
-      await user.click(confirmButton);
-
-      await waitFor(() => {
-        expect(toast.success).toHaveBeenCalledWith("1 trip deleted");
-      });
-    });
-
-    it("shows error toast when delete all fails with ApiError", async () => {
-      const user = userEvent.setup();
-      const MockApiError = jest.requireMock("@/lib/api").ApiError;
-      (api.trips.deleteAll as jest.Mock).mockRejectedValue(
-        new MockApiError(500, "Server Error", "Database connection failed")
-      );
-
-      render(<DashboardPage />);
-
-      // Wait for trips to load
-      await waitFor(() => {
-        expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
-      });
-
-      // Open and confirm delete all dialog
-      const deleteAllButton = screen.getByRole("button", { name: /Delete All/i });
-      await user.click(deleteAllButton);
-      const confirmButton = screen.getByRole("button", { name: /^Delete All$/i });
-      await user.click(confirmButton);
-
-      await waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith("Database connection failed");
-      });
-    });
-
-    it("shows generic error toast when delete all fails with non-ApiError", async () => {
-      const user = userEvent.setup();
-      (api.trips.deleteAll as jest.Mock).mockRejectedValue(new Error("Network error"));
-
-      render(<DashboardPage />);
-
-      // Wait for trips to load
-      await waitFor(() => {
-        expect(screen.getByText("Orlando Family Vacation")).toBeInTheDocument();
-      });
-
-      // Open and confirm delete all dialog
-      const deleteAllButton = screen.getByRole("button", { name: /Delete All/i });
-      await user.click(deleteAllButton);
-      const confirmButton = screen.getByRole("button", { name: /^Delete All$/i });
-      await user.click(confirmButton);
-
-      await waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith("Failed to delete trips");
-      });
-    });
-  });
 });

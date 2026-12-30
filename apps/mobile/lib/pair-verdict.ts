@@ -1,7 +1,7 @@
 /**
- * Pair verdict: is the picked flight + hotel pair at, near, or above its
- * lowest tracked price? Pure and React-free. Port of
- * apps/web/src/lib/pair-verdict.ts, with identical semantics and constants.
+ * The picked pair's change since the last check, its names and Google's route
+ * range. The verdict itself is worded by the API (`trip.verdict`). Pure and
+ * React-free. Port of apps/web/src/lib/pair-verdict.ts.
  */
 import type { components } from './api/types';
 import {
@@ -15,33 +15,10 @@ import { localDayKey } from './local-day';
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
-export type VerdictState = 'learning' | 'lowest' | 'near_low' | 'above';
-
-export interface PairVerdict {
-  state: VerdictState;
-  /** Days where every tracked side was found. */
-  countedDays: number;
-  /** Pair price in the newest check that priced the pair (where trip detail reads its offers); falls back to the latest counted day's minimum. */
-  current: number | null;
-  low: number | null;
-  high: number | null;
-  /** YYYY-MM-DD: the viewer's day of the first counted check (localDayKey(created_at)). */
-  firstDay: string | null;
-  /** Inclusive days from firstDay to the latest counted day: the N in "Lowest in N days". */
-  daysTracked: number;
-  /** current - low */
-  aboveLow: number | null;
-  /** Newest snapshot created_at. */
-  lastCheckedAt: string | null;
-  /** now - lastCheckedAt > STALE_MS */
-  stale: boolean;
-}
-
-export interface VerdictInput {
+interface PairInput {
   selectedFlightKey: string | null;
   trackFlights: boolean;
   trackHotels: boolean;
-  now: Date;
   /**
    * The trip's flight basis key (per-ticket pricing). When set, the flight side
    * is each check's flight_price for these flights and selectedFlightKey is ignored.
@@ -50,7 +27,7 @@ export interface VerdictInput {
 }
 
 /** The flight side of a day's (or one check's) snapshots, or null when none priced it. */
-function flightSide(snapshots: PriceSnapshot[], input: Omit<VerdictInput, 'now'>): number | null {
+function flightSide(snapshots: PriceSnapshot[], input: PairInput): number | null {
   const { selectedFlightKey, flightBasisKey } = input;
   if (flightBasisKey) {
     const prices = snapshots
@@ -81,18 +58,12 @@ function hotelSide(snapshots: PriceSnapshot[]): number | null {
   return prices.length > 0 ? Math.min(...prices) : null;
 }
 
-export const VERDICT_MIN_DAYS = 5;
-export const NEAR_LOW_PCT = 0.03;
-export const NEAR_LOW_FLOOR = 25;
-export const STALE_MS = 36 * 3600_000;
 /** Insights older than this (relative to the newest snapshot) are not shown. */
 const INSIGHTS_MAX_AGE_MS = 48 * 3600_000;
-const DAY_MS = 86_400_000;
-
 /** The selected pair's price in one snapshot, or null if a tracked side is absent. */
 function newestPairPrice(
   snapshot: PriceSnapshot | null,
-  input: Omit<VerdictInput, 'now'>,
+  input: PairInput,
 ): number | null {
   if (!snapshot) return null;
   const { trackFlights, trackHotels } = input;
@@ -111,21 +82,6 @@ function newestPairPrice(
   return total;
 }
 
-/**
- * The selected pair's price in the newest check that priced it (every tracked
- * side of the pick present). That is the check trip detail reads its offers
- * from (`offerSnapshot` in lib/offer-snapshot.ts), so the verdict's "today"
- * matches the hero's total. Null when no check priced the pair.
- */
-function latestPairPrice(history: PriceSnapshot[], input: Omit<VerdictInput, 'now'>): number | null {
-  const newestFirst = [...history].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  for (const snapshot of newestFirst) {
-    const price = newestPairPrice(snapshot, input);
-    if (price !== null) return price;
-  }
-  return null;
-}
-
 /** Smallest |change| the trend chip shows; anything less would read "0.0%". */
 const TREND_MIN_PCT = 0.05;
 
@@ -138,7 +94,7 @@ const TREND_MIN_PCT = 0.05;
  */
 export function pairTrend(
   history: PriceSnapshot[],
-  input: Omit<VerdictInput, 'now'>,
+  input: PairInput,
 ): { percent: string; down: boolean } | null {
   const [newest, previous] = [...history].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const current = newestPairPrice(newest ?? null, input);
@@ -147,88 +103,6 @@ export function pairTrend(
   const pct = ((current - before) / before) * 100;
   if (Math.abs(pct) < TREND_MIN_PCT) return null;
   return { percent: `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`, down: pct < 0 };
-}
-
-export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput): PairVerdict {
-  const { trackFlights, trackHotels, now } = input;
-
-  const byDay = new Map<string, PriceSnapshot[]>();
-  let lastCheckedAt: string | null = null;
-  for (const snapshot of history) {
-    const day = localDayKey(snapshot.created_at);
-    if (!day) continue;
-    byDay.set(day, [...(byDay.get(day) ?? []), snapshot]);
-    if (lastCheckedAt === null || Date.parse(snapshot.created_at) > Date.parse(lastCheckedAt)) {
-      lastCheckedAt = snapshot.created_at;
-    }
-  }
-
-  const prices: { day: string; price: number }[] = [];
-  for (const day of [...byDay.keys()].sort((a, b) => a.localeCompare(b))) {
-    const snapshots = byDay.get(day) ?? [];
-    let total = 0;
-    let counted = trackFlights || trackHotels;
-    if (trackFlights) {
-      const flight = flightSide(snapshots, input);
-      if (flight === null) counted = false;
-      else total += flight;
-    }
-    if (trackHotels) {
-      const hotel = hotelSide(snapshots);
-      if (hotel === null) counted = false;
-      else total += hotel;
-    }
-    if (counted) prices.push({ day, price: total });
-  }
-
-  const stale = lastCheckedAt !== null && now.getTime() - Date.parse(lastCheckedAt) > STALE_MS;
-
-  if (prices.length === 0) {
-    return {
-      state: 'learning',
-      countedDays: 0,
-      current: null,
-      low: null,
-      high: null,
-      firstDay: null,
-      daysTracked: 0,
-      aboveLow: null,
-      lastCheckedAt,
-      stale,
-    };
-  }
-
-  const all = prices.map((p) => p.price);
-  const low = Math.min(...all);
-  const high = Math.max(...all);
-  const latest = prices[prices.length - 1];
-  const firstDay = prices[0].day;
-  const daysTracked = Math.round((Date.parse(latest.day) - Date.parse(firstDay)) / DAY_MS) + 1;
-  // "Today" is the latest check that priced the pair, so a cheaper
-  // earlier-today quote still counts toward `low` but not `current`. A newer
-  // check that missed a tracked side is skipped rather than falling back to
-  // the day's per-side minimums, which can mix prices from two checks.
-  const current = latestPairPrice(history, input) ?? latest.price;
-  const aboveLow = current - low;
-
-  let state: VerdictState;
-  if (prices.length < VERDICT_MIN_DAYS) state = 'learning';
-  else if (current <= low) state = 'lowest';
-  else if (aboveLow <= Math.max(low * NEAR_LOW_PCT, NEAR_LOW_FLOOR)) state = 'near_low';
-  else state = 'above';
-
-  return {
-    state,
-    countedDays: prices.length,
-    current,
-    low,
-    high,
-    firstDay,
-    daysTracked,
-    aboveLow,
-    lastCheckedAt,
-    stale,
-  };
 }
 
 /**
@@ -264,52 +138,6 @@ export function pairLabels(input: {
     flightLabel: input.trackFlights ? (input.flightLabel ?? 'Your flight') : null,
     hotelLabel: input.trackHotels ? (input.hotelLabel ?? 'Your hotel') : null,
   };
-}
-
-/** The verdict's wording for the sides still tracked. */
-export interface VerdictCopy {
-  waiting: string;
-  tracking: (days: number) => string;
-  goodTime: string;
-  /** Footnote naming where the low/high range comes from. */
-  range: string;
-  /** Accessible name of the verdict card. */
-  label: string;
-}
-
-/**
- * The verdict names what is still being tracked: "this pair" for flights +
- * hotel, otherwise the one side left ("this hotel", "these flights"), so a
- * trip whose flights are bought doesn't talk about a pair it no longer has.
- */
-export function verdictCopy({
-  trackFlights,
-  trackHotels,
-}: {
-  trackFlights: boolean;
-  trackHotels: boolean;
-}): VerdictCopy {
-  const oneSide = trackFlights !== trackHotels;
-  const subject = !oneSide ? 'this pair' : trackFlights ? 'these flights' : 'this hotel';
-  const kind = !oneSide ? 'Pair' : trackFlights ? 'Flight' : 'Hotel';
-  return {
-    waiting: `Waiting for the first full check of ${subject}.`,
-    tracking: (days) => `Tracking ${subject} for ${days} ${days === 1 ? 'day' : 'days'}.`,
-    goodTime: `A good time to book ${subject}.`,
-    range: `${kind} range from your tracking`,
-    label: `${kind} price verdict`,
-  };
-}
-
-/**
- * The route-level word to show. The API normalizes Google's level codes into
- * `price_level`; read that, never the raw code (Google uses several codes for
- * one level). Only the words the card has copy for are returned.
- */
-export function routeLevelWord(insights: RouteInsights): 'low' | 'typical' | null {
-  if (insights.price_level === 'low') return 'low';
-  if (insights.price_level === 'typical') return 'typical';
-  return null;
 }
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -1,22 +1,8 @@
-/* Home page insights (wf.css .ins): a heading, the summary on the primary
-   fill, then one card per active trip. The page decides where the section
-   sits (grid area) and how tall it may get. */
-.column {
+/* The home page's summary across trips: a band on the primary fill, above
+   the list. Each trip's own verdict is on its row (trip-row.module.css). */
+.band {
   min-width: 0;
   color: var(--wf-ink);
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  margin-bottom: 8px;
-}
-
-.heading {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 800;
 }
 
 .summary {
@@ -41,149 +27,9 @@
   color: var(--wf-on-primary);
 }
 
-/* Both kickers share the look; the class marks who wrote it. */
-.kickerAi {
-  letter-spacing: 0;
-}
-
 .summaryText {
   margin: 0;
   line-height: 1.45;
-}
-
-.list {
-  display: grid;
-  gap: 10px;
-  margin-top: 10px;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* A card is one link to its trip: the name's link stretches over the card. */
-.card {
-  position: relative;
-  min-width: 0;
-  padding: 14px 16px 8px;
-  background: var(--wf-surface);
-  border-radius: var(--wf-radius-panel);
-}
-
-.cardHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-}
-
-.cardName {
-  margin: 0;
-  min-width: 0;
-  font-size: 16px;
-  font-weight: 800;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cardLink {
-  color: inherit;
-  text-decoration: none;
-}
-
-.cardLink::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-
-.cardLink:hover {
-  text-decoration: underline;
-}
-
-.cardLink:focus-visible {
-  outline: none;
-}
-
-.card:has(.cardLink:focus-visible) {
-  outline: 3px solid var(--wf-blue);
-  outline-offset: 2px;
-}
-
-.cardDates {
-  flex-shrink: 0;
-  font-size: 13px;
-  color: var(--wf-muted);
-  white-space: nowrap;
-}
-
-.headline {
-  margin: 2px 0 10px;
-  font-size: 14.5px;
-  font-weight: 700;
-  color: var(--wf-blue);
-  font-variant-numeric: tabular-nums;
-}
-
-.side {
-  padding: 10px 0 8px;
-  border-top: 2px solid var(--wf-bg);
-}
-
-.sideHead,
-.sideBody {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-/* On a narrow card (200% zoom) the chip drops under its label instead of
-   running past the card. */
-.sideHead {
-  flex-wrap: wrap;
-}
-
-.sideBody {
-  margin-top: 4px;
-}
-
-.sideLabel {
-  font-size: 12.5px;
-  font-weight: 800;
-  color: var(--wf-muted);
-}
-
-/* Tone markers: the chip carries its colour from the Chip primitive; the
-   sparkline draws in the same tone. */
-.toneGood {
-  --tone: var(--wf-go);
-}
-
-.toneWarn {
-  --tone: var(--wf-hold);
-}
-
-.toneNeutral {
-  --tone: var(--wf-muted);
-}
-
-.sideText {
-  min-width: 0;
-}
-
-.line {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.detail {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--wf-muted);
 }
 
 .spark {
@@ -204,59 +50,18 @@
   fill: currentColor;
 }
 
-.footnote {
-  margin: 8px 2px 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--wf-muted);
-}
-
 .error {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 24px 16px;
-  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px;
   background: var(--wf-surface);
   border-radius: var(--wf-radius-panel);
 }
 
 .errorText {
+  flex: 1;
   margin: 0;
   color: var(--wf-muted);
-}
-
-@media (min-width: 700px) {
-  .list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1100px) {
-  .list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* A band over list and chat (expanded with chat open): summary and cards
-     side by side, three across. */
-  .withChat .body {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    align-items: start;
-  }
-
-  .withChat .list {
-    display: contents;
-  }
-}
-
-@media (min-width: 1400px) {
-  .withChat .body {
-    display: block;
-  }
-
-  .withChat .list {
-    display: grid;
-  }
 }

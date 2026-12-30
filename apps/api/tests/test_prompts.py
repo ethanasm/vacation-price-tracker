@@ -452,3 +452,11 @@ def test_build_user_context_says_a_trip_is_one_way(sample_user: User, sample_tri
     context = build_user_context(sample_user, trips=[sample_trip])
     assert "2026-03-15, one-way" in context
     assert "None" not in context
+
+
+def test_the_open_trip_is_in_the_prompt_only_when_there_is_one(sample_user, sample_trip):
+    from app.core.prompts import build_system_prompt
+
+    focus = "### The trip the user has open\nTotal: {braces stay}"
+    assert focus in build_system_prompt(sample_user, trips=[sample_trip], trip_focus=focus)
+    assert "The trip the user has open" not in build_system_prompt(sample_user, trips=[sample_trip])

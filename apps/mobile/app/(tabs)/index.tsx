@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, FlatList, ScrollView, RefreshControl, Platform, Alert, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from '@/lib/icons';
@@ -13,8 +13,8 @@ import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { refreshErrorCopy } from '@/lib/limits';
 import { useTheme } from '@/lib/theme';
-import { INSIGHTS_COLUMN_GAP, tripsLayout } from '@/lib/layout/trips-layout';
-import { hasInsightCards, insightsByTrip } from '@/lib/insights';
+import { tripsLayout } from '@/lib/layout/trips-layout';
+import { verdictsByTrip } from '@/lib/insights';
 import { INSIGHTS_KEY, invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
 import { useFeatures } from '@/components/use-features';
@@ -71,8 +71,7 @@ function EmptyPanel({
 
 export default function TripsScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const windowSize = useWindowDimensions();
-  const layout = tripsLayout(widthClass, windowSize);
+  const layout = tripsLayout(widthClass);
   const glass = useGlassEnabled();
   const router = useRouter();
   const api = useApiClient();
@@ -89,30 +88,11 @@ export default function TripsScreen(): React.JSX.Element {
   // without closing it.
   const [actionTrip, setActionTrip] = React.useState<TripSummary | null>(null);
 
-  // Insights: on a phone each trip row carries its own reads and only the
-  // summary heads the list; the cards head the list at medium and sit in a
-  // column beside it from expanded (or a big medium window,
-  // lib/layout/trips-layout). Its own queries ('insights', then the summary)
+  // The same query as InsightsSection (shared cache): each card shows its trip's
+  // verdict, and the section above the list is the summary across them. Both
   // refetch whenever the trips do (lib/trip-queries).
-  const insights = (
-    <InsightsSection
-      api={api}
-      onOpenTrip={(tripId) => router.push(`/trip/${tripId}`)}
-      columns={layout.insightColumns}
-      cards={!layout.insightsInRows}
-    />
-  );
-  // Same query as InsightsSection (shared cache): with no cards the section
-  // renders nothing, so the side column is left out instead of standing empty,
-  // and on a phone the rows read their trip's insight from it.
-  // Only observed where one of those can show, so no other state gains a fetch.
-  const insightCards = useQuery({
-    queryKey: INSIGHTS_KEY,
-    queryFn: () => api.getInsights(),
-    enabled: (layout.insightsBeside || layout.insightsInRows) && count > 0,
-  });
-  const showInsightsColumn = !(insightCards.data && !hasInsightCards(insightCards.data));
-  const rowInsights = layout.insightsInRows ? insightsByTrip(insightCards.data) : null;
+  const insights = useQuery({ queryKey: INSIGHTS_KEY, queryFn: () => api.getInsights(), enabled: count > 0 });
+  const verdicts = verdictsByTrip(insights.data);
 
   const refreshMutation = useMutation({
     // Same poll loop as trip detail's Refresh button (lib/api/trip-refresh);
@@ -223,15 +203,15 @@ export default function TripsScreen(): React.JSX.Element {
       );
     }
 
-    const list = (
+    return (
       <FlatList<TripSummary>
         testID="trips-list"
         style={styles.fill}
         data={trips}
         keyExtractor={(t) => t.id}
-        ListHeaderComponent={layout.insightsBeside ? undefined : (insights ?? undefined)}
+        ListHeaderComponent={<InsightsSection api={api} />}
         ListFooterComponent={
-          rowInsights && rowInsights.size > 0 ? (
+          verdicts.size > 0 ? (
             <View style={styles.footnote}>
               <InsightsFootnote />
             </View>
@@ -241,7 +221,7 @@ export default function TripsScreen(): React.JSX.Element {
           <TripCard
             trip={item}
             layout={layout.row}
-            insight={rowInsights?.get(item.id)}
+            verdict={verdicts.get(item.id)}
             multiCity={multiCityTrips}
             onPress={() => router.push(`/trip/${item.id}`)}
             onLongPress={() => setActionTrip(item)}
@@ -249,32 +229,10 @@ export default function TripsScreen(): React.JSX.Element {
           />
         )}
         ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-        contentContainerStyle={[
-          styles.listContent,
-          { paddingHorizontal: layout.insightsBeside ? 0 : layout.gutter },
-        ]}
+        contentContainerStyle={[styles.listContent, { paddingHorizontal: layout.gutter }]}
         showsVerticalScrollIndicator={false}
         refreshControl={refreshControl}
       />
-    );
-
-    if (!layout.insightsBeside) return list;
-
-    // Expanded, wide and a big medium window: Insights in a 300 column beside the list.
-    return (
-      <View style={[styles.beside, { paddingHorizontal: layout.gutter }]}>
-        {showInsightsColumn ? (
-          <ScrollView
-            testID="insights-column"
-            style={{ width: layout.insightsWidth, flexGrow: 0 }}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {insights}
-          </ScrollView>
-        ) : null}
-        {list}
-      </View>
     );
   }
   return (
@@ -336,7 +294,6 @@ const styles = StyleSheet.create({
   body: { paddingTop: 16 },
   // Bottom room for the New trip button.
   listContent: { paddingBottom: 96 },
-  beside: { flex: 1, flexDirection: 'row', alignItems: 'stretch', gap: INSIGHTS_COLUMN_GAP },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   center: { flex: 1, justifyContent: 'center', paddingBottom: 72 },
   empty: { alignItems: 'center', gap: 10, paddingVertical: 40, paddingHorizontal: 16 },

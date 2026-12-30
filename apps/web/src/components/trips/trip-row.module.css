@@ -14,7 +14,77 @@
   grid-template-areas:
     "codes total"
     "main main"
-    "dates act";
+    "dates act"
+    "verdict verdict";
+}
+
+/* The trip's verdict, under the row's facts; it takes no room without one. */
+.verdictCell {
+  grid-area: verdict;
+  min-width: 0;
+}
+
+.verdictCell:empty {
+  display: none;
+}
+
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 2px solid var(--wf-bg);
+}
+
+.verdictText {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.verdictLine {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.verdictDetail {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: var(--wf-muted);
+}
+
+/* Compact: the chip and the line's path share a row, and the words get the width. */
+@media (max-width: 699px) {
+  .verdict {
+    justify-content: space-between;
+  }
+
+  .verdictText {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+
+.verdictSpark {
+  flex: none;
+  overflow: visible;
+  color: var(--tone, var(--wf-ink));
+}
+
+.toneGood {
+  --tone: var(--wf-go);
+}
+
+.toneWarn {
+  --tone: var(--wf-hold);
+}
+
+.toneNeutral {
+  --tone: var(--wf-muted);
 }
 
 .pict {
@@ -138,7 +208,8 @@
     column-gap: normal;
     grid-template-areas:
       "pict codes main total act"
-      "pict codes dates total act";
+      "pict codes dates total act"
+      "pict verdict verdict verdict verdict";
   }
 
   .pict {

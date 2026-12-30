@@ -14,6 +14,7 @@ from app.core.constants import (
     ThresholdType,
     TripStatus,
 )
+from app.schemas.insights import SideInsight
 
 
 class FlightPrefs(BaseModel):
@@ -510,6 +511,8 @@ class TripDetail(TripResponse):
     )
     # The last price of the ticket a split replaced, once the new tickets are priced.
     separated_from_price: Decimal | None = None
+    # The same verdict the trips list shows; None once everything is booked.
+    verdict: SideInsight | None = None
     # A multi-city trip while the multi_city_trips flag is off: its flights are
     # not checked, and the last flight price stands with when it was found.
     flights_paused: bool = False

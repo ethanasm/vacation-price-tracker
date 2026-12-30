@@ -1372,4 +1372,4 @@ async def test_send_message_builds_the_prompt_with_trip_purchases(mock_build, _m
         )
     )
 
-    mock_build.assert_called_once_with(user, None, {}, purchases, routes)
+    mock_build.assert_called_once_with(user, None, {}, purchases, routes, None)
