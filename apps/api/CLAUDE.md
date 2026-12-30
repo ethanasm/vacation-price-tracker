@@ -402,7 +402,9 @@ trips list (`TripInsight.verdict`), trip detail (`TripDetail.verdict`), the
 summary and the assistant all show its words, and the clients only pick a color
 and an icon by `action`. It compares the total of the trip's current picks with
 the days that priced the same picks and with Google's usual fares for the route.
-Under `VERDICT_MIN_DAYS` (14) of history it says so and judges by the usual fares
+It gives no
+advice when the newest check missed a tracked side, or when the trip is paused or
+past. Under `VERDICT_MIN_DAYS` (14) of history it says so and judges by the usual fares
 if it has them. Bump `INSIGHTS_VERSION` when the words change, since the summary
 is cached.
 

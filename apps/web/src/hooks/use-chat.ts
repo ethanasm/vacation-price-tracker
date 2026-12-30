@@ -370,7 +370,8 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
 
       // Cancel any in-flight request
       abortControllerRef.current?.abort();
-      abortControllerRef.current = new AbortController();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       // Use existing threadId or let backend create a new conversation
       // Don't generate local threadId - let the backend be the source of truth
@@ -405,7 +406,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
           headers: buildRequestHeaders(),
           credentials: "include",
           body: JSON.stringify({ message: content, thread_id: currentThreadId, trip_id: tripId }),
-          signal: abortControllerRef.current.signal,
+          signal: controller.signal,
         });
 
         if (!response.ok) {
@@ -469,8 +470,11 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
           )
         );
       } finally {
-        setIsLoading(false);
-        abortControllerRef.current = null;
+        // A newer message has taken over when the controller is no longer this one's.
+        if (abortControllerRef.current === controller) {
+          setIsLoading(false);
+          abortControllerRef.current = null;
+        }
       }
     },
     [api, threadId, tripId, router, dailyLimit, noteDailyLimit]

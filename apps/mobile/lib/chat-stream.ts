@@ -56,6 +56,8 @@ export interface SseState {
   createdTripId?: string;
   /** The trip a successful `delete_trip` deleted. */
   deletedTripId?: string;
+  /** The refresh-status id of a price check the assistant started. */
+  priceCheckId?: string;
 }
 
 /** An `elicitation` chunk: which tool call to answer, and what the user already said. */
@@ -116,7 +118,7 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
   // terminator) — keep it buffered until its terminator arrives.
   const nextBuffer = parts.pop() ?? '';
 
-  let { text, done, threadId, error, form, createdTripId, deletedTripId } = state;
+  let { text, done, threadId, error, form, createdTripId, deletedTripId, priceCheckId } = state;
   const toolCalls = [...state.toolCalls];
 
   for (const rawEvent of parts) {
@@ -184,6 +186,13 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
       if (result?.name === 'delete_trip' && result.success === true) {
         deletedTripId = asText(asRecord(result.result).trip_id) || deletedTripId;
       }
+      if (result?.name === 'refresh_trip_prices' && result.success === true) {
+        const checked = asText(asRecord(result.result).trip_id);
+        if (checked) priceCheckId = `price-check-${checked}`;
+      }
+      if (result?.name === 'refresh_all_trip_prices' && result.success === true) {
+        priceCheckId = asText(asRecord(result.result).workflow_id) || priceCheckId;
+      }
       continue;
     }
 
@@ -198,5 +207,5 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
     }
   }
 
-  return { buffer: nextBuffer, text, toolCalls, done, threadId, error, form, createdTripId, deletedTripId };
+  return { buffer: nextBuffer, text, toolCalls, done, threadId, error, form, createdTripId, deletedTripId, priceCheckId };
 }

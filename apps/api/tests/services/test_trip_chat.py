@@ -1,8 +1,10 @@
 """What the assistant is told about the trip a message was sent from."""
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
+from app.core.constants import TripStatus
 from app.models.trip_prefs import TripHotelPrefs
 from app.schemas.insights import SparkPoint
 from app.services.trip_chat import trip_focus, week_line
@@ -37,6 +39,21 @@ def points(*pairs):
 )
 def test_week_line(series, expected):
     assert week_line("Total", series) == expected
+
+
+def test_week_line_ends_at_the_newest_check_not_the_days_lowest():
+    line = week_line("Total", points((4, 480), (11, 500)), Decimal(600))
+    assert line == "Total: $480 on January 4, $600 on January 11 ($120 more)"
+
+
+async def test_a_paused_trip_is_told_as_paused(test_session, redis):  # noqa: F811
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, status=TripStatus.PAUSED)
+    await daily(test_session, trip, [400] * 13 + [300], [200] * 14, route=ROUTE_LOW)
+
+    text = await trip_focus(test_session, trip, now=NOW)
+    assert "- Total: Tracking is paused. Last total $500" in text
+    assert "Buy now" not in text
 
 
 async def test_the_assistant_gets_the_verdict_the_page_shows(test_session, redis):  # noqa: F811

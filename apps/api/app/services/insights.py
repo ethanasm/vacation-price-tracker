@@ -41,7 +41,7 @@ MEMO_TTL = timedelta(days=35)
 CARD_TTL = timedelta(hours=26)
 SUMMARY_TTL = timedelta(hours=48)
 FALLBACK_TTL = timedelta(minutes=15)
-INSIGHTS_VERSION = 5
+INSIGHTS_VERSION = 6
 
 # Summary.
 SUMMARY_TIMEOUT = timedelta(seconds=10)
@@ -443,8 +443,6 @@ def _booked(kind: OfferKind, bought: BoughtSide) -> SideRead:
     )
 
 
-# A picked hotel the newest check did not list.
-_MISSING = {"flight": "Not in the last check", "hotel": "Not in the last check", "trip": "Your hotel wasn't in the last check"}
 
 BandPosition = Literal["below", "within", "above"]
 
@@ -547,16 +545,20 @@ def side_read(
     now: datetime,
     picked: bool = False,
     flight_price: Decimal | None = None,
+    missing: str | None = None,
+    closed: str | None = None,
 ) -> SideRead:
     """Read one side of a trip, or its total: where today's price sits in its own run.
 
     ``run`` is the side's points for the trip's current search (see
     :func:`current_run`). ``newest_at`` is the trip's newest snapshot, priced
     or not; ``route`` is ignored for hotels. ``picked`` says the run is one
-    picked hotel's, or a total with it: when the newest check has no price for
-    it, there is no price now and no verdict, and the last price is only
-    history. ``flight_price`` is what the flights are of a ``"trip"`` total,
-    which is what Google's range is compared with.
+    picked hotel's. ``flight_price`` is what the flights are of a ``"trip"``
+    total, which is what Google's range is compared with.
+
+    There is no price now, so no advice, when the newest check of the run has
+    none (``missing`` says what it lacked) or when the trip isn't being tracked
+    (``closed`` says why). The last price is then only history.
     """
     if bought is not None:
         return _booked("flight" if kind == "trip" else kind, bought)
@@ -568,8 +570,9 @@ def side_read(
     priced = [p for p in run if p[1] is not None]
     newest_priced = max(priced, key=lambda p: as_utc(p[0]), default=None)
 
-    unlisted = picked and bool(run) and max(run, key=lambda p: as_utc(p[0]))[1] is None
-    current = newest_priced[1] if newest_priced and not unlisted else None
+    unpriced = bool(run) and max(run, key=lambda p: as_utc(p[0]))[1] is None
+    no_advice = closed or ((missing or ("Not in the last check" if picked else "No price in the last check")) if unpriced else None)
+    current = newest_priced[1] if newest_priced and not no_advice else None
     low = min((price for _, price in series), default=None)
     high = max((price for _, price in series), default=None)
     low_on = max((day for day, price in series if price == low), default=None)
@@ -597,17 +600,18 @@ def side_read(
         line = "Waiting for the next check"
 
     parts: list[str] = []
-    if unlisted:
-        action, chip, line, run_trend = "learning", None, _MISSING[kind], None
+    if no_advice:
+        action, chip, line, run_trend = "learning", None, no_advice, None
         if newest_priced is not None:
             seen = as_utc(newest_priced[0])
             parts.append(f"Last {'total' if kind == 'trip' else 'price'} {format_money(newest_priced[1])}, {seen:%b} {seen.day}")
     if run_trend is not None:
         word = {"up": "Rising", "down": "Falling", "flat": "Steady"}[run_trend.direction]
         parts.append(f"{word} since {day_word(run_trend.since, today)}")
-    if position is not None and not unlisted:
-        parts.append("Usual range from Google" if route and route.typical_low is not None else "Route level from Google")
-    if stale and newest_at is not None:
+    if position is not None and not no_advice:
+        ranged = route is not None and route.typical_low is not None and route.typical_high is not None
+        parts.append("Usual range from Google" if ranged else "Route level from Google")
+    if stale and not closed and newest_at is not None:
         checked = as_utc(newest_at)
         parts.append(f"Last checked {checked:%b} {checked.day}")
 

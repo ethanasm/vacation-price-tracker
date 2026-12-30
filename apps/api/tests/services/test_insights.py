@@ -282,9 +282,9 @@ def test_current_run_empty():
 # --- verdict states ---------------------------------------------------------
 
 
-def test_no_priced_day_is_waiting_for_a_check():
+def test_no_priced_day_says_the_last_check_found_none():
     r = read([None, None])
-    assert (r.action, r.chip, r.line) == ("learning", "Still learning", "Waiting for the next check")
+    assert (r.action, r.chip, r.line) == ("learning", None, "No price in the last check")
     assert r.current is None and r.low is None and r.counted_days == 0 and r.points == []
     assert read([], newest_at=None).line == "Waiting for the first check"
 
@@ -382,12 +382,13 @@ def test_newer_cheaper_snapshot_lowers_the_day_low():
     assert (r.current, r.low, r.action) == (D(400), D(400), "buy_now")
 
 
-def test_newest_snapshot_missing_the_side_falls_back_to_the_newest_priced_one():
+def test_newest_snapshot_missing_the_side_leaves_the_last_price_as_history():
     points = run_of([600, 600, 600, 600, 500])
     points.append((at(0, 11), None, UNKNOWN))
     r = read(None, points=points)
-    assert r.current == D(500)
-    assert r.last_priced_at == at(0)
+    assert (r.current, r.chip, r.line) == (None, None, "No price in the last check")
+    assert (r.last_priced_at, r.low) == (at(0), D(500))
+    assert r.detail == f"Last price $500, {at(0):%b} {at(0).day}"
 
 
 # --- Google's band ----------------------------------------------------------
@@ -448,7 +449,21 @@ def test_hotels_and_a_missing_price_have_no_range():
     hotel = read(aged([800, 700]), kind="hotel", route=BAND)
     assert (hotel.route, hotel.line) == (None, "Lowest in 14 days")
     assert hotel.detail is not None and "Google" not in hotel.detail
-    assert read([None], route=BAND).line == "Waiting for the next check"
+    assert read([None], route=BAND).line == "No price in the last check"
+
+
+def test_half_a_range_is_not_called_the_usual_range():
+    r = read([450], route=RouteBandValue("low", 460, None))
+    assert (r.line, r.detail) == ("Below the usual fares", "Route level from Google")
+
+
+def test_a_trip_no_longer_tracked_gets_no_advice():
+    r = side_read(
+        "trip", run_of(aged([500, 450])), bought=None, route=BAND, depart_date=FAR, newest_at=NOW, now=NOW,
+        flight_price=D(450), closed="Tracking is paused",
+    )
+    assert (r.action, r.chip, r.line, r.current) == ("learning", None, "Tracking is paused", None)
+    assert (r.low, r.detail) == (D(450), f"Last total $450, {at(0):%b} {at(0).day}")
 
 
 def test_a_total_names_the_flights_the_range_is_for():

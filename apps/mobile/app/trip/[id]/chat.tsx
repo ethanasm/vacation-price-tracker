@@ -6,6 +6,7 @@
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Assistant } from '@/components/chat/assistant';
@@ -20,10 +21,11 @@ export default function TripChatScreen(): React.JSX.Element {
   const { tokens } = useTheme();
   const api = useApiClient();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   // The trip page's query: its name is already there.
   const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api.getTrip(id) });
   return (
-    <View style={[styles.fill, { backgroundColor: tokens.color.bg }]}>
+    <View style={[styles.fill, { backgroundColor: tokens.color.bg, paddingBottom: insets.bottom }]}>
       <SignBand
         title="Assistant"
         subtitle={data ? `About ${data.trip.name}` : ' '}

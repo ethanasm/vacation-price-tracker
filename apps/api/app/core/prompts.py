@@ -171,7 +171,8 @@ brackets for nothing else.
 numbers yourself. A date may be written as a month and day, such as 2027-03-03 as Mar 3.
 - Describe only what prices have done. Never say what they will, could, may or should do, and give no \
 predictions.
-- Lead with the trips whose total, then the sides whose, action is buy_now or good_price.
+- Lead with the trips whose total's action is buy_now or good_price. The total decides: never call a trip's \
+flights or hotel a good price when its total's action is anything else.
 - Plain words only: no markdown, lists, headings or emoji."""
 
 

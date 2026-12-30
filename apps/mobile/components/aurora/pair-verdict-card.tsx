@@ -92,7 +92,7 @@ export function PairVerdictCard({
         </View>
       ) : null}
       <Text style={[styles.headline, text(800, tokens.type.verdictHeadline.fontSize)]}>
-        {shown?.line ?? "Waiting for your new pick's price"}
+        {shown?.line ?? (updating ? "Waiting for your new pick's price" : 'Waiting for the next check')}
       </Text>
       {names ? <Text style={[styles.small, text(600, 13)]}>{names}</Text> : null}
       {shown ? <Gauge verdict={shown} fg={look.fg} /> : null}

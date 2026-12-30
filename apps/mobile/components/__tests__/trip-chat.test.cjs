@@ -92,6 +92,23 @@ it('reads the trip again after the assistant changed it', async () => {
   assert.equal(dismissed, 0);
 });
 
+it('reads the trip again when the price check the assistant started has ended', async () => {
+  router.params = { id: 't1', q: 'Should I book now?' };
+  const polled = [];
+  api.getRefreshStatus = async (group) => {
+    polled.push(group);
+    return { status: 'completed' };
+  };
+  api.sendChatMessage = async () =>
+    sse(...toolRan('refresh_trip_prices', { trip_id: 't1' }), { type: 'content', content: 'Checking.' }, DONE);
+  await mount();
+  // Starting a check changes nothing yet.
+  assert.equal(tripReads, 1);
+  await TestRenderer.act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
+  assert.deepEqual(polled, ['price-check-t1']);
+  assert.equal(tripReads, 2);
+});
+
 it('goes back to the list only when this trip was deleted', async () => {
   router.params = { id: 't1', q: 'Should I book now?' };
   api.sendChatMessage = async () => sse(...toolRan('delete_trip', { trip_id: 't2' }), DONE);

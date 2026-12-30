@@ -124,3 +124,11 @@
   gap: 8px;
   margin-top: 16px;
 }
+
+/* A question wraps rather than push the page wide (200% zoom on a phone). */
+.asks button {
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+}

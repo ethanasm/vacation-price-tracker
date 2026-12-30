@@ -28,9 +28,8 @@ export function actionTone(action: InsightAction): InsightTone {
     case "wait":
     case "above_low":
       return "warn";
-    case "typical":
-    case "learning":
-    case "booked":
+    // typical, learning, booked, and any action a newer API adds
+    default:
       return "neutral";
   }
 }

@@ -16,12 +16,23 @@ interface ChatPanelWithFormsProps {
   onTripCreated: () => void;
   /** Questions to start with (see ChatPanel). */
   prompts?: readonly string[];
-  /** A question asked with a button on the page: sent once for each new id. */
-  question?: { id: number; text: string } | null;
+  /** A question asked with a button on the page. */
+  question?: { text: string } | null;
+  /** The question was taken: clear it, so a remount doesn't ask it again. */
+  onAsked?: () => void;
+  /** Whether a reply is on its way. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /** The chat panel and the forms the assistant opens in it. Needs a ChatProvider above it. */
-export function ChatPanelWithForms({ onClose, onTripCreated, prompts, question }: Readonly<ChatPanelWithFormsProps>) {
+export function ChatPanelWithForms({
+  onClose,
+  onTripCreated,
+  prompts,
+  question,
+  onAsked,
+  onBusyChange,
+}: Readonly<ChatPanelWithFormsProps>) {
   const {
     threadId,
     pendingElicitation,
@@ -29,14 +40,22 @@ export function ChatPanelWithForms({ onClose, onTripCreated, prompts, question }
     processElicitationResponse,
     noteDailyLimit,
     sendMessage,
+    isLoading,
   } = useChatContext();
 
-  const askedRef = useRef<number | null>(null);
+  const askedRef = useRef<object | null>(null);
   useEffect(() => {
-    if (!question || askedRef.current === question.id) return;
-    askedRef.current = question.id;
-    void sendMessage(question.text);
-  }, [question, sendMessage]);
+    if (!question || askedRef.current === question) return;
+    askedRef.current = question;
+    onAsked?.();
+    // Sending now would cut off the reply being written.
+    if (!isLoading) void sendMessage(question.text);
+  }, [question, sendMessage, onAsked, isLoading]);
+
+  useEffect(() => {
+    onBusyChange?.(isLoading);
+    return () => onBusyChange?.(false);
+  }, [isLoading, onBusyChange]);
 
   // Handle elicitation form completion
   const handleElicitationComplete = useCallback(async (

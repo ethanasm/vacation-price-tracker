@@ -41,8 +41,8 @@ function answers(...chunks: object[]) {
 const chatCalls = () => mockFetch.mock.calls.filter(([url]) => String(url).endsWith("/v1/chat/messages"));
 const bodies = () => chatCalls().map(([, init]) => JSON.parse(init.body));
 
-const handlers = { onClose: jest.fn(), onTripChanged: jest.fn(), onTripDeleted: jest.fn() };
-const chat = (question: { id: number; text: string } | null = null) => (
+const handlers = { onAsked: jest.fn(), onBusyChange: jest.fn(), onClose: jest.fn(), onTripChanged: jest.fn(), onTripDeleted: jest.fn() };
+const chat = (question: { text: string } | null = null) => (
   <TripChat tripId="t1" question={question} {...handlers} />
 );
 
@@ -61,33 +61,55 @@ describe("TripChat", () => {
   });
 
   it("asks a question from the page once, and again when its button is pressed again", async () => {
-    const { rerender } = render(chat({ id: 1, text: "Should I book now?" }));
+    const asked = { text: "Should I book now?" };
+    const { rerender } = render(chat(asked));
     await screen.findByText("It is the lowest in 21 days.");
-    rerender(chat({ id: 1, text: "Should I book now?" }));
+    rerender(chat(asked));
     expect(bodies()).toHaveLength(1);
-    rerender(chat({ id: 2, text: "Should I book now?" }));
+    // The page forgets a question once it is taken, so a remount can't ask it again.
+    expect(handlers.onAsked).toHaveBeenCalledTimes(1);
+    rerender(chat({ text: "Should I book now?" }));
     await waitFor(() => expect(bodies()).toHaveLength(2));
+  });
+
+  it("does not cut off a reply being written with a second question", async () => {
+    let finish: (value: object) => void = () => undefined;
+    const reply = new Promise<object>((resolve) => {
+      finish = resolve;
+    });
+    mockFetch.mockImplementation((_url, init) => {
+      init.signal.addEventListener("abort", () => finish({ ok: false, status: 500, json: async () => ({}) }));
+      return reply;
+    });
+    const { rerender } = render(chat({ text: "Should I book now?" }));
+    await waitFor(() => expect(handlers.onBusyChange).toHaveBeenLastCalledWith(true));
+    rerender(chat({ text: "What changed this week?" }));
+    expect(chatCalls()).toHaveLength(1);
+    expect(chatCalls()[0][1].signal.aborted).toBe(false);
+
+    finish({ ok: false, status: 500, json: async () => ({ detail: "Down" }) });
+    await waitFor(() => expect(handlers.onBusyChange).toHaveBeenLastCalledWith(false));
   });
 
   it("reads the trip again after the assistant changed it, not after it only looked", async () => {
     answers(...toolRan("get_trip_details", { trip_id: "t1" }), DONE);
-    const { rerender } = render(chat({ id: 1, text: "Should I book now?" }));
+    const { rerender } = render(chat({ text: "Should I book now?" }));
     await waitFor(() => expect(bodies()).toHaveLength(1));
     expect(handlers.onTripChanged).not.toHaveBeenCalled();
 
     answers(...toolRan("pause_trip", { trip_id: "t1" }), DONE);
-    rerender(chat({ id: 2, text: "Pause it" }));
+    rerender(chat({ text: "Pause it" }));
     await waitFor(() => expect(handlers.onTripChanged).toHaveBeenCalledTimes(1));
   });
 
   it("leaves the page only when this trip was deleted", async () => {
     answers(...toolRan("delete_trip", { trip_id: "t2" }), ...toolRan("delete_trip", { trip_id: "t1" }, false), DONE);
-    const { rerender } = render(chat({ id: 1, text: "Delete the other trip" }));
+    const { rerender } = render(chat({ text: "Delete the other trip" }));
     await waitFor(() => expect(bodies()).toHaveLength(1));
     expect(handlers.onTripDeleted).not.toHaveBeenCalled();
 
     answers(...toolRan("delete_trip", { trip_id: "t1" }), DONE);
-    rerender(chat({ id: 2, text: "Delete this trip" }));
+    rerender(chat({ text: "Delete this trip" }));
     await waitFor(() => expect(handlers.onTripDeleted).toHaveBeenCalledTimes(1));
   });
 });

@@ -262,19 +262,13 @@ def fallback_summary(insights: InsightsResponse) -> str:
     if insights.trips and all(card.all_booked for card in insights.trips):
         return f"Everything's booked. You've paid {format_money(paid or Decimal(0))}."
 
-    good: list[str] = []
-    unbooked: list[SideInsight] = []
-    for card in insights.trips:
-        for label, side in (("flights", card.flights), ("hotel", card.hotels)):
-            if side is None or side.action == "booked":
-                continue
-            unbooked.append(side)
-            if side.action in _GOOD:
-                good.append(f"{card.name} {label}")
+    # The verdict each trip shows below the summary, never a side's own read.
+    unbooked = [(card.name, card.verdict) for card in insights.trips if card.verdict is not None]
+    good = [name for name, verdict in unbooked if verdict.action in _GOOD]
 
     if good:
         text = f"Good prices now: {_join(good)}."
-    elif unbooked and all(side.action == "learning" and side.chip for side in unbooked):
+    elif unbooked and all(verdict.action == "learning" and verdict.chip for _, verdict in unbooked):
         text = "Still learning prices for your trips."
     else:
         text = "Nothing is at a good price right now."

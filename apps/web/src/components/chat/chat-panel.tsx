@@ -289,8 +289,6 @@ export function ChatPanel({
                 <p className="mt-0.5">{formatDailyLimit(dailyLimit)}</p>
               </div>
             )}
-
-            {/* Scroll anchor */}
           </div>
 
           {/* Input */}

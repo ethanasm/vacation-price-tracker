@@ -23,22 +23,28 @@ _NAMES = {"trip": "Total", "flight": "Flights", "hotel": "Hotel"}
 
 _HOW_TO_ANSWER = """How to answer about this trip:
 - "Should I book now?": lead with the verdict's advice in your own words, then the prices behind it. \
-Don't contradict it. With too few days tracked, say it is too early to tell.
+Don't contradict it. With too few days tracked, say it is too early to tell. \
+When the verdict says tracking is paused, the departure date has passed or a price is missing, say that and give no advice.
 - "What changed this week?": use the week lines below. Name which side moved and by how much.
 - Never predict where a price will go, and never invent a price that is not here or in a tool result.
 - Nothing is booked in this app: the user books with the airline or hotel, then marks it as booked here."""
 
 
-def week_line(name: str, points: list[SparkPoint]) -> str:
-    """How a price moved over the last week of checks, or that there is nothing to compare."""
+def week_line(name: str, points: list[SparkPoint], current: Decimal | None = None) -> str:
+    """How a price moved over the last week of checks, or that there is nothing to compare.
+
+    ``points`` hold each day's lowest price; ``current`` is the newest check's,
+    which the verdict judges, so it stands for the last day.
+    """
     if len(points) < 2:
         return f"{name}: no earlier price to compare"
     now = points[-1]
     week_ago = now.day - WEEK
     before = next((point for point in reversed(points) if point.day <= week_ago), points[0])
-    change = Decimal(str(now.price)) - Decimal(str(before.price))
+    price = current if current is not None else Decimal(str(now.price))
+    change = price - Decimal(str(before.price))
     was = f"{format_money(Decimal(str(before.price)))} on {before.day:%B} {before.day.day}"
-    is_now = f"{format_money(Decimal(str(now.price)))} on {now.day:%B} {now.day.day}"
+    is_now = f"{format_money(price)} on {now.day:%B} {now.day.day}"
     if abs(change) < 1:
         return f"{name}: no change, {is_now}"
     return f"{name}: {was}, {is_now} ({format_money(abs(change))} {'less' if change < 0 else 'more'})"
@@ -74,5 +80,5 @@ async def trip_focus(session: AsyncSession, trip: Trip, *, now: datetime | None 
         parts += [_read_line(side) for side in sides]
     parts.append("\nPrices over the last week of checks:")
     shown = [card.verdict, *(side for side in sides if len(sides) > 1 and side.action != "booked")]
-    parts += [f"- {week_line(_NAMES[side.kind], side.points)}" for side in shown]
+    parts += [f"- {week_line(_NAMES[side.kind], side.points, side.current)}" for side in shown]
     return "\n".join(parts)

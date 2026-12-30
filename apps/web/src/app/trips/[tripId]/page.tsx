@@ -14,7 +14,6 @@ import {
   Clock,
   EyeOff,
   Loader2,
-  MoreHorizontal,
   Pencil,
   Plane,
   RefreshCw,
@@ -1604,8 +1603,10 @@ export default function TripDetailPage({
     setExpanded: setChatOpen,
   } = useChatExpanded(false, "vacation-tracker-trip-chat-expanded");
   const [question, setQuestion] = useState<AskedQuestion | null>(null);
+  const clearQuestion = useCallback(() => setQuestion(null), []);
+  const [chatBusy, setChatBusy] = useState(false);
   const ask = (text: string) => {
-    setQuestion((last) => ({ id: (last?.id ?? 0) + 1, text }));
+    setQuestion({ text });
     setChatOpen(true);
   };
   const refetchTrip = useCallback(() => void fetchTripDetails(false), [fetchTripDetails]);
@@ -1855,11 +1856,12 @@ export default function TripDetailPage({
       {!allBooked && isChatHydrated && <ChatToggle isExpanded={isChatOpen} onToggle={setChatOpen} />}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" aria-label="More actions" disabled={isDeleting}>
+          <Button variant="outline" disabled={isDeleting}>
+            Actions
             {isDeleting ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
-              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              <ChevronDown className="h-4 w-4" aria-hidden="true" />
             )}
           </Button>
         </DropdownMenuTrigger>
@@ -2046,7 +2048,7 @@ export default function TripDetailPage({
                 updating={priceUpdating || (pricingNow && trip.verdict?.current == null)}
               >
                 {TRIP_QUESTIONS.map((text) => (
-                  <Button key={text} variant="outline" size="sm" onClick={() => ask(text)}>
+                  <Button key={text} variant="outline" size="sm" disabled={chatBusy} onClick={() => ask(text)}>
                     {text}
                   </Button>
                 ))}
@@ -2177,6 +2179,8 @@ export default function TripDetailPage({
             <TripChat
               tripId={tripId}
               question={question}
+              onAsked={clearQuestion}
+              onBusyChange={setChatBusy}
               onClose={() => setChatOpen(false)}
               onTripChanged={refetchTrip}
               onTripDeleted={handleBack}

@@ -1293,7 +1293,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
@@ -1316,7 +1316,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
@@ -1343,7 +1343,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
@@ -1375,7 +1375,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
@@ -1403,7 +1403,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
@@ -1429,7 +1429,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
@@ -1462,7 +1462,7 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {

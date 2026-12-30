@@ -62,7 +62,7 @@ from app.services.offers import parse_snapshot_offers
 from app.services.purchases import format_money, has_side_to_track
 from app.services.snapshot_prices import snapshot_prices
 from app.services.ticket_fares import CurrentFares, current_fares, current_searches
-from app.services.trip_legs import TripShape, flight_basis_key, load_live, stay_dates
+from app.services.trip_legs import TripShape, flight_basis_key, is_plain, load_live, stay_dates
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +284,7 @@ def card_fingerprint(
     basis_key: str | None = None,
     search: str | None = None,
     stay: tuple[date, date | None] | None = None,
+    flights_paused: bool = False,
 ) -> str:
     """A hash of everything a trip's card depends on, today."""
     latest_id, latest_at = latest if latest is not None else (None, None)
@@ -314,6 +315,7 @@ def card_fingerprint(
             "removed": removed_digest(exclusions),
             "basis_key": basis_key,
             "search": search,
+            "flights_paused": flights_paused,
             "purchases": sorted([str(side.id), str(side.price)] for side in exclusions.bought),
         }
     )
@@ -410,6 +412,28 @@ def _total_run(runs: _Runs, *, flights: bool, hotels: bool) -> tuple[list[SidePo
     return run, flight_price
 
 
+def _missing_side(row: HistoryRow, *, flights: bool, hotels: bool, picked: bool) -> str | None:
+    """What a check found no price for, of the sides still tracked; None when it priced them all."""
+    no_flight = flights and row[1] is None
+    no_hotel = hotels and row[2] is None
+    if no_flight and no_hotel:
+        return "No prices in the last check"
+    if no_flight:
+        return "No flight price in the last check"
+    if no_hotel:
+        return "Your hotel wasn't in the last check" if picked else "No hotel price in the last check"
+    return None
+
+
+def _not_tracked(trip: Trip, now: datetime) -> str | None:
+    """Why a trip gets no advice, for one the trips list has no card for (see :func:`build_insights`)."""
+    if trip.depart_date < as_utc(now).date():
+        return "The departure date has passed"
+    if trip.status == TripStatus.ERROR:
+        return "The last check couldn't start"
+    return "Tracking is paused" if trip.status == TripStatus.PAUSED else None
+
+
 def _build_card(
     trip: Trip,
     rows: Sequence[HistoryRow],
@@ -418,6 +442,7 @@ def _build_card(
     now: datetime,
     basis_key: str | None = None,
     stay: tuple[date, date | None] | None = None,
+    flights_paused: bool = False,
 ) -> TripInsight:
     rows = sorted(rows, key=lambda row: as_utc(row[0]), reverse=True)
     bought = exclusions.bought
@@ -428,9 +453,12 @@ def _build_card(
 
     picked = exclusions.picked_hotel is not None and trip.track_hotels and not hotel_bought
     cheapest_now = None
-    # Without the picked hotel's price the flights alone are not the trip's.
-    unlisted = picked and bool(rows) and rows[0][2] is None
-    if rows and not unlisted:
+    watches_hotels = trip.track_hotels and hotel_bought is None
+    # Paused flights are never priced, so a hotel beside them is judged alone.
+    watches_flights = trip.track_flights and flight_bought is None and not (flights_paused and watches_hotels)
+    # One side's price alone is not the trip's.
+    missing = _missing_side(rows[0], flights=watches_flights, hotels=watches_hotels, picked=picked) if rows else None
+    if rows and missing is None:
         _, flight, hotel, _, _ = rows[0]
         cheapest_now = _total(None if flight_bought else flight, None if hotel_bought else hotel)
 
@@ -438,31 +466,32 @@ def _build_card(
     if not all_booked:
         runs = _current_runs(rows, trip, basis_key=basis_key, stay=stay)
         read = functools.partial(
-            side_read, depart_date=trip.depart_date, newest_at=rows[0][0] if rows else None, now=now
+            side_read,
+            depart_date=trip.depart_date,
+            newest_at=rows[0][0] if rows else None,
+            now=now,
+            closed=_not_tracked(trip, now),
         )
         if trip.track_flights or flight_bought:
             flights = _insight(read("flight", runs.flight, bought=flight_bought, route=runs.route))
         if trip.track_hotels or hotel_bought:
             hotels = _insight(read("hotel", runs.hotel, bought=hotel_bought, route=None, picked=picked), picked=picked)
-        watches_flights = trip.track_flights and flight_bought is None
-        run, flight_price = _total_run(
-            runs, flights=watches_flights, hotels=trip.track_hotels and hotel_bought is None
-        )
+        run, flight_price = _total_run(runs, flights=watches_flights, hotels=watches_hotels)
         verdict = _insight(
             read(
                 "trip",
                 run,
                 bought=None,
                 route=runs.route if watches_flights else None,
-                picked=unlisted,
                 flight_price=flight_price,
+                missing=missing,
             )
         )
 
     if all_booked and paid_total is not None:
         headline = f"Everything's booked · {format_money(paid_total)} paid"
-    elif unlisted:
-        headline = "Your hotel wasn't in the last check"
+    elif missing is not None:
+        headline = missing
     elif cheapest_now is None:
         headline = "No prices yet"
     else:
@@ -485,15 +514,19 @@ def _build_card(
     )
 
 
-async def _current_shapes(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, TripShape]:
-    """Each trip's live legs and tickets, for trips the check prices by ticket.
+async def _current_shapes(
+    session: AsyncSession, trips: Sequence[Trip]
+) -> tuple[dict[uuid.UUID, TripShape], frozenset[uuid.UUID]]:
+    """Each trip's live legs and tickets, for trips the check prices by ticket, and the trips it pauses.
 
     The same rule as the worker's: the flag on and flights tracked. Other trips
-    have no key, so their snapshots (also unkeyed) keep matching.
+    have no key, so their snapshots (also unkeyed) keep matching. With the flag
+    off a multi-city trip's flights are paused.
     """
-    if not await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
-        return {}
-    return await load_live(session, [trip.id for trip in trips if trip.track_flights])
+    live = await load_live(session, [trip.id for trip in trips if trip.track_flights])
+    if await is_feature_enabled(session, FeatureFlags.MULTI_CITY_TRIPS):
+        return live, frozenset()
+    return {}, frozenset(trip_id for trip_id, shape in live.items() if shape.legs and not is_plain(shape.legs))
 
 
 async def _stays(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, tuple[date, date | None]]:
@@ -539,7 +572,7 @@ async def insight_cards(session: AsyncSession, trips: Sequence[Trip], *, now: da
     trip_ids = [trip.id for trip in trips]
     latest = await _latest_snapshots(session, trip_ids)
     exclusions = await load_exclusions(session, trip_ids)
-    shapes = await _current_shapes(session, trips)
+    shapes, paused = await _current_shapes(session, trips)
     basis = {trip_id: flight_basis_key(shape) for trip_id, shape in shapes.items()}
     searches = await current_searches(session, list(shapes))
     stays = await _stays(session, trips)
@@ -554,6 +587,7 @@ async def insight_cards(session: AsyncSession, trips: Sequence[Trip], *, now: da
                 basis_key=basis.get(trip.id),
                 search=searches.get(trip.id),
                 stay=stays.get(trip.id),
+                flights_paused=trip.id in paused,
             ),
         )
         for trip in trips
@@ -581,6 +615,7 @@ async def insight_cards(session: AsyncSession, trips: Sequence[Trip], *, now: da
                 now=now,
                 basis_key=basis.get(trip.id),
                 stay=stays.get(trip.id),
+                flights_paused=trip.id in paused,
             )
             cards[trip.id] = card
             await cache.call("set", keys[trip.id], card.model_dump_json(), ex=int(CARD_TTL.total_seconds()))

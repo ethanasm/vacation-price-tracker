@@ -16,6 +16,7 @@ import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
+import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { parseSseChunk, initSseState, type ChatFormRequest, type SseState } from '@/lib/chat-stream';
 import { TRIP_FORM_COMPONENT, refilledForm, setChatTripForm } from '@/lib/chat-trip-form';
 import { TRIP_QUESTIONS, changesTrip } from '@/lib/trip-chat';
@@ -257,6 +258,13 @@ export function Assistant({
         return;
       }
       if (tripId && changesTrip(state.toolCalls)) void invalidateTrip(queryClient, tripId);
+      if (tripId && state.priceCheckId) {
+        // The tool only starts the check. This outlives the screen, so the trip
+        // page is up to date even when the chat was closed first.
+        void pollRefreshStatus(state.priceCheckId, { getStatus: (group) => api.getRefreshStatus(group) }).then(() =>
+          invalidateTrip(queryClient, tripId),
+        );
+      }
       if (state.createdTripId) void invalidateTripLists(queryClient);
       // Without a conversation there is nothing to send the form to.
       if (state.form?.component === TRIP_FORM_COMPONENT && threadIdRef.current) {
@@ -361,8 +369,8 @@ export function Assistant({
         <View style={[styles.column, styles.inputRow]}>
           <TextInput
             testID="chat-input"
-            accessibilityLabel="Ask anything"
-            placeholder={dailyLimit ? 'Daily limit reached' : 'Ask anything…'}
+            accessibilityLabel={tripId ? 'Ask about this trip' : 'Ask anything'}
+            placeholder={dailyLimit ? 'Daily limit reached' : tripId ? 'Ask about this trip…' : 'Ask anything…'}
             editable={!dailyLimit}
             placeholderTextColor={c.muted}
             value={input}
