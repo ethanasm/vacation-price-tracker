@@ -141,7 +141,7 @@ it('the first-price panel offers another check only once one has ended', () => {
   const trip = { status: 'active', origin_airport: 'SFO', destination_code: 'MUC' };
   const onRetry = mock.fn();
   const panel = (checking) =>
-    render(React.createElement(FirstCheckPanel, { trip, trackFlights: true, checking, onRetry }));
+    render(React.createElement(FirstCheckPanel, { trip, history: [], trackFlights: true, checking, onRetry }));
   const running = panel(true);
   one(running, 'initial-fetch-indicator');
   assert.ok(texts(running).includes('Finding prices for SFO to MUC'));

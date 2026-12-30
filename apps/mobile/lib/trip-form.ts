@@ -6,6 +6,7 @@
  * departure within [today, today + 359 days], return strictly after
  * departure. Lives in lib/ so the rules sit under the coverage gate.
  */
+import { AIRLINE_NOT_FOUND, airlineCode } from './airlines';
 
 export const MAX_DATE_DAYS_OUT = 359;
 
@@ -311,6 +312,8 @@ export interface TripFormValues {
   departDate: string;
   returnDate: string;
   flightEnabled: boolean;
+  /** An airline typed and not yet added. */
+  airlineText?: string;
   hotelEnabled: boolean;
   hotelCity: string;
   /** The trip's flights are bought: they count as covered for the tracking rule (edit form only). */
@@ -327,6 +330,7 @@ export interface TripFormErrors {
   departDate?: string;
   returnDate?: string;
   tracking?: string;
+  airlines?: string;
   hotelCity?: string;
   hotelCheckIn?: string;
   hotelCheckOut?: string;
@@ -336,7 +340,7 @@ export interface TripFormErrors {
 
 /** Field order used to pick the "first" error for the legacy single-message API. */
 const ERROR_FIELD_ORDER: (keyof TripFormErrors)[] = [
-  'name', 'origin', 'destination', 'departDate', 'returnDate', 'legs', 'tracking', 'hotelCity',
+  'name', 'origin', 'destination', 'departDate', 'returnDate', 'legs', 'tracking', 'airlines', 'hotelCity',
   'hotelCheckIn', 'hotelCheckOut',
 ];
 
@@ -391,6 +395,10 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
   // renamed or have its alert edited.
   if (!(values.flightEnabled || values.flightBought) && !(values.hotelEnabled || values.hotelBought)) {
     errors.tracking = 'Track at least flights or hotels.';
+  }
+  // Text that fits no one airline would be dropped by saving.
+  if (values.flightEnabled && values.airlineText?.trim() && !airlineCode(values.airlineText)) {
+    errors.airlines = AIRLINE_NOT_FOUND;
   }
   if (values.hotelEnabled) {
     if (!values.hotelCity.trim()) errors.hotelCity = 'Hotel city is required when tracking hotels.';

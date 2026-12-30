@@ -12,7 +12,7 @@ import {
   NotificationSection,
   RemovedOffersSection,
 } from "../../../../components/trip-form";
-import { FormProblems, focusFirstProblem } from "../../../../components/trip-form/form-problems";
+import { FormProblems, focusFirstProblem, hasUnfinishedText } from "../../../../components/trip-form/form-problems";
 import { useRevealHotelCity } from "../../../../components/trip-form/hotel-prefs-section";
 import { stayDates } from "../../../../components/trip-form/validation";
 import { useFeatures } from "../../../../context/FeaturesContext";
@@ -175,8 +175,10 @@ export default function EditTripPage({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!validate()) {
+    const unfinished = hasUnfinishedText(e.currentTarget);
+    if (!validate() || unfinished) {
       setShowProblems(true);
+      if (unfinished) setters.setFlightPrefsOpen(true);
       focusFirstProblem(e.currentTarget);
       return;
     }

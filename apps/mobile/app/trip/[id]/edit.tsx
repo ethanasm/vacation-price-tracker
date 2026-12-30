@@ -114,6 +114,7 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   returnDate: 'details',
   legs: 'details',
   tracking: 'flight',
+  airlines: 'flight',
   hotelCity: 'hotel',
   hotelCheckIn: 'hotel',
   hotelCheckOut: 'hotel',
@@ -450,6 +451,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
         departDate,
         returnDate,
         flightEnabled,
+        airlineText: flightFilters.airlineText,
         hotelEnabled,
         hotelCity,
         hotelCheckIn,
@@ -462,6 +464,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     );
     setErrors(next);
     if (!hasNoErrors(next)) {
+      if (next.airlines) setFlightExpanded(true);
       const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => firstMessage(next[key]));
       const cardY = firstField ? cardYs.current[ERROR_CARD[firstField]] : undefined;
       const firstLeg = next.legs?.findIndex(Boolean) ?? -1;
@@ -642,7 +645,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   testID="edit-trip-flight-prefs"
                   summary={flightSummary(flightFilters)}
                 >
-                  <FlightFiltersFields value={flightFilters} onChange={setFlightFilters} testIDPrefix="edit-trip" />
+                  <FlightFiltersFields value={flightFilters} onChange={(next) => { setFlightFilters(next); clearError('airlines'); }} airlineError={errors.airlines} testIDPrefix="edit-trip" />
                 </CollapsibleSection>
               )}
               {undoNoticeLine('flight')}
@@ -670,7 +673,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                   title="Hotel tracking"
                   subtitle={
                     hotelEnabled
-                      ? 'The cheapest room that fits everyone'
+                      ? 'The cheapest hotel that matches'
                       : 'Off — this trip tracks flight prices only'
                   }
                   value={hotelEnabled}

@@ -8,18 +8,20 @@ import { Button } from './button';
 /** The whole page of a trip that has no price yet (web's FirstCheck): what is happening, and what comes next. */
 export function FirstCheckPanel({
   trip,
+  history,
   trackFlights,
   checking,
   onRetry,
 }: {
   trip: Parameters<typeof firstCheckCopy>[0];
+  history: Parameters<typeof firstCheckCopy>[1];
   trackFlights: boolean;
   checking: boolean;
   onRetry: () => void;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
-  const { title, lines, canRetry } = firstCheckCopy(trip, trackFlights, checking);
+  const { title, lines, canRetry } = firstCheckCopy(trip, history, { trackFlights, checking });
   return (
     <View
       testID={checking ? 'initial-fetch-indicator' : 'first-check-empty'}

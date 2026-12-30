@@ -5,7 +5,7 @@ import { addDays, isValid as isValidDate, parseISO } from "date-fns";
 import { Button } from "../ui/button";
 import { TripDetailsSection } from "./trip-details-section";
 import { FlightPrefsSection } from "./flight-prefs-section";
-import { FormProblems, focusFirstProblem } from "./form-problems";
+import { FormProblems, focusFirstProblem, hasUnfinishedText } from "./form-problems";
 import { HotelPrefsSection } from "./hotel-prefs-section";
 import { MIN_STAR_RATING_ANY } from "./constants";
 import { validateReturnDate } from "./validation";
@@ -180,8 +180,10 @@ export function ChatTripForm({
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!validate()) {
+    const unfinished = hasUnfinishedText(e.currentTarget);
+    if (!validate() || unfinished) {
       setShowProblems(true);
+      if (unfinished) setters.setFlightPrefsOpen(true);
       focusFirstProblem(e.currentTarget);
       return;
     }

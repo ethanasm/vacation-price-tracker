@@ -14,11 +14,15 @@ test('finds an airline by name, part of a name, or code', () => {
     ['all nippon', 'NH'],
     ['pacific', 'CX'],
     ['british', 'BA'],
+    ['allegiant', 'G4'],
+    // Codes the table has no name for stay as typed, whatever name they begin.
+    ['SU', 'SU'],
+    ['no', 'NO'],
     ['ZZ', 'ZZ'],
   ]) {
     assert.equal(airlineCode(typed), code, typed);
   }
-  for (const typed of ['', '  ', 'qwerty', '12']) assert.equal(airlineCode(typed), null, typed);
+  for (const typed of ['', '  ', 'qwerty', '12', 'a', 'air', 'virgin', 'south']) assert.equal(airlineCode(typed), null, typed);
 });
 
 test('lists the best match first, leaves out picked ones, and stops at five', () => {

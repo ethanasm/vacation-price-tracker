@@ -52,6 +52,7 @@ import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
 import { FirstCheck } from "@/components/trip/first-check";
+import { noPriceYet } from "@/lib/first-check";
 import { LegRows } from "@/components/trip/leg-rows";
 import {
   arrivalDays,
@@ -1503,7 +1504,9 @@ export default function TripDetailPage({
       // The workflow raises on Skiplagged errors (and does NOT save a snapshot),
       // so we need this signal — there's no other channel that tells the UI
       // "the fetch failed" vs. "the fetch found nothing".
-      pollRefreshStatus(refreshGroupId).catch(stopRefreshSpinner);
+      // With no price yet the page says a check is running, so wait for it to end.
+      const waitMs = trip && noPriceYet(trip, priceHistory) ? INITIAL_FETCH_WINDOW_MS : undefined;
+      pollRefreshStatus(refreshGroupId, waitMs).catch(stopRefreshSpinner);
     } catch (err) {
       const specific = refreshErrorCopy(err);
       if (specific) {
@@ -1753,9 +1756,8 @@ export default function TripDetailPage({
     effectiveTotalPrice = effectiveFlightPrice + effectiveHotelPrice;
   else effectiveTotalPrice = effectiveFlightPrice ?? effectiveHotelPrice;
 
-  // No check has saved anything: one panel instead of empty prices, chart and lists.
-  const awaitingFirstPrice =
-    priceHistory.length === 0 && purchases.length === 0 && effectiveTotalPrice == null && !flightsPaused;
+  // No check has priced anything: one panel instead of empty prices, chart and lists.
+  const awaitingFirstPrice = noPriceYet(trip, priceHistory);
 
   const isActive = trip.status.toLowerCase() === "active";
 
@@ -1993,7 +1995,13 @@ export default function TripDetailPage({
             </section>
           </div>
         ) : awaitingFirstPrice ? (
-          <FirstCheck trip={trip} trackFlights={trackFlights} checking={isRefreshing} onRetry={handleRefresh} />
+          <FirstCheck
+            trip={trip}
+            history={priceHistory}
+            trackFlights={trackFlights}
+            checking={isRefreshing}
+            onRetry={handleRefresh}
+          />
         ) : (
           <div className={styles.trip}>
             {/* The picked pair's total leads the page. */}

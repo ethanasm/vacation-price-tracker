@@ -26,10 +26,13 @@ const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
 export function FlightFiltersFields({
   value,
   onChange,
+  airlineError,
   testIDPrefix,
 }: {
   value: FlightFilterForm;
   onChange: (next: FlightFilterForm) => void;
+  /** Set when saving found airline text that is no one airline. */
+  airlineError?: string;
   testIDPrefix: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -61,6 +64,7 @@ export function FlightFiltersFields({
         <AirlineField
           value={value.airlines}
           text={value.airlineText}
+          error={airlineError}
           onChange={(airlines, airlineText) => onChange({ ...value, airlines, airlineText })}
           testID={`${testIDPrefix}-airlines`}
         />

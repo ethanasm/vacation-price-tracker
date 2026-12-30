@@ -639,3 +639,15 @@ test('untrackedAlertNote: only for an alert on a side the trip does not track', 
   assert.equal(untrackedAlertNote('hotel_total', false, true), null);
   assert.equal(untrackedAlertNote('trip_total', true, false), null);
 });
+
+test('airline text that fits no one airline stops the save, only while flights are tracked', () => {
+  const values = {
+    name: 'Maui', origin: 'SFO', destination: 'OGG', isRoundTrip: false, departDate: todayIso(), returnDate: '',
+    flightEnabled: true, hotelEnabled: false, hotelCity: '',
+  };
+  const error = (extra: object) => validateTripFormFields({ ...values, ...extra }, todayIso()).airlines;
+  assert.match(error({ airlineText: 'aegean' }) ?? '', /two-letter code/);
+  assert.equal(error({ airlineText: 'united' }), undefined);
+  assert.equal(error({ airlineText: ' ' }), undefined);
+  assert.equal(error({ airlineText: 'aegean', flightEnabled: false }), undefined);
+});

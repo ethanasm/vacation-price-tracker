@@ -80,7 +80,7 @@ export function TagInput({
   const datalistId = id ? `${id}-suggestions` : "tag-suggestions";
 
   return (
-    <div className={styles.tagInput}>
+    <div className={styles.tagInput} data-unfinished={(failed && !disabled) || undefined}>
       {tags.map((tag) => (
         <span key={tag} className={styles.tag}>
           {format(tag)}
@@ -110,7 +110,7 @@ export function TagInput({
         aria-describedby={failed ? errorId : undefined}
       />
       {failed && notFound && (
-        <span id={errorId} role="alert" className={styles.notFound}>
+        <span id={errorId} role="alert" data-field-error className={styles.notFound}>
           {notFound}
         </span>
       )}

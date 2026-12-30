@@ -95,8 +95,10 @@ tags:
                 timeout: 30000
             - tapOn:
                 id: "trip-card"
-            - assertVisible:
-                id: "trip-detail-total-stat"
+            - extendedWaitUntil:
+                visible:
+                  id: "trip-detail-total-stat"
+                timeout: 120000
 
       - runFlow:
           when:

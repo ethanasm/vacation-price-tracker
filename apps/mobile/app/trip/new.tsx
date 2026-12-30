@@ -98,6 +98,7 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   returnDate: 'details',
   legs: 'details',
   tracking: 'flight',
+  airlines: 'flight',
   hotelCity: 'hotel',
   hotelCheckIn: 'hotel',
   hotelCheckOut: 'hotel',
@@ -355,6 +356,7 @@ export default function NewTripScreen(): React.JSX.Element {
         departDate,
         returnDate,
         flightEnabled,
+        airlineText: flightFilters.airlineText,
         hotelEnabled,
         hotelCity,
         hotelCheckIn,
@@ -364,6 +366,7 @@ export default function NewTripScreen(): React.JSX.Element {
     );
     setErrors(next);
     if (!hasNoErrors(next)) {
+      if (next.airlines) setFlightExpanded(true);
       const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => firstMessage(next[key]));
       const cardY = firstField ? cardYs.current[ERROR_CARD[firstField]] : undefined;
       const firstLeg = next.legs?.findIndex(Boolean) ?? -1;
@@ -572,7 +575,7 @@ export default function NewTripScreen(): React.JSX.Element {
                 testID="create-trip-flight-prefs"
                 summary={flightSummary(flightFilters)}
               >
-                <FlightFiltersFields value={flightFilters} onChange={setFlightFilters} testIDPrefix="create-trip" />
+                <FlightFiltersFields value={flightFilters} onChange={(next) => { setFlightFilters(next); clearError('airlines'); }} airlineError={errors.airlines} testIDPrefix="create-trip" />
               </CollapsibleSection>
               {errors.tracking ? (
                 <Text testID="create-trip-tracking-error" style={[styles.errorText, { color: c.stop, fontFamily: tokens.font[700], marginTop: 6 }]}>
@@ -588,7 +591,7 @@ export default function NewTripScreen(): React.JSX.Element {
                 title="Hotel tracking"
                 subtitle={
                   hotelEnabled
-                    ? 'The cheapest room that fits everyone'
+                    ? 'The cheapest hotel that matches'
                     : 'Off — this trip tracks flight prices only'
                 }
                 value={hotelEnabled}

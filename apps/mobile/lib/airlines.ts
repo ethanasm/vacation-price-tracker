@@ -65,6 +65,7 @@ export const AIRLINE_NAMES: Record<string, string> = {
   ET: "Ethiopian",
   EW: "Eurowings",
   FJ: "Fiji Airways",
+  G4: "Allegiant",
   GA: "Garuda Indonesia",
   HU: "Hainan",
   JX: "Starlux",
@@ -140,12 +141,22 @@ export function searchAirlines(text: string, picked: string[] = []): Airline[] {
     .map((found) => found.airline);
 }
 
-/** The code for a typed name or code. A two-character code no name matches is kept as typed; null otherwise. */
+export const AIRLINE_NOT_FOUND = "Pick an airline from the list, or type its two-letter code.";
+
+/**
+ * The code for a typed code or name. Two characters are a code, kept as typed even
+ * when the table has no name for it. A name has to be exact or fit one airline
+ * only: null when it fits none or several, so nobody gets an airline they didn't mean.
+ */
 export function airlineCode(text: string): string | null {
-  const best = searchAirlines(text)[0];
-  if (best) return best.code;
   const code = text.trim().toUpperCase();
-  return /^(?=.*[A-Z])[A-Z0-9]{2}$/.test(code) ? code : null;
+  if (/^(?=.*[A-Z])[A-Z0-9]{2}$/.test(code)) return code;
+  const name = plain(text);
+  if (!name) return null;
+  const exact = AIRLINES.find((airline) => plain(airline.name) === name);
+  if (exact) return exact.code;
+  const found = searchAirlines(text);
+  return found.length === 1 ? found[0].code : null;
 }
 
 /** The picked codes plus the airline still in the text field, so a name typed just before saving counts. */

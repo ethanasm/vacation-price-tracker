@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstCheckCopy } from '../first-check';
+import { firstCheckCopy, noPriceYet } from '../first-check';
 
 const TRIP = {
   status: 'active',
@@ -11,35 +11,65 @@ const TRIP = {
   notification_prefs: { email_enabled: true, notify_without_threshold: true, threshold_value: '0' },
 };
 
+const RUNNING = { trackFlights: true, checking: true };
+const ENDED = { trackFlights: true, checking: false };
+const EMPTY = { flight_price: null, hotel_price: null };
+
 test('while the first check runs, it names what is being priced', () => {
-  const copy = firstCheckCopy(TRIP, true, true);
+  const copy = firstCheckCopy(TRIP, [], RUNNING);
   assert.equal(copy.title, 'Finding prices for SFO to MUC');
   assert.equal(copy.lines[1], 'After that, we check every day and tell you when the price drops.');
   assert.equal(copy.canRetry, false);
-  assert.equal(firstCheckCopy(TRIP, false, true).title, 'Finding prices for hotels in Munich');
-  assert.equal(firstCheckCopy({ ...TRIP, hotel_prefs: null }, false, true).title, 'Finding prices for hotels in MUC');
+  assert.equal(firstCheckCopy(TRIP, [], { ...RUNNING, trackFlights: false }).title, 'Finding prices for hotels in Munich');
+  assert.equal(firstCheckCopy({ ...TRIP, hotel_prefs: null }, [], { ...RUNNING, trackFlights: false }).title, 'Finding prices for hotels in MUC');
   const legs = [
     { origin: 'SFO', destination: 'MUC' },
     { origin: 'MUC', destination: 'VIE' },
     { origin: 'VIE', destination: 'BOS' },
   ];
-  assert.equal(firstCheckCopy({ ...TRIP, legs }, true, true).title, 'Finding prices for SFO to MUC to VIE to BOS');
+  assert.equal(firstCheckCopy({ ...TRIP, legs }, [], RUNNING).title, 'Finding prices for SFO to MUC to VIE to BOS');
 });
 
 test('the promise matches the alert', () => {
   const line = (prefs: typeof TRIP.notification_prefs | null) =>
-    firstCheckCopy({ ...TRIP, notification_prefs: prefs }, true, true).lines[1];
+    firstCheckCopy({ ...TRIP, notification_prefs: prefs }, [], RUNNING).lines[1];
   assert.match(
     line({ email_enabled: true, notify_without_threshold: false, threshold_value: '1500.00' }),
     /when the price is \$1,500 or less/,
+  );
+  assert.match(
+    line({ email_enabled: true, notify_without_threshold: false, threshold_value: '1500.50' }),
+    /\$1,500\.50 or less/,
   );
   assert.equal(line({ ...TRIP.notification_prefs, email_enabled: false }), 'After that, we check every day.');
   assert.equal(line(null), 'After that, we check every day.');
 });
 
-test('with nothing found it offers another check, unless tracking is paused', () => {
-  assert.equal(firstCheckCopy(TRIP, true, false).canRetry, true);
-  const paused = firstCheckCopy({ ...TRIP, status: 'PAUSED' }, true, false);
-  assert.equal(paused.canRetry, false);
-  assert.match(paused.lines[0], /paused/);
+test('after a check ends, it says whether nothing fit or the check broke', () => {
+  assert.match(firstCheckCopy(TRIP, [EMPTY], ENDED).lines[0], /Nothing we found fits/);
+  assert.match(firstCheckCopy(TRIP, [], ENDED).lines[0], /didn't finish/);
+  assert.match(firstCheckCopy({ ...TRIP, tickets: [{ status: 'failed' }] }, [EMPTY], ENDED).lines[0], /didn't finish/);
+  assert.match(firstCheckCopy({ ...TRIP, status: 'PAUSED' }, [], ENDED).lines[0], /next daily check/);
+});
+
+test('it offers another check only once the server would take it', () => {
+  const now = Date.parse('2027-05-01T12:00:00Z');
+  const at = (created_at: string) => firstCheckCopy({ ...TRIP, created_at }, [], { ...ENDED, now }).canRetry;
+  assert.equal(at('2027-05-01T11:45:00Z'), false);
+  assert.equal(at('2027-05-01T11:30:00Z'), true);
+  assert.equal(firstCheckCopy(TRIP, [], ENDED).canRetry, true);
+  assert.equal(firstCheckCopy({ ...TRIP, status: 'PAUSED' }, [], ENDED).canRetry, false);
+});
+
+test('a trip is unpriced until a check has a price, a purchase, or something to say about a flight', () => {
+  assert.equal(noPriceYet(TRIP, []), true);
+  assert.equal(noPriceYet(TRIP, [EMPTY]), true);
+  assert.equal(noPriceYet({ ...TRIP, tickets: [{ status: 'failed', price: null }] }, [EMPTY]), true);
+  assert.equal(noPriceYet(TRIP, [EMPTY, { flight_price: null, hotel_price: '900.00' }]), false);
+  assert.equal(noPriceYet({ ...TRIP, purchases: [{}] }, []), false);
+  assert.equal(noPriceYet({ ...TRIP, flights_paused: true }, []), false);
+  assert.equal(noPriceYet({ ...TRIP, current_hotel_price: '900.00' }, []), false);
+  for (const status of ['no_fare', 'pick_not_found']) {
+    assert.equal(noPriceYet({ ...TRIP, tickets: [{ status, price: null }] }, [EMPTY]), false, status);
+  }
 });

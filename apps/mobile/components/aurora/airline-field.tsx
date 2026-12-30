@@ -1,22 +1,21 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
-import { airlineCode, searchAirlines } from '@/lib/airlines';
+import { AIRLINE_NOT_FOUND, airlineCode, searchAirlines } from '@/lib/airlines';
 import { airlineName } from '@/lib/aurora';
 import { X } from '@/lib/icons';
 import { FormField } from './form-field';
 
-const NOT_FOUND = 'No airline by that name. Try its two-letter code.';
-
 /**
  * Airlines picked by name. Matches list under the field in normal flow, as in
  * AirportField, so they stay in the accessibility tree on Android. Text left in
- * the field counts too: Done or leaving the field adds the best match, as on web.
+ * the field counts too: Done or leaving the field adds an airline it can only be, as on web.
  */
 export function AirlineField({
   value,
   text,
   onChange,
+  error,
   testID,
 }: {
   /** Two-letter codes. */
@@ -24,6 +23,7 @@ export function AirlineField({
   /** What is typed and not yet added. The form holds it, so saving can add it (withTypedAirline). */
   text: string;
   onChange: (codes: string[], text: string) => void;
+  error?: string;
   testID: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -61,7 +61,7 @@ export function AirlineField({
         returnKeyType="done"
         placeholder={value.length > 0 ? 'Add another' : 'Any airline'}
         autoCapitalize="words"
-        error={failed ? NOT_FOUND : null}
+        error={failed ? AIRLINE_NOT_FOUND : error}
         testID={testID}
       />
       {found.length > 0 ? (

@@ -9,16 +9,18 @@ import styles from "./first-check.module.css";
 /** The whole page of a trip that has no price yet: what is happening, and what comes next. */
 export function FirstCheck({
   trip,
+  history,
   trackFlights,
   checking,
   onRetry,
 }: Readonly<{
   trip: Parameters<typeof firstCheckCopy>[0];
+  history: Parameters<typeof firstCheckCopy>[1];
   trackFlights: boolean;
   checking: boolean;
   onRetry: () => void;
 }>) {
-  const { title, lines, canRetry } = firstCheckCopy(trip, trackFlights, checking);
+  const { title, lines, canRetry } = firstCheckCopy(trip, history, { trackFlights, checking });
   return (
     <section className={styles.panel} data-testid="first-check" aria-busy={checking}>
       <Pictogram icon={Search} />

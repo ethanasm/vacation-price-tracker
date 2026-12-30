@@ -15,7 +15,7 @@ import type { Purchase } from "../../lib/api";
 import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
 import { trackingBadge } from "./tracking-badge";
-import { AIRLINE_NAMES, airlineCode } from "../../lib/airlines";
+import { AIRLINE_NAMES, AIRLINE_NOT_FOUND, airlineCode } from "../../lib/airlines";
 import { getAirlineName } from "../../lib/format";
 import { flightSummary } from "../../lib/trip-filters";
 import { TagInput } from "./tag-input";
@@ -177,7 +177,7 @@ export function FlightPrefsSection({
               suggestions={AIRLINE_SUGGESTIONS}
               parse={airlineCode}
               format={getAirlineName}
-              notFound="No airline by that name. Try its two-letter code."
+              notFound={AIRLINE_NOT_FOUND}
               id="airlines"
               disabled={disabled}
             />
