@@ -6,7 +6,8 @@ import { Button } from './button';
 import { Pictogram } from './pictogram';
 import { TripInsightRows } from './trip-insight-card';
 import { useTheme } from '@/lib/theme';
-import { formatMoneyString, isRefreshStale } from '@/lib/aurora';
+import { alertListLine } from '@/lib/alert-line';
+import { formatMoneyString, isRefreshStale, parsePrice } from '@/lib/aurora';
 import { routeLine } from '@/lib/leg-board';
 import type { TripInsight, TripSummary } from '@/lib/api/client';
 import type { TripRowLayout } from '@/lib/layout/trips-layout';
@@ -85,6 +86,14 @@ export function TripCard({
     : trip.total_price != null
       ? formatMoneyString(trip.total_price)
       : '—';
+  const alertLine =
+    booked || trip.status === 'expired'
+      ? null
+      : alertListLine(trip.alert, {
+          total: parsePrice(trip.total_price),
+          flight: parsePrice(trip.current_flight_price),
+          hotel: parsePrice(trip.current_hotel_price),
+        });
   const line = layout === 'line';
 
   const codes = (
@@ -120,6 +129,17 @@ export function TripCard({
       {total}
     </Text>
   );
+  const alertText = alertLine ? (
+    <Text
+      testID="trip-card-alert"
+      style={[
+        styles.alert,
+        { color: alertLine.reached ? c.go : c.muted, fontFamily: tokens.font[alertLine.reached ? 700 : 600] },
+      ]}
+    >
+      {alertLine.text}
+    </Text>
+  ) : null;
   const actions = onActions ? (
     <Button
       label="Actions"
@@ -152,7 +172,10 @@ export function TripCard({
             {nameAndChips}
             {dates}
           </View>
-          {totalText}
+          <View style={styles.totalLine}>
+            {totalText}
+            {alertText}
+          </View>
         </>
       ) : (
         <>
@@ -160,6 +183,7 @@ export function TripCard({
             {codes}
             {totalText}
           </View>
+          {alertText ? <View style={styles.alertStacked}>{alertText}</View> : null}
           {nameAndChips}
           {/* Leaves room for the Actions button, drawn over this row's end. */}
           <View style={[styles.datesRow, actions ? styles.datesRowWithActions : null]}>{dates}</View>
@@ -222,5 +246,8 @@ const styles = StyleSheet.create({
   datesRow: { minHeight: 20, justifyContent: 'center' },
   datesRowWithActions: { minHeight: 44, paddingRight: ACTIONS_ROOM },
   total: { flexShrink: 0, fontSize: 20, letterSpacing: -0.2, textAlign: 'right' },
+  totalLine: { flexShrink: 0, alignItems: 'flex-end', gap: 2 },
+  alert: { fontSize: 13, textAlign: 'right' },
+  alertStacked: { alignItems: 'flex-end', marginTop: -4 },
   actionsStacked: { position: 'absolute', right: 0, bottom: 0 },
 });

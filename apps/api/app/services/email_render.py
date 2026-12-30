@@ -42,8 +42,8 @@ class DigestTrip(TypedDict):
     threshold_value: Decimal | None
     threshold_label: str
     trip_url: str
-    # Why a converted threshold applies (a side of the trip is bought),
-    # rendered verbatim under the threshold line.
+    # What moved the total, or why a converted threshold applies (a side of the
+    # trip is bought): rendered verbatim under the threshold line.
     threshold_note: NotRequired[str | None]
 
 

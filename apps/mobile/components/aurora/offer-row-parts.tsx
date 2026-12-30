@@ -30,6 +30,15 @@ export function PickTag(): React.JSX.Element {
   );
 }
 
+export function CheapestTag(): React.JSX.Element {
+  const { tokens } = useTheme();
+  return (
+    <View style={[styles.tag, { borderWidth: 2, borderColor: tokens.color.line, borderRadius: tokens.radius.tag }]}>
+      <Text style={{ color: tokens.color.ink, fontFamily: tokens.font[800], fontSize: 12.5 }}>Cheapest</Text>
+    </View>
+  );
+}
+
 /** "Details" / "Hide" with a chevron: part of the row's press target, not its own button. */
 export function DetailsCue({ expanded }: { expanded: boolean }): React.JSX.Element {
   const { tokens } = useTheme();

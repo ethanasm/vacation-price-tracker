@@ -101,8 +101,11 @@ def _digest(payload: object) -> str:
 
 
 def removed_digest(exclusions: Exclusions) -> str:
-    """A hash of a trip's removed offers (not its purchases), naming its price memo."""
-    return _digest({"flights": sorted(exclusions.flights), "hotels": sorted(exclusions.hotels)})
+    """A hash of a trip's removed offers and picked hotel (not its purchases), naming its price memo."""
+    parts: dict[str, object] = {"flights": sorted(exclusions.flights), "hotels": sorted(exclusions.hotels)}
+    if exclusions.picked_hotel is not None:
+        parts["picked_hotel"] = exclusions.picked_hotel.key
+    return _digest(parts)
 
 
 # --- The price memo ------------------------------------------------------------
@@ -153,7 +156,7 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
 
 
 def _removed_only(exclusions: Exclusions) -> Exclusions:
-    return Exclusions(flights=exclusions.flights, hotels=exclusions.hotels)
+    return Exclusions(flights=exclusions.flights, hotels=exclusions.hotels, picked_hotel=exclusions.picked_hotel)
 
 
 async def side_points(

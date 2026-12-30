@@ -5,6 +5,7 @@ import { useTheme } from '@/lib/theme';
 import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
 import { formatShortDate } from '@/lib/pair-verdict';
 import {
+  arrivalDays,
   carrierNames,
   fareText,
   listNote,
@@ -72,9 +73,14 @@ function stopsText(stops: number, airports: string[] = []): string {
   return `${stops} stop${stops === 1 ? '' : 's'}${where}`;
 }
 
+/** The arrival time, with "+1" when it lands on another day. */
+function arrivalText(departure: string, arrival: string): string {
+  return [clockLabel(arrival), arrivalDays(departure, arrival)].filter(Boolean).join(' ');
+}
+
 function timesText(option: Pick<LegOption, 'departure_time' | 'arrival_time'>): string | null {
   if (!option.departure_time || !option.arrival_time) return null;
-  return `${clockLabel(option.departure_time)} to ${clockLabel(option.arrival_time)}`;
+  return `${clockLabel(option.departure_time)} to ${arrivalText(option.departure_time, option.arrival_time)}`;
 }
 
 /** Keeps a piece of the flight line whole: the line wraps between pieces, never inside a time. */
@@ -478,7 +484,7 @@ export function LegRows({
                               <View style={styles.optionTop}>
                                 <Text style={[styles.body, strong]}>
                                   {option.departure_time && option.arrival_time
-                                    ? `${keepWhole(clockLabel(option.departure_time))} to ${keepWhole(clockLabel(option.arrival_time))}`
+                                    ? `${keepWhole(clockLabel(option.departure_time))} to ${keepWhole(arrivalText(option.departure_time, option.arrival_time))}`
                                     : option.label}
                                 </Text>
                                 {picked ? <PickTag /> : null}

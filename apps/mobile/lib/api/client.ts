@@ -98,6 +98,8 @@ export interface ApiClient {
   getMe(): Promise<UserResponse>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
   getFeatures(): Promise<{ multi_city_trips: boolean }>;
+  /** Save the hotel the trip is priced by (an offer's stable_key), or null to track the cheapest. */
+  pickHotel(tripId: string, key: string | null): Promise<TripDetailResponse>;
   pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse>;
   setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse>;
   /** Start filling a multi-city leg's board in the background (202); poll getTrip for it. */
@@ -456,6 +458,15 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         method: 'GET',
         headers: buildHeaders(),
       });
+    },
+
+    async pickHotel(tripId, key) {
+      const env = await requestJson<Envelope<TripDetailResponse>>(`/v1/trips/${encodeURIComponent(tripId)}/hotel-pick`, {
+        method: 'PUT',
+        headers: buildHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ key }),
+      });
+      return env.data;
     },
 
     async pickFlight(tripId, legId, key) {

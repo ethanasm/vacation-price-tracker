@@ -1,6 +1,6 @@
 import {
   flightSeries,
-  heroLabel,
+  allFlightsPicked,
   isPricing,
   groupingAction,
   separatedLeg,
@@ -145,12 +145,11 @@ test("routeChain", () => {
   expect(routeChain([])).toEqual([]);
 });
 
-test("heroLabel", () => {
+test("allFlightsPicked", () => {
   const picked = leg({ picked_key: "k" });
-  expect(heroLabel([picked, picked], true)).toBe("Your pick, flights and hotel");
-  expect(heroLabel([picked, leg()], true)).toBe("Cheapest right now, flights and hotel");
-  expect(heroLabel([picked], false)).toBe("Your pick, flights");
-  expect(heroLabel([], false)).toBe("Cheapest right now, flights");
+  expect(allFlightsPicked([picked, picked])).toBe(true);
+  expect(allFlightsPicked([picked, leg()])).toBe(false);
+  expect(allFlightsPicked([])).toBe(false);
 });
 
 test("flightSeries keeps every check with the trip's key, across a gap", () => {

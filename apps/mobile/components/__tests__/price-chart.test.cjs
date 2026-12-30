@@ -59,7 +59,7 @@ describe('PriceChart (flights-only)', () => {
     assert.ok(labels.includes('Flight (min)'));
     assert.ok(labels.includes('UA670 / UA702'));
     assert.ok(!labels.includes('Total'));
-    assert.ok(!labels.includes('Hotel (min)'));
+    assert.ok(!labels.includes('Cheapest hotel'));
   });
 
   it('scales the y-axis to the data instead of the fixed $0–$1000 window', () => {
@@ -180,14 +180,13 @@ describe('PriceChart (hotel-tracking)', () => {
     ...p,
     hotel: 400,
     total: p.minFlight + 400,
-    selectedHotel: 450,
   }));
   const el = React.createElement(PriceChart, {
     points: hotelPoints,
     nowLabel: 'Now $712',
     showHotel: true,
     selectedFlightLabel: 'UA670 / UA702',
-    selectedHotelLabel: 'Riverhouse',
+    hotelLabel: 'Riverhouse',
   });
 
   it('draws the total only in the Total view (decided in the redesign)', () => {
@@ -199,7 +198,7 @@ describe('PriceChart (hotel-tracking)', () => {
   it('legend names the Total alone', () => {
     const labels = texts(render(el));
     assert.ok(labels.includes('Total'));
-    assert.ok(!labels.includes('Hotel (min)'));
+    assert.ok(!labels.includes('Cheapest hotel'));
     assert.ok(!labels.includes('Riverhouse'));
     assert.ok(!labels.includes('UA670 / UA702'));
   });
@@ -290,9 +289,9 @@ describe('PriceChart day dots and provider', () => {
 
 describe('PriceChart (views)', () => {
   const rows = [
-    { day: '2026-12-01', label: 'Dec 1', total: 900, hotel: 500, minFlight: 400, selectedFlight: 410, selectedHotel: 505 },
-    { day: '2026-12-02', label: 'Dec 2', total: 880, hotel: 490, minFlight: 390, selectedFlight: 400, selectedHotel: 500 },
-    { label: 'Now', total: 880, hotel: 490, minFlight: 390, selectedFlight: 400, selectedHotel: 500 },
+    { day: '2026-12-01', label: 'Dec 1', total: 900, hotel: 505, minFlight: 400, selectedFlight: 410 },
+    { day: '2026-12-02', label: 'Dec 2', total: 880, hotel: 500, minFlight: 390, selectedFlight: 400 },
+    { label: 'Now', total: 880, hotel: 500, minFlight: 390, selectedFlight: 400 },
   ];
   const insights = {
     typical_low: 350,
@@ -310,7 +309,7 @@ describe('PriceChart (views)', () => {
     assert.ok(labels.includes('Route history (Google)'));
     assert.ok(labels.includes('Route typical range'));
     assert.ok(!labels.includes('Total'));
-    assert.ok(!labels.includes('Hotel (min)'));
+    assert.ok(!labels.includes('Cheapest hotel'));
   });
 
   it('keeps Google route history separate: the dotted path has no vertex at the first tracked row', () => {
@@ -334,11 +333,11 @@ describe('PriceChart (views)', () => {
   it('scrub popup lists only the active view series', () => {
     // Points (flight view): 2 Google rows, Dec 1, Dec 2, Now; locationX 300 snaps to a tracked row.
     const flight = scrub('flight', 300);
-    assert.ok(flight.includes('Flight (min)') && !flight.includes('Hotel (min)') && !flight.includes('Total'));
+    assert.ok(flight.includes('Flight (min)') && !flight.includes('Cheapest hotel') && !flight.includes('Total'));
     const hotel = scrub('hotel', 300);
-    assert.ok(hotel.includes('Hotel (min)') && !hotel.includes('Flight (min)'));
+    assert.ok(hotel.includes('Cheapest hotel') && !hotel.includes('Flight (min)'));
     const total = scrub('total', 300);
-    assert.ok(total.includes('Total') && !total.includes('Flight (min)') && !total.includes('Hotel (min)'));
+    assert.ok(total.includes('Total') && !total.includes('Flight (min)') && !total.includes('Cheapest hotel'));
   });
 
   it('total view ignores route insights and plots the total only', () => {
@@ -346,12 +345,12 @@ describe('PriceChart (views)', () => {
     assert.equal(r.root.findAllByType('svg-rect').length, 0);
     assert.equal(paths(r).filter((p) => p.props.strokeDasharray === '1 4').length, 0);
     const labels = texts(r);
-    assert.ok(labels.includes('Total') && !labels.includes('Flight (min)') && !labels.includes('Hotel (min)'));
+    assert.ok(labels.includes('Total') && !labels.includes('Flight (min)') && !labels.includes('Cheapest hotel'));
   });
 
   it('hotel view plots only the hotel series', () => {
     const labels = texts(render(make('hotel')));
-    assert.ok(labels.includes('Hotel (min)'));
+    assert.ok(labels.includes('Cheapest hotel'));
     assert.ok(!labels.includes('Flight (min)') && !labels.includes('Total'));
   });
 });

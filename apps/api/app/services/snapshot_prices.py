@@ -9,7 +9,8 @@ are not rewritten; they are corrected here, at read time.
 
 The same goes for offers a user removed from a trip's tracking: pass the
 trip's :class:`Exclusions` and a side whose removed offer is in the snapshot is
-priced from the offers that remain. A side the user bought is absent: no price,
+priced from the offers that remain. A picked hotel prices the hotel side by
+itself. A side the user bought is absent: no price,
 and the total is what remains.
 """
 
@@ -112,6 +113,10 @@ def snapshot_prices(
     ``parse_snapshot_offers(snapshot.raw_data)`` passes it as ``parsed`` so it
     isn't parsed again.
 
+    A picked hotel is the hotel side's price in every snapshot. One that does not
+    list it has no hotel price and no total: the cheapest hotel, or the flights
+    alone, would read as a move in the price of what the user picked.
+
     A side the user bought is absent: its price is None, whatever the snapshot
     holds, and the total is the sum of the sides that remain (None when none
     do). A purchase alone needs no parse.
@@ -120,13 +125,19 @@ def snapshot_prices(
     if not exclusions:
         return flight, hotel, total
     recomputed = False
-    if exclusions.flights or exclusions.hotels:
+    unlisted = False
+    if exclusions.flights or exclusions.hotels or exclusions.picked_hotel:
         flight_offers, hotel_offers = parsed if parsed is not None else parse_snapshot_offers(snapshot.raw_data)
         if _touches(flight_offers, exclusions.flights):
             flight = _min_to_cents(o.price for o in filter_offers(flight_offers, exclusions.flights))
             recomputed = True
         if _touches(hotel_offers, exclusions.hotels):
             hotel = _min_to_cents(o.price for o in filter_offers(hotel_offers, exclusions.hotels))
+            recomputed = True
+        if exclusions.picked_hotel is not None and exclusions.bought_kind("hotel") is None:
+            key = exclusions.picked_hotel.key
+            hotel = _min_to_cents(o.price for o in hotel_offers if o.stable_key == key)
+            unlisted = hotel is None
             recomputed = True
     if exclusions.bought_kind("flight") is not None:
         flight = None
@@ -136,4 +147,6 @@ def snapshot_prices(
         recomputed = True
     if not recomputed:
         return flight, hotel, total
+    if unlisted:
+        return flight, None, None
     return flight, hotel, _total(flight, hotel)

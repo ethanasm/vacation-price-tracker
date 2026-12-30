@@ -36,16 +36,14 @@ const ALL = list([F_CHEAP, F_MID, F_DEAR], [H_CHEAP, H_DEAR]);
 const EMPTY: Selection = {
   selectedFlightId: null,
   expandedFlightId: null,
-  selectedHotelId: null,
   expandedHotelId: null,
 };
 
 describe('carrySelection', () => {
-  it('picks the cheapest of each side when nothing is picked yet', () => {
+  it('picks the cheapest flight when nothing is picked yet', () => {
     assert.deepEqual(carrySelection(EMPTY, list([], []), list([F_DEAR, F_CHEAP], [H_DEAR, H_CHEAP])), {
       selectedFlightId: 'f-cheap',
       expandedFlightId: null,
-      selectedHotelId: 'h-cheap',
       expandedHotelId: null,
     });
   });
@@ -54,38 +52,33 @@ describe('carrySelection', () => {
     const prev: Selection = {
       selectedFlightId: 'f-dear',
       expandedFlightId: 'f-dear',
-      selectedHotelId: 'h-dear',
       expandedHotelId: 'h-dear',
     };
     assert.deepEqual(carrySelection(prev, ALL, list([F_CHEAP, F_DEAR], [H_CHEAP, H_DEAR])), prev);
   });
 
-  it('moves a removed flight pick to the next cheapest and keeps the hotel pick', () => {
+  it('moves a removed flight pick to the next cheapest', () => {
     const prev: Selection = {
       selectedFlightId: 'f-cheap',
       expandedFlightId: 'f-cheap',
-      selectedHotelId: 'h-dear',
       expandedHotelId: null,
     };
     assert.deepEqual(carrySelection(prev, ALL, list([F_DEAR, F_MID], [H_CHEAP, H_DEAR])), {
       selectedFlightId: 'f-mid',
       expandedFlightId: null,
-      selectedHotelId: 'h-dear',
       expandedHotelId: null,
     });
   });
 
-  it('removing a hotel never resets the picked flight', () => {
+  it('removing a hotel closes its row and never resets the picked flight', () => {
     const prev: Selection = {
       selectedFlightId: 'f-dear',
       expandedFlightId: null,
-      selectedHotelId: 'h-cheap',
       expandedHotelId: 'h-cheap',
     };
     assert.deepEqual(carrySelection(prev, ALL, list([F_CHEAP, F_DEAR], [H_DEAR])), {
       selectedFlightId: 'f-dear',
       expandedFlightId: null,
-      selectedHotelId: 'h-dear',
       expandedHotelId: null,
     });
   });
@@ -94,13 +87,11 @@ describe('carrySelection', () => {
     const prev: Selection = {
       selectedFlightId: 'f-cheap',
       expandedFlightId: 'f-cheap',
-      selectedHotelId: 'h-cheap',
       expandedHotelId: null,
     };
     assert.deepEqual(carrySelection(prev, ALL, list([], [H_CHEAP])), {
       selectedFlightId: null,
       expandedFlightId: null,
-      selectedHotelId: 'h-cheap',
       expandedHotelId: null,
     });
   });
@@ -109,7 +100,6 @@ describe('carrySelection', () => {
     const prev: Selection = {
       selectedFlightId: 'f-mid',
       expandedFlightId: null,
-      selectedHotelId: 'h-cheap',
       expandedHotelId: 'h-cheap',
     };
     assert.equal(carrySelection(prev, ALL, list([F_CHEAP, F_MID], [H_CHEAP])), prev);
@@ -123,11 +113,10 @@ describe('carrySelection', () => {
       [flight('0', '90', '999'), flight('1', '120', '670'), flight('2', '210', '702')],
       [hotel('0', '450', 'Spa'), hotel('1', '380', 'Lodge')],
     );
-    const prev: Selection = { selectedFlightId: '1', expandedFlightId: '1', selectedHotelId: '1', expandedHotelId: null };
+    const prev: Selection = { selectedFlightId: '1', expandedFlightId: '1', expandedHotelId: null };
     assert.deepEqual(carrySelection(prev, before, after), {
       selectedFlightId: '2', // UA702 moved from "1" to "2"
       expandedFlightId: '2',
-      selectedHotelId: '0', // Spa moved from "1" to "0"
       expandedHotelId: null,
     });
   });
@@ -135,11 +124,10 @@ describe('carrySelection', () => {
   it('falls back to the cheapest when the picked itinerary is gone, even though its id is reused', () => {
     const before = list([flight('0', '100', '670'), flight('1', '200', '702')], [hotel('0', '400', 'Inn')]);
     const after = list([flight('0', '180', '801'), flight('1', '250', '802')], [hotel('0', '400', 'Inn')]);
-    const prev: Selection = { selectedFlightId: '1', expandedFlightId: '1', selectedHotelId: '0', expandedHotelId: null };
+    const prev: Selection = { selectedFlightId: '1', expandedFlightId: '1', expandedHotelId: null };
     assert.deepEqual(carrySelection(prev, before, after), {
       selectedFlightId: '0', // the cheapest (UA801); "1" is now UA802, not the picked UA702
       expandedFlightId: null, // UA702 is no longer listed
-      selectedHotelId: '0',
       expandedHotelId: null,
     });
   });
@@ -147,11 +135,10 @@ describe('carrySelection', () => {
   it('keeps the pick when the same itinerary comes back under a new id', () => {
     const before = list([flight('k-1', '100', '670'), flight('k-2', '200', '702')], [hotel('a', '400', 'Inn')]);
     const after = list([flight('k-9', '90', '670'), flight('k-8', '210', '702')], [hotel('b', '380', 'Inn')]);
-    const prev: Selection = { selectedFlightId: 'k-2', expandedFlightId: null, selectedHotelId: 'a', expandedHotelId: 'a' };
+    const prev: Selection = { selectedFlightId: 'k-2', expandedFlightId: null, expandedHotelId: 'a' };
     assert.deepEqual(carrySelection(prev, before, after), {
       selectedFlightId: 'k-8',
       expandedFlightId: null,
-      selectedHotelId: 'b',
       expandedHotelId: 'b',
     });
   });
@@ -159,7 +146,7 @@ describe('carrySelection', () => {
   it('prefers the same id among offers that share a stable key', () => {
     const twinA = flight('a', '100', '670');
     const twinB = flight('b', '120', '670');
-    const prev: Selection = { selectedFlightId: 'b', expandedFlightId: null, selectedHotelId: null, expandedHotelId: null };
+    const prev: Selection = { selectedFlightId: 'b', expandedFlightId: null, expandedHotelId: null };
     const s = carrySelection(prev, list([twinA, twinB, F_DEAR], []), list([twinA, twinB], []));
     assert.equal(s.selectedFlightId, 'b');
   });
@@ -171,7 +158,7 @@ describe('offerSelectionReducer', () => {
     assert.equal(s.selectedFlightId, 'f-mid');
     assert.equal(s.expandedFlightId, 'f-mid');
     const h = offerSelectionReducer(s, { kind: 'hotel', id: 'h-dear' });
-    assert.equal(h.selectedHotelId, 'h-dear');
+    assert.equal(h.expandedHotelId, 'h-dear');
     assert.equal(h.selectedFlightId, 'f-mid');
   });
 
@@ -179,13 +166,11 @@ describe('offerSelectionReducer', () => {
     const prev: Selection = {
       selectedFlightId: 'f-cheap',
       expandedFlightId: 'f-cheap',
-      selectedHotelId: 'h-dear',
       expandedHotelId: null,
     };
     const s = offerSelectionReducer(prev, { kind: 'offers', before: ALL, after: list([F_MID, F_DEAR], [H_DEAR]) });
     assert.equal(s.selectedFlightId, 'f-mid');
     assert.equal(s.expandedFlightId, null);
-    assert.equal(s.selectedHotelId, 'h-dear');
   });
 });
 

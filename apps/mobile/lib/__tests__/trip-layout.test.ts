@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import type { Purchase } from '../api/client';
 import { nothingLeftToTrack } from '../purchases';
 import {
-  pickLabel,
   sideRowCount,
   tripDateRange,
   tripFacts,
@@ -162,13 +161,6 @@ describe('trip band facts', () => {
       tripFacts({ depart_date: '2027-05-04', return_date: '2027-05-18', adults: 1, legs: [legs[0], { origin: 'NRT', destination: 'SFO' }] }),
       ['May 4 to 18', '14 nights', '1 adult'],
     );
-  });
-
-  it('names the tracked sides in the pick label', () => {
-    assert.equal(pickLabel(true, true), 'Your pick, flights and hotel');
-    assert.equal(pickLabel(true, false), 'Your pick, flights');
-    assert.equal(pickLabel(false, true), 'Your pick, hotel');
-    assert.equal(pickLabel(false, false), 'Your pick');
   });
 
   it('treats a missing trip as tracking flights', () => {

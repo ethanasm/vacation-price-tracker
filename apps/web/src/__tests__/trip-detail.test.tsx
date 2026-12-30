@@ -178,6 +178,7 @@ const mockUpdateStatus = jest.fn();
 const mockDelete = jest.fn();
 const mockRefresh = jest.fn();
 const mockGetRefreshStatus = jest.fn();
+const mockPickHotel = jest.fn();
 
 jest.mock("@/lib/api", () => ({
   api: {
@@ -186,6 +187,7 @@ jest.mock("@/lib/api", () => ({
       updateStatus: (...args: unknown[]) => mockUpdateStatus(...args),
       delete: (...args: unknown[]) => mockDelete(...args),
       refresh: (...args: unknown[]) => mockRefresh(...args),
+      pickHotel: (...args: unknown[]) => mockPickHotel(...args),
       getRefreshStatus: (...args: unknown[]) => mockGetRefreshStatus(...args),
     },
   },
@@ -322,6 +324,7 @@ describe("TripDetailPage", () => {
     mockDelete.mockReset();
     mockRefresh.mockReset();
     mockGetRefreshStatus.mockReset();
+    mockPickHotel.mockReset();
     // Default: refresh-status polling reports completion so tests that don't
     // care about polling don't hang waiting for the 60s deadline.
     mockGetRefreshStatus.mockResolvedValue({
@@ -496,30 +499,78 @@ describe("TripDetailPage", () => {
       });
     });
 
-    it("allows selecting a hotel and updates selection state", async () => {
-      const user = userEvent.setup();
+    describe("picking a hotel", () => {
+      const [cur, prev] = basePriceHistory;
+      const city = { ...cur.hotel_offers[0], stable_key: "h1:city hotel" };
+      const dear = { ...city, id: "h9", name: "Grand Plaza", price: "900.00", stable_key: "h1:grand plaza" };
+      const history = [
+        { ...cur, hotel_offers: [city, dear] },
+        { ...prev, hotel_offers: [city] },
+      ];
+      const pick = { key: "h1:grand plaza", name: "Grand Plaza" };
 
-      await act(async () => {
-        render(<TestWrapper tripId="test-trip" />);
+      async function openHotels(trip: Record<string, unknown> = baseTripData, checks: unknown[] = history) {
+        const user = userEvent.setup();
+        mockGetDetails.mockResolvedValue({ data: { trip, price_history: checks } });
+        await act(async () => {
+          render(<TestWrapper tripId="test-trip" />);
+        });
+        await user.click(await screen.findByRole("button", { name: /^Hotels$/ }));
+        return user;
+      }
+
+      it("tags the cheapest and picks nothing until a tap", async () => {
+        await openHotels();
+        const row = screen.getByRole("radio", { name: /City Hotel/ });
+        expect(row).toHaveAttribute("aria-checked", "false");
+        expect(within(row).getByText("Cheapest")).toBeInTheDocument();
+        expect(screen.queryByTestId("hotel-track-cheapest")).not.toBeInTheDocument();
       });
 
-      await waitFor(() => {
-        expect(screen.getByRole("button", { name: /^Hotels$/ })).toBeInTheDocument();
+      it("shows a pick and its total before the server answers, then saves it", async () => {
+        let answer: (value: unknown) => void = () => {};
+        mockPickHotel.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+        const user = await openHotels();
+
+        await user.click(screen.getByRole("radio", { name: /Grand Plaza/ }));
+
+        expect(mockPickHotel).toHaveBeenCalledWith("test-trip", "h1:grand plaza");
+        expect(screen.getByRole("radio", { name: /Grand Plaza/ })).toHaveAttribute("aria-checked", "true");
+        // The flight's $250 and the picked hotel's $900.
+        expect(screen.getByTestId("trip-total")).toHaveTextContent("$1150");
+        expect(screen.getByText("Cheapest flights, your hotel")).toBeInTheDocument();
+
+        await act(async () => answer({ trip: { ...baseTripData, picked_hotel: pick }, price_history: history }));
+        expect(screen.getByRole("radio", { name: /Grand Plaza/ })).toHaveAttribute("aria-checked", "true");
+        expect(mockGetDetails).toHaveBeenCalledTimes(1);
       });
-      await user.click(screen.getByRole("button", { name: /^Hotels$/ }));
 
-      await waitFor(() => {
-        expect(screen.getAllByText("City Hotel").length).toBeGreaterThanOrEqual(1);
+      it("goes back to what the server has when the save fails", async () => {
+        mockPickHotel.mockRejectedValue(new ApiError(409, "Conflict", "This trip's hotel is already booked."));
+        const user = await openHotels();
+        await user.click(screen.getByRole("radio", { name: /Grand Plaza/ }));
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This trip's hotel is already booked."));
+        await waitFor(() =>
+          expect(screen.getByRole("radio", { name: /Grand Plaza/ })).toHaveAttribute("aria-checked", "false"),
+        );
       });
 
-      // Click on a hotel to select it - this covers the onSelectHotel callback.
-      // Hotel rows are now radio controls (single-select).
-      const hotelButton = screen.getByRole("radio", { name: /City Hotel/ });
-      await user.click(hotelButton);
+      it("tracks the cheapest again", async () => {
+        mockPickHotel.mockResolvedValue({ trip: { ...baseTripData, picked_hotel: null }, price_history: history });
+        const user = await openHotels({ ...baseTripData, picked_hotel: pick });
+        await user.click(screen.getByTestId("hotel-track-cheapest"));
+        expect(mockPickHotel).toHaveBeenCalledWith("test-trip", null);
+        await waitFor(() => expect(screen.getByTestId("trip-total")).toHaveTextContent("$950"));
+      });
 
-      // The selected hotel radio reflects the selection state.
-      await waitFor(() => {
-        expect(hotelButton).toHaveAttribute("aria-checked", "true");
+      it("says so, with no total, when the last check did not list the pick", async () => {
+        await openHotels({ ...baseTripData, picked_hotel: pick, current_hotel_price: null }, [
+          { ...cur, hotel_price: null, hotel_offers: [city] },
+          prev,
+        ]);
+        expect(screen.getByTestId("hotel-missing")).toHaveTextContent("Grand Plaza wasn't in the last check");
+        expect(screen.getByTestId("trip-total")).not.toHaveTextContent("$");
       });
     });
 
@@ -1592,7 +1643,7 @@ describe("TripDetailPage", () => {
         await user.click(screen.getByRole("button", { name: "Hotel" }));
         expect(screen.queryByText("Route typical range")).not.toBeInTheDocument();
         expect(screen.queryByTestId("reference-area")).not.toBeInTheDocument();
-        expect(drawnLines()).toEqual(["selectedHotel"]);
+        expect(drawnLines()).toEqual(["minHotel"]);
       });
 
       it("treats track_hotels=false with hotel_prefs as flight-only everywhere", async () => {
@@ -1645,10 +1696,10 @@ describe("TripDetailPage", () => {
       });
     }
 
-    it("leads with the pair's total under a Your pick label", async () => {
+    it("leads with the pair's total labelled as the cheapest until something is picked", async () => {
       await renderTrip(baseTripData);
       const hero = screen.getByTestId("pair-hero");
-      expect(within(hero).getByText("Your pick, flights and hotel")).toBeInTheDocument();
+      expect(within(hero).getByText("Cheapest right now, flights and hotel")).toBeInTheDocument();
       expect(within(hero).getByTestId("trip-total")).toBeInTheDocument();
     });
 
@@ -1676,11 +1727,13 @@ describe("TripDetailPage", () => {
         {
           ...cur,
           flight_offers: [{ ...cur.flight_offers[0], price: curFlight }],
+          hotel_price: curHotel,
           hotel_offers: [{ ...cur.hotel_offers[0], price: curHotel }],
         },
         {
           ...prev,
           flight_offers: [{ ...cur.flight_offers[0], price: prevFlight }],
+          hotel_price: prevHotel,
           hotel_offers: [{ ...cur.hotel_offers[0], price: prevHotel }],
         },
       ];
@@ -1830,10 +1883,10 @@ describe("TripDetailPage", () => {
     // Each shape keeps the five areas it has data for and no empty ones
     // (flights bought and everything booked: trip-detail-purchases.test.tsx).
     const shapes: [string, Record<string, unknown>, unknown[] | null, string][] = [
-      ["one-way", { is_round_trip: false, return_date: null }, null, "Your pick, flights and hotel"],
-      ["flights-only", { track_hotels: false }, null, "Your pick, flights"],
-      ["hotel-only", { track_flights: false }, null, "Your pick, hotel"],
-      ["no prices yet", {}, [], "Your pick, flights and hotel"],
+      ["one-way", { is_round_trip: false, return_date: null }, null, "Cheapest right now, flights and hotel"],
+      ["flights-only", { track_hotels: false }, null, "Cheapest right now, flights"],
+      ["hotel-only", { track_flights: false }, null, "Cheapest right now, hotel"],
+      ["no prices yet", {}, [], "Cheapest right now, flights and hotel"],
     ];
     it.each(shapes)("lays out a %s trip", async (_name, overrides, history, pickLabel) => {
       mockGetDetails.mockResolvedValue({

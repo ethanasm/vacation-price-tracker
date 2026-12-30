@@ -36,7 +36,8 @@ async def test_insights_lists_only_the_callers_cards(client, test_session, redis
     theirs = await _trip(test_session, other, "Theirs")
     now = datetime.now(UTC)
     await snap(test_session, mine, now - timedelta(days=1), flight=420, hotel=210)
-    await snap(test_session, mine, now - timedelta(minutes=5), flight=400, hotel=200)
+    # Now, not minutes ago: just after midnight UTC that would be yesterday too.
+    await snap(test_session, mine, now, flight=400, hotel=200)
     await snap(test_session, theirs, now - timedelta(minutes=5))
     _authorize_client(client, me)
 

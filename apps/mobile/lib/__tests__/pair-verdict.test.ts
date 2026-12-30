@@ -13,7 +13,6 @@ import {
 } from '../pair-verdict';
 import {
   flightStableKey,
-  hotelStableKey,
   type FlightOffer,
   type HotelOffer,
   type PriceSnapshot,
@@ -36,7 +35,6 @@ const hotelOffer = (price: number): HotelOffer =>
   ({ name: 'Hotel Test', price: String(price) }) as unknown as HotelOffer;
 
 const FLIGHT_KEY = flightStableKey(flightOffer(0));
-const HOTEL_KEY = hotelStableKey(hotelOffer(0));
 
 const dayIso = (n: number, hour = 12) =>
   `2026-07-${String(n).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`;
@@ -51,7 +49,7 @@ function snap(
     id: `snap-${created_at}-${flight}-${hotel}`,
     created_at,
     flight_price: null,
-    hotel_price: null,
+    hotel_price: hotel === null ? null : String(hotel),
     total_price: null,
     flight_offers: flight === null ? [] : [flightOffer(flight)],
     hotel_offers: hotel === null ? [] : [hotelOffer(hotel)],
@@ -66,7 +64,6 @@ const pairDays = (pairs: number[]): PriceSnapshot[] =>
 const NOW = new Date('2026-07-20T12:00:00Z');
 const both = (now: Date = NOW): VerdictInput => ({
   selectedFlightKey: FLIGHT_KEY,
-  selectedHotelKey: HOTEL_KEY,
   trackFlights: true,
   trackHotels: true,
   now,
@@ -187,7 +184,7 @@ test('tracks flights alone and hotels alone', () => {
 });
 
 test('is learning with no data when a tracked selection is missing', () => {
-  const v = computePairVerdict(pairDays([1, 2, 3, 4, 5]), { ...both(), selectedHotelKey: null });
+  const v = computePairVerdict(pairDays([1, 2, 3, 4, 5]), { ...both(), selectedFlightKey: null });
   assertMatches(v, { state: 'learning', countedDays: 0, current: null, firstDay: null });
 });
 
@@ -347,7 +344,7 @@ test('pairTrend shows nothing with fewer than two checks or a change that rounds
 });
 
 test('pairTrend prices only the tracked side of a flight-only trip', () => {
-  const flightOnly = { ...both(), selectedHotelKey: null, trackHotels: false };
+  const flightOnly = { ...both(), trackHotels: false };
   const history = [snap(dayIso(2), 975, null), snap(dayIso(1), 1000, null)];
   assert.deepEqual(pairTrend(history, flightOnly), { percent: '-2.5%', down: true });
 });
@@ -392,7 +389,6 @@ test('with a flight basis key the verdict reads flight_price of the current seri
   const history = [1, 2, 3, 4, 5].map((d) => keyed(d, 'k1', 600)).concat([6, 7].map((d) => keyed(d, 'k2', 900)));
   const verdict = computePairVerdict(history, {
     selectedFlightKey: FLIGHT_KEY,
-    selectedHotelKey: HOTEL_KEY,
     trackFlights: true,
     trackHotels: true,
     now: new Date(dayIso(7, 13)),
@@ -404,7 +400,7 @@ test('with a flight basis key the verdict reads flight_price of the current seri
 });
 
 test('with a flight basis key the trend compares checks of the series only', () => {
-  const input = { selectedFlightKey: null, selectedHotelKey: HOTEL_KEY, trackFlights: true, trackHotels: true, flightBasisKey: 'k2' };
+  const input = { selectedFlightKey: null, trackFlights: true, trackHotels: true, flightBasisKey: 'k2' };
   assert.deepEqual(pairTrend([keyed(5, 'k2', 1000), keyed(6, 'k2', 900)], input), { percent: '-6.7%', down: true });
   assert.equal(pairTrend([keyed(5, 'k1', 1000), keyed(6, 'k2', 900)], input), null);
 });

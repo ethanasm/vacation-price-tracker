@@ -81,6 +81,19 @@ the SQLite test DB.
   (`price_insights_to_json` shape), written by the worker's price check and
   `NULL` for older rows or when the insights fetch failed.
 
+## The hotel pick and the alert
+
+- `PUT /v1/trips/{id}/hotel-pick` saves the picked hotel (`trip_hotel_prefs.picked_hotel_key`,
+  its stable key; null tracks the cheapest). It travels in `Exclusions`, so every
+  reader of `snapshot_prices` (detail, list, SSE, insights, alerts) prices the
+  trip by it. A check that does not list it has no hotel price and **no total**:
+  never the cheapest hotel in its place. Ignored while hotels aren't tracked;
+  cleared when that hotel is removed or the hotel's city changes.
+- `trip.alert` is the alert in force after any purchase (`threshold_value` null:
+  any drop); clients read it, not `notification_prefs`, to show the alert.
+  `trip.alert_blocked` says why no alert can reach the user (`services/alert_reach.py`,
+  which must match what the worker sends).
+
 ## Error handling
 
 - A global exception handler returns **RFC 7807 Problem Details** JSON.

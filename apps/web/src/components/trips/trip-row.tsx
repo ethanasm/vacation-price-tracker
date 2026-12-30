@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowLeftRight, ArrowRight, Check, Clock, Pause, Plane } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { Pictogram } from "@/components/ui/pictogram";
+import { alertListLine, type PriceAlert } from "@/lib/alert-line";
 import type { Purchase } from "@/lib/api";
 import { formatPrice, formatShortDate, formatTimestamp } from "@/lib/format";
 import { PURCHASE_COPY, PURCHASE_KINDS, bookedLine, purchaseOf } from "@/lib/purchases";
@@ -22,6 +23,11 @@ export interface TripSummary {
   is_round_trip: boolean;
   status: TripStatus;
   total_price: number | null;
+  /** Each side's newest price, for an alert on that side. */
+  flight_price?: number | null;
+  hotel_price?: number | null;
+  /** The price alert in force; null or missing when it is off. */
+  alert?: PriceAlert | null;
   /** Last price refresh; null until the first refresh lands. */
   updated_at: string | null;
   /** Bought sides; the total covers only what is still tracked. */
@@ -98,6 +104,14 @@ export const TripRow = forwardRef<HTMLDivElement, TripRowProps>(function TripRow
   { trip, actions, className, ...rest },
   ref,
 ) {
+  const alertLine =
+    trip.all_booked || trip.status === "EXPIRED"
+      ? null
+      : alertListLine(trip.alert, {
+          total: trip.total_price,
+          flight: trip.flight_price ?? null,
+          hotel: trip.hotel_price ?? null,
+        });
   const RouteIcon = trip.is_round_trip ? ArrowLeftRight : ArrowRight;
   return (
     // biome-ignore lint/a11y/useFocusableInteractive: a static table row, not a grid; its link and Actions button take focus
@@ -143,6 +157,11 @@ export const TripRow = forwardRef<HTMLDivElement, TripRowProps>(function TripRow
       </div>
       <div role="cell" className={styles.total}>
         {tripTotalText(trip)}
+        {alertLine && (
+          <small className={alertLine.reached ? styles.alertReached : styles.alert} data-testid="trip-row-alert">
+            {alertLine.text}
+          </small>
+        )}
       </div>
       <div role="cell" className={styles.actions}>
         {actions}

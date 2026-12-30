@@ -13,7 +13,7 @@ import {
   shouldRequestBoard,
   pausedFlightsLine,
   flightSeries,
-  heroLabel,
+  allFlightsPicked,
   isPricing,
   groupingAction,
   ticketTripTotal,
@@ -159,12 +159,11 @@ test("routeChain", () => {
   assert.deepEqual(routeChain([]), []);
 });
 
-test("heroLabel", () => {
+test("allFlightsPicked", () => {
   const picked = leg({ picked_key: "k" });
-  assert.equal(heroLabel([picked, picked], true), "Your pick, flights and hotel");
-  assert.equal(heroLabel([picked, leg()], true), "Cheapest right now, flights and hotel");
-  assert.equal(heroLabel([picked], false), "Your pick, flights");
-  assert.equal(heroLabel([], false), "Cheapest right now, flights");
+  assert.equal(allFlightsPicked([picked, picked]), true);
+  assert.equal(allFlightsPicked([picked, leg()]), false);
+  assert.equal(allFlightsPicked([]), false);
 });
 
 test("flightSeries keeps every check with the trip's key, across a gap", () => {
@@ -270,12 +269,6 @@ test("shouldRequestBoard asks unless a load is under way", () => {
   assert.equal(shouldRequestBoard(partial, multi, 1000, 1000 + BOARD_LOAD_TIMEOUT_MS), true);
   assert.equal(shouldRequestBoard(leg(), multi, null, 1000), false);
   assert.equal(shouldRequestBoard(undefined, multi, null, 1000), false);
-});
-
-test("the hero reads Hotel only while flight prices are paused", () => {
-  const picked = leg({ picked_key: "k" });
-  assert.equal(heroLabel([picked, picked], true, true), "Hotel only");
-  assert.equal(heroLabel([picked, picked], true, false), "Your pick, flights and hotel");
 });
 
 test("pausedFlightsLine gives the last price and its date, in the viewer's day", () => {

@@ -7,6 +7,7 @@ const { ThemeProvider, formatUsd } = require('../../lib/theme/index.tsx');
 const aurora = require('../../lib/aurora.ts');
 const { FlightRow } = require('../aurora/flight-row.tsx');
 const { HotelRow } = require('../aurora/hotel-row.tsx');
+const { cheapestHotel, trackedHotel } = require('../../lib/hotel-pick.ts');
 
 // Same fixture as lib/__tests__/aurora.test.ts: AS $177 nonstop, UA $142 1-stop
 // (UA+AS legs via DEN), DL $142 nonstop; hotels Riverhouse $153/night, Eviva
@@ -96,8 +97,8 @@ const flights = [
 ];
 const hotels = [
   // Hotel offer prices are whole-stay totals (every night, taxes included).
-  { id: 'h-river', name: 'Riverhouse', price: '612.00', rating: 4 },
-  { id: 'h-eviva', name: 'Eviva', price: '538.00', rating: 3 },
+  { id: 'h-river', stable_key: 'h-river', name: 'Riverhouse', price: '612.00', rating: 4 },
+  { id: 'h-eviva', stable_key: 'h-eviva', name: 'Eviva', price: '538.00', rating: 3 },
 ];
 const NIGHTS = 4;
 
@@ -105,15 +106,17 @@ const NIGHTS = 4;
 const handle = { dispatch: null };
 
 function Harness() {
+  const [pick, setPick] = React.useState(null);
   const [sel, dispatch] = React.useReducer(
     aurora.selectReducer,
-    aurora.initialSelection(flights, hotels),
+    aurora.initialSelection(flights),
   );
   React.useEffect(() => {
     handle.dispatch = dispatch;
+    handle.pickHotel = (id) => setPick({ key: id, name: id });
   }, [dispatch]);
   const f = flights.find((x) => x.id === sel.selectedFlightId) ?? null;
-  const h = hotels.find((x) => x.id === sel.selectedHotelId) ?? null;
+  const h = trackedHotel(hotels, pick);
   const total = aurora.computeTripTotal(f, h);
   return React.createElement(
     React.Fragment,
@@ -134,9 +137,11 @@ function Harness() {
         key: ho.id,
         offer: ho,
         nights: NIGHTS,
-        selected: sel.selectedHotelId === ho.id,
+        picked: pick?.key === ho.stable_key,
+        cheapest: cheapestHotel(hotels)?.id === ho.id,
         expanded: sel.expandedHotelId === ho.id,
-        onPress: () => dispatch({ kind: 'hotel', id: ho.id }),
+        onPick: () => setPick({ key: ho.stable_key, name: ho.name }),
+        onToggleDetails: () => dispatch({ kind: 'hotel', id: ho.id }),
       }),
     ),
   );
@@ -170,7 +175,7 @@ describe('Trip detail selection → total', () => {
 
     TestRenderer.act(() => {
       handle.dispatch({ kind: 'flight', id: 'f-as' });
-      handle.dispatch({ kind: 'hotel', id: 'h-river' });
+      handle.pickHotel('h-river');
     });
     assert.equal(totalText(r), '$789'); // 177 + 612
 
@@ -181,7 +186,7 @@ describe('Trip detail selection → total', () => {
 
     TestRenderer.act(() => {
       handle.dispatch({ kind: 'flight', id: 'f-dl' });
-      handle.dispatch({ kind: 'hotel', id: 'h-eviva' });
+      handle.pickHotel('h-eviva');
     });
     assert.equal(totalText(r), '$680'); // 142 + 538
   });
@@ -216,5 +221,20 @@ describe('Trip detail selection → total', () => {
     assert.equal(uaRow.props.accessibilityState.selected, true);
     const asRow = r.root.findAll((n) => n.props && n.props.testID === 'flight-option-f-as')[0];
     assert.equal(asRow.props.accessibilityState.selected, false);
+  });
+
+  it('picks a hotel from its row, and opens details without picking', () => {
+    let r;
+    TestRenderer.act(() => {
+      r = TestRenderer.create(React.createElement(ThemeProvider, null, React.createElement(Harness)));
+    });
+    const by = (id) => r.root.findAll((n) => n.props && n.props.testID === id)[0];
+    assert.equal(by('hotel-option-h-eviva').props.accessibilityState.selected, false); // cheapest, not picked
+    TestRenderer.act(() => by('hotel-details-h-river').props.onPress());
+    assert.ok(by('hotel-detail-h-river'));
+    assert.equal(totalText(r), '$680');
+    TestRenderer.act(() => by('hotel-option-h-river').props.onPress());
+    assert.equal(by('hotel-option-h-river').props.accessibilityState.selected, true);
+    assert.equal(totalText(r), '$754'); // 142 + 612
   });
 });

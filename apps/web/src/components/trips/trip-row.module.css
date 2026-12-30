@@ -94,6 +94,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+.alert,
+.alertReached {
+  display: block;
+  margin-top: 2px;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.alertReached {
+  color: var(--wf-go);
+  font-weight: 700;
+}
+
 .actions {
   grid-area: act;
   justify-self: end;

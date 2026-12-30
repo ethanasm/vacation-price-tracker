@@ -1,0 +1,139 @@
+/**
+ * The price alert as the trip page and the trips list show it, and the prefs
+ * an edit saves. Mirrored by apps/mobile/lib/alert-line.ts; keep them in step.
+ */
+import { formatPrice } from "./format";
+
+export type AlertType = "trip_total" | "flight_total" | "hotel_total";
+
+/** The alert in force (the API's `alert`): a null price is an alert on any drop. */
+export interface PriceAlert {
+  threshold_type: AlertType;
+  threshold_value?: string | number | null;
+}
+
+/** The newest prices; null when a side has none. */
+export interface AlertPrices {
+  total: number | null;
+  flight: number | null;
+  hotel: number | null;
+}
+
+/** The saved alert fields, as the trip's `notification_prefs`. */
+export interface AlertPrefs {
+  threshold_type: AlertType;
+  threshold_value: number;
+  notify_without_threshold: boolean;
+  email_enabled: boolean;
+}
+
+/** The highest price the database column holds, rounded down. */
+const MAX_ALERT_PRICE = 99_999_999;
+
+const WATCHED = {
+  trip_total: { price: "total", below: "Alert me below", anyDrop: "Alert me on any drop", lead: "", label: "Alert me when the total is below" },
+  flight_total: {
+    price: "flight",
+    below: "Alert me when flights are below",
+    anyDrop: "Alert me when flights drop",
+    lead: "Flights ",
+    label: "Alert me when flights are below",
+  },
+  hotel_total: {
+    price: "hotel",
+    below: "Alert me when the hotel is below",
+    anyDrop: "Alert me when the hotel drops",
+    lead: "Hotel ",
+    label: "Alert me when the hotel is below",
+  },
+} as const;
+
+function alertValue(alert: PriceAlert | null | undefined): number | null {
+  const value = Number(alert?.threshold_value ?? 0);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** "Alert me below $15,000", or that there is no alert. */
+export function alertSummary(alert: PriceAlert | null | undefined): string {
+  if (!alert) return "No price alert";
+  const value = alertValue(alert);
+  const words = WATCHED[alert.threshold_type];
+  return value === null ? words.anyDrop : `${words.below} ${formatPrice(value)}`;
+}
+
+/** The label of the price field in the editor. */
+export function alertFieldLabel(type: AlertType): string {
+  return WATCHED[type].label;
+}
+
+/**
+ * How far the price is from the alert: "$242 below your alert". `named` adds
+ * the alert price, for places that don't show it already. Null for an alert on
+ * any drop, or when the watched side has no price.
+ */
+export function alertGap(
+  alert: PriceAlert | null | undefined,
+  prices: AlertPrices,
+  { named = false }: { named?: boolean } = {},
+): { text: string; reached: boolean } | null {
+  const value = alertValue(alert);
+  if (!alert || value === null) return null;
+  const words = WATCHED[alert.threshold_type];
+  const price = prices[words.price];
+  if (price === null) return null;
+  const target = named ? `your ${formatPrice(value)} alert` : "your alert";
+  const gap = Math.round(Math.abs(price - value));
+  const reached = price <= value;
+  if (gap === 0) return { text: `${words.lead}${words.lead ? "at" : "At"} ${target}`, reached };
+  return { text: `${words.lead}${formatPrice(gap)} ${reached ? "below" : "above"} ${target}`, reached };
+}
+
+/** The trips list's line: the gap, or the alert price while there is no price. Null for an alert on any drop. */
+export function alertListLine(
+  alert: PriceAlert | null | undefined,
+  prices: AlertPrices,
+): { text: string; reached: boolean } | null {
+  const value = alertValue(alert);
+  if (value === null) return null;
+  return alertGap(alert, prices, { named: true }) ?? { text: `Alert below ${formatPrice(value)}`, reached: false };
+}
+
+/** A typed alert price ("15,000", "$15000"), or null when it isn't one. */
+export function parseAlertPrice(text: string): number | null {
+  const plain = text.replace(/[\s,$]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(plain)) return null;
+  const value = Number(plain);
+  return value > 0 && value <= MAX_ALERT_PRICE ? value : null;
+}
+
+/**
+ * What the editor starts from: the side the alert watches and the price in its
+ * field. With one side bought and no alert in force, the side still open.
+ */
+export function alertDraft(trip: {
+  alert?: PriceAlert | null;
+  notification_prefs?: { threshold_type?: AlertType; threshold_value?: string | number } | null;
+  purchases?: readonly { kind: string }[];
+}): { type: AlertType; price: string } {
+  const asText = (value: number | null) => (value === null ? "" : String(value));
+  if (trip.alert) return { type: trip.alert.threshold_type, price: asText(alertValue(trip.alert)) };
+  const bought = trip.purchases ?? [];
+  if (bought.length > 0) return { type: bought[0].kind === "flight" ? "hotel_total" : "flight_total", price: "" };
+  const saved = Number(trip.notification_prefs?.threshold_value ?? 0);
+  return {
+    type: trip.notification_prefs?.threshold_type ?? "trip_total",
+    price: asText(saved > 0 ? saved : null),
+  };
+}
+
+export type AlertChange = { kind: "below"; price: number } | { kind: "any" } | { kind: "off"; price: number | null };
+
+/** The `notification_prefs` that save a change. Turning it off keeps its price for next time. */
+export function alertPrefs(type: AlertType, change: AlertChange): AlertPrefs {
+  return {
+    threshold_type: type,
+    threshold_value: change.kind === "any" ? 0 : (change.price ?? 0),
+    notify_without_threshold: change.kind === "any",
+    email_enabled: change.kind !== "off",
+  };
+}

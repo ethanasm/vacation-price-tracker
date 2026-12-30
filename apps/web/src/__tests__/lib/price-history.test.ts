@@ -156,35 +156,6 @@ describe("aggregateDailyPriceHistory", () => {
     expect(result[0]).toMatchObject({ minFlight: 175, minHotel: 120, total: 295 });
   });
 
-  it("carries the selected hotel price forward across a gap day", () => {
-    const key = hotelStableKey(hotelOffer("Grand Plaza", "0"));
-    const history = [
-      snapshot({
-        created_at: "2026-07-15T10:00:00Z",
-        flight_price: "200",
-        hotel_price: "150",
-        hotel_offers: [hotelOffer("Grand Plaza", "150")],
-      }),
-      // Day 2: selected hotel not in results -> should carry 150 forward
-      snapshot({
-        created_at: "2026-07-16T10:00:00Z",
-        flight_price: "200",
-        hotel_price: "140",
-        hotel_offers: [hotelOffer("Other Inn", "140")],
-      }),
-      snapshot({
-        created_at: "2026-07-17T10:00:00Z",
-        flight_price: "200",
-        hotel_price: "150",
-        hotel_offers: [hotelOffer("Grand Plaza", "160")],
-      }),
-    ];
-
-    const result = aggregateDailyPriceHistory(history, { selectedHotelKey: key });
-
-    expect(result.map((r) => r.selectedHotel)).toEqual([150, 150, 160]);
-  });
-
   it("tracks a selected flight by its stable key", () => {
     const offer = flightOffer("UA", "100", "SFO", "JFK", "2026-07-15", "320");
     const key = flightStableKey(offer);
@@ -235,27 +206,26 @@ describe("aggregateDailyPriceHistory", () => {
   });
 
   it("uses the cheapest same-day quote when the selected offer appears in several snapshots", () => {
-    const offer = hotelOffer("Grand Plaza", "150");
-    const key = hotelStableKey(offer);
+    const key = flightStableKey(flightOffer("UA", "100", "SFO", "JFK", "2026-07-15", "0"));
     const history = [
       snapshot({
         created_at: "2026-07-15T09:00:00Z",
-        flight_price: "200",
-        hotel_price: "150",
-        hotel_offers: [hotelOffer("Grand Plaza", "150")],
+        flight_price: "150",
+        hotel_price: "90",
+        flight_offers: [flightOffer("UA", "100", "SFO", "JFK", "2026-07-15", "150")],
       }),
       snapshot({
         created_at: "2026-07-15T18:00:00Z",
-        flight_price: "210",
-        hotel_price: "145",
-        hotel_offers: [hotelOffer("Grand Plaza", "145")],
+        flight_price: "145",
+        hotel_price: "90",
+        flight_offers: [flightOffer("UA", "100", "SFO", "JFK", "2026-07-15", "145")],
       }),
     ];
 
-    const result = aggregateDailyPriceHistory(history, { selectedHotelKey: key });
+    const result = aggregateDailyPriceHistory(history, { selectedFlightKey: key });
 
     expect(result).toHaveLength(1);
-    expect(result[0].selectedHotel).toBe(145);
+    expect(result[0].selectedFlight).toBe(145);
   });
 
   it("leaves selected lines undefined when nothing is selected", () => {
@@ -263,7 +233,6 @@ describe("aggregateDailyPriceHistory", () => {
       snapshot({ created_at: "2026-07-15T10:00:00Z", flight_price: "100", hotel_price: "50" }),
     ]);
     expect(result[0].selectedFlight).toBeUndefined();
-    expect(result[0].selectedHotel).toBeUndefined();
   });
 
   it("carries the plotted snapshot's provider marker onto each day point", () => {

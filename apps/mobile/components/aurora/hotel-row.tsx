@@ -3,31 +3,39 @@ import { Pressable, View, Text, StyleSheet } from 'react-native';
 import { Star } from '@/lib/icons';
 import { HotelPhoto } from './hotel-photo';
 import { RemoveOfferButton } from './remove-offer-button';
-import { DetailsCue, OfferRadio, PickTag, useOfferFrame } from './offer-row-parts';
+import { CheapestTag, DetailsCue, OfferRadio, PickTag, useOfferFrame } from './offer-row-parts';
 import { useTheme, formatUsd } from '@/lib/theme';
 import { hotelPerNight, parsePrice, type HotelOffer } from '@/lib/aurora';
 
 /**
  * A hotel offer row (wf.css `.orow`). Collapsed: radio, bed pictogram, name
  * (wraps, never pushes the price off), star row, descriptor,
- * `$X /night · $Y total`, the stay total and nights at the right, and a
- * Details cue; one press target (select + expand). Expanded: an address /
+ * `$X /night · $Y total`, the stay total and nights at the right. A tap picks
+ * the hotel, which is saved; Details opens the row without picking it. Expanded: an address /
  * cancellation line and "Remove from tracking" when the offer can be removed.
  */
 export function HotelRow({
   offer,
   nights,
-  selected,
+  picked,
+  cheapest,
+  picking = false,
   expanded,
-  onPress,
+  onPick,
+  onToggleDetails,
   onRemove,
   removing = false,
 }: {
   offer: HotelOffer;
   nights: number;
-  selected: boolean;
+  /** The hotel the user picked. */
+  picked: boolean;
+  cheapest: boolean;
+  /** A pick is being saved. */
+  picking?: boolean;
   expanded: boolean;
-  onPress: () => void;
+  onPick: () => void;
+  onToggleDetails: () => void;
   /** Remove this offer from the trip's tracking; shown in the expanded detail. */
   onRemove?: () => void;
   /** A removal is in flight: the remove action is disabled. */
@@ -35,7 +43,7 @@ export function HotelRow({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
-  const frame = useOfferFrame(selected);
+  const frame = useOfferFrame(picked);
   // The offer's price is the whole stay; the nightly figure is derived from it.
   const total = parsePrice(offer.price) ?? 0;
   const perNight = hotelPerNight(total, nights);
@@ -48,11 +56,12 @@ export function HotelRow({
         testID={`hotel-option-${offer.id}`}
         accessibilityRole="button"
         accessibilityLabel={offer.name}
-        accessibilityState={{ selected, expanded }}
-        onPress={onPress}
+        accessibilityState={{ selected: picked, disabled: picking }}
+        disabled={picking}
+        onPress={picked ? undefined : onPick}
         style={styles.header}
       >
-        <OfferRadio selected={selected} />
+        <OfferRadio selected={picked} />
         <View style={styles.body}>
           <View style={styles.top}>
             <HotelPhoto uri={null} />
@@ -70,7 +79,7 @@ export function HotelRow({
                     />
                   ))}
                 </View>
-                {selected ? <PickTag /> : null}
+                {picked ? <PickTag /> : cheapest ? <CheapestTag /> : null}
               </View>
             </View>
             <View style={styles.amount}>
@@ -86,8 +95,18 @@ export function HotelRow({
             </Text>
           ) : null}
           <Text style={small}>{`${formatUsd(perNight)} /night · ${formatUsd(total)} total`}</Text>
-          <DetailsCue expanded={expanded} />
         </View>
+      </Pressable>
+      <Pressable
+        testID={`hotel-details-${offer.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${expanded ? 'Hide' : 'Details'}: ${offer.name}`}
+        accessibilityState={{ expanded }}
+        onPress={onToggleDetails}
+        hitSlop={8}
+        style={styles.cue}
+      >
+        <DetailsCue expanded={expanded} />
       </Pressable>
 
       {expanded ? (
@@ -105,6 +124,8 @@ export function HotelRow({
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  // Under the text, past the radio.
+  cue: { marginLeft: 34, alignSelf: 'flex-start' },
   body: { flex: 1, minWidth: 0, gap: 2 },
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 },
   names: { flex: 1, minWidth: 0, gap: 4 },

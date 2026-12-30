@@ -337,6 +337,10 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
 
         status = await _outbox_status(session, trip.user_id)
         if status is None:
+            logger.info(
+                "Alert not judged: email and push are off, or push has no device",
+                extra={"event": "notifications.evaluate.no_channel", "trip_id": str(snapshot.trip_id)},
+            )
             return False
 
         # The alert in force is judged against what's left to buy: a trip-total
@@ -373,8 +377,24 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
             should_notify = await _crossed_threshold(session, rule, price, threshold_value)
 
         if not should_notify:
+            logger.info(
+                "Price has not set off the alert",
+                extra={
+                    "event": "notifications.evaluate.not_reached",
+                    "trip_id": str(trip.id),
+                    "price": str(price),
+                    "threshold_type": threshold_type.value,
+                    "threshold_value": None if effective.notify_without_threshold else str(threshold_value),
+                },
+            )
             return False
 
+        # A total says what moved, unless the check before is not comparable
+        # (another provider or cabin). After a purchase the note is why the side
+        # left is watched.
+        note = effective.reason or _what_moved(
+            snapshot, previous if previous_price is not None else None, threshold_type, exclusions, same_flights
+        )
         session.add(
             NotificationOutbox(
                 user_id=trip.user_id,
@@ -385,7 +405,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 new_price=price,
                 # An any-drop alert has no target, whatever price the rule still stores.
                 threshold_value=None if effective.notify_without_threshold else threshold_value,
-                threshold_note=effective.reason,
+                threshold_note=note,
                 status=status,
                 sent_at=datetime.now(UTC) if status == NotificationStatus.SENT else None,
             )
@@ -409,6 +429,39 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
             },
         )
         return True
+
+
+def _side_move(name: str, now: Decimal, before: Decimal) -> str:
+    # Whole dollars, as the prices beside it.
+    change = round(now - before)
+    if change == 0:
+        return f"{name} unchanged"
+    return f"{name} {'down' if change < 0 else 'up'} {_whole(Decimal(abs(change)))}"
+
+
+def _what_moved(
+    snapshot: PriceSnapshot,
+    previous: PriceSnapshot | None,
+    threshold_type: ThresholdType,
+    exclusions: Exclusions,
+    same_flights: Decimal | None,
+) -> str | None:
+    """``Flights down $240, hotel unchanged.``: what moved a trip total since the check before.
+
+    None for an alert on one side, when either check lacks a side, or when
+    nothing moved (the alert price was changed, not the market).
+    """
+    if previous is None or threshold_type != ThresholdType.TRIP_TOTAL:
+        return None
+    flight, hotel, _ = snapshot_prices(snapshot, exclusions)
+    flight_before, hotel_before, _ = snapshot_prices(previous, exclusions)
+    flight_before = same_flights if same_flights is not None else flight_before
+    if flight is None or hotel is None or flight_before is None or hotel_before is None:
+        return None
+    if round(flight - flight_before) == 0 and round(hotel - hotel_before) == 0:
+        return None
+    hotel_name = "hotel" if exclusions.picked_hotel is not None else "cheapest hotel"
+    return f"{_side_move('Flights', flight, flight_before)}, {_side_move(hotel_name, hotel, hotel_before)}."
 
 
 async def _load_push_context(session, snapshot_uuid: uuid.UUID):
@@ -437,18 +490,31 @@ async def _load_push_context(session, snapshot_uuid: uuid.UUID):
 _PUSH_SIDES = {ThresholdType.FLIGHT_TOTAL: "Flights", ThresholdType.HOTEL_TOTAL: "Hotels"}
 
 
-def _format_push(trip_name: str, new_price: Decimal, threshold_type: ThresholdType) -> tuple[str, str]:
+def _format_push(
+    trip_name: str,
+    new_price: Decimal,
+    threshold_type: ThresholdType,
+    threshold_value: Decimal | None = None,
+    note: str | None = None,
+) -> tuple[str, str]:
     """Build the push title + body. Mirrors the digest's 'price dropped' framing.
 
     An alert on one side names it, so a hotel price isn't read as the trip's.
+    ``threshold_value`` is the price the user set, and ``note`` what moved.
     """
     title = "Price drop"
     side = _PUSH_SIDES.get(threshold_type)
     if side is None:
-        body = f"{trip_name} is now ${new_price:,.0f}. Tap to see the latest prices."
+        body = f"{trip_name} is now ${new_price:,.0f}"
     else:
-        body = f"{side} for {trip_name} are now ${new_price:,.0f}. Tap to see the latest prices."
-    return title, body
+        body = f"{side} for {trip_name} are now ${new_price:,.0f}"
+    if threshold_value is not None and new_price < threshold_value:
+        body += f", {_whole(threshold_value - new_price)} below your {_whole(threshold_value)} alert"
+    return title, f"{body}. {note or 'Tap to see the latest prices.'}"
+
+
+def _whole(value: Decimal) -> str:
+    return f"${value:,.0f}"
 
 
 # Must match PRICE_DROP_CHANNEL_ID / PRICE_DROP_CATEGORY_ID in
@@ -541,7 +607,9 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
         if outbox is None or trip is None or not devices:
             return 0
 
-        title, body = _format_push(trip.name, outbox.new_price, outbox.threshold_type)
+        title, body = _format_push(
+            trip.name, outbox.new_price, outbox.threshold_type, outbox.threshold_value, outbox.threshold_note
+        )
         messages = [_push_message(device, title, body, trip.id) for device in devices]
 
     # Network send is outside the DB session (no row writes needed for the send).

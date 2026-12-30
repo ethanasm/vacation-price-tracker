@@ -141,6 +141,13 @@ def test_push_for_one_side_names_the_side(threshold_type, expected):
     assert body == expected
 
 
+def test_push_says_how_far_below_the_alert_and_what_moved():
+    _, body = notif._format_push(
+        "Europe", Decimal("14758"), notif.ThresholdType.TRIP_TOTAL, Decimal("15000"), "Flights down $240, hotel unchanged."
+    )
+    assert body == "Europe is now $14,758, $242 below your $15,000 alert. Flights down $240, hotel unchanged."
+
+
 @pytest.mark.asyncio
 async def test_push_body_names_the_side_of_the_outbox_row():
     outbox = notif.NotificationOutbox(
