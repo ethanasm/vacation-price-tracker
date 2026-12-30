@@ -1,6 +1,6 @@
 # Design Overview
 
-How Vacation Price Tracker fits together: the services, where prices come from, how a price check runs, and what is stored. Per-app detail lives in [`apps/api/CLAUDE.md`](../apps/api/CLAUDE.md), [`apps/worker/CLAUDE.md`](../apps/worker/CLAUDE.md), [`apps/web/CLAUDE.md`](../apps/web/CLAUDE.md) and [`apps/mobile/CLAUDE.md`](../apps/mobile/CLAUDE.md).
+How Vacation Price Tracker fits together: the services, where prices come from, how a price check runs, and what is stored. Per-app detail lives in [`apps/api/AGENTS.md`](../apps/api/AGENTS.md), [`apps/worker/AGENTS.md`](../apps/worker/AGENTS.md), [`apps/web/AGENTS.md`](../apps/web/AGENTS.md) and [`apps/mobile/AGENTS.md`](../apps/mobile/AGENTS.md).
 
 ## 1. System architecture
 

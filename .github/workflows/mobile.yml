@@ -10,7 +10,7 @@ name: Mobile
 # the mobile Nx project gets no CI coverage. Kept OUT of the Sonar coverage flow
 # on purpose: sonarqube.yml downloads web + server coverage by commit SHA, and a
 # third source reintroduces the cross-workflow zero-coverage fragility documented
-# in CLAUDE.md. The mobile 80% lib/** gate is enforced in-job here instead.
+# in AGENTS.md. The mobile 80% lib/** gate is enforced in-job here instead.
 on:
   push:
     branches: [main]

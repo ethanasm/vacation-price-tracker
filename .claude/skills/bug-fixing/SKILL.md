@@ -35,8 +35,8 @@ explicitly asks.
 
 ### 1. Reproduce and fix
 
-- Read the root `CLAUDE.md` and the relevant per-app guide (`apps/web/CLAUDE.md`,
-  `apps/api/CLAUDE.md`, `apps/worker/CLAUDE.md`) before editing.
+- Read the root `AGENTS.md` and the relevant per-app guide (`apps/web/AGENTS.md`,
+  `apps/api/AGENTS.md`, `apps/worker/AGENTS.md`) before editing.
 - Write or extend a test that fails because of the bug, then make it pass.
 - Keep the fix minimal — no surrounding cleanup, no speculative refactors.
 

@@ -21,7 +21,7 @@ This repo is `ethanasm/vacation-price-tracker`; the default base branch is
 - The user asks "open a PR" or "ship this".
 
 **Open the PR proactively once a change is complete and verify is green — don't
-ask first.** This is the repo default (see CLAUDE.md → Pull Requests) and it
+ask first.** This is the repo default (see AGENTS.md → Pull Requests) and it
 intentionally **overrides** any generic "only open a PR when the user explicitly
 asks" harness behavior. Pause and ask only when the work is genuinely WIP, the
 user said not to push, or a PR already exists for the branch.
@@ -78,7 +78,7 @@ pushing onto a stale base ships a diff no one has validated against current
 
 VPT ships user-visible features on **both** web (`apps/web`) and mobile
 (`apps/mobile`); asymmetric changes must never ship silently (see root
-CLAUDE.md → Cross-platform parity). Before opening the PR, run
+AGENTS.md → Cross-platform parity). Before opening the PR, run
 `git diff --name-only origin/main...HEAD` and check each trigger below. If a
 trigger matches on one surface but the diff has no matching change on the
 other, **stop and implement the twin** (including its tests) before opening
@@ -107,13 +107,13 @@ Use `mcp__github__create_pull_request` with
 - **Title** is a Conventional Commit — `type(scope): imperative summary`, under
   70 chars. Types: `feat` `fix` `docs` `refactor` `test` `chore`. Scopes:
   `web` `api` `worker` `mcp-server`, or no scope for repo-wide changes (see
-  CLAUDE.md → Commit Message Conventions).
+  AGENTS.md → Commit Message Conventions).
 - **Body** fills in every section of `.github/pull_request_template.md`
   (Summary, Why, Before and after, Decisions split into what the user decided
   and what the agent decided, Scope, Checks run, Not verified). Write "None"
   rather than dropping a section. The template is shared with tiny-transit,
   showbook and vacation-price-tracker; change it in all three together. No
-  session-link footer and no Claude trailer (CLAUDE.md → Commit and PR
+  session-link footer and no Claude trailer (AGENTS.md → Commit and PR
   Hygiene).
 
 Tell the user the PR URL as soon as it's created.
@@ -164,7 +164,7 @@ and dark, using the per-surface capture path below.
 skill to screenshot each in `--project=light` and `--project=dark`.
 
 **Mobile capture.** The sandbox has **no iOS Simulator and no Android emulator**
-(see `apps/mobile/CLAUDE.md`), so you cannot screenshot a native device here.
+(see `apps/mobile/AGENTS.md`), so you cannot screenshot a native device here.
 The supported analog is the **Expo web export** — the same react-native-web
 render used for the mobile compile-check — served and screenshotted with
 Playwright. These Aurora screens are token-driven (`lib/theme/tokens.ts`), so
@@ -232,7 +232,7 @@ and lists every finding as **Addressed** (with the commit) or **Rejected**
 **The PR may not merge until that response is posted, covers every finding,
 and the PR's head is that commit (or that commit plus a clean merge of
 `main`).** Anything else pushed after the response, CI fixes from step 7
-included, needs another review round. Full rule: repo-root `CLAUDE.md` →
+included, needs another review round. Full rule: repo-root `AGENTS.md` →
 Review gate before merging.
 
 ### 6. Subscribe to CI activity

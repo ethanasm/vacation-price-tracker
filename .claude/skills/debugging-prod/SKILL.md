@@ -203,7 +203,7 @@ SELECT version_num FROM alembic_version;
 | Trip stuck in `Error` | `prod:query` error-trips recipe | Temporal UI for the failed activity's stack |
 | No notification fired | `notification_rules` recipe (thresholds) | worker logs for the notify activity |
 | Chat / tool calls misbehaving | Langfuse trace | fall back to `docker logs api` if tracing disabled |
-| Wrong airline/room filtering | `trip_*_prefs` recipe | `apps/worker/CLAUDE.md` (post-fetch filtering) |
+| Wrong airline/room filtering | `trip_*_prefs` recipe | `apps/worker/AGENTS.md` (post-fetch filtering) |
 | Deploy won't come healthy | `prod:ps`; `docker logs` of the new image | confirm IMAGE_TAG pulled; rerun `pnpm prod:db:migrate` |
 | Auth / OAuth callback failing | `docker logs api`; check `CORS_ALLOWED_ORIGINS` | Cloudflare Tunnel + Google callback URL |
 

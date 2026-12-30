@@ -4,7 +4,7 @@ FastAPI (Python 3.12) + SQLModel + PostgreSQL. **This app owns the database** �
 all schema, migrations (Alembic), and any direct SQL access live here. The
 worker and web app never talk to Postgres directly; they go through this API.
 
-See the root `CLAUDE.md` for repo-wide conventions (commit style, `pnpm verify`,
+See the root `AGENTS.md` for repo-wide conventions (commit style, `pnpm verify`,
 Docker dev stack, env config).
 
 ## Layout
@@ -474,7 +474,7 @@ parsers while such rows exist.
   structured fields: `logger.info("msg", extra={"event": "<dotted.name>", ...})`;
   errors with `exc_info=exc`. The `POST /v1/telemetry/client` router relays browser
   events into the same pipeline (`component=web.telemetry`). Non-core `extra` keys
-  fold into the Axiom `fields` map field — see the root `CLAUDE.md` Observability
+  fold into the Axiom `fields` map field — see the root `AGENTS.md` Observability
   section and `docs/specs/operations/axiom-map-fields.md`.
 
 ## Metrics (`app/metrics/`)

@@ -105,7 +105,7 @@ To prevent duplicate state changes in a distributed environment:
 
 ## 5. Custom MCP Tools (We Build)
 
-Since flight and hotel search are handled by the external provider MCPs (see "Data Provider Strategy" in `CLAUDE.md`), our custom tools are limited to **trip management**:
+Since flight and hotel search are handled by the external provider MCPs (see "Data Provider Strategy" in `AGENTS.md`), our custom tools are limited to **trip management**:
 
 | Tool Name | Parameters | AI Instruction |
 |:----------|:-----------|:---------------|

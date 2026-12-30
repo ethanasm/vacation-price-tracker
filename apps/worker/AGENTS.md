@@ -5,7 +5,7 @@ fetches prices from SearchApi, applies post-fetch filters, and writes
 `PriceSnapshot` rows **through the API's models** — the API owns the database, the
 worker shares its SQLModel models via `PYTHONPATH=/app/apps/api:/app/apps/worker`.
 
-See the root `CLAUDE.md` for repo-wide conventions and `apps/api/CLAUDE.md` for the
+See the root `AGENTS.md` for repo-wide conventions and `apps/api/AGENTS.md` for the
 SearchApi client and data model.
 
 ## Layout
@@ -82,7 +82,7 @@ trips to price and none was, even though every user's refresh "completed"), and 
 Single trip, saga-style (Temporal handles retries/compensation).
 
 **Every search is charged to the trip's owner** (`app/core/spend.py`,
-details in `apps/api/CLAUDE.md`), for the daily cron as much as for a manual
+details in `apps/api/AGENTS.md`), for the daily cron as much as for a manual
 refresh. `load_trip_details` returns the owner (`user_id`, `owner_exempt`) and
 the fetch activities run under `_billed_to_owner`. Before fetching,
 `admit_price_check_activity` (behind `workflow.patched("admit-price-check-v1")`)
@@ -99,7 +99,7 @@ off, removed or blocked stops costing calls. Steps:
    multi-city included: list a flight, follow the pick (or the cheapest), list the
    next, then look up who sells the whole ticket. Picks an earlier check listed are
    asked about all at once, and a check after a new pick reuses lists up to an hour
-   old (`FlightMemory`, see `apps/api/CLAUDE.md`). The snapshot's `flight_price` is
+   old (`FlightMemory`, see `apps/api/AGENTS.md`). The snapshot's `flight_price` is
    the sum of the tickets' prices (none if any ticket has none). A trip that isn't
    priced by ticket (`multi_city_trips` off) gets no flight price:
    `fetch_flights_activity` only says why, because a trip-level list shows prices
@@ -173,7 +173,7 @@ Workflow/activity failures are visible in the **Temporal Web UI** (dev:
 App logs ship to **Axiom** via `app/core/observability.py` (`init_observability("vpt-worker")`
 in `worker/__main__.py`) when `AXIOM_TOKEN`/`AXIOM_DATASET` are set; `service=vpt-worker`.
 Log with structured fields: `logger.info("msg", extra={"event": "activity.<name>.ok", "trip_id": tid})`.
-See the root `CLAUDE.md` Observability section. See `.claude/skills/debugging-prod/SKILL.md`.
+See the root `AGENTS.md` Observability section. See `.claude/skills/debugging-prod/SKILL.md`.
 
 ## Commit scope
 
