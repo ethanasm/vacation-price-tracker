@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     # Daily system-health digest recipients (comma-separated). Blank → the health
     # check still runs and logs, but emails nobody.
     admin_emails: str = ""
+    # Gets a copy of that digest (comma-separated, optional): the private address
+    # that starts a Claude run when the digest found something. Never commit it.
+    health_email_cc: str = ""
 
     # Limits. Boolean feature gates (email/push/optimizer) live in the DB
     # `feature_flags` table (see app.core.feature_flags), not here.
@@ -281,6 +284,11 @@ class Settings(BaseSettings):
     def admin_emails_list(self) -> list[str]:
         """Comma-separated ADMIN_EMAILS recipients for the health digest."""
         return [e.strip() for e in self.admin_emails.split(",") if e.strip()]
+
+    @property
+    def health_email_cc_list(self) -> list[str]:
+        """Comma-separated HEALTH_EMAIL_CC addresses."""
+        return [e.strip() for e in self.health_email_cc.split(",") if e.strip()]
 
     # JWT
     jwt_algorithm: str = "HS256"

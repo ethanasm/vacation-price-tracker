@@ -90,6 +90,7 @@ class ResendClient:
         self,
         *,
         to: str | list[str],
+        cc: list[str] | None = None,
         subject: str,
         html: str,
         headers: dict[str, str] | None = None,
@@ -102,7 +103,7 @@ class ResendClient:
         ``{"dry_run": True}`` marker when no API key is configured.
         """
         self._guard_sender()
-        recipients = 1 if isinstance(to, str) else len(to)
+        recipients = (1 if isinstance(to, str) else len(to)) + len(cc or [])
 
         if self.dry_run:
             logger.info(
@@ -119,6 +120,8 @@ class ResendClient:
             "subject": subject,
             "html": html,
         }
+        if cc:
+            payload["cc"] = cc
         if headers:
             payload["headers"] = headers
 
