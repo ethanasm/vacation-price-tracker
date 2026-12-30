@@ -5,7 +5,7 @@ import uuid
 from typing import Literal
 
 import jwt
-from authlib.integrations.starlette_client import OAuth
+from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
@@ -326,10 +326,32 @@ async def start_google_auth(request: Request):
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
+def _google_failed(request: Request, exc: OAuthError) -> RedirectResponse:
+    """Back to the sign-in page, which says that it didn't work unless the person cancelled."""
+    home = f"{settings.frontend_url}/"
+    # Google's own refusal arrives in the address, where anyone can write it, so its text is not logged.
+    refusal = request.query_params.get("error")
+    if refusal == "access_denied":
+        return RedirectResponse(url=home)
+    if refusal:
+        logger.warning("Google refused the sign-in", extra={"event": "auth.google.refused"})
+    elif exc.error == "mismatching_state":
+        # An old or reloaded page, or an answer to a sign-in this browser didn't start.
+        logger.warning("Google sign-in answer refused", extra={"event": "auth.google.state_invalid"})
+    elif exc.error == "invalid_grant":
+        logger.warning("Google refused the sign-in code", extra={"event": "auth.google.code_rejected"})
+    else:
+        logger.error("Google sign-in failed", exc_info=exc, extra={"event": "auth.google.exchange_failed"})
+    return RedirectResponse(url=f"{home}?error=google")
+
+
 @router.get("/v1/auth/google/callback")
 async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_db)):
     """Handles the callback from Google and issues JWT tokens."""
-    token = await oauth.google.authorize_access_token(request)
+    try:
+        token = await oauth.google.authorize_access_token(request)
+    except OAuthError as exc:
+        return _google_failed(request, exc)
     user_info = token.get("userinfo")
 
     if not user_info:

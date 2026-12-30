@@ -14,6 +14,7 @@ from app.core.errors import AuthenticationRequired
 from app.core.security import create_access_token, create_refresh_token
 from app.models.feature_flag import FeatureFlag
 from app.models.user import User
+from authlib.integrations.starlette_client import OAuthError
 from fastapi import Response
 from sqlmodel import select
 from starlette.requests import Request
@@ -176,6 +177,53 @@ class TestGoogleOAuthCallback:
 
         assert response.status_code == 307
         assert response.headers["location"].endswith("/access-denied")
+
+    @pytest.mark.parametrize("query", ["?code=c&state=not-ours", "?code=c", ""])
+    def test_callback_without_our_state_goes_back_to_sign_in(self, client, caplog, query):
+        """The real state check: an answer this browser didn't ask for signs nobody in."""
+        response = client.get(f"/v1/auth/google/callback{query}", follow_redirects=False)
+
+        assert response.status_code == 307
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        assert CookieNames.ACCESS_TOKEN not in response.headers.get("set-cookie", "")
+        [record] = [r for r in caplog.records if getattr(r, "event", "").startswith("auth.google")]
+        assert (record.event, record.levelname) == ("auth.google.state_invalid", "WARNING")
+
+    def test_callback_after_cancelling_goes_back_quietly(self, client, caplog):
+        response = client.get("/v1/auth/google/callback?error=access_denied&state=s", follow_redirects=False)
+
+        assert response.status_code == 307
+        assert response.headers["location"] == f"{settings.frontend_url}/"
+        assert not [r for r in caplog.records if getattr(r, "event", "").startswith("auth.google")]
+
+    def test_callback_refused_by_google_does_not_log_the_address(self, client, caplog):
+        response = client.get("/v1/auth/google/callback?error=made-up-text", follow_redirects=False)
+
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        [record] = [r for r in caplog.records if getattr(r, "event", "").startswith("auth.google")]
+        assert (record.event, record.levelname) == ("auth.google.refused", "WARNING")
+        assert record.exc_info is None
+        assert "made-up-text" not in record.getMessage()
+
+    @pytest.mark.parametrize(
+        ("error", "event", "level"),
+        [
+            ("invalid_grant", "auth.google.code_rejected", "WARNING"),
+            ("invalid_client", "auth.google.exchange_failed", "ERROR"),
+            ("invalid_id_token", "auth.google.exchange_failed", "ERROR"),
+        ],
+    )
+    def test_callback_failed_exchange_goes_back_to_sign_in(self, client, monkeypatch, caplog, error, event, level):
+        """A used or old code is a warning; a wrong key or token is ours to fix, so an error."""
+        monkeypatch.setattr(
+            auth_module.oauth.google, "authorize_access_token", AsyncMock(side_effect=OAuthError(error))
+        )
+
+        response = client.get("/v1/auth/google/callback?code=c&state=s", follow_redirects=False)
+
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        [record] = [r for r in caplog.records if getattr(r, "event", "").startswith("auth.google")]
+        assert (record.event, record.levelname) == (event, level)
 
     @pytest.mark.asyncio
     async def test_callback_success_creates_user(self, test_session, mock_redis, monkeypatch):

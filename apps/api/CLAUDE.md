@@ -173,7 +173,11 @@ app-wide limits still count it. It returns 204 and clears the auth cookies.
 - The Authlib OAuth `state`/`nonce` cookie (`vpt_oauth_session`) is configured
   explicitly rather than on Starlette's defaults: `Secure` in production,
   10-minute lifetime, and signed with `OAUTH_SESSION_SECRET_KEY` when set so it
-  doesn't share `SECRET_KEY` with the JWTs.
+  doesn't share `SECRET_KEY` with the JWTs. A callback that fails (state, code or
+  token) sends the person to `/?error=google` (`?error=apple` for Apple), never to a
+  JSON error: state, a used code and Google's own refusal are warnings
+  (`auth.google.state_invalid`, `.code_rejected`, `.refused`), and the rest is
+  `auth.google.exchange_failed` at error, because it is ours to fix.
 - OAuth callbacks need a public URL (the server opens no web ports) — a
   Cloudflare Tunnel fronts ingress; callback URL is
   `https://<domain>/v1/auth/google/callback`, and `/v1/auth/apple/callback` for Apple.

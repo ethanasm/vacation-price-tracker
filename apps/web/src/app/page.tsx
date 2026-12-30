@@ -24,7 +24,7 @@ function SignPict({ icon: Icon, small = false }: Readonly<{ icon: LucideIcon; sm
 export default function HomePage() {
   const apple = useAppleSignIn();
   const [failed, setFailed] = useState(false);
-  // Apple sends people back here with ?error=apple.
+  // A failed sign-in comes back here with ?error=google or ?error=apple.
   useEffect(() => {
     const { pathname, search } = globalThis.location;
     if (!new URLSearchParams(search).has("error")) return;
