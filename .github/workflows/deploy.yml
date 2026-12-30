@@ -11,6 +11,10 @@ on:
       sha:
         description: "Commit SHA to deploy (must have images in GHCR)"
         required: true
+      skip_migrations:
+        description: "Tick only to go back to an older version: it can't read a newer database's migrations"
+        type: boolean
+        default: false
 
 # One deploy at a time; never cancel an in-progress rollout.
 concurrency:
@@ -87,18 +91,21 @@ jobs:
       # apps/api/CLAUDE.md).
       - name: Pre-migration DB backup
         working-directory: /opt/vacation-price-tracker
-        # Writes backups/pre-migrate-<sha>.dump. A backup we can't take is
+        # Writes backups/pre-migrate-<sha>-<run>.dump, so a second run of
+        # the same commit keeps the first backup. A backup we can't take is
         # exactly when we least want to migrate, so this is fatal. The database
         # is started first in case the stack was down.
         env:
           IMAGE_TAG: ${{ steps.sha.outputs.sha }}
-          DEPLOY_SHA: ${{ steps.sha.outputs.sha }}
+          DEPLOY_SHA: ${{ steps.sha.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           pnpm prod:up --wait db
           pnpm prod:db:backup
 
       - name: Run database migrations
+        # Empty, so not skipped, when a merge starts the deploy.
+        if: ${{ !inputs.skip_migrations }}
         working-directory: /opt/vacation-price-tracker
         env:
           IMAGE_TAG: ${{ steps.sha.outputs.sha }}
