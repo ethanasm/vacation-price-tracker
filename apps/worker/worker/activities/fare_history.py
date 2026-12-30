@@ -93,7 +93,8 @@ async def _may_sweep(subject: spend.Subject, due: int) -> bool:
     left = await spend.searches_remaining(replace(subject, allowance=None))
     if left <= min(settings.searchapi_check_reserve, own // 2):
         return False
-    return subject.allowance is None or await spend.searches_remaining(subject) > 0
+    # Nor does it use what refreshes and new picks may need for the rest of the period.
+    return subject.allowance is None or await spend.searches_remaining(subject) > plans.EXTRAS_LEAVE
 
 
 @activity.defn

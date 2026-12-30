@@ -363,17 +363,29 @@ def _price_check_limit_error(retry_after: int | None = None) -> DailyLimitReache
 # --- Plan allowances ---------------------------------------------------------------
 
 
+#: In one step, so that a call cut off half way leaves no half-done count.
+HOLD_ALLOWANCE_LUA = """
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+if ARGV[2] ~= '' and used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then return 0 end
+redis.call('INCRBY', KEYS[1], ARGV[1])
+redis.call('EXPIREAT', KEYS[1], ARGV[3])
+return 1
+"""
+
+
 class AllowanceStore:
     """What each user has spent of their plan's allowance per period, in Redis."""
 
     def __init__(self, redis: Any) -> None:
         self._redis = redis
 
-    async def add(self, key: str, micros: int, ends_at: int) -> int:
-        """Add to the total and return it. The key outlives its period by a day."""
-        total = await self._redis.incrby(key, micros)
-        await self._redis.expireat(key, ends_at + 86_400)
-        return int(total)
+    async def hold(self, key: str, micros: int, limit: int, ends_at: int) -> bool:
+        """Add to the total if it stays within ``limit``. The key outlives its period by a day."""
+        return bool(await self._redis.eval(HOLD_ALLOWANCE_LUA, 1, key, micros, limit, ends_at + 86_400))
+
+    async def add(self, key: str, micros: int, ends_at: int) -> None:
+        """Correct the total after a hold."""
+        await self._redis.eval(HOLD_ALLOWANCE_LUA, 1, key, micros, "", ends_at + 86_400)
 
     async def used(self, key: str) -> int:
         return int(await self._redis.get(key) or 0)
@@ -385,10 +397,15 @@ class MemoryAllowanceStore:
     def __init__(self) -> None:
         self._totals: dict[str, int] = {}
 
-    async def add(self, key: str, micros: int, ends_at: int) -> int:
+    async def hold(self, key: str, micros: int, limit: int, ends_at: int) -> bool:
+        if self._totals.get(key, 0) + micros > limit:
+            return False
+        await self.add(key, micros, ends_at)
+        return True
+
+    async def add(self, key: str, micros: int, ends_at: int) -> None:
         del ends_at
         self._totals[key] = self._totals.get(key, 0) + micros
-        return self._totals[key]
 
     async def used(self, key: str) -> int:
         return self._totals.get(key, 0)
@@ -413,15 +430,13 @@ def _allowance_error(subject: Subject, api: str) -> AllowanceUsedUp:
 
 
 async def _hold_allowance(subject: Subject, api: str, micros: int) -> None:
-    """Take ``micros`` from the plan's allowance, or refuse. Taken first and given back when it does not fit."""
+    """Take ``micros`` from the plan's allowance, or refuse."""
     if subject.allowance is None:
         return
     key, ends_at = _allowance_key(subject, api), subject.allowance.ends_at
     try:
-        total = await _allowances.add(key, micros, ends_at)
-        if total <= subject.allowance.limit(api, daily_check=subject.daily_check):
+        if await _allowances.hold(key, micros, subject.allowance.limit(api, daily_check=subject.daily_check), ends_at):
             return
-        await _allowances.add(key, -micros, ends_at)
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
     logger.info(
@@ -879,10 +894,12 @@ async def searches_remaining(subject: Subject) -> int:
     return max(0, left)
 
 
-async def ensure_allowance(subject: Subject) -> None:
-    """Refuse when the user's plan has less than one check left to use now."""
+async def ensure_allowance(subject: Subject, *, checks: int = 1) -> None:
+    """Refuse when the user's plan has fewer than ``checks`` checks left to use now."""
+    # A plan never checks more trips than it covers.
+    checks = max(1, min(checks, plans.STANDARD.trips))
     left = await _allowance_left(subject, SEARCHAPI)
-    if left is not None and left < plans.STANDARD.check_searches * usd(FLAT_CALL_PRICES[SEARCHAPI]):
+    if left is not None and left < checks * plans.STANDARD.check_searches * usd(FLAT_CALL_PRICES[SEARCHAPI]):
         raise _allowance_error(subject, SEARCHAPI)
 
 

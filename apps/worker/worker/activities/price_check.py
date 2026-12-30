@@ -37,7 +37,7 @@ from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
-from app.services.accounts import allowance_of, load_account
+from app.services.accounts import allowance_of, load_account, uncovered_trips
 from app.services.insights import one_ticket_insights
 from app.services.offers import hotel_name_key
 from app.services.ticket_fares import FARE_SETTINGS
@@ -150,10 +150,10 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
     """
     if not trip.get("owner_may_check", True):
         logger.info(
-            "Skipping price check: the owner's trial or subscription has ended",
+            "Skipping price check: the owner's plan does not cover the trip",
             extra={"event": "price_check.skipped_plan", "trip_id": trip["trip_id"], "user_id": trip.get("user_id")},
         )
-        return {"admitted": False, "reason": "plan_ended"}
+        return {"admitted": False, "reason": "not_covered"}
     if settings.mock_prices:
         return {"admitted": True, "reason": None}
     subject = await _owner_subject(trip)
@@ -210,6 +210,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             track_flights = False
         account = await load_account(session, trip.user_id)
         allowance = await allowance_of(session, account)
+        covered = trip.id not in await uncovered_trips(session, [account])
 
         logger.info(
             "Loaded trip details for trip_id=%s",
@@ -220,7 +221,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             "trip_id": str(trip.id),
             "user_id": str(trip.user_id),
             "owner_exempt": account.exempt,
-            "owner_may_check": account.may_check,
+            "owner_may_check": account.may_check and covered,
             "owner_allowance": asdict(allowance) if allowance else None,
             "origin_airport": trip.origin_airport,
             "destination_code": trip.destination_code,

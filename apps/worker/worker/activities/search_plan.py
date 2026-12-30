@@ -21,7 +21,7 @@ from app.models.trip import Trip
 from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripHotelPrefs
 from app.models.user import User
-from app.services.accounts import load_accounts
+from app.services.accounts import load_accounts, uncovered_trips
 from app.services.searchapi_pricing import OPEN_LOOKUPS
 from sqlalchemy import select
 
@@ -144,10 +144,13 @@ async def tracked_trips(session: Any) -> list[TripNeed]:
         )
     ).all()
     accounts = await load_accounts(session, [row[1] for row in rows])
+    uncovered = await uncovered_trips(session, accounts.values())
     admitted = [
         row
         for row in rows
-        if may_use_app(email=row[1].email, approved=row[1].approved) and accounts[row[1].id].may_check
+        if may_use_app(email=row[1].email, approved=row[1].approved)
+        and accounts[row[1].id].may_check
+        and row[0] not in uncovered
     ]
     picks = await _picks(session, [row[0] for row in admitted])
     needs = []

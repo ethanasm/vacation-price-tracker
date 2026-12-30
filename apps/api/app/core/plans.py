@@ -16,6 +16,8 @@ PRICE_USD = 4.99
 TRIAL_DAYS = 14
 #: Days a check goes on after a payment fails, when the store names no date (Apple's grace period).
 GRACE_DAYS = 16
+#: Searches in a period that extra flight combinations leave for refreshes and new picks: five checks.
+EXTRAS_LEAVE = 45
 #: Trips an account may keep, past and paused ones included.
 STORED_TRIPS = 50
 
@@ -28,7 +30,8 @@ class Plan:
     searches: int
     #: US dollars of AI chat in the same period.
     chat_usd: float
-    #: SearchApi searches one trip's check makes at most in the usual case.
+    #: SearchApi searches one trip's check makes at most in the usual case. A trip bought as five or
+    #: more tickets needs up to 14, so three of those can run out of checks before the period ends.
     check_searches: int = 9
     #: Searches a day, per ticket, for flight combinations beyond the picked ones.
     extra_searches: int = 10

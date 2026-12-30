@@ -161,7 +161,9 @@ follows the flight picks, or a pick would move the hotel price.
 
 **Plans** (`subscriptions` flag, `app/services/accounts.py`). An account without a
 running trial or subscription is left out of the daily run, the retries and the count of checks a
-sweep waits for, and `admit_price_check_activity` skips its trips (`plan_ended`).
+sweep waits for, and `admit_price_check_activity` skips its trips (`not_covered`).
+An account with more active trips than its plan has only the oldest ones checked
+(`uncovered_trips`).
 Subscribers are checked first. `load_trip_details` carries the owner's allowance; a
 check may use the searches kept for daily checks and a sweep may not.
 

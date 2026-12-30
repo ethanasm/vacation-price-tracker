@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -71,7 +71,15 @@ def _month(now: datetime) -> tuple[datetime, datetime]:
     return start, (start + timedelta(days=32)).replace(day=1)
 
 
+def _counts(subscription: Subscription) -> bool:
+    """Stripe test purchases open nothing in production. Apple's do: its reviewers and TestFlight buy that way."""
+    return not (subscription.sandbox and subscription.store == "stripe" and settings.is_production)
+
+
 def _paid_until(subscription: Subscription) -> datetime:
+    if subscription.is_trial:
+        # A failed first payment gets no grace period.
+        return _utc(subscription.expires_at)
     return max(_utc(at) for at in (subscription.expires_at, subscription.grace_until) if at is not None)
 
 
@@ -81,7 +89,8 @@ def account_of(user: User, subscription: Subscription | None, *, on: bool, now: 
     if not on or exempt:
         return Account(user.id, "free", None, subscription=subscription if on else None, exempt=exempt)
     until = _paid_until(subscription) if subscription is not None else None
-    if subscription is not None and until is not None and now < until:
+    # A free account that starts a trial keeps the larger limits it has.
+    if subscription is not None and until is not None and now < until and not (user.free_access and subscription.is_trial):
         state, plan = ("trial", plans.TRIAL) if subscription.is_trial else ("subscribed", plans.STANDARD)
         return Account(user.id, state, plan, (_utc(subscription.period_started_at), until), until, subscription)
     if user.free_access:
@@ -97,7 +106,10 @@ async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uu
     if on and users:
         rows = await session.execute(select(Subscription).where(Subscription.user_id.in_([user.id for user in users])))
         # With one in both stores: the one that is paid for, then the one that ends later.
-        ordered = sorted(rows.scalars(), key=lambda row: (not row.is_trial and _paid_until(row) > now, _paid_until(row)))
+        ordered = sorted(
+            filter(_counts, rows.scalars()),
+            key=lambda row: (not row.is_trial and _paid_until(row) > now, _paid_until(row)),
+        )
         found = {row.user_id: row for row in ordered}
     return {user.id: account_of(user, found.get(user.id), on=on, now=now) for user in users}
 
@@ -114,6 +126,27 @@ async def load_account(session: AsyncSession, user_id: uuid.UUID | str) -> Accou
 async def checked_trips(session: AsyncSession, user_id: uuid.UUID) -> int:
     count = select(func.count()).select_from(Trip).where(Trip.user_id == user_id, Trip.status.in_(CHECKED))
     return (await session.execute(count)).scalar_one()
+
+
+async def stored_trips(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """Every trip the account keeps, paused and past ones included."""
+    count = select(func.count()).select_from(Trip).where(Trip.user_id == user_id)
+    return (await session.execute(count)).scalar_one()
+
+
+async def uncovered_trips(session: AsyncSession, accounts: Iterable[Account]) -> set[uuid.UUID]:
+    """Active trips past what their owner's plan covers: a plan checks the ones made first.
+
+    An account can have more than its plan allows when it had them before the plan.
+    """
+    plan_trips = {account.user_id: account.plan.trips for account in accounts if account.plan is not None}
+    if not plan_trips:
+        return set()
+    place = func.row_number().over(partition_by=Trip.user_id, order_by=(Trip.created_at, Trip.id))
+    rows = await session.execute(
+        select(Trip.id, Trip.user_id, place).where(Trip.user_id.in_(plan_trips), Trip.status.in_(CHECKED))
+    )
+    return {trip_id for trip_id, user_id, nth in rows if nth > plan_trips[user_id]}
 
 
 async def allowance_of(session: AsyncSession, account: Account) -> spend.Allowance | None:
@@ -168,12 +201,17 @@ async def may_start_check(session: AsyncSession, user_id: uuid.UUID | str) -> bo
 # --- Trips ------------------------------------------------------------------------
 
 
-async def lock_account(session: AsyncSession, user_id: uuid.UUID) -> None:
-    """Hold the user's row until the commit, so two requests cannot both take the last place.
+async def hold_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, new: bool) -> None:
+    """:func:`require_room_for_trip`, holding the place until the commit.
 
-    SQLite, used in tests, has no row locks and ignores FOR UPDATE.
+    The user's row is locked so that two requests cannot both take the last
+    place. The lock lets other tables refer to the row meanwhile, and a refusal
+    lets go of it at once: a chat goes on for a while after a tool says no.
+    SQLite, used in tests, has no row locks and ignores this.
     """
-    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    async with session.begin_nested():
+        await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+        await require_room_for_trip(session, user_id, new=new)
 
 
 async def require_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, new: bool) -> None:
@@ -186,9 +224,7 @@ async def require_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, ne
     account = await load_account(session, user_id)
     if not account.may_check:
         raise SubscriptionRequired()
-    stored = (
-        await session.execute(select(func.count()).select_from(Trip).where(Trip.user_id == user_id))
-    ).scalar_one()
+    stored = await stored_trips(session, user_id)
     if account.plan is None:
         if new and stored >= settings.max_trips_per_user:
             raise TripLimitExceeded(f"Trip limit reached ({settings.max_trips_per_user}).")

@@ -248,7 +248,8 @@ account is `free` with the limits from before.
   still read its plan, sign out, change preferences and delete itself. Trips and history
   are kept, with a gap for the locked days. Put a new user-facing router behind it too.
 - **Trips:** only `active` and `error` trips count toward a plan's limit. Creating or
-  resuming one goes through `require_room_for_trip`, under `lock_account`.
+  resuming one goes through `hold_room_for_trip`. An account that had more before its plan
+  keeps them, and only the oldest ones the plan covers are checked.
 - **The trial** is the store's own (Apple, Stripe), with payment details taken first, so a
   new account pays or starts a trial before it can use the app. `subscriptions.is_trial`
   marks it. `used_trials` keeps a keyed hash of each sign-in identity and outlives the

@@ -50,16 +50,20 @@ async def require_chat(db: AsyncSession, subject: spend.Subject) -> None:
     await spend.ensure_paid_budget(subject)
 
 
-async def require_manual_refresh(db: AsyncSession, subject: spend.Subject) -> None:
-    """Refuse a manual refresh when it is switched off or the caller cannot afford a check.
+async def require_manual_refresh(db: AsyncSession, subject: spend.Subject, *, trips: int = 1) -> None:
+    """Refuse a manual refresh when it is switched off or the caller cannot afford it.
+
+    One check has to fit in the day's budget, and all ``trips`` in what the plan leaves for refreshes.
 
     Raises:
         FeatureDisabled: the ``manual_refresh`` flag is off.
         DailyLimitReached: fewer than one check's worth of searches left today.
+        AllowanceUsedUp: the plan leaves too few this period.
         MeterUnavailable: the meter cannot answer.
     """
     if not await is_feature_enabled(db, FeatureFlags.MANUAL_REFRESH):
         raise FeatureDisabled("Manual refresh is turned off right now. Prices still update daily.")
+    await spend.ensure_allowance(subject, checks=trips)
     await spend.ensure_search_budget(subject)
 
 

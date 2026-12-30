@@ -508,8 +508,7 @@ async def create_trip(
     specs = _leg_specs(payload.legs)
     await _refuse_multi_city_when_off(db, specs)
 
-    await accounts.lock_account(db, user_id)
-    await accounts.require_room_for_trip(db, user_id, new=True)
+    await accounts.hold_room_for_trip(db, user_id, new=True)
 
     existing = await db.execute(
         select(Trip.id).where(Trip.user_id == user_id, Trip.name == payload.name)
@@ -557,16 +556,17 @@ async def create_trip(
         raise ConflictError("Trip could not be created.") from exc
 
     await db.refresh(trip)
-    # The first check is not gated here: the worker charges it to this user's
-    # daily spend cap and skips it when that is used up, which is what
-    # stops delete-and-recreate from buying unlimited checks.
-    try:
-        await trigger_price_check_workflow(trip.id)
-    except PriceCheckWorkflowStartFailed:
-        trip.status = TripStatus.ERROR
-        await db.commit()
-        raise
-    await _start_cooldown_quietly(trip.id)
+    # The worker charges the first check to this user's daily spend cap and skips
+    # it when that is used up. A plan's searches kept for daily checks are not for
+    # it either: without this, delete-and-recreate would use them.
+    if await accounts.may_start_check(db, user_id):
+        try:
+            await trigger_price_check_workflow(trip.id)
+        except PriceCheckWorkflowStartFailed:
+            trip.status = TripStatus.ERROR
+            await db.commit()
+            raise
+        await _start_cooldown_quietly(trip.id)
 
     detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
     return APIResponse(data=detail)
@@ -853,8 +853,10 @@ async def refresh_all_trips(
     """Trigger a manual refresh for all active trips."""
     user_id = uuid.UUID(current_user.id)
     # Kill switch, then room for at least one check in the caller's daily
-    # spend cap. The worker gates each trip's check after that.
-    await guards.require_manual_refresh(db, await accounts.billing_subject(db, current_user.id, current_user.email))
+    # spend cap, and for every trip's in their plan. The worker gates each trip's
+    # check after that.
+    subject = await accounts.billing_subject(db, current_user.id, current_user.email)
+    await guards.require_manual_refresh(db, subject, trips=await accounts.checked_trips(db, user_id))
     refresh_group_id = f"refresh-{uuid.uuid4()}"
     lock_key = CacheKeys.refresh_lock(str(user_id))
 
@@ -1120,8 +1122,7 @@ async def update_trip_status(
         raise TripNotFound()
 
     if payload.status == TripStatus.ACTIVE and trip.status not in accounts.CHECKED:
-        await accounts.lock_account(db, user_id)
-        await accounts.require_room_for_trip(db, user_id, new=False)
+        await accounts.hold_room_for_trip(db, user_id, new=False)
     trip.status = payload.status
     db.add(trip)
     await db.commit()

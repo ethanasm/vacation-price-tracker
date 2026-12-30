@@ -15,7 +15,7 @@ from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
-from app.services.accounts import load_accounts
+from app.services.accounts import load_accounts, uncovered_trips
 from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import and_, exists, func, or_, update
 from sqlmodel import select
@@ -174,10 +174,13 @@ async def get_trips_to_retry() -> list[str]:
             )
         ).all()
         accounts = await load_accounts(session, [user for _, user in rows])
+        uncovered = await uncovered_trips(session, accounts.values())
         trip_ids = [
             trip_id
             for trip_id, user in rows
-            if may_use_app(email=user.email, approved=user.approved) and accounts[user.id].may_check
+            if may_use_app(email=user.email, approved=user.approved)
+            and accounts[user.id].may_check
+            and trip_id not in uncovered
         ]
         failed = await failed_checks(session, trip_ids, midnight)
         retry = [str(trip_id) for trip_id in trip_ids if trip_id in failed]

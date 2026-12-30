@@ -164,6 +164,7 @@ import pytest_asyncio  # noqa: E402
 from app.models.trip import Trip  # noqa: E402
 from app.models.trip_purchase import TripPurchase  # noqa: E402
 from app.models.user import User  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
@@ -346,8 +347,38 @@ async def test_a_lapsed_accounts_trips_are_not_waited_for_or_retried(one_of_each
 
 
 @pytest.mark.asyncio
-async def test_the_check_carries_the_owners_allowance_and_stops_when_it_ended(one_of_each, db_factory, monkeypatch):
+async def test_trips_past_the_plan_are_not_checked(one_of_each, db_factory, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
     from worker.activities import price_check
+    from worker.activities.search_plan import tracked_trips
+
+    monkeypatch.setattr(price_check, "AsyncSessionLocal", db_factory)
+    user_id, first = one_of_each["free"]
+    async with db_factory() as session:
+        for number in range(3):
+            session.add(
+                Trip(
+                    user_id=uuid.UUID(user_id),
+                    name=f"More {number}",
+                    origin_airport="SFO",
+                    destination_code="OGG",
+                    depart_date=date(2027, 12, 1),
+                    created_at=datetime.now(UTC) + timedelta(days=1 + number),
+                )
+            )
+        await session.commit()
+        last = str((await session.execute(select(Trip.id).where(Trip.name == "More 2"))).scalar_one())
+        waited_for = {str(need.trip_id) for need in await tracked_trips(session)}
+    assert first in waited_for and last not in waited_for and len(waited_for) == 4
+    assert last not in await trips_activity.get_trips_to_retry()
+    admission = await price_check.admit_price_check_activity(await price_check.load_trip_details(last))
+    assert admission == {"admitted": False, "reason": "not_covered"}
+
+
+@pytest.mark.asyncio
+async def test_the_check_carries_the_owners_allowance_and_stops_when_it_ended(one_of_each, db_factory, monkeypatch):
+    from worker.activities import fare_history, price_check
 
     monkeypatch.setattr(price_check, "AsyncSessionLocal", db_factory)
     paying = await price_check.load_trip_details(one_of_each["paying"][1])
@@ -355,6 +386,8 @@ async def test_the_check_carries_the_owners_allowance_and_stops_when_it_ended(on
     assert subject.daily_check
     assert subject.allowance is not None
     assert subject.allowance.checks_micros > 0
+    sweep = await fare_history._sweep_subject(paying)
+    assert not sweep.daily_check and sweep.allowance == subject.allowance
 
     lapsed = await price_check.load_trip_details(one_of_each["lapsed"][1])
-    assert await price_check.admit_price_check_activity(lapsed) == {"admitted": False, "reason": "plan_ended"}
+    assert await price_check.admit_price_check_activity(lapsed) == {"admitted": False, "reason": "not_covered"}

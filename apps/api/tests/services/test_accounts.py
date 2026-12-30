@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -139,6 +140,36 @@ async def test_one_store_ending_does_not_end_the_other(test_session, still_paid)
 
 
 @pytest.mark.asyncio
+async def test_a_failed_first_payment_ends_the_trial_at_once(test_session):
+    await _switch_on(test_session)
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=-1), grace_in=timedelta(days=9), trial=True)
+    assert (await accounts.load_account(test_session, user.id)).state == "ended"
+
+
+@pytest.mark.asyncio
+async def test_a_free_account_that_starts_a_trial_keeps_its_larger_limits(test_session):
+    await _switch_on(test_session)
+    user = await _user(test_session, free_access=True)
+    await _subscribe(test_session, user, ends_in=timedelta(days=9), trial=True)
+    account = await accounts.load_account(test_session, user.id)
+    assert (account.state, account.plan) == ("free", plans.STANDARD)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("store", "state"), [("stripe", "new"), ("app_store", "subscribed")])
+async def test_only_apples_test_purchases_open_the_app_in_production(test_session, monkeypatch, store, state):
+    await _switch_on(test_session)
+    monkeypatch.setattr(settings, "environment", "production")
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=9), store=store)
+    row = (await test_session.execute(select(Subscription))).scalar_one()
+    row.sandbox = True
+    await test_session.commit()
+    assert (await accounts.load_account(test_session, user.id)).state == state
+
+
+@pytest.mark.asyncio
 async def test_a_paid_subscription_wins_over_a_trial_that_ends_later(test_session):
     await _switch_on(test_session)
     user = await _user(test_session)
@@ -197,6 +228,20 @@ async def test_paused_trips_do_not_count_until_too_many_are_kept(test_session, m
     with pytest.raises(TripLimitExceeded, match="keep up to 4"):
         await accounts.require_room_for_trip(test_session, user.id, new=True)
     await accounts.require_room_for_trip(test_session, user.id, new=False)
+
+
+@pytest.mark.asyncio
+async def test_a_plan_covers_the_trips_made_first(test_session):
+    await _switch_on(test_session)
+    user = await _user(test_session, free_access=True)
+    await _trips(test_session, user, 1, TripStatus.PAUSED)
+    await _trips(test_session, user, 5)
+    active = (await test_session.execute(select(Trip).where(Trip.status == TripStatus.ACTIVE))).scalars().all()
+    for days, trip in enumerate(active):
+        trip.created_at = NOW - timedelta(days=days)
+    await test_session.commit()
+    account = await accounts.load_account(test_session, user.id)
+    assert await accounts.uncovered_trips(test_session, [account]) == {active[0].id, active[1].id}
 
 
 @pytest.mark.asyncio
@@ -327,6 +372,11 @@ async def test_a_refresh_needs_room_for_a_whole_check(test_session, monkeypatch)
     with pytest.raises(AllowanceUsedUp):
         await spend.ensure_search_budget(_subject(8))
 
+    # Refreshing three trips needs room for all three.
+    await spend.ensure_allowance(_subject(27), checks=3)
+    with pytest.raises(AllowanceUsedUp):
+        await spend.ensure_allowance(_subject(26), checks=3)
+
     await _switch_on(test_session)
     user = await _user(test_session)
     await _subscribe(test_session, user, ends_in=timedelta(days=1))
@@ -338,13 +388,13 @@ async def test_a_refresh_needs_room_for_a_whole_check(test_session, monkeypatch)
 @pytest.mark.asyncio
 async def test_the_redis_store_counts_and_expires_after_the_period(monkeypatch):
     redis = AsyncMock()
-    redis.incrby.return_value = 7
+    redis.eval.return_value = 0
     redis.get.return_value = None
     store = spend.AllowanceStore(redis)
-    assert (await store.add("k", 7, 1_000), await store.used("k")) == (7, 0)
-    redis.expireat.assert_awaited_once_with("k", 1_000 + 86_400)
+    assert (await store.hold("k", 7, 6, 1_000), await store.used("k")) == (False, 0)
+    redis.eval.assert_awaited_once_with(spend.HOLD_ALLOWANCE_LUA, 1, "k", 7, 6, 1_000 + 86_400)
 
-    redis.incrby.side_effect = redis.get.side_effect = ConnectionError("down")
+    redis.eval.side_effect = redis.get.side_effect = ConnectionError("down")
     monkeypatch.setattr(spend, "_allowances", store)
     subject = _subject(3)
     with pytest.raises(MeterUnavailable):
@@ -386,7 +436,9 @@ def _me(user: User) -> UserResponse:
 async def test_the_plan_endpoint(test_session):
     user = await _user(test_session)
     await _trips(test_session, user, 1)
+    await _trips(test_session, user, 2, TripStatus.PAUSED)
     off = await get_plan(test_session, _me(user))
+    assert off.trips_used == 3
     assert (off.subscriptions_enabled, off.state, off.trips_allowed) == (False, "free", settings.max_trips_per_user)
 
     await _switch_on(test_session)
@@ -438,20 +490,23 @@ async def test_without_a_subscription_only_paying_and_leaving_work(client, test_
     token = create_access_token(data={JWTClaims.SUBJECT: str(user.id)})
     client.headers["Authorization"] = f"Bearer {token}"
     trip_id = uuid.uuid4()
-    locked = [
-        ("GET", "/v1/trips"),
-        ("GET", f"/v1/trips/{trip_id}"),
-        ("POST", f"/v1/trips/{trip_id}/booking-options"),
-        ("GET", "/v1/insights"),
-        ("GET", "/v1/chat/conversations"),
-        ("GET", "/v1/sse/updates"),
-    ]
+    #: Works without a subscription: seeing and paying for one, leaving, and what a sign-in needs.
+    stays_open = ("/v1/account/", "/v1/auth/", "/v1/users/", "/v1/features", "/v1/notifications/", "/v1/book/")
+    #: Admin switches, and tools that check their own credentials.
+    not_for_users = ("/v1/user-access", "/v1/feature-flags", "/v1/admin/", "/v1/e2e/", "/v1/telemetry/")
     assert client.get("/v1/trips").status_code == 200
     await _switch_on(test_session)
-    for method, path in locked:
-        refused = client.request(method, path, json={"kind": "flight"} if method == "POST" else None)
-        assert (path, refused.status_code) == (path, 403)
-        assert refused.json()["type"].endswith("/subscription-required")
+    locked = 0
+    for path, methods in client.app.openapi()["paths"].items():
+        if not path.startswith("/v1/") or path.startswith(stays_open + not_for_users):
+            continue
+        for method in methods:
+            url = re.sub(r"{[^}]+}", str(trip_id), path)
+            refused = client.request(method, url, json={}, headers={"X-Idempotency-Key": "k"})
+            assert (method, path, refused.status_code) == (method, path, 403)
+            assert refused.json()["type"].endswith("/subscription-required")
+            locked += 1
+    assert locked > 20
     assert client.get("/v1/account/plan").json()["state"] == "new"
     assert client.get("/v1/auth/me").status_code == 200
     assert client.get("/v1/book/unknown").status_code != 403

@@ -17,7 +17,7 @@ from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.deps import get_db
 from app.models.user import User
 from app.routers.auth import UserResponse, get_current_user
-from app.services.accounts import State, checked_trips, load_account, used_trial
+from app.services.accounts import State, checked_trips, load_account, stored_trips, used_trial
 
 router = APIRouter(prefix="/v1/account", tags=["account"])
 
@@ -40,7 +40,7 @@ class PlanResponse(BaseModel):
     #: Off: nothing about plans is shown, and the rest describes a free account.
     subscriptions_enabled: bool
     state: State
-    #: Trips tracked now, and how many the account may track at once.
+    #: Trips that count toward the limit, and the limit.
     trips_used: int
     trips_allowed: int
     #: When the trial or the paid time ends, or ended.
@@ -73,7 +73,8 @@ async def get_plan(
     return PlanResponse(
         subscriptions_enabled=await is_feature_enabled(db, FeatureFlags.SUBSCRIPTIONS),
         state=account.state,
-        trips_used=await checked_trips(db, user_id),
+        # Without a plan the limit counts paused and past trips too.
+        trips_used=await (checked_trips if account.plan else stored_trips)(db, user_id),
         trips_allowed=allowed,
         until=account.until,
         will_renew=subscription is not None and running and subscription.will_renew,

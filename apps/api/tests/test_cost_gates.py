@@ -17,7 +17,7 @@ from app.core import admission, spend
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
 from app.core.constants import SEARCHAPI, CookieNames, JWTClaims
-from app.core.errors import DailyLimitReached, FeatureDisabled, GlobalBudgetExceeded, MeterUnavailable
+from app.core.errors import AllowanceUsedUp, DailyLimitReached, FeatureDisabled, GlobalBudgetExceeded, MeterUnavailable
 from app.core.feature_flags import FeatureFlags, is_feature_enabled, set_feature_flag
 from app.core.security import create_access_token
 from app.models.user import User
@@ -359,6 +359,30 @@ async def test_manual_refresh_is_refused_when_the_user_cannot_afford_a_check(
     assert redis.values == {}
 
 
+async def test_a_plan_short_of_searches_saves_a_new_trip_without_a_check(
+    client_with_csrf, test_session, redis, workflows, monkeypatch
+):
+    """What is kept for daily checks is not spent on a first check, so delete-and-recreate cannot use it."""
+    monkeypatch.setattr(trips_module.accounts, "may_start_check", AsyncMock(return_value=False))
+    _sign_in(client_with_csrf, await _user(test_session, "short@example.com"))
+    _new_trip(client_with_csrf, "Waits For The Daily Check")
+    workflows.price_check.assert_not_awaited()
+
+
+async def test_refresh_all_needs_room_in_the_plan_for_every_trip(
+    client_with_csrf, test_session, redis, workflows, monkeypatch
+):
+    ensure = AsyncMock(side_effect=AllowanceUsedUp("price_checks", 60))
+    _sign_in(client_with_csrf, await _user(test_session, "three@example.com"))
+    for number in range(3):
+        _new_trip(client_with_csrf, f"Trip {number}")
+    monkeypatch.setattr(spend, "ensure_allowance", ensure)
+    refused = client_with_csrf.post("/v1/trips/refresh-all")
+    assert (refused.status_code, refused.json()["type"]) == (429, PROBLEMS + "allowance-used-up")
+    assert ensure.await_args.kwargs == {"checks": 3}
+    workflows.refresh_all.assert_not_awaited()
+
+
 @pytest.mark.parametrize("route", ["one", "all"])
 async def test_manual_refresh_kill_switch_refuses_with_a_503(
     client_with_csrf, test_session, redis, workflows, route
@@ -539,7 +563,7 @@ async def test_require_manual_refresh_raises_feature_disabled(test_session):
 
 
 async def test_trip_cap_is_checked_under_a_lock_on_the_users_row(test_session, redis, workflows, monkeypatch):
-    """The count runs after `SELECT ... FOR UPDATE` on the user, so two creates cannot both pass."""
+    """The count runs after `SELECT ... FOR NO KEY UPDATE` on the user, so two creates cannot both pass."""
     user = await _user(test_session, "capped-trips@example.com")
     statements: list[str] = []
     real_execute = test_session.execute
@@ -557,7 +581,7 @@ async def test_trip_cap_is_checked_under_a_lock_on_the_users_row(test_session, r
         current_user=trips_module.UserResponse(id=str(user.id), email=user.email),
     )
 
-    lock = next(i for i, sql in enumerate(statements) if "FOR UPDATE" in sql)
+    lock = next(i for i, sql in enumerate(statements) if "FOR NO KEY UPDATE" in sql)
     count = next(i for i, sql in enumerate(statements) if "count(" in sql.lower() and "trips" in sql)
     assert "FROM users" in statements[lock]
     assert lock < count

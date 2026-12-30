@@ -140,8 +140,7 @@ class ResumeTripTool(BaseTool):
             )
 
         try:
-            await accounts.lock_account(db, user_uuid)
-            await accounts.require_room_for_trip(db, user_uuid, new=False)
+            await accounts.hold_room_for_trip(db, user_uuid, new=False)
         except (SubscriptionRequired, TripLimitExceeded) as exc:
             return self.error(str(exc.detail))
         trip.status = TripStatus.ACTIVE
