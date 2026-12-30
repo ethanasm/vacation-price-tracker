@@ -123,7 +123,7 @@ describe("Dashboard (Aurora)", () => {
     const headers = screen
       .getAllByRole("columnheader")
       .map((th) => th.textContent?.trim());
-    expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions"]);
+    expect(headers).toEqual(["Trip", "Route", "Dates", "Total", "Actions", "Verdict"]);
     // Active is the normal state, so it gets no chip; paused calls attention.
     expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
     expect(screen.getByText("Paused")).toHaveClass("bg-[var(--wf-soft)]", "text-[var(--wf-muted)]");

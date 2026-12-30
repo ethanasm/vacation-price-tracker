@@ -1,89 +1,70 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { ArrowDown, ArrowUp, Clock, type LucideIcon } from '@/lib/icons';
-import type { components } from '@/lib/api/types';
+import { Pressable, View, Text, StyleSheet } from 'react-native';
+import { ArrowDown, ArrowUp, Clock, Minus, type LucideIcon } from '@/lib/icons';
 import { useTheme, formatUsd, type Tokens } from '@/lib/theme';
-import { formatLocalShortDate, formatShortDate, routeLevelWord, verdictCopy, type PairVerdict } from '@/lib/pair-verdict';
+import { parsePrice } from '@/lib/aurora';
+import type { SideAction, SideInsight } from '@/lib/insights';
+import { formatLocalShortDate } from '@/lib/pair-verdict';
 
-type RouteInsights = components['schemas']['RouteInsights'];
-
-const usd = (n: number | null): string => (n === null ? '—' : formatUsd(n));
-
-function chipText(v: PairVerdict): string {
-  switch (v.state) {
-    case 'learning':
-      return 'Still learning';
-    case 'lowest':
-      return `Lowest in ${v.daysTracked} days`;
-    case 'near_low':
-      return 'Near its low';
-    case 'above':
-      return 'Above usual';
-  }
-}
-
-const ICON: Record<PairVerdict['state'], LucideIcon> = {
+const ICON: Record<SideAction, LucideIcon> = {
+  buy_now: ArrowDown,
+  good_price: ArrowDown,
+  wait: ArrowUp,
+  above_low: ArrowUp,
+  typical: Minus,
   learning: Clock,
-  lowest: ArrowDown,
-  near_low: ArrowDown,
-  above: ArrowUp,
+  booked: Clock,
 };
 
 /**
- * Panel fill, text colour and ring per verdict (wf.css `.verdict`): lowest is
- * the go fill, above the hold fill (both with on-status text), learning soft
- * with ink, near its low the surface with a 3px go ring and ink text. Go and
+ * Panel fill, text colour and ring per verdict (wf.css `.verdict`): buy now is
+ * the go fill, wait and above its low the hold fill (all with on-status text),
+ * a good price the surface with a 3px go ring, the rest soft with ink. Go and
  * hold never sit as text on soft.
  */
 export function verdictLook(
   color: Tokens['color'],
-  state: PairVerdict['state'],
+  action: SideAction,
 ): { bg: string; fg: string; ring: string | null } {
-  switch (state) {
-    case 'lowest':
+  switch (action) {
+    case 'buy_now':
       return { bg: color.go, fg: color.onStatus, ring: null };
-    case 'above':
+    case 'wait':
+    case 'above_low':
       return { bg: color.hold, fg: color.onStatus, ring: null };
-    case 'near_low':
+    case 'good_price':
       return { bg: color.surface, fg: color.ink, ring: color.go };
     default:
       return { bg: color.soft, fg: color.ink, ring: null };
   }
 }
 
-function hasRouteContent(insights: RouteInsights): boolean {
-  return (
-    routeLevelWord(insights) !== null ||
-    (insights.typical_low != null && insights.typical_high != null)
-  );
-}
-
 /**
- * The pair verdict: is the picked flight + hotel pair at, near, or above its
- * lowest tracked price? The web PairVerdictStrip's copy, states and
- * hidden-when rules as a Wayfinding verdict panel: kind (glyph and words),
- * headline, the pick's names, the low-to-high gauge, Google's route line and
- * the range footnote.
+ * The trip's verdict: the same words the Trips list shows, from the API
+ * (`trip.verdict`), then what it is about and where today's price sits
+ * between the lowest and highest tracked. `updating` is a new pick whose
+ * price is still on its way. Web twin: components/aurora/pair-verdict-strip.tsx.
  */
 export function PairVerdictCard({
   verdict,
-  insights,
   flightLabel,
   hotelLabel,
+  updating = false,
+  asks = [],
 }: {
-  verdict: PairVerdict;
-  insights: RouteInsights | null;
+  verdict: SideInsight | null;
   flightLabel: string | null;
   hotelLabel: string | null;
+  updating?: boolean;
+  /** Questions for the assistant, under the numbers. */
+  asks?: { label: string; onPress: () => void }[];
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  const look = verdictLook(tokens.color, verdict.state);
+  const shown = updating ? null : verdict;
+  const action = shown?.action ?? 'learning';
+  const look = verdictLook(tokens.color, action);
   const names = [flightLabel, hotelLabel].filter(Boolean).join(' + ');
-  // A null label is a side that isn't tracked (see pairLabels).
-  const copy = verdictCopy({ trackFlights: flightLabel !== null, trackHotels: hotelLabel !== null });
-  const showRoute = insights !== null && hasRouteContent(insights);
-  const showGauge = verdict.state !== 'learning' && verdict.low !== null && verdict.high !== null;
-  const Icon = ICON[verdict.state];
+  const Icon = ICON[action] ?? Clock;
   const text = (weight: 500 | 600 | 700 | 800, size: number) => ({
     color: look.fg,
     fontFamily: tokens.font[weight],
@@ -93,98 +74,79 @@ export function PairVerdictCard({
   return (
     <View
       testID="pair-verdict-card"
-      accessibilityLabel={copy.label}
+      accessibilityLabel="Price verdict"
       style={[
         styles.card,
         { backgroundColor: look.bg, borderRadius: tokens.radius.panel },
         look.ring ? { borderWidth: 3, borderColor: look.ring, padding: 15 } : null,
       ]}
     >
-      <View style={styles.kindRow}>
-        <View style={[styles.square, { backgroundColor: look.fg, borderRadius: tokens.radius.chip }]}>
-          <Icon size={18} color={look.bg} strokeWidth={3} />
+      {shown?.chip ? (
+        <View style={styles.kindRow}>
+          <View style={[styles.square, { backgroundColor: look.fg, borderRadius: tokens.radius.chip }]}>
+            <Icon size={18} color={look.bg} strokeWidth={3} />
+          </View>
+          <Text testID="verdict-chip" style={text(800, 15)}>
+            {shown.chip}
+          </Text>
         </View>
-        <Text style={text(800, 15)}>{chipText(verdict)}</Text>
-      </View>
-
+      ) : null}
       <Text style={[styles.headline, text(800, tokens.type.verdictHeadline.fontSize)]}>
-        {verdict.state === 'learning'
-          ? verdict.countedDays === 0
-            ? copy.waiting
-            : copy.tracking(verdict.countedDays)
-          : verdict.state === 'lowest'
-            ? copy.goodTime
-            : `${usd(verdict.aboveLow)} above its low of ${usd(verdict.low)}.`}
+        {shown?.line ?? "Waiting for your new pick's price"}
       </Text>
-      {verdict.state === 'learning' ? (
-        <Text style={text(600, 15)}>A verdict needs about 5 days of prices.</Text>
-      ) : null}
-
       {names ? <Text style={[styles.small, text(600, 13)]}>{names}</Text> : null}
-      {verdict.stale && verdict.lastCheckedAt ? (
-        <Text style={[styles.small, text(600, 13)]}>{`Last checked ${formatLocalShortDate(verdict.lastCheckedAt)}`}</Text>
+      {shown ? <Gauge verdict={shown} fg={look.fg} /> : null}
+      {shown?.detail ? <Text style={[styles.footnote, text(500, 13)]}>{shown.detail}</Text> : null}
+      {asks.length > 0 ? (
+        <View style={styles.asks}>
+          {asks.map(({ label, onPress }) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              onPress={onPress}
+              style={({ pressed }) => [
+                styles.ask,
+                { borderColor: look.fg, borderRadius: tokens.radius.control, opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Text style={text(700, 14.5)}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
       ) : null}
-
-      {showGauge ? <Gauge verdict={verdict} fg={look.fg} /> : null}
-
-      {insights && showRoute ? <RouteLine insights={insights} fg={look.fg} /> : null}
-
-      <Text style={[styles.footnote, text(500, 12.5)]}>
-        {showRoute ? `${copy.range} · route fares via Google Flights` : copy.range}
-      </Text>
     </View>
   );
 }
 
 const MARK_W = 10;
 
-function Gauge({ verdict, fg }: { verdict: PairVerdict; fg: string }): React.JSX.Element {
+/** Where today's price sits between the lowest and highest tracked. Nothing until those differ. */
+function Gauge({ verdict, fg }: { verdict: SideInsight; fg: string }): React.JSX.Element | null {
   const { tokens } = useTheme();
-  const { current, low, high, firstDay } = verdict;
-  const span = (high ?? 0) - (low ?? 0);
-  const pct = span > 0 && current !== null && low !== null ? (current - low) / span : 0;
-  const clamped = Math.min(1, Math.max(0, pct));
   const [w, setW] = React.useState(0);
+  const current = parsePrice(verdict.current);
+  const low = parsePrice(verdict.low);
+  const high = parsePrice(verdict.high);
+  if (current === null || low === null || high === null || high <= low) return null;
+  const share = Math.min(1, Math.max(0, (current - low) / (high - low)));
   const endText = { color: fg, fontFamily: tokens.font[700], fontSize: 13.5 };
   return (
     <View testID="verdict-gauge" style={styles.gaugeWrap}>
       <View
         accessible
-        accessibilityLabel={`Now ${usd(current)}`}
+        accessibilityLabel={`Now ${formatUsd(current)}`}
         style={styles.gaugeHit}
         onLayout={(e) => setW(e.nativeEvent.layout.width)}
       >
         <View style={[styles.track, { backgroundColor: fg }]} />
-        <View style={[styles.mark, { backgroundColor: fg, left: clamped * Math.max(w - MARK_W, 0) }]} />
+        <View style={[styles.mark, { backgroundColor: fg, left: share * Math.max(w - MARK_W, 0) }]} />
       </View>
       <View style={styles.ends}>
-        <Text style={endText}>{`Low ${usd(low)}`}</Text>
-        {firstDay ? <Text style={endText}>{`since ${formatShortDate(firstDay)}`}</Text> : null}
-        <Text style={endText}>{`High ${usd(high)}`}</Text>
+        <Text style={endText}>{`Low ${formatUsd(low)}`}</Text>
+        {verdict.since ? <Text style={endText}>{`since ${formatLocalShortDate(verdict.since)}`}</Text> : null}
+        <Text style={endText}>{`High ${formatUsd(high)}`}</Text>
       </View>
-    </View>
-  );
-}
-
-function RouteLine({ insights, fg }: { insights: RouteInsights; fg: string }): React.JSX.Element {
-  const { tokens } = useTheme();
-  const level = routeLevelWord(insights);
-  const { typical_low: lo, typical_high: hi } = insights;
-  const hasRange = lo != null && hi != null;
-  return (
-    <View testID="route-line" style={[styles.route, { borderTopColor: fg }]}>
-      <Text style={{ color: fg, fontFamily: tokens.font[500], fontSize: 14, lineHeight: 20 }}>
-        {level ? (
-          <>
-            {'Route fares are '}
-            <Text style={{ fontFamily: tokens.font[800] }}>{level}</Text>
-            {' right now'}
-          </>
-        ) : null}
-        {level && hasRange ? ' · ' : null}
-        {hasRange ? `usually ${formatUsd(lo)}–${hi.toLocaleString('en-US')}` : null}
-        {' · via Google'}
-      </Text>
     </View>
   );
 }
@@ -195,11 +157,12 @@ const styles = StyleSheet.create({
   square: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   headline: { marginTop: 8, lineHeight: 28 },
   small: { marginTop: 2 },
-  footnote: { marginTop: 8 },
+  footnote: { marginTop: 8, lineHeight: 18 },
   gaugeWrap: { marginTop: 12 },
   gaugeHit: { height: 24, justifyContent: 'center' },
   track: { height: 6 },
   mark: { position: 'absolute', top: 0, width: MARK_W, height: 24, borderRadius: 2 },
   ends: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 8 },
-  route: { marginTop: 12, paddingTop: 12, borderTopWidth: 2 },
+  asks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  ask: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 2 },
 });

@@ -41,8 +41,8 @@ def side(kind="flight", action="learning", **overrides) -> SideInsight:
     fields = {
         "kind": kind,
         "action": action,
-        "chip": None,
-        "line": "Tracking for 3 days",
+        "chip": "Still learning" if action == "learning" else None,
+        "line": "Lowest so far, only 3 days tracked",
         "detail": None,
         "current": None,
         "low": None,
@@ -284,7 +284,7 @@ def test_facts_hash_changes_with_a_read_but_not_a_rename():
     trip_id = uuid.uuid4()
     base = insights(trip("Maui", trip_id=trip_id, flights=buy_now()))
     renamed = insights(trip("Big Island", trip_id=trip_id, flights=buy_now()))
-    moved = insights(trip("Maui", trip_id=trip_id, flights=side(line="Tracking for 4 days")))
+    moved = insights(trip("Maui", trip_id=trip_id, flights=side(line="Lowest so far, only 4 days tracked")))
 
     def hashed(response):
         return facts_hash(summary_facts(response, TODAY)[0])

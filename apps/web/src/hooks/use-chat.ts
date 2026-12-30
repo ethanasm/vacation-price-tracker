@@ -318,6 +318,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
   const {
     api = DEFAULT_API_ENDPOINT,
     threadId: initialThreadId,
+    tripId,
     onError,
     onToolCall,
     onToolResult,
@@ -403,7 +404,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
           method: "POST",
           headers: buildRequestHeaders(),
           credentials: "include",
-          body: JSON.stringify({ message: content, thread_id: currentThreadId }),
+          body: JSON.stringify({ message: content, thread_id: currentThreadId, trip_id: tripId }),
           signal: abortControllerRef.current.signal,
         });
 
@@ -472,7 +473,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
         abortControllerRef.current = null;
       }
     },
-    [api, threadId, router, dailyLimit, noteDailyLimit]
+    [api, threadId, tripId, router, dailyLimit, noteDailyLimit]
   );
 
   const clearMessages = useCallback(() => {

@@ -12,6 +12,7 @@ from app.services.insights import (
     NEAR_DEPARTURE_DAYS,
     NO_RETURN,
     SPARK_DAYS,
+    VERDICT_MIN_DAYS,
     RouteBandValue,
     SidePoint,
     Signature,
@@ -281,30 +282,34 @@ def test_current_run_empty():
 # --- verdict states ---------------------------------------------------------
 
 
-def test_no_priced_day_is_waiting_for_the_first_check():
+def test_no_priced_day_is_waiting_for_a_check():
     r = read([None, None])
-    assert (r.action, r.chip, r.line) == ("learning", "Still learning", "Waiting for the first check")
+    assert (r.action, r.chip, r.line) == ("learning", "Still learning", "Waiting for the next check")
     assert r.current is None and r.low is None and r.counted_days == 0 and r.points == []
-    assert read([]).line == "Waiting for the first check"
+    assert read([], newest_at=None).line == "Waiting for the first check"
 
 
-def test_four_days_is_learning_and_five_is_not():
-    four = read([500, 480, 470, 460])
-    assert four.action == "learning"
-    assert four.line == "Tracking for 4 days"
-    assert four.counted_days == 4
+def aged(prices, days=VERDICT_MIN_DAYS):
+    """``prices`` as the newest days of a history long enough to judge, flat at its high before them."""
+    known = [D(str(p)) for p in prices]
+    return [max(known)] * (days - len(known)) + known
+
+
+def test_little_history_says_how_little_and_makes_no_call():
     five = read([500, 480, 470, 460, 450])
-    assert five.action == "buy_now"
-
-
-def test_tracking_line_is_singular_for_one_day():
-    assert read([500]).line == "Tracking for 1 day"
+    assert (five.action, five.line, five.counted_days) == ("learning", "Lowest so far, only 5 days tracked", 5)
+    assert read([500]).line == "Lowest so far, only 1 day tracked"
+    up = read([450, 500])
+    assert (up.action, up.line) == ("learning", "$50 above its low so far, only 2 days tracked")
+    assert read(aged([500, 450], VERDICT_MIN_DAYS - 1)).action == "learning"
+    assert read(aged([500, 450])).action == "buy_now"
 
 
 def test_current_at_low_is_lowest_with_days_tracked():
-    r = read([500, 480, 470, 460, 450])
-    assert (r.action, r.chip, r.line) == ("buy_now", "Buy now", "Lowest in 5 days")
-    assert (r.current, r.low, r.high, r.low_on, r.days_tracked) == (D(450), D(450), D(500), NOW.date(), 5)
+    r = read(aged([500, 480, 470, 460, 450]))
+    assert (r.action, r.chip, r.line) == ("buy_now", "Buy now", "Lowest in 14 days")
+    assert (r.current, r.low, r.high, r.low_on, r.days_tracked) == (D(450), D(450), D(500), NOW.date(), 14)
+    assert r.since == at(13)
 
 
 def test_days_tracked_spans_gaps_inclusive():
@@ -312,7 +317,6 @@ def test_days_tracked_spans_gaps_inclusive():
     r = read(None, points=points)
     assert r.counted_days == 5
     assert r.days_tracked == 10
-    assert r.line == "Lowest in 10 days"
     # The sparkline's window is in calendar days too.
     assert r.spark_label == "Cheapest flights, last 10 days: low $400, high $500, now $400"
 
@@ -321,40 +325,40 @@ def test_learning_line_counts_priced_days_not_the_span():
     points = [(at(d), D(p), UNKNOWN) for d, p in [(9, 500), (5, 480), (0, 470)]]
     r = read(None, points=points)
     assert (r.counted_days, r.days_tracked) == (3, 10)
-    assert r.line == "Tracking for 3 days"
+    assert r.line == "Lowest so far, only 3 days tracked"
 
 
 def test_near_low_exactly_at_three_percent_and_a_cent_over():
     # low 1000: threshold max(30, 25) = 30
-    at_edge = read([1000, 1100, 1100, 1100, 1030])
+    at_edge = read(aged([1000, 1100, 1100, 1100, 1030]))
     assert (at_edge.action, at_edge.chip) == ("good_price", "Good price")
     assert at_edge.line == "$30 above its low of $1,000"
-    over = read([1000, 1100, 1100, 1100, "1030.01"])
+    over = read(aged([1000, 1100, 1100, 1100, "1030.01"]))
     assert over.action == "wait"
 
 
 def test_near_low_uses_the_25_dollar_floor_on_a_cheap_side():
     # low 200: 3% = 6, floor 25
-    ok = read([200, 300, 300, 300, 225])
+    ok = read(aged([200, 300, 300, 300, 225]))
     assert ok.action == "good_price"
-    over = read([200, 300, 300, 300, "225.01"])
+    over = read(aged([200, 300, 300, 300, "225.01"]))
     assert over.action == "wait"
 
 
 def test_above_names_the_low_day_and_says_wait():
-    r = read([500, 800, 800, 800, 800])
+    r = read(aged([500, 800, 800, 800, 800]))
     assert (r.action, r.chip) == ("wait", "Wait")
     assert r.line == f"$300 above the {at(4):%b} {at(4).day} low of $500"
     assert r.low_on == at(4).date()
 
 
 def test_low_on_is_the_newest_day_at_the_low():
-    r = read([500, 600, 500, 800, 800])
+    r = read(aged([500, 600, 500, 800, 800]))
     assert r.low_on == at(2).date()
 
 
 def test_wait_becomes_above_low_within_14_days_of_departure():
-    prices = [500, 800, 800, 800, 800]
+    prices = aged([500, 800, 800, 800, 800])
     far = read(prices, depart=NOW.date() + timedelta(days=NEAR_DEPARTURE_DAYS + 1))
     near = read(prices, depart=NOW.date() + timedelta(days=NEAR_DEPARTURE_DAYS))
     assert far.action == "wait" and far.chip == "Wait"
@@ -364,7 +368,7 @@ def test_wait_becomes_above_low_within_14_days_of_departure():
 
 def test_current_is_the_newest_snapshot_not_the_day_minimum():
     # Same day: earlier 400, newest 450. Day min feeds low, newest feeds current.
-    points = [(at(4 - i), D(600), UNKNOWN) for i in range(4)]
+    points = [(at(13 - i), D(600), UNKNOWN) for i in range(13)]
     points += [(at(0, 6), D(400), UNKNOWN), (at(0, 10), D(420), UNKNOWN)]
     r = read(None, points=points)
     assert (r.current, r.low) == (D(420), D(400))
@@ -372,7 +376,7 @@ def test_current_is_the_newest_snapshot_not_the_day_minimum():
 
 
 def test_newer_cheaper_snapshot_lowers_the_day_low():
-    points = [(at(4 - i), D(600), UNKNOWN) for i in range(4)]
+    points = [(at(13 - i), D(600), UNKNOWN) for i in range(13)]
     points += [(at(0, 6), D(500), UNKNOWN), (at(0, 10), D(400), UNKNOWN)]
     r = read(None, points=points)
     assert (r.current, r.low, r.action) == (D(400), D(400), "buy_now")
@@ -388,63 +392,78 @@ def test_newest_snapshot_missing_the_side_falls_back_to_the_newest_priced_one():
 
 # --- Google's band ----------------------------------------------------------
 
-BAND_LOW = RouteBandValue("low", 300, 400)
-BAND_HIGH = RouteBandValue("high", 300, 400)
-BAND_TYPICAL = RouteBandValue("typical", 300, 400)
+BAND = RouteBandValue("typical", 460, 600)
 
 
-def test_google_low_while_learning_reads_good_price():
-    r = read([500, 480], route=BAND_LOW)
-    assert (r.action, r.chip, r.line) == ("good_price", "Good price", "Route fares are low right now")
-    assert r.detail is not None
-    assert r.detail.startswith(f"Falling since {day_word(at(1).date(), NOW.date())}")
-    assert r.detail.endswith("usually $300–$400 · via Google")
-    assert "Route fares low" not in r.detail
+@pytest.mark.parametrize(
+    ("price", "action", "line"),
+    [
+        (450, "good_price", "Below the usual $460 to $600"),
+        (460, "typical", "Within the usual $460 to $600"),
+        (601, "wait", "Above the usual $460 to $600"),
+    ],
+)
+def test_from_day_one_the_price_is_judged_against_the_usual_range(price, action, line):
+    r = read([price], route=BAND)
+    assert (r.action, r.line) == (action, line)
+    assert r.detail == "Usual range from Google"
 
 
-def test_google_high_while_learning_reads_wait():
-    r = read([500, 480], route=BAND_HIGH)
-    assert (r.action, r.chip, r.line) == ("wait", "Wait", "Route fares are high right now")
+def test_the_range_is_compared_with_this_trips_price_not_googles_level():
+    # Google's level is for its cheapest fare, which may be a basic one this trip doesn't track.
+    r = read([700], route=RouteBandValue("low", 460, 600))
+    assert (r.action, r.line) == ("wait", "Above the usual $460 to $600")
 
 
-def test_google_high_near_departure_never_reads_wait():
-    # "Above its low" would be false here: today's 480 is the low. Learning stays learning.
-    near = read([500, 480], route=BAND_HIGH, depart=NOW.date() + timedelta(days=NEAR_DEPARTURE_DAYS))
-    assert (near.action, near.chip, near.line) == ("learning", "Still learning", "Route fares are high right now")
+def test_the_level_alone_is_used_when_there_is_no_range():
+    low = read([500], route=RouteBandValue("low", None, 400))
+    assert (low.action, low.line, low.detail) == ("good_price", "Below the usual fares", "Route level from Google")
+    assert read([500], route=RouteBandValue("mystery", None, None)).line == "Lowest so far, only 1 day tracked"
 
 
-@pytest.mark.parametrize("route", [BAND_TYPICAL, RouteBandValue(None, None, None), None])
-def test_google_typical_or_missing_stays_learning(route):
-    r = read([500, 480], route=route)
-    assert (r.action, r.line) == ("learning", "Tracking for 2 days")
+def test_a_high_fare_close_to_departure_is_no_reason_to_wait():
+    soon = NOW.date() + timedelta(days=NEAR_DEPARTURE_DAYS)
+    assert read([700], route=BAND, depart=soon).action == "learning"
+    assert read(aged([800, 700]), route=BAND, depart=soon).action == "good_price"
 
 
-def test_google_level_ignored_by_hotels_and_when_no_priced_day():
-    assert read([500, 480], kind="hotel", route=BAND_LOW).action == "learning"
-    assert read([None], route=BAND_LOW).line == "Waiting for the first check"
+@pytest.mark.parametrize(
+    ("prices", "action", "line"),
+    [
+        ([500, 450], "buy_now", "Lowest in 14 days, and below the usual $460 to $600"),
+        ([700, 500], "buy_now", "Lowest in 14 days, and within the usual $460 to $600"),
+        ([800, 700], "wait", "Lowest in 14 days, but above the usual $460 to $600"),
+        ([700, 800, 710], "wait", "$10 above its low of $700, but above the usual $460 to $600"),
+        ([500, 800, 510], "good_price", "$10 above its low of $500, and within the usual $460 to $600"),
+        ([300, 500, 455], "good_price", "$155 above the LOW low of $300, but below the usual $460 to $600"),
+        ([400, 800, 700], "wait", "$300 above the LOW low of $400, and above the usual $460 to $600"),
+    ],
+)
+def test_own_history_and_the_usual_range_are_weighed_together(prices, action, line):
+    r = read(aged(prices), route=BAND)
+    assert (r.action, r.line) == (action, line.replace("LOW", f"{at(2):%b} {at(2).day}"))
 
 
-def test_google_level_ignored_with_five_days_but_kept_on_the_detail_line():
-    r = read([500, 800, 800, 800, 800], route=BAND_LOW)
-    assert r.action == "wait"
-    assert r.detail is not None
-    assert "Route fares low · usually $300–$400 · via Google" in r.detail
-    assert r.route == BAND_LOW
+def test_hotels_and_a_missing_price_have_no_range():
+    hotel = read(aged([800, 700]), kind="hotel", route=BAND)
+    assert (hotel.route, hotel.line) == (None, "Lowest in 14 days")
+    assert hotel.detail is not None and "Google" not in hotel.detail
+    assert read([None], route=BAND).line == "Waiting for the next check"
 
 
-def test_route_detail_without_a_range_or_level():
-    r = read([500, 800, 800, 800, 800], route=RouteBandValue("typical", None, 400))
-    assert r.detail is not None and r.detail.endswith("Route fares typical · via Google")
-    only_range = read([500, 800, 800, 800, 800], route=RouteBandValue(None, 300, 400))
-    assert only_range.detail is not None and only_range.detail.endswith("usually $300–$400 · via Google")
-    odd = read([500, 800, 800, 800, 800], route=RouteBandValue("mystery", None, None))
-    assert odd.detail is not None and odd.detail.endswith("via Google")
+def test_a_total_names_the_flights_the_range_is_for():
+    def total(prices, flight_price):
+        return side_read(
+            "trip", run_of(prices), bought=None, route=BAND, depart_date=FAR, newest_at=NOW, now=NOW,
+            flight_price=D(flight_price),
+        )
 
-
-def test_hotels_show_no_route_part():
-    r = read([500, 800, 800, 800, 800], kind="hotel", route=BAND_LOW)
-    assert r.route is None
-    assert r.detail is not None and "Google" not in r.detail
+    r = total(aged([1500, 1400]), 450)
+    assert (r.action, r.line) == ("buy_now", "Lowest in 14 days, and flights are below the usual $460 to $600")
+    assert r.spark_label == "Trip total, last 14 days: low $1,400, high $1,500, now $1,400"
+    assert total([1400], 700).line == "Flights are above the usual $460 to $600"
+    # Flights alone are the whole price, so they need no name.
+    assert total([450], 450).line == "Below the usual $460 to $600"
 
 
 # --- trend ------------------------------------------------------------------
@@ -544,7 +563,7 @@ def _bought(kind="flight", price="1488.50"):
 
 
 def test_bought_side_is_booked_with_no_chip_and_no_points_even_with_history():
-    r = read([500, 480, 470, 460, 450], bought=_bought(), route=BAND_LOW)
+    r = read([500, 480, 470, 460, 450], bought=_bought(), route=BAND)
     assert (r.action, r.chip, r.line) == ("booked", None, "Booked · $1,488.50")
     assert r.paid == D("1488.50")
     assert r.points == [] and r.spark_label is None and r.detail is None

@@ -158,9 +158,10 @@ Assistant: "I'll set up an alert to notify you when your Hawaii Vacation trip to
 INSIGHTS_SUMMARY_PROMPT = """You write the short summary at the top of a travel price tracker's home page.
 
 The user message is a JSON object of facts about the user's upcoming trips. Each trip has a ref such as T1, \
-a route of airport codes, a departure date, and a read for its flights and its hotel. A side's "action" is \
+a route of airport codes, a departure date, a read for its total (the verdict the page shows for the trip) and a read for its flights and its hotel. An "action" is \
 its read: buy_now and good_price mean the price is good now; wait and above_low mean it is above its low; \
-learning means there isn't enough history yet; booked means it is already bought.
+typical means the flights cost what the route usually costs; learning means there isn't enough history yet, \
+or no price in the last check when its "read" says so; booked means it is already bought.
 
 Rules:
 - Write 1 to 3 sentences, at most 60 words in total, using only the facts.
@@ -170,7 +171,7 @@ brackets for nothing else.
 numbers yourself. A date may be written as a month and day, such as 2027-03-03 as Mar 3.
 - Describe only what prices have done. Never say what they will, could, may or should do, and give no \
 predictions.
-- Lead with the sides whose action is buy_now or good_price.
+- Lead with the trips whose total, then the sides whose, action is buy_now or good_price.
 - Plain words only: no markdown, lists, headings or emoji."""
 
 
@@ -273,6 +274,7 @@ def build_user_context(
     trip_prices: dict[str, float] | None = None,
     trip_purchases: TripPurchases | None = None,
     trip_routes: dict[str, str] | None = None,
+    trip_focus: str | None = None,
 ) -> str:
     """
     Build the user context section of the system prompt.
@@ -283,6 +285,7 @@ def build_user_context(
         trip_prices: Optional dict mapping trip_id to current price
         trip_purchases: Optional dict mapping trip_id to the sides bought
         trip_routes: Optional dict mapping trip_id to its airports in order
+        trip_focus: Optional section on the trip the user has open
 
     Returns:
         Formatted user context string to inject into the system prompt
@@ -299,6 +302,8 @@ def build_user_context(
     else:
         context_parts.append("\n### User's Trips")
         context_parts.append("- No trips created yet")
+    if trip_focus:
+        context_parts.append(trip_focus)
 
     return "\n".join(context_parts)
 
@@ -309,6 +314,7 @@ def build_system_prompt(
     trip_prices: dict[str, float] | None = None,
     trip_purchases: TripPurchases | None = None,
     trip_routes: dict[str, str] | None = None,
+    trip_focus: str | None = None,
 ) -> str:
     """
     Build the complete system prompt with user context.
@@ -319,11 +325,12 @@ def build_system_prompt(
         trip_prices: Optional dict mapping trip_id to current price
         trip_purchases: Optional dict mapping trip_id to the sides bought
         trip_routes: Optional dict mapping trip_id to its airports in order
+        trip_focus: Optional section on the trip the user has open
 
     Returns:
         Complete system prompt string
     """
-    user_context = build_user_context(user, trips, trip_prices, trip_purchases, trip_routes)
+    user_context = build_user_context(user, trips, trip_prices, trip_purchases, trip_routes, trip_focus)
     return TRAVEL_ASSISTANT_PROMPT.format(user_context=user_context)
 
 

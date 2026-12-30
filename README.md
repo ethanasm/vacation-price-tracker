@@ -2,7 +2,7 @@
 
 Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked daily, each trip gets a buy-or-wait verdict from its own price history, and you get an email or iOS push alert when it drops under your budget. Self-hosted, with a web app and an iOS/Android app.
 
-![Trips list with buy-or-wait verdicts for each trip's cheapest flight and hotel](docs/screenshots/web-trips-dark.webp)
+![Trips list with buy-or-wait verdicts for each trip](docs/screenshots/web-trips-dark.webp)
 
 ## What it does
 
@@ -17,7 +17,7 @@ Track the flights and hotels for a trip you're planning and find out when the to
 
 Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 
-**Know when a price is good.** Trip detail compares today's pair with its tracked low and Google's typical route fares, and charts the history.
+**Know when a price is good.** Trip detail compares today's total with its tracked low and Google's usual fares for the route, and charts the history. The same verdict shows on the trips list, and you can ask the assistant about it from the page.
 
 ![Trip detail with verdict and price history](docs/screenshots/web-trip-detail-dark.webp)
 

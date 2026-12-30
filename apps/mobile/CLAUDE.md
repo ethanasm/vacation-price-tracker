@@ -9,7 +9,8 @@ mobile app.
 
 - `app/` — Expo Router routes. `(auth)/sign-in.tsx` is the Google sign-in gate;
   `(tabs)/` is the 2-tab shell **Trips** (`index.tsx`) · **Chat**
-  (`chat.tsx`). Stack routes `trip/[id].tsx` (detail)
+  (`chat.tsx`). Stack routes `trip/[id].tsx` (detail), `trip/[id]/chat.tsx`
+  (the assistant about that trip)
   and `trip/new.tsx` (create) live alongside the tab group. The root
   `_layout.tsx` mounts the provider chain (theme → auth → query client → api
   client) and the auth gate that redirects signed-out users to `(auth)/sign-in`.
@@ -162,11 +163,13 @@ hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this and fails
 on any finding (each occurrence reported with its line). `redesign-fixmes.json`
 must stay `[]`: the audit fails on any row.
 
-On a phone (compact) each trip is **one card** on the Trips tab: `TripCard`
-shows the trip's insight reads under the row (`insight` prop, rows from
-`TripInsightRows`), and `InsightsSection` renders only the summary
-(`cards={false}`). Separate insight cards exist from medium up
-(`lib/layout/trips-layout.ts`, `insightsInRows`). Trip detail scrolls as one
+Each trip is **one card** on the Trips tab at every width: `TripCard` shows the
+trip's verdict under the row (`TripVerdict`), and `InsightsSection` is only the
+summary above the list. The verdict's words come from the API
+(`TripInsight.verdict`, `TripDetail.verdict`), so the list and trip detail
+always agree; don't word or judge a price here. The questions under trip
+detail's verdict open `trip/[id]/chat.tsx`, the same `Assistant`
+(`components/chat/assistant.tsx`) as the Chat tab, with the trip's id. Trip detail scrolls as one
 page at every width on both platforms; `CollapsedBar` keeps the total in view.
 
 ## Maestro E2E flows

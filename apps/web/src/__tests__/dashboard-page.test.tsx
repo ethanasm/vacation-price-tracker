@@ -51,7 +51,6 @@ const mockGetRefreshStatus = jest.fn();
 const mockUpdateStatus = jest.fn();
 const mockRefreshTrip = jest.fn();
 const mockDeleteTrip = jest.fn();
-const mockDeleteAll = jest.fn();
 
 // Mock chat components
 jest.mock("../components/chat/chat-panel", () => ({
@@ -88,23 +87,17 @@ jest.mock("../lib/chat-provider", () => ({
   }),
 }));
 
-// The insights column is tested on its own; here it reports what the page hands it.
-jest.mock("../components/insights/insights-column", () => ({
-  InsightsColumn: ({
-    version,
-    listState,
-    tripIds,
-  }: {
-    version: number;
-    listState: string;
-    tripIds?: string[];
-  }) => (
-    <div
-      data-testid="insights"
-      data-version={version}
-      data-list-state={listState}
-      data-trip-ids={tripIds?.join(",")}
-    />
+// The summary and its loading are tested on their own; here they report what the page hands them.
+let mockInsightsVersion = -1;
+jest.mock("../hooks/use-insights", () => ({
+  useInsights: (version: number) => {
+    mockInsightsVersion = version;
+    return { status: "ready", trips: null, summaryStatus: "hidden", summary: null, retry: jest.fn() };
+  },
+}));
+jest.mock("../components/insights/insights-summary", () => ({
+  InsightsSummary: ({ listState }: { listState: string }) => (
+    <div data-testid="insights" data-version={mockInsightsVersion} data-list-state={listState} />
   ),
 }));
 
@@ -159,7 +152,6 @@ jest.mock("../lib/api", () => {
         updateStatus: (...args: unknown[]) => mockUpdateStatus(...args),
         refresh: (...args: unknown[]) => mockRefreshTrip(...args),
         delete: (...args: unknown[]) => mockDeleteTrip(...args),
-        deleteAll: () => mockDeleteAll(),
       },
     },
     ApiError,
@@ -733,7 +725,7 @@ describe("DashboardPage", () => {
     });
   });
 
-  describe("insights column", () => {
+  describe("insights", () => {
     const column = () => screen.getByTestId("insights");
 
     it("is handed the list's state: loading, then ready, version unchanged by the first load", async () => {
@@ -796,13 +788,6 @@ describe("DashboardPage", () => {
 
       await waitFor(() => expect(mockUpdateStatus).toHaveBeenCalledWith("trip-1", "paused"));
       await waitFor(() => expect(column()).toHaveAttribute("data-version", "1"));
-    });
-
-    it("is handed the ids of the trips in the list", async () => {
-      jest.useRealTimers();
-      render(<DashboardPage />);
-      await screen.findByText("Hawaii Vacation");
-      expect(column().getAttribute("data-trip-ids")).toContain("trip-1");
     });
 
     const priceUpdate = () => ({
@@ -961,121 +946,4 @@ describe("DashboardPage", () => {
     });
   });
 
-  describe("delete all trips", () => {
-    it("shows Delete All button disabled when no trips", async () => {
-      mockList.mockResolvedValue({ data: [], meta: { page: 1, total: 0 } });
-
-      render(<DashboardPage />);
-
-      await waitFor(() => {
-        const deleteAllBtn = screen.getByRole("button", { name: /delete all/i });
-        expect(deleteAllBtn).toBeDisabled();
-      });
-    });
-
-    it("shows Delete All button enabled when trips exist", async () => {
-      render(<DashboardPage />);
-
-      await waitFor(() => {
-        const deleteAllBtn = screen.getByRole("button", { name: /delete all/i });
-        expect(deleteAllBtn).toBeEnabled();
-      });
-    });
-
-    it("shows confirmation dialog when Delete All is clicked", async () => {
-      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime, pointerEventsCheck: 0 });
-      render(<DashboardPage />);
-
-      await waitFor(() => {
-        expect(screen.getByText("Hawaii Vacation")).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByRole("button", { name: /delete all/i }));
-
-      await waitFor(() => {
-        expect(screen.getByText("Delete all trips?")).toBeInTheDocument();
-        expect(screen.getByText(/permanently delete all 4 trips/i)).toBeInTheDocument();
-      });
-    });
-
-    it("deletes all trips on confirmation", async () => {
-      mockDeleteAll.mockResolvedValue({ data: { deleted_count: 4 } });
-      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime, pointerEventsCheck: 0 });
-
-      render(<DashboardPage />);
-
-      await waitFor(() => {
-        expect(screen.getByText("Hawaii Vacation")).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByRole("button", { name: /delete all/i }));
-
-      await waitFor(() => {
-        expect(screen.getByText("Delete all trips?")).toBeInTheDocument();
-      });
-
-      // Click the confirm "Delete All" button in the dialog
-      const confirmButtons = screen.getAllByRole("button", { name: /delete all/i });
-      const dialogConfirm = confirmButtons[confirmButtons.length - 1];
-      await user.click(dialogConfirm);
-
-      await waitFor(() => {
-        expect(mockDeleteAll).toHaveBeenCalled();
-      });
-
-      await waitFor(() => {
-        expect(mockToastSuccess).toHaveBeenCalledWith("4 trips deleted");
-      });
-    });
-
-    it("shows error toast when delete all fails with non-ApiError", async () => {
-      mockDeleteAll.mockRejectedValue(new Error("Network failure"));
-      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime, pointerEventsCheck: 0 });
-
-      render(<DashboardPage />);
-
-      await waitFor(() => {
-        expect(screen.getByText("Hawaii Vacation")).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByRole("button", { name: /delete all/i }));
-
-      await waitFor(() => {
-        expect(screen.getByText("Delete all trips?")).toBeInTheDocument();
-      });
-
-      const confirmButtons = screen.getAllByRole("button", { name: /delete all/i });
-      const dialogConfirm = confirmButtons[confirmButtons.length - 1];
-      await user.click(dialogConfirm);
-
-      await waitFor(() => {
-        expect(mockToastError).toHaveBeenCalledWith("Failed to delete trips");
-      });
-    });
-
-    it("shows error toast when delete all fails", async () => {
-      mockDeleteAll.mockRejectedValue(new ApiError(500, "Server error", "Internal server error"));
-      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime, pointerEventsCheck: 0 });
-
-      render(<DashboardPage />);
-
-      await waitFor(() => {
-        expect(screen.getByText("Hawaii Vacation")).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByRole("button", { name: /delete all/i }));
-
-      await waitFor(() => {
-        expect(screen.getByText("Delete all trips?")).toBeInTheDocument();
-      });
-
-      const confirmButtons = screen.getAllByRole("button", { name: /delete all/i });
-      const dialogConfirm = confirmButtons[confirmButtons.length - 1];
-      await user.click(dialogConfirm);
-
-      await waitFor(() => {
-        expect(mockToastError).toHaveBeenCalledWith("Internal server error");
-      });
-    });
-  });
 });

@@ -1,4 +1,4 @@
-"""The home insights rule must not drift from the trip page's pair verdict."""
+"""The one verdict limit the clients still hold (the chart's route band) must match the API's."""
 
 import re
 from decimal import Decimal
@@ -24,12 +24,8 @@ def _ts_constant(source: str, name: str) -> Decimal:
 
 
 @pytest.mark.parametrize("path", TS_FILES, ids=["web", "mobile"])
-def test_constants_match_typescript(path: Path):
+def test_route_insights_age_matches_typescript(path: Path):
     source = path.read_text()
-    assert _ts_constant(source, "VERDICT_MIN_DAYS") == insights.VERDICT_MIN_DAYS
-    assert _ts_constant(source, "NEAR_LOW_PCT") == insights.NEAR_LOW_PCT
-    assert _ts_constant(source, "NEAR_LOW_FLOOR") == insights.NEAR_LOW_FLOOR
-    assert _ts_constant(source, "STALE_MS") == Decimal(insights.STALE.total_seconds() * 1000)
     assert _ts_constant(source, "INSIGHTS_MAX_AGE_MS") == Decimal(insights.INSIGHTS_MAX_AGE.total_seconds() * 1000)
 
 

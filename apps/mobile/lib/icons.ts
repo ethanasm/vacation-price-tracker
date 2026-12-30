@@ -40,6 +40,7 @@ export { default as Hotel } from 'lucide-react-native/icons/hotel';
 export { default as LogOut } from 'lucide-react-native/icons/log-out';
 export { default as Mail } from 'lucide-react-native/icons/mail';
 export { default as MessageCircle } from 'lucide-react-native/icons/message-circle';
+export { default as Minus } from 'lucide-react-native/icons/minus';
 export { default as Pause } from 'lucide-react-native/icons/pause';
 export { default as Pencil } from 'lucide-react-native/icons/pencil';
 export { default as Plane } from 'lucide-react-native/icons/plane';

@@ -10,17 +10,17 @@ import { Button } from "../ui/button";
 // (e.g. clicking into a trip and coming back).
 const STORAGE_KEY = "vacation-tracker-chat-expanded";
 
-function readStored(): string | null {
+function readStored(key: string): string | null {
   try {
-    return sessionStorage.getItem(STORAGE_KEY);
+    return sessionStorage.getItem(key);
   } catch {
     return null; // storage blocked (privacy mode, sandboxed frame)
   }
 }
 
-function writeStored(expanded: boolean): void {
+function writeStored(key: string, expanded: boolean): void {
   try {
-    sessionStorage.setItem(STORAGE_KEY, String(expanded));
+    sessionStorage.setItem(key, String(expanded));
   } catch {
     // Best-effort: without storage the panel just resets on navigation.
   }
@@ -67,6 +67,7 @@ export function ChatToggle({ isExpanded, onToggle, className }: ChatToggleProps)
 /**
  * Hook to manage chat panel expansion state. Defaults to collapsed; the
  * user's choice is kept in sessionStorage, so a new visit starts collapsed.
+ * Pages with their own `storageKey` open and close it apart from each other.
  *
  * @example
  * ```tsx
@@ -80,25 +81,25 @@ export function ChatToggle({ isExpanded, onToggle, className }: ChatToggleProps)
  * );
  * ```
  */
-export function useChatExpanded(defaultExpanded = false) {
+export function useChatExpanded(defaultExpanded = false, storageKey = STORAGE_KEY) {
   const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded);
   const [isHydrated, setIsHydrated] = useState(false);
 
   // Load initial state from sessionStorage after hydration
   useEffect(() => {
-    const stored = readStored();
+    const stored = readStored(storageKey);
     if (stored !== null) {
       setIsExpanded(stored === "true");
     }
     setIsHydrated(true);
-  }, []);
+  }, [storageKey]);
 
   // Persist state for the rest of the tab session
   useEffect(() => {
     if (isHydrated) {
-      writeStored(isExpanded);
+      writeStored(storageKey, isExpanded);
     }
-  }, [isExpanded, isHydrated]);
+  }, [isExpanded, isHydrated, storageKey]);
 
   const toggle = useCallback(() => {
     setIsExpanded((prev) => !prev);

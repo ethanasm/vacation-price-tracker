@@ -215,3 +215,15 @@ async def test_a_changed_pick_drops_alerts_waiting_for_the_digest(api, test_sess
     rows = (await test_session.execute(select(NotificationOutbox))).scalars().all()
     pending = [row.threshold_type for row in rows if row.status == NotificationStatus.PENDING]
     assert pending == [ThresholdType.FLIGHT_TOTAL]
+
+
+@pytest.mark.asyncio
+async def test_the_trip_page_and_the_list_show_the_same_verdict(api, test_session):
+    trip_id = await _trip(api, test_session, "verdict@example.com")
+    await _snapshot(test_session, trip_id)
+
+    page = _pick(api, trip_id, KAMA).json()["data"]["trip"]["verdict"]
+
+    assert page["kind"] == "trip" and page["line"]
+    [card] = [c for c in api.get("/v1/insights").json()["data"]["trips"] if c["trip_id"] == trip_id]
+    assert card["verdict"] == page

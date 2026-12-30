@@ -1,11 +1,10 @@
-"""Per-side buy-now/wait reads for the home page's insight cards.
+"""The buy-now-or-wait verdict, for a trip and for each of its sides.
 
-Everything here is pure: no database, Redis or clock. A side (flights or
-hotels) is read against the trip's own price history, with the trip page's rule
-(``apps/web/src/lib/pair-verdict.ts``, mirrored in ``apps/mobile/lib``). The
-constants below are copied from that file and pinned by a parity test. The
-read describes a trend, never a forecast. The copy it returns is user-facing,
-rendered verbatim by both clients.
+Everything here is pure: no database, Redis or clock. A price is read against
+the trip's own history and, for flights, Google's usual range for the route.
+This is the only place a verdict is worded: the trips list, the trip page, the
+summary and the assistant all show these words, rendered verbatim by both
+clients. A verdict describes the past, never a forecast.
 """
 
 import re
@@ -22,8 +21,9 @@ from app.schemas.trip import FlightOffer, RouteInsights
 from app.services.excluded_offers import BoughtSide, OfferKind
 from app.services.purchases import format_money
 
-# Copied from lib/pair-verdict.ts; tests/services/test_insights_parity.py fails on drift.
-VERDICT_MIN_DAYS = 5
+# With fewer days than this, only Google's usual range can say whether a price is good:
+# the lowest of a week says little about a fare for next August.
+VERDICT_MIN_DAYS = 14
 NEAR_LOW_PCT = Decimal("0.03")
 NEAR_LOW_FLOOR = Decimal(25)
 STALE = timedelta(hours=36)
@@ -41,14 +41,15 @@ MEMO_TTL = timedelta(days=35)
 CARD_TTL = timedelta(hours=26)
 SUMMARY_TTL = timedelta(hours=48)
 FALLBACK_TTL = timedelta(minutes=15)
-INSIGHTS_VERSION = 4
+INSIGHTS_VERSION = 5
 
 # Summary.
 SUMMARY_TIMEOUT = timedelta(seconds=10)
 SUMMARY_MAX_CHARS = 400
 SUMMARY_MAX_TOKENS = 800
 
-Action = Literal["booked", "learning", "buy_now", "good_price", "wait", "above_low"]
+Action = Literal["booked", "learning", "buy_now", "good_price", "wait", "above_low", "typical"]
+VerdictKind = Literal["flight", "hotel", "trip"]
 
 _CHIPS: dict[str, str] = {
     "buy_now": "Buy now",
@@ -56,10 +57,9 @@ _CHIPS: dict[str, str] = {
     "wait": "Wait",
     "above_low": "Above its low",
     "learning": "Still learning",
+    "typical": "Usual price",
 }
-_ROW_LABELS = {"flight": "Cheapest flights", "hotel": "Cheapest hotel"}
-_ROUTE_LEVELS = {"low", "typical", "high"}
-_ROUTE_SENTENCES = {"low": "Route fares are low right now", "high": "Route fares are high right now"}
+_ROW_LABELS = {"flight": "Cheapest flights", "hotel": "Cheapest hotel", "trip": "Trip total"}
 
 
 def as_utc(dt: datetime) -> datetime:
@@ -389,9 +389,9 @@ def day_word(day: date, today: date) -> str:
 
 @dataclass(frozen=True)
 class SideRead:
-    """One side's read, mirroring ``SideInsight`` (points are ``(day, price)``)."""
+    """One read, mirroring ``SideInsight`` (points are ``(day, price)``)."""
 
-    kind: OfferKind
+    kind: VerdictKind
     action: Action
     chip: str | None
     line: str
@@ -410,9 +410,11 @@ class SideRead:
     points: list[tuple[date, float]]
     spark_label: str | None
     route: RouteBandValue | None
+    # The first day with a price, for "since Dec 4".
+    since: datetime | None = None
 
 
-def row_label(kind: OfferKind, *, picked: bool = False) -> str:
+def row_label(kind: VerdictKind, *, picked: bool = False) -> str:
     """What a side's prices are of: the cheapest, or the hotel the user picked."""
     return "Your hotel" if picked else _ROW_LABELS[kind]
 
@@ -441,19 +443,52 @@ def _booked(kind: OfferKind, bought: BoughtSide) -> SideRead:
     )
 
 
-def _route_parts(route: RouteBandValue, *, line_is_route: bool) -> list[str]:
-    parts: list[str] = []
-    if not line_is_route and route.price_level in _ROUTE_LEVELS:
-        parts.append(f"Route fares {route.price_level}")
+# A picked hotel the newest check did not list.
+_MISSING = {"flight": "Not in the last check", "hotel": "Not in the last check", "trip": "Your hotel wasn't in the last check"}
+
+BandPosition = Literal["below", "within", "above"]
+
+
+def _band_position(price: Decimal | None, route: RouteBandValue | None) -> BandPosition | None:
+    """Where a flight price sits against Google's usual range; its level word when there is no range.
+
+    The range is compared with this trip's own price: Google's level is for its
+    cheapest fare, which may be a basic fare or an agency's.
+    """
+    if route is None:
+        return None
     if route.typical_low is not None and route.typical_high is not None:
-        parts.append(f"usually {format_money(Decimal(route.typical_low))}–{format_money(Decimal(route.typical_high))}")
-    parts.append("via Google")
-    return parts
+        if price is None:
+            return None
+        if price < route.typical_low:
+            return "below"
+        return "above" if price > route.typical_high else "within"
+    return {"low": "below", "typical": "within", "high": "above"}.get(route.price_level or "")  # type: ignore[return-value]
 
 
-def _wait_or_above_low(days_to_departure: int) -> Action:
-    """``Wait`` stops making sense close to departure: it reads ``Above its low`` instead."""
-    return "above_low" if days_to_departure <= NEAR_DEPARTURE_DAYS else "wait"
+def _band_words(route: RouteBandValue) -> str:
+    """``the usual $1,480 to $1,900``."""
+    if route.typical_low is None or route.typical_high is None:
+        return "the usual fares"
+    return f"the usual {format_money(Decimal(route.typical_low))} to {format_money(Decimal(route.typical_high))}"
+
+
+def _early_verdict(
+    current: Decimal, low: Decimal, counted: int, position: BandPosition | None, band: str | None, near_departure: bool
+) -> tuple[Action, str]:
+    """The verdict before there is enough history: Google's range, or how little is known."""
+    if band is None or position is None:
+        tracked = f"only {counted} day{'' if counted == 1 else 's'} tracked"
+        if current <= low:
+            return "learning", f"Lowest so far, {tracked}"
+        return "learning", f"{format_money(current - low)} above its low so far, {tracked}"
+    line = band[0].upper() + band[1:]
+    if position == "below":
+        return "good_price", line
+    if position == "within":
+        return "typical", line
+    # Close to departure a high fare is no reason to wait.
+    return ("learning" if near_departure else "wait"), line
 
 
 def _verdict(
@@ -464,34 +499,45 @@ def _verdict(
     counted: int,
     days_tracked: int,
     route: RouteBandValue | None,
+    position: BandPosition | None,
     days_to_departure: int,
-) -> tuple[Action, str, bool]:
-    """The action and line for a side, and whether the line is Google's route sentence."""
+    band_subject: str = "",
+) -> tuple[Action, str]:
+    """The action and its line, which states what it is based on.
+
+    ``position`` is where the flights sit in Google's usual range, None when
+    unknown. ``band_subject`` names the flights when the price holds more.
+    """
     if current is None or low is None or low_on is None:
-        return "learning", "Waiting for the first check", False
+        return "learning", "Waiting for the first check"
+    near_departure = days_to_departure <= NEAR_DEPARTURE_DAYS
+    # "flights are below the usual $480 to $720"
+    band = f"{band_subject}{position} {_band_words(route)}" if route is not None and position is not None else None
     if counted < VERDICT_MIN_DAYS:
-        level = route.price_level if route else None
-        if level == "low":
-            return "good_price", _ROUTE_SENTENCES[level], True
-        if level == "high":
-            # Near departure "Above its low" could be false (today may be the low), so it stays learning.
-            action: Action = "learning" if days_to_departure <= NEAR_DEPARTURE_DAYS else "wait"
-            return action, _ROUTE_SENTENCES[level], True
-        return "learning", f"Tracking for {counted} day{'' if counted == 1 else 's'}", False
-    if current <= low:
-        return "buy_now", f"Lowest in {days_tracked} days", False
+        return _early_verdict(current, low, counted, position, band, near_departure)
+
+    action: Action
     above = format_money(current - low)
-    if current - low <= max(low * NEAR_LOW_PCT, NEAR_LOW_FLOOR):
-        return "good_price", f"{above} above its low of {format_money(low)}", False
-    return (
-        _wait_or_above_low(days_to_departure),
-        f"{above} above the {low_on:%b} {low_on.day} low of {format_money(low)}",
-        False,
-    )
+    # A price that is low for this trip can still be high for the route, and the reverse.
+    against = position == "above"
+    if current <= low:
+        line, action = f"Lowest in {days_tracked} days", "buy_now"
+    elif current - low <= max(low * NEAR_LOW_PCT, NEAR_LOW_FLOOR):
+        line, action = f"{above} above its low of {format_money(low)}", "good_price"
+    else:
+        line = f"{above} above the {low_on:%b} {low_on.day} low of {format_money(low)}"
+        # ``Wait`` stops making sense close to departure.
+        action = "above_low" if near_departure else "wait"
+        against = position == "below"
+    if against:
+        action = "good_price" if position == "below" or near_departure else "wait"
+    if band is None:
+        return action, line
+    return action, f"{line}, {'but' if against else 'and'} {band}"
 
 
 def side_read(
-    kind: OfferKind,
+    kind: VerdictKind,
     run: Sequence[SidePoint],
     *,
     bought: BoughtSide | None,
@@ -500,20 +546,23 @@ def side_read(
     newest_at: datetime | None,
     now: datetime,
     picked: bool = False,
+    flight_price: Decimal | None = None,
 ) -> SideRead:
-    """Read one side of a trip: where its cheapest price today sits in its own run.
+    """Read one side of a trip, or its total: where today's price sits in its own run.
 
     ``run`` is the side's points for the trip's current search (see
     :func:`current_run`). ``newest_at`` is the trip's newest snapshot, priced
     or not; ``route`` is ignored for hotels. ``picked`` says the run is one
-    picked hotel's: when the newest check has no price for it, the side has no
-    price now and no verdict, and its last price is only history.
+    picked hotel's, or a total with it: when the newest check has no price for
+    it, there is no price now and no verdict, and the last price is only
+    history. ``flight_price`` is what the flights are of a ``"trip"`` total,
+    which is what Google's range is compared with.
     """
     if bought is not None:
-        return _booked(kind, bought)
+        return _booked("flight" if kind == "trip" else kind, bought)
 
     today = as_utc(now).date()
-    route = route if kind == "flight" else None
+    route = None if kind == "hotel" else route
     series = daily_series(run)
     stale = newest_at is not None and as_utc(now) - as_utc(newest_at) > STALE
     priced = [p for p in run if p[1] is not None]
@@ -528,28 +577,36 @@ def side_read(
     days_tracked = (series[-1][0] - series[0][0]).days + 1 if series else 0
     run_trend = trend(series)
 
-    action, line, line_is_route = _verdict(
+    position = _band_position(flight_price if kind == "trip" else current, route)
+    # A trip whose only side is the flights is their price, so they need no name.
+    names_flights = kind == "trip" and flight_price is not None and flight_price != current
+    action, line = _verdict(
         current=current,
         low=low,
         low_on=low_on,
         counted=counted,
         days_tracked=days_tracked,
         route=route,
+        position=position,
         days_to_departure=(depart_date - today).days,
+        band_subject="flights are " if names_flights else "",
     )
     chip = _CHIPS[action]
+    if low is None and newest_at is not None:
+        # Checked before, but for other flights or another search.
+        line = "Waiting for the next check"
 
     parts: list[str] = []
     if unlisted:
-        action, chip, line, run_trend = "learning", None, "Not in the last check", None
+        action, chip, line, run_trend = "learning", None, _MISSING[kind], None
         if newest_priced is not None:
             seen = as_utc(newest_priced[0])
-            parts.append(f"Last price {format_money(newest_priced[1])}, {seen:%b} {seen.day}")
+            parts.append(f"Last {'total' if kind == 'trip' else 'price'} {format_money(newest_priced[1])}, {seen:%b} {seen.day}")
     if run_trend is not None:
         word = {"up": "Rising", "down": "Falling", "flat": "Steady"}[run_trend.direction]
         parts.append(f"{word} since {day_word(run_trend.since, today)}")
-    if route is not None:
-        parts.extend(_route_parts(route, line_is_route=line_is_route))
+    if position is not None and not unlisted:
+        parts.append("Usual range from Google" if route and route.typical_low is not None else "Route level from Google")
     if stale and newest_at is not None:
         checked = as_utc(newest_at)
         parts.append(f"Last checked {checked:%b} {checked.day}")
@@ -587,6 +644,7 @@ def side_read(
         points=points,
         spark_label=spark_label,
         route=route,
+        since=min((as_utc(at) for at, _, _ in priced), default=None),
     )
 
 

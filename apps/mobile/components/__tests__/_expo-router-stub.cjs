@@ -9,6 +9,7 @@ const router = {
   },
   replace() {},
   back() {},
+  dismissAll() {},
 };
 
 module.exports = {

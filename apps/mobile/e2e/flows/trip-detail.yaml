@@ -26,7 +26,7 @@ tags:
 - assertVisible:
     text: "Trips"
 
-# The insights section is the list's header, so the first trip card can sit
+# The summary is the list's header, so the first trip card can sit
 # below the fold: scroll to it first.
 - scrollUntilVisible:
     element:

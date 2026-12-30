@@ -55,7 +55,7 @@ _REF = re.compile(r"\[(T\d+)\]")
 _BARE_REF = re.compile(r"\bT\d+\b")
 _DIGITS = re.compile(r"\d+")
 _MONEY = re.compile(r"\$\d[\d,]*(?:\.\d{2})?")
-_DAYS_IN_FACT = re.compile(r"(?:Lowest in|Tracking for) (\d+) days?")
+_DAYS_IN_FACT = re.compile(r"(?:Lowest in|only) (\d+) days?")
 _DAYS_IN_REPLY = re.compile(r"\b(\d+)\s+days?\b", re.IGNORECASE)
 # Forecast and advice words. "may" followed by a day number is the month
 # (the reads say "the May 3 low"), not a forecast.
@@ -126,6 +126,7 @@ def summary_facts(insights: InsightsResponse, today: date) -> tuple[dict, dict[s
                     "days_to_departure": (card.depart_date - today).days,
                     "now" if picked else "cheapest_now": _money(card.cheapest_now),
                     "all_booked": card.all_booked,
+                    "total": _side_facts(card.verdict) if card.verdict else None,
                     "flights": _side_facts(card.flights) if card.flights else None,
                     "hotel": _side_facts(card.hotels) if card.hotels else None,
                 }
@@ -273,7 +274,7 @@ def fallback_summary(insights: InsightsResponse) -> str:
 
     if good:
         text = f"Good prices now: {_join(good)}."
-    elif unbooked and all(side.action == "learning" for side in unbooked):
+    elif unbooked and all(side.action == "learning" and side.chip for side in unbooked):
         text = "Still learning prices for your trips."
     else:
         text = "Nothing is at a good price right now."

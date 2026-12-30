@@ -988,6 +988,7 @@ export interface components {
          *         message: The user's message content.
          *         thread_id: Optional conversation thread ID. If not provided,
          *                   a new conversation will be created.
+         *         trip_id: The trip whose page the message was sent from, if any.
          */
         ChatRequest: {
             /**
@@ -1000,6 +1001,11 @@ export interface components {
              * @description Conversation thread ID. If not provided, creates a new conversation.
              */
             thread_id?: string | null;
+            /**
+             * Trip Id
+             * @description The trip whose page the message was sent from. The assistant then knows its verdict and prices.
+             */
+            trip_id?: string | null;
         };
         /**
          * ChatResponse
@@ -1711,14 +1717,14 @@ export interface components {
         };
         /**
          * SideInsight
-         * @description The buy-now-or-wait read for one side (flights or hotel) of a trip.
+         * @description The buy-now-or-wait verdict for a trip's total, or for one side of it.
          */
         SideInsight: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "flight" | "hotel";
+            kind: "flight" | "hotel" | "trip";
             /**
              * Picked
              * @default false
@@ -1728,7 +1734,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "booked" | "learning" | "buy_now" | "good_price" | "wait" | "above_low";
+            action: "booked" | "learning" | "buy_now" | "good_price" | "wait" | "above_low" | "typical";
             /** Chip */
             chip: string | null;
             /** Line */
@@ -1762,6 +1768,8 @@ export interface components {
             /** Spark Label */
             spark_label: string | null;
             route: components["schemas"]["RouteBand"] | null;
+            /** Since */
+            since?: string | null;
         };
         /**
          * SparkPoint
@@ -1975,6 +1983,7 @@ export interface components {
             flight_series_since?: string | null;
             /** Separated From Price */
             separated_from_price?: string | null;
+            verdict?: components["schemas"]["SideInsight"] | null;
             /**
              * Flights Paused
              * @default false
@@ -2025,6 +2034,7 @@ export interface components {
             paid_total: string | null;
             /** Headline */
             headline: string;
+            verdict?: components["schemas"]["SideInsight"] | null;
             flights: components["schemas"]["SideInsight"] | null;
             hotels: components["schemas"]["SideInsight"] | null;
         };

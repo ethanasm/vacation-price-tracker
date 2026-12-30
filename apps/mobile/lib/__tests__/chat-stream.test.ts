@@ -144,3 +144,11 @@ test('reports the trip a successful create_trip made, and only that', () => {
   assert.equal(state.createdTripId, 't2');
   assert.equal(state.text, '');
 });
+
+test('reports the trip a successful delete_trip deleted, and only that', () => {
+  const result = (success: boolean): string =>
+    `data: {"type":"tool_result","tool_result":{"tool_call_id":"c","name":"delete_trip","result":{"trip_id":"t1"},"success":${success}}}\n\n`;
+  const start: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  assert.equal(parseSseChunk(start, result(false)).deletedTripId, undefined);
+  assert.equal(parseSseChunk(start, result(true)).deletedTripId, 't1');
+});

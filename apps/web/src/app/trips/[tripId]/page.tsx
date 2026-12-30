@@ -14,6 +14,7 @@ import {
   Clock,
   EyeOff,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plane,
   RefreshCw,
@@ -36,8 +37,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   ChartContainer,
   ChartTooltip,
@@ -52,6 +58,8 @@ import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
 import { AlertLine } from "@/components/trip/alert-line";
+import { TRIP_QUESTIONS, TripChat, type AskedQuestion } from "@/components/trip/trip-chat";
+import { ChatToggle, FloatingChatToggle, useChatExpanded } from "@/components/dashboard/chat-toggle";
 import { FirstCheck } from "@/components/trip/first-check";
 import { isRechecking, noPriceYet, ticketIds } from "@/lib/first-check";
 import { LegRows } from "@/components/trip/leg-rows";
@@ -92,7 +100,7 @@ import { AirlineChip } from "@/components/aurora/airline-chip";
 import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
-import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
+import { latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
 import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withGaps } from "@/lib/chart-scale";
 import { alertPrices, type AlertPrefs } from "@/lib/alert-line";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
@@ -115,6 +123,7 @@ import {
 import { MarkBoughtDialog, type MarkBoughtRequest } from "@/components/aurora/mark-bought-dialog";
 import { PurchaseRecord } from "@/components/aurora/purchase-record";
 import { SignBand } from "@/components/shell/sign-band";
+import menu from "@/components/shell/menu.module.css";
 import TripDetailLoading from "./loading";
 import styles from "./page.module.css";
 
@@ -1587,25 +1596,22 @@ export default function TripDetailPage({
     router.push("/trips");
   }, [router]);
 
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // The assistant, open or closed apart from the home page's.
+  const {
+    isExpanded: isChatOpen,
+    isHydrated: isChatHydrated,
+    setExpanded: setChatOpen,
+  } = useChatExpanded(false, "vacation-tracker-trip-chat-expanded");
+  const [question, setQuestion] = useState<AskedQuestion | null>(null);
+  const ask = (text: string) => {
+    setQuestion((last) => ({ id: (last?.id ?? 0) + 1, text }));
+    setChatOpen(true);
+  };
+  const refetchTrip = useCallback(() => void fetchTripDetails(false), [fetchTripDetails]);
+
   // One tracking definition for the whole page (verdict, chart views, summary, legend, tabs).
   const { trackFlights, trackHotels } = trackedSides(trip);
-  const pairVerdict = useMemo(
-    () =>
-      computePairVerdict(priceHistory, {
-        selectedFlightKey: selection.selectedFlightId,
-        trackFlights: trackFlights,
-        trackHotels: trackHotels,
-        now: new Date(),
-        flightBasisKey: seriesKey,
-      }),
-    [
-      priceHistory,
-      selection.selectedFlightId,
-      trackFlights,
-      trackHotels,
-      seriesKey,
-    ]
-  );
   // Hidden once flights aren't tracked (never tracked, or bought).
   const routeInsights = useMemo(
     () => latestRouteInsights(priceHistory, { trackFlights }),
@@ -1805,6 +1811,11 @@ export default function TripDetailPage({
   });
   if (flightsPaused && trackHotels) heroText = "Hotel only";
 
+  // The verdict is about the trip's saved picks. In the combinations list a pick is
+  // only looked at, never saved, so the verdict stays about the cheapest.
+  const verdictNames = onTicketPath || !flightsPicked ? pair : { flightLabel: null, hotelLabel: null };
+  const showsChat = !allBooked && isChatHydrated;
+
   const trackingLabel = isActive ? "Tracking on" : trip.status.toLowerCase() === "paused" ? "Tracking paused" : "Tracking off";
   const statusWord = trip.status.toLowerCase();
   const bandActions = (
@@ -1841,17 +1852,25 @@ export default function TripDetailPage({
         <Pencil className="h-4 w-4" aria-hidden="true" />
         Edit
       </Button>
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button variant="destructive" disabled={isDeleting}>
+      {!allBooked && isChatHydrated && <ChatToggle isExpanded={isChatOpen} onToggle={setChatOpen} />}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="icon" aria-label="More actions" disabled={isDeleting}>
             {isDeleting ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
             )}
-            Delete
           </Button>
-        </AlertDialogTrigger>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className={menu.menu}>
+          <DropdownMenuItem className={menu.item} onClick={() => setConfirmDelete(true)}>
+            <Trash2 size={20} aria-hidden="true" />
+            Delete trip
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this trip?</AlertDialogTitle>
@@ -1891,6 +1910,8 @@ export default function TripDetailPage({
     : formatShortDate(trip.depart_date);
   const adults = trip.adults ?? 1;
   const RouteIcon = trip.is_round_trip ? ArrowLeftRight : ArrowRight;
+  const slimRoute =
+    onTicketPath || isMultiCity ? routeChain(trip.legs ?? []).join(" → ") : `${trip.origin_airport} → ${trip.destination_code}`;
 
   return (
     <>
@@ -1937,9 +1958,15 @@ export default function TripDetailPage({
           </span>
         }
         actions={bandActions}
+        slim={{
+          title: slimRoute || `${trip.origin_airport} → ${trip.destination_code}`,
+          aside: allBooked || effectiveTotalPrice == null ? null : formatPrice(effectiveTotalPrice),
+        }}
       />
 
-      <div className={styles.page}>
+      {/* data-scroll: the whole page scrolls, band included, at every width (see .main). */}
+      <div className={`${styles.page} ${showsChat && isChatOpen ? styles.withChat : ""}`} data-scroll="page">
+        <div className={styles.content}>
         <MarkBoughtDialog
           request={markRequest}
           isSubmitting={isMarking}
@@ -2013,7 +2040,17 @@ export default function TripDetailPage({
             </section>
 
             <div className={styles.verdictSlot}>
-              <PairVerdictStrip verdict={pairVerdict} insights={routeInsights} {...pair} />
+              <PairVerdictStrip
+                verdict={trip.verdict ?? null}
+                {...verdictNames}
+                updating={priceUpdating || (pricingNow && trip.verdict?.current == null)}
+              >
+                {TRIP_QUESTIONS.map((text) => (
+                  <Button key={text} variant="outline" size="sm" onClick={() => ask(text)}>
+                    {text}
+                  </Button>
+                ))}
+              </PairVerdictStrip>
             </div>
 
             {/* What the pick adds up from, each side with its mark-bought action. */}
@@ -2133,7 +2170,21 @@ export default function TripDetailPage({
             </section>
           </div>
         )}
+        </div>
+        {/* Mounted while hidden, to keep the conversation. Below expanded it is a drawer. */}
+        {showsChat && (
+          <div className={styles.chatCell} style={{ display: isChatOpen ? undefined : "none" }}>
+            <TripChat
+              tripId={tripId}
+              question={question}
+              onClose={() => setChatOpen(false)}
+              onTripChanged={refetchTrip}
+              onTripDeleted={handleBack}
+            />
+          </div>
+        )}
       </div>
+      {showsChat && <FloatingChatToggle isExpanded={isChatOpen} onToggle={setChatOpen} />}
     </>
   );
 }

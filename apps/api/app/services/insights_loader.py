@@ -17,6 +17,7 @@ built uncached.
 """
 
 import dataclasses
+import functools
 import hashlib
 import json
 import logging
@@ -39,14 +40,16 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
 from app.schemas.insights import InsightsResponse, SideInsight, SparkPoint, TripInsight
-from app.services.excluded_offers import EMPTY_EXCLUSIONS, BoughtSide, Exclusions, OfferKind, load_exclusions
+from app.services.excluded_offers import EMPTY_EXCLUSIONS, Exclusions, load_exclusions
 from app.services.insights import (
     CARD_TTL,
     HISTORY_SNAPSHOTS,
     INSIGHTS_VERSION,
     MEMO_TTL,
     STALE,
+    RouteBandValue,
     SidePoint,
+    SideRead,
     Signature,
     as_utc,
     current_run,
@@ -352,42 +355,59 @@ def _total(flight: Decimal | None, hotel: Decimal | None) -> Decimal | None:
     return (flight or Decimal(0)) + (hotel or Decimal(0))
 
 
-def _side(
-    kind: OfferKind,
-    rows: Sequence[HistoryRow],
-    trip: Trip,
-    bought: BoughtSide | None,
-    *,
-    now: datetime,
-    basis_key: str | None = None,
-    stay: tuple[date, date | None] | None = None,
-    picked: bool = False,
-) -> SideInsight:
-    """One side's read from the trip's rows (newest first), cut at a search change."""
-    newest_at = rows[0][0] if rows else None
-    run: list[SidePoint] = []
-    route = None
-    if bought is None:
-        price_at = 1 if kind == "flight" else 2
-        signature = trip_signature(trip, basis_key, stay if kind == "hotel" else None)
-        run = current_run([(row[0], row[price_at], row[3]) for row in rows], signature, kind)
-        if kind == "flight" and run and newest_at is not None:
-            # The run is the newest len(run) rows: Google's band is read from those only.
-            route = latest_route_band([(row[0], row[4]) for row in rows[: len(run)]], newest_at)
-    read = side_read(
-        kind,
-        run,
-        bought=bought,
-        route=route,
-        depart_date=trip.depart_date,
-        newest_at=newest_at,
-        now=now,
-        picked=picked,
-    )
+def _insight(read: SideRead, *, picked: bool = False) -> SideInsight:
     fields = dataclasses.asdict(read)
     fields["picked"] = picked
     fields["points"] = [SparkPoint(day=day, price=price) for day, price in read.points]
     return SideInsight.model_validate(fields)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Runs:
+    """A trip's checks of its current search: each side's points, and Google's band for the flights."""
+
+    flight: list[SidePoint]
+    hotel: list[SidePoint]
+    route: RouteBandValue | None
+
+
+def _current_runs(
+    rows: Sequence[HistoryRow],
+    trip: Trip,
+    *,
+    basis_key: str | None,
+    stay: tuple[date, date | None] | None,
+) -> _Runs:
+    """``rows`` (newest first), each side cut where its search changed."""
+    flight = current_run([(row[0], row[1], row[3]) for row in rows], trip_signature(trip, basis_key), "flight")
+    hotel = current_run([(row[0], row[2], row[3]) for row in rows], trip_signature(trip, basis_key, stay), "hotel")
+    # The run is the newest len(run) rows: Google's band is read from those only.
+    route = latest_route_band([(row[0], row[4]) for row in rows[: len(flight)]], rows[0][0]) if flight else None
+    return _Runs(flight, hotel, route)
+
+
+def _total_run(runs: _Runs, *, flights: bool, hotels: bool) -> tuple[list[SidePoint], Decimal | None]:
+    """The tracked sides' total per check, and the flights' part of the newest total.
+
+    A check that lacks a tracked side has no total: one side alone is never the trip's price.
+    """
+    if not hotels:
+        run = runs.flight
+        return run, next((price for _, price, _ in reversed(run) if price is not None), None)
+    if not flights:
+        return runs.hotel, None
+    hotel_prices = {point[0]: point[1] for point in runs.hotel}
+    run = []
+    flight_price = None
+    for at, flight, signature in runs.flight:
+        if at not in hotel_prices:
+            continue
+        hotel = hotel_prices[at]
+        total = None if flight is None or hotel is None else flight + hotel
+        if total is not None:
+            flight_price = flight
+        run.append((at, total, signature))
+    return run, flight_price
 
 
 def _build_card(
@@ -414,12 +434,30 @@ def _build_card(
         _, flight, hotel, _, _ = rows[0]
         cheapest_now = _total(None if flight_bought else flight, None if hotel_bought else hotel)
 
-    flights = hotels = None
+    flights = hotels = verdict = None
     if not all_booked:
+        runs = _current_runs(rows, trip, basis_key=basis_key, stay=stay)
+        read = functools.partial(
+            side_read, depart_date=trip.depart_date, newest_at=rows[0][0] if rows else None, now=now
+        )
         if trip.track_flights or flight_bought:
-            flights = _side("flight", rows, trip, flight_bought, now=now, basis_key=basis_key)
+            flights = _insight(read("flight", runs.flight, bought=flight_bought, route=runs.route))
         if trip.track_hotels or hotel_bought:
-            hotels = _side("hotel", rows, trip, hotel_bought, now=now, stay=stay, picked=picked)
+            hotels = _insight(read("hotel", runs.hotel, bought=hotel_bought, route=None, picked=picked), picked=picked)
+        watches_flights = trip.track_flights and flight_bought is None
+        run, flight_price = _total_run(
+            runs, flights=watches_flights, hotels=trip.track_hotels and hotel_bought is None
+        )
+        verdict = _insight(
+            read(
+                "trip",
+                run,
+                bought=None,
+                route=runs.route if watches_flights else None,
+                picked=unlisted,
+                flight_price=flight_price,
+            )
+        )
 
     if all_booked and paid_total is not None:
         headline = f"Everything's booked · {format_money(paid_total)} paid"
@@ -441,6 +479,7 @@ def _build_card(
         cheapest_now=cheapest_now,
         paid_total=paid_total,
         headline=headline,
+        verdict=verdict,
         flights=flights,
         hotels=hotels,
     )
@@ -489,9 +528,13 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
         .scalars()
         .all()
     )
-    if not trips:
-        return InsightsResponse(trips=[], generated_at=now)
+    return InsightsResponse(trips=await insight_cards(session, trips, now=now), generated_at=now)
 
+
+async def insight_cards(session: AsyncSession, trips: Sequence[Trip], *, now: datetime) -> list[TripInsight]:
+    """A card per trip, in order, cached. The trip page reads its verdict from here too, so it can't differ."""
+    if not trips:
+        return []
     cache = _Cache()
     trip_ids = [trip.id for trip in trips]
     latest = await _latest_snapshots(session, trip_ids)
@@ -551,4 +594,4 @@ async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: date
             "memo_misses": cache.memo_misses,
         },
     )
-    return InsightsResponse(trips=[cards[trip.id] for trip in trips], generated_at=now)
+    return [cards[trip.id] for trip in trips]

@@ -54,6 +54,8 @@ export interface SseState {
   form?: ChatFormRequest;
   /** The trip a successful `create_trip` made. */
   createdTripId?: string;
+  /** The trip a successful `delete_trip` deleted. */
+  deletedTripId?: string;
 }
 
 /** An `elicitation` chunk: which tool call to answer, and what the user already said. */
@@ -114,7 +116,7 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
   // terminator) — keep it buffered until its terminator arrives.
   const nextBuffer = parts.pop() ?? '';
 
-  let { text, done, threadId, error, form, createdTripId } = state;
+  let { text, done, threadId, error, form, createdTripId, deletedTripId } = state;
   const toolCalls = [...state.toolCalls];
 
   for (const rawEvent of parts) {
@@ -179,6 +181,9 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
       if (result?.name === 'create_trip' && result.success === true) {
         createdTripId = asText(asRecord(result.result).trip_id) || createdTripId;
       }
+      if (result?.name === 'delete_trip' && result.success === true) {
+        deletedTripId = asText(asRecord(result.result).trip_id) || deletedTripId;
+      }
       continue;
     }
 
@@ -193,5 +198,5 @@ export function parseSseChunk(state: SseState, chunk: string): SseState {
     }
   }
 
-  return { buffer: nextBuffer, text, toolCalls, done, threadId, error, form, createdTripId };
+  return { buffer: nextBuffer, text, toolCalls, done, threadId, error, form, createdTripId, deletedTripId };
 }

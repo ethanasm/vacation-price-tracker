@@ -5,18 +5,15 @@ import { configureTelemetry } from '../telemetry';
 import {
   INSIGHTS_ERROR,
   INSIGHTS_FOOTNOTE,
-  INSIGHTS_HEADING,
   INSIGHTS_RETRY,
   actionTone,
   hasInsightCards,
-  insightCardLabel,
-  insightDates,
-  insightsByTrip,
   reportInsightsLoadFailed,
-  sideLabel,
   sparklineGeometry,
   sparklinePath,
   summaryKicker,
+  verdictSpoken,
+  verdictsByTrip,
 } from '../insights';
 
 const pts = (...prices: (number | string)[]) =>
@@ -62,22 +59,19 @@ describe('actionTone', () => {
     assert.equal(actionTone('good_price'), 'good');
     assert.equal(actionTone('wait'), 'warn');
     assert.equal(actionTone('above_low'), 'warn');
+    assert.equal(actionTone('typical'), 'neutral');
     assert.equal(actionTone('learning'), 'neutral');
     assert.equal(actionTone('booked'), 'neutral');
   });
 });
 
 describe('copy', () => {
-  it('labels the sides and the summary source', () => {
-    assert.equal(sideLabel('flight'), 'Cheapest flights');
-    assert.equal(sideLabel('hotel'), 'Cheapest hotel');
-    assert.equal(sideLabel('hotel', true), 'Your hotel');
+  it('labels the summary source', () => {
     assert.equal(summaryKicker('ai'), 'AI summary');
     assert.equal(summaryKicker('fallback'), 'Summary');
   });
 
   it('keeps the chrome copy shared with web', () => {
-    assert.equal(INSIGHTS_HEADING, 'Insights');
     assert.equal(
       INSIGHTS_FOOTNOTE,
       "Reads come from your own price history and Google's route fares. They describe the trend, not a forecast.",
@@ -86,55 +80,6 @@ describe('copy', () => {
     assert.equal(INSIGHTS_RETRY, 'Try again');
   });
 
-  it('formats the trip dates', () => {
-    assert.equal(insightDates('2027-03-03', '2027-03-10'), 'Mar 3 – Mar 10');
-    assert.equal(insightDates('2027-03-03', null), 'Mar 3');
-    assert.equal(insightDates('not-a-date', null), 'not-a-date');
-  });
-});
-
-describe('insightCardLabel', () => {
-  const flights = {
-    kind: 'flight',
-    action: 'buy_now',
-    chip: 'Buy now',
-    line: 'Lowest in 21 days',
-    detail: 'Falling since Tue · via Google',
-    spark_label: 'Cheapest flights, last 3 days: low $512, high $600, now $512',
-  };
-  const hotel = {
-    kind: 'hotel',
-    action: 'booked',
-    chip: null,
-    line: 'Booked · $976.50',
-    detail: null,
-    spark_label: null,
-  };
-  const card = {
-    name: 'Maui',
-    depart_date: '2027-03-03',
-    return_date: '2027-03-10',
-    headline: 'Cheapest now $512',
-    flights,
-    hotels: hotel,
-  };
-
-  it('reads the whole card: header, then each side with its chip, line, detail and sparkline', () => {
-    assert.equal(
-      insightCardLabel(card as never),
-      'Maui, Mar 3 – Mar 10. Cheapest now $512. ' +
-        'Cheapest flights: Buy now. Lowest in 21 days. Falling since Tue · via Google. ' +
-        'Cheapest flights, last 3 days: low $512, high $600, now $512. ' +
-        'Cheapest hotel: Booked · $976.50.',
-    );
-  });
-
-  it('reads a fully booked card as its header alone', () => {
-    assert.equal(
-      insightCardLabel({ ...card, return_date: null, headline: "Everything's booked · $1,512.50 paid", flights: null, hotels: null } as never),
-      "Maui, Mar 3. Everything's booked · $1,512.50 paid.",
-    );
-  });
 });
 
 describe('hasInsightCards', () => {
@@ -148,14 +93,26 @@ describe('hasInsightCards', () => {
   });
 });
 
-describe('insightsByTrip', () => {
-  it('keys each trip insight by its trip id, and is empty before the cards load', () => {
-    assert.equal(insightsByTrip(undefined).size, 0);
-    const trips = [{ trip_id: 't1', name: 'Maui' }, { trip_id: 't2', name: 'Tokyo' }] as never;
-    const byTrip = insightsByTrip({ trips, generated_at: '2026-12-11T08:00:00Z' });
-    assert.equal(byTrip.size, 2);
-    assert.equal(byTrip.get('t2')?.name, 'Tokyo');
-    assert.equal(byTrip.get('t3'), undefined);
+describe('verdictSpoken', () => {
+  it('reads the chip, line, detail and sparkline as sentences', () => {
+    assert.equal(
+      verdictSpoken({ chip: 'Buy now', line: 'Lowest in 21 days', detail: 'Falling since Tue.', spark_label: 'Trip total, last 3 days: now $512' }),
+      'Buy now. Lowest in 21 days. Falling since Tue. Trip total, last 3 days: now $512.',
+    );
+  });
+
+  it('leaves out what a verdict does not have', () => {
+    assert.equal(verdictSpoken({ chip: null, line: 'Waiting for the first check', detail: null, spark_label: null }), 'Waiting for the first check.');
+  });
+});
+
+describe('verdictsByTrip', () => {
+  it('keys each verdict by its trip id, leaving out trips without one', () => {
+    assert.equal(verdictsByTrip(undefined).size, 0);
+    const trips = [{ trip_id: 't1', verdict: { line: 'Lowest in 21 days' } }, { trip_id: 't2', verdict: null }] as never;
+    const byTrip = verdictsByTrip({ trips, generated_at: '2026-12-11T08:00:00Z' });
+    assert.deepEqual([...byTrip.keys()], ['t1']);
+    assert.equal(byTrip.get('t1')?.line, 'Lowest in 21 days');
   });
 });
 

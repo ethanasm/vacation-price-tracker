@@ -2,39 +2,28 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from "react";
 
-import { RefreshCw, Plane, AlertTriangle, Plus, Trash2 } from "lucide-react";
+import { RefreshCw, Plane, AlertTriangle, Plus } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
 import { EmptyState } from "../../components/ui/empty-state";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "../../components/ui/alert-dialog";
 import { formatTimestamp } from "@/lib/format";
 import { api, ApiError, type TripResponse } from "@/lib/api";
-import { formatDailyLimit, refreshErrorCopy } from "@/lib/limits";
+import { refreshErrorCopy } from "@/lib/limits";
 import { nothingLeftToTrack } from "@/lib/purchases";
 import { logClientEvent, errorMessage } from "@/lib/telemetry";
 import { TripRowActions, TripRowContextMenu } from "@/components/trip-row-actions";
 import { TripRow, TripRowList, type TripStatus, type TripSummary } from "@/components/trips/trip-row";
 import { useFeatures } from "@/context/FeaturesContext";
-import { ChatPanel } from "@/components/chat/chat-panel";
-import { ChatProvider, useChatContext } from "@/lib/chat-provider";
+import { ChatPanelWithForms } from "@/components/chat/chat-panel-with-forms";
+import { ChatProvider } from "@/lib/chat-provider";
 import type { ToolResult } from "@/lib/chat-types";
-import type { TripPayload } from "@/components/trip-form";
 import { ChatToggle, useChatExpanded, FloatingChatToggle } from "@/components/dashboard/chat-toggle";
 import { useSSE, type PriceUpdateEvent } from "@/hooks/use-sse";
-import { ElicitationDrawer } from "@/components/chat/elicitation-drawer";
-import { InsightsColumn, type InsightsListState } from "@/components/insights/insights-column";
+import { InsightsSummary, type InsightsListState } from "@/components/insights/insights-summary";
+import { useInsights } from "@/hooks/use-insights";
+import { INSIGHTS_COPY } from "@/lib/insights";
 import { SignBand } from "@/components/shell/sign-band";
 import styles from "./page.module.css";
 
@@ -91,7 +80,7 @@ function latestRefresh(trips: DisplayTrip[]): string | null {
 }
 
 /** The rows' column headers, for assistive tech only (DOM order of a TripRow's cells). */
-const COLUMNS = ["Trip", "Route", "Dates", "Total", "Actions"] as const;
+const COLUMNS = ["Trip", "Route", "Dates", "Total", "Actions", "Verdict"] as const;
 
 /** The trip list's header: what it holds, and when prices last moved. */
 function ListHead({ title, aside }: Readonly<{ title: string; aside?: string }>) {
@@ -144,134 +133,6 @@ function FailedState({ onRetry }: Readonly<{ onRetry: () => void }>) {
   );
 }
 
-interface ChatPanelWithElicitationProps {
-  showCloseButton: boolean;
-  onClose: () => void;
-  onTripCreated: () => void;
-}
-
-/**
- * Wrapper component that renders both ChatPanel and ElicitationDrawer.
- * Must be a child of ChatProvider to access context values.
- */
-function ChatPanelWithElicitation({
-  showCloseButton,
-  onClose,
-  onTripCreated,
-}: ChatPanelWithElicitationProps) {
-  const {
-    threadId,
-    pendingElicitation,
-    setPendingElicitation,
-    processElicitationResponse,
-    noteDailyLimit,
-  } = useChatContext();
-
-  // Handle elicitation form completion
-  const handleElicitationComplete = useCallback(async (
-    toolCallId: string,
-    data: TripPayload
-  ) => {
-    if (!threadId) {
-      console.error("[ChatPanelWithElicitation] Cannot submit elicitation: no thread ID");
-      toast.error("Cannot complete form", {
-        description: "Chat session not found. Please try again.",
-      });
-      setPendingElicitation(null);
-      return;
-    }
-
-    if (!pendingElicitation) {
-      console.error("[ChatPanelWithElicitation] No pending elicitation found");
-      return;
-    }
-
-    try {
-      // Submit the elicitation to the backend
-      // The backend will execute the tool and return a streaming response
-      const response = await api.chat.submitElicitation(
-        toolCallId,
-        threadId,
-        pendingElicitation.tool_name,
-        data as unknown as Record<string, unknown>
-      );
-
-      // Clear the pending elicitation
-      setPendingElicitation(null);
-
-      // Process the streaming response through the chat context
-      // This updates the chat messages with the assistant's response
-      const { tripId, asksAgain } = await processElicitationResponse(response);
-
-      // The assistant asked for another form, which is open now.
-      if (!tripId && asksAgain) return;
-
-      // No trip id means the server refused the trip; its reply in the chat says why.
-      if (!tripId) {
-        toast.error("Trip not created", {
-          description: "The assistant's reply in the chat says why.",
-        });
-        return;
-      }
-
-      toast.success(`Trip "${data.name}" created`, {
-        description: "Fetching initial prices...",
-      });
-
-      // Notify parent to refresh trips
-      onTripCreated();
-
-      try {
-        await api.trips.refresh(tripId);
-      } catch (refreshErr) {
-        console.error("[ChatPanelWithElicitation] Failed to trigger price refresh:", refreshErr);
-        // Don't show error toast - the trip was created successfully
-      }
-    } catch (err) {
-      console.error("[ChatPanelWithElicitation] Elicitation submission failed:", err);
-      logClientEvent("elicitation.submit.failed", {
-        message: errorMessage(err),
-        level: "error",
-        context: { status: err instanceof ApiError ? err.status : undefined },
-      });
-      // The daily assistant limit also turns sending off in the panel.
-      const limit = noteDailyLimit(err);
-      if (limit) {
-        toast.error("Daily limit reached", {
-          description: formatDailyLimit(limit),
-        });
-      } else if (err instanceof ApiError) {
-        toast.error("Failed to create trip", {
-          description: err.detail,
-        });
-      } else {
-        toast.error("Failed to create trip", {
-          description: "An unexpected error occurred. Please try again.",
-        });
-      }
-    }
-  }, [threadId, pendingElicitation, setPendingElicitation, processElicitationResponse, noteDailyLimit, onTripCreated]);
-
-  // Handle elicitation cancellation
-  const handleElicitationCancel = useCallback(() => {
-    setPendingElicitation(null);
-  }, [setPendingElicitation]);
-
-  return (
-    <>
-      <ChatPanel
-        showCloseButton={showCloseButton}
-        onClose={onClose}
-      />
-      <ElicitationDrawer
-        elicitation={pendingElicitation}
-        onComplete={handleElicitationComplete}
-        onCancel={handleElicitationCancel}
-      />
-    </>
-  );
-}
-
 export default function DashboardPage() {
   const { multiCityTrips } = useFeatures();
   const [trips, setTrips] = useState<DisplayTrip[]>([]);
@@ -283,15 +144,15 @@ export default function DashboardPage() {
     failed: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isDeletingAll, setIsDeletingAll] = useState(false);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
-  // The insights column refetches when this changes (it debounces bursts).
+  // The insights (each row's verdict and the summary) refetch when this changes (it debounces bursts).
   // Bumped whenever trip data may have moved: a list reload, a price update,
   // a deleted trip, a status change, a finished single-trip refresh.
   const [insightsVersion, setInsightsVersion] = useState(0);
   const bumpInsights = useCallback(() => setInsightsVersion((v) => v + 1), []);
-  // The column loads on mount, alongside the list; only later list loads bump it.
+  const { retry: retryInsights, ...insights } = useInsights(insightsVersion);
+  // They load on mount, alongside the list; only later list loads bump it.
   const tripsRequestedRef = useRef(false);
   // A refresh-all sends an SSE update per trip, seconds apart; each would refetch the
   // insights (a model call). While it runs only its completion reload bumps.
@@ -531,26 +392,6 @@ export default function DashboardPage() {
     [bumpInsights]
   );
 
-  const handleDeleteAll = async () => {
-    setIsDeletingAll(true);
-    try {
-      const response = await api.trips.deleteAll();
-      const count = response.data.deleted_count;
-      setTrips([]);
-      toast.success(
-        count === 1 ? "1 trip deleted" : `${count} trips deleted`
-      );
-    } catch (err) {
-      if (err instanceof ApiError) {
-        toast.error(err.detail || "Failed to delete trips");
-      } else {
-        toast.error("Failed to delete trips");
-      }
-    } finally {
-      setIsDeletingAll(false);
-    }
-  };
-
   const handleRetry = () => {
     setError(null);
     fetchTrips();
@@ -609,7 +450,7 @@ export default function DashboardPage() {
     }
   }, [fetchTrips, pollRefreshStatus]);
 
-  const tripIds = trips.map((t) => t.id);
+  const verdicts = new Map((insights.trips ?? []).map((card) => [card.trip_id, card.verdict]));
   let listState: InsightsListState = "ready";
   if (error) listState = "error";
   else if (isLoading) listState = "loading";
@@ -627,29 +468,6 @@ export default function DashboardPage() {
         <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} aria-hidden="true" />
         {refreshLabel}
       </Button>
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button variant="destructive" disabled={isDeletingAll || trips.length === 0}>
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Delete all
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete all trips?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete all {trips.length} trip{trips.length !== 1 ? "s" : ""} and their
-              price history. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isDeletingAll}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteAll} disabled={isDeletingAll}>
-              {isDeletingAll ? "Deleting..." : "Delete all"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
       <ChatToggle isExpanded={isChatExpanded} onToggle={setChatExpanded} />
       <NewTripLink />
     </>
@@ -720,12 +538,14 @@ export default function DashboardPage() {
                   <TripRow
                     trip={multiCityTrips ? trip : { ...trip, legs: undefined }}
                     actions={<TripRowActions {...rowActions} />}
+                    verdict={trip.status === "ACTIVE" ? verdicts.get(trip.id) : null}
                   />
                 </TripRowContextMenu>
               );
             })}
           </TripRowList>
         </div>
+        {verdicts.size > 0 && <p className={styles.footnote}>{INSIGHTS_COPY.footnote}</p>}
       </>
     );
   }
@@ -740,13 +560,12 @@ export default function DashboardPage() {
 
       {/* Insights, trip list and chat: named grid areas, see page.module.css */}
       <div className={homeClass}>
-        {/* Insights: mounted from the start with its own skeleton; hides itself
-            once the list has loaded empty or failed. */}
-        <InsightsColumn
-          version={insightsVersion}
+        {/* Mounted from the start with its own skeleton; hides itself once the
+            list has loaded empty or failed. */}
+        <InsightsSummary
+          insights={insights}
+          onRetry={retryInsights}
           listState={listState}
-          tripIds={tripIds}
-          chatOpen={isChatExpanded}
           className={styles.insightsArea}
         />
 
@@ -765,8 +584,7 @@ export default function DashboardPage() {
               onToolResult={handleToolResult}
               pendingRefreshIds={pendingRefreshIds}
             >
-              <ChatPanelWithElicitation
-                showCloseButton
+              <ChatPanelWithForms
                 onClose={() => setChatExpanded(false)}
                 onTripCreated={fetchTrips}
               />

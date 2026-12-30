@@ -61,11 +61,6 @@
   overflow-wrap: anywhere;
 }
 
-.sub {
-  margin: 0;
-  font-weight: 600;
-}
-
 .note {
   margin: 4px 0 0;
   font-size: 13px;
@@ -115,37 +110,17 @@
   border: 0;
 }
 
-.routeCol {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 2px solid currentColor;
-}
-
-.route {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.routeIcon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-}
-
-.level {
-  font-weight: 800;
-}
-
-.src {
-  font-weight: 600;
-}
-
 .footnote {
   margin: 8px 0 0;
   font-size: 12.5px;
   font-weight: 500;
+}
+
+/* Questions for the assistant: outlined in the panel's own text colour. */
+.asks {
+  --wf-ink: currentColor;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
 }

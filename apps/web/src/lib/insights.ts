@@ -1,7 +1,7 @@
 /**
- * Pure helpers for the home page's insights column. The API writes every
- * piece of card copy (chips, lines, details, headlines, sparkline labels);
- * the client keeps only the static chrome copy and the sparkline geometry.
+ * Pure helpers for the home page's verdicts and summary. The API writes every
+ * verdict's words (chip, line, detail, sparkline label); the client keeps only
+ * the static chrome copy, the chip tones and the sparkline geometry.
  */
 import type { SideInsight, SparkPoint } from "@/lib/api";
 
@@ -28,16 +28,11 @@ export function actionTone(action: InsightAction): InsightTone {
     case "wait":
     case "above_low":
       return "warn";
+    case "typical":
     case "learning":
     case "booked":
       return "neutral";
   }
-}
-
-/** Row label. "Cheapest" unless it is the hotel you picked. */
-export function sideLabel(kind: SideInsight["kind"], picked = false): string {
-  if (picked) return "Your hotel";
-  return kind === "flight" ? "Cheapest flights" : "Cheapest hotel";
 }
 
 /** Inset from the box edge, so the end dot and the stroke aren't clipped. */
