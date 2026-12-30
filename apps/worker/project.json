@@ -40,6 +40,7 @@
       "outputs": ["{projectRoot}/coverage.xml"],
       "options": {
         "command": "uv run pytest apps/worker/tests -v -n auto --maxprocesses=4 --cov=worker --cov-fail-under=95 --cov-report=term --cov-report=xml:apps/worker/coverage.xml",
+        "env": { "COVERAGE_FILE": "apps/worker/.coverage" },
         "cwd": "{workspaceRoot}",
         "forwardAllArgs": false
       }
