@@ -190,10 +190,11 @@ async def test_setting_the_same_state_changes_nothing(client_with_csrf, test_ses
     assert [r for r in caplog.records if getattr(r, "event", None) == "user_access.updated"] == []
 
 
+# Fixed ids only: pytest-xdist needs every worker to collect the same test names.
 @pytest.mark.parametrize(
     ("target", "body", "status"),
     [
-        (str(uuid.uuid4()), {"approved": False}, 404),
+        ("c6d1bb76-5975-47c9-bcdc-e7e7e77f536a", {"approved": False}, 404),
         ("not-a-uuid", {"approved": False}, 422),
         (None, {"approved": "false"}, 422),
         (None, {}, 422),

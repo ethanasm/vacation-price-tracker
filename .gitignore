@@ -8,6 +8,7 @@
 /backups
 /node_modules
 .coverage
+.coverage.*
 /apps/*/coverage*
 /apps/web/node_modules
 /apps/web/pnpm-lock.yaml
