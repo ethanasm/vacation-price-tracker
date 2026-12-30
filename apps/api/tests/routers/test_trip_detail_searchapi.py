@@ -99,6 +99,25 @@ async def test_a_new_pick_shows_only_a_fare_already_looked_up(api, test_session)
     assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
 
 
+async def test_a_new_pick_the_newest_check_missed_shows_the_fare_on_its_row(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None, track_hotels=False)
+    now = datetime.now(UTC)
+    await _check(test_session, trip, at=now - timedelta(hours=20), fares={f"{B}|{R}": "1450", f"{A}|-": "1250"})
+    await _check(test_session, trip, at=now - timedelta(hours=1), fares={"": "1400"})
+    assert _pick(api, trip, 0, B).status_code == 200
+    # Nobody looked up NH7 with the return left open.
+    assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
+    assert _pick(api, trip, 1, R).status_code == 200
+    body = _detail(api, trip)["trip"]
+    assert body["legs"][1]["board"]["options"][0]["fare_price"] == "1450.00"
+    assert (body["tickets"][0]["status"], body["tickets"][0]["price"]) == ("pricing", "1450.00")
+    assert (body["current_flight_price"], body["total_price"]) == ("1450.00", "1450.00")
+    # A fare under today's listed price is out of date: neither the row nor the total uses it.
+    assert _pick(api, trip, 1, None).status_code == 200
+    assert _pick(api, trip, 0, A).status_code == 200
+    assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
+
+
 async def test_a_pick_waits_for_its_check_and_no_longer(api, test_session, monkeypatch):  # noqa: F811
     trip = await _trip(api, test_session, flight_prefs=None)
     now = datetime.now(UTC)

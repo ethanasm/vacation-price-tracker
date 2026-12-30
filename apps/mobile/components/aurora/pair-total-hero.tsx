@@ -1,7 +1,8 @@
 import React, { type ReactNode } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { ActivityIndicator, View, Text, StyleSheet } from 'react-native';
 import { ArrowDown, ArrowUp, BedDouble, Plane } from '@/lib/icons';
 import { useTheme, formatUsd } from '@/lib/theme';
+import { CHECKING_PRICE } from '@/lib/leg-board';
 import { Pictogram } from './pictogram';
 
 /**
@@ -17,14 +18,17 @@ export function PairTotalHero({
   label,
   trend,
   waiting = false,
-  updating = false,
+  checking = false,
+  lastPicksPrice = false,
 }: {
   total: number | null;
   label: string;
   trend: { percent: string; down: boolean } | null;
   waiting?: boolean;
-  /** The total is the last pick's, shown muted while the new pick is priced. */
-  updating?: boolean;
+  /** A new pick is being checked: said beside the label, so nothing below moves. */
+  checking?: boolean;
+  /** The total is still the last pick's, so it is muted. */
+  lastPicksPrice?: boolean;
 }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
@@ -32,17 +36,25 @@ export function PairTotalHero({
   const size = display.byWidth?.[widthClass] ?? display.fontSize;
   const words = trend ? `${trend.percent.replace(/^[-+]/, '')} since the last check` : null;
   const unknown = waiting || total === null;
-  const below = waiting || updating || (!unknown && trend !== null);
+  const below = waiting || (!unknown && trend !== null && !lastPicksPrice);
   return (
     <View>
-      <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
+      <View style={styles.head}>
+        <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
+        {checking ? (
+          <View testID="checking-price" accessible accessibilityLiveRegion="polite" accessibilityLabel={CHECKING_PRICE} style={styles.checking}>
+            <ActivityIndicator size="small" color={c.muted} style={styles.spinner} />
+            <Text style={[styles.checkingText, { color: c.muted, fontFamily: tokens.font[700] }]}>{CHECKING_PRICE}</Text>
+          </View>
+        ) : null}
+      </View>
       <Text
         testID="trip-detail-total-stat"
         accessibilityLabel={unknown ? 'Trip total not known yet' : `Trip total ${formatUsd(total)}`}
         numberOfLines={1}
         adjustsFontSizeToFit
         style={{
-          color: unknown || updating ? c.muted : c.ink,
+          color: unknown || lastPicksPrice ? c.muted : c.ink,
           fontFamily: tokens.font[display.weight],
           fontSize: size,
           lineHeight: Math.round(size * 1.05),
@@ -58,11 +70,7 @@ export function PairTotalHero({
         <Text style={[styles.delta, { color: c.muted, fontFamily: tokens.font[700] }]}>
           Waiting for the first check.
         </Text>
-      ) : updating ? (
-        <Text accessibilityLiveRegion="polite" style={[styles.delta, { color: c.muted, fontFamily: tokens.font[700] }]}>
-          Updating for your new pick
-        </Text>
-      ) : !unknown && trend && words ? (
+      ) : !unknown && trend && words && !lastPicksPrice ? (
         <View
           testID="pair-total-trend"
           accessible
@@ -107,11 +115,14 @@ export function PairSide({
   price,
   label,
   action,
+  checking = false,
 }: {
   kind: 'flight' | 'hotel';
   price: number | null;
   label: string;
   action?: ReactNode;
+  /** The new pick has no price yet: `price` is the last one's, so it is not shown. */
+  checking?: boolean;
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -130,11 +141,13 @@ export function PairSide({
           <Text
             testID={side.testID}
             accessibilityLabel={
-              price === null ? `${side.speak} price not known yet, ${label}` : `${side.speak} ${formatUsd(price)}, ${label}`
+              checking
+                ? `Checking the ${side.speak.toLowerCase()} price, ${label}`
+                : price === null ? `${side.speak} price not known yet, ${label}` : `${side.speak} ${formatUsd(price)}, ${label}`
             }
-            style={[styles.amount, { color: price === null ? c.muted : c.ink, fontFamily: tokens.font[900] }]}
+            style={[styles.amount, { color: price === null || checking ? c.muted : c.ink, fontFamily: tokens.font[900] }]}
           >
-            {price === null ? '—' : formatUsd(price)}
+            {checking ? 'Checking' : price === null ? '—' : formatUsd(price)}
           </Text>
         </View>
         {action ? <View style={styles.action}>{action}</View> : null}
@@ -144,7 +157,12 @@ export function PairSide({
 }
 
 const styles = StyleSheet.create({
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
   label: { fontSize: 14.5 },
+  checking: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // Smaller than the line beside it, so the row keeps its height.
+  spinner: { height: 14, width: 14, transform: [{ scale: 0.7 }] },
+  checkingText: { fontSize: 13 },
   deltaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   deltaTile: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   delta: { fontSize: 14.5, flexShrink: 1 },

@@ -386,8 +386,8 @@ export interface ChartPoint {
    */
   provider?: string | null;
   /**
-   * A purchase date with no check (see withPurchaseSlots in lib/purchases):
-   * an x slot for its marker that no series plots.
+   * A purchase date with no check (see withPurchaseSlots in lib/purchases), or
+   * today while its check runs: an x slot that no series plots.
    */
   empty?: boolean;
 }
@@ -418,6 +418,11 @@ export interface ChartSeriesOptions {
    * are identical in every view; only the Now badge label follows the view.
    */
   view?: ChartView;
+  /**
+   * These flights are being checked. With no check of them yet today, the Now
+   * point only holds today's place (`empty`), so nothing rescales when it lands.
+   */
+  checking?: boolean;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -552,6 +557,7 @@ export function buildChartSeries(
     currentTotal !== null &&
     (lastDay.total === undefined || Math.round(lastDay.total) === Math.round(currentTotal));
   if (checkedToday) points.pop();
+  const awaitsToday = options.checking === true && lastDay?.day !== today;
   points.push({
     label: 'Now',
     nowDay: today,
@@ -564,6 +570,7 @@ export function buildChartSeries(
       (selectedFlightKey ? null : nowSelectedFlight) ??
       (lastDay ? lastDay.minFlight : Math.max((currentTotal ?? 0) - (currentHotel ?? 0), 0)),
     selectedFlight: selectedFlightKey ? (nowSelectedFlight ?? lastSelectedFlight ?? undefined) : undefined,
+    ...(awaitsToday ? { empty: true } : {}),
   });
   const nowPoint = points[points.length - 1];
   // The badge shows the view's hero value: the live selected price, else the cheapest.

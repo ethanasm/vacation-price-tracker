@@ -253,6 +253,15 @@ test('buildChartSeries appends a Now point at the current total and labels it', 
   assert.equal(points[1].label, 'Aug 10');
 });
 
+test("buildChartSeries holds today's place while a pick is checked, unless today already has its price", () => {
+  const history = [{ created_at: '2025-08-10T12:00:00Z', flight_price: '180', hotel_price: null }] as never[];
+  const last = (today: string, checking: boolean) =>
+    buildChartSeries(history, 180, null, { today, checking, nowSelectedFlight: 180 }).points.at(-1);
+  assert.equal(last('2025-08-11', true)?.empty, true);
+  assert.equal(last('2025-08-11', false)?.empty, undefined);
+  assert.equal(last('2025-08-10', true)?.empty, undefined);
+});
+
 test("buildChartSeries buckets a check by the viewer's day, not the UTC day", () => {
   // Local clock parts, so this holds in any zone. Pinned to America/Los_Angeles
   // the late check is stored on the next UTC day (07:59Z Dec 14), the old bug.

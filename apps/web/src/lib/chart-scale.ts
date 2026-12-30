@@ -22,6 +22,17 @@ export function withGaps<T extends { day: string }>(rows: readonly T[]): (T | { 
   });
 }
 
+/** The rows with an empty one for `day`, when no row has it and it is the newest. Unchanged for null. */
+export function withCheckingDay<T extends { day: string }>(
+  rows: readonly T[],
+  day: string | null,
+  label: string,
+): (T | { day: string; label: string })[] {
+  const last = rows[rows.length - 1];
+  if (!day || !last || last.day >= day) return [...rows];
+  return [...rows, { day, label }];
+}
+
 /**
  * The lowest price of a line, on the first day it was seen (a pick a check did not list
  * carries its last price on, so a later day may not have seen it). Null for a flat or

@@ -33,6 +33,17 @@ describe('PairTotalHero', () => {
     assert.equal(total[0].props.accessibilityLabel, 'Trip total $749');
   });
 
+  it("says beside the label that a new pick is being checked, and shows no change for the last pick's price", () => {
+    const trend = { percent: '-2.5%', down: true };
+    const known = render({ ...base, trend, checking: true });
+    assert.ok(texts(known).includes("Checking today's price"));
+    assert.equal(byTestId(known, 'pair-total-trend').length, 1);
+    const last = render({ ...base, trend, checking: true, lastPicksPrice: true });
+    assert.equal(byTestId(last, 'pair-total-trend').length, 0);
+    const side = render({ kind: 'flight', price: 512, label: 'UA1', checking: true }, PairSide);
+    assert.ok(texts(side).includes('Checking') && !texts(side).includes('$512'));
+  });
+
   it('shows the change since the previous check in words beside an arrow', () => {
     const r = render({ ...base, trend: { percent: '-2.5%', down: true } });
     assert.equal(byTestId(r, 'pair-total-trend').length, 1);

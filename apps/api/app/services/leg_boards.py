@@ -30,7 +30,7 @@ from app.schemas.trip import (
 )
 from app.services.offers import flight_offer_key
 from app.services.ticket_fares import CurrentFares, current_fares, fares_since, join_picks
-from app.services.trip_legs import TripShape, earlier_basis_keys, flight_basis_key
+from app.services.trip_legs import TripShape, earlier_basis_keys, flight_basis_key, picks_key
 
 # A change this recent is still being priced: its ticket reads "Pricing". Used when Temporal can't say.
 PRICING_GRACE_SECONDS = 180
@@ -328,6 +328,32 @@ def _with_known_fares(
     return options
 
 
+def _fare_on_row(legs: list[TripLegDetail], ticket_legs: list[TripLeg], known: dict[str, Decimal]) -> Decimal | None:
+    """The fare the lists already show for a ticket's picks, so its price and its picked rows agree."""
+    fare = known.get(picks_key(ticket_legs))
+    ids = {leg.id for leg in ticket_legs}
+    shown = [
+        option.fare_price
+        for leg in legs
+        if leg.id in ids and leg.board is not None
+        for option in leg.board.options
+        if option.key == leg.picked_key
+    ]
+    return fare if fare in shown else None
+
+
+def _price_from_rows(
+    tickets: list[TripTicketOut],
+    legs: list[TripLegDetail],
+    shape: TripShape,
+    known: dict[uuid.UUID, dict[str, Decimal]],
+) -> None:
+    """Price a waiting pick the newest check missed at the fare an earlier one looked up in the last day."""
+    for out in tickets:
+        if out.status == "pricing" and out.price is None:
+            out.price = _fare_on_row(legs, shape.legs_of(out.id), known.get(out.id, {}))
+
+
 async def _separated_from_price(
     session: AsyncSession, trip: Trip, shape: TripShape, tickets: list[TripTicketOut]
 ) -> Decimal | None:
@@ -420,6 +446,7 @@ async def load_ticket_view(
                 out.board.options = [option.model_copy(update={"priced": None}) for option in out.board.options]
             boards[leg.id] = out.board.options
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
+    _price_from_rows(tickets, legs, shape, known)
 
     return TicketView(
         legs=legs,

@@ -178,6 +178,29 @@
   overflow-wrap: anywhere;
 }
 
+/* The label, and beside it that the price is being checked: no line of its own, so nothing below moves. */
+.pickHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.checking {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pickNote .checking {
+  font-size: inherit;
+}
+
 .priceUpdating {
   color: var(--wf-muted);
 }

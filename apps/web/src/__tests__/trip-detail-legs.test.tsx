@@ -15,8 +15,12 @@ jest.mock("recharts", () => ({
       {children}
     </div>
   ),
-  Line: ({ strokeDasharray, dataKey }: { strokeDasharray?: string; dataKey: string }) => (
-    <div data-testid={strokeDasharray ? "chart-gap-link" : "chart-line"} data-key={dataKey} />
+  Line: ({ strokeDasharray, dataKey, isAnimationActive }: { strokeDasharray?: string; dataKey: string; isAnimationActive?: boolean }) => (
+    <div
+      data-testid={strokeDasharray ? "chart-gap-link" : "chart-line"}
+      data-key={dataKey}
+      data-animated={String(isAnimationActive ?? true)}
+    />
   ),
   XAxis: () => null,
   YAxis: () => null,
@@ -54,6 +58,7 @@ jest.mock("@/lib/api", () => {
 
 import TripDetailPage from "@/app/trips/[tripId]/page";
 import { ApiError, api } from "@/lib/api";
+import { localDayKey } from "@/lib/local-day";
 import { toast } from "sonner";
 
 const getDetails = api.trips.getDetails as jest.Mock;
@@ -244,14 +249,16 @@ describe("a new pick on a round trip", () => {
     expect(screen.getByTestId("trip-total")).toHaveTextContent("$1,510");
     expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("$1,510");
     expect(screen.queryByText("Pricing")).not.toBeInTheDocument();
-    // The outbounds' prices still hold: no line, no dimming.
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    // The outbounds' prices still hold: the only line that reads aloud is the hero's.
+    expect(screen.getByRole("status")).toHaveTextContent("Checking today's price");
     expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2027-05-06,2027-05-07");
-    expect(screen.getByText("Updating for your new pick")).toBeInTheDocument();
+    expect(screen.getAllByText("Checking today's price")).toHaveLength(2);
+    expect(screen.getByText("Checking your new pick's price")).toBeInTheDocument();
+    expect(screen.getByTestId("book-flight")).toBeDisabled();
     expect(mockMute).toHaveBeenCalledWith("t1");
     // The returns were priced for the other outbound.
     fireEvent.click(screen.getByTestId("leg-row-1"));
-    expect(screen.getByRole("status")).toHaveTextContent("Getting prices with NH7. This usually takes under 30 seconds");
+    expect(within(screen.getByTestId("leg-rows")).getByRole("status")).toHaveTextContent("Getting prices with NH7. This usually takes under 30 seconds");
   });
 
   test("the check's prices replace them and the toasts come back", async () => {
@@ -268,13 +275,29 @@ describe("a new pick on a round trip", () => {
     expect(screen.getByTestId("trip-total")).toHaveTextContent("$1,499");
     expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", "2027-05-08");
     expect(mockUnmute).toHaveBeenCalled();
+    expect(screen.queryByText("Checking today's price")).not.toBeInTheDocument();
+    expect(screen.getByTestId("book-flight")).toBeEnabled();
+  });
+
+  test("today's place stands beside an earlier check until the price lands", async () => {
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
+    const found = { ...snap("06", "k3", "1510"), id: "found", created_at: day(1) };
+    pickFlight.mockResolvedValue({ trip: pricingTrip("1510.00", false), price_history: [found] });
+    await pickNh7();
+    const both = `${localDayKey(day(1))},${localDayKey(day(0))}`;
+    expect(screen.getByTestId("line-chart")).toHaveAttribute("data-days", both);
+    // An animated line would draw itself again on every read.
+    expect(screen.getByTestId("chart-line")).toHaveAttribute("data-animated", "false");
   });
 
   test("with no listed price the last total stays, marked as updating", async () => {
     pickFlight.mockResolvedValue({ trip: pricingTrip(null, true), price_history: HISTORY });
     await pickNh7();
     expect(screen.getByTestId("trip-total")).toHaveTextContent("$1,446");
-    expect(within(screen.getByTestId("pair-hero")).getByRole("status")).toHaveTextContent("Updating for your new pick");
+    expect(within(screen.getByTestId("pair-hero")).getByRole("status")).toHaveTextContent("Checking today's price");
+    // Nowhere does the last pick's price stand beside the new flights' name.
+    expect(within(screen.getByTestId("pair-breakdown")).getByText("Checking")).toBeInTheDocument();
+    expect(screen.queryByTestId("now-badge")).not.toBeInTheDocument();
   });
 
   test("a read overtaken by a pick does not put the old pick back", async () => {
@@ -608,11 +631,12 @@ describe("multi-city trips", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("leg-row-0"));
       });
-      expect(screen.queryByRole("status")).toBeNull();
+      const rows = within(screen.getByTestId("leg-rows"));
+      expect(rows.queryByRole("status")).toBeNull();
       await act(async () => {
         fireEvent.click(screen.getByTestId("leg-row-1"));
       });
-      expect(screen.getByRole("status")).toHaveTextContent("Getting prices with LH459. This usually takes under 30 seconds");
+      expect(rows.getByRole("status")).toHaveTextContent("Getting prices with LH459. This usually takes under 30 seconds");
       expect(screen.getByRole("group", { name: "1 flight" })).toHaveAttribute("aria-busy", "true");
     });
   });

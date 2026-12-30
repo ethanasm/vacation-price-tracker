@@ -1,4 +1,4 @@
-import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withGaps } from "@/lib/chart-scale";
+import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withCheckingDay, withGaps } from "@/lib/chart-scale";
 import { fittedTicks } from "@/lib/price-history";
 
 const row = (day: string, total?: number) => ({ day, label: day, total });
@@ -20,6 +20,19 @@ describe("withGaps", () => {
     const rows = [row("2026-12-31", 1), row("2027-01-01", 2)];
     expect(withGaps(rows)).toEqual(rows);
     expect(withGaps([])).toEqual([]);
+  });
+});
+
+describe("withCheckingDay", () => {
+  const rows = [row("2026-12-29", 1)];
+  it("holds a place for a day still being checked", () => {
+    expect(withCheckingDay(rows, "2026-12-30", "Dec 30")).toEqual([rows[0], { day: "2026-12-30", label: "Dec 30" }]);
+  });
+
+  it("changes nothing when the day has a price, nothing is checked or nothing is plotted", () => {
+    expect(withCheckingDay(rows, "2026-12-29", "Dec 29")).toEqual(rows);
+    expect(withCheckingDay(rows, null, "")).toEqual(rows);
+    expect(withCheckingDay([], "2026-12-30", "Dec 30")).toEqual([]);
   });
 });
 

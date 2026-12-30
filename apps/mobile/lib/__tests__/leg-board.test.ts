@@ -413,6 +413,7 @@ test("the fare names its seller and whether a seat is included", () => {
   assert.equal(fareText(ticket({ fare: { ...fare, name: null, seat: "unknown" } }), usd), "United, seat selection not listed");
   assert.equal(fareText(ticket({ fare: { ...fare, name: "Base Business", seat: "fee" } }), usd), "United Base Business, seat selection costs extra");
   assert.equal(fareText(ticket({ status: "failed", fare }), usd), null);
+  assert.equal(fareText(ticket({ status: "pricing" }), usd), "Checking who sells these flights at your fare settings");
   assert.equal(fareText(ticket(), usd), null);
   assert.equal(
     fareText(ticket({ fare: { ...fare, left_out_price: "10758" } }), usd),
