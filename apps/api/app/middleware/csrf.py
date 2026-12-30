@@ -8,7 +8,7 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from app.core.constants import CookieNames, HeaderNames
-from app.core.errors import ForbiddenError
+from app.core.errors import ForbiddenError, problem_details_response
 from app.core.security import get_csrf_cookie_params
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
@@ -101,7 +101,9 @@ async def csrf_middleware(request: Request, call_next):
         csrf_cookie = request.cookies.get(CookieNames.CSRF_TOKEN)
         csrf_header = request.headers.get(HeaderNames.CSRF_TOKEN)
         if not csrf_cookie or not csrf_header or csrf_cookie != csrf_header:
-            raise CsrfTokenInvalid()
+            # Returned, not raised: the app's error handlers don't cover middleware,
+            # so a raised error becomes a 500.
+            return problem_details_response(CsrfTokenInvalid(), request)
 
     response = await call_next(request)
     if not _needs_csrf_validation(request.method):
