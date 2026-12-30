@@ -18,7 +18,7 @@ from GHCR. This skill is the **read/diagnose** counterpart to the local
 
 App logging is stdlib `logging` → stdout → Docker's `json-file` driver, **and**
 shipped to **Axiom** when `AXIOM_TOKEN`/`AXIOM_DATASET` are set in `.env.prod`
-(one dataset, `vacation-price-tracker-prod`, for api + worker + web — distinguished by `service` /
+(one dataset, `apps-prod`, shared by all four apps: filter on `app == 'vpt'`; api + worker + web are distinguished by `service` /
 `component`). LLM/MCP calls are traced in **Langfuse**.
 
 ### Credentials & access (read this first in a web session)
@@ -49,8 +49,8 @@ tools first** — that server's own token is usually expired in web sessions; th
 PAT helper is the reliable path. Raw `curl` (below) is the fallback.
 
 ```bash
-pnpm prod:axiom "['vacation-price-tracker-prod'] | where _time > ago(24h) | summarize count() by service, level"
-pnpm prod:axiom --json "['vacation-price-tracker-prod'] | where level == 'error' and service startswith 'vpt-' | take 20"
+pnpm prod:axiom "['apps-prod'] | where _time > ago(24h) and app == 'vpt' | summarize count() by service, level"
+pnpm prod:axiom --json "['apps-prod'] | where level == 'error' and app == 'vpt' | take 20"
 ```
 
 APL gotchas (each one cost a wasted query the first time):
@@ -74,7 +74,7 @@ Raw fallback (if the helper is unavailable):
 curl -sS -X POST "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular" \
   -H "Authorization: Bearer $AXIOM_QUERY_TOKEN" -H "X-AXIOM-ORG-ID: ${AXIOM_ORG_ID:-showbook-egap}" \
   -H "Content-Type: application/json" \
-  -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and service startswith \"vpt-\" | sort by _time desc"}'
+  -d '{"apl":"[\"apps-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and app == \"vpt\" | sort by _time desc"}'
 ```
 
 When Axiom retention has rolled off (or it's unconfigured), `docker logs` is the

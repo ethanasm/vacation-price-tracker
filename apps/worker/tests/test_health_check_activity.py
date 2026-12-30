@@ -305,7 +305,7 @@ async def test_error_volume_check_uses_axiom(configured, monkeypatch):
     result = await hc.run_health_check_activity()
     assert result["status"] == "fail"  # 150 errors ≥ fail threshold
     # Another app's errors in the shared dataset must not count.
-    assert 'service startswith "vpt-"' in query_count.await_args.args[0]
+    assert 'app == "vpt"' in query_count.await_args.args[0]
 
 
 @pytest.mark.asyncio
