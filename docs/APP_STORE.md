@@ -11,15 +11,15 @@ brought up to date on December 30, 2026.
   December 30, 2026). The EU and the UK are a later phase: what is built for them
   stays, and the website refuses real payments from outside the US. Apple's side
   depends on the availability step under App Store Connect below.
-- **Version 1.0.0** for the first release. The highest build uploaded is 0.9.0.
+- **Version 1.0.0** for the first release. The highest build uploaded is 0.10.0.
 - **Store name: Vacation Price Tracker.** The app's record in App Store Connect
   already has it (TestFlight's emails use it).
 - **Not offered on Macs or Apple Vision Pro** until somebody has tested the iPhone
   app there.
 - **Released by hand.** After approval the app waits until Ethan picks the moment.
 - **Free to download, with a subscription inside:** $4.99 a month for up to 3 trips.
-  The first 14 days are free, with one trip and payment details up front. Built, and
-  switched off until Ethan says go.
+  The first 14 days are free, with one trip and payment details up front. Payments have
+  been live since December 30, 2026, but only allowed accounts can sign in.
 
 ## Decide first
 
@@ -30,8 +30,8 @@ These can stop a release, so settle them before the rest.
   requires that a third-party service's terms specifically permit the app to use
   and display its content, and Apple can ask for proof. SearchApi's published
   terms do not give that permission (see the table below). Ask SearchApi in writing
-  whether a paid app may show its results to the public, and keep the answer. Real
-  payments wait for it too. Not known to have been asked yet.
+  whether a paid app may show its results to the public, and keep the answer. On hold
+  since December 30, 2026 (Ethan). Payments went live without waiting for it.
 - [ ] **Airline logos.** They come from Logo.dev, whose rules allow a paid app to show
   a logo next to the company it names. It grants no rights to the logos themselves:
   they stay the airlines', and showing one to name the airline rests on US fair use.
@@ -87,10 +87,10 @@ reading, not legal advice.
   [Guideline 4.8](https://developer.apple.com/app-store/review/guidelines/)
   requires a second login service that collects only name and email, lets people
   hide their email and does not track them for ads. Sign in with Apple meets it.
-- [ ] **Subscriptions on.** Payment through Apple and through Stripe is built and off.
-  The website's payments passed their tests with fake cards. Left: a test purchase
-  on an iPhone, the live Stripe and RevenueCat setup, SearchApi's permission, and
-  Ethan's go-ahead. The first subscription has to be sent to App Review together with
+- [ ] **Subscriptions tried for real.** Payment through Apple and through Stripe is
+  built and on. Left: a test purchase on an iPhone. The website's
+  first real payment will be a customer's, because Stripe doesn't allow testing with a
+  real card. The first subscription has to be sent to App Review together with
   a new app version.
 - [ ] **Terms link in the listing.** Apple expects an app with a renewing subscription
   to link its terms of use and privacy policy in the listing as well as in the app.
@@ -99,7 +99,7 @@ reading, not legal advice.
 - [x] **Permission before AI chat.** [Guideline
   5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/) requires
   explicit permission before personal data goes to third-party AI, and naming who
-  receives it. The Assistant tab, and the chat on the website, ask before the first
+  receives it. The Chat tab, and the chat on the website, ask before the first
   message: they name Groq and Langfuse, list what is sent, and offer Allow and Don't
   allow. Without a yes the server refuses chat and the summary above the trips is the
   plain one, so nothing is sent. Settings changes the answer.
@@ -140,15 +140,14 @@ reading, not legal advice.
   deletion emails.
 - [ ] Complete [App
   Privacy](https://developer.apple.com/app-store/app-privacy-details/) in App Store
-  Connect. Expect to declare email address, user ID, device ID (the push token),
-  purchases, chat messages, trips and searches, the days the app was used, the basic
-  device details RevenueCat gets, and error logs, all linked to the account and none
-  used for tracking. Keep it the same as the privacy policy.
+  Connect from [the answers below](#app-privacy-answers). Keep it the same as the
+  privacy policy.
+- [ ] Say in the privacy policy that Expo's update check sends the error text after a
+  crash. The rest of what it sends is being added in PR 555.
 - [ ] Check the privacy manifest in the built app. The repo sets none of its own
   (`ios.privacyManifests`), so it holds only what Expo and its libraries declare.
 - [ ] Answer the [age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/)
-  questions, including those about AI chat. The privacy policy says the service is
-  not for children under 13.
+  questions from [the answers below](#age-rating-answers).
 - [ ] Check the [trader status](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/)
   answer. Apple wants one even from apps not offered in the EU. Check it again before
   selling there.
@@ -211,34 +210,60 @@ Use the release candidate from TestFlight.
 
 ## Store listing draft
 
+Written on December 30, 2026 from the app as it is in 0.10.0.
+
 | Field | Value |
 | --- | --- |
 | Name | Vacation Price Tracker |
-| Subtitle | Flight and hotel price alerts |
+| Subtitle (30 characters at most) | Flight and hotel price alerts |
 | Category | Travel |
 | Price | Free, with a subscription inside |
 | Availability | United States only. Not on Macs or Apple Vision Pro |
-| Keywords | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,booking,round trip |
+| Keywords (100 at most) | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,ticket,plane,round,cost,watch,getaway |
 | Support URL | https://vacation-price-tracker.ethanasm.me/support |
 | Privacy policy | https://vacation-price-tracker.ethanasm.me/privacy |
 | Marketing URL | https://vacation-price-tracker.ethanasm.me/ |
 | Copyright | Year, then the legal name of the rights holder |
 
+The keywords leave out "booking", because VPT books nothing.
+
+### Promotional text
+
+170 characters at most. It can change without a new version.
+
+> Pick your flights and hotel, and see one total that is checked every day. Get an alert when your trip drops below your price.
+
 ### Description
 
 Know when your trip gets cheaper. Track the flights and the hotel for a trip
-together, and see one total that updates every day.
+together, and see one total that is checked every day.
 
-Choose the flights you want and follow the price of exactly those flights. Each
-trip compares today's price with its own history, so you can tell a good price
-from an ordinary one. Set a target and get an alert when the total drops below it.
+FOLLOW THE FLIGHTS YOU WANT
+Pick exact flights and a hotel, or follow the cheapest ones. Choose the cabin, the
+stops and the airlines, and whether basic fares count.
 
-Already booked the flights? Mark them as bought and keep watching the hotel.
+KNOW A GOOD PRICE WHEN YOU SEE IT
+Once a trip has some history, it compares today's price with it and says in plain words whether
+to buy now or wait. A chart shows how the price has moved.
 
-Ask the assistant to set up a trip or explain a price.
+GET AN ALERT
+Set a price, or ask to hear about any drop. Alerts come by email or as a notification
+on your phone.
 
-Try it free for 14 days with one trip. After that it is $4.99 a month for up to 3
-trips, renewing every month until you cancel.
+BOOK WHERE YOU LIKE
+See who sells what you picked and open the seller's own site. Already bought the
+flights? Mark them as bought and keep watching the hotel.
+
+ASK THE ASSISTANT
+Ask the AI assistant to set up a trip or explain a price. It can make mistakes, so
+check what it tells you.
+
+SUBSCRIPTION
+Using the app needs a subscription. Try it free for 14 days with one trip. After that
+it is $4.99 a month for up to 3 trips. You confirm how you will pay when the trial
+starts. Apple charges your Apple account when the trial ends, then every month until
+you cancel. Cancel in your Apple account settings at least 24 hours before the trial or
+the month ends. New subscribers get one free trial.
 
 Vacation Price Tracker does not sell tickets or rooms. Prices come from outside
 sources and can change before you book, so confirm them with the airline, hotel or
@@ -249,14 +274,135 @@ Privacy policy: https://vacation-price-tracker.ethanasm.me/privacy
 
 ### Screenshots
 
-Lead with a trip that is at its lowest price. Then the trip list, picking a flight,
-the price history, a price alert and the assistant. Use made-up trips and no real
-account details. Leave out multi-city unless it is in the App Store version.
+Six for each device, in this order. Drafts exist for iPhone (1206 x 2622) and 13-inch
+iPad (2064 x 2752).
+
+| # | Screen | Headline | Line under it |
+| --- | --- | --- | --- |
+| 1 | A trip at its lowest price | Know when to book | Flights and hotel in one total, checked every day. |
+| 2 | Trip list | Your trips at a glance | A plain verdict on each: buy now, good price or wait. |
+| 3 | Picking a flight | Track exact flights | Pick the ones you want and follow their price. |
+| 4 | Price history | Watch the price move | Every daily check, on one chart. |
+| 5 | Setting an alert | Set your price | Get an alert when your trip drops below it. |
+| 6 | Assistant | Ask about your trips | The AI assistant reads your prices and answers. |
+
+- Made-up trips and prices, and each picture says so. Three trips, because that is what
+  a subscription covers. No real account details.
+- Airline codes instead of logos, because the logos belong to the airlines.
+- Multi-city is left out until it is decided.
+- The drafts come from the app's browser build, with a scripted assistant reply. Take
+  the final set from the release build on iPhone and iPad simulators, with a real reply,
+  once the AI permission screen has shipped.
 
 ### Notes for App Review
 
-Draft once reviewer access is built. Cover how to sign in, which trip to open
-first, that prices update daily, that the subscription is the only thing sold in the
-app (trips are booked on the sellers' own sites), how to reach the subscribe screen,
-where account deletion is (Settings), and how the assistant asks for permission: open
-the Assistant tab, which asks before the first message, or Settings > AI assistant.
+Paste this in once every part in square brackets is filled in. App Store Connect
+allows 4,000 characters.
+
+> Vacation Price Tracker follows flight and hotel prices for trips the user sets up and
+> sends an alert when a price drops. It does not sell or book travel.
+>
+> SIGN IN
+> [Demo account with trips: how to sign in. To come.]
+> [Second account that has to subscribe: how to sign in. To come.]
+> The app normally signs people in with Google or Apple.
+>
+> WHERE TO LOOK
+> 1. The Trips tab lists the trips. Open [trip name].
+> 2. The trip page shows the total, whether it is a good price, the alert, the price
+> history, and the flights and hotels to pick from.
+> 3. "Change" beside the alert sets the price that triggers it. A trip with no alert says
+> "Set an alert".
+> 4. "Book flights" and "Book hotel" list sellers. A seller with a link opens its own
+> website in the browser. We take no travel payments.
+>
+> Prices are checked once a day, at 5 AM Pacific, so they may not change during the
+> review. "Refresh" on a trip checks again, about every 30 minutes at most.
+>
+> SUBSCRIPTION
+> One auto-renewing subscription is the only thing sold in the app: $4.99 a month for up
+> to 3 trips, after a 14-day free trial with 1 trip. An account without one sees the
+> subscribe screen right after signing in. "Restore purchase" is on that screen.
+> [How to make the test purchase. To come.]
+> A subscription bought on our website also works in the app.
+>
+> AI ASSISTANT
+> The assistant is in the Chat tab and opens from a trip page. It answers questions about
+> the user's trips, searches flights and hotels, and can create or change a trip. The
+> summary at the top of the Trips tab is also written by AI. Both run on Groq, an outside
+> AI company.
+> Before the first message, the Chat tab names Groq and Langfuse (which keeps a copy so we
+> can fix wrong answers), lists what is sent, and offers "Allow" and "Don't allow". Until
+> the user allows it nothing is sent, and the summary is written without AI. Everything
+> else works either way. Settings > AI assistant changes the answer.
+>
+> NOTIFICATIONS
+> The app asks for permission only when Push notifications is turned on in Settings.
+>
+> DELETING AN ACCOUNT
+> Settings (top right of the Trips tab), then Delete account, and type DELETE to confirm.
+> From the subscribe screen, tap "Settings and delete account".
+
+## Age rating answers
+
+For App Store Connect, under App Information. Read against [Apple's
+definitions](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/)
+on December 30, 2026. Apple added Shared Location and Dating and Relationships in
+November 2026 and [requires both](https://developer.apple.com/news/?id=yxkh08us) with
+any submission.
+
+| Question | Answer | Why |
+| --- | --- | --- |
+| Parental Controls | No | None in the app |
+| Age Assurance | No | The app does not check ages |
+| Unrestricted Web Access | No | Links open in the phone's browser, not in the app |
+| User-Generated Content | No | Nobody sees another person's trips or chats |
+| Social Media | No | No feed |
+| Messaging and Chat | No | Apple means people talking to each other. The assistant is software |
+| Shared Location | No | The app never reads the location |
+| Advertising | No | No ads |
+| Mature Themes, all of them, Dating and Relationships included | None or No | The assistant is told to talk only about travel |
+| Medical or Wellness, all of them | None or No | Not in the app |
+| Sexuality or Nudity, all of them | None | Not in the app |
+| Violence, all of them | None | Not in the app |
+| Chance-Based Activities, all of them | None or No | No gambling, contests or loot boxes |
+| Made for Kids | No | |
+| Override to Higher Age Rating | 13+ | The privacy policy says VPT is not meant for children under 13 |
+| Age Suitability URL | Leave empty | Optional |
+
+These answers alone should give 4+. The override is a recommendation, so the store page
+and the privacy policy agree. It becomes a must if the terms ever set a minimum age.
+Apple asked developers to count what an AI assistant might say when they answer, so check
+again if the assistant is allowed to talk about more than travel.
+
+## App Privacy answers
+
+For App Store Connect, under App Privacy. "Do you or your third-party partners collect
+data from this app?" is **Yes**. **Every type below except Crash Data is linked to the user,
+and none is used for tracking.** Checked against the code and the privacy policy on December 30, 2026.
+
+| Data type | Purposes to tick | What it is |
+| --- | --- | --- |
+| Contact Info: Email Address | App Functionality | Sign-in and email alerts |
+| Location: Coarse Location | App Functionality, Analytics | Only the country, which RevenueCat works out from the IP address on the subscribe screen. [RevenueCat's guide marks it as required](https://www.revenuecat.com/docs/platform-resources/apple-platform-resources/apple-app-privacy). The app never asks for the phone's location |
+| User Content: Other User Content | App Functionality | Trips, price alerts, and chats with the assistant |
+| Search History: Search History | App Functionality | Flight and hotel searches, kept with the trips, the chats and the AI records |
+| Identifiers: User ID | App Functionality, Analytics | The account's ID, and Google's or Apple's ID for it. Also in the logs, at RevenueCat and in the AI records |
+| Identifiers: Device ID | App Functionality, Analytics | The push token, the IDs Expo makes for the app on that phone, and the one Apple gives each developer's apps on a phone, which RevenueCat's code sends by default from the subscribe screen. [Expo asks for both purposes](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
+| Purchases: Purchase History | App Functionality, Analytics | The subscription, and the flights and hotels marked as bought. [RevenueCat requires both purposes](https://www.revenuecat.com/docs/platform-resources/apple-platform-resources/apple-app-privacy) |
+| Usage Data: Product Interaction | App Functionality, Analytics | The days the app was opened, to count active users, and request logs that say which part of the service an account used, kept 30 days |
+| Diagnostics: Crash Data | App Functionality | **Not linked.** After a crash, Expo's update check sends the error text once, and which updates failed. [Expo says to declare it](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
+| Diagnostics: Other Diagnostic Data | App Functionality | Error reports with the account's ID |
+
+Leave everything else unticked. The ones that could look wrong:
+
+- **Name:** Google sends it at sign-in. VPT does not store it.
+- **Payment Info:** Apple takes the payment, and VPT never sees the card.
+- **Precise Location, Contacts, Photos, Audio, Health:** the app does not ask for them.
+- **Browsing History:** VPT does not see what happens on a seller's site.
+- **Performance Data:** the app does not measure launch time, hangs or battery use.
+- **Customer Support:** support is by email, outside the app.
+- **Advertising Data, and both advertising purposes:** no ads.
+
+Change this table together with the privacy policy whenever the app starts collecting
+something or gains an outside service.
