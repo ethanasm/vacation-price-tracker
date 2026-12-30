@@ -7,6 +7,7 @@
 - ``users.apple_tokens``: Apple's refresh tokens, encrypted. Deleting an
   account has to revoke them.
 - ``users.stripe_customer_id``: the account's customer in Stripe, one per account.
+  Test billing never runs against this database, so test needs none of its own.
 - ``subscriptions``: one row per account and store (``app_store``, ``stripe``),
   as last reported by the payment provider. Someone can pay in both, and one
   ending must not end the other. A test purchase (``sandbox``) has a row of its
@@ -67,8 +68,8 @@ def upgrade() -> None:
         _time("expires_at"),
         _time("grace_until", nullable=True),
         sa.Column("will_renew", sa.Boolean(), nullable=False, server_default=sa.text("true")),
-        # The provider's own time for the newest event applied, so a late one is ignored.
-        _time("last_event_at"),
+        # The newest webhook event applied. Empty when the row came from asking RevenueCat.
+        _time("last_event_at", nullable=True),
         _time("created_at", now=True),
         _time("updated_at", now=True),
     )
