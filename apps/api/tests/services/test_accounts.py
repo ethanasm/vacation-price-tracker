@@ -243,6 +243,37 @@ async def test_only_the_latest_test_buyers_get_in(test_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("change", [{"will_renew": False}, {"payment_failed_at": NOW}, {"updated_at": NOW}, {}])
+async def test_a_test_purchase_that_is_over_holds_no_place(test_session, monkeypatch, change):
+    await _switch_on(test_session)
+    monkeypatch.setattr(settings, "environment", "production")
+    user = await _tester(test_session, "tester@example.com", ends_in=timedelta(hours=-2))
+    row = (await test_session.execute(select(Subscription))).scalar_one()
+    for name, value in ({"updated_at": NOW - timedelta(days=1)} | change).items():
+        setattr(row, name, value)
+    await test_session.commit()
+    # Only a renewal nobody has confirmed yet keeps it open past its end.
+    waiting = change == {}
+    assert await accounts.tester_accounts(test_session) == ([user.id] if waiting else [])
+    assert (await accounts.load_account(test_session, user.id)).may_check is waiting
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trial", [True, False])
+@pytest.mark.parametrize("test_payment_failed", [True, False])
+async def test_a_real_subscription_wins_over_a_test_one(test_session, monkeypatch, trial, test_payment_failed):
+    await _switch_on(test_session)
+    monkeypatch.setattr(settings, "environment", "production")
+    user = await _tester(test_session, "both@example.com", ends_in=timedelta(days=20))
+    row = (await test_session.execute(select(Subscription))).scalar_one()
+    row.payment_failed_at = NOW if test_payment_failed else None
+    await _subscribe(test_session, user, ends_in=timedelta(days=3), store="stripe", trial=trial)
+    account = await accounts.load_account(test_session, user.id)
+    assert (account.subscription.store, account.state) == ("stripe", "trial" if trial else "subscribed")
+    assert account.until == NOW + timedelta(days=3)
+
+
+@pytest.mark.asyncio
 async def test_a_paid_subscription_wins_over_a_trial_that_ends_later(test_session):
     await _switch_on(test_session)
     user = await _user(test_session)

@@ -327,7 +327,7 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
 - **Apple's test purchases open the app in production**, because its reviewers buy that way on the
   live server, and so does everyone on TestFlight, for nothing. Two limits (`services/accounts.py`): one allowance a
   calendar month, however often the test subscription renews, and `plans.TEST_PURCHASE_ACCOUNTS` accounts at once,
-  the latest buyers first, so that a reviewer always gets in. Each logs `billing.test_purchase`, a warning when
+  those that bought or renewed last, so that a new reviewer always gets in. Each open one logs `billing.test_purchase`, a warning when
   the places are full. An app from the App Store can't make one, so keep TestFlight invite-only: no public link.
   Stripe's test purchases open nothing in production.
 - **Late news:** past its end and unconfirmed, a subscription stays open for

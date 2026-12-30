@@ -469,8 +469,6 @@ async def refresh(
         failed = True
     await _save(session, user, reported, web, unread, event_at=event_at, moved_away=moved_away)
     await session.commit()
-    if settings.is_production and True in _from_apple(reported):
-        await _log_test_purchase(session, user_id)
     # After saving: a refund ends access even if Stripe can't be told to stop charging yet.
     failed = not await _cancel_refunded(user_id, to_cancel) or failed
     if web is not None:
@@ -478,6 +476,8 @@ async def refresh(
             await _find_country(session, user_id, web["id"])
         except BillingUnavailable:
             failed = True
+    if settings.is_production and True in _from_apple(reported):
+        await _log_test_purchase(session, user_id)
     if failed:
         raise BillingUnavailable()
     return True
@@ -486,6 +486,8 @@ async def refresh(
 async def _log_test_purchase(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Apple's reviewers and TestFlight get in without paying, so say who did and whether the places ran out."""
     accounts = await tester_accounts(session)
+    if user_id not in accounts:
+        return
     full = len(accounts) >= plans.TEST_PURCHASE_ACCOUNTS
     logger.log(
         logging.WARNING if full else logging.INFO,

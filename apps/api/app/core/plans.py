@@ -54,7 +54,7 @@ EXTRAS_LEAVE = 45
 #: Trips an account may keep, past and paused ones included.
 STORED_TRIPS = 50
 
-#: Accounts that purchases from Apple's test mode keep open at once in production, the latest buyers first.
+#: Accounts that purchases from Apple's test mode keep open at once in production: those that bought or renewed last.
 #: Its reviewers buy that way on our live server, and so does everyone on TestFlight, for nothing.
 TEST_PURCHASE_ACCOUNTS = 10
 

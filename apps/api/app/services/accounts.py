@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import plans, spend
@@ -81,19 +81,22 @@ def _test_purchase(subscription: Subscription) -> bool:
     return subscription.sandbox and settings.is_production
 
 
-def _over_before() -> datetime:
-    """A subscription that ended before this opens nothing, confirmed or not."""
-    return datetime.now(UTC) - timedelta(hours=plans.UNCONFIRMED_HOURS)
-
-
 async def tester_accounts(session: AsyncSession) -> list[uuid.UUID]:
-    """The accounts that Apple's test purchases may open in production, the latest buyers first.
+    """The accounts that Apple's test purchases may open in production: those whose purchase or renewal is the latest.
 
-    One more buyer closes the oldest, not the new one: that may be Apple's reviewer.
+    So whoever buys now gets in, and that may be Apple's reviewer. ``still_open`` is :func:`paid_until` in SQL.
     """
+    now = datetime.now(UTC)
+    unconfirmed = and_(
+        Subscription.expires_at > now - timedelta(hours=plans.UNCONFIRMED_HOURS),
+        Subscription.updated_at < Subscription.expires_at,
+        Subscription.will_renew,
+        Subscription.payment_failed_at.is_(None),
+    )
+    still_open = or_(Subscription.expires_at > now, unconfirmed)
     rows = await session.execute(
         select(Subscription.user_id)
-        .where(Subscription.sandbox, Subscription.store == "app_store", Subscription.expires_at > _over_before())
+        .where(Subscription.sandbox, Subscription.store == "app_store", still_open)
         .order_by(Subscription.period_started_at.desc(), Subscription.user_id)
         .limit(plans.TEST_PURCHASE_ACCOUNTS)
     )
@@ -103,8 +106,9 @@ async def tester_accounts(session: AsyncSession) -> list[uuid.UUID]:
 async def _counted(session: AsyncSession, rows: Iterable[Subscription]) -> list[Subscription]:
     """Those that may open the app. In production no Stripe test purchase does, and Apple's only for a few accounts."""
     found = [row for row in rows if not (_test_purchase(row) and row.store == "stripe")]
+    now = datetime.now(UTC)
     # An ended one stays, so that its owner reads as "ended" and not as new.
-    testers = [row for row in found if _test_purchase(row) and as_utc(row.expires_at) > _over_before()]
+    testers = [row for row in found if _test_purchase(row) and paid_until(row, now) > now]
     if not testers:
         return found
     allowed = await tester_accounts(session)
@@ -150,10 +154,11 @@ async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uu
     if on and users:
         rows = await session.execute(select(Subscription).where(Subscription.user_id.in_([user.id for user in users])))
 
-        def rank(row: Subscription) -> tuple[bool, bool, bool, datetime]:
-            """With one in both stores: the one that is paid for, a trial, one to fix, then the one that ends later."""
+        def rank(row: Subscription) -> tuple[bool, bool, bool, bool, datetime]:
+            """Of several: a real one before a test one, one that is paid for, a trial, one to fix, then the one that ends later."""
             until = paid_until(row, now)
-            return not row.is_trial and until > now, until > now, row.payment_failed_at is not None, until
+            is_open = until > now
+            return is_open and not _test_purchase(row), is_open and not row.is_trial, is_open, row.payment_failed_at is not None, until
 
         ordered = sorted(await _counted(session, rows.scalars()), key=rank)
         found = {row.user_id: row for row in ordered}
