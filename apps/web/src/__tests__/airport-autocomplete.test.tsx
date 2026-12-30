@@ -176,23 +176,34 @@ describe("AirportAutocomplete", () => {
       expect(screen.getByText("Los Angeles International Airport")).toBeInTheDocument();
     });
 
-    it("does not open dropdown when search returns empty results", () => {
-      const searchLocations = jest.fn().mockReturnValue([]);
-      render(
-        <AirportAutocomplete
-          {...defaultProps}
-          searchLocations={searchLocations}
-        />
-      );
-
-      const input = screen.getByRole("textbox");
-      fireEvent.change(input, { target: { value: "XYZ" } });
-
+    it("says so when no airport matches", () => {
+      render(<AirportAutocomplete {...defaultProps} />);
+      fireEvent.change(screen.getByPlaceholderText("Search airports..."), { target: { value: "xyzzy" } });
+      expect(screen.getByRole("status")).toHaveTextContent("No airport found. Try a city or an airport code.");
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
     });
-  });
 
-  describe("dropdown and selection", () => {
+    it("names the airport under the field once a code is in", () => {
+      render(<AirportAutocomplete {...defaultProps} value="muc" />);
+      expect(screen.getByRole("textbox")).toHaveAccessibleDescription("Munich Airport");
+    });
+
+    it("closes the list when focus moves to another field, not into the list", () => {
+      defaultProps.searchLocations.mockReturnValue(mockLocations);
+      render(
+        <>
+          <AirportAutocomplete {...defaultProps} />
+          <button type="button">Next field</button>
+        </>
+      );
+      const input = screen.getByPlaceholderText("Search airports...");
+      fireEvent.change(input, { target: { value: "LA" } });
+      fireEvent.blur(input, { relatedTarget: screen.getByRole("button", { name: /LAX/ }) });
+      expect(screen.getByRole("button", { name: /LAX/ })).toBeInTheDocument();
+      fireEvent.blur(input, { relatedTarget: screen.getByRole("button", { name: "Next field" }) });
+      expect(screen.queryByRole("button", { name: /LAX/ })).not.toBeInTheDocument();
+    });
+
     it("displays location details in dropdown", () => {
       const searchLocations = jest.fn().mockReturnValue(mockLocations);
       render(

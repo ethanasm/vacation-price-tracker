@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Plane, MapPin } from "lucide-react";
 import { Input } from "../ui/input";
 import { Pictogram } from "../ui/pictogram";
-import type { LocationResult } from "../../lib/api";
+import { findAirportByCode, type LocationResult } from "../../lib/airport-search";
 import styles from "./airport-autocomplete.module.css";
 
 // Re-export LocationResult as Location for backward compatibility
@@ -39,6 +39,11 @@ export function AirportAutocomplete({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // The airport a full code stands for, said under the field once the list is closed.
+  const picked = isOpen ? null : findAirportByCode(value);
+
+  const dropdown = icon === "arrival" ? `${styles.dropdown} ${styles.dropdownEnd}` : styles.dropdown;
+
   // Search immediately (static data, no network delay)
   const search = useCallback(
     (query: string) => {
@@ -50,7 +55,7 @@ export function AirportAutocomplete({
 
       const locations = searchLocations(query);
       setResults(locations);
-      setIsOpen(locations.length > 0);
+      setIsOpen(true);
       setHighlightedIndex(-1);
     },
     [searchLocations]
@@ -71,7 +76,7 @@ export function AirportAutocomplete({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (!isOpen || results.length === 0) return;
+    if (!isOpen) return;
 
     switch (e.key) {
       case "ArrowDown":
@@ -125,7 +130,13 @@ export function AirportAutocomplete({
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           onFocus={() => value.length >= 2 && results.length > 0 && setIsOpen(true)}
-          onBlur={onBlur}
+          aria-describedby={picked ? `${id}-airport` : undefined}
+          onBlur={(event) => {
+            // Tabbing on closes the list; focus moving into it does not.
+            const next = event.relatedTarget;
+            if (next && !containerRef.current?.contains(next)) setIsOpen(false);
+            onBlur?.();
+          }}
           placeholder={placeholder}
           disabled={disabled}
           className={styles.input}
@@ -133,8 +144,22 @@ export function AirportAutocomplete({
         />
       </div>
 
+      {picked && (
+        <p id={`${id}-airport`} className={styles.picked}>
+          {picked.name}
+        </p>
+      )}
+
+      {isOpen && results.length === 0 && (
+        <div className={dropdown}>
+          <p role="status" className={styles.empty}>
+            No airport found. Try a city or an airport code.
+          </p>
+        </div>
+      )}
+
       {isOpen && results.length > 0 && (
-        <div className={styles.dropdown}>
+        <div className={dropdown}>
           {results.map((location, index) => (
             <button
               key={`${location.code}-${location.type}`}

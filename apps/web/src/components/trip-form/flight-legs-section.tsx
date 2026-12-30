@@ -45,7 +45,7 @@ function leftRow(event: FocusEvent<HTMLElement>): boolean {
 // Phone: From, arrow, To and the remove button on one line, the date below.
 // From 700: one line per flight with the date before the remove button.
 const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_16px_minmax(0,1fr)_32px] items-center gap-x-2.5 gap-y-2 min-[700px]:grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)_minmax(0,1.05fr)_32px]";
+  "grid grid-cols-[minmax(0,1fr)_16px_minmax(0,1fr)_32px] items-start gap-x-2.5 gap-y-2 min-[700px]:grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)_minmax(0,1.05fr)_32px]";
 
 /** The Multi-city flights: one row each, 2 to 6. */
 export function FlightLegsSection({
@@ -110,7 +110,7 @@ export function FlightLegsSection({
                   searchLocations={searchLocations}
                 />
               </div>
-              <ArrowRight className="h-4 w-4 justify-self-center text-[var(--wf-muted)]" aria-hidden="true" />
+              <ArrowRight className="mt-4 h-4 w-4 justify-self-center text-[var(--wf-muted)]" aria-hidden="true" />
               <div className="min-w-0">
                 <Label htmlFor={`leg-${index}-destination`} className="sr-only">
                   Flight {n} to
@@ -144,7 +144,7 @@ export function FlightLegsSection({
                   type="button"
                   aria-label={`Remove flight ${n}`}
                   onClick={() => remove(index)}
-                  className="grid h-11 w-8 place-items-center justify-self-center text-[var(--wf-muted)] hover:text-[var(--wf-ink)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
+                  className="mt-0.5 grid h-11 w-8 place-items-center justify-self-center text-[var(--wf-muted)] hover:text-[var(--wf-ink)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>

@@ -8,8 +8,8 @@ const MAX_SUGGESTIONS = 5;
 
 /**
  * Airport typeahead field — the mobile twin of web's AirportAutocomplete.
- * Typing two or more characters searches the static OurAirports dataset by
- * code, city, or airport name; picking a row fills the field with the
+ * Typing two or more characters searches the static airport list by code, city,
+ * airport, island, region or country (lib/locations.ts); picking a row fills the field with the
  * 3-letter IATA code. Typing a bare code (e.g. "SEA") still works without
  * touching the dropdown.
  *
@@ -82,7 +82,7 @@ export function AirportField({
     }
     const found = searchAirports(text.trim()).slice(0, MAX_SUGGESTIONS);
     setResults(found);
-    setOpen(found.length > 0);
+    setOpen(true);
   }
 
   function select(location: LocationResult): void {
@@ -138,6 +138,22 @@ export function AirportField({
           />
           {right ? <View style={styles.right}>{right}</View> : null}
         </View>
+        {open && results.length === 0 ? (
+          <View
+            testID={testID ? `${testID}-no-results` : undefined}
+            style={[
+              styles.dropdown,
+              { backgroundColor: c.surface, borderColor: c.ink, borderRadius: tokens.radius.control },
+            ]}
+          >
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.empty, { color: c.muted, fontFamily: tokens.font[500] }]}
+            >
+              No airport found. Try a city or an airport code.
+            </Text>
+          </View>
+        ) : null}
         {open && results.length > 0 ? (
           <View
             testID={testID ? `${testID}-suggestions` : undefined}
@@ -234,6 +250,7 @@ const styles = StyleSheet.create({
     // Flat (no shadow, no elevation). zIndex is gone with the overlay — the
     // list no longer paints over siblings, it displaces them.
   },
+  empty: { fontSize: 14, paddingVertical: 14, paddingHorizontal: 12 },
   option: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 12 },
   optionIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   optionText: { flex: 1 },
