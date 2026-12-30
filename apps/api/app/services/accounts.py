@@ -42,7 +42,7 @@ State = Literal["free", "new", "trial", "subscribed", "ended"]
 CHECKED = (TripStatus.ACTIVE, TripStatus.ERROR)
 
 
-def _utc(value: datetime) -> datetime:
+def as_utc(value: datetime) -> datetime:
     """SQLite returns stored times without their zone."""
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
@@ -65,6 +65,11 @@ class Account:
         """Whether it may use the app, and its trips' prices are checked."""
         return self.state not in ("new", "ended")
 
+    @property
+    def pays(self) -> str:
+        """``trial``, ``paid`` or ``free``, as the logs name it. Showbook uses the same words."""
+        return {"trial": "trial", "subscribed": "paid"}.get(self.state, "free")
+
 
 def _month(now: datetime) -> tuple[datetime, datetime]:
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -76,11 +81,17 @@ def _counts(subscription: Subscription) -> bool:
     return not (subscription.sandbox and subscription.store == "stripe" and settings.is_production)
 
 
-def _paid_until(subscription: Subscription) -> datetime:
-    if subscription.is_trial:
+def paid_until(subscription: Subscription, now: datetime) -> datetime:
+    """When the subscription stops opening the app, as far as is known at ``now``."""
+    expires = as_utc(subscription.expires_at)
+    unconfirmed = subscription.will_renew and as_utc(subscription.updated_at) < expires <= now
+    if unconfirmed:
+        # Nobody has said yet whether it renewed: a subscriber isn't locked out by our outage or RevenueCat's.
+        return expires + timedelta(hours=plans.UNCONFIRMED_HOURS)
+    if subscription.is_trial or subscription.grace_until is None:
         # A failed first payment gets no grace period.
-        return _utc(subscription.expires_at)
-    return max(_utc(at) for at in (subscription.expires_at, subscription.grace_until) if at is not None)
+        return expires
+    return max(expires, as_utc(subscription.grace_until))
 
 
 def account_of(user: User, subscription: Subscription | None, *, on: bool, now: datetime) -> Account:
@@ -88,11 +99,11 @@ def account_of(user: User, subscription: Subscription | None, *, on: bool, now: 
     exempt = spend.is_exempt_email(user.email)
     if not on or exempt:
         return Account(user.id, "free", None, subscription=subscription if on else None, exempt=exempt)
-    until = _paid_until(subscription) if subscription is not None else None
+    until = paid_until(subscription, now) if subscription is not None else None
     # A free account that starts a trial keeps the larger limits it has.
     if subscription is not None and until is not None and now < until and not (user.free_access and subscription.is_trial):
         state, plan = ("trial", plans.TRIAL) if subscription.is_trial else ("subscribed", plans.STANDARD)
-        return Account(user.id, state, plan, (_utc(subscription.period_started_at), until), until, subscription)
+        return Account(user.id, state, plan, (as_utc(subscription.period_started_at), until), until, subscription)
     if user.free_access:
         return Account(user.id, "free", plans.STANDARD, _month(now), subscription=subscription)
     return Account(user.id, "new" if subscription is None else "ended", None, until=until, subscription=subscription)
@@ -108,10 +119,18 @@ async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uu
         # With one in both stores: the one that is paid for, then the one that ends later.
         ordered = sorted(
             filter(_counts, rows.scalars()),
-            key=lambda row: (not row.is_trial and _paid_until(row) > now, _paid_until(row)),
+            key=lambda row: (not row.is_trial and paid_until(row, now) > now, paid_until(row, now)),
         )
         found = {row.user_id: row for row in ordered}
     return {user.id: account_of(user, found.get(user.id), on=on, now=now) for user in users}
+
+
+async def running_subscriptions(session: AsyncSession, user_id: uuid.UUID) -> list[Subscription]:
+    """The account's subscriptions that open the app now: two when it pays in both stores."""
+    now = datetime.now(UTC)
+    rows = await session.execute(select(Subscription).where(Subscription.user_id == user_id))
+    running = [row for row in rows.scalars() if _counts(row) and paid_until(row, now) > now]
+    return sorted(running, key=lambda row: row.store)
 
 
 async def load_account(session: AsyncSession, user_id: uuid.UUID | str) -> Account:
@@ -177,7 +196,9 @@ async def billing_subject(session: AsyncSession, user_id: uuid.UUID | str, email
     account = await load_account(session, user_id)
     if not account.may_check:
         raise SubscriptionRequired()
-    return spend.Subject(str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account))
+    return spend.Subject(
+        str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account), plan=account.pays
+    )
 
 
 async def may_start_check(session: AsyncSession, user_id: uuid.UUID | str) -> bool:
@@ -257,7 +278,7 @@ async def used_trial(session: AsyncSession, user: User) -> datetime | None:
     """When any way this account signs in first started a free trial, here or on a deleted account."""
     first = select(func.min(UsedTrial.started_at)).where(UsedTrial.identity_hash.in_(_identity_hashes(user)))
     started = (await session.execute(first)).scalar_one()
-    return _utc(started) if started is not None else None
+    return as_utc(started) if started is not None else None
 
 
 async def remember_trial(session: AsyncSession, user: User, started_at: datetime | None = None) -> None:

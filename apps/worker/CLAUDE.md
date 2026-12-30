@@ -159,6 +159,10 @@ trip needs more just to be priced: two seller lookups for an open flight instead
 three, and fewer hotels when the trip asks for a room type or a view. The depth never
 follows the flight picks, or a pick would move the hotel price.
 
+**Subscriptions** (`RecheckSubscriptionsWorkflow`, every half hour once `BILLING_MODE` is on).
+Reads from RevenueCat each account whose subscription just ended or wasn't read for 20 hours,
+so a webhook that never arrived locks nobody out and keeps nobody in.
+
 **Plans** (`subscriptions` flag, `app/services/accounts.py`). An account without a
 running trial or subscription is left out of the daily run, the retries and the count of checks a
 sweep waits for, and `admit_price_check_activity` skips its trips (`not_covered`).

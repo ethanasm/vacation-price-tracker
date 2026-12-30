@@ -334,6 +334,7 @@ async def test_usage_counts_utc_calendar_days(postgres, events, monkeypatch):
     clock.now.return_value = datetime(2026, 12, 29, 23, 30, tzinfo=UTC)
     monkeypatch.setattr(usage, "datetime", clock)
     postgres.answers[usage.USERS_SQL] = [{"total": 9, "new_1d": 1, "new_7d": 2}]
+    postgres.answers[usage.PLANS_SQL] = [{"paying": 2, "trialing": 1}]
     postgres.answers[usage.ACTIVE_SQL] = [{"active_1d": 3, "active_7d": 4, "active_30d": 5}]
     for sql in usage.FEATURES_SQL.values():
         postgres.answers[sql] = [{"total": 7}]
@@ -341,7 +342,16 @@ async def test_usage_counts_utc_calendar_days(postgres, events, monkeypatch):
     await usage.sample(log.Readings())
 
     assert events("users.stats") == [
-        {"total": 9, "new_1d": 1, "new_7d": 2, "active_1d": 3, "active_7d": 4, "active_30d": 5}
+        {
+            "total": 9,
+            "new_1d": 1,
+            "new_7d": 2,
+            "active_1d": 3,
+            "active_7d": 4,
+            "active_30d": 5,
+            "paying": 2,
+            "trialing": 1,
+        }
     ]
     assert events("feature.usage") == [{"feature": name, "total": 7} for name in usage.FEATURES_SQL]
     asked = dict(postgres.asked)
@@ -359,6 +369,7 @@ async def test_usage_counts_utc_calendar_days(postgres, events, monkeypatch):
 @pytest.mark.asyncio
 async def test_usage_failures_leave_the_rest(postgres, events):
     postgres.answers[usage.USERS_SQL] = postgres.answers[usage.ACTIVE_SQL] = RuntimeError("no table")
+    postgres.answers[usage.PLANS_SQL] = RuntimeError("no table")
     for sql in usage.FEATURES_SQL.values():
         postgres.answers[sql] = RuntimeError("no table")
     postgres.answers[usage.FEATURES_SQL["alerts_set"]] = [{"total": 2}]

@@ -52,6 +52,11 @@ class CacheKeys:
         """Key for single-trip refresh lock."""
         return f"refresh:trip_lock:{trip_id}"
 
+    @staticmethod
+    def billing_lock(user_id: str) -> str:
+        """Key held while one of the account's payment requests runs."""
+        return f"billing:lock:{user_id}"
+
     # Rate limiting
     @staticmethod
     def rate_limit(user_id: str, resource: str) -> str:
@@ -164,6 +169,7 @@ class CacheTTL:
     REFRESH_LOCK = 1800  # 30 minutes; also the per-trip manual refresh cooldown
     BOOKING_OPTIONS = 600  # 10 minutes: prices are said to be from now
     BOOKING_NOTHING = 90  # Nothing for sale: asked again soon, but not on every tap
+    BILLING_LOCK = 120  # Longer than the slowest payment request, which makes several calls of up to 15 s
     BOOKING_LOCK = 300  # One lookup at a time for the same flights or hotel; longer than a slow one
     BOOKING_LINK = 3600  # 1 hour: longer than the options, so a button on an open page works
     ROUTE_INSIGHTS = 86400  # 24 hours: Google's insights for a query change daily at most

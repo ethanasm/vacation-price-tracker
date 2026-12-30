@@ -131,6 +131,32 @@ class SubscriptionRequired(ForbiddenError):
     detail = "Price Tracker needs a subscription. Any trips you made, and their price history, are saved."
 
 
+class BillingClosed(ServiceUnavailableError):
+    """``BILLING_MODE`` is off, or subscriptions are not switched on yet."""
+
+    type = problem_type("billing-closed")
+    detail = "Subscriptions aren't open yet."
+
+
+class BillingUnavailable(ServiceUnavailableError):
+    """Stripe or RevenueCat could not be asked. Nothing was charged by the request that failed."""
+
+    type = problem_type("billing-unavailable")
+    detail = "We couldn't reach the payment service. Try again in a few minutes."
+
+
+class AlreadySubscribed(ConflictError):
+    """A second subscription would charge the same person twice."""
+
+    type = problem_type("already-subscribed")
+    detail = "This account can already use Price Tracker, so there is nothing to pay."
+
+
+class NoSubscriptionToManage(ConflictError):
+    type = problem_type("no-web-subscription")
+    detail = "This account has no subscription bought on the website."
+
+
 class NoAccountYet(ConflictError):
     """A sign-in that matches no account. The app asks before making one (``app.services.sign_in``)."""
 

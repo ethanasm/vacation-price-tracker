@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.core.constants import CookieNames, JWTClaims, TokenType
 from app.core.errors import AuthenticationRequired
 from app.core.security import create_access_token, create_refresh_token
+from app.models.feature_flag import FeatureFlag
 from app.models.user import User
 from fastapi import Response
 from sqlmodel import select
@@ -698,6 +699,25 @@ class TestAuthMe:
 
         assert response.id == str(user.id)
         assert response.email == "me@example.com"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("subscriptions", [True, False])
+    async def test_me_says_whether_the_app_is_locked(self, test_session, subscriptions):
+        user = User(google_sub="sub_lock", email="lock@example.com", free_access=False)
+        set_test_timestamps(user)
+        test_session.add(user)
+        await test_session.merge(FeatureFlag(name="subscriptions", enabled=subscriptions, description=""))
+        await test_session.commit()
+        request = _make_request(
+            "/v1/auth/me",
+            cookies={CookieNames.ACCESS_TOKEN: create_access_token(data={JWTClaims.SUBJECT: str(user.id)})},
+        )
+        current = await auth_module.get_current_user(request, db=test_session)
+
+        me = await auth_module.get_me(db=test_session, current_user=current)
+
+        assert me.locked is subscriptions
+        assert me.email == "lock@example.com"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("approved", [True, False])

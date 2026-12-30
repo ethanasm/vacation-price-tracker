@@ -14,8 +14,13 @@ from dataclasses import dataclass
 #: A month, in US dollars. The stores hold the price people are charged.
 PRICE_USD = 4.99
 TRIAL_DAYS = 14
+#: The product id in App Store Connect and the price's lookup key in Stripe. A new price is a new id,
+#: put first: the first one is sold, and the others keep their subscribers.
+PRODUCT_IDS = ("vpt_monthly",)
 #: Days a check goes on after a payment fails, when the store names no date (Apple's grace period).
 GRACE_DAYS = 16
+#: Hours a subscriber stays in past the end of a period while the payment provider can't be asked if it renewed.
+UNCONFIRMED_HOURS = 24
 #: Searches in a period that extra flight combinations leave for refreshes and new picks: five checks.
 EXTRAS_LEAVE = 45
 #: Trips an account may keep, past and paused ones included.

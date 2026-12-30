@@ -274,6 +274,37 @@ account is `free` with the limits from before.
   API: it raises `SubscriptionRequired` (403) for a locked account.
 - `GET /v1/account/plan` is what the clients show.
 
+### Payments (`app/services/billing.py`, `app/routers/billing.py`)
+
+Stripe Checkout on the website, Apple's own purchase in the iPhone app, and RevenueCat
+joining the two under the account id. VPT is the reference for the other apps on the
+same Stripe account; the shared plan is `projects/release/plans/2026-12-30-stripe-standard.md`
+in the brain repo. **Off** until `BILLING_MODE` is `test` (Stripe's sandbox, refused in
+production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
+
+- **RevenueCat's customer record is the only truth.** A purchase, both webhooks, the app
+  after buying (`POST /v1/billing/refresh`) and the worker's recheck all end in
+  `billing.refresh`, which reads it and overwrites our rows. An event only says that
+  something changed. Never write a `subscriptions` row anywhere else.
+- **A purchase missing from its answer has not ended**: the record is listed by product
+  id, so one can hide another. Its row runs to its own end, except an App Store row after a
+  `TRANSFER`.
+- **Never sell twice.** `start_checkout` refuses an account that is open, closes payment
+  pages left open, and reports a paid Stripe subscription nobody told us about instead of
+  selling another. One RevenueCat doesn't recognize is left for a person to look at.
+- **Prices are found by lookup key** (`plans.PRODUCT_IDS`). Never put a `prod_` or
+  `price_` id in code, and never give a Stripe product our own id.
+- **Checkouts carry `app` and `server`** (`FRONTEND_URL`), and one from another app or server
+  is ignored: every server on Stripe's sandbox hears about all of them.
+- **Late news:** past its end and unconfirmed, a subscription stays open for
+  `UNCONFIRMED_HOURS`. A failed renewal gets `GRACE_DAYS`; a failed first charge gets none.
+- **Deleting an account cancels its Stripe subscription first**, and deletes nothing if
+  that fails or payments are off. A checkout paid meanwhile is cancelled when it finishes.
+  Only the owner can cancel one bought from Apple.
+- **`updated_at` is set by hand**, not by the database: dated before `expires_at` it marks a
+  renewal that hasn't shown up, which the recheck then asks about again.
+- Webhooks answer 200 only once everything is saved, so the sender retries the rest.
+
 ### Per-user spend meter (`app/core/spend.py`)
 
 The rule this implements: **one user may cost at most `USER_DAILY_USD_CAP`

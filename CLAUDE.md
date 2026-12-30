@@ -267,12 +267,13 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "searchapi.request.fa
   `limit.usage` (info) and `limit.warning` (warn, at 80%, once per period) say how
   much of an outside account limit is used: `limit`, `used`, `cap`, `pct`,
   `window`, `period`, `scope` (`core/limits.py`). Don't rename `spend.paid_call`'s
-  fields either.
+  fields either; its `plan` says `trial`, `paid` or `free`.
 - **Metrics events** (`apps/api/app/metrics`, production only; same names in
   Showbook). `db.stats` (every 5 minutes, API only), `db.slow_query` (hourly, the
   10 statements that used the most time), `system.stats` (every 5 minutes per
   process: `vpt-api`, `vpt-worker`), `system.warning` (warn,
-  once per `kind` and UTC day), `users.stats` and `feature.usage` (hourly).
+  once per `kind` and UTC day), `users.stats` (with `trialing` and `paying`) and `feature.usage` (hourly).
+  Subscription events are not logged: RevenueCat is the source for those.
   `metrics.failed` (warn, at most hourly) names the reading that failed. Counts
   only: never put an email, a name or a user id in one. Query times need
   `pg_stat_statements` preloaded, which the prod `db` command does. "Machine"

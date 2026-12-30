@@ -74,6 +74,7 @@ class TripDetails(TypedDict):
     owner_may_check: NotRequired[bool]
     # What the owner's plan allows this period (``spend.Allowance`` as a dict).
     owner_allowance: NotRequired[dict[str, Any] | None]
+    owner_plan: NotRequired[str]
 
 
 class PriceTicketInput(TypedDict):
