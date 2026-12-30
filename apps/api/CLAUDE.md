@@ -269,7 +269,8 @@ Everything here follows the `subscriptions` flag (default off). While it is off 
 account is `free` with the limits from before.
 
 - **States:** `free` (exempt accounts, and every account made before the flag went on:
-  `users.free_access`), `new`, `trial`, `subscribed`, `ended`. They are
+  `users.free_access`, and the emails in `FREE_ACCESS_EMAILS`, a secret setting: `.env.example`
+  says which addresses work and what to check first; never put one in code, tests or a pull request), `new`, `trial`, `subscribed`, `ended`. They are
   worked out from stored dates on each read, so nothing runs when one ends. A trip is
   never paused for its owner; its checks stop and start again.
 - **The lock:** a `new` or `ended` account gets 403 `subscription-required` from every trip,

@@ -181,6 +181,26 @@ async def test_a_free_account_that_starts_a_trial_keeps_its_larger_limits(test_s
 
 
 @pytest.mark.asyncio
+async def test_a_listed_email_never_pays_and_keeps_the_daily_limits(test_session, monkeypatch):
+    await _switch_on(test_session)
+    monkeypatch.setattr(settings, "free_access_emails", " Friend@Example.com, other@example.com")
+    friend = await _user(test_session, "friend@example.COM")
+    stranger = await _user(test_session, "stranger@example.com")
+    found = await accounts.load_accounts(test_session, [friend, stranger])
+    assert (found[friend.id].state, found[friend.id].plan, found[friend.id].pays) == ("free", plans.STANDARD, "free")
+    assert (found[friend.id].may_check, found[friend.id].exempt) == (True, False)
+    assert found[stranger.id].state == "new"
+    # Off the list again, they pay like everyone else.
+    monkeypatch.setattr(settings, "free_access_emails", "")
+    assert (await accounts.load_account(test_session, friend.id)).state == "new"
+    # An account from before subscriptions stays free without it.
+    friend.free_access = True
+    await test_session.commit()
+    assert (await accounts.load_account(test_session, friend.id)).state == "free"
+    assert not accounts.is_free_email(None)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("store", "state"), [("stripe", "new"), ("app_store", "subscribed")])
 async def test_only_apples_test_purchases_open_the_app_in_production(test_session, monkeypatch, store, state):
     await _switch_on(test_session)
