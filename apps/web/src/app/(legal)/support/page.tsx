@@ -81,11 +81,15 @@ export default function SupportPage() {
 
       <h2>Can I get my money back?</h2>
       <p>
-        In the EU and the UK you can withdraw within 14 days of subscribing, and again within 14
-        days of your first payment. For a subscription bought on the website, use{" "}
-        <strong>Withdraw from contract here</strong> in Settings. For one bought from Apple, open
-        Purchase History in your Apple account. For anything else about a payment, email us, or{" "}
-        <a href="https://reportaproblem.apple.com">ask Apple</a> if you paid there.
+        Ask whoever took the payment. For a subscription bought on the website, that is Link, the
+        name on your statement. For one bought in the iPhone app,{" "}
+        <a href="https://reportaproblem.apple.com">ask Apple</a>. If you get stuck, email us.
+      </p>
+      <p>
+        In the EU and the UK you can also withdraw within 14 days of subscribing, and again within
+        14 days of your first payment. On the website, use{" "}
+        <strong>Withdraw from contract here</strong> in Settings: access ends right away and you
+        get that payment back in full. With Apple, open Purchase History in your Apple account.
       </p>
 
       <h2>I paid, but the app is still locked</h2>
