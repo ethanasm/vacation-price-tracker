@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.core.config import settings  # noqa: E402
 from app.routers import (  # noqa: E402
     account,
+    apple_auth,
     auth,
     booking,
     chat,
@@ -53,6 +54,7 @@ def create_schema_app() -> FastAPI:
     )
 
     app.include_router(account.router)
+    app.include_router(apple_auth.router)
     app.include_router(auth.router, tags=["auth"])
     app.include_router(trips.router, tags=["trips"])
     app.include_router(booking.router)

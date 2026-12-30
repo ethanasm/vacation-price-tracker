@@ -15,6 +15,7 @@ const STUBS = {
     deleteItemAsync: async (k) => void storage.delete(k),
   },
   'expo-auth-session/providers/google': { useIdTokenAuthRequest: () => [null, null, async () => ({})] },
+  'expo-apple-authentication': { isAvailableAsync: async () => false, AppleAuthenticationScope: {} },
   'expo-web-browser': { maybeCompleteAuthSession() {} },
 };
 const load = Module._load;

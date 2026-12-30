@@ -1,14 +1,10 @@
 "use client";
-import Image from "next/image";
+import { useEffect, useState } from "react";
 import { BedDouble, Bell, Plane, type LucideIcon } from "lucide-react";
 import styles from "./page.module.css";
-import { Button } from "../components/ui/button";
+import { ProviderButton } from "../components/provider-button";
+import { useAppleSignIn } from "../hooks/use-apple-sign-in";
 import { LegalLinks } from "../components/legal-links";
-import { redirectTo } from "../lib/navigation";
-
-const apiBase =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "https://localhost:8000";
-const googleStartUrl = `${apiBase}/v1/auth/google/start`;
 
 const FEATURES: { icon: LucideIcon; label: string }[] = [
   { icon: Plane, label: "Flights" },
@@ -26,7 +22,12 @@ function SignPict({ icon: Icon, small = false }: Readonly<{ icon: LucideIcon; sm
 }
 
 export default function HomePage() {
-  const handleSignIn = () => redirectTo(googleStartUrl);
+  const apple = useAppleSignIn();
+  const [failed, setFailed] = useState(false);
+  // Apple sends people back here with ?error=apple.
+  useEffect(() => {
+    setFailed(new URLSearchParams(globalThis.location.search).has("error"));
+  }, []);
 
   return (
     <main className={styles.main}>
@@ -54,11 +55,24 @@ export default function HomePage() {
         <section className={styles.card} aria-labelledby="signin-heading">
           <h2 id="signin-heading">Ready to get started?</h2>
           <p>Sign in to create your first trip and start tracking prices.</p>
-          <Button variant="outline" className={styles.google} onClick={handleSignIn}>
-            <Image src="/google-g.svg" alt="" width={18} height={18} unoptimized />
-            Sign in with Google
-          </Button>
-          <p className={styles.note}>Google sign-in only. We never store passwords.</p>
+          {failed ? (
+            <p role="alert" className={styles.failed}>
+              The sign-in didn&apos;t work. Please try again.
+            </p>
+          ) : null}
+          <div className={styles.providers}>
+            <ProviderButton provider="google" className={styles.provider}>
+              Sign in with Google
+            </ProviderButton>
+            {apple ? (
+              <ProviderButton provider="apple" className={styles.provider}>
+                Sign in with Apple
+              </ProviderButton>
+            ) : null}
+          </div>
+          <p className={styles.note}>
+            {apple ? "Google or Apple sign-in only." : "Google sign-in only."} We never store passwords.
+          </p>
         </section>
       </div>
       <footer className={styles.legal}>

@@ -51,7 +51,8 @@ export default function AccountDeletionPage() {
       <p>These are removed from our database immediately, in one step:</p>
       <ul>
         <li>
-          <strong>Your account.</strong> Your email address and Google&apos;s ID for your account.
+          <strong>Your account.</strong> Your email address and Google&apos;s or Apple&apos;s ID for your
+          account. If you signed in with Apple, we also tell Apple to end that sign-in.
         </li>
         <li>
           <strong>Your trips.</strong> Every trip, with its flight and hotel preferences, price
@@ -76,7 +77,7 @@ export default function AccountDeletionPage() {
       </ul>
       <p>
         Price checks that are running for your trips are stopped, and no further checks, emails
-        or notifications are sent. If you sign in with the same Google account later, you start
+        or notifications are sent. If you sign in the same way later, you start
         again with a new, empty account.
       </p>
 
@@ -103,9 +104,9 @@ export default function AccountDeletionPage() {
           their own policies.
         </li>
         <li>
-          <strong>Your Google account.</strong> Deleting your account here does not change your
-          Google account. You can remove Vacation Price Tracker from the list of apps with access
-          in your Google account settings.
+          <strong>Your Google or Apple account.</strong> Deleting your account here does not change your
+          Google or Apple account. You can remove Vacation Price Tracker from the list of apps with access
+          in your Google or Apple account settings.
         </li>
       </ul>
       <p>

@@ -128,7 +128,19 @@ and clears the auth cookies.
 
 ## Auth, CORS, CSRF
 
-- Google OAuth 2.0 only — users keyed by `google_sub`, no local passwords.
+- Google and Apple sign-in, no local passwords. A user has `google_sub`,
+  `apple_sub` or both. `services/sign_in.py` decides whose account a sign-in opens:
+  by the provider's id, then by email when **both** providers verified it.
+- **A sign-in with no account asks before making one** when the person may already
+  have one: a sealed ten-minute ticket (`core/sealed.py`) holds the checked sign-in
+  while they choose "Create account" or sign in the other way, which connects the
+  two (`/v1/auth/join`). Without the question, a hidden Apple address would give
+  someone who pays a second account with no subscription.
+- Apple (`core/apple_auth.py`, `routers/apple_auth.py`) is off, and its button hidden
+  (`GET /v1/auth/options`), until `APPLE_TEAM_ID`, `APPLE_KEY_ID` and
+  `APPLE_PRIVATE_KEY` are set. Its callback is a cross-site POST, so the state
+  travels in its own cookie and the path is exempt from CSRF checks. Deleting an
+  account revokes its Apple tokens, which are stored sealed.
 - **Sign-in allowlist is enforced continuously, not just at sign-in.**
   `AUTH_ALLOWED_EMAILS` / `AUTH_ALLOWED_DOMAINS` are re-read by `get_current_user`
   on **every authenticated request** and by `/v1/auth/refresh` before it mints a
@@ -143,7 +155,7 @@ and clears the auth cookies.
   doesn't share `SECRET_KEY` with the JWTs.
 - OAuth callbacks need a public URL (the server opens no web ports) — a
   Cloudflare Tunnel fronts ingress; callback URL is
-  `https://<domain>/v1/auth/google/callback`.
+  `https://<domain>/v1/auth/google/callback`, and `/v1/auth/apple/callback` for Apple.
 - **CORS:** `CORS_ALLOWED_ORIGINS` is a comma-separated allowlist
   (`settings.cors_allowed_origins_list`). In prod set it to the single web origin.
   Methods and headers are pinned to explicit lists (`GET/POST/PUT/PATCH/DELETE/OPTIONS`;

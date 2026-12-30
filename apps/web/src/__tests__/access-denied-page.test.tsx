@@ -42,6 +42,12 @@ describe("AccessDeniedPage", () => {
     expect(screen.getByRole("link", { name: /back to sign in/i })).toHaveAttribute("href", "/");
   });
 
+  it("points to the other sign-in when the email belongs to an account", async () => {
+    render(await AccessDeniedPage({ searchParams: Promise.resolve({ reason: "in-use" }) }));
+
+    expect(screen.getByRole("heading", { name: "That account uses another sign-in" })).toBeInTheDocument();
+  });
+
   it("keeps the allowlist message for any other reason", async () => {
     render(await AccessDeniedPage({ searchParams: Promise.resolve({ reason: "other" }) }));
 

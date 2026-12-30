@@ -24,6 +24,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign In Options
+         * @description What the sign-in screens may show. Needs no sign-in.
+         */
+        get: operations["sign_in_options_v1_auth_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/apple/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start Apple Auth
+         * @description Go to Apple's sign-in page. ``connect`` and ``join`` are as for Google.
+         */
+        get: operations["start_apple_auth_v1_auth_apple_start_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/apple/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apple Auth Callback
+         * @description Apple's answer, posted by the browser.
+         */
+        post: operations["apple_auth_callback_v1_auth_apple_callback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/apple/mobile-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apple Mobile Token
+         * @description Exchange the app's one-time code for the same JWT pair Google sign-in gives.
+         */
+        post: operations["apple_mobile_token_v1_auth_apple_mobile_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/apple/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Apple
+         * @description Add Apple to the signed-in account, from the app.
+         */
+        post: operations["connect_apple_v1_auth_apple_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/new-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * New Account
+         * @description What the website's question is about. 404 once it is answered or too old.
+         */
+        get: operations["new_account_v1_auth_new_account_get"];
+        put?: never;
+        /**
+         * Create Account Web
+         * @description Create it, and sign the browser in.
+         */
+        post: operations["create_account_web_v1_auth_new_account_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/new-account/mobile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Account Mobile
+         * @description Create it, for the app.
+         */
+        post: operations["create_account_mobile_v1_auth_new_account_mobile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join Account
+         * @description Connect the sign-in the app was asked about to the account the person then opened.
+         *
+         *     ``sign_in_methods`` in the answer says whether it worked.
+         */
+        post: operations["join_account_v1_auth_join_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/google/start": {
         parameters: {
             query?: never;
@@ -34,6 +200,9 @@ export interface paths {
         /**
          * Start Google Auth
          * @description Redirects the user to Google for authentication.
+         *
+         *     ``connect`` adds Google to the signed-in account. ``join`` opens an existing
+         *     account and connects the sign-in the person was just asked about.
          */
         get: operations["start_google_auth_v1_auth_google_start_get"];
         put?: never;
@@ -193,6 +362,26 @@ export interface paths {
         get: operations["get_current_user_v1_auth_me_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/google/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Google
+         * @description Add Google to the signed-in account, from the app.
+         */
+        post: operations["connect_google_v1_auth_google_connect_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -987,6 +1176,14 @@ export interface components {
             reason: string;
         };
         /**
+         * AppleCodeRequest
+         * @description The one-time code from the iPhone's sign-in sheet.
+         */
+        AppleCodeRequest: {
+            /** Code */
+            code: string;
+        };
+        /**
          * BookingOption
          * @description One seller's price for the whole ticket or stay, for every traveler.
          */
@@ -1634,6 +1831,11 @@ export interface components {
         MobileTokenRequest: {
             /** Id Token */
             id_token: string;
+            /**
+             * Ask New
+             * @default false
+             */
+            ask_new: boolean;
         };
         /**
          * MobileTokenResponse
@@ -1645,6 +1847,19 @@ export interface components {
             /** Refresh Token */
             refresh_token: string;
             user: components["schemas"]["UserResponse"];
+        };
+        /**
+         * NewAccountInfo
+         * @description The sign-in the person is being asked about.
+         */
+        NewAccountInfo: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "google" | "apple";
+            /** Email */
+            email: string | null;
         };
         /**
          * NotificationPrefs
@@ -1979,6 +2194,14 @@ export interface components {
             since?: string | null;
         };
         /**
+         * SignInOptions
+         * @description Ways to sign in besides Google.
+         */
+        SignInOptions: {
+            /** Apple */
+            apple: boolean;
+        };
+        /**
          * SparkPoint
          * @description One priced day of a side's sparkline. ``price`` only drives geometry.
          */
@@ -2035,6 +2258,11 @@ export interface components {
             /** Left Out Price */
             left_out_price?: string | null;
             left_out?: components["schemas"]["FareTerms"] | null;
+        };
+        /** TicketRequest */
+        TicketRequest: {
+            /** Ticket */
+            ticket: string;
         };
         /**
          * TripCreate
@@ -2514,6 +2742,11 @@ export interface components {
              * @default false
              */
             is_admin: boolean;
+            /**
+             * Sign In Methods
+             * @default []
+             */
+            sign_in_methods: ("google" | "apple")[];
         };
         /** ValidationError */
         ValidationError: {
@@ -2557,7 +2790,59 @@ export interface operations {
             };
         };
     };
-    start_google_auth_v1_auth_google_start_get: {
+    sign_in_options_v1_auth_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInOptions"];
+                };
+            };
+        };
+    };
+    start_apple_auth_v1_auth_apple_start_get: {
+        parameters: {
+            query?: {
+                connect?: boolean;
+                join?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apple_auth_callback_v1_auth_apple_callback_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -2573,6 +2858,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    apple_mobile_token_v1_auth_apple_mobile_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppleCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MobileTokenResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_apple_v1_auth_apple_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppleCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_account_v1_auth_new_account_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewAccountInfo"];
+                };
+            };
+        };
+    };
+    create_account_web_v1_auth_new_account_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_account_mobile_v1_auth_new_account_mobile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MobileTokenResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    join_account_v1_auth_join_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_google_auth_v1_auth_google_start_get: {
+        parameters: {
+            query?: {
+                connect?: boolean;
+                join?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2726,6 +3213,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+        };
+    };
+    connect_google_v1_auth_google_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MobileTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

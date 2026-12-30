@@ -4,6 +4,9 @@ import HomePage from "./page";
 
 const mockRedirectTo = jest.fn();
 
+const mockOptions = jest.fn();
+jest.mock("../lib/api", () => ({ api: { auth: { options: () => mockOptions() } } }));
+
 jest.mock("./page.module.css", () => ({}));
 jest.mock("../lib/navigation", () => ({
   redirectTo: (url: string) => mockRedirectTo(url),
@@ -12,6 +15,8 @@ jest.mock("../lib/navigation", () => ({
 describe("HomePage (sign-in)", () => {
   beforeEach(() => {
     mockRedirectTo.mockClear();
+    mockOptions.mockReset().mockRejectedValue(new Error("offline"));
+    globalThis.history.replaceState(null, "", "/");
   });
 
   it("renders the decided headline and body", () => {
@@ -73,6 +78,24 @@ describe("HomePage (sign-in)", () => {
 
     const button = screen.getByRole("button", { name: "Sign in with Google" });
     expect(button.querySelector('img[src="/google-g.svg"]')).not.toBeNull();
+  });
+
+  it("offers Apple only where the server has it", async () => {
+    mockOptions.mockResolvedValue({ apple: true });
+    const user = userEvent.setup();
+    render(<HomePage />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign in with Apple" }));
+    expect(mockRedirectTo).toHaveBeenCalledWith("https://localhost:8000/v1/auth/apple/start");
+    expect(
+      screen.getByText("Google or Apple sign-in only. We never store passwords."),
+    ).toBeInTheDocument();
+  });
+
+  it("says so when a sign-in failed", () => {
+    globalThis.history.replaceState(null, "", "/?error=apple");
+    render(<HomePage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("The sign-in didn't work. Please try again.");
   });
 
   it("calls redirectTo when the Google button is clicked", async () => {

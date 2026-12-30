@@ -84,7 +84,16 @@ const Keyboard = {
   dismiss() {},
 };
 
+// Alerts land here so a test can assert on them.
+const Alert = {
+  shown: [],
+  alert(...args) {
+    Alert.shown.push(args);
+  },
+};
+
 module.exports = {
+  Alert,
   View,
   Text,
   ScrollView,

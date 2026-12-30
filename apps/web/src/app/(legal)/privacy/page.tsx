@@ -35,11 +35,13 @@ export default function PrivacyPage() {
       <h2>What we collect</h2>
       <ul>
         <li>
-          <strong>Your account.</strong> You sign in with Google. We ask Google for your basic
+          <strong>Your account.</strong> You sign in with Google or Apple. We ask Google for your basic
           profile (the <code>openid</code>, <code>email</code> and <code>profile</code>{" "}
           permissions), which covers your name, email address and profile picture. We store your
           email address and Google&apos;s ID for your account. We do not store your name or
-          picture, and we never see your Google password.
+          picture. Apple gives us its ID for you and your email address, or a private relay address
+          if you hide yours, and an encrypted token we use only to end the sign-in when you delete
+          your account. We never see your Google or Apple password.
         </li>
         <li>
           <strong>Your trips.</strong> The trips you create: name, airports, dates, number of
@@ -94,7 +96,10 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li>
-          <strong>Google (sign-in).</strong> Google confirms who you are when you sign in.
+          <strong>Google (sign-in).</strong> Google confirms who you are when you sign in with it.
+        </li>
+        <li>
+          <strong>Apple (sign-in).</strong> Apple does the same when you sign in with Apple.
         </li>
         <li>
           <strong>Groq (AI).</strong> The assistant runs on Groq. Each chat request sends your
@@ -165,7 +170,8 @@ export default function PrivacyPage() {
         <li>
           <strong>Security cookies.</strong> <code>csrf_token</code> protects the forms you
           submit. <code>vpt_oauth_session</code> exists for up to 10 minutes while you sign in
-          with Google.
+          with Google, <code>vpt_apple_state</code> while you sign in with Apple, and{" "}
+          <code>vpt_new_sign_in</code> while we ask whether to create an account.
         </li>
         <li>
           <strong>Preferences.</strong> Your browser remembers the light or dark theme you chose

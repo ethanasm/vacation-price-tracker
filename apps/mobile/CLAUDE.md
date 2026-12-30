@@ -7,7 +7,7 @@ mobile app.
 
 ## Layout
 
-- `app/` — Expo Router routes. `(auth)/sign-in.tsx` is the Google sign-in gate;
+- `app/` — Expo Router routes. `(auth)/sign-in.tsx` is the Google and Apple sign-in gate;
   `(tabs)/` is the 2-tab shell **Trips** (`index.tsx`) · **Chat**
   (`chat.tsx`). Stack routes `trip/[id].tsx` (detail), `trip/[id]/chat.tsx`
   (the assistant about that trip)
@@ -60,6 +60,13 @@ mint a mobile token.
 Google sign-in **cannot** be validated in Expo Go (it produces an `exp://…`
 redirect URI Google rejects for the native flow). Use a development build
 (`pnpm mobile:ios`, then `pnpm mobile:start` for JS-only reloads).
+
+Sign in with Apple (`expo-apple-authentication`, iPhone only) sends Apple's one-time
+code to `POST /v1/auth/apple/mobile-token`. The button shows only when the phone
+supports it and `GET /v1/auth/options` says the server has it on, so an
+over-the-air update is safe on builds without the permission. When a sign-in has
+no account, `useAuth().asking` is set and the sign-in screen asks before one is made.
+`components/sign-in-card.tsx` in Settings connects the other one.
 
 ## Push notifications
 
