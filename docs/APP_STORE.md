@@ -32,10 +32,14 @@ These can stop a release, so settle them before the rest.
   terms do not give that permission (see the table below). Ask SearchApi in writing
   whether a paid app may show its results to the public, and keep the answer. Real
   payments wait for it too. Not known to have been asked yet.
-- [ ] **Airline logos.** They load from Kiwi.com's image server, and its terms give
-  no right to use them. Guideline 5.2.1 bars protected material used without
-  permission. Get the rights from both Kiwi.com and the airlines, or show the plain
-  airline codes the app already falls back to.
+- [ ] **Airline logos.** They come from Logo.dev, whose rules allow a paid app to show
+  a logo next to the company it names. It grants no rights to the logos themselves:
+  they stay the airlines', and showing one to name the airline rests on US fair use.
+  Guideline 5.2.1 bars protected material used without permission, so if Apple
+  objects, show the plain airline codes the app already falls back to. Logo.dev's free
+  plan needs the "Logos provided by Logo.dev" link, which is in the website's footer.
+  Left to do: submit the website's address in
+  [Logo.dev's dashboard](https://www.logo.dev/dashboard/settings/billing?section=attribution#attribution).
 - [ ] **Who can sign up.** Sign-in is limited to an allowlist
   (`AUTH_ALLOWED_EMAILS`), so a member of the public who installs the app is
   turned away. Decide on open sign-up and whether new accounts wait for approval
@@ -56,7 +60,7 @@ reading, not legal advice.
 | --- | --- | --- |
 | [SearchApi](https://www.searchapi.io/legal/terms) | Every flight, hotel, price, seller name and hotel star rating. The assistant can also mention review scores and amenities | No permission found. Reselling, redistributing or offering the service to a third party needs its written consent, and the customer answers for rights in the data. Contact: support@searchapi.io |
 | [Google](https://policies.google.com/terms) Flights and Hotels, where SearchApi gets those results | The same data, plus the usual price range and price history on the flight chart. VPT has no agreement with Google | No permission found. Other people's content needs their permission or a legal exception, and automated access against a site's machine-readable instructions is barred. Terms specific to Flights and Hotels: not checked |
-| [Kiwi.com](https://www.kiwi.com/en/pages/content/terms/) | Airline logos, from its image server | Not allowed as written. No license to its content, no commercial use of the website, and trademarks need the owner's written consent |
+| [Logo.dev](https://www.logo.dev/docs/platform/third-party-logos) | Airline logos, from its image server | Its service: allowed in a paid app, with a link to it on the free plan. The logos: no rights granted, they belong to the airlines |
 | Skiplagged and Kiwi.com, the price sources before December 30, 2026 | Older prices on trips made before then, named in the chart ("via Kiwi") | Not allowed by either company's terms when they were read on December 29, 2026. New accounts never see these. Keep such trips out of the reviewer's account and the screenshots |
 | Airlines | Their names and logos | Not checked, airline by airline |
 | Hotels, airlines and travel agencies in the Book step | Their names, fares, and links to their own sites | Not checked, seller by seller |

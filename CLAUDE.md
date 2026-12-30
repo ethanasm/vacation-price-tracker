@@ -231,9 +231,9 @@ structured fields passed via `extra=` and a dotted `event` name as the primary
 query dimension. The module `app/core/observability.py` (a Python port of
 showbook's logger) attaches a handler that ships to Axiom when **both**
 `AXIOM_TOKEN` and `AXIOM_DATASET` are set; otherwise it's stdout-only (dev, tests,
-CI never ship). One shared dataset (`vacation-price-tracker-prod`) serves api + worker + web,
+CI never ship). One dataset (`apps-prod`) serves all four apps: filter VPT on `app == "vpt"`. api + worker + web are
 distinguished by a `service` field (`vpt-api` / `vpt-worker`; web-relayed events
-carry `component=web.telemetry`). Tiny Transit shares the dataset, so filter on `service startswith "vpt-"`.
+carry `component=web.telemetry`).
 
 ```python
 logger = logging.getLogger(__name__)
@@ -292,11 +292,11 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "searchapi.request.fa
 Personal Access Token (Query capability) with the `X-AXIOM-ORG-ID` header:
 
 ```bash
-ORG=showbook-egap   # the Axiom org slug (hosts the vacation-price-tracker-prod dataset)
+ORG=showbook-egap   # the Axiom org slug (hosts the apps-prod dataset)
 curl -sS -X POST "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular" \
   -H "Authorization: Bearer $TOKEN" -H "X-AXIOM-ORG-ID: $ORG" \
   -H "Content-Type: application/json" \
-  -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and service startswith \"vpt-\""}'
+  -d '{"apl":"[\"apps-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and app == \"vpt\""}'
 ```
 
 ## Development Phases

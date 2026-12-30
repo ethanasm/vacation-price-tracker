@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { View, Text, Image, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
-import { airlineChip, airlineLogoUrl } from '@/lib/aurora';
+import { airlineLogoUrl } from '@/lib/airlines';
+import { airlineChip } from '@/lib/aurora';
 
 const SIZE = 40;
 
 /**
- * Airline chip: the carrier's real logo when the code is in the logo corpus
+ * Airline chip: the carrier's real logo when we know the airline
  * (see airlineLogoUrl), else a flat monogram tile (wf.css `.mono`: ink tile,
  * surface letters) for unknown carriers or when the image fails to load. The
  * logo sits on a near-white tile in both schemes (surface in light, ink in

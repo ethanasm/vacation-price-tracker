@@ -179,7 +179,7 @@ describe('LegRows', () => {
     named.legs[0].board.options = named.legs[0].board.options.map((o) => ({ ...o, carriers: [o.label.slice(0, 2)] }));
     const { r } = render({ trip: named });
     assert.match(textOf(viewByTestID(r, 'leg-flight-0')), /United UA837/);
-    const logo = (node) => node.findAll((n) => n.props && n.props.source && /\/UA\.png$/.test(n.props.source.uri || ''));
+    const logo = (node) => node.findAll((n) => n.props && n.props.source && /\/united\.com\?/.test(n.props.source.uri || ''));
     assert.ok(logo(byTestID(r, 'leg-row-0')[0]).length > 0);
     press(r, 'leg-row-0');
     assert.match(textOf(viewByTestID(r, 'leg-option-meta-0-0')), /United UA837/);
