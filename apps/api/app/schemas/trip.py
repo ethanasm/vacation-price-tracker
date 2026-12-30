@@ -586,6 +586,9 @@ class LegOptionOut(BaseModel):
     # The ticket's price is for this flight. With nothing picked it can differ from the
     # first row: the lowest listed price may be a fare the trip leaves out.
     priced: bool | None = None
+    # The ticket's price with this flight and the other legs as they are, at a fare the
+    # trip's settings allow. Only when it was looked up in the last day.
+    fare_price: Decimal | None = None
 
 
 class LegBoard(BaseModel):

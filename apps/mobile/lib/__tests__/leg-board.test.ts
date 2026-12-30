@@ -441,8 +441,13 @@ test("the cheapest row shows the flight the price is for, not the lowest listed 
 });
 
 test("lists say their prices are the lowest from any seller", () => {
-  assert.match(listNote(ticket({ provider: "searchapi" })) ?? '', /^“From” is the lowest price from any seller/);
-  assert.equal(listNote(ticket({ provider: "kiwi" })), null);
+  const search = ticket({ provider: "searchapi", price: "900" });
+  assert.match(listNote(leg({ board: board(["k"]) }), search, false) ?? '', /^“From” is the lowest price from any seller/);
+  const known = board(["k", "j"]);
+  known.options!.forEach((option) => (option.fare_price = "950"));
+  assert.deepEqual(optionPrice(known.options![1], leg({ picked_key: "k", board: known }), search, false), { price: "950", from: false });
+  assert.equal(listNote(leg({ picked_key: "k", board: known }), search, false), null);
+  assert.equal(listNote(leg({ board: board(["k"]) }), ticket({ provider: "kiwi" }), false), null);
   const multi = ticket({ kind: "multi_city", provider: "searchapi" });
   assert.equal(priceColumnLabel(multi, leg(), board(["k"])), "One ticket");
 });

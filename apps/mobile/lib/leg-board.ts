@@ -111,11 +111,12 @@ export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, boar
 }
 
 /**
- * An option's price as its row shows it. The flight the ticket's price is for
- * shows that price, so the pick and the total agree. Any other flight SearchApi
- * lists is at its lowest price from any seller, which the trip's fare settings
- * may leave out, so it reads "from". While a pick is saving, the ticket's price
- * is still the last pick's.
+ * An option's price as its row shows it: the ticket at a fare the trip's
+ * settings allow. The flight the ticket's price is for shows that price, so the
+ * pick and the total agree; another flight shows its fare when it was looked up.
+ * Otherwise all that is known is the lowest price from any seller, which the
+ * settings may leave out, so it reads "from". While a pick is saving, the
+ * ticket's price is still the last pick's.
  */
 export function optionPrice(
   option: LegOption,
@@ -127,6 +128,7 @@ export function optionPrice(
   const priced = ticket?.status === "ok" || ticket?.status === "pricing";
   if (ticket?.provider !== "searchapi") return { price: option.price, from: false };
   if (tracked && priced && !saving && ticket.price != null) return { price: ticket.price, from: false };
+  if (option.fare_price != null) return { price: option.fare_price, from: false };
   return { price: option.price, from: true };
 }
 
@@ -499,10 +501,10 @@ export function fareText(ticket: TripTicketOut | undefined, money: (amount: stri
 }
 
 /**
- * The note over an open list: a "from" price is the flight's lowest from any
- * seller, and the fare settings apply once it is picked. Null for other sources.
+ * The note over an open list with a "from" price: it is the flight's lowest from
+ * any seller, and the fare settings apply once it is picked. Null when no row says "from".
  */
-export function listNote(ticket: TripTicketOut | undefined): string | null {
-  if (ticket?.provider !== "searchapi") return null;
+export function listNote(leg: TripLegDetail, ticket: TripTicketOut | undefined, saving: boolean): string | null {
+  if (!(leg.board?.options ?? []).some((option) => optionPrice(option, leg, ticket, saving).from)) return null;
   return "“From” is the lowest price from any seller. Pick a flight to see its price for your fare settings.";
 }

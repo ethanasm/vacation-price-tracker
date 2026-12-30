@@ -29,11 +29,14 @@ from app.schemas.trip import (
     TripTicketOut,
 )
 from app.services.offers import flight_offer_key
-from app.services.ticket_fares import CurrentFares, current_fares
+from app.services.ticket_fares import CurrentFares, current_fares, fares_since, join_picks
 from app.services.trip_legs import TripShape, earlier_basis_keys, flight_basis_key
 
 # A change this recent is still being priced: its ticket reads "Pricing".
 PRICING_GRACE_SECONDS = 180
+# How long a looked-up fare stands on a list. The sweep looks up most of them once a day, minutes
+# after the daily check; the spare hour covers the gap until the next one.
+KNOWN_FARE_AGE = timedelta(hours=25)
 
 _KNOWN_STATUSES = frozenset({"ok", "pick_not_found", "no_fare", "failed", "paused"})
 
@@ -285,6 +288,26 @@ def _board(
     )
 
 
+def _with_known_fares(
+    board: LegBoard, raw: Any, leg: TripLeg, ticket_legs: list[TripLeg], known: dict[str, Decimal]
+) -> list[LegOptionOut]:
+    """The board's options, each with the ticket's fare if it was looked up with the other legs as they are.
+
+    An open earlier leg counts as the flight the list was made for. A fare under
+    the option's listed price is older than the list, so it is not used.
+    """
+    if board.stale:
+        return board.options
+    index = next(i for i, item in enumerate(ticket_legs) if item.id == leg.id)
+    picks = [item.picked_key or (_assumed_key(raw, i) if i < index else None) for i, item in enumerate(ticket_legs)]
+    options: list[LegOptionOut] = []
+    for option in board.options:
+        fare = known.get(join_picks([*picks[:index], option.key, *picks[index + 1 :]]))
+        current = fare is not None and fare >= option.price
+        options.append(option.model_copy(update={"fare_price": fare}) if current else option)
+    return options
+
+
 async def _separated_from_price(
     session: AsyncSession, trip: Trip, shape: TripShape, tickets: list[TripTicketOut]
 ) -> Decimal | None:
@@ -346,9 +369,15 @@ async def load_ticket_view(
             out.price = fares.found.get(history[0].id) if len(tickets) == 1 else None
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
+    known = {
+        ticket.id: await fares_since(session, ticket.id, fares.search, now - KNOWN_FARE_AGE) for ticket in shape.tickets
+    }
     for leg, out in zip(shape.legs, legs, strict=True):
         out.board = _board(stored.get(leg.id), leg, shape, stored, newest_at)
         if out.board is not None:
+            out.board.options = _with_known_fares(
+                out.board, stored[leg.id].offers, leg, shape.legs_of(leg.ticket_id), known.get(leg.ticket_id, {})
+            )
             boards[leg.id] = out.board.options
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
 

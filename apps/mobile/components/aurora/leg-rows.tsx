@@ -262,12 +262,12 @@ export function LegRows({
         const detail = detailParts(leg, state);
         const price = !flightsBought && priceOnRow(ticket) ? priceText(ticketPriceShown(ticket, [state]), ticket?.price) : null;
         const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatMoneyString) : null;
-        const note = listNote(ticket);
         const canOpen = state !== 'bought';
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
         // One save at a time: two answers could land out of order.
         const busy = busyLegId !== null;
+        const note = listNote(leg, ticket, busy);
         const grouping = groupingAction(ticket);
         const date = formatShortDate(leg.depart_date);
         // This list was priced for another pick: it is the old one until the new prices land.
@@ -354,7 +354,7 @@ export function LegRows({
                       <Text style={[styles.small, styles.flex, muted]}>{updating}</Text>
                     </View>
                   ) : null}
-                  {note && options.length > 0 ? <Text style={[styles.small, styles.empty, muted]}>{note}</Text> : null}
+                  {note ? <Text style={[styles.small, styles.empty, muted]}>{note}</Text> : null}
                     <View
                       testID={`leg-board-list-${leg.position}`}
                       role="group"
@@ -421,6 +421,11 @@ export function LegRows({
                             </View>
                           </Pressable>
                           <View style={styles.optionEnd}>
+                            {from ? (
+                              <Text accessible={false} importantForAccessibility="no" onPress={pick} style={[styles.small, muted]}>
+                                from
+                              </Text>
+                            ) : null}
                             {/* The radio already says the price; this copy is a wider target for a tap. */}
                             <Text
                               accessible={false}
@@ -428,7 +433,6 @@ export function LegRows({
                               onPress={pick}
                               style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}
                             >
-                              {from ? <Text style={[styles.small, muted]}>{'from '}</Text> : null}
                               {shownPrice}
                             </Text>
                             {hasFlights ? (

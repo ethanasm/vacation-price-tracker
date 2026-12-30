@@ -3020,6 +3020,17 @@
               }
             ],
             "title": "Priced"
+          },
+          "fare_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fare Price"
           }
         },
         "type": "object",

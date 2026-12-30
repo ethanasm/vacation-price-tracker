@@ -1494,6 +1494,8 @@ export interface components {
             segments?: components["schemas"]["FlightSegment"][];
             /** Priced */
             priced?: boolean | null;
+            /** Fare Price */
+            fare_price?: string | null;
         };
         /**
          * MobileTokenRequest

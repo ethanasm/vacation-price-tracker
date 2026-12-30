@@ -259,7 +259,6 @@ export function LegRows({
         const detail = detailParts(leg, state);
         const rowPriceShown = !flightsBought && priceOnRow(ticket) ? ticketPriceShown(ticket, [state]) : null;
         const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatPrice) : null;
-        const note = listNote(ticket);
         const canOpen = state !== "bought";
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -267,6 +266,7 @@ export function LegRows({
         const updating = pricingListText(leg, ticket, outbound?.picked_label);
         // One save at a time: two answers could land out of order.
         const busy = busyLegId !== null;
+        const note = listNote(leg, ticket, busy);
         const grouping = groupingAction(ticket);
 
         return (
@@ -360,7 +360,7 @@ export function LegRows({
                       {updating}
                     </p>
                   )}
-                  {note && options.length > 0 && <p className="pt-3 text-sm text-[var(--wf-muted)]">{note}</p>}
+                  {note && <p className="pt-3 text-sm text-[var(--wf-muted)]">{note}</p>}
                     <div
                       role="group"
                       aria-label={flightsCount(leg.board ?? null)}
@@ -452,8 +452,8 @@ export function LegRows({
                           </button>
                           <span className={cn("flex flex-col items-end", busy || picked ? "" : "cursor-pointer")}>
                             {/* The radio says the price to assistive tech; this copy is a wider pointer target. */}
-                            <span aria-hidden="true" className="whitespace-nowrap text-lg font-extrabold" onClick={pick}>
-                              {shownPrice.from && <span className="text-sm font-semibold text-[var(--wf-muted)]">from </span>}
+                            <span aria-hidden="true" className="whitespace-nowrap text-right text-lg font-extrabold" onClick={pick}>
+                              {shownPrice.from && <span className="block text-sm leading-tight font-semibold text-[var(--wf-muted)] @md:inline">from </span>}
                               {formatPrice(shownPrice.price)}
                             </span>
                             {hasFlights && (

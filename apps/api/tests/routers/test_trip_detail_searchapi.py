@@ -96,6 +96,27 @@ async def test_a_new_pick_shows_only_a_fare_already_looked_up(api, test_session)
     assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
 
 
+async def test_the_lists_show_the_fares_looked_up_for_the_trips_settings(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    now = datetime.now(UTC)
+
+    def fares():
+        body = _detail(api, trip)["trip"]
+        return [[option["fare_price"] for option in leg["board"]["options"]] for leg in body["legs"]]
+
+    # Too old to stand, then one under today's listed price: neither is shown.
+    await _check(test_session, trip, at=now - timedelta(hours=30), fares={f"{A}|-": "1500"})
+    await _check(test_session, trip, at=now - timedelta(hours=3), fares={f"{A}|-": "1250"})
+    assert fares() == [[None, None], [None]]
+    # The newest answer counts, wherever today's sweep saved it. The return is priced with the flight its list assumed.
+    await _check(test_session, trip, at=now - timedelta(hours=2), fares={f"{A}|-": "1450", f"{B}|{R}": "1400"})
+    await _check(test_session, trip, at=now - timedelta(hours=1), fares={f"{A}|-": "1460"})
+    assert fares() == [["1460.00", None], ["1400.00"]]
+    # With basic fares on, these answer another question.
+    assert api.patch(f"/v1/trips/{trip['id']}", json={"flight_prefs": {"cabin": "economy", "include_basic_fares": True}}).status_code == 200
+    assert fares() == [[None, None], [None]]
+
+
 async def test_history_starts_over_at_the_switch(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session, flight_prefs=None)
     day = datetime.now(UTC) - timedelta(days=1)

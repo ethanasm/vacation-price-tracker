@@ -432,8 +432,14 @@ describe("SearchApi tickets", () => {
   });
 
   test("lists say their prices are the lowest from any seller", () => {
-    expect(listNote(ticket({ provider: "searchapi" }))).toMatch(/^“From” is the lowest price from any seller/);
-    expect(listNote(ticket({ provider: "kiwi" }))).toBeNull();
+    const search = ticket({ provider: "searchapi", price: "900" });
+    expect(listNote(leg({ board: board(["k"]) }), search, false)).toMatch(/^“From” is the lowest price from any seller/);
+    // Every fare is known: nothing says from.
+    const known = board(["k", "j"]);
+    known.options!.forEach((option) => (option.fare_price = "950"));
+    expect(optionPrice(known.options![1], leg({ picked_key: "k", board: known }), search, false)).toEqual({ price: "950", from: false });
+    expect(listNote(leg({ picked_key: "k", board: known }), search, false)).toBeNull();
+    expect(listNote(leg({ board: board(["k"]) }), ticket({ provider: "kiwi" }), false)).toBeNull();
     const multi = ticket({ kind: "multi_city", provider: "searchapi" });
     expect(priceColumnLabel(multi, leg(), board(["k"]))).toBe("One ticket");
     expect(priceColumnLabel(ticket({ provider: "searchapi" }), leg(), board(["k"]))).toBe("Round trip");
