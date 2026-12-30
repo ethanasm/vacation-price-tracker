@@ -137,6 +137,7 @@ def account_of(user: User, subscription: Subscription | None, *, on: bool, now: 
     if not on or exempt:
         return Account(user.id, "free", None, subscription=subscription if on else None, exempt=exempt)
     until = paid_until(subscription, now) if subscription is not None else None
+    # Either is enough. The setting never writes the column, so taking someone off the list ends only what the list gave.
     never_pays = user.free_access or is_free_email(user.email)
     # A free account that starts a trial keeps the larger limits it has.
     if subscription is not None and until is not None and now < until and not (never_pays and subscription.is_trial):

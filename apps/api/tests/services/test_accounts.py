@@ -193,6 +193,10 @@ async def test_a_listed_email_never_pays_and_keeps_the_daily_limits(test_session
     # Off the list again, they pay like everyone else.
     monkeypatch.setattr(settings, "free_access_emails", "")
     assert (await accounts.load_account(test_session, friend.id)).state == "new"
+    # An account from before subscriptions stays free without it.
+    friend.free_access = True
+    await test_session.commit()
+    assert (await accounts.load_account(test_session, friend.id)).state == "free"
     assert not accounts.is_free_email(None)
 
 
