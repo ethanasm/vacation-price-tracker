@@ -55,9 +55,10 @@ async def _create_or_update_schedule(client: Client, schedule_id: str, schedule:
     try:
         await client.create_schedule(schedule_id, schedule)
         logger.info(
-            "Created schedule %s with cron %r",
+            "Created schedule %s with cron %r (%s)",
             schedule_id,
             cron,
+            schedule.spec.time_zone_name or "UTC",
             extra={"event": "schedule.bootstrap.ok", "schedule_id": schedule_id, "cron": str(cron)},
         )
         return "created"
@@ -71,9 +72,10 @@ async def _create_or_update_schedule(client: Client, schedule_id: str, schedule:
 
     await handle.update(_updater)
     logger.info(
-        "Updated schedule %s with cron %r",
+        "Updated schedule %s with cron %r (%s)",
         schedule_id,
         cron,
+        schedule.spec.time_zone_name or "UTC",
         extra={"event": "schedule.bootstrap.exists", "schedule_id": schedule_id, "cron": str(cron)},
     )
     return "updated"

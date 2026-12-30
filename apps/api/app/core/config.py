@@ -1,6 +1,7 @@
 from typing import Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -213,6 +214,16 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
     langfuse_environment: str = ""  # overrides `environment` tag when set
+
+    @field_validator("price_check_timezone")
+    @classmethod
+    def _timezone_exists(cls, name: str) -> str:
+        """Refuse to start with a zone nobody knows. An empty one would mean UTC to Temporal alone."""
+        try:
+            ZoneInfo(name)
+        except (KeyError, ValueError, OSError) as exc:
+            raise ValueError("PRICE_CHECK_TIMEZONE must be a zone name such as America/Los_Angeles") from exc
+        return name
 
     @model_validator(mode="after")
     def _billing_is_consistent(self) -> "Settings":

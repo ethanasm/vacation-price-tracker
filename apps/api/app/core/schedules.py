@@ -28,6 +28,11 @@ def times(cron: str, day: datetime) -> list[datetime]:
     return sorted(run for run in runs if run.date() == day.date())
 
 
+def check_to_come(now: datetime) -> bool:
+    """Whether this UTC day's price check has yet to start. False when the schedule is not a daily one."""
+    return any(now < run for run in times(settings.daily_refresh_cron, now))
+
+
 def daily_runs_before(end: datetime, now: datetime) -> int:
     """How many daily price checks run after ``now`` and before ``end``."""
     run = (times(settings.daily_refresh_cron, now) or [now.replace(hour=0, minute=0, second=0, microsecond=0)])[0]

@@ -590,6 +590,7 @@ async def test_a_standard_check_looks_as_far_as_its_plan(api):
 
 async def test_trips_whose_newest_check_failed_today_are_checked_again(worker_db, monkeypatch):
     monkeypatch.setattr(trips_activity, "AsyncSessionLocal", worker_db)
+    monkeypatch.setattr(trips_activity, "check_to_come", lambda now: False)
     monkeypatch.setattr(settings, "auth_allowed_emails", "")
     trip_id, ticket_id, _ = await _trip_with_legs(worker_db)
     tid, now = uuid.UUID(trip_id), datetime.now(UTC)
@@ -621,6 +622,32 @@ async def test_trips_whose_newest_check_failed_today_are_checked_again(worker_db
     assert await trips_activity.get_trips_to_retry() == []
     await saved(midnight + timedelta(microseconds=4), {"flights": pc.NEEDS_TICKETS, "hotels": "down"}, "ok")
     assert await trips_activity.get_trips_to_retry() == [trip_id]
+
+
+async def test_a_retry_after_midnight_leaves_trips_to_the_days_check(monkeypatch):
+    monkeypatch.setattr(trips_activity, "check_to_come", lambda now: True)
+    assert await trips_activity.get_trips_to_retry() == []
+
+
+@pytest.mark.parametrize(("month", "check"), [(1, 13), (7, 12)])
+def test_checks_still_to_run_in_pacific_time(monkeypatch, month, check):
+    """The UTC day starts in the California afternoon before, with its check, retries and budget still ahead."""
+    monkeypatch.setattr(settings, "price_check_timezone", "America/Los_Angeles")
+    monkeypatch.setattr(settings, "daily_refresh_cron", "0 5 * * *")
+    monkeypatch.setattr(settings, "retry_failed_cron", "0 9,15 * * *")
+    midnight = datetime(2027, month, 5, tzinfo=UTC)
+
+    def since(hours: float):
+        return search_plan._not_done_since(midnight + timedelta(hours=hours))
+
+    run = midnight + timedelta(hours=check)
+    assert since(0) == midnight
+    assert since(check - 0.5) == run - timedelta(minutes=30)
+    assert since(check + 1) == run
+    assert since(check + 4) == since(check + 10.5) == midnight
+    # In winter the last retry's hour ends with the UTC day.
+    if check == 12:
+        assert since(23.5) is None
 
 
 async def test_the_retry_workflow_checks_each_trip_and_outlives_a_failure(monkeypatch):

@@ -739,7 +739,7 @@ export function initialFetchPollBudgetMs(
 
 /**
  * Prices refresh daily, so an active trip with no refresh for longer than a
- * day (plus slack for the run itself) is stuck: a failing nightly refresh
+ * day (plus slack for the run itself) is stuck: a failing daily refresh
  * leaves the trip `active`. Web twin: STALE_AFTER_MS in
  * apps/web/src/app/trips/page.tsx.
  */
