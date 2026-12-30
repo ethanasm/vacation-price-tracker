@@ -548,7 +548,12 @@ async def _run_single_tool_round(
         yield None, False
 
 
-@observe(name="chat.process_with_tools")
+def _reply_text(chunks: list[ChatChunk]) -> str:
+    """The reply's text, which is what the trace of a chat turn shows as its output."""
+    return "".join(chunk.content for chunk in chunks if chunk.content)
+
+
+@observe(name="chat.process_with_tools", output=_reply_text)
 async def process_chat_with_tools(
     messages: list[GroqMessage],
     user_id: str,

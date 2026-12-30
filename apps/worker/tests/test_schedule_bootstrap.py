@@ -34,19 +34,7 @@ class FakeScheduleHandle:
 
 
 @pytest.mark.asyncio
-async def test_ensure_daily_refresh_schedule_creates_when_missing(monkeypatch):
-    observations: list[dict] = []
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context,
-        "update_current_trace",
-        lambda **kwargs: None,
-    )
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context,
-        "update_current_observation",
-        lambda **kwargs: observations.append(kwargs),
-    )
-
+async def test_ensure_daily_refresh_schedule_creates_when_missing():
     client = FakeClient(already_exists=False)
 
     await schedule_bootstrap.ensure_daily_refresh_schedule(client)
@@ -60,24 +48,10 @@ async def test_ensure_daily_refresh_schedule_creates_when_missing(monkeypatch):
     assert isinstance(schedule.spec, ScheduleSpec)
     assert schedule.spec.cron_expressions
     assert client.handle.update_called_with is None
-    assert observations[-1]["output"] == {"action": "created"}
 
 
 @pytest.mark.asyncio
-async def test_ensure_daily_refresh_schedule_updates_when_exists(monkeypatch):
-    observations: list[dict] = []
-    trace_updates: list[dict] = []
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context,
-        "update_current_trace",
-        lambda **kwargs: trace_updates.append(kwargs),
-    )
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context,
-        "update_current_observation",
-        lambda **kwargs: observations.append(kwargs),
-    )
-
+async def test_ensure_daily_refresh_schedule_updates_when_exists():
     client = FakeClient(already_exists=True)
 
     await schedule_bootstrap.ensure_daily_refresh_schedule(client)
@@ -87,21 +61,10 @@ async def test_ensure_daily_refresh_schedule_updates_when_exists(monkeypatch):
     updated_schedule = client.handle.update_called_with.schedule
     assert isinstance(updated_schedule, Schedule)
     assert updated_schedule.action.workflow == schedule_bootstrap.WORKFLOW_NAME
-    assert trace_updates[0]["name"] == "schedule_bootstrap"
-    assert "schedule_bootstrap" in trace_updates[0]["tags"]
-    assert observations[-1]["output"] == {"action": "updated"}
 
 
 @pytest.mark.asyncio
-async def test_ensure_daily_health_schedule_creates_when_missing(monkeypatch):
-    observations: list[dict] = []
-    monkeypatch.setattr(schedule_bootstrap.langfuse_context, "update_current_trace", lambda **kwargs: None)
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context,
-        "update_current_observation",
-        lambda **kwargs: observations.append(kwargs),
-    )
-
+async def test_ensure_daily_health_schedule_creates_when_missing():
     client = FakeClient(already_exists=False)
 
     await schedule_bootstrap.ensure_daily_health_schedule(client)
@@ -111,19 +74,10 @@ async def test_ensure_daily_health_schedule_creates_when_missing(monkeypatch):
     assert schedule_id == schedule_bootstrap.HEALTH_SCHEDULE_ID
     assert schedule.action.workflow == schedule_bootstrap.HEALTH_WORKFLOW_NAME
     assert schedule.spec.cron_expressions
-    assert observations[-1]["output"] == {"action": "created"}
 
 
 @pytest.mark.asyncio
-async def test_ensure_daily_health_schedule_updates_when_exists(monkeypatch):
-    observations: list[dict] = []
-    monkeypatch.setattr(schedule_bootstrap.langfuse_context, "update_current_trace", lambda **kwargs: None)
-    monkeypatch.setattr(
-        schedule_bootstrap.langfuse_context,
-        "update_current_observation",
-        lambda **kwargs: observations.append(kwargs),
-    )
-
+async def test_ensure_daily_health_schedule_updates_when_exists():
     handle = FakeScheduleHandle()
 
     class HealthClient:
@@ -138,4 +92,3 @@ async def test_ensure_daily_health_schedule_updates_when_exists(monkeypatch):
 
     assert isinstance(handle.update_called_with, ScheduleUpdate)
     assert handle.update_called_with.schedule.action.workflow == schedule_bootstrap.HEALTH_WORKFLOW_NAME
-    assert observations[-1]["output"] == {"action": "updated"}

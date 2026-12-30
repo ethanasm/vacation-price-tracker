@@ -190,7 +190,8 @@ are part of the flight search itself.
 ## Debugging
 
 Workflow/activity failures are visible in the **Temporal Web UI** (dev:
-`http://localhost:8080`). LLM/MCP traces (if the worker calls them) go to Langfuse.
+`http://localhost:8080`). Langfuse holds AI calls only, so workflows and
+activities are not traced there.
 App logs ship to **Axiom** via `app/core/observability.py` (`init_observability("vpt-worker")`
 in `worker/__main__.py`) when `AXIOM_TOKEN`/`AXIOM_DATASET` are set; `service=vpt-worker`.
 Log with structured fields: `logger.info("msg", extra={"event": "activity.<name>.ok", "trip_id": tid})`.

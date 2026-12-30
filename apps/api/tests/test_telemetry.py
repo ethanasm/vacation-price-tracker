@@ -1,95 +1,214 @@
-"""Tests for app.core.telemetry no-op fallbacks and flush behavior."""
+"""Tests for app.core.telemetry, against the real Langfuse package, and the client telemetry route."""
+
 from __future__ import annotations
 
-import builtins
-import importlib
-import sys
-from unittest.mock import MagicMock, patch
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import langfuse as langfuse_sdk
+import pytest
+from app.clients.groq import ChatChunk, GroqClient, Message
+from app.core import telemetry
+from app.core.config import settings
+from app.services import chat, mcp_router
+from langfuse._client.resource_manager import LangfuseResourceManager
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 
-def _reload_without_langfuse():
-    """Reimport app.core.telemetry with `langfuse` simulated as missing."""
-    real_import = builtins.__import__
+@pytest.fixture
+def exported(monkeypatch):
+    """Turn tracing on with an exporter that keeps the spans here instead of sending them."""
+    exporter = InMemorySpanExporter()
+    client = langfuse_sdk.Langfuse(
+        public_key="pk-lf-test",
+        secret_key="sk-lf-test",
+        environment="test",
+        span_exporter=exporter,
+        tracer_provider=TracerProvider(),
+    )
+    monkeypatch.setattr(telemetry, "langfuse", client)
 
-    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if name == "langfuse" or name.startswith("langfuse."):
-            raise ImportError(f"No module named {name!r}")
-        return real_import(name, globals, locals, fromlist, level)
+    def spans() -> dict[str, dict]:
+        client.flush()
+        return {span.name: dict(span.attributes) for span in exporter.get_finished_spans()}
 
-    saved = {k: sys.modules.pop(k) for k in list(sys.modules) if k == "langfuse" or k.startswith("langfuse.")}
-    sys.modules.pop("app.core.telemetry", None)
-
-    try:
-        with patch.object(builtins, "__import__", guarded_import):
-            module = importlib.import_module("app.core.telemetry")
-        return module
-    finally:
-        sys.modules.pop("app.core.telemetry", None)
-        sys.modules.update(saved)
-        importlib.import_module("app.core.telemetry")
-
-
-def test_importerror_fallback_disables_langfuse():
-    """When langfuse is not installed, langfuse client is None and flags disabled."""
-    module = _reload_without_langfuse()
-    assert module._HAS_LANGFUSE is False
-    assert module.langfuse is None
+    yield spans
+    # The SDK keeps one client per key, so the next test needs it gone.
+    LangfuseResourceManager.reset()
 
 
-def test_noop_context_methods_return_none():
-    """_NoOpContext methods accept kwargs and return None."""
-    module = _reload_without_langfuse()
-    ctx = module.langfuse_context
-    assert ctx.update_current_observation(foo="bar") is None
-    assert ctx.update_current_trace(tags=["a"], session_id="x") is None
-    assert ctx.get_current_observation_id() is None
-    assert ctx.get_current_trace_id() is None
+async def test_a_chat_turn_reaches_langfuse(exported):
+    """The reply, the model call and its tokens are sent, all marked with the user and conversation."""
+
+    @telemetry.observe(name="groq.chat", as_type="generation")
+    async def model_call():
+        telemetry.langfuse_context.update_current_observation(
+            model="openai/gpt-oss-120b", input=[{"role": "user", "content": "hi"}], model_parameters={"n_tools": 0}
+        )
+        yield ChatChunk(content="Hel")
+        yield ChatChunk(content="lo")
+        GroqClient._record_generation_output(
+            {
+                "content": ["Hel", "lo"],
+                "tool_calls": None,
+                "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9},
+            }
+        )
+
+    async def one_round(*_args):
+        async for chunk in model_call():
+            yield chunk, True
+        yield None, False
+
+    turn = telemetry.observe(name="chat.process_with_tools", output=chat._reply_text)(
+        chat.process_chat_with_tools
+    )
+    with patch.object(chat, "_run_single_tool_round", one_round):
+        chunks = [
+            chunk
+            async for chunk in turn(
+                [Message(role="user", content="hi")],
+                "user-1",
+                AsyncMock(),
+                client=MagicMock(),
+                router=MagicMock(),
+                conversation_id="conversation-1",
+            )
+        ]
+
+    assert [chunk.content for chunk in chunks] == ["Hel", "lo"]
+    spans = exported()
+    root, generation = spans["chat.process_with_tools"], spans["groq.chat"]
+    assert root["langfuse.observation.output"] == "Hello"
+    assert "hi" in root["langfuse.observation.input"]
+    assert generation["langfuse.observation.model.name"] == "openai/gpt-oss-120b"
+    assert '"input": 7' in generation["langfuse.observation.usage_details"]
+    for span in (root, generation):
+        assert span["user.id"] == "user-1"
+        assert span["session.id"] == "conversation-1"
+        assert tuple(span["langfuse.trace.tags"]) == ("chat",)
 
 
-def test_noop_observe_decorator_passes_through():
-    """observe() no-op decorator returns the wrapped function unchanged."""
-    module = _reload_without_langfuse()
+async def test_a_tool_call_reaches_langfuse(exported):
+    """An unknown tool is recorded with its arguments, and as a warning."""
+    execute = telemetry.observe(name="mcp_router.execute", as_type="tool")(
+        mcp_router.MCPRouter.execute
+    )
 
-    @module.observe(name="whatever", other="value")
+    result = await execute(mcp_router.MCPRouter(), "no_such_tool", {"city": "Lisbon"}, "user-1")
+
+    assert result.success is False
+    span = exported()["mcp_router.execute"]
+    assert span["langfuse.observation.type"] == "tool"
+    assert "Lisbon" in span["langfuse.observation.input"]
+    assert "no_such_tool" in span["langfuse.observation.output"]
+    assert span["langfuse.observation.level"] == "WARNING"
+
+
+async def test_the_users_mark_ends_with_the_trace(exported):
+    """A later trace in the same task does not inherit the previous one's user."""
+
+    @telemetry.observe(name="first")
+    async def first():
+        telemetry.langfuse_context.update_current_trace(user_id="user-1")
+
+    @telemetry.observe(name="second")
+    async def second():
+        return None
+
+    await first()
+    await second()
+
+    spans = exported()
+    assert spans["first"]["user.id"] == "user-1"
+    assert "user.id" not in spans["second"]
+
+
+async def test_a_dropped_reply_is_cleaned_up_before_the_reader_moves_on(exported):
+    """Cancelling the reader runs the generator's own cleanup, awaits included, in that same task."""
+    events = []
+
+    @telemetry.observe(name="dropped")
+    async def reply():
+        task = asyncio.current_task()
+        try:
+            yield "first"
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0)
+            events.append(("cleaned up", asyncio.current_task() is task))
+
+    async def read():
+        try:
+            async for _ in reply():
+                events.append("read")
+        finally:
+            events.append("reader ended")
+
+    reader = asyncio.create_task(read())
+    while not events:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    reader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reader
+
+    assert events == ["read", ("cleaned up", True), "reader ended"]
+    assert exported()["dropped"]["langfuse.observation.level"] == "ERROR"
+
+
+async def test_the_reader_is_outside_the_trace(exported):
+    """A trace started by whoever reads a traced generator is not filed under it."""
+
+    @telemetry.observe(name="inner")
+    async def numbers():
+        telemetry.langfuse_context.update_current_trace(user_id="user-1")
+        yield 1
+        yield 2
+
+    @telemetry.observe(name="reader")
+    async def reader():
+        return None
+
+    async for _ in numbers():
+        await reader()
+
+    spans = exported()
+    assert spans["inner"]["user.id"] == "user-1"
+    assert "user.id" not in spans["reader"]
+
+
+def test_without_keys_nothing_is_traced():
     def add(a, b):
         return a + b
 
-    assert add(2, 3) == 5
-
-
-def test_flush_no_op_when_langfuse_missing():
-    """flush() is a no-op when langfuse is not installed (no crash)."""
-    module = _reload_without_langfuse()
-    # Should not raise even though module.langfuse is None
-    assert module.flush() is None
-
-
-def test_flush_invokes_langfuse_flush_when_enabled(monkeypatch):
-    """flush() forwards to langfuse.flush() when both installed and enabled."""
-    from app.core import telemetry
-
-    fake_client = MagicMock()
-    monkeypatch.setattr(telemetry, "_HAS_LANGFUSE", True)
-    monkeypatch.setattr(telemetry, "langfuse", fake_client)
-    monkeypatch.setattr(telemetry, "settings", MagicMock(langfuse_enabled=True))
-
+    assert telemetry.langfuse is None
+    assert telemetry.observe(name="add")(add) is add
+    telemetry.langfuse_context.update_current_observation(output="x")
+    telemetry.langfuse_context.update_current_trace(user_id="user-1")
     telemetry.flush()
 
-    fake_client.flush.assert_called_once()
+
+def test_client_uses_the_configured_project(monkeypatch):
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test")
+    monkeypatch.setattr(settings, "langfuse_environment", "Production")
+    with patch.object(langfuse_sdk, "Langfuse") as create:
+        telemetry._create_client()
+    assert create.call_args.kwargs == {
+        "public_key": "pk-lf-test",
+        "secret_key": "sk-lf-test",
+        "base_url": settings.langfuse_host,
+        "environment": "production",
+    }
 
 
-def test_flush_skipped_when_disabled(monkeypatch):
-    """flush() is a no-op when langfuse is installed but disabled via settings."""
-    from app.core import telemetry
-
-    fake_client = MagicMock()
-    monkeypatch.setattr(telemetry, "_HAS_LANGFUSE", True)
-    monkeypatch.setattr(telemetry, "langfuse", fake_client)
-    monkeypatch.setattr(telemetry, "settings", MagicMock(langfuse_enabled=False))
-
+def test_flush_sends_queued_traces(monkeypatch):
+    client = MagicMock()
+    monkeypatch.setattr(telemetry, "langfuse", client)
     telemetry.flush()
-
-    fake_client.flush.assert_not_called()
+    client.flush.assert_called_once_with()
 
 
 class TestContextValueScrubbing:

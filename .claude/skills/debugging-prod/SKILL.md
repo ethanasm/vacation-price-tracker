@@ -136,7 +136,7 @@ frontend. Look for:
 ### 4. Langfuse — LLM/MCP traces
 
 For chat misbehaving, bad tool calls, or MCP routing issues, open the Langfuse
-project (`LANGFUSE_HOST`, default `https://us.cloud.langfuse.com`). Traces appear
+project (`LANGFUSE_HOST`, default `https://cloud.langfuse.com`). Traces appear
 only when `LANGFUSE_PUBLIC_KEY`/`SECRET_KEY` are set; otherwise tracing is a
 no-op and you fall back to `docker logs api`. Look at the trace for the request:
 the Groq prompt/response, which MCP tools were called, and their arguments/results.

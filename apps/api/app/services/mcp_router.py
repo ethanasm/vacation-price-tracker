@@ -364,7 +364,7 @@ class MCPRouter:
                 error=result.error or "Unknown error",
             )
 
-    @observe(name="mcp_router.execute")
+    @observe(name="mcp_router.execute", as_type="tool")
     async def execute(
         self,
         tool_name: str,
