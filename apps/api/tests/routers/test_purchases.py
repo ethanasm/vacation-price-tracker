@@ -384,8 +384,8 @@ async def test_mark_requires_csrf(client, test_session, mock_redis, monkeypatch)
     user = await _create_user(test_session, email="purchase-csrf@example.com")
     _authorize_client(client, user)
 
-    assert client.post(f"/v1/trips/{uuid.uuid4()}/purchases", json={}).status_code == 403
-    assert client.delete(f"/v1/trips/{uuid.uuid4()}/purchases/{uuid.uuid4()}").status_code == 403
+    assert client.post(f"/v1/trips/{uuid.uuid4()}/purchases", json={}).json()["type"].endswith("/csrf-invalid")
+    assert client.delete(f"/v1/trips/{uuid.uuid4()}/purchases/{uuid.uuid4()}").json()["type"].endswith("/csrf-invalid")
 
 
 # ---------------------------------------------------------------------------

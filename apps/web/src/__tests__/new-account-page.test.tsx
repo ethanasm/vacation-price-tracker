@@ -53,6 +53,10 @@ it.each([
 
 it("can be tried again after a failure, and starts over once it is too old", async () => {
   await open({ provider: "apple", email: null });
+  mockFetch.mockResolvedValueOnce(answer(403, { detail: "CSRF token missing or invalid." }));
+  await userEvent.click(screen.getByRole("button", { name: "Create a new account" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("wasn't created");
+  expect(redirectTo).not.toHaveBeenCalled();
   mockFetch.mockResolvedValueOnce(answer(500));
   await userEvent.click(screen.getByRole("button", { name: "Create a new account" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("wasn't created");

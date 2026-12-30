@@ -215,7 +215,7 @@ async def test_the_switch_needs_a_csrf_token(client, test_session):
     _sign_in(client, await _user(test_session, ADMIN))
     member = await _user(test_session, "member@example.com")
 
-    assert client.patch(f"/v1/user-access/{member.id}", json={"approved": False}).status_code == 403
+    assert client.patch(f"/v1/user-access/{member.id}", json={"approved": False}).json()["type"].endswith("/csrf-invalid")
 
     await test_session.refresh(member)
     assert member.approved is True

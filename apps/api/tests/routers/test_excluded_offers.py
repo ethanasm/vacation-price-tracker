@@ -376,8 +376,8 @@ async def test_remove_requires_csrf(client, test_session, mock_redis, monkeypatc
     _authorize_client(client, user)
 
     # The CSRF middleware answers before the route runs (as for every trip mutation).
-    assert client.post(f"/v1/trips/{uuid.uuid4()}/excluded-offers", json={"kind": "flight", "offer_key": FLIGHT_A}).status_code == 403
-    assert client.delete(f"/v1/trips/{uuid.uuid4()}/excluded-offers/{uuid.uuid4()}").status_code == 403
+    assert client.post(f"/v1/trips/{uuid.uuid4()}/excluded-offers", json={"kind": "flight", "offer_key": FLIGHT_A}).json()["type"].endswith("/csrf-invalid")
+    assert client.delete(f"/v1/trips/{uuid.uuid4()}/excluded-offers/{uuid.uuid4()}").json()["type"].endswith("/csrf-invalid")
 
 
 @pytest.mark.asyncio
