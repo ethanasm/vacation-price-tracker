@@ -197,6 +197,8 @@ async def _price_through_searchapi(
     fare: dict[str, Any] | None = dict(priced.fare) if priced.fare is not None else None
     if fare is not None and priced.left_out_price is not None:
         fare["left_out_price"] = _cents(priced.left_out_price)
+        if priced.left_out is not None:
+            fare["left_out"] = dict(priced.left_out)
     boards = [(leg["leg_id"], board) for leg, board in zip(legs, priced.boards, strict=False)]
     return (priced.price, boards, priced.fares), fare
 

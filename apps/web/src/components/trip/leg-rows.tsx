@@ -13,6 +13,7 @@ import {
   groupingAction,
   itinerarySteps,
   layoverText,
+  optionPrice,
   otherDay,
   legRowState,
   optionCarriers,
@@ -382,6 +383,7 @@ export function LegRows({
                           stopsText(option.stops, option.stop_airports ?? []),
                           option.duration_minutes ? formatDuration(option.duration_minutes) : null,
                         ].filter((part): part is string => Boolean(part));
+                        const shownPrice = optionPrice(option, leg, ticket, busy);
                         const flightsKey = `${leg.id}:${option.key}`;
                         // A nonstop's one flight is already the option itself, so only connections open.
                         const hasFlights = (option.segments ?? []).length > 1;
@@ -444,13 +446,15 @@ export function LegRows({
                               </span>
                             </span>
                             <span className="sr-only">
-                              , {formatPrice(option.price)}
+                              , {shownPrice.from && "from "}
+                              {formatPrice(shownPrice.price)}
                             </span>
                           </button>
                           <span className={cn("flex flex-col items-end", busy || picked ? "" : "cursor-pointer")}>
                             {/* The radio says the price to assistive tech; this copy is a wider pointer target. */}
-                            <span aria-hidden="true" className="text-lg font-extrabold" onClick={pick}>
-                              {formatPrice(option.price)}
+                            <span aria-hidden="true" className="whitespace-nowrap text-lg font-extrabold" onClick={pick}>
+                              {shownPrice.from && <span className="text-sm font-semibold text-[var(--wf-muted)]">from </span>}
+                              {formatPrice(shownPrice.price)}
                             </span>
                             {hasFlights && (
                               <button

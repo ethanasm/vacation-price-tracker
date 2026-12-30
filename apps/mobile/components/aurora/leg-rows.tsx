@@ -9,6 +9,7 @@ import {
   carrierNames,
   fareText,
   listNote,
+  optionPrice,
   groupingAction,
   itinerarySteps,
   layoverText,
@@ -387,14 +388,15 @@ export function LegRows({
                         const pick = () => {
                           if (!busy && !picked) onPick(leg.id, option.key);
                         };
-                        const shownPrice = formatMoneyString(option.price);
+                        const { price, from } = optionPrice(option, leg, ticket, busy);
+                        const shownPrice = formatMoneyString(price);
                         return (
                           <View key={option.key} style={index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
                           <View style={styles.optionRow}>
                           <Pressable
                             testID={`leg-option-${leg.position}-${index}`}
                             accessibilityRole="radio"
-                            accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${shownPrice}`}
+                            accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${from ? 'from ' : ''}${shownPrice}`}
                             accessibilityState={{ checked: picked, disabled: busy }}
                             onPress={pick}
                             style={styles.option}
@@ -426,6 +428,7 @@ export function LegRows({
                               onPress={pick}
                               style={[styles.amount, { color: c.ink, fontFamily: tokens.font[800] }]}
                             >
+                              {from ? <Text style={[styles.small, muted]}>{'from '}</Text> : null}
                               {shownPrice}
                             </Text>
                             {hasFlights ? (

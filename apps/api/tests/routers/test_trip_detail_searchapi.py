@@ -62,11 +62,12 @@ async def _check(test_session, trip, *, at=None, status="ok", price="1400", fare
 
 async def test_detail_names_the_fare_and_the_flight_it_is_for(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session, flight_prefs=None)
-    await _check(test_session, trip, fare={**FARE, "left_out_price": "1250.00"})
+    await _check(test_session, trip, fare={**FARE, "left_out_price": "1250.00", "left_out": {**FARE, "name": "Basic", "basic": True}})
     body = _detail(api, trip)["trip"]
     [ticket] = body["tickets"]
     assert (ticket["status"], ticket["price"], ticket["provider"]) == ("ok", "1400.00", "searchapi")
     assert (ticket["fare"]["seller"], ticket["fare"]["seat"], ticket["fare"]["left_out_price"]) == ("ANA", "free", "1250.00")
+    assert (ticket["fare"]["left_out"]["name"], ticket["fare"]["left_out"]["basic"]) == ("Basic", True)
     outbound, back = (leg["board"] for leg in body["legs"])
     assert [o["priced"] for o in outbound["options"]] == [None, True]
     assert (back["assumes_label"], back["stale"]) == ("NH7", False)

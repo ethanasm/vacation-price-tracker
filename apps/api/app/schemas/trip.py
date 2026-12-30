@@ -610,8 +610,8 @@ class TripLegDetail(TripLegOut):
 TicketStatus = Literal["ok", "pick_not_found", "no_fare", "failed", "paused", "pricing", "pending"]
 
 
-class TicketFare(BaseModel):
-    """The fare a ticket is priced at: who sells it and what it includes.
+class FareTerms(BaseModel):
+    """A fare: who sells it and what it includes.
 
     ``seat``: "free" is a seat included, "fee" one for a fee, "none" no choice
     of seat, and "unknown" a seller that doesn't say.
@@ -624,9 +624,16 @@ class TicketFare(BaseModel):
     sold_by_airline: bool = True
     changes: str | None = None
     refunds: str | None = None
+
+
+class TicketFare(FareTerms):
+    """The fare a ticket is priced at."""
+
     # What the cheapest fare the trip's settings leave out costs: this fare on a "no_fare"
     # ticket, else a cheaper one than the ticket's price.
     left_out_price: Decimal | None = None
+    # That cheaper fare, beside a price. Absent from checks before 2026-12-30.
+    left_out: FareTerms | None = None
 
 
 class TripTicketOut(BaseModel):

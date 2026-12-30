@@ -144,6 +144,14 @@ async def test_a_ticket_with_only_left_out_fares_saves_what_they_cost(api):
     assert result["fare"]["seller"] == "Agency" and result["fare"]["left_out_price"] == "870.00"
 
 
+async def test_a_cheaper_fare_the_settings_leave_out_is_saved_beside_the_price(api):
+    base = SellerFare("United", Decimal(870), "Base First", ("Seat selection for a fee",))
+    api.fares = (base, SellerFare("United", Decimal(950), "First", ("Free seat selection",)))
+    result = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})
+    assert (result["price"], result["fare"]["name"], result["fare"]["left_out_price"]) == ("950.00", "First", "870.00")
+    assert (result["fare"]["left_out"]["name"], result["fare"]["left_out"]["seat"]) == ("Base First", "fee")
+
+
 async def test_a_searchapi_outage_fails_the_ticket(api):
     api.error = SearchApiTransientError("down")
     result = await tp.price_ticket_activity({"trip": _trip(), "ticket": _round_trip()})

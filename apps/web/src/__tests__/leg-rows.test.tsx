@@ -458,3 +458,12 @@ test("a nonstop or an option without segments has nothing to open", () => {
   expect(screen.queryByTestId("leg-option-flights-toggle-0-0")).toBeNull();
   expect(screen.queryByTestId("leg-option-flights-toggle-0-1")).toBeNull();
 });
+
+test("the pick's row shows the tracked price and the other flights read from", () => {
+  const tickets = [{ ...trip().tickets![0], provider: "searchapi", price: "1700.00" }];
+  render(<LegRows trip={trip({ tickets })} busyLegId={null} {...handlers()} />);
+  fireEvent.click(screen.getByTestId("leg-row-0"));
+  const [pick, other] = screen.getAllByRole("radio");
+  expect(pick).toHaveAccessibleName(/, \$1,700$/);
+  expect(other).toHaveAccessibleName(/, from \$1,510$/);
+});

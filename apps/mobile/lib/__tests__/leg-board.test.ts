@@ -18,6 +18,7 @@ import {
   ticketHeading,
   fareText,
   listNote,
+  optionPrice,
   ticketPriceShown,
   pricingListText,
   shownBasisKey,
@@ -440,14 +441,40 @@ test("the cheapest row shows the flight the price is for, not the lowest listed 
 });
 
 test("lists say their prices are the lowest from any seller", () => {
-  assert.match(listNote(ticket({ provider: "searchapi" })) ?? '', /^Lowest price from any seller/);
+  assert.match(listNote(ticket({ provider: "searchapi" })) ?? '', /^“From” is the lowest price from any seller/);
   assert.equal(listNote(ticket({ provider: "kiwi" })), null);
   const multi = ticket({ kind: "multi_city", provider: "searchapi" });
-  assert.equal(priceColumnLabel(multi, leg(), board(["k"])), "One ticket from");
+  assert.equal(priceColumnLabel(multi, leg(), board(["k"])), "One ticket");
 });
 
 test("flightsCount says how many flights a list has", () => {
   assert.equal(flightsCount(board(["k", "j"])), "2 flights");
   assert.equal(flightsCount(board(["k"])), "1 flight");
   assert.equal(flightsCount(null), "0 flights");
+});
+
+test('a cheaper fare the settings leave out is named with the reason', () => {
+  const usd = (amount: string) => `$${amount}`;
+  const fare = { seller: 'United', name: 'First', seat: 'free' as const, basic: false, sold_by_airline: true };
+  const text = (other: object) => fareText(ticket({ fare: { ...fare, left_out_price: '2756', left_out: { ...fare, ...other } } }), usd);
+  const start = 'United First, seat selection included. Your settings leave out ';
+  assert.equal(text({ name: 'Base First', seat: 'fee', basic: true }), `${start}United Base First for $2756, where seat selection costs extra`);
+  assert.equal(text({ name: 'Basic', seat: 'none', basic: true }), `${start}United Basic for $2756, which has no seat selection`);
+  assert.equal(text({ name: 'Basic', seat: 'unknown', basic: true }), `${start}United Basic for $2756, a basic fare`);
+  assert.equal(text({ seller: 'eDreams', name: null, sold_by_airline: false }), `${start}eDreams for $2756, a travel agency's fare`);
+});
+
+test("the flight the ticket is priced for shows the ticket's price, and the others read from", () => {
+  const search = ticket({ provider: 'searchapi', price: '3096' });
+  const picked = leg({ picked_key: 'k', picked_label: 'k', board: board(['k', 'j']) });
+  const [k, j] = picked.board!.options!;
+  assert.deepEqual(optionPrice(k, picked, search, false), { price: '3096', from: false });
+  assert.deepEqual(optionPrice(j, picked, search, false), { price: j.price, from: true });
+  assert.deepEqual(optionPrice(k, picked, search, true), { price: k.price, from: true });
+  assert.deepEqual(optionPrice(k, picked, { ...search, status: 'pricing', price: null }, false), { price: k.price, from: true });
+  assert.deepEqual(optionPrice(k, picked, { ...search, status: 'no_fare', price: null }, false), { price: k.price, from: true });
+  const open = leg({ board: board(['k', 'j']) });
+  open.board!.options![1].priced = true;
+  assert.deepEqual(open.board!.options!.map((o) => optionPrice(o, open, search, false).from), [true, false]);
+  assert.deepEqual(optionPrice(k, picked, ticket({ provider: 'kiwi', price: '3096' }), false), { price: k.price, from: false });
 });

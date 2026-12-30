@@ -14,6 +14,7 @@ import {
   ticketHeading,
   fareText,
   listNote,
+  optionPrice,
   ticketPriceShown,
   pricingListText,
   shownBasisKey,
@@ -376,6 +377,35 @@ describe("SearchApi tickets", () => {
     expect(fareText(undefined, usd)).toBeNull();
   });
 
+  test.each([
+    [{ name: "Base Business", seat: "fee" as const, basic: true }, "United Base Business for $10758, where seat selection costs extra"],
+    [{ name: "Basic", seat: "none" as const, basic: true }, "United Basic for $10758, which has no seat selection"],
+    [{ name: "Basic", seat: "unknown" as const, basic: true }, "United Basic for $10758, a basic fare"],
+    [{ seller: "eDreams", name: null, sold_by_airline: false }, "eDreams for $10758, a travel agency's fare"],
+  ])("a cheaper fare the settings leave out is named with the reason", (other, text) => {
+    const leftOut = { ...fare, left_out_price: "10758", left_out: { ...fare, ...other } };
+    expect(fareText(ticket({ fare: leftOut }), usd)).toBe(
+      `United Business, seat selection included. Your settings leave out ${text}`,
+    );
+  });
+
+  test("the flight the ticket is priced for shows the ticket's price, and the others read from", () => {
+    const search = ticket({ provider: "searchapi", price: "3096" });
+    const picked = leg({ picked_key: "k", picked_label: "k", board: board(["k", "j"]) });
+    const [k, j] = picked.board!.options!;
+    expect(optionPrice(k, picked, search, false)).toEqual({ price: "3096", from: false });
+    expect(optionPrice(j, picked, search, false)).toEqual({ price: j.price, from: true });
+    // While a pick saves, or when its fare is not known, only the list's price is.
+    expect(optionPrice(k, picked, search, true)).toEqual({ price: k.price, from: true });
+    expect(optionPrice(k, picked, { ...search, status: "pricing", price: null }, false)).toEqual({ price: k.price, from: true });
+    expect(optionPrice(k, picked, { ...search, status: "no_fare", price: null }, false)).toEqual({ price: k.price, from: true });
+    // Nothing picked: the price is for the flight marked priced.
+    const open = leg({ board: board(["k", "j"]) });
+    open.board!.options![1].priced = true;
+    expect(open.board!.options!.map((o) => optionPrice(o, open, search, false).from)).toEqual([true, false]);
+    expect(optionPrice(k, picked, ticket({ provider: "kiwi", price: "3096" }), false)).toEqual({ price: k.price, from: false });
+  });
+
   test("a ticket with no allowed fare says what was left out and which setting adds it", () => {
     const basic = { ...fare, name: "Basic Economy", seat: "fee" as const, basic: true, left_out_price: "880" };
     expect(fareText(ticket({ status: "no_fare", price: null, fare: basic }), usd)).toBe(
@@ -402,10 +432,11 @@ describe("SearchApi tickets", () => {
   });
 
   test("lists say their prices are the lowest from any seller", () => {
-    expect(listNote(ticket({ provider: "searchapi" }))).toMatch(/^Lowest price from any seller/);
+    expect(listNote(ticket({ provider: "searchapi" }))).toMatch(/^“From” is the lowest price from any seller/);
     expect(listNote(ticket({ provider: "kiwi" }))).toBeNull();
     const multi = ticket({ kind: "multi_city", provider: "searchapi" });
-    expect(priceColumnLabel(multi, leg(), board(["k"]))).toBe("One ticket from");
+    expect(priceColumnLabel(multi, leg(), board(["k"]))).toBe("One ticket");
+    expect(priceColumnLabel(ticket({ provider: "searchapi" }), leg(), board(["k"]))).toBe("Round trip");
   });
 });
 

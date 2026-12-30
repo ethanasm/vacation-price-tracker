@@ -401,3 +401,13 @@ describe('LegRows', () => {
     assert.equal(byTestID(r, 'leg-option-flights-toggle-0-1').length, 0);
   });
 });
+
+describe('LegRows with SearchApi prices', () => {
+  it("shows the tracked price on the pick and 'from' on the other flights", () => {
+    const tickets = [{ ...trip().tickets[0], provider: 'searchapi', price: '1700.00' }];
+    const { r } = render({ trip: trip({ tickets }) });
+    press(r, 'leg-row-0');
+    assert.match(byTestID(r, 'leg-option-0-0')[0].props.accessibilityLabel, /, \$1,700$/);
+    assert.match(byTestID(r, 'leg-option-0-1')[0].props.accessibilityLabel, /, from \$1,510$/);
+  });
+});
