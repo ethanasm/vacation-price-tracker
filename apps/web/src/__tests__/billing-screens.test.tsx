@@ -40,6 +40,7 @@ const PLAN: Plan = {
   payment_failed: false,
   subscriptions: [],
   checkout_open: true,
+  sold_here: true,
   store: null,
   trial_available: true,
   price: 4.99,
@@ -202,6 +203,37 @@ describe("SubscribeScreen", () => {
     expect(mockPush).toHaveBeenCalledWith("/");
   });
 
+  it("shows no price where the website doesn't sell, and still lets a payer in", async () => {
+    plan.mockResolvedValue({ ...PLAN, state: "ended", sold_here: false });
+    render(<SubscribeScreen />);
+    expect(await screen.findByRole("heading", { name: "Not sold on our website in your country yet" })).toBeInTheDocument();
+    expect(screen.getByText(/Your trips and their price history are saved/)).toBeInTheDocument();
+    expect(screen.queryByText(/4\.99/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+  });
+
+  it("lets a failed payment be fixed from anywhere, in the store it belongs to", async () => {
+    const failed = { ...PLAN, state: "ended" as const, payment_failed: true, sold_here: false };
+    plan.mockResolvedValue({ ...failed, store: "stripe" });
+    portal.mockResolvedValue("https://billing.stripe.com/p/1");
+    const { unmount } = render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Fix payment" }));
+    await waitFor(() => expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1"));
+    expect(screen.queryByText(/Not sold|4\.99/)).not.toBeInTheDocument();
+    unmount();
+    plan.mockResolvedValue({ ...failed, store: "app_store" });
+    render(<SubscribeScreen />);
+    expect(await screen.findByRole("link", { name: "Fix payment with Apple" })).toBeInTheDocument();
+  });
+
+  it("takes the price away when the server says it doesn't sell here", async () => {
+    plan.mockResolvedValueOnce(PLAN).mockResolvedValue({ ...PLAN, sold_here: false });
+    checkout.mockRejectedValueOnce(new ApiError(409, "Conflict", "Not sold.", "https://x/problems/not-sold-here"));
+    render(<SubscribeScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Start free trial/ }));
+    expect(await screen.findByRole("heading", { name: /Not sold on our website/ })).toBeInTheDocument();
+  });
+
   it("checks again, and says when nothing was found", async () => {
     me.mockResolvedValueOnce({ locked: true } as never).mockResolvedValueOnce({ locked: false } as never);
     render(<SubscribeScreen />);
@@ -292,6 +324,12 @@ describe("SubscriptionPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirm withdrawal" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("promises no price in Settings where the website doesn't sell", () => {
+    render(<SubscriptionPanel plan={{ ...PLAN, sold_here: false }} />);
+    expect(screen.getByText(/Not sold on our website/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "See the price" })).not.toBeInTheDocument();
   });
 
   it("offers a withdrawal only where there is a right to one", () => {

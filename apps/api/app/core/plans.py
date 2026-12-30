@@ -20,6 +20,12 @@ PRICES: dict[Currency, float] = {"usd": 4.99, "eur": 5.99, "gbp": 4.99}
 EU_COUNTRIES = frozenset(
     "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK GF GP MF MQ RE YT AX".split()
 )
+#: Where the website sells. Adding a country takes a price that follows its tax rules, here and in Stripe.
+#: Apple decides for itself. Whoever subscribed already keeps everything, wherever they are.
+WEB_COUNTRIES = EU_COUNTRIES | {"US", "GB"}
+#: Of those, not for real money yet. UK law asks for an email after the first charge and one after a
+#: cancellation, and nothing sends them so far.
+NOT_YET_LIVE = frozenset({"GB"})
 #: Days someone in the EU or the UK can end the contract and get the money back.
 WITHDRAWAL_DAYS = 14
 TRIAL_DAYS = 14
@@ -41,6 +47,13 @@ def currency_for(country: str | None) -> Currency:
     if country == "GB":
         return "gbp"
     return "eur" if country in EU_COUNTRIES else "usd"
+
+
+def sold_in(country: str | None, *, live: bool) -> bool:
+    """Whether the website takes new subscribers from ``country``. None (no Cloudflare in front) only while testing."""
+    if country is None:
+        return not live
+    return country in WEB_COUNTRIES and not (live and country in NOT_YET_LIVE)
 
 
 @dataclass(frozen=True)

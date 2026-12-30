@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
+import { useBillingPortal } from "../../hooks/use-billing-portal";
 import { usePageRestored } from "../../hooks/use-page-restored";
 import { usePlan } from "../../hooks/use-plan";
 import { ApiError, api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
-import { APPLE_SUBSCRIPTIONS_URL, inEurope, offer, type Offer, type Plan } from "../../lib/plan";
+import { APPLE_SUBSCRIPTIONS_URL, inEurope, NOT_SOLD_HERE, offer, type Offer, type Plan } from "../../lib/plan";
 import { SignBand } from "../shell/sign-band";
 import { Button } from "../ui/button";
 import { Panel } from "../ui/panel";
@@ -37,7 +38,32 @@ async function openIfPaid(refreshUser: () => Promise<boolean>): Promise<boolean>
   return !locked && (await refreshUser());
 }
 
-function Checkout({ text, vatIncluded }: Readonly<{ text: Offer; vatIncluded: boolean }>) {
+/** Where the website doesn't sell. Someone whose payment failed can still fix it: it is their old subscription. */
+function NotSoldHere({ plan }: Readonly<{ plan: Plan }>) {
+  const { opening, openPortal } = useBillingPortal();
+  if (plan.payment_failed) {
+    return (
+      <Panel>
+        <h2 className="text-2xl font-extrabold">Your payment didn&apos;t go through</h2>
+        <p className="mt-2">Update how you pay and your trips open again. They and their price history are saved.</p>
+        <Button className="mt-4 w-full" onClick={openPortal} disabled={opening}>
+          {opening ? "Opening…" : "Fix payment"}
+        </Button>
+      </Panel>
+    );
+  }
+  return (
+    <Panel>
+      <h2 className="text-2xl font-extrabold">{NOT_SOLD_HERE}</h2>
+      <p className="mt-2">
+        If you have a subscription already, it works everywhere.
+        {plan.state === "ended" ? " Your trips and their price history are saved." : null}
+      </p>
+    </Panel>
+  );
+}
+
+function Checkout({ text, vatIncluded, onRefused }: Readonly<{ text: Offer; vatIncluded: boolean; onRefused: () => void }>) {
   const { refreshUser } = useAuth();
   const [starting, setStarting] = useState(false);
   usePageRestored(() => setStarting(false));
@@ -53,6 +79,7 @@ function Checkout({ text, vatIncluded }: Readonly<{ text: Offer; vatIncluded: bo
         const paid = error.type?.endsWith("/already-subscribed");
         if (paid && (await openIfPaid(refreshUser).catch(() => false))) return;
         toast.error("You can't subscribe right now", { description: error.detail });
+        if (error.type?.endsWith("/not-sold-here")) onRefused();
         return;
       }
       toast.error("The payment page didn't open", {
@@ -90,13 +117,17 @@ function Checkout({ text, vatIncluded }: Readonly<{ text: Offer; vatIncluded: bo
   );
 }
 
-function OfferPanel({ plan }: Readonly<{ plan: Plan }>) {
+function OfferPanel({ plan, onRefused }: Readonly<{ plan: Plan; onRefused: () => void }>) {
+  const appleFix = plan.payment_failed && plan.store === "app_store";
+  if (plan.checkout_open && !plan.sold_here && !appleFix) {
+    return <NotSoldHere plan={plan} />;
+  }
   const text = offer(plan, Date.now());
   let action = <p className="mt-3 font-bold">Subscriptions aren&apos;t open yet. Please come back soon.</p>;
-  if (plan.payment_failed && plan.store === "app_store") {
+  if (appleFix) {
     action = <AppleFix />;
   } else if (plan.checkout_open) {
-    action = <Checkout text={text} vatIncluded={inEurope(plan)} />;
+    action = <Checkout text={text} vatIncluded={inEurope(plan)} onRefused={onRefused} />;
   }
   return (
     <Panel>
@@ -148,7 +179,7 @@ export function SubscribeScreen() {
 
   let body = <p className="text-[var(--wf-muted)]">Loading…</p>;
   if (plan) {
-    body = <OfferPanel plan={plan} />;
+    body = <OfferPanel plan={plan} onRefused={reload} />;
   } else if (failed) {
     body = (
       <Panel>

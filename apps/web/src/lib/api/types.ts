@@ -1994,6 +1994,11 @@ export interface components {
              * @default false
              */
             checkout_open: boolean;
+            /**
+             * Sold Here
+             * @default true
+             */
+            sold_here: boolean;
             /** Store */
             store?: ("app_store" | "stripe") | null;
             /**

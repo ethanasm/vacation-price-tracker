@@ -4000,6 +4000,11 @@
             "title": "Checkout Open",
             "default": false
           },
+          "sold_here": {
+            "type": "boolean",
+            "title": "Sold Here",
+            "default": true
+          },
           "store": {
             "anyOf": [
               {
