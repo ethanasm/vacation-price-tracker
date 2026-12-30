@@ -44,6 +44,7 @@ from app.models import (
     SnapshotLegOffers,
     SnapshotTicketFares,
     SnapshotTicketPrice,
+    Subscription,
     Trip,
     TripExcludedOffer,
     TripFlightPrefs,
@@ -78,6 +79,7 @@ USER_OWNED_TABLES: tuple[str, ...] = (
     Conversation.__tablename__,
     DeviceToken.__tablename__,
     UserActivityDay.__tablename__,
+    Subscription.__tablename__,
     User.__tablename__,
 )
 
@@ -112,6 +114,7 @@ async def delete_user_rows(db: AsyncSession, user_id: uuid.UUID) -> list[uuid.UU
         delete(Conversation).where(Conversation.user_id == user_id),
         delete(DeviceToken).where(DeviceToken.user_id == user_id),
         delete(UserActivityDay).where(UserActivityDay.user_id == user_id),
+        delete(Subscription).where(Subscription.user_id == user_id),
         delete(User).where(User.id == user_id),
     ]
     for statement in statements:

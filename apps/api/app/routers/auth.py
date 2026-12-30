@@ -31,6 +31,7 @@ from app.db.deps import get_db
 from app.db.redis import redis_client
 from app.metrics.activity import activity_log
 from app.models.user import User
+from app.services.accounts import set_up_new_user
 
 
 class UserResponse(BaseModel):
@@ -283,6 +284,7 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
             )
             return RedirectResponse(url=f"{settings.frontend_url}/access-denied?reason=full")
         user = _new_user(google_sub=google_sub, email=email)
+        await set_up_new_user(db, user)
         db.add(user)
         await db.commit()
         await db.refresh(user)
@@ -371,6 +373,7 @@ async def mobile_token(
             )
             raise AccessDenied("signups_full")
         user = _new_user(google_sub=identity.sub, email=identity.email)
+        await set_up_new_user(db, user)
         db.add(user)
         await db.commit()
         await db.refresh(user)

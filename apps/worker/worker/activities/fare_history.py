@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from app.clients.searchapi import SearchApiClient
@@ -32,7 +33,7 @@ from worker.activities.ticket_pricing import (
     searchapi_ticket_query,
     trip_search,
 )
-from worker.types import FareSweepInput
+from worker.types import FareSweepInput, TripDetails
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,11 @@ async def _searchapi_share(subject: spend.Subject) -> int:
     return min(plans.STANDARD.extra_searches, (pool - first * exempt) // max(1, others))
 
 
+async def _sweep_subject(trip: TripDetails) -> spend.Subject:
+    """Who pays for a sweep. It never uses what the plan keeps for daily checks."""
+    return replace(await _owner_subject(trip), daily_check=False)
+
+
 async def _due() -> int:
     async with AsyncSessionLocal() as session:
         return await searches_due(session, await tracked_trips(session))
@@ -84,7 +90,10 @@ async def _may_sweep(subject: spend.Subject, due: int) -> bool:
         return True
     # A capped owner's sweep leaves half of what they may spend.
     own = settings.user_daily_usd_cap_micros // spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
-    return await spend.searches_remaining(subject) > min(settings.searchapi_check_reserve, own // 2)
+    left = await spend.searches_remaining(replace(subject, allowance=None))
+    if left <= min(settings.searchapi_check_reserve, own // 2):
+        return False
+    return subject.allowance is None or await spend.searches_remaining(subject) > 0
 
 
 @activity.defn
@@ -93,7 +102,7 @@ async def sweep_should_wait_activity(payload: FareSweepInput) -> bool:
     if settings.mock_prices:
         return False
     due = await _due()
-    return due > 0 and not await _may_sweep(await _owner_subject(await load_trip_details(payload["trip_id"])), due)
+    return due > 0 and not await _may_sweep(await _sweep_subject(await load_trip_details(payload["trip_id"])), due)
 
 
 async def _newest_check(ticket_id: str, search: str) -> uuid.UUID | None:
@@ -127,7 +136,7 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
     legs = sorted(ticket["legs"], key=lambda leg: leg["position"])
     search = trip_search(trip)
     once = f"fare-sweep:searchapi:{payload['ticket_id']}:{search}:{_midnight().date().isoformat()}"
-    subject = await _owner_subject(trip)
+    subject = await _sweep_subject(trip)
     if await redis_client.get(once):
         return
     snapshot_id = await _newest_check(payload["ticket_id"], search)

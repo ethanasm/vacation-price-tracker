@@ -11,6 +11,7 @@ from app.db.deps import get_db
 from app.routers.auth import UserResponse, get_current_user
 from app.schemas.base import APIResponse
 from app.schemas.insights import InsightsResponse, InsightsSummary
+from app.services import accounts
 from app.services.insights_loader import build_insights
 from app.services.insights_summary import get_summary
 
@@ -40,5 +41,5 @@ async def get_insights_summary(
     # The `chat` kill switch covers every Groq call, this one included.
     ai_enabled = await is_feature_enabled(db, FeatureFlags.CHAT)
     # The model call, when one is made, is billed to the caller.
-    with spend.bill_to(spend.subject_for(current_user.id, current_user.email)):
+    with spend.bill_to(await accounts.billing_subject(db, current_user.id, current_user.email)):
         return APIResponse(data=await get_summary(user_id, insights, ai_enabled=ai_enabled))

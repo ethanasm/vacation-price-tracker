@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from worker.activities import trips as trips_activity
@@ -28,8 +29,15 @@ class DummySession:
     async def execute(self, *_args, **_kwargs):
         return DummyResult(self._values, self._rowcount)
 
+    async def get(self, _model, _id):
+        return None
+
     async def commit(self) -> None:
         self.commits += 1
+
+
+def _user(user_id: uuid.UUID, email: str, *, approved: bool = True) -> SimpleNamespace:
+    return SimpleNamespace(id=user_id, email=email, approved=approved)
 
 
 class DummySessionManager:
@@ -87,7 +95,7 @@ async def test_get_active_trips(monkeypatch):
 @pytest.mark.asyncio
 async def test_get_all_user_ids_with_active_trips(monkeypatch):
     user_ids = [uuid.uuid4(), uuid.uuid4(), uuid.uuid4()]
-    session = DummySession([(user_id, f"user{n}@example.com", True) for n, user_id in enumerate(user_ids)])
+    session = DummySession([_user(user_id, f"user{n}@example.com") for n, user_id in enumerate(user_ids)])
     monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await trips_activity.get_all_user_ids_with_active_trips()
@@ -100,10 +108,10 @@ async def test_get_all_user_ids_skips_users_who_can_no_longer_sign_in(monkeypatc
     """Turned off by an admin, removed from the allowlist, or blocked: their trips stop being refreshed."""
     kept, removed, blocked, unapproved = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     rows = [
-        (kept, "kept@example.com", True),
-        (removed, "removed@example.com", True),
-        (blocked, "blocked@example.com", True),
-        (unapproved, "kept@example.com", False),
+        _user(kept, "kept@example.com"),
+        _user(removed, "removed@example.com"),
+        _user(blocked, "blocked@example.com"),
+        _user(unapproved, "kept@example.com", approved=False),
     ]
     monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(DummySession(rows)))
     from app.core.config import settings
@@ -122,7 +130,7 @@ async def test_get_all_user_ids_skips_users_who_can_no_longer_sign_in(monkeypatc
 @pytest.mark.asyncio
 async def test_get_all_user_ids_tags_langfuse_trace(monkeypatch):
     user_ids = [uuid.uuid4()]
-    session = DummySession([(user_id, "someone@example.com", True) for user_id in user_ids])
+    session = DummySession([_user(user_id, "someone@example.com") for user_id in user_ids])
     monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     trace_updates: list[dict] = []
@@ -278,3 +286,75 @@ async def test_clear_refresh_lock_still_serves_runs_started_before_the_change(mo
 
     assert await trips_activity.clear_refresh_lock("user-1") is True
     assert await trips_activity.clear_refresh_lock("user-1") is False
+
+
+# ── Plans ─────────────────────────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def one_of_each(db_factory):
+    """A lapsed account, one from before subscriptions and a subscriber, each with one trip."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.feature_flag import FeatureFlag
+    from app.models.subscription import Subscription
+
+    now = datetime.now(UTC)
+    trips = {}
+    async with db_factory() as session:
+        session.add(FeatureFlag(name="subscriptions", description="", enabled=True))
+        for name in ("lapsed", "free", "paying"):
+            user = User(email=f"{name}@example.com", google_sub=name, free_access=name == "free")
+            session.add(user)
+            await session.flush()
+            trip = Trip(
+                user_id=user.id, name="Trip", origin_airport="SFO", destination_code="OGG", depart_date=date(2027, 12, 1)
+            )
+            session.add(trip)
+            await session.flush()
+            trips[name] = (str(user.id), str(trip.id))
+            if name != "free":
+                left = timedelta(days=25 if name == "paying" else -10)
+                session.add(
+                    Subscription(
+                        user_id=user.id,
+                        store="stripe",
+                        product_id="monthly",
+                        is_trial=False,
+                        period_started_at=now + left - timedelta(days=30),
+                        expires_at=now + left,
+                        last_event_at=now,
+                    )
+                )
+        await session.commit()
+    return trips
+
+
+@pytest.mark.asyncio
+async def test_a_lapsed_account_is_not_checked_and_paying_ones_go_first(one_of_each):
+    users = await trips_activity.get_all_user_ids_with_active_trips()
+    assert users == [one_of_each["paying"][0], one_of_each["free"][0]]
+
+
+@pytest.mark.asyncio
+async def test_a_lapsed_accounts_trips_are_not_waited_for_or_retried(one_of_each, db_factory):
+    from worker.activities.search_plan import tracked_trips
+
+    async with db_factory() as session:
+        waited_for = {str(need.trip_id) for need in await tracked_trips(session)}
+    assert waited_for == {one_of_each["paying"][1], one_of_each["free"][1]}
+
+
+@pytest.mark.asyncio
+async def test_the_check_carries_the_owners_allowance_and_stops_when_it_ended(one_of_each, db_factory, monkeypatch):
+    from worker.activities import price_check
+
+    monkeypatch.setattr(price_check, "AsyncSessionLocal", db_factory)
+    paying = await price_check.load_trip_details(one_of_each["paying"][1])
+    subject = await price_check._owner_subject(paying)
+    assert subject.daily_check
+    assert subject.allowance is not None
+    assert subject.allowance.checks_micros > 0
+
+    lapsed = await price_check.load_trip_details(one_of_each["lapsed"][1])
+    assert await price_check.admit_price_check_activity(lapsed) == {"admitted": False, "reason": "plan_ended"}

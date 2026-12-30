@@ -15,6 +15,7 @@ from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
+from app.services.accounts import load_accounts
 from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import and_, exists, func, or_, update
 from sqlmodel import select
@@ -121,17 +122,23 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
     )
     async with AsyncSessionLocal() as session:
         result = await session.execute(
-            select(Trip.user_id, User.email, User.approved)
-            .join(User, User.id == Trip.user_id)
-            .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
-            .distinct()
+            select(User).where(
+                User.id.in_(select(Trip.user_id).where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK))
+            )
         )
-        rows = result.all()
+        rows = result.scalars().all()
         # Only users who could still sign in are refreshed. Someone unapproved,
         # removed from the allowlist or put on the block list keeps their rows,
         # and without this the cron kept spending provider calls on them every day.
-        user_ids = [str(user_id) for user_id, email, approved in rows if may_use_app(email=email, approved=approved)]
-        skipped = len(rows) - len(user_ids)
+        admitted = [user for user in rows if may_use_app(email=user.email, approved=user.approved)]
+        accounts = await load_accounts(session, admitted)
+        # Paying users first, in case the day's searches run out.
+        checked = sorted(
+            (user for user in admitted if accounts[user.id].may_check),
+            key=lambda user: accounts[user.id].state != "subscribed",
+        )
+        user_ids = [str(user.id) for user in checked]
+        skipped = len(rows) - len(admitted)
         if skipped:
             logger.info(
                 "Skipping %d users who are no longer admitted",
@@ -161,12 +168,17 @@ async def get_trips_to_retry() -> list[str]:
     async with AsyncSessionLocal() as session:
         rows = (
             await session.execute(
-                select(Trip.id, User.email, User.approved)
+                select(Trip.id, User)
                 .join(User, User.id == Trip.user_id)
                 .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
             )
         ).all()
-        trip_ids = [trip_id for trip_id, email, approved in rows if may_use_app(email=email, approved=approved)]
+        accounts = await load_accounts(session, [user for _, user in rows])
+        trip_ids = [
+            trip_id
+            for trip_id, user in rows
+            if may_use_app(email=user.email, approved=user.approved) and accounts[user.id].may_check
+        ]
         failed = await failed_checks(session, trip_ids, midnight)
         retry = [str(trip_id) for trip_id in trip_ids if trip_id in failed]
     logger.info(

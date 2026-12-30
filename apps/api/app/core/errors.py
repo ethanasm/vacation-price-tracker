@@ -124,6 +124,13 @@ class TripLimitExceeded(BadRequestError):
     detail = "Trip limit exceeded."
 
 
+class SubscriptionRequired(ForbiddenError):
+    """The account has no trial or subscription, so the app is locked. Any trips and history are kept."""
+
+    type = problem_type("subscription-required")
+    detail = "Price Tracker needs a subscription. Any trips you made, and their price history, are saved."
+
+
 class TripNotFound(NotFoundError):
     type = problem_type("trip-not-found")
     detail = "Trip not found."
@@ -319,6 +326,12 @@ class DailyLimitReached(RateLimitExceeded):
     def __init__(self, limit: str, retry_after: int, detail: str | None = None) -> None:
         super().__init__(retry_after, detail, extra={"limit": limit})
         self.limit = limit
+
+
+class AllowanceUsedUp(DailyLimitReached):
+    """A plan's allowance for the period is used up, or what is left is kept for the daily checks."""
+
+    type = problem_type("allowance-used-up")
 
 
 class RefreshCooldown(RateLimitExceeded):

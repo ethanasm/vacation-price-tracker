@@ -28,6 +28,7 @@ class FeatureFlags:
     # without a deploy.
     CHAT = "chat"
     MANUAL_REFRESH = "manual_refresh"
+    SUBSCRIPTIONS = "subscriptions"
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,11 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
         FeatureFlags.MANUAL_REFRESH,
         "Kill switch: user-triggered price refreshes. The daily check still runs.",
         True,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.SUBSCRIPTIONS,
+        "Trials, subscriptions and their limits for accounts created from now on. Accounts from before stay free.",
+        False,
     ),
 )
 

@@ -234,6 +234,32 @@ production counters on deploy.
 - **Residual risk:** the per-minute limiter and the request-count quotas still
   fail open on a Redis error. Spending does not: see the next section.
 
+### Plans (`app/services/accounts.py`, `app/core/plans.py`)
+
+Everything here follows the `subscriptions` flag (default off). While it is off every
+account is `free` with the limits from before.
+
+- **States:** `free` (exempt accounts, and every account made before the flag went on:
+  `users.free_access`), `new`, `trial`, `subscribed`, `ended`. They are
+  worked out from stored dates on each read, so nothing runs when one ends. A trip is
+  never paused for its owner; its checks stop and start again.
+- **The lock:** a `new` or `ended` account gets 403 `subscription-required` from every trip,
+  chat, insights and booking route (`require_open_account`, set in `main.py`). It can
+  still read its plan, sign out, change preferences and delete itself. Trips and history
+  are kept, with a gap for the locked days. Put a new user-facing router behind it too.
+- **Trips:** only `active` and `error` trips count toward a plan's limit. Creating or
+  resuming one goes through `require_room_for_trip`, under `lock_account`.
+- **The trial** is the store's own (Apple, Stripe), with payment details taken first, so a
+  new account pays or starts a trial before it can use the app. `subscriptions.is_trial`
+  marks it. `used_trials` keeps a keyed hash of each sign-in identity and outlives the
+  account, so Stripe can be told to skip a second trial. Apple decides about its own.
+- **Allowance:** `billing_subject` builds the `spend.Subject` for a request, with what
+  the plan allows this period. `reserve_paid` takes each call from it first. What the
+  coming daily checks need is kept back, and only a subject with `daily_check` may use
+  it. Use `billing_subject`, not `spend.subject_for`, in anything that can reach a paid
+  API: it raises `SubscriptionRequired` (403) for a locked account.
+- `GET /v1/account/plan` is what the clients show.
+
 ### Per-user spend meter (`app/core/spend.py`)
 
 The rule this implements: **one user may cost at most `USER_DAILY_USD_CAP`

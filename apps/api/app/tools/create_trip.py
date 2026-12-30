@@ -6,17 +6,18 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.constants import CabinClass, StopsMode, ThresholdType
+from app.core.errors import SubscriptionRequired, TripLimitExceeded
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.schemas.mcp import ToolResult
 from app.schemas.trip import TripCreate
+from app.services import accounts
 from app.tools.base import BaseTool
 
 
@@ -153,10 +154,11 @@ class CreateTripTool(BaseTool):
     ) -> ToolResult | None:
         """Validate trip creation constraints. Returns error ToolResult or None if valid."""
         # Check trip limit
-        count_stmt = select(func.count()).select_from(Trip).where(Trip.user_id == user_uuid)
-        trip_count = (await db.execute(count_stmt)).scalar_one()
-        if trip_count >= settings.max_trips_per_user:
-            return self.error(f"Trip limit reached ({settings.max_trips_per_user})")
+        try:
+            await accounts.lock_account(db, user_uuid)
+            await accounts.require_room_for_trip(db, user_uuid, new=True)
+        except (SubscriptionRequired, TripLimitExceeded) as exc:
+            return self.error(str(exc.detail))
 
         # Check for duplicate name
         existing = await db.execute(select(Trip.id).where(Trip.user_id == user_uuid, Trip.name == args.get("name")))

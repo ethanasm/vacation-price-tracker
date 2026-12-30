@@ -20,6 +20,7 @@ from app.models import (
     SnapshotLegOffers,
     SnapshotTicketFares,
     SnapshotTicketPrice,
+    Subscription,
     Trip,
     TripExcludedOffer,
     TripFlightPrefs,
@@ -52,6 +53,7 @@ USER_OWNED_MODELS = (
     Conversation,
     DeviceToken,
     UserActivityDay,
+    Subscription,
     User,
 )
 
@@ -130,6 +132,15 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
         _stamp(Message(conversation_id=conversation.id, role="user", content="Find me a flight")),
         _stamp(DeviceToken(user_id=user.id, expo_push_token=f"ExponentPushToken[{uuid.uuid4().hex}]", platform="ios")),
         UserActivityDay(user_id=user.id, day=date(2026, 12, 29)),
+        Subscription(
+            user_id=user.id,
+            store="stripe",
+            product_id="monthly",
+            is_trial=False,
+            period_started_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC),
+            last_event_at=datetime.now(UTC),
+        ),
     ]
     session.add_all(rows)
     await session.commit()

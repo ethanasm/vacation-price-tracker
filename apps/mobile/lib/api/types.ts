@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/v1/account/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plan
+         * @description The caller's plan. Old clients never ask, and the limits hold for them all the same.
+         */
+        get: operations["get_plan_v1_account_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/google/start": {
         parameters: {
             query?: never;
@@ -1692,6 +1712,54 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** PlanResponse */
+        PlanResponse: {
+            /** Subscriptions Enabled */
+            subscriptions_enabled: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "free" | "new" | "trial" | "subscribed" | "ended";
+            /** Trips Used */
+            trips_used: number;
+            /** Trips Allowed */
+            trips_allowed: number;
+            /** Until */
+            until?: string | null;
+            /**
+             * Will Renew
+             * @default false
+             */
+            will_renew: boolean;
+            /**
+             * Payment Failed
+             * @default false
+             */
+            payment_failed: boolean;
+            /** Store */
+            store?: ("app_store" | "stripe") | null;
+            /**
+             * Trial Available
+             * @default false
+             */
+            trial_available: boolean;
+            /**
+             * Price Usd
+             * @default 4.99
+             */
+            price_usd: number;
+            /**
+             * Subscriber Trips
+             * @default 3
+             */
+            subscriber_trips: number;
+            /**
+             * Trial Days
+             * @default 14
+             */
+            trial_days: number;
+        };
         /**
          * PriceSnapshotResponse
          * @description Schema for price snapshot in trip history.
@@ -2469,6 +2537,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_plan_v1_account_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+        };
+    };
     start_google_auth_v1_auth_google_start_get: {
         parameters: {
             query?: never;

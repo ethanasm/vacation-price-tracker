@@ -1,0 +1,244 @@
+"""What an account may do now: free, new, on its trial, subscribed, or ended.
+
+Everything here follows the ``subscriptions`` flag. While it is off every
+account is ``free`` with the limits from before subscriptions
+(``MAX_TRIPS_PER_USER``, counting every trip) and no monthly allowance.
+
+The state is worked out from the stored dates on every read, so nothing has to
+run when a trial or a subscription ends. A trip is never paused for its owner:
+its checks stop, and start again when the owner subscribes. The trial is
+the store's own, with payment details taken first, so a new account has to
+start one before it can do anything. New and ended accounts are locked out of
+everything but paying, signing out and deleting themselves
+(``routers.account.require_open_account``).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import plans, spend
+from app.core.config import settings
+from app.core.constants import SEARCHAPI, TripStatus
+from app.core.errors import AllowanceUsedUp, MeterUnavailable, SubscriptionRequired, TripLimitExceeded
+from app.core.feature_flags import FeatureFlags, is_feature_enabled
+from app.core.schedules import daily_runs_before
+from app.models.subscription import Subscription, UsedTrial
+from app.models.trip import Trip
+from app.models.user import User
+
+State = Literal["free", "new", "trial", "subscribed", "ended"]
+
+#: Trips that are checked every day, so they count toward the plan.
+CHECKED = (TripStatus.ACTIVE, TripStatus.ERROR)
+
+
+def _utc(value: datetime) -> datetime:
+    """SQLite returns stored times without their zone."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class Account:
+    user_id: uuid.UUID
+    state: State
+    #: None when nothing but the old trip limit applies.
+    plan: plans.Plan | None
+    #: The allowance's period. None without a monthly allowance.
+    period: tuple[datetime, datetime] | None = None
+    #: When the trial ends or ended, or the subscription's paid (or grace) time does.
+    until: datetime | None = None
+    subscription: Subscription | None = None
+    exempt: bool = False
+
+    @property
+    def may_check(self) -> bool:
+        """Whether it may use the app, and its trips' prices are checked."""
+        return self.state not in ("new", "ended")
+
+
+def _month(now: datetime) -> tuple[datetime, datetime]:
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return start, (start + timedelta(days=32)).replace(day=1)
+
+
+def _paid_until(subscription: Subscription) -> datetime:
+    return max(_utc(at) for at in (subscription.expires_at, subscription.grace_until) if at is not None)
+
+
+def account_of(user: User, subscription: Subscription | None, *, on: bool, now: datetime) -> Account:
+    """The account's state at ``now``. ``on`` is the ``subscriptions`` flag."""
+    exempt = spend.is_exempt_email(user.email)
+    if not on or exempt:
+        return Account(user.id, "free", None, subscription=subscription if on else None, exempt=exempt)
+    until = _paid_until(subscription) if subscription is not None else None
+    if subscription is not None and until is not None and now < until:
+        state, plan = ("trial", plans.TRIAL) if subscription.is_trial else ("subscribed", plans.STANDARD)
+        return Account(user.id, state, plan, (_utc(subscription.period_started_at), until), until, subscription)
+    if user.free_access:
+        return Account(user.id, "free", plans.STANDARD, _month(now), subscription=subscription)
+    return Account(user.id, "new" if subscription is None else "ended", None, until=until, subscription=subscription)
+
+
+async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uuid.UUID, Account]:
+    """Each user's account, by user id."""
+    on = await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS)
+    found: dict[uuid.UUID, Subscription] = {}
+    now = datetime.now(UTC)
+    if on and users:
+        rows = await session.execute(select(Subscription).where(Subscription.user_id.in_([user.id for user in users])))
+        # With one in both stores: the one that is paid for, then the one that ends later.
+        ordered = sorted(rows.scalars(), key=lambda row: (not row.is_trial and _paid_until(row) > now, _paid_until(row)))
+        found = {row.user_id: row for row in ordered}
+    return {user.id: account_of(user, found.get(user.id), on=on, now=now) for user in users}
+
+
+async def load_account(session: AsyncSession, user_id: uuid.UUID | str) -> Account:
+    user = await session.get(User, uuid.UUID(str(user_id)))
+    if user is None:
+        # A deleted account's leftover work.
+        on = await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS)
+        return Account(uuid.UUID(str(user_id)), "ended" if on else "free", None)
+    return (await load_accounts(session, [user]))[user.id]
+
+
+async def checked_trips(session: AsyncSession, user_id: uuid.UUID) -> int:
+    count = select(func.count()).select_from(Trip).where(Trip.user_id == user_id, Trip.status.in_(CHECKED))
+    return (await session.execute(count)).scalar_one()
+
+
+async def allowance_of(session: AsyncSession, account: Account) -> spend.Allowance | None:
+    """What the account may spend this period, with the coming daily checks of its trips set aside."""
+    if account.plan is None or account.period is None:
+        return None
+    start, end = account.period
+    trips = min(account.plan.trips, await checked_trips(session, account.user_id))
+    runs = daily_runs_before(end, datetime.now(UTC))
+    price = spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
+    return spend.Allowance(
+        period=start.strftime("%Y%m%d%H%M"),
+        ends_at=int(end.timestamp()),
+        searches_micros=account.plan.searches * price,
+        chat_micros=spend.usd(account.plan.chat_usd),
+        checks_micros=runs * trips * account.plan.check_searches * price,
+    )
+
+
+async def billing_subject(session: AsyncSession, user_id: uuid.UUID | str, email: str | None) -> spend.Subject:
+    """Who a request's paid calls are billed to.
+
+    Raises:
+        SubscriptionRequired: the account has no trial or subscription.
+    """
+    if not await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS):
+        return spend.subject_for(user_id, email)
+    account = await load_account(session, user_id)
+    if not account.may_check:
+        raise SubscriptionRequired()
+    return spend.Subject(str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account))
+
+
+async def may_start_check(session: AsyncSession, user_id: uuid.UUID | str) -> bool:
+    """Whether a change to a trip may check its prices now, or has to wait for the daily check.
+
+    Only a plan's allowance is asked about here. The daily dollar limit is the worker's to enforce.
+    """
+    if not await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS):
+        return True
+    account = await load_account(session, user_id)
+    if not account.may_check:
+        return False
+    subject = spend.Subject(str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account))
+    try:
+        await spend.ensure_allowance(subject)
+    except (AllowanceUsedUp, MeterUnavailable):
+        return False
+    return True
+
+
+# --- Trips ------------------------------------------------------------------------
+
+
+async def lock_account(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Hold the user's row until the commit, so two requests cannot both take the last place.
+
+    SQLite, used in tests, has no row locks and ignores FOR UPDATE.
+    """
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+
+async def require_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, new: bool) -> None:
+    """Refuse one more checked trip: a ``new`` one, or a paused one starting again.
+
+    Raises:
+        SubscriptionRequired: the account has no trial or subscription.
+        TripLimitExceeded: the plan's trips are all in use, or too many are kept.
+    """
+    account = await load_account(session, user_id)
+    if not account.may_check:
+        raise SubscriptionRequired()
+    stored = (
+        await session.execute(select(func.count()).select_from(Trip).where(Trip.user_id == user_id))
+    ).scalar_one()
+    if account.plan is None:
+        if new and stored >= settings.max_trips_per_user:
+            raise TripLimitExceeded(f"Trip limit reached ({settings.max_trips_per_user}).")
+        return
+    if new and stored >= plans.STORED_TRIPS:
+        raise TripLimitExceeded(f"You can keep up to {plans.STORED_TRIPS} trips. Delete one to add another.")
+    if await checked_trips(session, user_id) < account.plan.trips:
+        return
+    if account.state == "trial":
+        raise TripLimitExceeded(
+            f"Your free trial tracks one trip. You can track {plans.STANDARD.trips} once your paid month starts."
+        )
+    raise TripLimitExceeded(
+        f"You can track up to {account.plan.trips} trips at once. Pause or delete one to track another."
+    )
+
+
+# --- The trial --------------------------------------------------------------------
+
+
+def _identity_hashes(user: User) -> list[str]:
+    identities = (("google", user.google_sub), ("apple", user.apple_sub))
+    key = settings.secret_key.encode()
+    return [
+        hmac.new(key, f"used-trial:{kind}:{sub}".encode(), hashlib.sha256).hexdigest() for kind, sub in identities if sub
+    ]
+
+
+async def used_trial(session: AsyncSession, user: User) -> datetime | None:
+    """When any way this account signs in first started a free trial, here or on a deleted account."""
+    first = select(func.min(UsedTrial.started_at)).where(UsedTrial.identity_hash.in_(_identity_hashes(user)))
+    started = (await session.execute(first)).scalar_one()
+    return _utc(started) if started is not None else None
+
+
+async def remember_trial(session: AsyncSession, user: User, started_at: datetime | None = None) -> None:
+    """Mark every way this account signs in as having used its trial. The caller commits.
+
+    Without ``started_at`` only a trial that one of them already used is carried to the others.
+    """
+    started_at = await used_trial(session, user) or started_at
+    if started_at is None:
+        return
+    hashes = _identity_hashes(user)
+    known = set(
+        (await session.execute(select(UsedTrial.identity_hash).where(UsedTrial.identity_hash.in_(hashes)))).scalars()
+    )
+    session.add_all(UsedTrial(identity_hash=h, started_at=started_at) for h in hashes if h not in known)
+
+
+async def set_up_new_user(session: AsyncSession, user: User) -> None:
+    """An account made before subscriptions are on stays free."""
+    user.free_access = not await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS)

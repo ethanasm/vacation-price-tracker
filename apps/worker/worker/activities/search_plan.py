@@ -16,10 +16,12 @@ from typing import TYPE_CHECKING, Any
 from app.core import plans, spend
 from app.core.admission import may_use_app
 from app.core.config import settings
+from app.core.schedules import times
 from app.models.trip import Trip
 from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripHotelPrefs
 from app.models.user import User
+from app.services.accounts import load_accounts
 from app.services.searchapi_pricing import OPEN_LOOKUPS
 from sqlalchemy import select
 
@@ -129,8 +131,7 @@ async def tracked_trips(session: Any) -> list[TripNeed]:
         await session.execute(
             select(
                 Trip.id,
-                User.email,
-                User.approved,
+                User,
                 _still_tracking(Trip.track_flights, "flight"),
                 _still_tracking(Trip.track_hotels, "hotel"),
                 TripHotelPrefs.preferred_room_types,
@@ -142,11 +143,16 @@ async def tracked_trips(session: Any) -> list[TripNeed]:
             .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
         )
     ).all()
-    admitted = [row for row in rows if may_use_app(email=row[1], approved=row[2])]
+    accounts = await load_accounts(session, [row[1] for row in rows])
+    admitted = [
+        row
+        for row in rows
+        if may_use_app(email=row[1].email, approved=row[1].approved) and accounts[row[1].id].may_check
+    ]
     picks = await _picks(session, [row[0] for row in admitted])
     needs = []
-    for trip_id, email, _, flights, hotels, room_types, views, picked_hotel in admitted:
-        exempt = spend.is_exempt_email(email)
+    for trip_id, user, flights, hotels, room_types, views, picked_hotel in admitted:
+        exempt = spend.is_exempt_email(user.email)
         tickets = tuple((len(p), all(p)) for p in picks[trip_id].values()) if flights else ()
         shape = CheckShape(
             exempt, tickets, bool(flights), bool(hotels), bool(room_types or views), bool(picked_hotel)
@@ -168,15 +174,6 @@ async def _picks(session: Any, trip_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID,
     return found
 
 
-def _times(cron: str, day: datetime) -> list[datetime]:
-    """When a daily schedule such as ``0 10,16 * * *`` runs that day. Empty for any other kind."""
-    minute, hours, *rest = [*cron.split(), "", ""]
-    if rest[:3] != ["*", "*", "*"] or not minute.isdigit() or not all(hour.isdigit() for hour in hours.split(",")):
-        return []
-    at = day.replace(minute=int(minute), second=0, microsecond=0)
-    return sorted(at.replace(hour=int(hour)) for hour in hours.split(","))
-
-
 def _not_done_since(now: datetime) -> datetime | None:
     """Checks still to run today are those with no good answer since this time; None when none will run.
 
@@ -184,8 +181,8 @@ def _not_done_since(now: datetime) -> datetime | None:
     good answer since midnight UTC, and after the last of them nothing does.
     """
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    run = (_times(settings.daily_refresh_cron, now) or [midnight])[0]
-    retries = [at for at in _times(settings.retry_failed_cron, now) if at > run]
+    run = (times(settings.daily_refresh_cron, now) or [midnight])[0]
+    retries = [at for at in times(settings.retry_failed_cron, now) if at > run]
     if now < run:
         return now  # No check is newer, so every trip counts.
     if now < (retries[0] if retries else run + RUN_TAKES):

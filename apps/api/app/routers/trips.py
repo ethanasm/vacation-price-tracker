@@ -13,9 +13,7 @@ from sqlalchemy.orm import aliased
 from temporalio import client as temporal_client
 from temporalio import exceptions as temporal_exceptions
 
-from app.core import spend
 from app.core.cache_keys import CacheKeys, CacheTTL
-from app.core.config import settings
 from app.core.constants import SEARCHAPI, NotificationStatus, ThresholdType, TripStatus
 from app.core.errors import (
     AlreadyBought,
@@ -37,7 +35,6 @@ from app.core.errors import (
     SideBought,
     SideNotTracked,
     TemporalServiceError,
-    TripLimitExceeded,
     TripNotFound,
 )
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
@@ -51,7 +48,6 @@ from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_leg import TripLeg
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
-from app.models.user import User
 from app.routers.auth import UserResponse, get_current_user
 from app.schemas.base import APIResponse, PaginationMeta
 from app.schemas.trip import (
@@ -79,7 +75,7 @@ from app.schemas.trip import (
     TripStatusUpdate,
     TripUpdate,
 )
-from app.services import guards
+from app.services import accounts, guards
 from app.services.alert_reach import alert_blocked_reason
 from app.services.excluded_offers import (
     EMPTY_EXCLUSIONS,
@@ -512,14 +508,8 @@ async def create_trip(
     specs = _leg_specs(payload.legs)
     await _refuse_multi_city_when_off(db, specs)
 
-    # Serialize this user's creates on their row, so two concurrent requests
-    # cannot both count N-1 trips and both insert. Held until the commit below.
-    # (SQLite, used in tests, has no row locks and ignores FOR UPDATE.)
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
-    count_stmt = select(func.count()).select_from(Trip).where(Trip.user_id == user_id)
-    trip_count = (await db.execute(count_stmt)).scalar_one()
-    if trip_count >= settings.max_trips_per_user:
-        raise TripLimitExceeded()
+    await accounts.lock_account(db, user_id)
+    await accounts.require_room_for_trip(db, user_id, new=True)
 
     existing = await db.execute(
         select(Trip.id).where(Trip.user_id == user_id, Trip.name == payload.name)
@@ -827,7 +817,7 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
-    if changed_positions or refared:
+    if (changed_positions or refared) and await accounts.may_start_check(db, trip.user_id):
         await _start_check_quietly(trip.id)
     if cleared_kinds:
         logger.info(
@@ -864,7 +854,7 @@ async def refresh_all_trips(
     user_id = uuid.UUID(current_user.id)
     # Kill switch, then room for at least one check in the caller's daily
     # spend cap. The worker gates each trip's check after that.
-    await guards.require_manual_refresh(db, spend.subject_for(current_user.id, current_user.email))
+    await guards.require_manual_refresh(db, await accounts.billing_subject(db, current_user.id, current_user.email))
     refresh_group_id = f"refresh-{uuid.uuid4()}"
     lock_key = CacheKeys.refresh_lock(str(user_id))
 
@@ -1129,6 +1119,9 @@ async def update_trip_status(
     if not trip:
         raise TripNotFound()
 
+    if payload.status == TripStatus.ACTIVE and trip.status not in accounts.CHECKED:
+        await accounts.lock_account(db, user_id)
+        await accounts.require_room_for_trip(db, user_id, new=False)
     trip.status = payload.status
     db.add(trip)
     await db.commit()
@@ -1158,7 +1151,7 @@ async def refresh_trip(
     if not has_side_to_track(trip, exclusions.bought):
         raise NothingToTrack()
 
-    await guards.require_manual_refresh(db, spend.subject_for(current_user.id, current_user.email))
+    await guards.require_manual_refresh(db, await accounts.billing_subject(db, current_user.id, current_user.email))
 
     # One check is about 12 paid searches, so a trip is refreshed on demand at
     # most once per cooldown window.
@@ -1527,9 +1520,9 @@ async def undo_purchase(
     # Best effort: the undo itself has already happened. Inside the trip's
     # refresh cooldown no check starts (buy, undo, buy, undo would otherwise
     # start one each time); the next scheduled check prices the side.
-    if not await _start_cooldown_quietly(trip_uuid):
+    if not await accounts.may_start_check(db, current_user.id) or not await _start_cooldown_quietly(trip_uuid):
         logger.info(
-            "Skipped the price check after undoing a purchase: trip is in its refresh cooldown",
+            "Skipped the price check after undoing a purchase: the trip is in its refresh cooldown or the plan has no extra checks left",
             extra={"event": "trips.purchase.refresh_skipped", "trip_id": str(trip_uuid), "kind": kind},
         )
         return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, text
+from sqlalchemy import Boolean, Text, text
 from sqlalchemy.sql import func
 from sqlmodel import Column, DateTime, Field, SQLModel
 
@@ -11,7 +11,11 @@ class User(SQLModel, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     email: str = Field(unique=True, index=True, max_length=255)
-    google_sub: str = Field(unique=True, index=True, max_length=255)
+    #: The Google and Apple accounts that sign in to this one. At least one is set.
+    google_sub: str | None = Field(default=None, unique=True, index=True, max_length=255)
+    apple_sub: str | None = Field(default=None, unique=True, index=True, max_length=255)
+    #: Apple's refresh tokens, encrypted (app.core.apple_auth). Deleting the account revokes them.
+    apple_tokens: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     email_notifications_enabled: bool = Field(
         sa_column=Column(Boolean, server_default=text("true"), nullable=False),
         default=True,
@@ -26,6 +30,13 @@ class User(SQLModel, table=True):
         sa_column=Column(Boolean, server_default=text("true"), nullable=False),
         default=True,
     )
+    # Never pays: every account from before subscriptions were switched on (app.services.accounts).
+    free_access: bool = Field(
+        sa_column=Column(Boolean, server_default=text("true"), nullable=False),
+        default=True,
+    )
+    # The account's one customer in Stripe, made at its first web checkout.
+    stripe_customer_id: str | None = Field(default=None, unique=True, index=True, max_length=255)
 
     created_at: datetime = Field(
         sa_column=Column(

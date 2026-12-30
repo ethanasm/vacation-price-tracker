@@ -159,6 +159,12 @@ trip needs more just to be priced: two seller lookups for an open flight instead
 three, and fewer hotels when the trip asks for a room type or a view. The depth never
 follows the flight picks, or a pick would move the hotel price.
 
+**Plans** (`subscriptions` flag, `app/services/accounts.py`). An account without a
+running trial or subscription is left out of the daily run, the retries and the count of checks a
+sweep waits for, and `admit_price_check_activity` skips its trips (`plan_ended`).
+Subscribers are checked first. `load_trip_details` carries the owner's allowance; a
+check may use the searches kept for daily checks and a sweep may not.
+
 ### RunOptimizerWorkflow (Phase 4, not built)
 Would survey date ranges for the cheapest dates. Gated behind the `beta_optimizer`
 feature flag (DB `feature_flags` table; see `app/core/feature_flags.py`).

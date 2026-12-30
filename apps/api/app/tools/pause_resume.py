@@ -7,10 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TripStatus
+from app.core.errors import SubscriptionRequired, TripLimitExceeded
 from app.db.redis import redis_client
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
-from app.services import guards
+from app.services import accounts, guards
 from app.services.excluded_offers import load_trip_exclusions
 from app.services.purchases import has_side_to_track
 from app.services.temporal import trigger_price_check_workflow
@@ -138,6 +139,11 @@ class ResumeTripTool(BaseTool):
                 }
             )
 
+        try:
+            await accounts.lock_account(db, user_uuid)
+            await accounts.require_room_for_trip(db, user_uuid, new=False)
+        except (SubscriptionRequired, TripLimitExceeded) as exc:
+            return self.error(str(exc.detail))
         trip.status = TripStatus.ACTIVE
         db.add(trip)
         await db.commit()
@@ -160,7 +166,9 @@ class ResumeTripTool(BaseTool):
         # check each time); the next scheduled check covers it.
         message = f"Resumed tracking for '{trip.name}'"
         try:
-            if await guards.claim_trip_cooldown(redis_client, trip.id) is None:
+            if not await accounts.may_start_check(db, user_uuid):
+                message += ". The next check is the daily one."
+            elif await guards.claim_trip_cooldown(redis_client, trip.id) is None:
                 await trigger_price_check_workflow(trip.id)
                 message += ". Fetching latest prices..."
             else:

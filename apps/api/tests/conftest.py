@@ -165,6 +165,7 @@ def spend_backend(monkeypatch):
     backend = MemoryBackend()
     monkeypatch.setattr(spend_module, "_backend", backend)
     monkeypatch.setattr(spend_module, "_ledger", spend_module.MemoryLedger())
+    monkeypatch.setattr(spend_module, "_allowances", spend_module.MemoryAllowanceStore())
     monkeypatch.setattr(
         spend_module,
         "_subject",
