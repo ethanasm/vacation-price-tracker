@@ -4,9 +4,6 @@ This file provides guidance to AI coding assistants when working with code in th
 repository. It covers **repo-wide conventions only** — app-specific detail lives in
 per-app guides (see below).
 
-`CLAUDE.md` is the only instruction file, here and in each app. Don't add an
-`AGENTS.md`.
-
 ## Per-App Guides
 
 Each app has its own `CLAUDE.md` with the detail for that surface. **Read the
