@@ -88,7 +88,9 @@ reading, not legal advice.
   requires a second login service that collects only name and email, lets people
   hide their email and does not track them for ads. Sign in with Apple meets it.
 - [ ] **Subscriptions tried for real.** Payment through Apple and through Stripe is
-  built and on. Left: a test purchase on an iPhone, and one real card on the website. The first subscription has to be sent to App Review together with
+  built and on. Left: a test purchase on an iPhone. The website's
+  first real payment will be a customer's, because Stripe doesn't allow testing with a
+  real card. The first subscription has to be sent to App Review together with
   a new app version.
 - [ ] **Terms link in the listing.** Apple expects an app with a renewing subscription
   to link its terms of use and privacy policy in the listing as well as in the app.
