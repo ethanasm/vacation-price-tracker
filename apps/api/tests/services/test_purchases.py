@@ -171,6 +171,18 @@ def test_any_drop_trip_total_follows_the_other_side():
     )
 
 
+def test_no_price_means_any_drop():
+    # No price can fall to $0, so an alert left at 0 would never fire.
+    rule = _Rule(threshold_value=Decimal("0"))
+    alert = effective_alert(rule, _Trip(), [])
+    assert alert is not None
+    assert alert.notify_without_threshold is True
+    bought = effective_alert(rule, FLIGHTS_BOUGHT, [_bought("flight")])
+    assert bought is not None
+    assert bought.notify_without_threshold is True
+    assert bought.reason == "Watching hotel prices for any drop, since flights are bought."
+
+
 def test_any_drop_ignores_the_budget():
     # A paid price over the budget doesn't switch an any-drop rule off.
     rule = _Rule(threshold_value=Decimal("100"), notify_without_threshold=True)

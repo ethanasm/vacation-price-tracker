@@ -5,7 +5,8 @@ import {
   formLegsFromTrip,
   legPickNotes,
   pickNoteFields,
-  seedThreshold,
+  seedAlert,
+  editedRooms,
   tripTypeForTrip,
   type TripEditForm,
 } from '../trip-edit';
@@ -74,7 +75,7 @@ function seededForm(overrides: Partial<TripEditForm> = {}): TripEditForm {
     includeAgencyFares: false,
     hotelEnabled: true,
     hotelCity: 'Maui',
-    threshold: '1500',
+    alert: { enabled: false, type: 'flight_total', price: '1500' },
     ...overrides,
   };
 }
@@ -127,7 +128,7 @@ test('disabled sections omit their prefs object so saved prefs survive a re-enab
 
 test('a trip without saved prefs gets the create-form defaults', () => {
   const bare = makeTrip({ flight_prefs: null, hotel_prefs: null, notification_prefs: null });
-  const body = buildTripUpdate(bare, seededForm({ threshold: '' }));
+  const body = buildTripUpdate(bare, seededForm({ alert: { enabled: true, type: 'trip_total', price: '' } }));
   assert.deepEqual(body.flight_prefs, { airlines: [], stops_mode: 'any', max_stops: null, cabin: 'economy', include_basic_fares: false, include_agency_fares: false });
   assert.deepEqual(body.hotel_prefs, {
     rooms: 1,
@@ -148,12 +149,14 @@ test('a trip without saved prefs gets the create-form defaults', () => {
   });
 });
 
-test('blank threshold means notify on every refresh; a value sets the threshold', () => {
+test('a blank price alerts on any drop; a typed one is saved, also while the alert is off', () => {
   const trip = makeTrip();
-  const blank = buildTripUpdate(trip, seededForm({ threshold: '' }));
+  const blank = buildTripUpdate(trip, seededForm({ alert: { enabled: true, type: 'hotel_total', price: '' } }));
+  assert.equal(blank.notification_prefs?.threshold_type, 'hotel_total');
   assert.equal(blank.notification_prefs?.notify_without_threshold, true);
   assert.equal(blank.notification_prefs?.threshold_value, 0);
-  const set = buildTripUpdate(trip, seededForm({ threshold: '800' }));
+  const set = buildTripUpdate(trip, seededForm({ alert: { enabled: false, type: 'trip_total', price: '800' } }));
+  assert.equal(set.notification_prefs?.email_enabled, false);
   assert.equal(set.notification_prefs?.notify_without_threshold, false);
   assert.equal(set.notification_prefs?.threshold_value, 800);
 });
@@ -181,9 +184,9 @@ test('the round-trip toggle wins over a lingering return date', () => {
   assert.equal(body.return_date, null);
 });
 
-test('seedThreshold: blank for notify-on-every-refresh or missing prefs, numeric otherwise', () => {
-  assert.equal(seedThreshold(makeTrip()), '1500');
-  assert.equal(seedThreshold(makeTrip({ notification_prefs: null })), '');
+test('seedAlert: a blank price for any drop or no saved alert, the number otherwise', () => {
+  assert.deepEqual(seedAlert(makeTrip()), { enabled: false, type: 'flight_total', price: '1500' });
+  assert.deepEqual(seedAlert(makeTrip({ notification_prefs: null })), { enabled: true, type: 'trip_total', price: '' });
   const notifyAlways = makeTrip({
     notification_prefs: {
       threshold_type: 'trip_total',
@@ -192,7 +195,24 @@ test('seedThreshold: blank for notify-on-every-refresh or missing prefs, numeric
       email_enabled: true,
     },
   });
-  assert.equal(seedThreshold(notifyAlways), '');
+  assert.deepEqual(seedAlert(notifyAlways), { enabled: true, type: 'trip_total', price: '' });
+});
+
+test('hotel rooms follow the travelers until someone chose them', () => {
+  const withRooms = (adults: number, rooms: number, perRoom: number) => {
+    const trip = makeTrip({ adults });
+    return { ...trip, hotel_prefs: { ...trip.hotel_prefs!, rooms, adults_per_room: perRoom } };
+  };
+  // As the form would set them for 2, so they follow to 5.
+  assert.deepEqual(editedRooms(withRooms(2, 1, 2), 5), { rooms: 2, adultsPerRoom: 3 });
+  // Chosen on web, and still big enough.
+  assert.deepEqual(editedRooms(withRooms(2, 2, 2), 3), { rooms: 2, adultsPerRoom: 2 });
+  // Chosen, but no longer big enough.
+  assert.deepEqual(editedRooms(withRooms(2, 2, 1), 4), { rooms: 1, adultsPerRoom: 4 });
+  // The number of travelers didn't change: neither do the rooms.
+  assert.deepEqual(editedRooms(withRooms(4, 1, 2), 4), { rooms: 1, adultsPerRoom: 2 });
+  assert.deepEqual(editedRooms(makeTrip({ hotel_prefs: null }), 3), { rooms: 1, adultsPerRoom: 3 });
+  assert.equal(buildTripUpdate(withRooms(2, 1, 2), seededForm({ adults: '4' })).hotel_prefs?.adults_per_room, 4);
 });
 
 describe('pickNoteFields', () => {

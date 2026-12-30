@@ -41,10 +41,10 @@ SELECT count(*) FILTER (WHERE m.created_at >= :since_1d) AS count_1d,
 FROM messages m JOIN conversations c ON c.id = m.conversation_id
 WHERE m.role = 'user'
 """,
-    # Every trip has a rule; only these ones can alert. Rules carry no date, so
+    # Every trip has a rule; one that is on can alert, on a price or on any drop. Rules carry no date, so
     # there is no count for the last day.
     "alerts_set": """
-SELECT count(*) AS total FROM notification_rules WHERE threshold_value > 0 OR notify_without_threshold
+SELECT count(*) AS total FROM notification_rules WHERE email_enabled
 """,
 }
 

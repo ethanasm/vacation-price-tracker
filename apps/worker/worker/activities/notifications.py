@@ -375,10 +375,6 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         if not should_notify:
             return False
 
-        # An any-drop rule converted to the remaining side keeps the stored
-        # trip budget as its value, which is no target for that side: the
-        # email shows the reason instead of a number.
-        converted_any_drop = effective.notify_without_threshold and effective.reason is not None
         session.add(
             NotificationOutbox(
                 user_id=trip.user_id,
@@ -387,7 +383,8 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 threshold_type=threshold_type,
                 old_price=previous_price,
                 new_price=price,
-                threshold_value=None if converted_any_drop else threshold_value,
+                # An any-drop alert has no target, whatever price the rule still stores.
+                threshold_value=None if effective.notify_without_threshold else threshold_value,
                 threshold_note=effective.reason,
                 status=status,
                 sent_at=datetime.now(UTC) if status == NotificationStatus.SENT else None,

@@ -16,6 +16,7 @@ export function validateName(name: string): string | undefined {
 
 export function validateAirportCode(code: string): string | undefined {
   const normalized = code.trim().toUpperCase();
+  if (!normalized) return "Choose an airport";
   if (!normalized.match(AIRPORT_CODE_REGEX)) {
     return "Enter a valid 3-letter airport code";
   }
@@ -66,8 +67,9 @@ export function validateReturnDate(
 }
 
 export function validateThresholdValue(value: string): string | undefined {
-  if (!value.trim() || Number.parseFloat(value) <= 0) {
-    return "Enter a valid price threshold";
+  // Blank and 0 are fine, as on iOS: the alert is then on any drop.
+  if (value.trim() && !(Number.parseFloat(value) >= 0)) {
+    return "Enter a price above $0, or leave it blank";
   }
   return undefined;
 }

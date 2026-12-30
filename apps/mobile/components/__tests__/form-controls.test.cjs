@@ -7,6 +7,8 @@ const TestRenderer = require('react-test-renderer');
 
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { DateField } = require('../aurora/date-field.tsx');
+const { DateRangeField } = require('../aurora/date-range-field.tsx');
+const { PriceAlertCard } = require('../aurora/price-alert-card.tsx');
 const { AirportField } = require('../aurora/airport-field.tsx');
 const { SelectField } = require('../aurora/select-field.tsx');
 
@@ -185,5 +187,54 @@ describe('SelectField', () => {
     TestRenderer.act(() => byTestId(r, 'sf-option-3').props.onPress());
     assert.equal(onChange.mock.callCount(), 1);
     assert.equal(onChange.mock.calls[0].arguments[0], '3');
+  });
+});
+
+describe('DateRangeField', () => {
+  function Harness({ onDates }) {
+    const [dates, setDates] = React.useState(['', '']);
+    return React.createElement(DateRangeField, {
+      departDate: dates[0],
+      returnDate: dates[1],
+      onChange: (d, r) => { setDates([d, r]); onDates(d, r); },
+      minDate: '2026-08-10',
+      maxDate: '2027-08-01',
+      testIDPrefix: 'trip',
+    });
+  }
+
+  it('asks for the departure, then the return, then closes and says the nights', () => {
+    const onDates = mock.fn();
+    const r = render(React.createElement(Harness, { onDates }));
+    const sheetOpen = () => r.root.findAll((n) => n.props && n.props.transparent && 'visible' in n.props)[0].props.visible;
+    TestRenderer.act(() => byTestId(r, 'trip-depart-input').props.onPress());
+    assert.equal(sheetOpen(), true);
+    assert.ok(texts(r).includes('Pick your departure'));
+    TestRenderer.act(() => byTestId(r, 'trip-depart-input-day-20').props.onPress());
+    assert.ok(texts(r).includes('Pick your return'));
+    TestRenderer.act(() => byTestId(r, 'trip-return-input-day-27').props.onPress());
+    assert.equal(sheetOpen(), false);
+    assert.deepEqual(onDates.mock.calls.at(-1).arguments, ['2026-08-20', '2026-08-27']);
+    assert.ok(texts(r).includes('7 nights'));
+  });
+});
+
+describe('PriceAlertCard', () => {
+  const value = { enabled: true, type: 'trip_total', price: '' };
+
+  it('passes on a typed price as a number only', () => {
+    const onChange = mock.fn();
+    const r = render(React.createElement(PriceAlertCard, { value, onChange, testIDPrefix: 'trip' }));
+    TestRenderer.act(() => byTestId(r, 'trip-alert-price').props.onChangeText('$3,000'));
+    assert.deepEqual(onChange.mock.calls[0].arguments[0], { ...value, price: '3000' });
+  });
+
+  it('hides the price and the reason while the alert is off', () => {
+    const off = { ...value, enabled: false };
+    const r = render(
+      React.createElement(PriceAlertCard, { value: off, onChange: () => {}, adjustmentReason: 'Because', testIDPrefix: 'trip' }),
+    );
+    assert.equal(r.root.findAll((n) => n.props && n.props.testID === 'trip-alert-price').length, 0);
+    assert.ok(!texts(r).includes('Because'));
   });
 });

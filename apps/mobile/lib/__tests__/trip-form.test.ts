@@ -1,11 +1,12 @@
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
   MAX_DATE_DAYS_OUT,
   addDaysIso,
   adjustReturnDate,
-  describeHotelOccupancy,
+  alertPayload,
+  describeRooms,
   diffDaysIso,
   formatDisplayDate,
   hasNoErrors,
@@ -14,6 +15,10 @@ import {
   monthGrid,
   monthInRange,
   monthLabel,
+  nightsLabel,
+  openingStep,
+  untrackedAlertNote,
+  pickTripDate,
   monthsByYear,
   calendarStartMonth,
   MONTH_GRID_CELLS,
@@ -379,11 +384,11 @@ describe('hotelOccupancy', () => {
   });
 });
 
-describe('describeHotelOccupancy', () => {
+describe('describeRooms', () => {
   it('renders singular, plural, and multi-room forms', () => {
-    assert.equal(describeHotelOccupancy(1), '1 room · 1 adult');
-    assert.equal(describeHotelOccupancy(2), '1 room · 2 adults');
-    assert.equal(describeHotelOccupancy(5), '2 rooms · 3 adults each');
+    assert.equal(describeRooms(hotelOccupancy(1)), '1 room · 1 adult');
+    assert.equal(describeRooms(hotelOccupancy(2)), '1 room · 2 adults');
+    assert.equal(describeRooms(hotelOccupancy(5)), '2 rooms · 3 adults each');
   });
 });
 
@@ -597,4 +602,49 @@ describe('setLegRow', () => {
     const next = setLegRow(rows, 1, { ...rows[1], destination: 'VIE' });
     assert.deepEqual(next, [rows[0], { ...rows[1], destination: 'VIE' }]);
   });
+});
+
+describe('pickTripDate', () => {
+  const max = '2028-04-24';
+  it('takes the departure, then the return', () => {
+    assert.deepEqual(pickTripDate('depart', '2027-05-10', '', '', max), { departDate: '2027-05-10', returnDate: '', next: 'return' });
+    assert.deepEqual(pickTripDate('return', '2027-05-17', '2027-05-10', '', max), { departDate: '2027-05-10', returnDate: '2027-05-17', next: null });
+  });
+
+  it('keeps the length of a trip whose departure moves past its return', () => {
+    assert.deepEqual(pickTripDate('depart', '2027-05-20', '2027-05-10', '2027-05-13', max), { departDate: '2027-05-20', returnDate: '2027-05-23', next: 'return' });
+  });
+
+  it('reads a day on or before the departure, or a return with no departure, as a new departure', () => {
+    for (const [iso, depart] of [['2027-05-05', '2027-05-10'], ['2027-05-10', '2027-05-10'], ['2027-05-05', '']]) {
+      assert.deepEqual(pickTripDate('return', iso, depart, '2027-05-13', max), { departDate: iso, returnDate: '', next: 'return' });
+    }
+  });
+});
+
+test('nightsLabel counts nights and is empty without a stay', () => {
+  assert.equal(nightsLabel('2027-05-10', '2027-05-17'), '7 nights');
+  assert.equal(nightsLabel('2027-05-10', '2027-05-11'), '1 night');
+  assert.equal(nightsLabel('2027-05-10', ''), '');
+  assert.equal(nightsLabel('2027-05-10', '2027-05-10'), '');
+});
+
+test('alertPayload: any drop, a price, and a price kept while off', () => {
+  const on = { enabled: true, type: 'trip_total' as const };
+  assert.deepEqual(alertPayload({ ...on, price: '' }), { threshold_type: 'trip_total', threshold_value: 0, notify_without_threshold: true, email_enabled: true });
+  assert.deepEqual(alertPayload({ ...on, price: '0' }).notify_without_threshold, true);
+  assert.deepEqual(alertPayload({ enabled: false, type: 'hotel_total', price: '640.5' }), { threshold_type: 'hotel_total', threshold_value: 640.5, notify_without_threshold: false, email_enabled: false });
+});
+
+test('openingStep: the return waits for a departure', () => {
+  assert.equal(openingStep('return', ''), 'depart');
+  assert.equal(openingStep('return', '2027-05-10'), 'return');
+  assert.equal(openingStep('depart', ''), 'depart');
+});
+
+test('untrackedAlertNote: only for an alert on a side the trip does not track', () => {
+  assert.equal(untrackedAlertNote('hotel_total', true, false), "This trip doesn't track hotels, so this alert won't go off.");
+  assert.equal(untrackedAlertNote('flight_total', false, true), "This trip doesn't track flights, so this alert won't go off.");
+  assert.equal(untrackedAlertNote('hotel_total', false, true), null);
+  assert.equal(untrackedAlertNote('trip_total', true, false), null);
 });

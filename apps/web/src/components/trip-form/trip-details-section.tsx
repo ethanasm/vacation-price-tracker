@@ -6,6 +6,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Segmented } from "../ui/segmented";
 import { DatePicker } from "../ui/date-picker";
+import { DateRangePicker } from "../ui/date-range-picker";
 import {
   Select,
   SelectContent,
@@ -120,29 +121,18 @@ export function TripDetailsSection({
   const pickNote = (field: EditedField) =>
     clearsPick(field) ? <span className="text-[13px] text-[var(--wf-muted)]">{CLEARS_PICK}</span> : null;
 
+  const departError = errors.departDate ? (
+    <span className={styles.fieldError} data-field-error>
+      {errors.departDate}
+    </span>
+  ) : null;
+
   return (
     <section className={styles.section}>
       <div className={styles.sectionHeader}>
         <h2 className={styles.sectionTitle}>Trip Details</h2>
       </div>
       <div className={styles.sectionContent}>
-        {/* Trip Name */}
-        <div className={styles.field}>
-          <Label className={styles.fieldLabel} htmlFor="name">
-            Trip Name
-          </Label>
-          <Input
-            id="name"
-            placeholder="e.g., Summer Hawaii Vacation"
-            value={name}
-            onChange={(e) => onNameChange(e.target.value)}
-            maxLength={100}
-          />
-          {errors.name && (
-            <span className={styles.fieldError}>{errors.name}</span>
-          )}
-        </div>
-
         {/* A block of its own so the switch is as wide as its buttons. */}
         <div>
           <Segmented label="Trip type" value={type} options={typeOptions} onChange={changeType} />
@@ -181,6 +171,7 @@ export function TripDetailsSection({
               />
               <span
                 className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
+                data-field-error
                 data-empty={!errors.originAirport}
               >
                 {errors.originAirport ?? "\u00a0"}
@@ -205,6 +196,7 @@ export function TripDetailsSection({
               />
               <span
                 className={`${styles.fieldError} ${styles.fieldErrorReserved}`}
+                data-field-error
                 data-empty={!errors.destinationCode}
               >
                 {errors.destinationCode ?? "\u00a0"}
@@ -214,45 +206,60 @@ export function TripDetailsSection({
           </div>
 
           {/* Dates */}
-          <div className={styles.gridTwo}>
-            <div className={styles.field}>
-              <Label className={styles.fieldLabel}>Departure Date</Label>
-              <DatePicker
-                date={departDate}
-                onSelect={(value) => {
-                  markEdited("depart");
-                  onDepartDateChange(value);
-                }}
-                placeholder="Select departure"
-                fromDate={today}
-                toDate={maxDate}
-              />
-              {errors.departDate && (
-                <span className={styles.fieldError}>{errors.departDate}</span>
-              )}
-              {pickNote("depart")}
-            </div>
-            {isRoundTrip && (
+          {isRoundTrip ? (
+            <DateRangePicker
+              depart={departDate}
+              returns={returnDate}
+              onDepartChange={(value) => {
+                markEdited("depart");
+                onDepartDateChange(value);
+              }}
+              onReturnChange={(value) => {
+                markEdited("return");
+                onReturnDateChange(value);
+              }}
+              fromDate={today}
+              toDate={maxDate}
+              departNote={
+                <>
+                  {departError}
+                  {pickNote("depart")}
+                </>
+              }
+              returnNote={
+                <>
+                  {errors.returnDate && (
+                    <span className={styles.fieldError} data-field-error>
+                      {errors.returnDate}
+                    </span>
+                  )}
+                  {pickNote("return")}
+                </>
+              }
+              className={styles.gridTwo}
+              fieldClassName={styles.field}
+              labelClassName={styles.fieldLabel}
+              hintClassName={styles.fieldHint}
+            />
+          ) : (
+            <div className={styles.gridTwo}>
               <div className={styles.field}>
-                <Label className={styles.fieldLabel}>Return Date</Label>
+                <Label className={styles.fieldLabel}>Departure Date</Label>
                 <DatePicker
-                  date={returnDate}
+                  date={departDate}
                   onSelect={(value) => {
-                    markEdited("return");
-                    onReturnDateChange(value);
+                    markEdited("depart");
+                    onDepartDateChange(value);
                   }}
-                  placeholder="Select return"
-                  fromDate={departDate || today}
+                  placeholder="Select departure"
+                  fromDate={today}
                   toDate={maxDate}
-                  defaultMonth={departDate}
                 />
-                {errors.returnDate && (
-                  <span className={styles.fieldError}>{errors.returnDate}</span>
-                )}
-                {pickNote("return")}
+                {departError}
+                {pickNote("depart")}
               </div>
-            )}
-          </div>
+            </div>
+          )}
           </>
         )}
 
@@ -273,6 +280,23 @@ export function TripDetailsSection({
               </SelectContent>
             </Select>
           </div>
+        </div>
+
+        {/* Trip Name */}
+        <div className={styles.field}>
+          <Label className={styles.fieldLabel} htmlFor="name">
+            Trip Name
+          </Label>
+          <Input
+            id="name"
+            placeholder="e.g., Summer Hawaii Vacation"
+            value={name}
+            onChange={(e) => onNameChange(e.target.value)}
+            maxLength={100}
+          />
+          {errors.name && (
+            <span className={styles.fieldError} data-field-error>{errors.name}</span>
+          )}
         </div>
       </div>
     </section>

@@ -66,6 +66,33 @@ jest.mock("../../components/ui/date-picker", () => ({
   ),
 }));
 
+// A round trip's dates: one click fills both, a week apart.
+jest.mock("../../components/ui/date-range-picker", () => ({
+  DateRangePicker: ({
+    depart,
+    returns,
+    onDepartChange,
+    onReturnChange,
+  }: {
+    depart?: Date;
+    returns?: Date;
+    onDepartChange: (date: Date | undefined) => void;
+    onReturnChange: (date: Date | undefined) => void;
+  }) => {
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+    return (
+      <>
+        <button type="button" data-testid="select-departure" onClick={() => onDepartChange(inDays(30))}>
+          {depart ? depart.toISOString().split("T")[0] : "Select departure"}
+        </button>
+        <button type="button" data-testid="select-return" onClick={() => onReturnChange(inDays(37))}>
+          {returns ? returns.toISOString().split("T")[0] : "Select return"}
+        </button>
+      </>
+    );
+  },
+}));
+
 // Mock API
 const mockSubmitElicitation = jest.fn();
 const mockListConversations = jest.fn();

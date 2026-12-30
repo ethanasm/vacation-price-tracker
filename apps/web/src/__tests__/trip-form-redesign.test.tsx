@@ -62,6 +62,7 @@ function renderForm(purchase: Purchase | null = null) {
         trackEnabled={f.trackHotels}
         rooms={f.hotelPrefs.rooms}
         adultsPerRoom={f.hotelPrefs.adultsPerRoom}
+        travelers={f.adults}
         roomSelectionMode={f.hotelPrefs.roomSelectionMode}
         roomTypes={[]}
         views={[]}
@@ -79,7 +80,9 @@ function renderForm(purchase: Purchase | null = null) {
         thresholdType={f.notificationPrefs.thresholdType}
         thresholdValue={f.notificationPrefs.thresholdValue}
         emailEnabled={f.notificationPrefs.emailEnabled}
-        errors={{ thresholdValue: "Enter a valid price threshold" }}
+        trackFlights
+        trackHotels
+        errors={{ thresholdValue: "Enter a price above $0, or leave it blank" }}
         onThresholdTypeChange={noop}
         onThresholdValueChange={noop}
         onEmailEnabledChange={noop}
@@ -98,8 +101,6 @@ describe("trip form inventory", () => {
       "Trip Name",
       "From (Airport)",
       "To (Airport)",
-      "Departure Date",
-      "Return Date",
       "Number of Travelers",
       "Cabin Class",
       "Stops",
@@ -111,28 +112,31 @@ describe("trip form inventory", () => {
       "Preferred Room Types",
       "Preferred Views",
       "Minimum Star Rating",
-      "Alert me when",
-      "Drops below",
+      "Price to watch",
+      "Alert me below (optional)",
     ]) {
       expect(screen.getAllByText(label, { selector: "label" }).length).toBeGreaterThan(0);
     }
-    // The trip type switch sits under the name with no visible label, named for screen readers.
+    // Both dates open one calendar, so their names are on the buttons.
+    expect(screen.getByRole("button", { name: "Select departure" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select return" })).toBeInTheDocument();
+    // The trip type switch sits above the route with no visible label, named for screen readers.
     expect(screen.getByRole("radiogroup", { name: "Trip type" })).toBeInTheDocument();
     expect(screen.getByPlaceholderText("e.g., Summer Hawaii Vacation")).toHaveAttribute("maxLength", "100");
     expect(screen.getAllByPlaceholderText("Search airports...")).toHaveLength(2);
     expect(screen.getByPlaceholderText("e.g., Downtown Orlando, Waikiki")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("e.g., King, Suite, Studio")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("e.g., Ocean, City, Garden")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("2000")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Any drop")).toBeInTheDocument();
     for (const hint of [
       "Enter 2-letter airline codes, press Enter to add",
       "Used instead of the destination airport when searching for hotels.",
       "Hotels below this star rating are excluded from tracking.",
-      "Get notified via email when prices drop",
+      "Leave blank to hear about any drop.",
     ]) {
       expect(screen.getByText(hint)).toBeInTheDocument();
     }
-    // Defaults: round trip, 1 adult, economy, any stops, both sides tracked, email off.
+    // Defaults: round trip, 1 adult, economy, any stops, both sides tracked, alert on.
     expect(screen.getByRole("radio", { name: "Round trip" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getAllByText("1 Adult").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Economy" })).toHaveAttribute("aria-pressed", "true");
@@ -145,9 +149,9 @@ describe("trip form inventory", () => {
     expect(screen.getAllByText("Cheapest available").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Any rating").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Total trip price").length).toBeGreaterThan(0);
-    expect(screen.getByRole("switch", { name: "Email Notifications" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Tell me when the price drops" })).toBeChecked();
     expect(screen.getByText("City is required when tracking hotel prices")).toBeInTheDocument();
-    expect(screen.getByText("Enter a valid price threshold")).toBeInTheDocument();
+    expect(screen.getByText("Enter a price above $0, or leave it blank")).toBeInTheDocument();
   });
 
   it("keeps the validation copy", () => {
@@ -157,16 +161,17 @@ describe("trip form inventory", () => {
       ...data,
       name: "",
       originAirport: "X",
-      returnDate: data.departDate,
+      departDate: new Date(),
+      returnDate: new Date(2020, 0, 1),
       hotelPrefs: { ...data.hotelPrefs, city: "" },
-      notificationPrefs: { ...data.notificationPrefs, emailEnabled: true, thresholdValue: "" },
+      notificationPrefs: { ...data.notificationPrefs, emailEnabled: true, thresholdValue: "-5" },
     });
     expect(errors).toMatchObject({
       name: "Trip name is required",
       originAirport: "Enter a valid 3-letter airport code",
       returnDate: "Return date must be after departure",
       hotelCity: "City is required when tracking hotel prices",
-      thresholdValue: "Enter a valid price threshold",
+      thresholdValue: "Enter a price above $0, or leave it blank",
     });
   });
 

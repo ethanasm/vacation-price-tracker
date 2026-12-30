@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { HotelPrefsSection } from "../components/trip-form/hotel-prefs-section";
@@ -128,6 +128,7 @@ describe("HotelPrefsSection", () => {
         isOpen
         rooms={baseTripFormData.hotelPrefs.rooms}
         adultsPerRoom={baseTripFormData.hotelPrefs.adultsPerRoom}
+        travelers={baseTripFormData.adults}
         roomSelectionMode={baseTripFormData.hotelPrefs.roomSelectionMode}
         roomTypes={baseTripFormData.hotelPrefs.roomTypes}
         views={baseTripFormData.hotelPrefs.views}
@@ -157,12 +158,13 @@ describe("HotelPrefsSection", () => {
 // New tests: Track Hotel Prices checkbox + City field
 // ---------------------------------------------------------------------------
 
-function setup(trackEnabled = true, city = "Miami Beach") {
+function setup(trackEnabled = true, city = "Miami Beach", travelers = "2") {
   const props = {
     isOpen: true,
     trackEnabled,
     rooms: "1",
     adultsPerRoom: "2",
+    travelers,
     city,
     cityError: undefined as string | undefined,
     roomSelectionMode: "cheapest",
@@ -195,6 +197,17 @@ describe("HotelPrefsSection – Track Hotel Prices & City field", () => {
     setup(true, "Honolulu");
     const cityInput = screen.getByLabelText(/city/i) as HTMLInputElement;
     expect(cityInput.value).toBe("Honolulu");
+  });
+
+  it("says when the rooms don't fit everyone, only while hotels are tracked", () => {
+    setup(true, "Miami Beach", "4");
+    expect(screen.getByRole("status")).toHaveTextContent("These rooms fit 2 of your 4 travelers.");
+    cleanup();
+    setup(false, "Miami Beach", "4");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    cleanup();
+    setup(true, "Miami Beach", "2");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("calls onCityChange when the user types", async () => {

@@ -13,6 +13,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
 
 from app.core.constants import ThresholdType
+from app.models.notification_rule import NotificationRule
 from app.services.excluded_offers import BoughtSide
 
 _CENTS = Decimal("0.01")
@@ -98,19 +99,39 @@ def _off(reason: str) -> EffectiveAlert:
     return EffectiveAlert(threshold_type=None, threshold_value=None, notify_without_threshold=False, reason=reason)
 
 
+def rearm_if_changed(
+    rule: NotificationRule, threshold_type: ThresholdType, threshold_value: Decimal, notify_without_threshold: bool
+) -> None:
+    """Forget the last alert when an edit makes ``rule`` a different alert. Call before applying the edit.
+
+    The last alerted price belongs to the old alert: kept, it would hold a new
+    one silent until the price beat it, or compare a hotel price with a total.
+    """
+
+    def meaning(kind: ThresholdType, value: Decimal, any_drop: bool) -> tuple[ThresholdType, Decimal | None]:
+        return kind, None if any_drop or value <= 0 else value
+
+    before = meaning(rule.threshold_type, rule.threshold_value, rule.notify_without_threshold)
+    if meaning(threshold_type, threshold_value, notify_without_threshold) != before:
+        rule.last_notified_price = None
+        rule.last_notified_at = None
+
+
 def effective_alert(rule: _Rule | None, trip: _Trip, bought: Iterable[BoughtSide]) -> EffectiveAlert | None:
     """The alert that applies to ``trip`` given the sides already ``bought``.
 
     None when there is no rule or its email is off (no adjustment to show).
     ``trip``'s tracking flags are as stored; a bought side counts as untracked
-    either way.
+    either way. A price of 0 means none was set, so the alert is on any drop:
+    no price can fall to $0, and an alert left on must be able to fire.
     """
     if rule is None or not rule.email_enabled:
         return None
+    any_drop = rule.notify_without_threshold or rule.threshold_value <= 0
     unchanged = EffectiveAlert(
         threshold_type=rule.threshold_type,
         threshold_value=rule.threshold_value,
-        notify_without_threshold=rule.notify_without_threshold,
+        notify_without_threshold=any_drop,
         reason=None,
     )
     by_kind = {side.kind: side for side in bought}
@@ -131,7 +152,7 @@ def effective_alert(rule: _Rule | None, trip: _Trip, bought: Iterable[BoughtSide
     if rule.threshold_type == ThresholdType.TRIP_TOTAL and len(by_kind) == 1:
         [(kind, side)] = by_kind.items()
         other_type = _SIDE_TYPE["hotel" if kind == "flight" else "flight"]
-        if rule.notify_without_threshold:
+        if any_drop:
             return EffectiveAlert(
                 threshold_type=other_type,
                 threshold_value=rule.threshold_value,

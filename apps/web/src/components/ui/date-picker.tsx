@@ -1,12 +1,12 @@
 "use client"
 
-import { addMonths, format, startOfDay, startOfMonth } from "date-fns"
+import { format, startOfDay } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { cn } from "../../lib/utils"
 import { Button } from "./button"
-import { Calendar } from "./calendar"
+import { Calendar, monthBounds } from "./calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "./popover"
 
 interface DatePickerProps {
@@ -82,22 +82,4 @@ export function DatePicker({
       </PopoverContent>
     </Popover>
   )
-}
-
-/**
- * The months the calendar can show: the allowed range. An end the caller
- * leaves open (the hotel stay dates) falls back to a window around the shown
- * month, so the arrows stop somewhere and the month select stays short.
- */
-export function monthBounds(
-  fromDate: Date | undefined,
-  toDate: Date | undefined,
-  shown: Date | undefined,
-): { startMonth: Date; endMonth: Date } {
-  // The month, not the instant: the bounds stay the same from render to render.
-  const anchor = startOfMonth(shown ?? new Date())
-  return {
-    startMonth: fromDate ?? addMonths(anchor, -12),
-    endMonth: toDate ?? addMonths(anchor, 24),
-  }
 }

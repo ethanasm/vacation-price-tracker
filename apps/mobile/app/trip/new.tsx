@@ -2,7 +2,7 @@
  * Create-trip modal. Grouped Aurora form: Trip details (trip-type segmented
  * control, From/⇄/To with airport typeahead, calendar date pickers, adults
  * select, auto-suggested trip name), collapsible Flight preferences, a Hotel
- * tracking card, and a threshold card. Submits a TripCreate body via
+ * tracking card, and a price alert card. Submits a TripCreate body via
  * useApiClient().createTrip with an idempotency key, invalidates the trips
  * list, and replaces into the new trip's detail.
  *
@@ -13,9 +13,9 @@
  * them). Closing a dirty form asks before discarding.
  *
  * Controls mirror web's create form (apps/web/src/app/trips/new): dates come
- * from a bounded calendar (today … today+359, return after depart), airports
- * from the shared OurAirports typeahead, adults from a 1–9 select, and the
- * threshold input is constrained to a decimal number.
+ * from one bounded calendar (today … today+359, return after depart) and start
+ * empty, airports from the shared OurAirports typeahead, adults from a 1–9
+ * select, and the price alert is on for any drop until changed.
  *
  * With the multi_city_trips flag on, Multi-city is a third trip type: the
  * route fields give way to FlightLegsSection (2 to 6 flight rows), the body
@@ -42,12 +42,14 @@ import { type Cabin, chatTripFormSeed, defaultTripFormSeed, getChatTripForm } fr
 import { FARE_SETTINGS } from '@/lib/fare-settings';
 import { findAirportByCode } from '@/lib/locations';
 import {
+  adjustReturnDate,
+  DEFAULT_ALERT,
   MAX_DATE_DAYS_OUT,
   addDaysIso,
   addLegRow,
-  adjustReturnDate,
+  alertPayload,
   defaultHotelDates,
-  describeHotelOccupancy,
+  describeRooms,
   firstMessage,
   hasNoErrors,
   hotelOccupancy,
@@ -55,7 +57,6 @@ import {
   removeLegRow,
   setLegRow,
   routeFromLegs,
-  sanitizeDecimal,
   startLegs,
   suggestTripName,
   todayIso,
@@ -72,6 +73,8 @@ import { ToggleRow } from '@/components/aurora/toggle-row';
 import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
+import { DateRangeField } from '@/components/aurora/date-range-field';
+import { PriceAlertCard } from '@/components/aurora/price-alert-card';
 import { SelectField } from '@/components/aurora/select-field';
 import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
 import { useFeatures } from '@/components/use-features';
@@ -119,9 +122,8 @@ export default function NewTripScreen(): React.JSX.Element {
 
   const { from } = useLocalSearchParams<{ from?: string }>();
   const [chatForm] = React.useState(() => (from === 'chat' ? getChatTripForm() : null));
-  // Same defaults as web's create form: out tomorrow, back in a week.
   const [seed] = React.useState(() =>
-    chatForm ? chatTripFormSeed(chatForm.prefilled, todayIso()) : defaultTripFormSeed(todayIso()),
+    chatForm ? chatTripFormSeed(chatForm.prefilled, todayIso()) : defaultTripFormSeed(),
   );
 
   const [name, setName] = React.useState(seed.name);
@@ -149,7 +151,7 @@ export default function NewTripScreen(): React.JSX.Element {
   const [hotelCheckOut, setHotelCheckOut] = React.useState('');
   const stayTouched = React.useRef(false);
 
-  const [threshold, setThreshold] = React.useState('');
+  const [alert, setAlert] = React.useState(DEFAULT_ALERT);
 
   const [errors, setErrors] = React.useState<TripFormErrors>({});
 
@@ -209,13 +211,9 @@ export default function NewTripScreen(): React.JSX.Element {
     clearError('destination');
   }
 
-  function onDepartChange(iso: string): void {
-    const prevDepart = departDate;
-    setDepartDate(iso);
-    // Keep the trip length when the departure moves instead of silently
-    // clearing the return (adjustReturnDate leaves an explicitly-valid
-    // return untouched).
-    setReturnDate(adjustReturnDate(prevDepart, iso, returnDate, maxDate));
+  function changeDates(depart: string, returns: string): void {
+    setDepartDate(depart);
+    setReturnDate(returns);
     clearError('departDate');
     clearError('returnDate');
   }
@@ -269,7 +267,6 @@ export default function NewTripScreen(): React.JSX.Element {
 
   const mutation = useMutation({
     mutationFn: async (): Promise<{ id: string } | null> => {
-      const thresholdValue = Number.parseFloat(threshold);
       const occupancy = hotelOccupancy(adultsCount);
       // Multi-city sends its flights; the server fills the route from them.
       const route = multiCity
@@ -305,12 +302,7 @@ export default function NewTripScreen(): React.JSX.Element {
               ...(multiCity ? { check_in: hotelCheckIn, check_out: hotelCheckOut } : {}),
             }
           : null,
-        notification_prefs: {
-          threshold_type: 'trip_total',
-          threshold_value: Number.isFinite(thresholdValue) ? thresholdValue : 0,
-          notify_without_threshold: !Number.isFinite(thresholdValue) || thresholdValue <= 0,
-          email_enabled: true,
-        },
+        notification_prefs: alertPayload(alert),
       };
       if (chatForm) {
         await chatForm.submit(body);
@@ -371,7 +363,9 @@ export default function NewTripScreen(): React.JSX.Element {
       origin !== seed.origin ||
       destination !== seed.destination ||
       (hotelCity !== seed.hotelCity && hotelCity !== autoCity.current) ||
-      threshold !== '' ||
+      alert.price !== '' ||
+      alert.enabled !== DEFAULT_ALERT.enabled ||
+      alert.type !== DEFAULT_ALERT.type ||
       departDate !== seed.departDate ||
       returnDate !== seed.returnDate ||
       adults !== seed.adults ||
@@ -491,41 +485,36 @@ export default function NewTripScreen(): React.JSX.Element {
                 />
               </View>
               <View
-                style={styles.dateRow}
                 onLayout={(e) => {
                   fieldYs.current.departDate = e.nativeEvent.layout.y;
                   fieldYs.current.returnDate = e.nativeEvent.layout.y;
                 }}
               >
-                <View style={styles.dateCol}>
-                  <DateField
-                    label="Depart"
-                    value={departDate}
-                    onChange={onDepartChange}
+                {isRoundTrip ? (
+                  <DateRangeField
+                    departDate={departDate}
+                    returnDate={returnDate}
+                    onChange={changeDates}
                     minDate={today}
                     maxDate={maxDate}
-                    placeholder="Select date"
-                    testID="create-trip-depart-input"
-                    accessibilityLabel="Departure date"
-                    error={errors.departDate}
+                    departError={errors.departDate}
+                    returnError={errors.returnDate}
+                    testIDPrefix="create-trip"
                   />
-                </View>
-                {isRoundTrip ? (
-                  <View style={styles.dateCol}>
+                ) : (
+                  <>
                     <DateField
-                      label="Return"
-                      value={returnDate}
-                      onChange={(iso) => { setReturnDate(iso); clearError('returnDate'); }}
-                      minDate={departDate ? addDaysIso(departDate, 1) : today}
+                      label="Depart"
+                      value={departDate}
+                      onChange={(iso) => changeDates(iso, adjustReturnDate(departDate, iso, returnDate, maxDate))}
+                      minDate={today}
                       maxDate={maxDate}
-                      initialMonthDate={departDate || undefined}
-                      placeholder="Select date"
-                      testID="create-trip-return-input"
-                      accessibilityLabel="Return date"
-                      error={errors.returnDate}
+                      testID="create-trip-depart-input"
+                      accessibilityLabel="Departure date"
+                      error={errors.departDate}
                     />
-                  </View>
-                ) : null}
+                  </>
+                )}
               </View>
               </>
               )}
@@ -582,7 +571,7 @@ export default function NewTripScreen(): React.JSX.Element {
                 title="Hotel tracking"
                 subtitle={
                   hotelEnabled
-                    ? `Cheapest room · ${describeHotelOccupancy(adultsCount)}`
+                    ? `Cheapest room · ${describeRooms(hotelOccupancy(adultsCount))}`
                     : 'Off — this trip tracks flight prices only'
                 }
                 value={hotelEnabled}
@@ -655,20 +644,13 @@ export default function NewTripScreen(): React.JSX.Element {
             </AuroraCard>
           </View>
 
-          <AuroraCard style={styles.card}>
-            <Text style={[styles.sectionTitle, { color: c.ink, fontFamily: tokens.font[800] }]}>Alert me when…</Text>
-            <FormField
-              label="Total drops below ($)"
-              value={threshold}
-              onChangeText={(t) => setThreshold(sanitizeDecimal(t))}
-              placeholder="800"
-              keyboardType="decimal-pad"
-              maxLength={9}
-            />
-            <Text style={[styles.hint, { color: c.muted, fontFamily: tokens.font[500] }]}>
-              Leave blank to be notified on every price refresh.
-            </Text>
-          </AuroraCard>
+          <PriceAlertCard
+            value={alert}
+            onChange={setAlert}
+            trackFlights={flightEnabled}
+            trackHotels={hotelEnabled}
+            testIDPrefix="create-trip"
+          />
 
           {submitError ? (
             <Text testID="create-trip-error" style={[styles.errorText, { color: c.stop, fontFamily: tokens.font[700], marginBottom: 12 }]}>

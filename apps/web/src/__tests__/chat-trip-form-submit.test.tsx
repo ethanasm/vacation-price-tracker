@@ -77,11 +77,55 @@ describe("the chat trip form", () => {
   });
 
   it("leaves the return empty when a week later is past the last bookable day", () => {
-    render(
-      <ChatTripForm prefilled={{ depart_date: isoIn(356) }} onSubmit={jest.fn()} onCancel={jest.fn()} />
-    );
+    const onSubmit = jest.fn();
+    render(<ChatTripForm prefilled={{ depart_date: isoIn(356) }} onSubmit={onSubmit} onCancel={jest.fn()} />);
     expect(screen.getByRole("button", { name: /select return/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create trip" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("return date");
+  });
+
+  it("lets a one-way trip from the assistant become a round trip", () => {
+    render(
+      <ChatTripForm
+        prefilled={{ origin_airport: "SFO", destination_code: "HNL", depart_date: isoIn(30), is_round_trip: false }}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+      />
+    );
+    expect(screen.queryByText("Return Date")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Round trip" }));
+    expect(screen.getByText("Return Date")).toBeInTheDocument();
+  });
+
+  it("goes to the first problem, and opens a closed section that has one", async () => {
+    render(<ChatTripForm prefilled={{ origin_airport: "SFO" }} onSubmit={jest.fn()} onCancel={jest.fn()} />);
+    const hotels = screen.getByRole("button", { name: /hotel preferences/i });
+    expect(hotels).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    await waitFor(() => expect(screen.getByLabelText("To (Airport)")).toHaveFocus());
+    expect(hotels).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("sizes the hotel for the travelers the chat gave", () => {
+    const onSubmit = jest.fn();
+    const prefilled = {
+      name: "Hawaii",
+      origin_airport: "SFO",
+      destination_code: "HNL",
+      depart_date: isoIn(70),
+      hotel_city: "Honolulu",
+      adults: 5,
+    };
+    const { rerender } = render(<ChatTripForm prefilled={prefilled} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    expect(onSubmit.mock.calls[0][0].hotel_prefs).toMatchObject({ rooms: 2, adults_per_room: 3 });
+
+    rerender(
+      <ChatTripForm key="rooms" prefilled={{ ...prefilled, hotel_rooms: 3 }} onSubmit={onSubmit} onCancel={jest.fn()} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create trip" }));
+    expect(onSubmit.mock.calls[1][0].hotel_prefs).toMatchObject({ rooms: 3, adults_per_room: 2 });
   });
 
   it("falls back to the default dates when the assistant sent something else", () => {

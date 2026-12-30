@@ -153,7 +153,7 @@ export function FlightLegsSection({
               )}
             </div>
             {error && (
-              <span className={styles.fieldError} data-leg-error>
+              <span className={styles.fieldError} data-field-error data-leg-error>
                 {error}
               </span>
             )}

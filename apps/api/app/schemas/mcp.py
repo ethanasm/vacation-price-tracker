@@ -189,7 +189,7 @@ SET_NOTIFICATION_TOOL = _make_tool(
         },
         "threshold_value": {
             "type": "number",
-            "description": "Price threshold value in dollars",
+            "description": "Price threshold value in dollars; 0 alerts on any drop",
             "minimum": 0,
         },
         "threshold_type": {

@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { addDays, isValid as isValidDate, parseISO } from "date-fns";
 import { Button } from "../ui/button";
 import { TripDetailsSection } from "./trip-details-section";
 import { FlightPrefsSection } from "./flight-prefs-section";
+import { FormProblems, focusFirstProblem } from "./form-problems";
 import { HotelPrefsSection } from "./hotel-prefs-section";
 import { MIN_STAR_RATING_ANY } from "./constants";
 import { validateReturnDate } from "./validation";
+import { hotelOccupancy } from "../../lib/trip-suggestions";
 import { useTripForm } from "../../lib/hooks/use-trip-form";
 import { api } from "../../lib/api";
 import type { TripFormData, TripPayload } from "./types";
@@ -85,7 +87,7 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
   if (returnDate) {
     data.returnDate = returnDate;
   } else if (departDate) {
-    // The form's own default is a week from tomorrow, which can be before this departure.
+    // A week, unless that is past the last day a trip can end.
     const weekLater = addDays(departDate, DEFAULT_NIGHTS);
     data.returnDate = validateReturnDate(weekLater, departDate) ? undefined : weekLater;
   }
@@ -94,6 +96,7 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
   }
   if (prefilled.is_round_trip !== undefined) {
     data.isRoundTrip = prefilled.is_round_trip;
+    data.tripType = prefilled.is_round_trip ? "round_trip" : "one_way";
   }
 
   // Flight preferences
@@ -123,10 +126,14 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
     prefilled.room_types?.length ||
     prefilled.views?.length ||
     prefilled.min_star_rating;
-  if (hasHotelPrefs) {
+  // Rooms the chat didn't give come from the travelers it did.
+  const adults = prefilled.adults ?? 1;
+  const occupancy = hotelOccupancy(adults);
+  const rooms = prefilled.hotel_rooms || occupancy.rooms;
+  if (hasHotelPrefs || prefilled.adults) {
     data.hotelPrefs = {
-      rooms: String(prefilled.hotel_rooms || 1),
-      adultsPerRoom: String(prefilled.adults_per_room || 2),
+      rooms: String(rooms),
+      adultsPerRoom: String(prefilled.adults_per_room || Math.min(4, Math.ceil(adults / rooms))),
       city: prefilled.hotel_city || "",
       roomSelectionMode: prefilled.room_selection_mode || "cheapest",
       roomTypes: prefilled.room_types || [],
@@ -135,7 +142,7 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
         ? String(prefilled.min_star_rating)
         : MIN_STAR_RATING_ANY,
     };
-    data.hotelPrefsOpen = true;
+    data.hotelPrefsOpen = Boolean(hasHotelPrefs);
   }
 
   return data;
@@ -160,18 +167,22 @@ export function ChatTripForm({
   // Convert prefilled data to form format
   const initialData = useMemo(() => prefilledToFormData(prefilled), [prefilled]);
 
-  const { formData, setters, errors, isValid, validate, getPayload } =
-    useTripForm(initialData);
+  const [showProblems, setShowProblems] = useState(false);
+  const { formData, setters, errors, validate, getPayload } = useTripForm(initialData, {
+    fillFromDestination: true,
+  });
 
   // Memoized search function that uses static airport data
   const searchLocations = useCallback((query: string): Location[] => {
     return api.locations.search(query);
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (!validate()) {
+      setShowProblems(true);
+      focusFirstProblem(e.currentTarget);
       return;
     }
 
@@ -225,6 +236,7 @@ export function ChatTripForm({
         trackEnabled={formData.trackHotels}
         rooms={formData.hotelPrefs.rooms}
         adultsPerRoom={formData.hotelPrefs.adultsPerRoom}
+        travelers={formData.adults}
         city={formData.hotelPrefs.city}
         cityError={errors.hotelCity}
         roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
@@ -243,6 +255,7 @@ export function ChatTripForm({
       />
 
       <div className="flex flex-wrap justify-end gap-2 border-t-2 border-[var(--wf-line)] pt-4">
+        <FormProblems errors={errors} show={showProblems} />
         <Button
           type="button"
           variant="outline"
@@ -253,7 +266,7 @@ export function ChatTripForm({
         </Button>
         <Button
           type="submit"
-          disabled={isSubmitting || !isValid}
+          disabled={isSubmitting}
         >
           {isSubmitting ? "Creating..." : "Create trip"}
         </Button>

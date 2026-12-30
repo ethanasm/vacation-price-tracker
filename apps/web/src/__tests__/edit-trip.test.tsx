@@ -738,7 +738,7 @@ describe("EditTripPage", () => {
   });
 
   describe("validation", () => {
-    it("disables save button when form has validation errors", async () => {
+    it("says what is missing instead of saving", async () => {
       await act(async () => {
         render(<TestWrapper tripId="trip-without-prefs" />);
       });
@@ -752,9 +752,8 @@ describe("EditTripPage", () => {
       const nameInput = screen.getByDisplayValue("Basic Trip");
       fireEvent.change(nameInput, { target: { value: "" } });
 
-      // Save button should be disabled because form is invalid
-      const saveButton = screen.getByRole("button", { name: "Save Changes" });
-      expect(saveButton).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      expect(screen.getByRole("alert")).toHaveTextContent("trip name");
 
       // Should NOT call the update API
       expect(mockUpdateTrip).not.toHaveBeenCalled();
