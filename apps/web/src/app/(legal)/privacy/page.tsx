@@ -19,7 +19,9 @@ export const dynamic = "force-dynamic";
 // clients/searchapi.py (search parameters),
 // clients/stripe.py, clients/revenuecat.py, services/billing.py (payments),
 // worker activities/notifications.py (Resend, Expo push),
-// services/account_deletion.py (deletion).
+// services/account_deletion.py (deletion). "Tracking across other sites and
+// apps" holds only while no ad, social or cross-site analytics code is added to
+// either client; the web app's CSP blocks such scripts.
 export default function PrivacyPage() {
   const contact = legalContactEmail();
   const representative = legalRepresentative();
@@ -245,6 +247,19 @@ export default function PrivacyPage() {
       <p>
         There are no advertising or analytics cookies. Cloudflare may set its own cookies to
         protect the site from abuse.
+      </p>
+
+      <h2>Tracking across other sites and apps</h2>
+      <p>
+        We don&apos;t follow you across other companies&apos; websites or apps, and we don&apos;t
+        buy or receive data about what you do there. We also don&apos;t let other companies follow
+        you here: the website and the mobile app contain no advertising or social network code, and
+        no code that follows you from one site or app to another. The services listed above get
+        only what is described there, to make a feature work.
+      </p>
+      <p>
+        Some browsers can send a Do Not Track or Global Privacy Control signal. There is no such
+        tracking here to turn off, so the service works the same with or without one.
       </p>
 
       <h2>How long we keep it</h2>

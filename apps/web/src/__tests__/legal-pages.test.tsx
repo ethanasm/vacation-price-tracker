@@ -85,6 +85,13 @@ describe.each([
 });
 
 describe("privacy page", () => {
+  it("says whether anyone tracks visitors across sites, and how Do Not Track is treated", () => {
+    const { container } = render(<PrivacyPage />);
+    expect(screen.getByRole("heading", { name: "Tracking across other sites and apps" })).toBeInTheDocument();
+    expect(container.textContent).toMatch(/no advertising or social network code/);
+    expect(container.textContent).toMatch(/Do Not Track or Global Privacy Control signal/);
+  });
+
   it("covers what people in the EU and UK must be told", () => {
     const { container } = render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Why we use it" })).toBeInTheDocument();
