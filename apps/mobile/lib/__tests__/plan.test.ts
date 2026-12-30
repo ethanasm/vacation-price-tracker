@@ -46,6 +46,7 @@ test("a trial says when the first charge is, at the store's price", () => {
     ['Today', 'January 13, 2027', 'Every month after'],
   );
   assert.equal(text.terms[1].what, 'Your first payment, 4,99 €, unless you cancel at least 24 hours before.');
+  assert.match(text.terms[2].what, /Cancel in Settings, at least 24 hours before a payment\.$/);
   assert.match(offer(PLAN, NOW, DATES).terms[1].what, /unless you cancel before then/);
   assert.equal(offer(PLAN, NOW, { ...DATES, trialDays: 7 }).terms[1].when, 'January 6, 2027');
 });

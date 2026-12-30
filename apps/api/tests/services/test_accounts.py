@@ -193,6 +193,55 @@ async def test_only_apples_test_purchases_open_the_app_in_production(test_sessio
     assert (await accounts.load_account(test_session, user.id)).state == state
 
 
+async def _tester(session, email: str, *, days_ago: float = 0, ends_in=timedelta(days=1), trial=False) -> User:
+    """Someone who bought in Apple's test mode, whose period began ``days_ago``."""
+    user = await _user(session, email)
+    session.add(
+        Subscription(
+            user_id=user.id, store="app_store", sandbox=True, product_id="monthly", is_trial=trial,
+            period_started_at=NOW - timedelta(days=days_ago), expires_at=NOW + ends_in,
+        )  # fmt: skip
+    )
+    await session.commit()
+    return user
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("trial", "trips"), [(True, plans.TRIAL.trips), (False, plans.STANDARD.trips)])
+async def test_a_test_purchase_has_one_allowance_a_month_however_often_it_renews(test_session, monkeypatch, trial, trips):
+    await _switch_on(test_session)
+    user = await _tester(test_session, "tester@example.com", trial=trial)
+    # On a test server it is a purchase like any other.
+    assert (await accounts.load_account(test_session, user.id)).period[0] == NOW
+    monkeypatch.setattr(settings, "environment", "production")
+    before = await accounts.load_account(test_session, user.id)
+    row = (await test_session.execute(select(Subscription))).scalar_one()
+    row.period_started_at, row.expires_at = NOW + timedelta(minutes=5), NOW + timedelta(days=2)
+    await test_session.commit()
+    after = await accounts.load_account(test_session, user.id)
+    assert before.period == after.period
+    assert after.period[0].day == 1
+    assert (after.plan.trips, after.plan.searches) == (trips, plans.STANDARD.searches)
+    assert after.until == NOW + timedelta(days=2)
+
+
+@pytest.mark.asyncio
+async def test_only_the_latest_test_buyers_get_in(test_session, monkeypatch):
+    await _switch_on(test_session)
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(plans, "TEST_PURCHASE_ACCOUNTS", 2)
+    oldest, second, latest = [await _tester(test_session, f"tester{n}@example.com", days_ago=3 - n) for n in range(3)]
+    over = await _tester(test_session, "over@example.com", ends_in=timedelta(days=-3))
+    payer = await _user(test_session, "payer@example.com")
+    await _subscribe(test_session, payer, ends_in=timedelta(days=9))
+    found = await accounts.load_accounts(test_session, [oldest, second, latest, over, payer])
+    assert [found[user.id].state for user in (oldest, second, latest, over, payer)] == [
+        "new", "subscribed", "subscribed", "ended", "subscribed",
+    ]  # fmt: skip
+    assert await accounts.running_subscriptions(test_session, oldest.id) == []
+    assert len(await accounts.running_subscriptions(test_session, latest.id)) == 1
+
+
 @pytest.mark.asyncio
 async def test_a_paid_subscription_wins_over_a_trial_that_ends_later(test_session):
     await _switch_on(test_session)

@@ -19,7 +19,7 @@ import hashlib
 import hmac
 import uuid
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -76,9 +76,39 @@ def _month(now: datetime) -> tuple[datetime, datetime]:
     return start, (start + timedelta(days=32)).replace(day=1)
 
 
-def _counts(subscription: Subscription) -> bool:
-    """Stripe test purchases open nothing in production. Apple's do: its reviewers and TestFlight buy that way."""
-    return not (subscription.sandbox and subscription.store == "stripe" and settings.is_production)
+def _test_purchase(subscription: Subscription) -> bool:
+    """Whether nobody paid for it, on the server where everyone else does."""
+    return subscription.sandbox and settings.is_production
+
+
+def _over_before() -> datetime:
+    """A subscription that ended before this opens nothing, confirmed or not."""
+    return datetime.now(UTC) - timedelta(hours=plans.UNCONFIRMED_HOURS)
+
+
+async def tester_accounts(session: AsyncSession) -> list[uuid.UUID]:
+    """The accounts that Apple's test purchases may open in production, the latest buyers first.
+
+    One more buyer closes the oldest, not the new one: that may be Apple's reviewer.
+    """
+    rows = await session.execute(
+        select(Subscription.user_id)
+        .where(Subscription.sandbox, Subscription.store == "app_store", Subscription.expires_at > _over_before())
+        .order_by(Subscription.period_started_at.desc(), Subscription.user_id)
+        .limit(plans.TEST_PURCHASE_ACCOUNTS)
+    )
+    return list(rows.scalars())
+
+
+async def _counted(session: AsyncSession, rows: Iterable[Subscription]) -> list[Subscription]:
+    """Those that may open the app. In production no Stripe test purchase does, and Apple's only for a few accounts."""
+    found = [row for row in rows if not (_test_purchase(row) and row.store == "stripe")]
+    # An ended one stays, so that its owner reads as "ended" and not as new.
+    testers = [row for row in found if _test_purchase(row) and as_utc(row.expires_at) > _over_before()]
+    if not testers:
+        return found
+    allowed = await tester_accounts(session)
+    return [row for row in found if row not in testers or row.user_id in allowed]
 
 
 def paid_until(subscription: Subscription, now: datetime) -> datetime:
@@ -101,7 +131,12 @@ def account_of(user: User, subscription: Subscription | None, *, on: bool, now: 
     # A free account that starts a trial keeps the larger limits it has.
     if subscription is not None and until is not None and now < until and not (user.free_access and subscription.is_trial):
         state, plan = ("trial", plans.TRIAL) if subscription.is_trial else ("subscribed", plans.STANDARD)
-        return Account(user.id, state, plan, (as_utc(subscription.period_started_at), until), until, subscription)
+        period = as_utc(subscription.period_started_at), until
+        if _test_purchase(subscription):
+            # Apple renews these every few minutes, or every day on TestFlight. Each renewal must not be a new allowance.
+            period = _month(now)
+            plan = replace(plan, searches=plans.STANDARD.searches, chat_usd=plans.STANDARD.chat_usd)
+        return Account(user.id, state, plan, period, until, subscription)
     if user.free_access:
         return Account(user.id, "free", plans.STANDARD, _month(now), subscription=subscription)
     return Account(user.id, "new" if subscription is None else "ended", None, until=until, subscription=subscription)
@@ -120,7 +155,7 @@ async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uu
             until = paid_until(row, now)
             return not row.is_trial and until > now, until > now, row.payment_failed_at is not None, until
 
-        ordered = sorted(filter(_counts, rows.scalars()), key=rank)
+        ordered = sorted(await _counted(session, rows.scalars()), key=rank)
         found = {row.user_id: row for row in ordered}
     return {user.id: account_of(user, found.get(user.id), on=on, now=now) for user in users}
 
@@ -132,7 +167,7 @@ async def running_subscriptions(session: AsyncSession, user_id: uuid.UUID) -> li
     """
     now = datetime.now(UTC)
     rows = await session.execute(select(Subscription).where(Subscription.user_id == user_id))
-    counted = [row for row in rows.scalars() if _counts(row)]
+    counted = await _counted(session, rows.scalars())
     if not any(paid_until(row, now) > now for row in counted):
         return []
     running = [row for row in counted if paid_until(row, now) > now or row.payment_failed_at is not None]
