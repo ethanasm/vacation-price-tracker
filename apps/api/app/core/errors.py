@@ -160,7 +160,7 @@ class PaymentToFix(ConflictError):
 
 
 class NotSoldHere(ConflictError):
-    """The website doesn't sell in the visitor's country (plans.WEB_COUNTRIES)."""
+    """The website doesn't sell in the visitor's country (plans.sold_in)."""
 
     type = problem_type("not-sold-here")
     detail = "Not sold on our website in your country yet."
