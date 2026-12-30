@@ -7,6 +7,7 @@ from typing import Any
 from app.core.admission import may_use_app
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
+from app.core.schedules import check_to_come
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
@@ -148,8 +149,15 @@ async def get_trips_to_retry() -> list[str]:
     A check that ran and found the picked flights unlisted, or sold only at
     fares the trip leaves out, did not fail. Neither did one whose flights are
     not priced because the ``multi_city_trips`` flag is off: another would say the same.
+
+    None before the day's check: a retry that starts late, after midnight UTC,
+    would otherwise find no check yet and check every trip.
     """
-    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    now = datetime.now(UTC)
+    if check_to_come(now):
+        logger.info("Skipping a late retry: today's check covers it", extra={"event": "trips.retry.too_late"})
+        return []
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     async with AsyncSessionLocal() as session:
         rows = (
             await session.execute(

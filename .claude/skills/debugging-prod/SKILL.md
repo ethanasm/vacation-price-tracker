@@ -131,7 +131,7 @@ frontend. Look for:
 - The failed **activity** (usually `price_ticket_activity` or
   `fetch_hotels_activity`) — its stack trace + whether Temporal is still retrying.
 - SearchApi failures (`searchapi.request.failed` in Axiom): the other side is still
-  saved, and `RetryFailedChecksWorkflow` checks the trip again at 10:00 and 16:00 UTC.
+  saved, and `RetryFailedChecksWorkflow` checks the trip again at 9 AM and 3 PM Pacific.
 
 ### 4. Langfuse — LLM/MCP traces
 

@@ -43,7 +43,7 @@ export interface TripSummary {
 
 /**
  * Prices refresh daily, so an active trip with no refresh for longer than a
- * day (plus slack for the run itself) is stuck. A failing nightly refresh
+ * day (plus slack for the run itself) is stuck. A failing daily refresh
  * leaves the trip ACTIVE, so this is the only signal the list has.
  */
 const STALE_AFTER_MS = 26 * 60 * 60 * 1000;

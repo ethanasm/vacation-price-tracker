@@ -240,8 +240,8 @@ async def _check_spend_yesterday(now: datetime) -> CheckResult:
 async def _check_groq_yesterday(now: datetime) -> CheckResult:
     """Yesterday's Groq spend against the whole app's daily limit.
 
-    Yesterday, not today: this runs just after the UTC day starts, so today's
-    use says nothing about a pause later in the day. Near the limit the next
+    Yesterday, not today: this runs partway through the UTC day, so today's
+    use says nothing about a pause later in it. Near the limit the next
     call no longer fits, so a high figure means the assistant was, or nearly
     was, paused for everyone.
     """

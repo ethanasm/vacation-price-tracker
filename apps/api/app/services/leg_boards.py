@@ -39,8 +39,8 @@ CHECK_START_SECONDS = 15
 # The longest a check of a change is waited for.
 CHECK_LIMIT_SECONDS = 600
 # How long a looked-up fare stands on a list. The sweep looks up most of them once a day, minutes
-# after the daily check; the spare hour covers the gap until the next one.
-KNOWN_FARE_AGE = timedelta(hours=25)
+# after the daily check; the spare hours cover the gap until the next one, which is an hour longer when the clocks go back.
+KNOWN_FARE_AGE = timedelta(hours=26)
 
 _KNOWN_STATUSES = frozenset({"ok", "pick_not_found", "no_fare", "failed", "paused"})
 
