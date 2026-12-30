@@ -80,7 +80,7 @@ async def _existing_response(cache_key: str, request_hash: str) -> Response | No
 
 
 async def idempotency_middleware(request: Request, call_next):
-    """Return cached response for duplicate idempotency keys."""
+    """Repeat the first success for a duplicate idempotency key."""
     if request.method not in IDEMPOTENT_METHODS:
         return await call_next(request)
 
@@ -112,7 +112,16 @@ async def idempotency_middleware(request: Request, call_next):
             return existing_response
         return _conflict_response("Idempotency key already used")
 
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        await redis_client.delete(cache_key)
+        raise
+    # Only a success is repeated. The clients renew an expired session and send
+    # the same key again, which must not get the first 401 back.
+    if not 200 <= response.status_code < 300:
+        await redis_client.delete(cache_key)
+        return response
     response_body = b"".join([chunk async for chunk in response.body_iterator])
 
     payload = {

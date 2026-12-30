@@ -46,7 +46,8 @@ the SQLite test DB.
   `messages`. Composite unique index on `(user_id, trip_name)` blocks duplicate
   trips.
 - **Idempotency** keys (`X-Idempotency-Key` on `POST /v1/trips`) live in **Redis**
-  with a 24h TTL — not in Postgres. Same for the per-IP admin-SQL rate limiter.
+  with a 24h TTL — not in Postgres. Only a success is kept: the clients renew an
+  expired session and resend with the same key. Same for the per-IP admin-SQL rate limiter.
 - Migrations: `pnpm db:migrate` (= `alembic upgrade head`), `pnpm db:migrate:new "<msg>"`
   to autogenerate, `pnpm db:migrate:status` for current revision. `env.py` reads
   `DATABASE_URL`.

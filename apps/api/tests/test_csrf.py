@@ -5,7 +5,6 @@ import re
 import pytest
 from app.core.constants import CookieNames, HeaderNames
 from app.main import app
-from app.middleware import idempotency
 from app.middleware.csrf import SAFE_METHODS, _is_csrf_exempt
 
 EXEMPT = {
@@ -56,21 +55,7 @@ def test_a_token_that_does_not_match_the_cookie_is_a_403(client):
     assert client.post("/v1/auth/logout", headers={HeaderNames.CSRF_TOKEN: "forged"}).status_code == 403
 
 
-def test_a_refusal_is_not_kept_for_the_idempotency_key(client, mock_redis, monkeypatch):
-    """Otherwise trying again with a token would get the same 403 for a day."""
-    kept: dict[str, str] = {}
-
-    async def keep(key, value, ex=None, nx=False):
-        if nx and key in kept:
-            return None
-        kept[key] = value
-        return True
-
-    mock_redis.get.side_effect = kept.get
-    mock_redis.set.side_effect = keep
-    monkeypatch.setattr(idempotency, "redis_client", mock_redis)
-    headers = {"X-Idempotency-Key": "key-1"}
-    assert client.post("/v1/trips", json={}, headers=headers).status_code == 403
-    client.cookies.set(CookieNames.CSRF_TOKEN, "real")
-    again = client.post("/v1/trips", json={}, headers=headers | {HeaderNames.CSRF_TOKEN: "real"})
-    assert again.status_code == 401
+def test_a_refusal_is_not_kept_for_the_idempotency_key(client, idempotency_store):
+    """The key is untouched, so trying again with a token gets a fresh answer."""
+    assert client.post("/v1/trips", json={}, headers={"X-Idempotency-Key": "key-1"}).status_code == 403
+    assert idempotency_store == {}

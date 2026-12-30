@@ -2393,3 +2393,31 @@ def test_offer_stops_counts_the_return_leg_on_every_provider():
     assert trips_module._round_trip_stops(0, [], {"stops": None}) == 0
     # A JSON boolean is not a stop count.
     assert trips_module._round_trip_stops(0, [], {"stops": True}) == 0
+
+
+@pytest.mark.asyncio
+async def test_the_same_key_works_again_once_the_session_is_renewed(
+    client_with_csrf, test_session, mock_redis, idempotency_store, monkeypatch
+):
+    """The clients renew an expired session and resend. The retry used to get the 401 back for a day."""
+    monkeypatch.setattr(trips_module, "redis_client", mock_redis)
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock())
+    payload = _build_trip_payload()
+    assert _create_trip(client_with_csrf, payload, "renewed").status_code == 401
+    assert idempotency_store == {}
+
+    _authorize_client(client_with_csrf, await _create_user(test_session, email="renewed@example.com"))
+    created = _create_trip(client_with_csrf, payload, "renewed")
+    assert created.status_code == 201
+    # A success is still repeated, not done twice.
+    repeated = _create_trip(client_with_csrf, payload, "renewed")
+    assert (repeated.status_code, repeated.json()) == (201, created.json())
+
+
+@pytest.mark.asyncio
+async def test_a_crash_frees_the_key(client_with_csrf, test_session, idempotency_store, monkeypatch):
+    _authorize_client(client_with_csrf, await _create_user(test_session, email="crash@example.com"))
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock(side_effect=RuntimeError))
+    with pytest.raises(RuntimeError):
+        _create_trip(client_with_csrf, _build_trip_payload(), "crash")
+    assert idempotency_store == {}

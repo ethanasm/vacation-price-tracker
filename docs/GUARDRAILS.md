@@ -53,7 +53,7 @@ Defense-in-depth (`apps/api/app/routers/admin.py`, `core/admin_query.py`):
 
 | Gate | Where | Behaviour |
 |------|-------|-----------|
-| Trip creation idempotency | `apps/api/app/middleware/idempotency.py` | `X-Idempotency-Key` required for `POST /v1/trips`; stored in Redis with a 24h TTL (at-least-once safe). |
+| Trip creation idempotency | `apps/api/app/middleware/idempotency.py` | `X-Idempotency-Key` required for `POST /v1/trips`; stored in Redis with a 24h TTL (at-least-once safe). Only a success is kept, so a failed request can be sent again. |
 | Account cap | `apps/api/app/core/admission.py` | `MAX_USERS` (default 25) accounts may use the app. New sign-ups past it are refused; existing accounts keep working. Before lowering it, check seats used in Settings > Users and keep it at or above that number: the backstops below are sized from it, so extra accounts would share a budget meant for fewer. |
 | Per-user spend cap | `apps/api/app/core/spend.py` | One user costs at most `USER_DAILY_USD_CAP` (default $0.50) per UTC day across paid APIs. Refused when Redis is down. Accounts in `COST_CAP_EXEMPT_EMAILS` skip it. |
 | Whole-app Groq limit | `apps/api/app/core/spend.py` | Everyone together may spend `GROQ_DAILY_USD_LIMIT` (default $0.50) on Groq per UTC day, exempt accounts included. Past it the assistant is paused for everyone until midnight UTC and the insights summary uses fixed text. Prices keep updating. It keeps a month inside Groq's own limit, which is shared with Showbook and stops AI in both apps when it runs out. Refused when Redis is down. |

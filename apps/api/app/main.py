@@ -127,7 +127,7 @@ app = FastAPI(
 )
 
 app.middleware("http")(idempotency_middleware)
-# Outside idempotency, which would keep the refusal and repeat it for that key.
+# Outside idempotency, so a refused request never touches its key.
 app.middleware("http")(csrf_middleware)
 app.middleware("http")(rate_limit_middleware)
 
