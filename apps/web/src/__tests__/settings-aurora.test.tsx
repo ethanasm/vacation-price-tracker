@@ -12,7 +12,12 @@ jest.mock("@/context/AuthContext", () => ({
     refreshUser: jest.fn(),
   }),
 }));
-jest.mock("@/lib/api", () => ({ api: { users: { updatePreferences: jest.fn() } } }));
+jest.mock("@/lib/api", () => ({
+  api: {
+    auth: { options: jest.fn().mockResolvedValue({ apple: false }) },
+    users: { updatePreferences: jest.fn() },
+  },
+}));
 
 describe("Settings (Aurora)", () => {
   it("shows the Email toggle (on), no SMS option, and no Trip members section", () => {

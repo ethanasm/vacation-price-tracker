@@ -29,6 +29,10 @@ CSRF_EXEMPT_PREFIXES = (
     # session, so the double-submit-cookie CSRF defense does not apply.
     "/v1/auth/mobile-token",
     "/v1/auth/refresh",
+    "/v1/auth/apple/mobile-token",
+    "/v1/auth/new-account/mobile",
+    # Apple's form post. Its own state cookie proves this browser started it.
+    "/v1/auth/apple/callback",
 )
 
 

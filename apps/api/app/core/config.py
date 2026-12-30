@@ -26,6 +26,14 @@ class Settings(BaseSettings):
     google_client_id: str
     google_client_secret: str
 
+    # Sign in with Apple. Off, with the button hidden, until the first three are
+    # set. apple_private_key is the .p8 file as one line: base64 -w0 AuthKey_X.p8
+    apple_team_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key: str = ""
+    apple_web_client_id: str = "me.ethanasm.vacation-price-tracker.web"
+    apple_app_client_id: str = "me.ethanasm.vacation-price-tracker"
+
     # Signing key for the short-lived OAuth `state`/`nonce` session cookie.
     # Falls back to `secret_key` when unset so existing deployments keep working,
     # but set it in prod: it keeps the OAuth store from sharing a key with the

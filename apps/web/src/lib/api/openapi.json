@@ -27,20 +27,349 @@
         }
       }
     },
-    "/v1/auth/google/start": {
+    "/v1/auth/options": {
       "get": {
         "tags": [
           "auth"
         ],
-        "summary": "Start Google Auth",
-        "description": "Redirects the user to Google for authentication.",
-        "operationId": "start_google_auth_v1_auth_google_start_get",
+        "summary": "Sign In Options",
+        "description": "What the sign-in screens may show. Needs no sign-in.",
+        "operationId": "sign_in_options_v1_auth_options_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInOptions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/apple/start": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start Apple Auth",
+        "description": "Go to Apple's sign-in page. ``connect`` and ``join`` are as for Google.",
+        "operationId": "start_apple_auth_v1_auth_apple_start_get",
+        "parameters": [
+          {
+            "name": "connect",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Connect"
+            }
+          },
+          {
+            "name": "join",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Join"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/apple/callback": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Apple Auth Callback",
+        "description": "Apple's answer, posted by the browser.",
+        "operationId": "apple_auth_callback_v1_auth_apple_callback_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/apple/mobile-token": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Apple Mobile Token",
+        "description": "Exchange the app's one-time code for the same JWT pair Google sign-in gives.",
+        "operationId": "apple_mobile_token_v1_auth_apple_mobile_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileTokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/apple/connect": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Connect Apple",
+        "description": "Add Apple to the signed-in account, from the app.",
+        "operationId": "connect_apple_v1_auth_apple_connect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/new-account": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "New Account",
+        "description": "What the website's question is about. 404 once it is answered or too old.",
+        "operationId": "new_account_v1_auth_new_account_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewAccountInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create Account Web",
+        "description": "Create it, and sign the browser in.",
+        "operationId": "create_account_web_v1_auth_new_account_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/auth/new-account/mobile": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create Account Mobile",
+        "description": "Create it, for the app.",
+        "operationId": "create_account_mobile_v1_auth_new_account_mobile_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileTokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/join": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Join Account",
+        "description": "Connect the sign-in the app was asked about to the account the person then opened.\n\n``sign_in_methods`` in the answer says whether it worked.",
+        "operationId": "join_account_v1_auth_join_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/google/start": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start Google Auth",
+        "description": "Redirects the user to Google for authentication.\n\n``connect`` adds Google to the signed-in account. ``join`` opens an existing\naccount and connects the sign-in the person was just asked about.",
+        "operationId": "start_google_auth_v1_auth_google_start_get",
+        "parameters": [
+          {
+            "name": "connect",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Connect"
+            }
+          },
+          {
+            "name": "join",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Join"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -206,6 +535,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/google/connect": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Connect Google",
+        "description": "Add Google to the signed-in account, from the app.",
+        "operationId": "connect_google_v1_auth_google_connect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MobileTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1982,6 +2353,20 @@
         "title": "AlertAdjustment",
         "description": "How the trip's alert applies now that a side is bought.\n\nDerived at read time; the stored ``notification_prefs`` are unchanged. A\n``threshold_type`` of None means the alert is off. ``reason`` is display\ncopy, rendered verbatim."
       },
+      "AppleCodeRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "AppleCodeRequest",
+        "description": "The one-time code from the iPhone's sign-in sheet."
+      },
       "BookingOption": {
         "properties": {
           "seller": {
@@ -3347,6 +3732,11 @@
           "id_token": {
             "type": "string",
             "title": "Id Token"
+          },
+          "ask_new": {
+            "type": "boolean",
+            "title": "Ask New",
+            "default": false
           }
         },
         "type": "object",
@@ -3378,6 +3768,36 @@
         ],
         "title": "MobileTokenResponse",
         "description": "The JWT pair + user, returned in the BODY (never Set-Cookie) for mobile."
+      },
+      "NewAccountInfo": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google",
+              "apple"
+            ],
+            "title": "Provider"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "email"
+        ],
+        "title": "NewAccountInfo",
+        "description": "The sign-in the person is being asked about."
       },
       "NotificationPrefs-Input": {
         "properties": {
@@ -4208,6 +4628,20 @@
         "title": "SideInsight",
         "description": "The buy-now-or-wait verdict for a trip's total, or for one side of it."
       },
+      "SignInOptions": {
+        "properties": {
+          "apple": {
+            "type": "boolean",
+            "title": "Apple"
+          }
+        },
+        "type": "object",
+        "required": [
+          "apple"
+        ],
+        "title": "SignInOptions",
+        "description": "Ways to sign in besides Google."
+      },
       "SparkPoint": {
         "properties": {
           "day": {
@@ -4336,6 +4770,19 @@
         ],
         "title": "TicketFare",
         "description": "The fare a ticket is priced at."
+      },
+      "TicketRequest": {
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "title": "Ticket"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket"
+        ],
+        "title": "TicketRequest"
       },
       "TripCreate": {
         "properties": {
@@ -5620,6 +6067,18 @@
             "type": "boolean",
             "title": "Is Admin",
             "default": false
+          },
+          "sign_in_methods": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "google",
+                "apple"
+              ]
+            },
+            "type": "array",
+            "title": "Sign In Methods",
+            "default": []
           }
         },
         "type": "object",

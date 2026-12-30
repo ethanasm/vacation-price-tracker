@@ -16,6 +16,10 @@ import type { components, operations } from "./types";
 // User
 export type UserResponse = components["schemas"]["UserResponse"];
 
+// Sign-in
+export type SignInOptions = components["schemas"]["SignInOptions"];
+export type NewAccountInfo = components["schemas"]["NewAccountInfo"];
+
 // Feature flags (admin users)
 export type FeatureFlagItem = components["schemas"]["FeatureFlagItem"];
 export type FeatureFlagsResponse = components["schemas"]["FeatureFlagsResponse"];

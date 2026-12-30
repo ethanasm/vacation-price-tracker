@@ -5,7 +5,7 @@ import { StatusScreen } from "../../components/status-screen";
 
 const DENIED = {
   title: "Access denied",
-  text: "This Google account isn't on the allowlist. If you think it should be, reach out to the owner.",
+  text: "This account isn't on the allowlist. If you think it should be, reach out to the owner.",
 };
 
 const FULL = {
@@ -18,10 +18,16 @@ const NOT_APPROVED = {
   text: "This account is waiting for approval or has been turned off. Reach out to the owner.",
 };
 
+const IN_USE = {
+  title: "That account uses another sign-in",
+  text: "An account with this email address already uses a different sign-in. Go back and use the one you signed up with.",
+};
+
 /** Copy per `?reason=`; anything else is the allowlist denial. */
 function copyFor(reason: unknown): { title: string; text: string } {
   if (reason === "full") return FULL;
   if (reason === "approval") return NOT_APPROVED;
+  if (reason === "in-use") return IN_USE;
   return DENIED;
 }
 
@@ -31,7 +37,8 @@ function copyFor(reason: unknown): { title: string; text: string } {
  * account isn't on the AUTH_ALLOWED_EMAILS / AUTH_ALLOWED_DOMAINS allowlist,
  * with `?reason=full` when the sign-up seat cap is reached, and with
  * `?reason=approval` when the account is waiting for approval or was turned
- * off by an admin.
+ * off by an admin, and with `?reason=in-use` when the email belongs to an account
+ * that a different Google or Apple sign-in opens.
  */
 export default async function AccessDeniedPage({
   searchParams,

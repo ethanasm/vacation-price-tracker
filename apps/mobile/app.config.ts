@@ -148,6 +148,8 @@ const config: ExpoConfig = {
 		"expo-router",
 		"expo-font",
 		"expo-secure-store",
+		// iOS only: adds the Sign in with Apple entitlement.
+		"expo-apple-authentication",
 		"expo-notifications",
 		[
 			"expo-splash-screen",

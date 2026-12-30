@@ -30,7 +30,7 @@ flowchart LR
 ### 1.2 API (FastAPI)
 
 - Owns the database schema and its Alembic migrations.
-- **Sign-in:** Google OAuth 2.0 only. Web sessions are JWTs in HTTP-only cookies, and mobile sends a bearer token.
+- **Sign-in:** Google or Apple, no local passwords. One account can have both. Web sessions are JWTs in HTTP-only cookies, and mobile sends a bearer token.
 - **Assistant:** Groq runs the chat. Tool calls go through `services/mcp_router.py`, which checks the arguments against each tool's schema and runs the tool as the signed-in user.
 - Starts Temporal workflows for refreshes and new trips.
 - Errors are RFC 7807 Problem Details JSON.

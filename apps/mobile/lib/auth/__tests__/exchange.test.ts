@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeSignInError, exchangeGoogleIdTokenForSession } from '../exchange';
+import {
+  NoAccountYet,
+  createAccount,
+  describeSignInError,
+  exchangeAppleCodeForSession,
+  exchangeGoogleIdTokenForSession,
+  fetchAppleEnabled,
+  joinAccount,
+  requestAppleCode,
+  requestGoogleIdToken,
+} from '../exchange';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -28,7 +38,7 @@ test('posts the Google id_token and returns the parsed session', async () => {
     },
   });
   assert.equal(seenUrl, 'https://api.test/v1/auth/mobile-token');
-  assert.deepEqual(JSON.parse(seenBody), { id_token: 'google-id-token' });
+  assert.deepEqual(JSON.parse(seenBody), { id_token: 'google-id-token', ask_new: true });
   assert.equal(session.accessToken, 'access-jwt');
   assert.equal(session.refreshToken, 'refresh-jwt');
   assert.equal(session.user.id, 'u1');
@@ -117,4 +127,91 @@ test('describeSignInError has its own copy for full sign-ups and for an allowlis
     'Access denied. Contact the admin to be added to the allowlist.',
   );
   assert.notEqual(describeSignInError(new Error('signups_full')), describeSignInError(new Error('access_denied')));
+});
+
+const api = { apiUrl: 'https://api.test/' };
+
+test('Apple codes and answered questions go to their own endpoints', async () => {
+  const seen: Array<[string, unknown]> = [];
+  const fetchImpl: typeof fetch = async (url, init) => {
+    seen.push([String(url), JSON.parse(String(init?.body))]);
+    return jsonResponse(okBody);
+  };
+  assert.equal((await exchangeAppleCodeForSession({ ...api, code: 'c', fetchImpl })).user.id, 'u1');
+  assert.equal((await createAccount({ ...api, ticket: 't', fetchImpl })).user.id, 'u1');
+  assert.deepEqual(seen, [
+    ['https://api.test/v1/auth/apple/mobile-token', { code: 'c' }],
+    ['https://api.test/v1/auth/new-account/mobile', { ticket: 't' }],
+  ]);
+  const refused: typeof fetch = async () => jsonResponse({}, 401);
+  await assert.rejects(exchangeAppleCodeForSession({ ...api, code: 'c', fetchImpl: refused }), /apple_error/);
+  await assert.rejects(createAccount({ ...api, ticket: 't', fetchImpl: refused }), /sign_in_expired/);
+});
+
+test('a sign-in no account uses is a question, not a failure', async () => {
+  const problem = { type: 'https://x/problems/no-account-yet', ticket: 't', provider: 'apple', email: null };
+  const ask = (body: unknown) =>
+    exchangeAppleCodeForSession({ ...api, code: 'c', fetchImpl: async () => jsonResponse(body, 409) });
+  await assert.rejects(ask(problem), (err: unknown) => {
+    assert.ok(err instanceof NoAccountYet);
+    assert.deepEqual([err.ticket, err.provider, err.email], ['t', 'apple', null]);
+    return true;
+  });
+  await assert.rejects(ask({ ...problem, email: 'a@b.com' }), { email: 'a@b.com' });
+  for (const broken of [{ ...problem, ticket: 1 }, { ...problem, provider: 'x' }, { type: 'other' }]) {
+    await assert.rejects(ask(broken), /access_denied/);
+  }
+  await assert.rejects(
+    exchangeAppleCodeForSession({
+      ...api,
+      code: 'c',
+      fetchImpl: async () => jsonResponse({ detail: 'sign_in_in_use' }, 403),
+    }),
+    /sign_in_in_use/,
+  );
+});
+
+test('joining says whether the other sign-in was connected', async () => {
+  const join = (fetchImpl: typeof fetch) =>
+    joinAccount({ ...api, ticket: 't', provider: 'apple', accessToken: 'jwt', fetchImpl });
+  assert.equal(
+    await join(async (_url, init) => {
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer jwt');
+      return jsonResponse({ sign_in_methods: ['google', 'apple'] });
+    }),
+    true,
+  );
+  assert.equal(await join(async () => jsonResponse({ sign_in_methods: ['google'] })), false);
+  assert.equal(await join(async () => jsonResponse({}, 500)), false);
+  assert.equal(await join(async () => Promise.reject(new Error('offline'))), false);
+});
+
+test('Apple is offered only when the server says so', async () => {
+  assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => jsonResponse({ apple: true }) }), true);
+  assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => jsonResponse({}, 404) }), false);
+  assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => Promise.reject(new Error('x')) }), false);
+});
+
+test("closing Apple's sheet is not an error", async () => {
+  assert.equal(await requestAppleCode(async () => ({ authorizationCode: 'c' })), 'c');
+  assert.equal(await requestAppleCode(async () => Promise.reject({ code: 'ERR_REQUEST_CANCELED' })), null);
+  await assert.rejects(requestAppleCode(async () => Promise.reject(new Error('x'))), /apple_error/);
+  await assert.rejects(requestAppleCode(async () => ({ authorizationCode: null })), /apple_error/);
+});
+
+test('the new sign-in errors have their own words', () => {
+  for (const code of ['sign_in_in_use', 'sign_in_expired', 'apple_error']) {
+    assert.doesNotMatch(describeSignInError(new Error(code)), /Google|check your connection/);
+  }
+});
+
+test("waiting for Google's token ends, whatever happened to it", async () => {
+  const page = (type: string) => async () => ({ type });
+  const never = new Promise<unknown>(() => undefined);
+  assert.equal(await requestGoogleIdToken(page('success'), Promise.resolve('id')), 'id');
+  assert.equal(await requestGoogleIdToken(page('cancel'), never), null);
+  assert.equal(await requestGoogleIdToken(page('dismiss'), never), null);
+  await assert.rejects(requestGoogleIdToken(page('locked'), never), /oauth_error/);
+  await assert.rejects(requestGoogleIdToken(page('success'), never, 5), /oauth_error/);
+  await assert.rejects(requestGoogleIdToken(page('success'), Promise.resolve('')), /invalid_response/);
 });

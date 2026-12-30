@@ -131,6 +131,19 @@ class SubscriptionRequired(ForbiddenError):
     detail = "Price Tracker needs a subscription. Any trips you made, and their price history, are saved."
 
 
+class NoAccountYet(ConflictError):
+    """A sign-in that matches no account. The app asks before making one (``app.services.sign_in``)."""
+
+    type = problem_type("no-account-yet")
+    detail = "There is no account for this sign-in yet."
+
+
+class SignInInUse(ConflictError):
+    """A Google or Apple account can't be connected to this one."""
+
+    type = problem_type("sign-in-in-use")
+
+
 class TripNotFound(NotFoundError):
     type = problem_type("trip-not-found")
     detail = "Trip not found."
