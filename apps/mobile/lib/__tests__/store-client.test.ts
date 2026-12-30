@@ -5,7 +5,7 @@ import { unlock } from '../subscribe';
 
 const MONTHLY = {
   identifier: '$rc_monthly',
-  product: { identifier: 'vpt_monthly', priceString: '$4.99', introPrice: { price: 0 } },
+  product: { identifier: 'vpt_monthly', priceString: '$4.99', introPrice: { price: 0, periodUnit: 'WEEK', periodNumberOfUnits: 2 } },
 };
 
 function fake(over: Partial<PurchasesSdk> = {}) {
@@ -50,12 +50,12 @@ test('a failed change is tried again', async () => {
 test("the offer carries Apple's price, and a trial only when Apple is sure", async () => {
   const offer = await fake().store.monthly();
   assert.equal(offer?.price, '$4.99');
-  assert.equal(offer?.trial, true);
+  assert.equal(offer?.trialDays, 14);
   const unsure = fake({ checkTrialOrIntroductoryPriceEligibility: async () => ({ vpt_monthly: { status: 0 } }) });
-  assert.equal((await unsure.store.monthly())?.trial, false);
+  assert.equal((await unsure.store.monthly())?.trialDays, 0);
   const paid = { ...MONTHLY, product: { ...MONTHLY.product, introPrice: null } };
   const none = fake({ getOfferings: async () => ({ current: { monthly: paid } }) as never });
-  assert.equal((await none.store.monthly())?.trial, false);
+  assert.equal((await none.store.monthly())?.trialDays, 0);
   assert.equal(await fake({ getOfferings: async () => ({ current: null }) }).store.monthly(), null);
 });
 

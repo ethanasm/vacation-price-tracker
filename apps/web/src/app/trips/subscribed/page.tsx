@@ -43,8 +43,9 @@ export default function SubscribedPage() {
     let left = false;
     void paymentIsThrough(sessionId, () => left).then(async (through) => {
       if (left) return;
-      if (through) await refreshUser();
-      if (!left) setState(through ? "open" : "pending");
+      // Not "all set" until the app knows it too, or the next page would be the locked screen.
+      const open = through && (await refreshUser());
+      if (!left) setState(open ? "open" : "pending");
     });
     return () => {
       left = true;
@@ -86,7 +87,7 @@ export default function SubscribedPage() {
         text={
           state === "checking"
             ? "This takes a few seconds."
-            : "Stripe hasn't confirmed your payment to us yet. Your trips open as soon as it does. Don't pay again."
+            : "We couldn't confirm your payment yet. Your trips open as soon as we can. Don't pay again."
         }
         actions={state === "pending" ? <Button onClick={askAgain}>Check again</Button> : undefined}
       />

@@ -1,4 +1,4 @@
-import { deletionNote, offer, planDate, showsPlan, subscriptionText, usd, type Plan } from "../../lib/plan";
+import { deletionNote, offer, paysTwice, planDate, showsPlan, subscriptionText, unpaidStore, usd, type Plan } from "../../lib/plan";
 
 const NOW = Date.parse("2026-12-30T18:00:00Z");
 const DATES = { locale: "en-US", timeZone: "UTC" };
@@ -61,8 +61,13 @@ describe("offer", () => {
     expect(text.terms[0].what).toContain("$4.99");
   });
 
+  it("tells Apple's customers to cancel a day earlier", () => {
+    expect(offer(PLAN, NOW, DATES).terms[1].what).toContain("unless you cancel before then");
+    expect(offer(PLAN, NOW, { ...DATES, apple: true }).terms[1].what).toContain("at least 24 hours before");
+  });
+
   it("uses the store's own price and trial when given", () => {
-    const text = offer(PLAN, NOW, { ...DATES, price: "4,99 €", trial: false });
+    const text = offer(PLAN, NOW, { ...DATES, price: "4,99 €", trialDays: 0 });
     expect(text.button).toBe("Subscribe");
     expect(text.terms[0].what).toBe("4,99 € for the first month.");
   });
@@ -86,6 +91,30 @@ it("leaves out a price only the store knows", () => {
   expect(detail({ is_trial: true })).toBe(
     "Free until January 13, 2027. Then you pay monthly, unless you cancel before then.",
   );
+  expect(detail({ is_trial: true, store: "app_store" })).toContain("unless you cancel at least 24 hours before.");
+});
+
+describe("a failed first payment", () => {
+  const unpaid: Plan = { ...PLAN, state: "ended", payment_failed: true, store: "app_store" };
+
+  it("leaves a subscription to manage", () => {
+    expect(unpaidStore(unpaid)).toBe("app_store");
+    expect(unpaidStore({ ...unpaid, subscriptions: [RUNNING] })).toBeNull();
+    expect(unpaidStore({ ...unpaid, payment_failed: false })).toBeNull();
+  });
+
+  it("is mentioned before deleting the account", () => {
+    expect(deletionNote(unpaid)).toContain("Apple keeps charging you");
+    expect(deletionNote({ ...unpaid, store: "stripe" })).toBe("This also cancels your subscription.");
+  });
+});
+
+it("does not ask to cancel what is cancelled already", () => {
+  const apple = { ...RUNNING, store: "app_store" as const };
+  expect(paysTwice({ ...PLAN, subscriptions: [RUNNING, apple] })).toBe(true);
+  expect(paysTwice({ ...PLAN, subscriptions: [RUNNING, { ...apple, will_renew: false }] })).toBe(false);
+  expect(paysTwice({ ...PLAN, subscriptions: [apple, apple] })).toBe(false);
+  expect(deletionNote({ ...PLAN, subscriptions: [{ ...apple, will_renew: false }] })).toBeNull();
 });
 
 describe("showsPlan", () => {
@@ -101,6 +130,7 @@ describe("showsPlan", () => {
 describe("deletionNote", () => {
   it("warns that Apple keeps charging, and that a web subscription ends", () => {
     expect(deletionNote(null)).toBeNull();
+    expect(deletionNote(null, true)).toContain("cancel that with Apple first");
     expect(deletionNote(PLAN)).toBeNull();
     expect(deletionNote({ ...PLAN, subscriptions: [RUNNING] })).toContain("cancels your subscription");
     expect(deletionNote({ ...PLAN, subscriptions: [RUNNING, { ...RUNNING, store: "app_store" }] })).toContain(

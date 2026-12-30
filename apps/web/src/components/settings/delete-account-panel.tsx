@@ -29,11 +29,14 @@ export const DELETE_CONFIRMATION = "DELETE";
  * Settings "Delete account" control. Deleting is permanent, so the dialog only
  * arms its button once the user has typed the confirmation word.
  */
-export function DeleteAccountPanel({ plan = null }: Readonly<{ plan?: Plan | null }>) {
+export function DeleteAccountPanel({
+  plan = null,
+  planFailed = false,
+}: Readonly<{ plan?: Plan | null; planFailed?: boolean }>) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const note = deletionNote(plan);
+  const note = deletionNote(plan, planFailed);
   const armed = typed.trim() === DELETE_CONFIRMATION;
 
   const handleOpenChange = (next: boolean) => {

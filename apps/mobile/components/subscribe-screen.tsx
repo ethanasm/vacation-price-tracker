@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import { store } from '@/lib/store';
 import type { StoreOffer } from '@/lib/store-client';
 import { unlock, UNLOCK_WAITS } from '@/lib/subscribe';
 import { useTheme } from '@/lib/theme';
+import { useFreshPlanOnReturn } from '@/lib/use-app-return';
 import { AuroraCard, Button, SignBand } from './aurora';
 import { usePushRegistration } from './push-registration';
 
@@ -54,9 +55,8 @@ function closedText(plan: Plan): string | null {
 }
 
 /** The price, when it is charged, and Apple's button. */
-function Buy({ plan, item, onBought }: { plan: Plan; item: StoreOffer; onBought: () => Promise<void> }) {
-  const [now] = React.useState(() => Date.now());
-  const text = offer(plan, now, { price: item.price, trial: item.trial });
+function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: StoreOffer; onBought: () => Promise<void> }) {
+  const text = offer(plan, now, { price: item.price, trialDays: item.trialDays, apple: true });
   const buy = useMutation({
     mutationFn: async () => {
       const outcome = await item.buy();
@@ -95,8 +95,17 @@ function Buy({ plan, item, onBought }: { plan: Plan; item: StoreOffer; onBought:
 }
 
 /** What can be done about being locked, from the plan and Apple's store. */
-function OfferCard({ plan, userId, onBought }: { plan: Plan; userId: string; onBought: () => Promise<void> }) {
-  const [now] = React.useState(() => Date.now());
+function OfferCard({
+  plan,
+  now,
+  userId,
+  onBought,
+}: {
+  plan: Plan;
+  now: number;
+  userId: string;
+  onBought: () => Promise<void>;
+}) {
   const closed = closedText(plan);
   const failedAt = plan.payment_failed ? plan.store : null;
   const sells = closed === null && failedAt === null;
@@ -108,7 +117,7 @@ function OfferCard({ plan, userId, onBought }: { plan: Plan; userId: string; onB
     },
     enabled: sells,
   });
-  if (item.data) return <Buy plan={plan} item={item.data} onBought={onBought} />;
+  if (item.data) return <Buy plan={plan} now={now} item={item.data} onBought={onBought} />;
 
   if (sells) {
     // No price until Apple has said it: it differs by country.
@@ -121,7 +130,8 @@ function OfferCard({ plan, userId, onBought }: { plan: Plan; userId: string; onB
     );
   }
 
-  const text = offer(plan, now);
+  // No trial is offered where nothing is sold.
+  const text = offer(plan, now, { trialDays: 0 });
   let rest = <Body strong>{closed}</Body>;
   if (failedAt === 'app_store') {
     rest = (
@@ -160,15 +170,7 @@ export function SubscribeScreen(): React.JSX.Element {
   const plan = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
   const userId = user?.id;
 
-  // Paid on the website meanwhile, or cancelled in Apple's settings: look again on the way back.
-  React.useEffect(() => {
-    const seen = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
-      void queryClient.invalidateQueries({ queryKey: ['me'] });
-      void queryClient.invalidateQueries({ queryKey: ['plan'] });
-    });
-    return () => seen.remove();
-  }, [queryClient]);
+  const now = useFreshPlanOnReturn();
 
   /** Follow the account into the app once it is open. The gate in app/_layout.tsx does the rest. */
   const open = (me: CurrentUser): void => {
@@ -216,7 +218,7 @@ export function SubscribeScreen(): React.JSX.Element {
           <AuroraCard>
             <View style={styles.stack}>
               {plan.data && userId ? (
-                <OfferCard plan={plan.data} userId={userId} onBought={afterBuying} />
+                <OfferCard plan={plan.data} now={now} userId={userId} onBought={afterBuying} />
               ) : plan.isError ? (
                 <>
                   <Body>Your plan didn’t load.</Body>

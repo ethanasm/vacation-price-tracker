@@ -862,6 +862,24 @@ describe("useSSE", () => {
       });
     });
 
+    it("goes quiet for a locked account instead of signing it out", async () => {
+      const heard = jest.fn();
+      globalThis.addEventListener("vpt:locked", heard);
+      const answer = { ok: false, status: 403, json: async () => ({ type: "https://x/subscription-required" }) };
+      mockFetch.mockResolvedValue({ ...answer, clone: () => answer });
+      const onAuthError = jest.fn();
+      const { result } = renderHook(() => useSSE({ onAuthError }));
+      await act(async () => {
+        MockEventSource.getLatest()?.simulateError();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(heard).toHaveBeenCalled());
+      await waitFor(() => expect(result.current.connectionState).toBe("disconnected"));
+      expect(onAuthError).not.toHaveBeenCalled();
+      expect(result.current.error).toBeNull();
+      globalThis.removeEventListener("vpt:locked", heard);
+    });
+
     it("redirects to home page when auth check returns 401 and no onAuthError callback", async () => {
       mockFetch.mockResolvedValue({ ok: false, status: 401 });
 

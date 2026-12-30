@@ -149,8 +149,8 @@ export default function PrivacyPage() {
           <strong>RevenueCat (subscriptions).</strong> Tells us whether a subscription bought on
           the website or from Apple is running, so that one works in both places. It receives your
           account ID and the purchase, and, from the iPhone app&apos;s subscribe screen, basic
-          details about the phone such as its model, iOS version and country. It does not receive
-          your trips.
+          details about the phone such as its model, iOS version and country, and the identifier
+          Apple gives our app on that phone. It does not receive your trips.
         </li>
         <li>
           <strong>Resend (email).</strong> Sends price alerts to your email address. The email

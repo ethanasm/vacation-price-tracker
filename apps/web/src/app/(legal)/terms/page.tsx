@@ -62,8 +62,8 @@ export default function TermsPage() {
       <ul>
         <li>
           <strong>Free trial.</strong> You add a way to pay when the trial starts. Unless you
-          cancel before it ends, the first payment is taken that day. There is one trial per
-          person.
+          cancel before it ends, the first payment is taken that day. With Apple, cancel at least
+          24 hours before it ends. There is one trial per person.
         </li>
         <li>
           <strong>Renewal.</strong> A subscription renews every month at the price you agreed to

@@ -26,8 +26,8 @@ export type PurchaseOutcome = 'bought' | 'cancelled' | 'pending';
 export interface StoreOffer {
   /** A month's price in the person's own currency, as Apple writes it. */
   price: string;
-  /** Whether Apple gives this person the free trial. */
-  trial: boolean;
+  /** How long Apple's free trial is for this person, 0 for none. */
+  trialDays: number;
   buy(): Promise<PurchaseOutcome>;
 }
 
@@ -40,11 +40,15 @@ export interface Store {
   restore(): Promise<void>;
 }
 
-async function getsTrial(sdk: PurchasesSdk, product: PurchasesStoreProduct): Promise<boolean> {
-  if (product.introPrice?.price !== 0) return false;
+const DAYS_IN: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
+
+async function trialDays(sdk: PurchasesSdk, product: PurchasesStoreProduct): Promise<number> {
+  const intro = product.introPrice;
+  if (intro?.price !== 0) return 0;
   const answer = await sdk.checkTrialOrIntroductoryPriceEligibility([product.identifier]);
   // "Unknown" counts as no: never promise a free trial Apple may not give.
-  return answer[product.identifier]?.status === ELIGIBLE;
+  if (answer[product.identifier]?.status !== ELIGIBLE) return 0;
+  return intro.periodNumberOfUnits * (DAYS_IN[intro.periodUnit] ?? 0);
 }
 
 export function createStore(sdk: PurchasesSdk, apiKey: string): Store {
@@ -84,7 +88,7 @@ export function createStore(sdk: PurchasesSdk, apiKey: string): Store {
       await last;
       const item = (await sdk.getOfferings()).current?.monthly;
       if (!item) return null;
-      return { price: item.product.priceString, trial: await getsTrial(sdk, item.product), buy: () => buy(item) };
+      return { price: item.product.priceString, trialDays: await trialDays(sdk, item.product), buy: () => buy(item) };
     },
 
     async restore() {

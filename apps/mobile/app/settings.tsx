@@ -277,8 +277,8 @@ function DeleteAccountCard(): React.JSX.Element {
   const { signOut } = useAuth();
   const [confirming, setConfirming] = React.useState(false);
   const [typed, setTyped] = React.useState('');
-  const { data: plan } = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
-  const note = deletionNote(plan);
+  const { data: plan, isError } = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
+  const note = deletionNote(plan, isError);
 
   const mutation = useMutation({
     mutationFn: () => api.deleteAccount(),

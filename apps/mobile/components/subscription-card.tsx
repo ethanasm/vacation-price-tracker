@@ -5,8 +5,18 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useApiClient } from '@/lib/api/provider';
 import { CreditCard } from '@/lib/icons';
-import { APPLE_SUBSCRIPTIONS_URL, showsPlan, subscriptionText, usd } from '@/lib/plan';
+import {
+  APPLE_SUBSCRIPTIONS_URL,
+  paysTwice,
+  showsPlan,
+  subscriptionText,
+  UNPAID_DETAIL,
+  unpaidStore,
+  usd,
+  type Plan,
+} from '@/lib/plan';
 import { useTheme } from '@/lib/theme';
+import { useFreshPlanOnReturn } from '@/lib/use-app-return';
 import { AuroraCard, Button, Pictogram } from './aurora';
 
 /**
@@ -19,13 +29,81 @@ export function SubscriptionCard(): React.JSX.Element | null {
   const c = tokens.color;
   const api = useApiClient();
   const router = useRouter();
-  const [now] = React.useState(() => Date.now());
-  const { data: plan } = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
-  if (!showsPlan(plan)) return null;
+  const now = useFreshPlanOnReturn();
+  const { data: plan, isError, isFetching, refetch } = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
 
   const strong = { color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5, lineHeight: 20 };
   const muted = { color: c.muted, fontFamily: tokens.font[500], fontSize: 13.5, lineHeight: 19 };
-  const running = plan.subscriptions;
+
+  const row = (key: string, store: Plan['store'], title: string, detail: string) => (
+    <View key={key} style={styles.item}>
+      <Text style={strong}>{`${title} ${store === 'app_store' ? 'with Apple' : 'on the website'}`}</Text>
+      <Text style={muted}>{detail}</Text>
+      {store === 'app_store' ? (
+        <Button
+          label="Manage subscription"
+          variant="secondary"
+          onPress={() => {
+            Linking.openURL(APPLE_SUBSCRIPTIONS_URL).catch(() =>
+              Alert.alert('Could not open the page', APPLE_SUBSCRIPTIONS_URL),
+            );
+          }}
+          testID="settings-manage-subscription"
+        />
+      ) : (
+        <Text style={muted}>
+          {Platform.OS === 'ios'
+            ? 'You subscribed on the web. To change or cancel it, sign in on the website.'
+            : 'To change or cancel it, sign in on the website.'}
+        </Text>
+      )}
+    </View>
+  );
+
+  let body: React.ReactNode;
+  if (!plan && isError) {
+    body = (
+      <>
+        <Text style={muted}>This didn’t load.</Text>
+        <Button
+          label="Try again"
+          variant="secondary"
+          loading={isFetching}
+          onPress={() => void refetch()}
+          testID="settings-plan-retry"
+        />
+      </>
+    );
+  } else if (!showsPlan(plan)) {
+    return null;
+  } else {
+    const unpaid = unpaidStore(plan);
+    if (unpaid) {
+      body = row(unpaid, unpaid, 'Payment problem', UNPAID_DETAIL);
+    } else if (plan.subscriptions.length === 0) {
+      body = (
+        <>
+          <Text style={muted}>You don’t have a subscription.</Text>
+          <Button label="See the price" onPress={() => router.push('/subscribe')} testID="settings-see-price" />
+        </>
+      );
+    } else {
+      body = (
+        <>
+          {paysTwice(plan) ? (
+            <Text accessibilityRole="alert" style={strong}>
+              You’re paying twice: with Apple and on the website. One is enough for both, so cancel the other.
+            </Text>
+          ) : null}
+          {plan.subscriptions.map((found) => {
+            const price = found.store === 'app_store' ? null : usd(plan.price_usd);
+            const { title, detail } = subscriptionText(found, price, now);
+            return row(`${found.store} ${found.until}`, found.store, title, detail);
+          })}
+        </>
+      );
+    }
+  }
   return (
     <AuroraCard style={styles.card} testID="settings-subscription-card">
       <View style={styles.title}>
@@ -41,45 +119,7 @@ export function SubscriptionCard(): React.JSX.Element | null {
           Subscription
         </Text>
       </View>
-      {running.length > 1 ? (
-        <Text accessibilityRole="alert" style={strong}>
-          You’re paying twice: with Apple and on the website. One is enough for both, so cancel the other.
-        </Text>
-      ) : null}
-      {running.length === 0 ? (
-        <>
-          <Text style={muted}>You don’t have a subscription.</Text>
-          <Button label="See the price" onPress={() => router.push('/subscribe')} testID="settings-see-price" />
-        </>
-      ) : null}
-      {running.map((subscription) => {
-        const apple = subscription.store === 'app_store';
-        const { title, detail } = subscriptionText(subscription, apple ? null : usd(plan.price_usd), now);
-        return (
-          <View key={subscription.store} style={styles.item}>
-            <Text style={strong}>{`${title} ${apple ? 'with Apple' : 'on the website'}`}</Text>
-            <Text style={muted}>{detail}</Text>
-            {apple ? (
-              <Button
-                label="Manage subscription"
-                variant="secondary"
-                onPress={() => {
-                  Linking.openURL(APPLE_SUBSCRIPTIONS_URL).catch(() =>
-                    Alert.alert('Could not open the page', APPLE_SUBSCRIPTIONS_URL),
-                  );
-                }}
-                testID="settings-manage-subscription"
-              />
-            ) : (
-              <Text style={muted}>
-                {Platform.OS === 'ios'
-                  ? 'You subscribed on the web. To change or cancel it, sign in on the website.'
-                  : 'To change or cancel it, sign in on the website.'}
-              </Text>
-            )}
-          </View>
-        );
-      })}
+      {body}
     </AuroraCard>
   );
 }

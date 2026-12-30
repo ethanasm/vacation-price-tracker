@@ -17,6 +17,7 @@ import { ThemeProvider } from '@/lib/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { useAppFonts } from '@/lib/fonts';
 import { ApiClientProvider, useApiClient } from '@/lib/api/provider';
+import { lockRoute } from '@/lib/lock-route';
 import { store } from '@/lib/store';
 import { configureNotificationHandler } from '@/lib/notifications';
 import { NotificationTapHandler, PushRegistrationProvider } from '@/components/push-registration';
@@ -96,17 +97,12 @@ function AuthGate(): React.JSX.Element {
   const api = useApiClient();
   const signedIn = !isLoading && user !== null;
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), enabled: signedIn });
-  const locked = signedIn && me?.locked === true;
-  const unlocked = signedIn && me?.locked === false;
+  const target = lockRoute(segments[0], signedIn ? me?.locked : undefined);
   React.useEffect(() => {
-    const at: string | undefined = segments[0];
-    if (locked && at !== 'subscribe' && at !== 'settings' && at !== '(auth)') {
-      if (router.canDismiss()) router.dismissAll();
-      router.replace('/subscribe');
-    } else if (unlocked && at === 'subscribe') {
-      router.replace('/(tabs)');
-    }
-  }, [locked, unlocked, segments, router]);
+    if (!target) return;
+    if (router.canDismiss()) router.dismissAll();
+    router.replace(target);
+  }, [target, segments, router]);
 
   // However the session ended, the next account must not see its cached trips.
   const signedOut = !isLoading && !user;

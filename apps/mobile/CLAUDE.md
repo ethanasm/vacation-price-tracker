@@ -119,6 +119,10 @@ until Android has Firebase credentials. Rules:
 | `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB` | Sign-in on every platform (used as the ID-token audience even on native). |
 | `EXPO_PUBLIC_REVENUECAT_IOS_KEY` | Buying in the iPhone app (RevenueCat's public key, `appl_…`). Unset: the subscribe screen sells nothing. |
 
+A variable goes in **both** `eas.json` (builds) and the `Push OTA update` step of
+`.github/workflows/mobile-deploy.yml`: `eas update` doesn't read `eas.json`, so one missing
+there is empty after the next over-the-air update. `lib/__tests__/ota-env.test.ts` compares them.
+
 ## Commands
 
 From the repo root:

@@ -152,7 +152,7 @@ export default function SettingsPage() {
   const { user, isLoading, refreshUser } = useAuth();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
-  const { plan } = usePlan();
+  const { plan, failed: planFailed, reload: reloadPlan } = usePlan();
 
   // Middleware redirects unauthenticated users; show a shell while auth loads.
   if (isLoading || !user) {
@@ -212,7 +212,7 @@ export default function SettingsPage() {
             Back
           </Button>
 
-          <SubscriptionPanel plan={plan} />
+          <SubscriptionPanel plan={plan} failed={planFailed} onRetry={reloadPlan} />
 
           <Panel>
             <PanelHeading icon={Mail}>Notifications</PanelHeading>
@@ -235,7 +235,7 @@ export default function SettingsPage() {
 
           <SignInPanel user={user} />
 
-          <DeleteAccountPanel plan={plan} />
+          <DeleteAccountPanel plan={plan} planFailed={planFailed} />
 
           <LegalLinks className="mt-5" />
         </div>

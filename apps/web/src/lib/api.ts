@@ -470,14 +470,18 @@ export async function fetchWithAuth(
   }
 
   // The trial or the subscription ended while the page was open.
-  if (response.status === 403 && globalThis.window !== undefined) {
-    const problem = await response.clone().json().catch(() => null);
-    if (typeof problem?.type === "string" && problem.type.endsWith("/subscription-required")) {
-      globalThis.dispatchEvent(new Event(LOCKED_EVENT));
-    }
-  }
+  await announceLock(response);
 
   return response;
+}
+
+/** Whether an answer says to subscribe first. If so the whole app hears it (AuthContext) and locks. */
+export async function announceLock(response: Response): Promise<boolean> {
+  if (response.status !== 403 || globalThis.window === undefined) return false;
+  const problem = await response.clone().json().catch(() => null);
+  if (typeof problem?.type !== "string" || !problem.type.endsWith("/subscription-required")) return false;
+  globalThis.dispatchEvent(new Event(LOCKED_EVENT));
+  return true;
 }
 
 /**

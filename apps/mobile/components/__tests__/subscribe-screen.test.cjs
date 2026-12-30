@@ -69,7 +69,7 @@ const press = async (node) => {
 };
 const appleStore = (over = {}) => ({
   setUser: async () => undefined,
-  monthly: async () => ({ price: '4,99 €', trial: true, buy: async () => 'bought' }),
+  monthly: async () => ({ price: '4,99 €', trialDays: 14, buy: async () => 'bought' }),
   restore: async () => undefined,
   ...over,
 });
@@ -88,7 +88,7 @@ it("shows Apple's price and opens the app after buying", async () => {
   const users = [];
   shop.store = appleStore({ setUser: async (id) => users.push(id) });
   const r = await render();
-  assert.match(words(r), /Your first payment, 4,99 €/);
+  assert.match(words(r), /Your first payment, 4,99 €, unless you cancel at least 24 hours before/);
   await press(button(r, 'subscribe-buy'));
   assert.deepEqual(users, ['u1']);
   assert.equal(queries.getQueryData(['me']).locked, false);
@@ -96,18 +96,18 @@ it("shows Apple's price and opens the app after buying", async () => {
 });
 
 it('says nothing when the person closes Apple’s sheet', async () => {
-  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trial: false, buy: async () => 'cancelled' }) });
+  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => 'cancelled' }) });
   api.refreshBilling = async () => assert.fail('nothing was bought');
   await press(button(await render(), 'subscribe-buy'));
   assert.deepEqual(Alert.shown, []);
 });
 
 it('explains a purchase that waits for approval, and one that failed', async () => {
-  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trial: false, buy: async () => 'pending' }) });
+  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => 'pending' }) });
   await press(button(await render(), 'subscribe-buy'));
   assert.equal(Alert.shown[0][0], 'Waiting for approval');
   shop.store = appleStore({
-    monthly: async () => ({ price: '$4.99', trial: false, buy: async () => Promise.reject(new Error('no')) }),
+    monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => Promise.reject(new Error('no')) }),
   });
   await press(button(await render(), 'subscribe-buy'));
   assert.equal(Alert.shown[1][0], "The purchase didn't go through");
@@ -126,7 +126,7 @@ it('offers another try when the App Store does not answer', async () => {
   shop.store = appleStore({ monthly: async () => Promise.reject(new Error('offline')) });
   const r = await render();
   assert.equal(button(r, 'subscribe-buy'), undefined);
-  shop.store.monthly = async () => ({ price: '$4.99', trial: true, buy: async () => 'bought' });
+  shop.store.monthly = async () => ({ price: '$4.99', trialDays: 14, buy: async () => 'bought' });
   await press(button(r, 'subscribe-retry'));
   assert.ok(button(r, 'subscribe-buy'));
 });
@@ -145,6 +145,7 @@ for (const [name, change, expected] of [
     change();
     const r = await render();
     assert.match(words(r), expected);
+    assert.doesNotMatch(words(r), /free for/);
     assert.equal(button(r, 'subscribe-buy'), undefined);
     assert.ok(button(r, 'subscribe-sign-out'));
   });
@@ -197,4 +198,30 @@ it('Settings shows nothing to a free account, and the price to a locked one', as
   api.getPlan = async () => PLAN;
   await press(button(await render(SubscriptionCard), 'settings-see-price'));
   assert.deepEqual(pushed, ['/subscribe']);
+});
+
+it('Settings lets a failed first payment be managed where it was bought', async () => {
+  const unpaid = { ...PLAN, state: 'ended', payment_failed: true };
+  api.getPlan = async () => ({ ...unpaid, store: 'app_store' });
+  let r = await render(SubscriptionCard);
+  assert.match(words(r), /Payment problem with Apple/);
+  await press(button(r, 'settings-manage-subscription'));
+  assert.deepEqual(opened, ['https://apps.apple.com/account/subscriptions']);
+  api.getPlan = async () => ({ ...unpaid, store: 'stripe' });
+  r = await render(SubscriptionCard);
+  assert.match(words(r), /Payment problem on the website/);
+  assert.equal(button(r, 'settings-manage-subscription'), undefined);
+});
+
+it('Settings asks again after a plan that did not load, and when the app comes back', async () => {
+  api.getPlan = async () => Promise.reject(new Error('offline'));
+  const r = await render(SubscriptionCard);
+  assert.match(words(r), /didn’t load/);
+  api.getPlan = async () => ({ ...PLAN, state: 'subscribed', subscriptions: [WEB] });
+  await press(button(r, 'settings-plan-retry'));
+  assert.match(words(r), /Renews on/);
+  api.getPlan = async () => ({ ...PLAN, state: 'subscribed', subscriptions: [{ ...WEB, will_renew: false }] });
+  for (const listener of AppState.listeners) listener('active');
+  await settle();
+  assert.match(words(r), /You cancelled/);
 });

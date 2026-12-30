@@ -28,8 +28,13 @@ export function ApiClientProvider({ children }: { children: React.ReactNode }): 
       getToken,
       refresh: () => refreshRef.current(),
       // The gate in app/_layout.tsx follows this and shows the subscribe screen.
-      onLocked: () =>
-        queryClient.setQueryData<CurrentUser>(['me'], (current) => (current ? { ...current, locked: true } : current)),
+      onLocked: () => {
+        const known = queryClient.setQueryData<CurrentUser>(['me'], (current) =>
+          current ? { ...current, locked: true } : current,
+        );
+        // Not loaded yet, after a start without a connection: ask now.
+        if (!known) void queryClient.invalidateQueries({ queryKey: ['me'] });
+      },
     });
   });
 

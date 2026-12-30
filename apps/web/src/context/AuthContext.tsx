@@ -16,7 +16,10 @@ interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   logout: () => Promise<void>;
-  refreshUser: () => Promise<void>;
+  /** Asks who is signed in. False when nobody answered, which changes nothing. */
+  refreshUser: () => Promise<boolean>;
+  /** Known to be locked before the account itself has loaded. */
+  lockedEarly: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -28,20 +31,21 @@ interface AuthProviderProps {
 export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [lockedEarly, setLockedEarly] = useState(false);
 
   const fetchUser = useCallback(async () => {
     try {
       const userData = await api.auth.me();
       setUser(userData);
+      return true;
     } catch (error) {
-      // If AuthError, user is not authenticated
       if (error instanceof AuthError) {
         setUser(null);
-      } else {
-        // Re-throw unexpected errors
-        console.error("Unexpected error fetching user:", error);
-        setUser(null);
+        return true;
       }
+      // Whoever was signed in still is: a lost connection must not sign them out.
+      console.error("Unexpected error fetching user:", error);
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -54,7 +58,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
 
   const refreshUser = useCallback(async () => {
     setIsLoading(true);
-    await fetchUser();
+    return fetchUser();
   }, [fetchUser]);
 
   // Fetch user on mount
@@ -64,7 +68,10 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
 
   // Any answer that says "subscribe first" locks the app at once.
   useEffect(() => {
-    const lock = () => setUser((current) => (current ? { ...current, locked: true } : current));
+    const lock = () => {
+      setLockedEarly(true);
+      setUser((current) => (current ? { ...current, locked: true } : current));
+    };
     globalThis.addEventListener(LOCKED_EVENT, lock);
     return () => globalThis.removeEventListener(LOCKED_EVENT, lock);
   }, []);
@@ -76,8 +83,9 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
       isAuthenticated: user !== null,
       logout,
       refreshUser,
+      lockedEarly,
     }),
-    [user, isLoading, logout, refreshUser],
+    [user, isLoading, logout, refreshUser, lockedEarly],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

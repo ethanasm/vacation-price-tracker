@@ -14,7 +14,7 @@ export default function DashboardLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { user, isLoading, logout } = useAuth();
+  const { user, isLoading, logout, lockedEarly } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -37,6 +37,11 @@ export default function DashboardLayout({
   }, [isLoading, user, logout, router]);
 
   // Every page under /trips draws its own SignBand; the layout is just the frame.
-  const locked = user?.locked === true && !NEVER_LOCKED.has(pathname);
-  return <main className={styles.main}>{locked ? <SubscribeScreen /> : children}</main>;
+  let content = children;
+  if (!NEVER_LOCKED.has(pathname)) {
+    if (user?.locked) content = <SubscribeScreen />;
+    // The page's own request can hear about the lock first. Its error would only flash by.
+    else if (!user && lockedEarly) content = null;
+  }
+  return <main className={styles.main}>{content}</main>;
 }

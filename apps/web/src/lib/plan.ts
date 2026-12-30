@@ -47,29 +47,34 @@ export interface Offer {
 interface OfferOptions extends DateOptions {
   /** What the store says it costs. An iPhone shows Apple's price in the person's own currency. */
   price?: string;
-  /** Whether this person gets the free trial. Apple decides about its own. */
-  trial?: boolean;
+  /** How long this person's free trial is, 0 for none. Apple decides about its own. */
+  trialDays?: number;
+  /** Apple takes the payment, and does so up to a day before the date. */
+  apple?: boolean;
 }
+
+/** Until when cancelling still stops a payment. Apple charges in the last 24 hours. */
+const cancelBy = (apple: boolean) => (apple ? "unless you cancel at least 24 hours before" : "unless you cancel before then");
 
 /** What the locked screen says, for someone who has never subscribed or whose time has ended. */
 export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
   const price = opts.price ?? usd(plan.price_usd);
-  const trial = opts.trial ?? plan.trial_available;
+  const trialDays = opts.trialDays ?? (plan.trial_available ? plan.trial_days : 0);
   const trips = `up to ${plan.subscriber_trips} trips`;
   const monthly = { when: "Every month after", what: `${price}, until you cancel. You can cancel at any time in Settings.` };
-  if (trial) {
+  if (trialDays > 0) {
     return {
-      title: `Try it free for ${plan.trial_days} days`,
+      title: `Try it free for ${trialDays} days`,
       lead: `Track one trip for free. After that it's ${price} a month for ${trips}.`,
       terms: [
         { when: "Today", what: "Nothing. You confirm how you'll pay, but you aren't charged yet." },
         {
-          when: planDate(now + plan.trial_days * DAY_MS, now, opts),
-          what: `Your first payment, ${price}, unless you cancel before then.`,
+          when: planDate(now + trialDays * DAY_MS, now, opts),
+          what: `Your first payment, ${price}, ${cancelBy(opts.apple === true)}.`,
         },
         monthly,
       ],
-      button: `Start ${plan.trial_days}-day free trial`,
+      button: `Start ${trialDays}-day free trial`,
     };
   }
   const saved = plan.trips_used > 0 ? "Your trips and their price history are saved. " : "";
@@ -89,6 +94,9 @@ export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
     button: "Subscribe",
   };
 }
+
+/** Settings, for a subscription whose first payment failed. */
+export const UNPAID_DETAIL = "The first payment after your free trial didn't go through. Fix or cancel it there.";
 
 export interface SubscriptionText {
   title: string;
@@ -113,7 +121,7 @@ export function subscriptionText(
     return {
       title: "Free trial",
       detail: subscription.will_renew
-        ? `Free until ${until}. Then ${price ? `${price} a month` : "you pay monthly"}, unless you cancel before then.`
+        ? `Free until ${until}. Then ${price ? `${price} a month` : "you pay monthly"}, ${cancelBy(subscription.store === "app_store")}.`
         : `Ends on ${until}. You cancelled, so you won't be charged.`,
     };
   }
@@ -131,13 +139,32 @@ export function showsPlan(plan: Plan | null | undefined): plan is Plan {
   return plan.state !== "free" || plan.subscriptions.length > 0;
 }
 
-/** What deleting the account does about paying, or null when nobody pays. */
-export function deletionNote(plan: Plan | null | undefined): string | null {
-  const stores = (plan?.subscriptions ?? []).map((subscription) => subscription.store);
-  if (stores.includes("app_store")) {
+/**
+ * The store still trying to charge someone whose first payment failed. Nothing
+ * runs then, but the subscription is there to fix or cancel.
+ */
+export function unpaidStore(plan: Plan): Plan["store"] {
+  return plan.payment_failed && plan.subscriptions.length === 0 ? plan.store : null;
+}
+
+/** Whether both stores will charge again. One already cancelled is on its way out. */
+export function paysTwice(plan: Plan): boolean {
+  const renewing = new Set(plan.subscriptions.filter((found) => found.will_renew).map((found) => found.store));
+  return renewing.size > 1;
+}
+
+/** What deleting the account does about paying, or null when nobody pays. `failed`: the plan didn't load. */
+export function deletionNote(plan: Plan | null | undefined, failed = false): string | null {
+  if (!plan) {
+    return failed ? "If you subscribed with Apple, cancel that with Apple first, or Apple keeps charging you." : null;
+  }
+  const unpaid = unpaidStore(plan);
+  const has = (store: Plan["store"]) => plan.subscriptions.some((found) => found.store === store && found.will_renew);
+  if (unpaid === "app_store" || has("app_store")) {
     return "This doesn't stop your Apple subscription. Cancel that with Apple first, or Apple keeps charging you.";
   }
-  if (stores.includes("stripe")) {
+  if (unpaid === "stripe") return "This also cancels your subscription.";
+  if (plan.subscriptions.some((found) => found.store === "stripe")) {
     return "This also cancels your subscription, without a refund for the time left on it.";
   }
   return null;

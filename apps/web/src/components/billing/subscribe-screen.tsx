@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
+import { usePageRestored } from "../../hooks/use-page-restored";
 import { usePlan } from "../../hooks/use-plan";
 import { ApiError, api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
@@ -30,9 +31,16 @@ function AppleFix() {
   );
 }
 
+/** Lets a paid account in. False when it is still locked. */
+async function openIfPaid(refreshUser: () => Promise<boolean>): Promise<boolean> {
+  const { locked } = await api.auth.me();
+  return !locked && (await refreshUser());
+}
+
 function Checkout({ text }: Readonly<{ text: Offer }>) {
   const { refreshUser } = useAuth();
   const [starting, setStarting] = useState(false);
+  usePageRestored(() => setStarting(false));
 
   const start = async () => {
     setStarting(true);
@@ -42,7 +50,9 @@ function Checkout({ text }: Readonly<{ text: Offer }>) {
       setStarting(false);
       if (error instanceof ApiError && error.status === 409) {
         // Paid already, perhaps on an iPhone: open the app instead.
-        await refreshUser();
+        const paid = error.type?.endsWith("/already-subscribed");
+        if (paid && (await openIfPaid(refreshUser).catch(() => false))) return;
+        toast.error("You can't subscribe right now", { description: error.detail });
         return;
       }
       toast.error("The payment page didn't open", {
@@ -116,13 +126,10 @@ export function SubscribeScreen() {
     setChecking(true);
     try {
       await api.billing.refresh();
-      const { locked } = await api.auth.me();
-      if (locked) {
+      if (!(await openIfPaid(refreshUser))) {
         toast.error("No subscription found for this account", {
           description: "If you subscribed with another sign-in, sign out and use that one.",
         });
-      } else {
-        await refreshUser();
       }
     } catch {
       toast.error("Couldn't check your subscription", { description: "Please try again in a minute." });
@@ -131,8 +138,12 @@ export function SubscribeScreen() {
   };
 
   const signOut = async () => {
-    await logout();
-    router.push("/");
+    try {
+      await logout();
+      router.push("/");
+    } catch {
+      toast.error("Couldn't sign you out", { description: "Please try again." });
+    }
   };
 
   let body = <p className="text-[var(--wf-muted)]">Loading…</p>;
