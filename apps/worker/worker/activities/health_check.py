@@ -378,7 +378,11 @@ async def _check_error_volume() -> CheckResult:
     if not settings.axiom_query_enabled:
         return _result("error_volume", "unknown", "Axiom query token unset — skipped")
     # axiom_dataset is trusted operator config (env), not user input — safe to interpolate.
-    apl = f'["{settings.axiom_dataset}"] | where _time > ago(24h) and level == "error" | count'
+    # Tiny Transit logs to the same dataset, so count only this app's services (vpt-api, vpt-worker).
+    apl = (
+        f'["{settings.axiom_dataset}"] '
+        '| where _time > ago(24h) and level == "error" and service startswith "vpt-" | count'
+    )
     count = await query_count(apl)
     if count is None:
         return _result("error_volume", "unknown", "Axiom query failed")
