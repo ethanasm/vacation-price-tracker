@@ -10,7 +10,6 @@ from app.core.constants import CookieNames, HeaderNames, JWTClaims, ThresholdTyp
 from app.core.security import create_access_token
 from app.middleware.csrf import CsrfTokenInvalid
 from app.models import (
-    AppSetting,
     Conversation,
     DeviceToken,
     FeatureFlag,
@@ -188,8 +187,7 @@ def test_every_user_linked_table_is_covered():
 
     assert owned == set(account_deletion.USER_OWNED_TABLES)
     assert {model.__tablename__ for model in USER_OWNED_MODELS} == owned
-    # The two operator tables hold no user data and are never touched.
-    assert AppSetting.__tablename__ not in owned
+    # The operator table holds no user data and is never touched.
     assert FeatureFlag.__tablename__ not in owned
 
 

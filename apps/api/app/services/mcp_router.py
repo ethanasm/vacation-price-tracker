@@ -512,8 +512,8 @@ def _register_tools(router: MCPRouter) -> None:
         RefreshAllTripPricesTool,
         RefreshTripPricesTool,
         ResumeTripTool,
-        SearchFlightsSkiplaggedTool,
-        SearchHotelsSkiplaggedTool,
+        SearchFlightsTool,
+        SearchHotelsTool,
         SetNotificationTool,
     )
 
@@ -527,8 +527,8 @@ def _register_tools(router: MCPRouter) -> None:
     router.register("resume_trip", ResumeTripTool())
     router.register("refresh_all_trip_prices", RefreshAllTripPricesTool())
     router.register("refresh_trip_prices", RefreshTripPricesTool())
-    router.register("search_flights", SearchFlightsSkiplaggedTool())
-    router.register("search_hotels", SearchHotelsSkiplaggedTool())
+    router.register("search_flights", SearchFlightsTool())
+    router.register("search_hotels", SearchHotelsTool())
 
     logger.info(
         "Registered %d MCP tools",

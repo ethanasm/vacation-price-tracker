@@ -1,11 +1,8 @@
-"""Mock data for Skiplagged API responses during development.
-
-Returns Skiplagged-shaped responses with realistic variation.
-Used when MOCK_SKIPLAGGED_API=true in environment.
+"""Made-up flights and hotels for development, used when MOCK_PRICES=true.
 
 The randomness in this module is purely cosmetic — it drives variation in
 fake review counts, prices, coordinates, etc., served only when
-MOCK_SKIPLAGGED_API=true (a non-production setting). Nothing here gates
+MOCK_PRICES=true (a non-production setting). Nothing here gates
 authentication, authorization, tokens, secrets, or pricing decisions in
 production code paths. We use ``random.SystemRandom`` (os.urandom-backed)
 so SonarQube S2245 doesn't flag the file; functionally it is a drop-in
@@ -143,7 +140,7 @@ def mock_flight_search(
     limit: int = 75,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """Return mock flight search results in Skiplagged format.
+    """Return mock flight search results.
 
     Args:
         origin: Origin airport IATA code.
@@ -157,7 +154,7 @@ def mock_flight_search(
         offset: Pagination offset.
 
     Returns:
-        Skiplagged-shaped flight search response dict.
+        A flight search response dict.
     """
     source = _MOCK_FLIGHTS[:]
 
@@ -177,8 +174,7 @@ def mock_flight_search(
     page_source = source[offset: offset + limit]
 
     flights = []
-    for i, flight in enumerate(page_source):
-        flight_index = offset + i
+    for flight in page_source:
         base_price = flight["base_price"]
         # Add ±15% random variation
         variation = base_price * _rng.uniform(-0.15, 0.15)
@@ -206,7 +202,6 @@ def mock_flight_search(
             "duration": flight["duration"],
             "layovers": flight["layovers"],
             "price": {"amount": total_price, "currency": "USD"},
-            "deepLink": f"https://skiplagged.com/flights/{origin.lower()}/{destination.lower()}/{departure_date}#{flight_index}",
             "attributes": ["nonstop" if flight["layovers"] == 0 else "connecting"],
         }
 
@@ -233,14 +228,14 @@ def mock_flight_search(
     has_more = (offset + limit) < total_available
 
     logger.info(
-        "Mock Skiplagged Flights: Returning %d flights for %s -> %s (%s, %d adults)",
+        "Mock Flights: Returning %d flights for %s -> %s (%s, %d adults)",
         len(flights),
         origin,
         destination,
         departure_date,
         adults,
         extra={
-            "event": "skiplagged.mock.flights",
+            "event": "price_mock.flights",
             "count": len(flights),
             "origin": origin,
             "destination": destination,
@@ -250,7 +245,6 @@ def mock_flight_search(
     )
 
     return {
-        "searchUrl": f"https://skiplagged.com/flights/{origin.lower()}/{destination.lower()}/{departure_date}",
         "flights": flights,
         "pagination": {
             "totalAvailable": total_available,
@@ -352,7 +346,7 @@ def mock_hotel_search(
     limit: int = 75,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """Return mock hotel search results in Skiplagged format.
+    """Return mock hotel search results.
 
     Args:
         city: City name or IATA code.
@@ -365,7 +359,7 @@ def mock_hotel_search(
         offset: Pagination offset.
 
     Returns:
-        Skiplagged-shaped hotel search response dict.
+        A hotel search response dict.
     """
     source = _MOCK_HOTELS[:]
 
@@ -389,7 +383,6 @@ def mock_hotel_search(
             "type": "HotelCard",
             "id": hotel["id"],
             "name": hotel["name"],
-            "imageUrl": f"https://images.skiplagged.com/hotels/{hotel['id']}.jpg",
             "rating": {
                 "stars": hotel["star_rating"],
                 "text": f"{hotel['star_rating']} stars",
@@ -402,7 +395,6 @@ def mock_hotel_search(
             "chain": hotel["chain"],
             "location": hotel["location"],
             "amenities": hotel["amenities"],
-            "deepLink": f"https://skiplagged.com/hotels/{city.lower()}/{hotel['id']}/{checkin}/{checkout}",
         }
         hotels.append(hotel_entry)
 
@@ -410,7 +402,7 @@ def mock_hotel_search(
     has_more = (offset + limit) < total_available
 
     logger.info(
-        "Mock Skiplagged Hotels: Returning %d hotels for %s (%s to %s, %d adults, %d rooms)",
+        "Mock Hotels: Returning %d hotels for %s (%s to %s, %d adults, %d rooms)",
         len(hotels),
         city,
         checkin,
@@ -418,7 +410,7 @@ def mock_hotel_search(
         adults,
         rooms,
         extra={
-            "event": "skiplagged.mock.hotels",
+            "event": "price_mock.hotels",
             "count": len(hotels),
             "city": city,
             "checkin": checkin,
@@ -429,7 +421,6 @@ def mock_hotel_search(
     )
 
     return {
-        "searchUrl": f"https://skiplagged.com/hotels/{city.lower()}/{checkin}/{checkout}",
         "results": hotels,
         "pagination": {
             "totalAvailable": total_available,
@@ -438,156 +429,4 @@ def mock_hotel_search(
             "limit": limit,
             "hasMoreResults": has_more,
         },
-    }
-
-
-# ---------------------------------------------------------------------------
-# Mock hotel detail data
-# ---------------------------------------------------------------------------
-
-_MOCK_ROOM_TYPES: list[dict[str, Any]] = [
-    {
-        "title": "Standard King Room",
-        "occupancyLimit": 2,
-        "bedTypes": ["King"],
-        "refundable": False,
-        "freeCancellation": False,
-        "price_multiplier": 1.0,
-    },
-    {
-        "title": "Deluxe Queen Room",
-        "occupancyLimit": 2,
-        "bedTypes": ["Queen"],
-        "refundable": True,
-        "freeCancellation": True,
-        "price_multiplier": 1.2,
-    },
-    {
-        "title": "Junior Suite",
-        "occupancyLimit": 3,
-        "bedTypes": ["King", "Sofa Bed"],
-        "refundable": True,
-        "freeCancellation": True,
-        "price_multiplier": 1.8,
-    },
-    {
-        "title": "Executive Suite with City View",
-        "occupancyLimit": 4,
-        "bedTypes": ["King", "Twin"],
-        "refundable": True,
-        "freeCancellation": True,
-        "price_multiplier": 2.5,
-    },
-    {
-        "title": "Standard Twin Room",
-        "occupancyLimit": 2,
-        "bedTypes": ["Twin", "Twin"],
-        "refundable": False,
-        "freeCancellation": False,
-        "price_multiplier": 0.95,
-    },
-]
-
-
-def mock_hotel_details(
-    hotel_id: int,
-    checkin: str,
-    checkout: str,
-    adults: int = 2,
-    rooms: int = 1,
-) -> dict[str, Any]:
-    """Return mock hotel detail response in Skiplagged format.
-
-    Includes 3-5 room types with varied pricing and cancellation policies.
-
-    Args:
-        hotel_id: Hotel ID (integer).
-        checkin: Check-in date (YYYY-MM-DD).
-        checkout: Check-out date (YYYY-MM-DD).
-        adults: Number of adults.
-        rooms: Number of rooms.
-
-    Returns:
-        Skiplagged-shaped hotel detail response dict.
-    """
-    # Pick a mock hotel or use defaults for unknown IDs
-    hotel_lookup = {int(h["id"].replace("hotel_", "")): h for h in _MOCK_HOTELS}
-    hotel = hotel_lookup.get(hotel_id, _MOCK_HOTELS[0])
-
-    base_price = hotel["base_price"]
-    # Add ±10% variation
-    variation = base_price * _rng.uniform(-0.10, 0.10)
-    nightly_price = round(base_price + variation, 2)
-
-    # Calculate nights
-    from datetime import date
-
-    try:
-        checkin_dt = date.fromisoformat(checkin)
-        checkout_dt = date.fromisoformat(checkout)
-        nights = max(1, (checkout_dt - checkin_dt).days)
-    except ValueError:
-        nights = 1
-
-    total_price = round(nightly_price * nights * rooms, 2)
-
-    # Build 3-5 rooms
-    room_count = _rng.randint(3, 5)
-    room_types = _MOCK_ROOM_TYPES[:room_count]
-    mock_rooms = []
-    for i, room_type in enumerate(room_types):
-        room_nightly = round(nightly_price * room_type["price_multiplier"], 2)
-        room_total = round(room_nightly * nights, 2)
-        room_taxes = round(room_total * 0.12, 2)
-        mock_rooms.append({
-            "id": f"room_{hotel_id}_{i}",
-            "title": room_type["title"],
-            "occupancyLimit": room_type["occupancyLimit"],
-            "pricePerNightInDollars": room_nightly,
-            "totalPriceInDollars": room_total,
-            "taxesAndFeesInDollars": room_taxes,
-            "currency": "USD",
-            "refundable": room_type["refundable"],
-            "freeCancellation": room_type["freeCancellation"],
-            "bedTypes": room_type["bedTypes"],
-            "bookingLink": f"https://skiplagged.com/hotels/book/{hotel_id}/room_{i}/{checkin}/{checkout}",
-            "source": "skiplagged",
-        })
-
-    logger.info(
-        "Mock Skiplagged Hotel Details: hotel_id=%d, %d nights, %d rooms",
-        hotel_id,
-        nights,
-        len(mock_rooms),
-        extra={
-            "event": "skiplagged.mock.hotel_details",
-            "hotel_id": hotel_id,
-            "nights": nights,
-            "rooms": len(mock_rooms),
-        },
-    )
-
-    return {
-        "hotelId": str(hotel_id),
-        "hotelName": hotel["name"],
-        "starRating": hotel["star_rating"],
-        "reviewRating": round(_rng.uniform(3.5, 5.0), 1),
-        "reviewCount": _rng.randint(50, 2000),
-        "totalPriceInDollars": total_price,
-        "chainName": hotel["chain"],
-        "amenityNames": hotel["amenities"],
-        "address": hotel["location"],
-        "cityName": "Paris",
-        "countryName": "France",
-        "description": (
-            f"Welcome to {hotel['name']}, a premier {hotel['star_rating']}-star property "
-            f"located in the heart of the city. Enjoy world-class amenities and service."
-        ),
-        "checkinDate": checkin,
-        "checkoutDate": checkout,
-        "location": {
-            "lat": round(48.8566 + _rng.uniform(-0.02, 0.02), 6),
-            "lng": round(2.3522 + _rng.uniform(-0.02, 0.02), 6),
-        },
-        "rooms": mock_rooms,
     }

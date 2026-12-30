@@ -218,7 +218,7 @@ async def test_nothing_is_sent_past_the_apps_daily_limit_or_without_a_key(wire, 
 async def test_the_shared_search_shape_prices_round_trips_at_the_total(wire):
     sent = wire(load("rt0"))
     args = {"origin": "SFO", "destination": "LHR", "departure_date": "2027-06-10", "return_date": "2027-06-20"}
-    result = await SearchApiClient().search_flights_all(**args, adults=2, cabin="economy", sort="duration", limit=3)
+    result = await SearchApiClient().search_flights(**args, adults=2, cabin="economy", sort="duration", limit=3)
     assert (result.provider, result.is_round_trip, result.total_results, len(result.flights)) == ("searchapi", True, 5, 3)
     durations = [f.duration_minutes for f in result.flights]
     assert durations == sorted(durations) and sent.params["return_date"] == "2027-06-20"

@@ -119,3 +119,8 @@ class RoomSelectionMode(StrEnum):
 
     CHEAPEST = "cheapest"
     PREFERRED = "preferred"
+
+# The source of every flight and hotel price, as stored on snapshots and in fare keys.
+SEARCHAPI = "searchapi"
+# The made-up prices of ``MOCK_PRICES``.
+MOCK_SOURCE = "mock"

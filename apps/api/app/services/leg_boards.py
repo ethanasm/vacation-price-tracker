@@ -6,17 +6,15 @@ priced the current flights.
 """
 
 import uuid
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_settings import SEARCHAPI
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketPrice
 from app.models.trip import Trip
@@ -33,7 +31,6 @@ from app.schemas.trip import (
 from app.services.offers import flight_offer_key
 from app.services.ticket_fares import CurrentFares, current_fares
 from app.services.trip_legs import TripShape, earlier_basis_keys, flight_basis_key
-from app.services.two_tickets import two_ticket_fare
 
 # A change this recent is still being priced: its ticket reads "Pricing".
 PRICING_GRACE_SECONDS = 180
@@ -244,9 +241,8 @@ def _status(
 def _unpriced_status(shape: TripShape, history: list[Any]) -> str:
     """What a ticket without a price reads as: "pending" until a check asks today's question.
 
-    A trip whose newest check priced the same flights another way (two tickets
-    mixed in, or another source) has not failed; its next check prices them
-    the current way.
+    A trip whose newest check priced the same flights before SearchApi did has not
+    failed; its next check prices them again.
     """
     keyed = [row.flight_basis_key for row in history if row.flight_basis_key is not None]
     return "failed" if keyed and keyed[0] not in earlier_basis_keys(shape) else "pending"
@@ -259,43 +255,18 @@ def _board(
     boards: dict[uuid.UUID, SnapshotLegOffers],
     newest_snapshot_at: datetime | None,
 ) -> LegBoard | None:
-    if row is None or (newest_snapshot_at is not None and _aware(row.created_at) < newest_snapshot_at):
-        return None
-    if shape.source == SEARCHAPI:
-        return _searchapi_board(row, leg, shape, boards)
-    stale, assumes_label = False, None
-    ticket = next((t for t in shape.tickets if t.id == leg.ticket_id), None)
-    ticket_legs = shape.legs_of(leg.ticket_id)
-    if ticket is not None and ticket.kind == "round_trip" and len(ticket_legs) == 2 and ticket_legs[1].id == leg.id:
-        outbound = ticket_legs[0]
-        assumed = _assumed_key(row.offers, 0)
-        if assumed is not None:
-            named = next(
-                (o.label for o in parse_board(getattr(boards.get(outbound.id), "offers", None)) if o.key == assumed),
-                None,
-            )
-            assumes_label = named or label_from_key(assumed)
-            stale = outbound.picked_key is not None and outbound.picked_key != assumed
-    options = parse_board(row.offers)
-    return LegBoard(
-        created_at=row.created_at,
-        stale=stale,
-        assumes_label=assumes_label,
-        partial=bool(row.partial),
-        one_way_listed=any(o.price_kind == "one_way" or o.one_way_price is not None for o in options),
-        options=options,
-    )
-
-
-def _searchapi_board(
-    row: SnapshotLegOffers, leg: TripLeg, shape: TripShape, boards: dict[uuid.UUID, SnapshotLegOffers]
-) -> LegBoard:
-    """A leg's list from SearchApi: the flights that can follow the earlier ones on its ticket.
+    """A leg's list: the flights that can follow the earlier ones on its ticket.
 
     ``stale`` when an earlier flight has been picked since that the list was not
-    made for. Complete unless an earlier source left it partial, and flights are not listed on tickets of their own.
+    made for.
     """
+    if row is None or (newest_snapshot_at is not None and _aware(row.created_at) < newest_snapshot_at):
+        return None
     ticket_legs = shape.legs_of(leg.ticket_id)
+    listed = parse_board(row.offers)
+    if len(ticket_legs) > 1:
+        # Checks from before SearchApi also listed fares for the flight on a ticket of its own.
+        listed = [option for option in listed if option.price_kind != "one_way"]
     earlier = ticket_legs[: next((i for i, item in enumerate(ticket_legs) if item.id == leg.id), 0)]
     labels: list[str] = []
     stale = False
@@ -310,92 +281,8 @@ def _searchapi_board(
         created_at=row.created_at,
         stale=stale,
         assumes_label=", ".join(labels) or None,
-        partial=bool(row.partial),
-        one_way_listed=True,
-        options=parse_board(row.offers),
+        options=listed,
     )
-
-
-def _amount(option: Mapping[str, Any]) -> Decimal | None:
-    try:
-        amount = Decimal(str(option.get("price")))
-    except InvalidOperation:
-        return None
-    return amount if amount.is_finite() and amount > 0 else None
-
-
-def _listed_price(
-    ticket: TripTicket,
-    shape: TripShape,
-    stored: Mapping[uuid.UUID, SnapshotLegOffers],
-    newest_snapshot_at: datetime | None,
-) -> Decimal | None:
-    """The fare the newest boards already list for exactly the ticket's current picks.
-
-    A picked option's price is the ticket's price when the option was priced
-    with the other legs' picks as they are now (``assumes``): a round trip's
-    return is the total with its outbound, and an outbound with no return
-    picked is the round trip from it. With nothing picked it is the first
-    leg's cheapest. None when no board lists that fare: it is never estimated.
-    """
-    legs = shape.legs_of(ticket.id)
-    picks = {str(index): leg.picked_key for index, leg in enumerate(legs) if leg.picked_key}
-    listed: list[tuple[datetime, Decimal]] = []
-    for index, leg in enumerate(legs):
-        if picks and leg.picked_key is None:
-            continue
-        if not picks and index > 0:
-            break
-        row = stored.get(leg.id)
-        # A board from before the ticket existed prices the legs grouped another way.
-        since = max(_aware(ticket.created_at), newest_snapshot_at or _aware(ticket.created_at))
-        if row is None or not isinstance(row.offers, list) or _aware(row.created_at) < since:
-            continue
-        others = {other: key for other, key in picks.items() if other != str(index)}
-        for option in row.offers:
-            if not isinstance(option, dict) or (leg.picked_key and option.get("key") != leg.picked_key):
-                continue
-            # On a multi-city ticket a "one_way" row is the flight sold on its own, not this ticket.
-            if ticket.kind == "multi_city" and option.get("price_kind") == "one_way":
-                continue
-            amount = _amount(option)
-            if amount is not None and (option.get("assumes") or {}) == others:
-                listed.append((_aware(row.created_at), amount))
-    if not listed:
-        return None
-    newest = max(at for at, _ in listed)
-    return min(amount for at, amount in listed if at == newest)
-
-
-def _own_fare(board: LegBoard | None, key: str | None) -> Decimal | None:
-    """The picked flight on its own: its one-way row's price, or the one-way fare kept on its one-ticket row."""
-    option = next((o for o in (board.options if board else []) if o.key == key), None) if key else None
-    if option is None:
-        return None
-    return option.price if option.price_kind == "one_way" else option.one_way_price
-
-
-def _add_separate_totals(shape: TripShape, legs: list[TripLegDetail]) -> None:
-    """Price each flight sold separately on a two-flight multi-city ticket with the other flight on its own.
-
-    Booking one flight apart leaves the other alone on its ticket, so the two
-    tickets cost this fare plus the other pick's one-way fare. With three or
-    more flights the rest stay on one ticket, which a one-way fare doesn't
-    price, so no total is given there.
-    """
-    by_id = {leg.id: out for leg, out in zip(shape.legs, legs, strict=True)}
-    for ticket in shape.tickets:
-        pair = shape.legs_of(ticket.id)
-        if ticket.kind != "multi_city" or len(pair) != 2:
-            continue
-        for this, other in ((pair[0], pair[1]), (pair[1], pair[0])):
-            board = by_id[this.id].board
-            fare = _own_fare(by_id[other.id].board, other.picked_key)
-            if board is None or fare is None:
-                continue
-            for option in board.options:
-                if option.price_kind == "one_way":
-                    option.separate_total = option.price + fare
 
 
 async def _separated_from_price(
@@ -424,9 +311,9 @@ async def _separated_from_price(
 
 
 async def load_ticket_view(
-    session: AsyncSession, trip: Trip, shape: TripShape, *, flag_on: bool, now: datetime, removed: frozenset[str] = frozenset()
+    session: AsyncSession, trip: Trip, shape: TripShape, *, flag_on: bool, now: datetime
 ) -> TicketView:
-    """The legs, tickets and series facts trip detail shows for ``trip``, whose user removed ``removed`` flights."""
+    """The legs, tickets and series facts trip detail shows for ``trip``."""
     legs = [TripLegDetail.model_validate(leg) for leg in shape.legs]
     if not flag_on:
         return TicketView(legs, [], None, None, None, [])
@@ -452,14 +339,11 @@ async def load_ticket_view(
 
     stored = await _newest_boards(session, [leg.id for leg in shape.legs])
     newest_at = _aware(history[0].created_at) if history else None
-    for ticket, out in zip(shape.tickets, tickets, strict=True):
-        # Lists from another search, or from before one-ticket pricing, are not this ticket's price.
+    for out in tickets:
+        # Lists from another search, or from before SearchApi, are not this ticket's price.
         if out.status == "pricing" and history and history[0].id not in fares.other_search:
-            if shape.source == SEARCHAPI:
-                # Its lists show the lowest price from any seller, so only a fare already looked up counts.
-                out.price = fares.found.get(history[0].id) if len(tickets) == 1 else None
-            else:
-                out.price = _listed_price(ticket, shape, stored, newest_at)
+            # The lists show the lowest price from any seller, so only a fare already looked up counts.
+            out.price = fares.found.get(history[0].id) if len(tickets) == 1 else None
     boards: dict[uuid.UUID, list[LegOptionOut]] = {}
     assumed: dict[uuid.UUID, str | None] = {}
     for leg, out in zip(shape.legs, legs, strict=True):
@@ -467,16 +351,6 @@ async def load_ticket_view(
         if out.board is not None:
             boards[leg.id] = out.board.options
             assumed[leg.id] = _assumed_key(stored[leg.id].offers, 0)
-    _add_separate_totals(shape, legs)
-    if history and any(ticket.kind == "round_trip" for ticket in shape.tickets):
-        # From the check that gave the price, so both prices are of one day.
-        saved = PriceSnapshot.raw_data["two_tickets"]  # type: ignore[index]
-        ids = {history[0].id, current_id or history[0].id}
-        found = await session.execute(select(PriceSnapshot.id, saved).where(PriceSnapshot.id.in_(ids)))  # type: ignore[attr-defined]
-        by_check = {sid: value for sid, value in found.all()}
-        for ticket, out in zip(shape.tickets, tickets, strict=True):
-            check = history[0].id if out.status == "pricing" or current_id is None else current_id
-            out.two_tickets = two_ticket_fare(by_check[check], shape.legs_of(ticket.id), out, fares.search, removed)
 
     return TicketView(
         legs=legs,

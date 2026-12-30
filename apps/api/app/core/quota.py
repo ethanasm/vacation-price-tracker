@@ -194,22 +194,6 @@ async def incr_and_check_global_budget(
     return result.within, result.total
 
 
-async def is_global_budget_tripped(
-    metric: str,
-    limit: int,
-    *,
-    now: datetime | None = None,
-) -> bool:
-    """Read-only check (no increment) of whether the breaker is tripped.
-
-    Used by edge gatekeepers (chat middleware, manual-refresh trigger) to reject
-    new expensive work cheaply. Fails open as ``False`` (not tripped) when Redis
-    is unavailable — a store that cannot answer is not evidence of a breach.
-    """
-    budget = _budget_limit(metric, limit)
-    return await _governor(budget, now).is_tripped(metric)
-
-
 async def global_budget_used(metric: str, *, now: datetime | None = None) -> int:
     """Today's total for a global metric, read-only. Raises on a Redis error.
 

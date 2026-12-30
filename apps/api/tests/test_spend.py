@@ -304,30 +304,15 @@ async def test_the_edge_gates_refuse_everyone_once_the_backstop_is_used_up(monke
             await spend.ensure_paid_budget(subject)
 
 
-async def test_exempt_users_skip_the_provider_call_budgets(monkeypatch):
-    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 1)
-    monkeypatch.setattr(settings, "google_daily_calls_per_user", 0)
-
-    with spend.bill_to(OWNER):
-        for _ in range(5):
-            await spend.charge_provider_call("skiplagged")
-            await spend.charge_provider_call("fast_flights")
-
-    assert await spend.provider_calls_remaining(OWNER) is None
-    await spend.ensure_provider_budget(OWNER)
-
-
 # --- The backstops are derived, not pools ------------------------------------
 
 
-def test_global_backstops_are_max_users_times_the_per_user_caps(monkeypatch):
+def test_the_global_backstop_is_max_users_times_the_per_user_cap(monkeypatch):
     monkeypatch.setattr(settings, "max_users", 40)
     monkeypatch.setattr(settings, "user_daily_usd_cap", 2.0)
-    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 600)
 
     assert settings.user_daily_usd_cap_micros == 2_000_000
     assert settings.global_daily_usd_budget_micros == 80_000_000
-    assert settings.global_daily_provider_call_budget == 24_000
 
 
 def test_the_default_limits_are_25_accounts_at_fifty_cents_and_the_old_pool_knobs_are_gone():
@@ -369,11 +354,9 @@ async def test_a_metered_call_with_no_user_to_bill_is_refused(monkeypatch, caplo
     with caplog.at_level("ERROR", logger="app.core.spend"):
         with pytest.raises(spend.UnattributedSpend):
             await spend.reserve_paid("groq", 10)
-        with pytest.raises(spend.UnattributedSpend):
-            await spend.charge_provider_call("kiwi")
 
     events = [getattr(r, "event", None) for r in caplog.records]
-    assert events == ["spend.unattributed", "spend.unattributed"]
+    assert events == ["spend.unattributed"]
     assert await spend.global_paid_spend_today() == 0
 
 
@@ -488,7 +471,7 @@ class _DownBackend:
 
 
 async def test_everything_metered_is_refused_when_the_store_is_down(monkeypatch):
-    """No meter, no spend: paid calls, provider calls and the up-front gates all refuse."""
+    """No meter, no spend: paid calls and the up-front gates all refuse."""
     monkeypatch.setattr(spend, "_backend", _DownBackend())
     transport = BillingGroq()
     client = _client(transport)
@@ -497,11 +480,9 @@ async def test_everything_metered_is_refused_when_the_store_is_down(monkeypatch)
         with pytest.raises(MeterUnavailable):
             await _chat_turn(client)
         with pytest.raises(MeterUnavailable):
-            await spend.charge_provider_call("skiplagged")
-        with pytest.raises(MeterUnavailable):
             await spend.ensure_paid_budget(ALICE)
         with pytest.raises(MeterUnavailable):
-            await spend.ensure_provider_budget(ALICE)
+            await spend.ensure_search_budget(ALICE)
         with pytest.raises(MeterUnavailable):
             await spend.paid_spend_today(ALICE)
     with pytest.raises(MeterUnavailable):
@@ -530,11 +511,9 @@ def test_every_limit_fails_closed():
     limits = [
         spend._user_usd_limit(),
         spend._global_usd_limit(),
-        spend._user_calls_limit(),
-        spend._user_google_limit(),
     ]
 
-    assert [limit.fail_mode for limit in limits] == [FailMode.CLOSED] * 4
+    assert [limit.fail_mode for limit in limits] == [FailMode.CLOSED] * 2
 
 
 # --- Up-front gates ----------------------------------------------------------
@@ -552,67 +531,6 @@ async def test_ensure_paid_budget_refuses_only_the_user_who_is_at_the_cap(monkey
 
     assert refused.value.extra == {"limit": "assistant"}
     assert await spend.paid_backstop_tripped() is False
-
-
-# --- Free providers ----------------------------------------------------------
-
-
-async def test_provider_calls_are_capped_per_user(monkeypatch, caplog):
-    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 3)
-
-    with spend.bill_to(ALICE):
-        for provider in ("skiplagged", "kiwi", "skiplagged"):
-            await spend.charge_provider_call(provider)
-        with caplog.at_level("INFO", logger="app.core.spend"), pytest.raises(DailyLimitReached) as refused:
-            await spend.charge_provider_call("kiwi")
-    with spend.bill_to(BOB):
-        await spend.charge_provider_call("skiplagged")
-
-    assert refused.value.extra == {"limit": "price_checks"}
-    assert refused.value.counter == "user_provider_calls"
-    assert spend.is_google_share_error(refused.value) is False
-    assert await spend.provider_calls_remaining(ALICE) == 0
-    assert await spend.provider_calls_remaining(BOB) == 2
-    [record] = [r for r in caplog.records if getattr(r, "event", None) == "spend.provider_cap_reached"]
-    assert (record.user_id, record.provider, record.limit) == ("alice", "kiwi", "user_provider_calls")
-
-
-async def test_google_calls_have_their_own_smaller_share(monkeypatch):
-    """Google requests leave from the home IP, so they run out first and alone."""
-    monkeypatch.setattr(settings, "provider_daily_calls_per_user", 100)
-    monkeypatch.setattr(settings, "google_daily_calls_per_user", 2)
-
-    with spend.bill_to(ALICE):
-        await spend.charge_provider_call("fast_flights")
-        await spend.charge_provider_call("fast_flights")
-        with pytest.raises(DailyLimitReached) as refused:
-            await spend.charge_provider_call("fast_flights")
-        # The other providers are unaffected by the Google share running out.
-        await spend.charge_provider_call("skiplagged")
-        await spend.charge_provider_call("kiwi")
-
-    assert spend.is_google_share_error(refused.value) is True
-    assert refused.value.counter == "user_google_calls"
-    assert spend.is_google_share_error(GlobalBudgetExceeded("ceiling")) is False
-
-
-async def test_ensure_provider_budget_needs_room_for_a_whole_check(monkeypatch):
-    monkeypatch.setattr(settings, "provider_daily_calls_per_user", spend.PRICE_CHECK_CALLS)
-
-    await spend.ensure_provider_budget(ALICE)
-    with spend.bill_to(ALICE):
-        await spend.charge_provider_call("skiplagged")
-    with pytest.raises(DailyLimitReached) as refused:
-        await spend.ensure_provider_budget(ALICE)
-
-    assert refused.value.extra == {"limit": "price_checks"}
-    await spend.ensure_provider_budget(ALICE, calls=spend.PRICE_CHECK_CALLS - 1)
-
-
-def test_one_price_check_is_thirty_provider_calls_and_a_day_allows_twenty():
-    assert spend.PRICE_CHECK_CALLS == 30
-    assert Settings.model_fields["provider_daily_calls_per_user"].default == 20 * spend.PRICE_CHECK_CALLS
-    assert Settings.model_fields["google_daily_calls_per_user"].default < spend.PRICE_CHECK_CALLS * 2
 
 
 def test_budget_stop_errors_cover_the_three_reasons_to_stop_spending():
@@ -821,7 +739,6 @@ async def test_the_redis_ledger_uses_day_keys_that_expire():
     assert await ledger.capped("20261212") == frozenset({"alice"})
     assert await ledger.by_user("20261213") == {}
     assert redis.ttl == {"spend:ledger:20261212": 259200, "spend:capped:20261212": 259200}
-
 
 
 # --- The app's daily Groq limit ----------------------------------------------

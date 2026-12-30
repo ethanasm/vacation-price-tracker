@@ -436,24 +436,6 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
                 settings.searchapi_daily_searches,
                 "SearchApi searches",
             ),
-            _check_budget(
-                "skiplagged_budget",
-                "skiplagged_calls",
-                settings.global_daily_provider_call_budget,
-                "Skiplagged calls",
-            ),
-            _check_budget(
-                "kiwi_budget",
-                "kiwi_calls",
-                settings.global_daily_provider_call_budget,
-                "Kiwi calls",
-            ),
-            _check_budget(
-                "google_budget",
-                "fast_flights_calls",
-                settings.global_daily_provider_call_budget,
-                "Google calls",
-            ),
             _refresh_run_check(temporal_client, refresh_summary),
             _check_error_volume(),
         )

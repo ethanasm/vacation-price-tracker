@@ -55,7 +55,7 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
     ),
     FeatureFlagSpec(
         FeatureFlags.MULTI_CITY_TRIPS,
-        "Multi-city trips and a flight picked per leg. Multi-city prices come from ITA Matrix.",
+        "Multi-city trips and a flight picked per leg.",
         True,
     ),
     FeatureFlagSpec(
@@ -78,11 +78,6 @@ CLIENT_VISIBLE_FLAGS: tuple[str, ...] = (FeatureFlags.MULTI_CITY_TRIPS,)
 # starts a new price series, so every alert's last-notified marker is cleared
 # rather than let the next check read the switch as a price move.
 _SERIES_RESET_FLAGS: frozenset[str] = frozenset({FeatureFlags.MULTI_CITY_TRIPS})
-
-# The old boolean ``kiwi_flights`` flag was replaced by the string-valued
-# ``flight_provider`` app setting (see ``app.core.app_settings``) when
-# fast-flights became a third provider option. The migration that created
-# ``app_settings`` carried the live value over and deleted the flag row.
 
 _SPECS: dict[str, FeatureFlagSpec] = {spec.name: spec for spec in KNOWN_FLAGS}
 

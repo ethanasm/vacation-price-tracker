@@ -1,7 +1,8 @@
 """Parse stored snapshot offers and give each one a stable identity.
 
-``price_snapshots.raw_data`` persists provider payloads as-is (Skiplagged,
-Kiwi, fast-flights). This module turns them into the provider-agnostic
+``price_snapshots.raw_data`` persists provider payloads as-is. Flights are read
+only from checks made before SearchApi (Skiplagged, Kiwi, fast-flights), whose
+prices stay in a trip's history; newer checks save theirs as boards. This module turns them into the provider-agnostic
 ``FlightOffer`` / ``HotelOffer`` schemas, and keys each offer so a user's
 choice to stop tracking it survives across refreshes. It lives in services,
 not the trips router, because the price aggregation in ``snapshot_prices``
@@ -11,11 +12,11 @@ per-item price helpers come from the leaf ``offer_prices`` module, never from
 """
 
 import logging
+import re
 from collections.abc import Callable
 from datetime import date
 from typing import Literal
 
-from app.clients.skiplagged_parser import parse_flight_segments
 from app.core.airlines import airline_display_name
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment, HotelOffer
 from app.services.offer_prices import coerce_positive_price as _coerce_positive_price
@@ -26,18 +27,25 @@ logger = logging.getLogger(__name__)
 
 OfferKind = Literal["flight", "hotel"]
 
+# A two-character airline code, then the flight number.
+_SEGMENT_ID = re.compile(r"^([A-Z0-9]{2})(\d{1,4})$")
+
 
 def _parse_skiplagged_trip_segments(flight_id: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Parse a Skiplagged flight ID into outbound and return segment tuples.
+    """(carrier, number) of each flight out and back in a Skiplagged flight ID.
 
-    Delegates to the canonical parser in skiplagged_parser.py and converts
-    SkiplaggedFlightSegment objects to (carrier_code, flight_number) tuples.
+    ``SFO-CDG-2026-06-15-2026-06-22-trip=AC744-LH6825,TS251-AC401`` flies out on
+    AC744 and LH6825 and back on TS251 and AC401. A trailing ``~`` marked a
+    hidden-city fare. Both are empty when the ID names no flights.
     """
-    outbound, ret = parse_flight_segments(flight_id)
-    return (
-        [(s.carrier_code, s.flight_number) for s in outbound],
-        [(s.carrier_code, s.flight_number) for s in ret],
-    )
+    _, found, trip = flight_id.partition("trip=")
+    outbound, _, ret = trip.partition(",")
+    return (_parse_leg_id(outbound), _parse_leg_id(ret)) if found else ([], [])
+
+
+def _parse_leg_id(leg: str) -> list[tuple[str, str]]:
+    matches = (_SEGMENT_ID.match(raw.strip().rstrip("~")) for raw in leg.split("-"))
+    return [(match.group(1), match.group(2)) for match in matches if match]
 
 
 def _opt_str(value: object) -> str | None:

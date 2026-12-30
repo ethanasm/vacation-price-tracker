@@ -15,20 +15,14 @@ import {
   otherDay,
   legRowState,
   optionCarriers,
-  boardLoadText,
-  compareText,
-  ONE_WAY_LOADING_TEXT,
-  optionGroups,
+  flightsCount,
+  priceColumnLabel,
   pricingListText,
-  separateFare,
   priceOnRow,
-  providerTag,
   rowSummary,
   shownOption,
   ticketHeading,
   ticketPriceShown,
-  TRACK_TWO_TICKETS_TEXT,
-  twoTicketNote,
   type FlightSegment,
   type LegOption,
   type LegRowState,
@@ -49,14 +43,6 @@ export interface LegRowsProps {
   onPick: (legId: string, key: string | null) => void;
   onGrouping: (legId: string, separate: boolean) => void;
   onRetry: () => void;
-  /** Multi-city boards loading on request, by leg id: still searching, or given up. */
-  boardLoads?: Readonly<Record<string, "loading" | "failed">>;
-  /** A row was opened (the page loads a multi-city leg's board then). */
-  onOpen?: (legId: string) => void;
-  /** Ask again for a board that did not load. */
-  onRetryBoard?: (legId: string) => void;
-  /** Tickets whose legs' one-way fares are being listed, by ticket id. */
-  oneWayLoading?: Readonly<Record<string, boolean>>;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
@@ -87,7 +73,7 @@ function timesText(option: Pick<LegOption, "departure_time" | "arrival_time">): 
  */
 function showsFlight(leg: TripLegDetail, state: LegRowState): boolean {
   if (state === "bought") return Boolean(leg.picked_key);
-  return !["pending", "no_price", "no_fare", "failed", "pick_not_listed", "not_on_one_ticket", "paused", "stale_return"].includes(
+  return !["pending", "no_price", "no_fare", "failed", "pick_not_listed", "not_on_one_ticket", "stale_return"].includes(
     state,
   );
 }
@@ -209,10 +195,6 @@ export function LegRows({
   onPick,
   onGrouping,
   onRetry,
-  boardLoads = {},
-  onOpen,
-  onRetryBoard,
-  oneWayLoading = {},
 }: Readonly<LegRowsProps>) {
   const [openLegId, setOpenLegId] = useState<string | null>(null);
   // The one option showing its flights, as "<leg id>:<option key>". Options start collapsed.
@@ -225,7 +207,6 @@ export function LegRows({
       leg,
       tickets.find((t) => t.id === leg.ticket_id),
       flightsBought,
-      { loadingBoard: boardLoads[leg.id] === "loading" },
     );
   // A ticket for several flights is one price: it is shown once, over the rows.
   // The heading stays without a price, so the legs still read as booked together.
@@ -241,8 +222,6 @@ export function LegRows({
   return (
     <div className="@container grid gap-2.5" data-testid="leg-rows">
       {shared.map(({ ticket, shown }) => {
-        const tag = shown === "price" ? providerTag(ticket) : null;
-        const two = twoTicketNote(ticket, formatPrice, getAirlineName);
         const fare = fareText(ticket, formatPrice);
         return (
           <div
@@ -260,31 +239,11 @@ export function LegRows({
                 {fare}
               </span>
             )}
-            {tag && <span className="col-start-2 text-right text-[13px] text-[var(--wf-muted)]">{tag}</span>}
-            {two && (
-              <div
-                data-testid={`two-tickets-${ticket.position}`}
-                className="col-span-2 mt-2 mb-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-[var(--wf-radius-panel)] border-2 border-[var(--wf-line)] bg-[var(--wf-surface)] px-4 py-3"
-              >
-                <span className="min-w-0">
-                  <span className="block font-extrabold">{two.headline}</span>
-                  <span className="block text-sm text-[var(--wf-muted)]">{two.detail}</span>
-                </span>
-                <LinkButton
-                  testId={`track-two-tickets-${ticket.position}`}
-                  disabled={busyLegId !== null}
-                  onClick={() => onGrouping(two.legId, true)}
-                >
-                  {TRACK_TWO_TICKETS_TEXT}
-                </LinkButton>
-              </div>
-            )}
           </div>
         );
       })}
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
-        const boardLoad = boardLoads[leg.id];
         const state = stateOf(leg);
         const ticketLegs = ticket?.leg_ids ?? [];
         const outbound = ticketLegs.length === 2 && ticketLegs[1] === leg.id ? legs.find((l) => l.id === ticketLegs[0]) : undefined;
@@ -297,12 +256,8 @@ export function LegRows({
         const canOpen = state !== "bought";
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
-        const groups = ticket ? optionGroups(ticket, leg, leg.board ?? null) : [{ label: "", priceLabel: "", separate: false, options }];
-        // The one-way search has listed this leg's flights; only the one-ticket prices are still coming.
-        const listed = groups.some((group) => group.separate);
         // This list was priced for another pick: it is the old one until the new prices land.
         const updating = pricingListText(leg, ticket, outbound?.picked_label);
-        const findingSeparate = Boolean(ticket && oneWayLoading[ticket.id]) && !leg.board?.one_way_listed;
         // One save at a time: two answers could land out of order.
         const busy = busyLegId !== null;
         const grouping = groupingAction(ticket);
@@ -322,7 +277,6 @@ export function LegRows({
               onClick={() => {
                 if (!canOpen) return;
                 setOpenLegId(open ? null : leg.id);
-                if (!open) onOpen?.(leg.id);
               }}
               className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 bg-[var(--wf-surface)] p-3 text-left @md:grid-cols-[52px_58px_minmax(0,1fr)_auto] @2xl:grid-cols-[52px_74px_150px_minmax(0,1fr)_auto] @2xl:gap-x-4 @2xl:px-4 @2xl:py-3.5 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-[color:var(--wf-blue)]"
             >
@@ -377,7 +331,7 @@ export function LegRows({
                 <LinkButton onClick={onRetry}>{state === "pending" ? "Check now" : "Try again"}</LinkButton>
               </div>
             )}
-            {state === "not_on_one_ticket" && grouping === "split" && !ticket?.two_tickets && (
+            {state === "not_on_one_ticket" && grouping === "split" && (
               <div className="flex justify-end border-t-2 border-[var(--wf-line)] bg-[var(--wf-surface)] px-4 py-2">
                 <LinkButton
                   testId={`leg-book-alone-${leg.position}`}
@@ -394,40 +348,26 @@ export function LegRows({
                   role="radiogroup"
                   aria-label={`Flights from ${leg.origin} to ${leg.destination} on ${formatShortDate(leg.depart_date)}`}
                 >
-                  {boardLoad === "loading" && (
+                  {updating && (
                     <p role="status" className="pt-3 pb-1 text-sm font-bold">
-                      {boardLoadText("loading", listed)}
-                    </p>
-                  )}
-                  {!boardLoad && (updating || findingSeparate) && (
-                    <p role="status" className="pt-3 pb-1 text-sm font-bold">
-                      {updating ?? ONE_WAY_LOADING_TEXT}
-                    </p>
-                  )}
-                  {boardLoad === "failed" && (
-                    <p className="pt-3 pb-1 text-sm" data-testid={`leg-board-failed-${leg.position}`}>
-                      {boardLoadText("failed", listed)}{" "}
-                      <LinkButton onClick={() => onRetryBoard?.(leg.id)}>Try again</LinkButton>
+                      {updating}
                     </p>
                   )}
                   {note && options.length > 0 && <p className="pt-3 text-sm text-[var(--wf-muted)]">{note}</p>}
-                  {groups.map((group) => (
                     <div
-                      key={group.label}
                       role="group"
-                      aria-label={group.label}
+                      aria-label={flightsCount(leg.board ?? null)}
                       aria-busy={updating ? true : undefined}
                       className={cn(updating && "opacity-60")}
                     >
                       <div className="flex justify-between gap-x-4 pt-2 pb-0.5 text-[13px] font-semibold text-[var(--wf-muted)]">
-                        <span>{group.label}</span>
-                        {ticket && <span className="text-right">{group.priceLabel}</span>}
+                        <span>{flightsCount(leg.board ?? null)}</span>
+                        {ticket && <span className="text-right">{priceColumnLabel(ticket, leg, leg.board ?? null)}</span>}
                       </div>
-                      {group.options.length === 0 && !boardLoad && (
+                      {options.length === 0 && (
                         <p className="py-3 text-sm text-[var(--wf-muted)]">Checking prices</p>
                       )}
-                      {group.options.map((option, groupIndex) => {
-                        const index = options.indexOf(option);
+                      {options.map((option, index) => {
                         const picked = option.key === leg.picked_key;
                         const codes = optionCarriers(option);
                         const airline = carrierNames(codes, getAirlineName);
@@ -444,10 +384,8 @@ export function LegRows({
                         const pick = () => {
                           if (!busy && !picked) onPick(leg.id, option.key);
                         };
-                        const separately = group.separate;
-                        const two = separately && ticket ? separateFare(option, ticket) : null;
                         return (
-                          <div key={option.key} className={cn(groupIndex > 0 && "border-t-2 border-[var(--wf-line)]")}>
+                          <div key={option.key} className={cn(index > 0 && "border-t-2 border-[var(--wf-line)]")}>
                           <div className="flex items-center gap-2.5 @md:gap-3">
                           <button
                             type="button"
@@ -496,23 +434,15 @@ export function LegRows({
                                   </React.Fragment>
                                 ))}
                               </span>
-                              {two && (
-                                <span className="block text-[13px] text-[var(--wf-muted)]" data-testid={`leg-option-two-tickets-${leg.position}-${index}`}>
-                                  {formatPrice(option.price)} plus {formatPrice(two.otherFare)} for your other flight
-                                  {two.difference != null &&
-                                    `. ${compareText(two.difference, formatPrice(Math.abs(two.difference)))}`}
-                                </span>
-                              )}
                             </span>
                             <span className="sr-only">
-                              , {formatPrice(two ? two.total : option.price)}
-                              {separately && (two ? " for both flights on two tickets" : " one way, sold separately")}
+                              , {formatPrice(option.price)}
                             </span>
                           </button>
                           <span className={cn("flex flex-col items-end", busy || picked ? "" : "cursor-pointer")}>
                             {/* The radio says the price to assistive tech; this copy is a wider pointer target. */}
                             <span aria-hidden="true" className="text-lg font-extrabold" onClick={pick}>
-                              {formatPrice(two ? two.total : option.price)}
+                              {formatPrice(option.price)}
                             </span>
                             {hasFlights && (
                               <button
@@ -534,7 +464,6 @@ export function LegRows({
                         );
                       })}
                     </div>
-                  ))}
                 </div>
                 {(leg.picked_key || grouping) && (
                   <div className="flex flex-wrap justify-between gap-x-4 gap-y-2 border-t-2 border-[var(--wf-line)] pt-2.5">

@@ -17,8 +17,6 @@ _DUMMY_ENV = {
     "GOOGLE_CLIENT_SECRET": "dummy-client-secret",
     "DATABASE_URL": "sqlite+aiosqlite:///./dummy.db",  # Use SQLite to avoid psycopg2
     "GROQ_API_KEY": "dummy-groq-key",
-    "SKIPLAGGED_MCP_URL": "https://mcp.skiplagged.com/mcp",
-    "MOCK_SKIPLAGGED_API": "false",
     "REDIS_URL": "redis://localhost:6379",
 }
 
@@ -33,7 +31,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # Import the routers (these import the schemas)
 from app.core.config import settings  # noqa: E402
 from app.routers import (  # noqa: E402
-    app_settings,
     auth,
     chat,
     device_tokens,
@@ -60,7 +57,6 @@ def create_schema_app() -> FastAPI:
     app.include_router(sse.router, tags=["sse"])
     app.include_router(device_tokens.router, tags=["notifications"])
     app.include_router(feature_flags.router)
-    app.include_router(app_settings.router)
     app.include_router(user_access.router)
 
     return app

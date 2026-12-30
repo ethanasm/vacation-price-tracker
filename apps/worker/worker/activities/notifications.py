@@ -100,15 +100,9 @@ def _comparable_previous_price(
 ) -> Decimal | None:
     """The previous price, but only when it answers the same question.
 
-    A price is only a price *for* whatever its provider was asked. Skiplagged,
-    Kiwi and fast-flights see different inventory, so when the active provider
-    changes between snapshots the difference measures the source, not the market
-    — and a ``notify_without_threshold`` rule reads it as a drop and emails the
-    user about a fare that never moved.
-
-    Not hypothetical: the operator switch away from Skiplagged during its July
-    2026 429s changed provider mid-history on every tracked trip, and automatic
-    failover will do the same without anyone deciding to.
+    Sources list different sellers' prices, so a difference across a change of
+    source (checks from before SearchApi) measures the source, not the market,
+    and a ``notify_without_threshold`` rule would read it as a drop.
 
     Returning ``None`` suppresses the comparison rather than reaching back for
     the last same-provider snapshot. A missed alert is recovered on the next

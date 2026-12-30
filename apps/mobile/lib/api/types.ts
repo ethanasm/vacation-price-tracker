@@ -733,49 +733,6 @@ export interface paths {
         patch: operations["update_feature_flag_v1_feature_flags__name__patch"];
         trace?: never;
     };
-    "/v1/app-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get App Settings
-         * @description List every known app setting with its live value (admin users only).
-         */
-        get: operations["get_app_settings_v1_app_settings_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/app-settings/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update App Setting
-         * @description Set a known app setting's value (admin users only).
-         *
-         *     PATCH (not PUT) so the browser call passes the API's deliberately pinned
-         *     CORS method allowlist (GET/POST/PATCH/DELETE — see app.main).
-         */
-        patch: operations["update_app_setting_v1_app_settings__name__patch"];
-        trace?: never;
-    };
     "/v1/user-access": {
         parameters: {
             query?: never;
@@ -948,27 +905,6 @@ export interface components {
             notify_without_threshold: boolean;
             /** Reason */
             reason: string;
-        };
-        /** AppSettingItem */
-        AppSettingItem: {
-            /** Name */
-            name: string;
-            /** Description */
-            description: string;
-            /** Value */
-            value: string;
-            /** Allowed Values */
-            allowed_values: string[];
-        };
-        /** AppSettingUpdate */
-        AppSettingUpdate: {
-            /** Value */
-            value: string;
-        };
-        /** AppSettingsResponse */
-        AppSettingsResponse: {
-            /** Settings */
-            settings: components["schemas"]["AppSettingItem"][];
         };
         /**
          * BulkDeleteResponse
@@ -1339,7 +1275,7 @@ export interface components {
             adults_per_room: number;
             /**
              * City
-             * @description Free-text city name sent to the Skiplagged hotel search (overrides destination airport)
+             * @description Free-text city name sent to the hotel search (overrides destination airport)
              */
             city?: string | null;
             /**
@@ -1405,8 +1341,8 @@ export interface components {
          * LegBoard
          * @description A leg's options from its newest check.
          *
-         *     ``stale`` marks a return board priced with an outbound other than the one
-         *     now picked; ``assumes_label`` names the outbound it was priced with.
+         *     ``stale`` marks a board listed for an earlier flight other than the one
+         *     now picked; ``assumes_label`` names the flights it was listed for.
          */
         LegBoard: {
             /**
@@ -1421,16 +1357,6 @@ export interface components {
             stale: boolean;
             /** Assumes Label */
             assumes_label?: string | null;
-            /**
-             * Partial
-             * @default false
-             */
-            partial: boolean;
-            /**
-             * One Way Listed
-             * @default false
-             */
-            one_way_listed: boolean;
             /** Options */
             options?: components["schemas"]["LegOptionOut"][];
         };
@@ -1461,15 +1387,8 @@ export interface components {
          * @description One flight on a leg's board, priced the way it would be booked.
          *
          *     ``price_kind`` is "from" (the cheapest ticket that includes this flight),
-         *     "total" (the ticket with the other legs as assumed) or "one_way" (this
-         *     flight alone; on a multi-city leg, a flight sold separately from the
-         *     ticket, listed below the one-ticket totals).
-         *
-         *     ``one_way_price`` is a one-ticket row's flight on its own, when the
-         *     one-way search listed it. ``separate_total`` is a one-way row's on a
-         *     two-flight multi-city ticket: what both flights cost on two tickets, this
-         *     fare plus the other flight's pick on its own (its one-way fare). It is
-         *     absent when the other flight has no pick or no one-way fare.
+         *     "total" (the ticket with the other legs as assumed) or "one_way" (a
+         *     one-way ticket).
          */
         LegOptionOut: {
             /** Key */
@@ -1500,10 +1419,6 @@ export interface components {
             carriers?: string[];
             /** Segments */
             segments?: components["schemas"]["FlightSegment"][];
-            /** One Way Price */
-            one_way_price?: string | null;
-            /** Separate Total */
-            separate_total?: string | null;
             /** Priced */
             priced?: boolean | null;
         };
@@ -2187,16 +2102,12 @@ export interface components {
          * @description One ticket of a trip and its price today.
          *
          *     ``pricing``: a change is being priced now, and ``price`` is the fare the
-         *     newest boards already list for the current picks (absent when they list none).
+         *     newest check already found for the current picks (absent when it found none).
          *     ``pending``: no check has priced
          *     tickets for this trip yet. Otherwise the status of the newest check that
          *     priced the current flights, or ``failed`` when none did. ``no_fare``: the
          *     flights are sold only at fares the trip's settings leave out, and ``fare``
          *     is the cheapest of those.
-         *
-         *     A round trip's ``price`` is for one ticket. ``two_tickets`` is present only
-         *     when two one-way tickets for the current picks (the cheapest flight where
-         *     nothing is picked) cost less, or when no one ticket has these flights.
          */
         TripTicketOut: {
             /**
@@ -2225,7 +2136,6 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "pick_not_found" | "no_fare" | "failed" | "paused" | "pricing" | "pending";
-            two_tickets?: components["schemas"]["TwoTicketFare"] | null;
             fare?: components["schemas"]["TicketFare"] | null;
         };
         /**
@@ -2256,37 +2166,6 @@ export interface components {
             notification_prefs?: components["schemas"]["NotificationPrefs-Input"] | null;
             /** Legs */
             legs?: components["schemas"]["LegIn"][] | null;
-        };
-        /**
-         * TwoTicketFare
-         * @description What a round trip's flights cost as two one-way tickets, from the newest check.
-         */
-        TwoTicketFare: {
-            /** Total */
-            total: string;
-            /** Savings */
-            savings?: string | null;
-            /** Flights */
-            flights: components["schemas"]["TwoTicketFlight"][];
-        };
-        /**
-         * TwoTicketFlight
-         * @description One flight of a round trip on its own one-way ticket.
-         */
-        TwoTicketFlight: {
-            /**
-             * Leg Id
-             * Format: uuid
-             */
-            leg_id: string;
-            /** Key */
-            key: string;
-            /** Label */
-            label: string;
-            /** Price */
-            price: string;
-            /** Carriers */
-            carriers?: string[];
         };
         /** UserAccessItem */
         UserAccessItem: {
@@ -3355,61 +3234,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeatureFlagItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_app_settings_v1_app_settings_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppSettingsResponse"];
-                };
-            };
-        };
-    };
-    update_app_setting_v1_app_settings__name__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppSettingUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppSettingItem"];
                 };
             };
             /** @description Validation Error */

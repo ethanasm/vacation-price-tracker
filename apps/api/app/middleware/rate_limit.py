@@ -24,7 +24,6 @@ from app.core.errors import (
 from app.core.quota import (
     _seconds_to_utc_midnight,
     check_and_incr_daily_quota,
-    is_global_budget_tripped,
     release_daily_quota,
 )
 from app.db.redis import redis_client
@@ -143,20 +142,6 @@ def _is_chat_path(path: str) -> bool:
 def _is_chat_message_path(path: str) -> bool:
     """Check if the path is a message-producing chat endpoint (drives Groq)."""
     return path in CHAT_MESSAGE_PATHS
-
-
-def _is_refresh_trigger(request: Request) -> bool:
-    """Check if the request triggers a (Skiplagged-backed) price refresh.
-
-    Matches POST /v1/trips/refresh-all and POST /v1/trips/{trip_id}/refresh
-    without catching GET /v1/trips/refresh-status.
-    """
-    if request.method != "POST":
-        return False
-    path = request.url.path
-    return path == "/v1/trips/refresh-all" or (
-        path.startswith("/v1/trips/") and path.endswith("/refresh")
-    )
 
 
 async def _check_rate_limit(
@@ -328,7 +313,6 @@ async def _check_daily_ceilings(request: Request, identifier: str) -> Response |
     """
     path = request.url.path
     is_chat_message = _is_chat_message_path(path)
-    is_refresh = _is_refresh_trigger(request)
     charged: list[str] = []
 
     async def _refund() -> None:
@@ -370,21 +354,6 @@ async def _check_daily_ceilings(request: Request, identifier: str) -> Response |
         if refusal is not None:
             await _refund()
             return refusal
-
-    if is_refresh and await is_global_budget_tripped(
-        "skiplagged_calls", settings.global_daily_provider_call_budget
-    ):
-        logger.warning(
-            "Global Skiplagged budget tripped; rejecting refresh on %s",
-            path,
-            extra={
-                "event": "budget.breaker_rejected",
-                "metric": "skiplagged_calls",
-                "path": path,
-            },
-        )
-        await _refund()
-        return _budget_response(_seconds_to_utc_midnight(), path)
 
     return None
 

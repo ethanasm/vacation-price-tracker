@@ -991,7 +991,7 @@ async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
                 snapshot_id=snapshot.id,
                 ticket_id=shape.tickets[0].id,
                 trip_id=trip.id,
-                fares={} if found is None else {"search": ticket_search(search_digest(trip.adults, {}), "round_trip"), **found},
+                fares={} if found is None else {"search": ticket_search(search_digest(trip.adults, {})), **found},
             )
         )
     await test_session.commit()
@@ -1029,7 +1029,7 @@ async def test_an_edited_search_rebuilds_a_cached_card(test_session, redis):
                 snapshot_id=snapshot.id,
                 ticket_id=shape.tickets[0].id,
                 trip_id=trip.id,
-                fares={"search": ticket_search(search_digest(trip.adults, {}), "round_trip")},
+                fares={"search": ticket_search(search_digest(trip.adults, {}))},
             )
         )
     await test_session.commit()

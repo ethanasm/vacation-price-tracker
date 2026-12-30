@@ -529,10 +529,6 @@ class SearchApiClient:
             total_results=len(flights),
         )
 
-    async def search_flights_all(self, **kwargs: Any) -> FlightSearchResult:
-        """Google lists one page, so this is the same search."""
-        return await self.search_flights(**kwargs)
-
     # -- hotels -------------------------------------------------------------
 
     async def search_hotels(

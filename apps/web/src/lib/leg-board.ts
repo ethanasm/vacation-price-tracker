@@ -20,17 +20,7 @@ export type LegRowState =
   | "no_fare"
   | "pending"
   | "stale_return"
-  | "bought"
-  | "loading_board"
-  | "paused";
-
-/** What the page knows beyond trip detail: flights paused, or a board being loaded on request. */
-export interface LegRowContext {
-  paused?: boolean;
-  loadingBoard?: boolean;
-}
-
-const PROVIDER_NAMES: Record<string, string> = { skiplagged: "Skiplagged", kiwi: "Kiwi", fast_flights: "Google" };
+  | "bought";
 
 function hasOptions(board: LegBoard | null | undefined): boolean {
   return Boolean(board && (board.options ?? []).length > 0);
@@ -40,24 +30,18 @@ export function legRowState(
   leg: TripLegDetail,
   ticket: TripTicketOut | undefined,
   flightsBought: boolean,
-  context: LegRowContext = {},
 ): LegRowState {
   if (flightsBought) return "bought";
-  if (context.paused) return "paused";
-  if (context.loadingBoard) return "loading_board";
   if (!ticket || ticket.status === "pending") return "pending";
   // Returns listed for another outbound name no flight until the new ones land.
   if (ticket.status === "pricing") return leg.board?.stale && !leg.picked_key ? "stale_return" : "pricing";
   if (ticket.status === "failed") return hasOptions(leg.board) || leg.picked_key ? "failed" : "no_price";
   if (ticket.status === "paused") return "no_price";
   if (ticket.status === "pick_not_found" && ticket.kind === "multi_city" && leg.picked_key) {
-    // Matrix found no one ticket with this pick: a flight sold only on its own
-    // (listed under "sold separately"), or one no longer sold at all.
+    // No one ticket has this pick with the flights before it.
     const pick = (leg.board?.options ?? []).find((option) => option.key === leg.picked_key);
-    if (!pick || pick.price_kind === "one_way") return "not_on_one_ticket";
+    if (!pick) return "not_on_one_ticket";
   }
-  // The flights are sold today, each on its own ticket: "not listed" would be wrong.
-  if (ticket.status === "pick_not_found" && ticket.two_tickets && leg.picked_key) return "not_on_one_ticket";
   if (
     ticket.status === "pick_not_found" &&
     leg.picked_key &&
@@ -107,52 +91,10 @@ export function rowSummary(
       return `Updating for ${outboundLabel ?? leg.board?.assumes_label ?? ""}`.trim();
     case "bought":
       return leg.picked_label ? named(leg.picked_label) : "Bought";
-    case "loading_board":
-      if (leg.picked_label) return named(leg.picked_label);
-      return leg.board?.options?.length ? rowSummary(leg, "cheapest", null, airline) : "Finding flights";
-    case "paused":
-      return "Flight prices for this trip are paused";
   }
 }
 
-/** A board with every option: present, not cut to the pick, and priced for the current picks. */
-export function boardComplete(leg: TripLegDetail): boolean {
-  return Boolean(leg.board && !leg.board.partial && !leg.board.stale);
-}
-
-/**
- * A multi-city leg's board is filled on request (a search takes up to a
- * minute): opening the row asks for it when it is partial or stale. A leg not
- * priced yet (no board, or its ticket pending) has no snapshot to load from, so
- * its row shows "Checking prices" instead.
- */
-export function needsBoardLoad(leg: TripLegDetail, ticket: TripTicketOut | undefined): boolean {
-  if (ticket?.kind !== "multi_city" || ticket.status === "pending" || !leg.board) return false;
-  return !boardComplete(leg);
-}
-
-/**
- * Whether opening a leg of this ticket should ask for its legs' one-way fares:
- * a multi-city ticket with a leg whose board has none yet. The one-way search
- * lists the flights sold separately beside the ones on one ticket, on every
- * leg, so a pick on one leg still shows the other airlines on the next.
- */
-export function needsOneWayLoad(ticket: TripTicketOut | undefined, legs: TripLegDetail[]): boolean {
-  if (ticket?.kind !== "multi_city" || ticket.status === "pending") return false;
-  return legs.some((leg) => leg.ticket_id === ticket.id && leg.board && !leg.board.one_way_listed);
-}
-
-/**
- * Names one ask for a ticket's one-way fares: the ticket and its boards. A new
- * price check writes new boards, so the page may ask again for those.
- */
-export function oneWayLoadKey(ticket: TripTicketOut, legs: TripLegDetail[]): string {
-  const boards = legs.filter((leg) => leg.ticket_id === ticket.id).map((leg) => leg.board?.created_at ?? "");
-  return [ticket.id, ...boards].join("|");
-}
-
-/** The open list's line while the one-way search runs, and while its ticket is priced for a new pick. */
-export const ONE_WAY_LOADING_TEXT = "Finding flights sold separately";
+/** The open list's line while its ticket is priced for a new pick. */
 export const PRICING_LIST_TEXT = "Getting prices with your new pick. This takes up to a minute";
 
 /**
@@ -202,31 +144,6 @@ export function shownBasisKey(
   return history.some((snapshot) => snapshot.flight_basis_key === current) ? current : settled;
 }
 
-/**
- * A flight sold separately on a two-flight ticket, priced as two tickets: the
- * other flight's own one-way fare, and how the two tickets compare with the
- * one ticket for the current picks (positive: dearer). Null for any other row.
- */
-export function separateFare(
-  option: LegOption,
-  ticket: TripTicketOut,
-): { total: number; otherFare: number; difference: number | null } | null {
-  if (option.price_kind !== "one_way" || option.separate_total == null) return null;
-  const total = Number(option.separate_total);
-  const oneTicket = ticket.status === "ok" && ticket.price != null ? Number(ticket.price) : null;
-  return {
-    total,
-    otherFare: total - Number(option.price),
-    difference: oneTicket == null ? null : Math.round(total - oneTicket),
-  };
-}
-
-/** "$985 more than one ticket", from the difference and its formatted size. */
-export function compareText(difference: number, formatted: string): string {
-  if (difference === 0) return "Same as one ticket";
-  return `${formatted} ${difference > 0 ? "more" : "less"} than one ticket`;
-}
-
 /** What an option's price means on this leg. */
 export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, board: LegBoard | null): string {
   if (ticket.kind === "one_way") return "Price";
@@ -234,101 +151,16 @@ export function priceColumnLabel(ticket: TripTicketOut, leg: TripLegDetail, boar
     if ((ticket.leg_ids ?? [])[0] === leg.id) return "Round trip from";
     return board?.assumes_label ? `Round trip total with ${board.assumes_label}` : "Round trip total";
   }
-  // SearchApi lists a multi-city ticket flight by flight, each priced with the ones before it.
-  if (ticket.provider === "searchapi" && (board?.options ?? [])[0]?.price_kind === "from") return "One ticket from";
+  // A multi-city ticket is listed flight by flight, each priced with the ones before it.
+  if ((board?.options ?? [])[0]?.price_kind === "from") return "One ticket from";
   return "Total with your other flights";
 }
 
-export interface OptionGroup {
-  label: string;
-  priceLabel: string;
-  /** Flights priced only on their own one-way ticket. */
-  separate: boolean;
-  options: LegOption[];
+/** "12 flights", over an open list. */
+export function flightsCount(board: LegBoard | null): string {
+  const count = (board?.options ?? []).length;
+  return `${count} ${count === 1 ? "flight" : "flights"}`;
 }
-
-const flights = (n: number) => `${n} ${n === 1 ? "flight" : "flights"}`;
-
-/**
- * A leg's list as it is shown. A multi-city leg lists Matrix's one-ticket
- * totals first, then flights priced only on their own one-way ticket; each
- * kind gets its own heading so a total is never read against a one-way fare.
- * Any other list, or one with a single kind of price, keeps one plain heading.
- */
-export function optionGroups(ticket: TripTicketOut, leg: TripLegDetail, board: LegBoard | null): OptionGroup[] {
-  const options = board?.options ?? [];
-  const separate = ticket.kind === "multi_city" ? options.filter((o) => o.price_kind === "one_way") : [];
-  const oneTicket = options.filter((o) => !separate.includes(o));
-  const plain = priceColumnLabel(ticket, leg, board);
-  if (separate.length === 0) return [{ label: flights(options.length), priceLabel: plain, separate: false, options }];
-  const groups: OptionGroup[] = [];
-  if (oneTicket.length > 0) {
-    groups.push({ label: `${flights(oneTicket.length)} on one ticket`, priceLabel: plain, separate: false, options: oneTicket });
-  }
-  // With the other flight's own fare known, a separate flight is priced as both flights on two tickets.
-  const twoTickets = separate.some((o) => o.separate_total != null);
-  groups.push({
-    label: `${flights(separate.length)} sold separately`,
-    priceLabel: twoTickets ? "Total on two tickets" : "One way",
-    separate: true,
-    options: separate,
-  });
-  return groups;
-}
-
-/**
- * The list's line while a multi-city leg's board loads, or after it failed.
- * ``listed``: the one-way search has listed the leg's flights, so only the
- * one-ticket prices are still coming (a partial board holding just the pick
- * is not a list).
- */
-export function boardLoadText(load: "loading" | "failed", listed: boolean): string {
-  if (load === "loading") {
-    return listed
-      ? "Getting prices on one ticket. This takes up to a minute"
-      : "Finding flights. This takes up to a minute";
-  }
-  return listed ? "Couldn't get prices on one ticket." : "Couldn't load flights.";
-}
-
-/**
- * "via Skiplagged today" when a round trip was priced by a fallback source.
- * Kiwi never says whether a round trip is one ticket or two one-ways, so its tag does.
- */
-export function providerTag(ticket: TripTicketOut): string | null {
-  if (ticket.kind !== "round_trip" || !ticket.provider) return null;
-  if (ticket.provider === "fast_flights" || ticket.provider === "searchapi") return null;
-  const via = `via ${PROVIDER_NAMES[ticket.provider] ?? ticket.provider} today`;
-  return ticket.provider === "kiwi" ? `${via}, may be two tickets` : via;
-}
-
-/**
- * The note under a round trip's price when two one-way tickets cost less, or when
- * no one ticket has its flights. ``legId`` is the leg to book on its own to track
- * the two tickets instead. The server sends ``two_tickets`` only in those cases.
- */
-export function twoTicketNote(
-  ticket: TripTicketOut,
-  money: (amount: string) => string,
-  nameOf: (code: string) => string,
-): { headline: string; detail: string; legId: string } | null {
-  const two = ticket.two_tickets;
-  if (!two || two.flights.length !== 2) return null;
-  const [first, second] = two.flights.map((flight) => {
-    const airline = carrierNames(flight.carriers ?? [], nameOf);
-    return `${airline ? `${airline} ` : ""}${flight.label} for ${money(flight.price)}`;
-  });
-  return {
-    headline:
-      two.savings == null
-        ? `${money(two.total)} on two tickets`
-        : `${money(two.savings)} less on two tickets: ${money(two.total)}`,
-    detail: `${first} and ${second}, each booked one-way`,
-    legId: two.flights[1].leg_id,
-  };
-}
-
-export const TRACK_TWO_TICKETS_TEXT = "Track as two tickets";
 
 /** The airports in travel order, a gap's airports both kept: ["SFO", "NRT", "KIX", "SFO"]. */
 export function routeChain(legs: { origin: string; destination: string }[]): string[] {
@@ -385,7 +217,7 @@ export function separatedLeg<L extends { ticket_id?: string | null }>(
 }
 
 /** States whose row shows its ticket's price: a flight is listed and priced. */
-const PRICED_STATES: ReadonlySet<LegRowState> = new Set<LegRowState>(["picked", "cheapest", "stale_return", "loading_board"]);
+const PRICED_STATES: ReadonlySet<LegRowState> = new Set<LegRowState>(["picked", "cheapest", "stale_return"]);
 
 /**
  * Whether a row carries its ticket's price: only a flight booked on its own
@@ -418,7 +250,6 @@ export function ticketHeading(
   legs: readonly { id: string; origin: string; destination: string }[],
 ): string {
   const ids = ticket.leg_ids ?? [];
-  if (ticket.kind === "round_trip" && ticket.provider === "kiwi") return "Both flights";
   if (ids.length === legs.length) {
     return ids.length === 2 ? "One ticket for both flights" : `One ticket for all ${ids.length} flights`;
   }

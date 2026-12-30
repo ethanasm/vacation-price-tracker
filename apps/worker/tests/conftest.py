@@ -16,22 +16,16 @@ if str(WORKER_ROOT) not in sys.path:
 
 
 @pytest.fixture(autouse=True)
-def _real_skiplagged_by_default(monkeypatch):
-    """Pin ``mock_skiplagged_api`` off so the activity tests are deterministic
-    regardless of the ambient ``MOCK_SKIPLAGGED_API``.
+def _real_prices_by_default(monkeypatch):
+    """Pin ``mock_prices`` off, whatever the developer's own ``.env`` says.
 
-    The dev ``.env`` sets ``MOCK_SKIPLAGGED_API=true``, and Nx's ``run-commands``
-    auto-loads ``.env`` — so ``pnpm verify`` / ``pnpm nx run worker:test:coverage``
-    ran the activities down the *mock* branch, where the tests' patched
-    ``SkiplaggedClient`` is never called (CI was green only because its fresh
-    checkout has no ``.env``). Defaulting the flag off here makes the suite pass
-    whether or not a ``.env`` is present; tests that exercise mock mode opt back
-    in with their own ``monkeypatch.setattr(..., "mock_skiplagged_api", True)``,
-    which runs after this fixture and wins.
+    Nx's ``run-commands`` loads ``.env``, where ``MOCK_PRICES`` may be on, and the
+    tests' fake SearchApi client would then never be called. Tests of mock mode
+    set it themselves, after this fixture.
     """
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "mock_skiplagged_api", False)
+    monkeypatch.setattr(settings, "mock_prices", False)
 
 
 @pytest.fixture

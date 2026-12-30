@@ -4,7 +4,6 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from app.core.admission import may_use_app
-from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
 from app.core.telemetry import langfuse_context, observe
@@ -156,8 +155,6 @@ async def get_trips_to_retry() -> list[str]:
     """
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     async with AsyncSessionLocal() as session:
-        if await price_source(session) != SEARCHAPI:
-            return []  # The other sources fall back to each other instead.
         rows = (
             await session.execute(
                 select(Trip.id, User.email, User.approved)

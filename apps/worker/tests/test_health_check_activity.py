@@ -296,9 +296,8 @@ async def test_error_trips_and_failed_notifications_warn(configured, monkeypatch
 
 @pytest.mark.asyncio
 async def test_budget_fail_when_over_ceiling(configured, monkeypatch):
-    monkeypatch.setattr(hc.settings, "max_users", 1)
-    monkeypatch.setattr(hc.settings, "provider_daily_calls_per_user", 100)
-    monkeypatch.setattr(hc, "global_budget_used", _used(skiplagged_calls=100))
+    monkeypatch.setattr(hc.settings, "searchapi_daily_searches", 100)
+    monkeypatch.setattr(hc, "global_budget_used", _used(searchapi_searches=100))
     monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
@@ -473,7 +472,7 @@ async def test_budget_read_error_is_unknown(configured, monkeypatch):
     monkeypatch.setattr(hc, "ResendClient", lambda: _FakeResend())
     await _seed(configured, snapshots_24h=2)
     result = await hc.run_health_check_activity()
-    assert result["unknown"] >= 4  # every budget check → unknown
+    assert result["unknown"] >= 3  # every budget check → unknown
 
 
 @pytest.mark.asyncio

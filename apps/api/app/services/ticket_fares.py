@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -23,13 +23,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.clients.ita_matrix import MatrixSolution
 from app.models.snapshot_ticket import SnapshotTicketFares
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs
-from app.schemas.trip import FlightOffer
-from app.services.ticket_pricing import LegOption, TicketPrice, choose_outbound, honors_picks, round_trip_pairs
-from app.services.trip_legs import ONE_TICKET_MARK, SEARCHAPI_MARK, TripShape, picks_key, pricing_mark
+from app.services.ticket_pricing import TicketPrice
+from app.services.trip_legs import ONE_TICKET_MARK, SEARCHAPI_MARK, TripShape, picks_key
 
 Fares = dict[str, str]
 OPEN = "-"
@@ -53,95 +51,6 @@ def merge_fares(*parts: Mapping[str, str]) -> Fares:
             if key not in merged or Decimal(fare) < Decimal(merged[key]):
                 merged[key] = fare
     return merged
-
-
-def _lowest(pairs: Iterable[tuple[str, Decimal]]) -> Fares:
-    return merge_fares(*({key: str(fare)} for key, fare in pairs))
-
-
-def one_way_fares(options: Sequence[LegOption], gone: Container[str]) -> Fares:
-    """Each flight, and for no pick the cheapest the user has not removed (``gone``)."""
-    return _lowest([(o["key"], Decimal(o["price"])) for o in options] + [("", Decimal(o["price"])) for o in options if o["key"] not in gone])
-
-
-def removed_returns(excluded_flight_keys: Iterable[str]) -> dict[str, set[str]]:
-    """Outbound key -> the returns the user removed with it (``f1:<out>|<ret>``)."""
-    removed: dict[str, set[str]] = {}
-    for key in excluded_flight_keys:
-        out, sep, ret = key.removeprefix("f1:").partition("|")
-        if key.startswith("f1:") and sep and ret != "rt":
-            removed.setdefault(out, set()).add(ret)
-    return removed
-
-
-def outbound_fares(options: Iterable[LegOption], removed: Mapping[str, set[str]]) -> Fares:
-    """Each outbound with the return open, from Google's outbound list.
-
-    That price is the cheapest return's, whichever it is, so an outbound with a
-    removed return is left out. So is every outbound of a trip that filters by
-    airline: the caller passes no options then.
-    """
-    return _lowest((f"{o['key']}|{OPEN}", Decimal(o["price"])) for o in options if o["key"] not in removed)
-
-
-def return_fares(
-    outbound: str,
-    returns: Sequence[LegOption],
-    removed: Mapping[str, set[str]],
-    preferred: Sequence[LegOption] | None = None,
-) -> Fares:
-    """One outbound with each return listed for it, and with the return open.
-
-    ``preferred`` are the returns the trip's airline preference allows (all,
-    when not given): only those set the price with the return open.
-    """
-    gone = removed.get(outbound, set())
-    allowed = returns if preferred is None else preferred
-    return _lowest(
-        [(f"{outbound}|{o['key']}", Decimal(o["price"])) for o in returns]
-        + [(f"{outbound}|{OPEN}", Decimal(o["price"])) for o in allowed if o["key"] not in gone]
-    )
-
-
-def combination_fares(offers: Sequence[FlightOffer], removed: Mapping[str, set[str]]) -> Fares:
-    """Every pair Skiplagged or Kiwi priced, and each outbound with the return open."""
-    pairs: list[tuple[str, Decimal]] = []
-    for _, _, price, out, ret in round_trip_pairs(offers):
-        pairs.append((f"{out}|{ret}", price))
-        if ret not in removed.get(out, set()):
-            pairs.append((f"{out}|{OPEN}", price))
-    return _lowest(pairs)
-
-
-def solution_fares(solutions: Sequence[MatrixSolution], picks: Sequence[str | None]) -> Fares:
-    """The fares of one Matrix search made with ``picks`` pinned.
-
-    A search with two or more legs open on a trip of three or more can list a
-    combination well above what Matrix asks for it directly ($4,585 against
-    $3,462 on SFO-FCO-ATH-SFO, 2026-12-29), so only the searched question's own
-    price is kept from those. Two-flight trips, and searches with at most one
-    leg open, matched in every combination compared.
-    """
-    counted = [s for s in solutions if honors_picks(s, picks)]
-    pairs = [(join_picks(picks), s.total) for s in counted]
-    open_legs = sum(1 for pick in picks if pick is None)
-    if open_legs <= 1 or len(picks) == 2:
-        for solution in counted:
-            keys = [leg.key for leg in solution.legs]
-            pairs.append((join_picks(keys), solution.total))
-            if len(picks) == 2 and open_legs == 2:
-                pairs += [(f"{keys[0]}|{OPEN}", solution.total), (f"{OPEN}|{keys[1]}", solution.total)]
-    return _lowest(pairs)
-
-
-def cheapest_open_fare(board: Sequence[LegOption], fares: Mapping[str, str], gone: Container[str]) -> Fares:
-    """The no-picks entry of a round trip: its cheapest outbound with the return open, when that is known.
-
-    A picked outbound stays on the board after the user removed it (``gone``), but not here.
-    """
-    cheapest = choose_outbound([option for option in board if option["key"] not in gone], None)
-    fare = fares.get(f"{cheapest['key']}|{OPEN}") if cheapest is not None else None
-    return {"": fare} if fare is not None else {}
 
 
 def with_ticket_price(fares: Mapping[str, str], price: TicketPrice) -> Fares:
@@ -169,9 +78,9 @@ def search_digest(adults: int, prefs: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(search, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def ticket_search(search: str, kind: str, source: str | None = None) -> str:
-    """The search one ticket's fares answer: the trip's, marked with how the ticket is priced."""
-    return f"{search}{pricing_mark(kind, source)}"
+def ticket_search(search: str) -> str:
+    """The search a ticket's fares answer: the trip's, marked with the source of its prices."""
+    return f"{search}{SEARCHAPI_MARK}"
 
 
 def add_fares(row: Mapping[str, str], fares: Mapping[str, str], search: str) -> Fares | None:
@@ -250,7 +159,7 @@ async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares
         found: dict[uuid.UUID, Decimal | None] = {}
         for sid, value, answered in rows.all():
             # A ticket that failed outright names no search, and found nothing.
-            if answered not in (None, ticket_search(search, ticket.kind, shape.source)):
+            if answered not in (None, ticket_search(search)):
                 other[sid] = answered
             else:
                 found[sid] = None if value is None else Decimal(value).quantize(_CENTS)
@@ -279,7 +188,7 @@ async def same_search(session: AsyncSession, first: uuid.UUID, second: uuid.UUID
     """Whether two checks asked for the same travelers, cabin, stops and airlines, as far as is known.
 
     And priced each ticket the same way: before and after a change of how
-    tickets are priced (``pricing_mark``) are two different questions.
+    tickets are priced (``PRICING_MARKS``) are two different questions.
     """
     before, after = await _searches(session, first), await _searches(session, second)
     if len({value.removesuffix(ONE_TICKET_MARK) for value in (*before.values(), *after.values())}) > 1:

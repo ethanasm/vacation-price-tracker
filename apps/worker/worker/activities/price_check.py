@@ -9,9 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from app.clients.fast_flights import FastFlightsClient, FastFlightsError
-from app.clients.fast_flights_parser import price_insights_to_json
-from app.clients.kiwi import KiwiClient, KiwiMCPError
+from app.clients.price_mock import mock_hotel_search
 from app.clients.searchapi import (
     FlightQuery,
     SearchApiClient,
@@ -20,13 +18,10 @@ from app.clients.searchapi import (
     insights_json,
     ticket_query,
 )
-from app.clients.skiplagged import SkiplaggedClient, SkiplaggedMCPError
-from app.clients.skiplagged_mock import mock_flight_search, mock_hotel_search
-from app.clients.skiplagged_parser import parse_flight_segments
 from app.core import spend
-from app.core.app_settings import SEARCHAPI, price_source
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
+from app.core.constants import MOCK_SOURCE, SEARCHAPI
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.spend import BUDGET_STOP_ERRORS
 from app.core.telemetry import langfuse_context, observe
@@ -41,18 +36,10 @@ from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
-from app.services.flight_provider import (
-    PROVIDER_FAST_FLIGHTS,
-    PROVIDER_KIWI,
-    FlightSearchRequest,
-    get_flight_provider_name,
-)
-from app.services.flight_provider import search_flights as run_flight_search
+from app.services.insights import one_ticket_insights
 from app.services.searchapi_pricing import OPEN_LOOKUPS
 from app.services.ticket_fares import FARE_SETTINGS
-from app.services.ticket_pricing import merge_leg_board, with_one_way_fares
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
-from app.services.two_tickets import one_ticket_insights
 from sqlalchemy import delete, func, tuple_
 from sqlmodel import select
 from temporalio import activity
@@ -80,8 +67,6 @@ VIEW_KEYWORDS = {
 PRICE_FIELDS = ("price", "total_price", "amount")
 NESTED_PRICE_FIELDS = ("total", "total_price", "amount", "grandTotal", "base")
 
-# Maximum number of hotels to fetch full details for (avoids API abuse)
-MAX_HOTEL_DETAIL_CALLS = 20
 # SearchApi hotel lists: 20 places a page, vacation rentals among them.
 SEARCHAPI_HOTEL_PAGES = 3
 SEARCHAPI_MAX_HOTELS = 40
@@ -167,22 +152,17 @@ def _searches_needed(trip: TripDetails) -> int:
 async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
     """Decide whether the trip's owner can afford a price check today.
 
-    One check makes about ``PRICE_CHECK_CALLS`` provider calls. An owner with
-    fewer than that left skips the check, so the cron stops spending on a user
-    who is out of budget instead of starting 30 calls that are each refused.
-    The counter at the provider clients is still the hard limit; this is the
-    early exit. An unreadable meter raises, and Temporal retries the activity.
+    An owner with fewer searches left than the check usually makes skips it, so
+    the cron stops spending on a user who is out of budget. The meter each
+    search is charged to is still the hard limit; this is the early exit. An unreadable meter raises, and Temporal retries the activity.
     """
-    if settings.mock_skiplagged_api:
+    if settings.mock_prices:
         return {"admitted": True, "reason": None}
     subject = await _owner_subject(trip)
-    if trip.get("price_source") == SEARCHAPI:
-        remaining, needed = await spend.searches_remaining(subject), _searches_needed(trip)
-    else:
-        remaining, needed = await spend.provider_calls_remaining(subject), spend.PRICE_CHECK_CALLS
-    if remaining is not None and remaining < needed:
+    remaining, needed = await spend.searches_remaining(subject), _searches_needed(trip)
+    if remaining < needed:
         logger.info(
-            "Skipping price check: owner is out of provider calls for today",
+            "Skipping price check: owner is out of searches for today",
             extra={
                 "event": "price_check.skipped_budget",
                 "trip_id": trip["trip_id"],
@@ -244,7 +224,6 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             "origin_airport": trip.origin_airport,
             "destination_code": trip.destination_code,
             "is_round_trip": trip.is_round_trip,
-            "price_source": await price_source(session),
             "depart_date": trip.depart_date.isoformat(),
             "return_date": trip.return_date.isoformat() if trip.return_date else None,
             "adults": trip.adults,
@@ -277,9 +256,10 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
     """Which way the trip's flights are priced, and the tickets to price.
 
     ``legs`` (one activity per ticket) when the ``multi_city_trips`` flag is on
-    and flights are still tracked; ``legacy`` (the trip-level fetch) otherwise.
-    With the flag off, a trip with a multi-city ticket is ``paused``: the
-    trip-level fetch cannot price it, so its flights are not fetched at all.
+    and flights are still tracked; ``legacy`` otherwise, whose flights are not
+    priced (``fetch_flights_activity`` says why). With the flag off, a trip
+    with a multi-city ticket is ``paused``: its flights are not asked about at
+    all.
     Creates the trip's legs on first touch, like the API's readers.
     """
     if not track_flights:
@@ -349,133 +329,17 @@ def _set_trip_trace_context(trip: TripDetails, activity_name: str) -> None:
 
 
 @activity.defn
-@observe(name="worker.fetch_flights")
-@_billed_to_owner
 async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
-    """Fetch flight offers from Skiplagged MCP or mock data."""
-    _set_trip_trace_context(trip, "fetch_flights")
-    # Use mock data if configured
-    if settings.mock_skiplagged_api:
-        logger.info(
-            "Using mock Skiplagged flights for trip_id=%s",
-            trip["trip_id"],
-            extra={"event": "activity.fetch_flights.start", "trip_id": trip["trip_id"], "mock": True},
-        )
-        response = mock_flight_search(
-            origin=trip["origin_airport"],
-            destination=trip["destination_code"],
-            departure_date=trip["depart_date"],
-            return_date=trip["return_date"] if trip["is_round_trip"] else None,
-            adults=trip["adults"],
-            max_stops=_trip_max_stops(trip),
-        )
-        # mock_flight_search returns raw Skiplagged-shaped dict; normalize to offers
-        offers = _extract_skiplagged_flight_offers(response)
-        return {
-            "offers": offers,
-            "raw": _normalize_raw(response, "skiplagged_mock"),
-            "error": None,
-        }
+    """The flights of a trip that is not priced by ticket: none, and why.
 
-    # Provider selection is an operator-level runtime choice (`flight_provider`
-    # app setting in the DB) — read per-fetch so a change applies to the very
-    # next refresh, no worker restart.
-    async with AsyncSessionLocal() as session:
-        provider = await get_flight_provider_name(session)
-
-    if provider == SEARCHAPI:
-        # A trip-level search lists each flight's lowest price from any seller,
-        # which can be a fare the trip leaves out. Only tickets are priced.
-        logger.warning(
-            "Flights are not priced: SearchApi needs per-ticket pricing",
-            extra={"event": "activity.fetch_flights.needs_tickets", "trip_id": trip["trip_id"]},
-        )
-        return {"offers": [], "raw": {"provider": SEARCHAPI, "data": []}, "error": NEEDS_TICKETS}
-
-    logger.info(
-        "Fetching flights for trip_id=%s via %s MCP",
-        trip["trip_id"],
-        provider,
-        extra={
-            "event": "activity.fetch_flights.start",
-            "trip_id": trip["trip_id"],
-            "mock": False,
-            "provider": provider,
-        },
-    )
-
-    # One request shape, one dispatch. Which arguments each provider actually
-    # accepts is described once in `app.services.flight_provider` — including
-    # the ones it cannot honor, which are dropped loudly rather than silently.
-    request = FlightSearchRequest(
-        origin=trip["origin_airport"],
-        destination=trip["destination_code"],
-        departure_date=trip["depart_date"],
-        return_date=trip["return_date"] if trip["is_round_trip"] else None,
-        adults=trip["adults"],
-        max_stops=_trip_max_stops(trip),
-        cabin=trip["flight_prefs"].get("cabin"),
-    )
-
-    try:
-        # failover=True: this sweep runs unattended overnight. A Skiplagged 429
-        # here is a missing point in a price history nobody is watching, so ask
-        # Kiwi instead of failing the refresh and waiting for someone to notice
-        # and flip the setting by hand — which is what July 2026 actually cost.
-        # The answering provider lands on the snapshot's `provider` column, so
-        # the switch stays visible rather than looking like the market moved.
-        result = await run_flight_search(provider, request, client_factory=_client_for, all_pages=True, failover=True)
-    except BUDGET_STOP_ERRORS as exc:
-        raise _budget_application_error(exc) from exc
-    except (SkiplaggedMCPError, KiwiMCPError, FastFlightsError, SearchApiError) as exc:
-        logger.warning(
-            "Flight fetch failed for trip_id=%s via %s",
-            trip["trip_id"],
-            provider,
-            exc_info=exc,
-            extra={
-                "event": "activity.fetch_flights.failed",
-                "trip_id": trip["trip_id"],
-                "provider": provider,
-            },
-        )
-        raise
-
-    # Normalize FlightSearchResult to list of offer dicts
-    offers = [_flight_to_offer_dict(flight) for flight in result.flights]
-    logger.info(
-        "Fetched %d flight offers for trip_id=%s via %s",
-        len(offers),
-        trip["trip_id"],
-        provider,
-        extra={
-            "event": "activity.fetch_flights.ok",
-            "trip_id": trip["trip_id"],
-            "count": len(offers),
-            "provider": provider,
-        },
-    )
-    return {
-        "offers": offers,
-        "raw": {"provider": provider, "total_results": result.total_results},
-        "error": None,
-    }
-
-
-def _client_for(name: str) -> "SkiplaggedClient | KiwiClient | FastFlightsClient | SearchApiClient":
-    """A fresh client per provider.
-
-    An activity must not share the module-level instances across the Temporal
-    sandbox. Called lazily by the router, so a fallback that is never tried is
-    never constructed.
+    A trip-level search lists each flight's lowest price from any seller, which
+    can be a fare the trip leaves out, so only tickets are priced.
     """
-    if name == PROVIDER_KIWI:
-        return KiwiClient()
-    if name == PROVIDER_FAST_FLIGHTS:
-        return FastFlightsClient()
-    if name == SEARCHAPI:
-        return SearchApiClient()
-    return SkiplaggedClient()
+    logger.warning(
+        "Flights are not priced: only tickets are",
+        extra={"event": "activity.fetch_flights.needs_tickets", "trip_id": trip["trip_id"]},
+    )
+    return {"offers": [], "raw": {"provider": SEARCHAPI, "data": []}, "error": NEEDS_TICKETS}
 
 
 def _trip_max_stops(trip: TripDetails) -> str | None:
@@ -484,9 +348,9 @@ def _trip_max_stops(trip: TripDetails) -> str | None:
 
 
 def _route_insights_cache_key(trip: TripDetails) -> str:
-    """Cache key for the trip's Google insights query.
+    """Cache key for the trip's route insights query.
 
-    Everything that changes Google's answer is in the digest: route, dates,
+    Everything that changes the answer is in the digest: route, dates,
     party size, stops, cabin and airlines. Two trips asking the same question
     share one entry, whoever owns them.
     """
@@ -500,7 +364,7 @@ def _route_insights_cache_key(trip: TripDetails) -> str:
         "max_stops": _trip_max_stops(trip),
         "cabin": prefs.get("cabin"),
         "airlines": sorted(prefs.get("airlines") or []),
-        **({"source": SEARCHAPI} if trip.get("price_source") == SEARCHAPI else {}),
+        "source": SEARCHAPI,
     }
     digest = hashlib.sha256(json.dumps(query, sort_keys=True).encode()).hexdigest()[:32]
     return CacheKeys.route_insights(digest)
@@ -536,20 +400,16 @@ async def _store_route_insights(key: str, payload: dict[str, Any]) -> None:
 async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | None:
     """Google's route price insights for the trip's flight query, as JSON.
 
-    Asked of Google itself, whichever provider serves the fares, or of
-    SearchApi (one search) when that is the trip's source.
-    The answer is cached for 24 hours per query (route, dates, party,
-    filters): Google's history is daily, and a repeat check inside a day
-    would fetch the same block. A fetch that does go out draws on the trip
-    owner's Google share.
+    One SearchApi search. The answer is cached for 24 hours per query (route,
+    dates, party, filters), since a repeat check inside a day would get the
+    same one.
 
     Best-effort and never raises: insights are context on a snapshot, so any
     failure (including a used-up budget) yields ``None`` and the price check
     carries on.
     """
-    if not trip["track_flights"] or settings.mock_skiplagged_api:
+    if not trip["track_flights"] or settings.mock_prices:
         return None
-    prefs = trip["flight_prefs"]
     cache_key = _route_insights_cache_key(trip)
     cached = await _cached_route_insights(cache_key)
     if cached is not None:
@@ -559,44 +419,9 @@ async def fetch_route_insights_activity(trip: TripDetails) -> dict[str, Any] | N
             extra={"event": "activity.route_insights.cached", "trip_id": trip["trip_id"]},
         )
         return cached
-    if trip.get("price_source") == SEARCHAPI:
-        payload = await _searchapi_insights(trip)
-        if payload is not None:
-            await _store_route_insights(cache_key, payload)
-        return payload
-    try:
-        insights = await FastFlightsClient().fetch_route_insights(
-            origin=trip["origin_airport"],
-            destination=trip["destination_code"],
-            departure_date=trip["depart_date"],
-            return_date=trip["return_date"] if trip["is_round_trip"] else None,
-            adults=trip["adults"],
-            max_stops=_trip_max_stops(trip),
-            cabin=prefs.get("cabin"),
-            airlines=prefs.get("airlines") or None,
-        )
-    except Exception as exc:  # noqa: BLE001 - best-effort; never fail the price check
-        logger.warning(
-            "Route insights fetch failed for trip_id=%s: %s",
-            trip["trip_id"],
-            exc,
-            extra={"event": "activity.route_insights.failed", "trip_id": trip["trip_id"]},
-        )
-        return None
-    if insights is None:
-        return None
-    logger.info(
-        "Fetched route insights for trip_id=%s",
-        trip["trip_id"],
-        extra={
-            "event": "activity.route_insights.ok",
-            "trip_id": trip["trip_id"],
-            "price_level": insights.price_level,
-            "history_points": len(insights.history),
-        },
-    )
-    payload = price_insights_to_json(insights)
-    await _store_route_insights(cache_key, payload)
+    payload = await _searchapi_insights(trip)
+    if payload is not None:
+        await _store_route_insights(cache_key, payload)
     return payload
 
 
@@ -631,38 +456,6 @@ def searchapi_query(trip: TripDetails, kind: TicketKind, legs: Sequence[tuple[st
     )
 
 
-def _flight_to_offer_dict(flight: Any) -> dict[str, Any]:
-    """Convert a FlightSearchFlight to a normalized offer dict."""
-    return {
-        "id": flight.raw_data.get("id") if flight.raw_data else None,
-        "airlines": flight.airline_name,
-        "carrier_code": flight.carrier_code,
-        "departure_airport": flight.departure_airport,
-        "arrival_airport": flight.arrival_airport,
-        "departure_time": flight.departure_time.isoformat() if flight.departure_time else None,
-        "arrival_time": flight.arrival_time.isoformat() if flight.arrival_time else None,
-        "duration_minutes": flight.duration_minutes,
-        "price": str(flight.price_amount) if flight.price_amount is not None else None,
-        "price_currency": flight.price_currency,
-        "booking_link": flight.booking_link,
-        "provider": flight.provider,
-        # Keep raw for downstream use (a raw `provider` key, when present,
-        # matches flight.provider — the Kiwi client stamps it in raw_data)
-        **(flight.raw_data or {}),
-        # After the spread: fast-flights' raw data has its own outbound-only
-        # `stops`, and the stored offer must carry the client's worst-leg count.
-        "stops": flight.stops,
-        "outbound_stops": flight.outbound_stops,
-        "return_stops": flight.return_stops,
-    }
-
-
-def _extract_skiplagged_flight_offers(response: dict[str, Any]) -> list[dict[str, Any]]:
-    """Extract flight list from a raw Skiplagged mock response dict."""
-    flights_raw = response.get("flights", [])
-    return [f for f in flights_raw if isinstance(f, dict)]
-
-
 def _stay(trip: Trip, hotel_prefs: TripHotelPrefs) -> dict[str, str | None]:
     """The hotel stay for the payload, as ISO dates."""
     check_in, check_out = stay_dates(trip, hotel_prefs)
@@ -679,7 +472,7 @@ def _stay_of(trip: TripDetails) -> tuple[str, str | None]:
 @observe(name="worker.fetch_hotels")
 @_billed_to_owner
 async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
-    """Fetch hotel offers from Skiplagged MCP or mock data."""
+    """Fetch hotel offers from SearchApi, or made-up ones with ``MOCK_PRICES``."""
     _set_trip_trace_context(trip, "fetch_hotels")
     hotel_prefs = trip.get("hotel_prefs")
     checkin, checkout = _stay_of(trip)
@@ -698,16 +491,16 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
         )
         return {
             "offers": [],
-            "raw": {"status": "skipped", "provider": "skiplagged"},
+            "raw": {"status": "skipped", "provider": SEARCHAPI},
             "error": None,
         }
 
     # Saved with the snapshot: a hotel price only compares with one for the same nights.
     stay = {"check_in": checkin, "check_out": checkout}
 
-    if settings.mock_skiplagged_api:
+    if settings.mock_prices:
         logger.info(
-            "Using mock Skiplagged hotels for trip_id=%s",
+            "Using mock hotels for trip_id=%s",
             trip["trip_id"],
             extra={"event": "activity.fetch_hotels.start", "trip_id": trip["trip_id"], "mock": True},
         )
@@ -720,106 +513,13 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
             adults=adults,
             rooms=hotel_prefs["rooms"],
         )
-        offers = _extract_skiplagged_hotel_offers(response)
         return {
-            "offers": offers,
-            "raw": {**_normalize_raw(response, "skiplagged_mock"), **stay},
+            "offers": response["results"],
+            "raw": {**response, "provider": MOCK_SOURCE, **stay},
             "error": None,
         }
 
-    if trip.get("price_source") == SEARCHAPI:
-        return await _searchapi_hotels(trip, hotel_prefs, checkin, checkout)
-
-    logger.info(
-        "Fetching hotels for trip_id=%s via Skiplagged MCP",
-        trip["trip_id"],
-        extra={"event": "activity.fetch_hotels.start", "trip_id": trip["trip_id"], "mock": False},
-    )
-    adults = hotel_prefs["adults_per_room"]
-    city_query = (hotel_prefs.get("city") or "").strip() or trip["destination_code"]
-
-    try:
-        client = SkiplaggedClient()
-        hotel_result = await client.search_hotels_all(
-            city=city_query,
-            checkin=checkin,
-            checkout=checkout,
-            adults=adults,
-            rooms=hotel_prefs["rooms"],
-            max_pages=4,
-        )
-    except BUDGET_STOP_ERRORS as exc:
-        raise _budget_application_error(exc) from exc
-    except SkiplaggedMCPError as exc:
-        logger.warning(
-            "Hotel search failed for trip_id=%s",
-            trip["trip_id"],
-            exc_info=exc,
-            extra={"event": "activity.fetch_hotels.failed", "trip_id": trip["trip_id"]},
-        )
-        raise
-
-    # Sort by price ascending and cap at MAX_HOTEL_DETAIL_CALLS
-    sorted_hotels = sorted(hotel_result.hotels, key=lambda h: h.price_per_night)
-    top_hotels = sorted_hotels[:MAX_HOTEL_DETAIL_CALLS]
-
-    logger.info(
-        "Fetching details for %d/%d hotels for trip_id=%s",
-        len(top_hotels),
-        len(hotel_result.hotels),
-        trip["trip_id"],
-        extra={
-            "event": "activity.fetch_hotels.details",
-            "trip_id": trip["trip_id"],
-            "detail_count": len(top_hotels),
-            "total_count": len(hotel_result.hotels),
-        },
-    )
-
-    # Fetch details concurrently (with fallback to search-level data on failure).
-    # A spend stop (global breaker, the owner's call budget, meter down) must
-    # NOT be swallowed by the fallback — let it propagate so the remaining
-    # detail calls are abandoned and the activity fails non-retriably.
-    async def _fetch_one(hotel):
-        try:
-            detail = await client.get_hotel_details(
-                hotel_id=hotel.id,
-                checkin=checkin,
-                checkout=checkout,
-                adults=adults,
-                rooms=hotel_prefs["rooms"],
-            )
-            return _normalize_hotel_detail(detail, hotel)
-        except BUDGET_STOP_ERRORS:
-            raise
-        except Exception as exc:
-            logger.warning(
-                "Failed to get details for hotel_id=%s: %s",
-                hotel.id,
-                exc,
-                exc_info=exc,
-                extra={"event": "activity.fetch_hotels.detail_failed", "hotel_id": str(hotel.id)},
-            )
-            return _hotel_to_offer_dict(hotel)
-
-    try:
-        offers = await asyncio.gather(*[_fetch_one(h) for h in top_hotels])
-    except BUDGET_STOP_ERRORS as exc:
-        raise _budget_application_error(exc) from exc
-
-    logger.info(
-        "Fetched %d hotel offers for trip_id=%s",
-        len(offers),
-        trip["trip_id"],
-        extra={"event": "activity.fetch_hotels.ok", "trip_id": trip["trip_id"], "count": len(offers)},
-    )
-    return {
-        "offers": offers,
-        "raw": {"provider": "skiplagged", "total_results": hotel_result.total_results, **stay},
-        # Set when a later search page failed and only earlier pages came back,
-        # so the snapshot is marked degraded and a retry can replace it.
-        "error": hotel_result.error,
-    }
+    return await _searchapi_hotels(trip, hotel_prefs, checkin, checkout)
 
 
 async def _searchapi_hotels(
@@ -927,73 +627,9 @@ def _searchapi_hotel_offer(
     return offer
 
 
-def _normalize_hotel_detail(detail: Any, hotel: Any) -> dict[str, Any]:
-    """Normalize SkiplaggedHotelDetail + HotelSearchHotel to offer dict."""
-    rooms = [
-        {
-            "id": room.id,
-            "title": room.title,
-            "occupancy_limit": room.occupancyLimit,
-            "price_per_night": room.pricePerNightInDollars,
-            "price_total": room.totalPriceInDollars,
-            "taxes_and_fees": room.taxesAndFeesInDollars,
-            "currency": room.currency,
-            "refundable": room.refundable,
-            "free_cancellation": room.freeCancellation,
-            "bed_types": room.bedTypes,
-        }
-        for room in (detail.rooms or [])
-    ]
-    cheapest_room_price = min((r["price_total"] for r in rooms), default=None)
-
-    return {
-        "id": detail.hotelId,
-        "name": detail.hotelName,
-        "star_rating": detail.starRating,
-        "review_rating": detail.reviewRating,
-        "review_count": detail.reviewCount,
-        "price": cheapest_room_price or detail.totalPriceInDollars,
-        "total_price": detail.totalPriceInDollars,
-        "amenities": detail.amenityNames,
-        "address": detail.address,
-        "city": detail.cityName,
-        "rooms": rooms,
-        "provider": "skiplagged",
-    }
-
-
-def _hotel_to_offer_dict(hotel: Any) -> dict[str, Any]:
-    """Convert HotelSearchHotel (no detail) to an unpriced offer dict.
-
-    A hotel offer's ``price`` is the stay total the detail call reports (every
-    night, every room, taxes and fees included). Search data has only a nightly
-    rate for one room without taxes, which measured 2026-12-09 at about two
-    thirds of the real stay total once multiplied out (KAMA Central Park, 7
-    nights: $41.74/night vs $432.39 total). Priced as-is it would undercut every
-    detailed offer, so the rate is kept as ``price_per_night`` and the offer
-    stays unpriced.
-    """
-    return {
-        "id": hotel.id,
-        "name": hotel.name,
-        "star_rating": hotel.star_rating,
-        "price": None,
-        "price_per_night": float(hotel.price_per_night),
-        "amenities": hotel.amenities,
-        "rooms": [],
-        "provider": "skiplagged",
-    }
-
-
-def _extract_skiplagged_hotel_offers(response: dict[str, Any]) -> list[dict[str, Any]]:
-    """Extract hotel list from a raw Skiplagged mock response dict."""
-    results_raw = response.get("results", [])
-    return [h for h in results_raw if isinstance(h, dict)]
-
-
 @activity.defn
 async def filter_results_activity(payload: FilterInput) -> FilterOutput:
-    flights = _filter_flights(payload["flight_result"]["offers"], payload["flight_prefs"])
+    flights = payload["flight_result"]["offers"]
     hotels = _filter_hotels(payload["hotel_result"]["offers"], payload.get("hotel_prefs") or {})
     logger.info(
         "Filtered results flights=%d hotels=%d",
@@ -1032,9 +668,6 @@ async def filter_results_activity(payload: FilterInput) -> FilterOutput:
 SNAPSHOT_DEDUP_WINDOW_SECONDS = 60
 # Leg boards are kept this long; each live leg's newest board is kept regardless.
 BOARD_RETENTION_DAYS = 30
-# A pick pins its leg, so the next search lists only the pick. The leg's full
-# list from a search this recent, priced with the same other picks, is kept.
-KEEP_LIST_SECONDS = 3600
 
 
 def _both_sides_skipped(raw_data: dict[str, Any] | None) -> bool:
@@ -1054,8 +687,7 @@ async def _is_healthy_duplicate(session: Any, recent_snapshot: PriceSnapshot, pa
 
     # Allow a retry to supersede a recent snapshot that is degraded:
     # an upstream fetch recorded an error, or no offers came back at
-    # all (a provider blip can return an empty-but-"successful" search;
-    # observed with Kiwi in prod 2026-07-06). Note `errors` is always
+    # all (a source can return an empty-but-"successful" search). Note `errors` is always
     # a dict with (possibly null) flights/hotels keys — check the
     # values, not the dict's truthiness.
     raw_data = recent_snapshot.raw_data or {}
@@ -1222,7 +854,6 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
         else:
             # Flight options live in the leg boards on this path.
             raw_flights = {key: raw_flights.get(key) for key in ("provider", "total_results")}
-            raw_data["two_tickets"] = {r["ticket_id"]: r["two_tickets"] for r in ticket_results if r.get("two_tickets")}
         raw_data["flights"] = raw_flights
         raw_hotels = dict(raw_data.get("hotels") or {})
         raw_hotels["data"] = hotel_items
@@ -1320,159 +951,15 @@ async def _add_ticket_rows(session: Any, snapshot: PriceSnapshot, results: list[
         )
         for board in result["boards"]:
             leg_id = uuid.UUID(board["leg_id"])
-            offers, partial = board["offers"], bool(board.get("partial", False))
-            if partial:
-                kept = await _kept_list(session, leg_id, offers, _aware(snapshot.created_at))
-                if kept is not None:
-                    offers, partial = kept, False
-                # The pick's own one-way fare: the other leg's two-ticket totals add it.
-                offers = await _with_pick_fares(session, leg_id, offers, _aware(snapshot.created_at))
-            else:
-                with_one_way = await _with_one_way_rows(session, leg_id, offers, _aware(snapshot.created_at))
-                if with_one_way is not None:
-                    offers = with_one_way
             session.add(
                 SnapshotLegOffers(
                     snapshot_id=snapshot.id,
                     leg_id=leg_id,
                     trip_id=snapshot.trip_id,
                     created_at=snapshot.created_at,
-                    offers=offers,
-                    partial=partial,
+                    offers=board["offers"],
                 )
             )
-
-
-async def _with_one_way_rows(
-    session: Any, leg_id: uuid.UUID, offers: list[dict[str, Any]], now: datetime
-) -> list[dict[str, Any]] | None:
-    """Matrix's new one-ticket rows with the leg's one-way rows from just before, or None.
-
-    A pick reprices the trip, and the flights the one-way search listed for
-    this leg (``load_leg_board_one_way_activity``) would otherwise be gone
-    from its new board. They stay when they answered the same ``search`` and
-    were searched under ``KEEP_LIST_SECONDS`` ago; so do the one-way fares
-    remembered on one-ticket rows. One-way fares do not depend on the other
-    legs' picks.
-    """
-    totals = [option for option in offers if isinstance(option, dict)]
-    if not totals or any(option.get("price_kind") != "total" for option in totals):
-        return None
-    search = totals[0].get("search")
-    if not search or any(option.get("search") != search for option in totals):
-        return None
-    fresh = await _fresh_one_way_rows(session, leg_id, search, now)
-    if not fresh:
-        return None
-    return merge_leg_board(fresh, totals, kind="total", search=search, keep=None)  # type: ignore[arg-type]
-
-
-async def _with_pick_fares(
-    session: Any, leg_id: uuid.UUID, offers: list[dict[str, Any]], now: datetime
-) -> list[dict[str, Any]]:
-    """A picked leg's board with the one-way fares of the search just before on rows that lack one.
-
-    The price check's pick row is new and carries no one-way fare, whether
-    the leg's old list is kept around it or not; the last one-way search's
-    fare for that flight still holds, under ``KEEP_LIST_SECONDS``.
-    """
-    search = next((o.get("search") for o in offers if isinstance(o, dict) and o.get("search")), None)
-    if not search:
-        return offers
-    fresh = await _fresh_one_way_rows(session, leg_id, search, now)
-    return with_one_way_fares(offers, fresh) if fresh else offers
-
-
-async def _fresh_one_way_rows(session: Any, leg_id: uuid.UUID, search: str, now: datetime) -> list[dict[str, Any]]:
-    """The leg's newest board's one-way rows and remembered one-way fares of ``search``, searched under an hour ago."""
-    previous = (
-        (
-            await session.execute(
-                select(SnapshotLegOffers)
-                .where(SnapshotLegOffers.leg_id == leg_id)
-                .order_by(SnapshotLegOffers.created_at.desc())  # type: ignore[attr-defined]
-                .limit(1)
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if previous is None or not isinstance(previous.offers, list):
-        return []
-    fresh: list[dict[str, Any]] = []
-    for option in previous.offers:
-        if not isinstance(option, dict) or option.get("search") != search:
-            continue
-        if option.get("price_kind") == "one_way":
-            stamp = option.get("searched_at")
-        elif option.get("one_way_price") is not None:
-            stamp = option.get("one_way_searched_at")
-        else:
-            continue
-        searched = _searched_at({"searched_at": stamp}, now) if stamp is not None else None
-        if searched is not None and (now - searched).total_seconds() < KEEP_LIST_SECONDS:
-            fresh.append(option)
-    return fresh
-
-
-async def _kept_list(
-    session: Any, leg_id: uuid.UUID, offers: list[dict[str, Any]], now: datetime
-) -> list[dict[str, Any]] | None:
-    """The leg's last full list with the pick at today's price, or None if it can't stand.
-
-    It stands when it came from the same search (``search``: ticket, legs,
-    party, cabin, airlines, removed flights), assumed the same other picks,
-    lists the pick and its oldest option was searched under
-    ``KEEP_LIST_SECONDS`` ago. Kept options carry ``searched_at``, so a list
-    kept across several picks still ages from its own search.
-    """
-    if len(offers) != 1:
-        return None
-    pick = offers[0]
-    previous = (
-        (
-            await session.execute(
-                select(SnapshotLegOffers)
-                .where(SnapshotLegOffers.leg_id == leg_id)
-                .order_by(SnapshotLegOffers.created_at.desc())  # type: ignore[attr-defined]
-                .limit(1)
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if previous is None or previous.partial or not isinstance(previous.offers, list):
-        return None
-    options = [option for option in previous.offers if isinstance(option, dict)]
-    others = [option for option in options if option.get("key") != pick.get("key")]
-    if len(others) == len(options) or not others:
-        return None
-    search = pick.get("search")
-    if not search or any(option.get("search") != search for option in others):
-        return None
-    if any(option.get("assumes", {}) != pick.get("assumes", {}) for option in others):
-        return None
-    created = _aware(previous.created_at)
-    times = [_searched_at(option, created) for option in others]
-    if any(time is None for time in times):
-        return None
-    searched = min(time for time in times if time is not None)
-    if (now - searched).total_seconds() >= KEEP_LIST_SECONDS:
-        return None
-    kept = [
-        {**option, "searched_at": (time or created).isoformat()} for option, time in zip(others, times, strict=True)
-    ] + [pick]
-    return sorted(kept, key=lambda option: _to_decimal(option.get("price")) or Decimal("Infinity"))
-
-
-def _searched_at(option: dict[str, Any], default: datetime) -> datetime | None:
-    stamp = option.get("searched_at")
-    if stamp is None:
-        return default
-    try:
-        return _aware(datetime.fromisoformat(str(stamp)))
-    except ValueError:
-        return None
 
 
 async def _prune_boards(session: Any, trip_id: uuid.UUID, now: datetime) -> None:
@@ -1503,91 +990,6 @@ async def _prune_boards(session: Any, trip_id: uuid.UUID, now: datetime) -> None
                 tuple_(SnapshotLegOffers.snapshot_id, SnapshotLegOffers.leg_id).in_(doomed)  # type: ignore[arg-type]
             )
         )
-
-
-def _extract_carrier_codes(flight: dict[str, Any]) -> list[str]:
-    """Extract all carrier codes from a flight offer.
-
-    Supports Skiplagged format (flight id field with trip= segments)
-    and legacy formats (carrier, operating_carrier, airline).
-    """
-    # Kiwi format: structured outbound/inbound legs with per-segment carriers
-    kiwi_codes = _extract_kiwi_carrier_codes(flight)
-    if kiwi_codes:
-        return kiwi_codes
-
-    # fast-flights format: itinerary-level carrier_codes list (Google exposes
-    # no per-segment airline identity)
-    fast_flights_codes = _extract_fast_flights_carrier_codes(flight)
-    if fast_flights_codes:
-        return fast_flights_codes
-
-    carrier_codes: list[str] = []
-
-    # Skiplagged format: parse from flight id field
-    flight_id = flight.get("id", "")
-    if flight_id and "trip=" in flight_id:
-        outbound_segs, return_segs = parse_flight_segments(flight_id)
-        for seg in outbound_segs + return_segs:
-            code = seg.carrier_code.upper()
-            if code not in carrier_codes:
-                carrier_codes.append(code)
-        return carrier_codes
-
-    # Legacy format: carrier_code field (from normalized offer dict)
-    carrier_code = flight.get("carrier_code")
-    if carrier_code:
-        carrier_codes.append(str(carrier_code).upper())
-
-    # Legacy format fallback
-    if not carrier_codes:
-        carrier = flight.get("operating_carrier") or flight.get("carrier") or flight.get("airline")
-        if isinstance(carrier, list):
-            carrier_codes = [str(code).upper() for code in carrier]
-        elif carrier:
-            carrier_codes = [str(carrier).upper()]
-
-    return carrier_codes
-
-
-def _extract_fast_flights_carrier_codes(flight: dict[str, Any]) -> list[str]:
-    """Collect carrier codes from a fast-flights offer's carrier_codes list."""
-    raw_codes = flight.get("carrier_codes")
-    if not isinstance(raw_codes, list):
-        return []
-    codes: list[str] = []
-    for code in raw_codes:
-        upper = str(code).upper()
-        if upper and upper not in codes:
-            codes.append(upper)
-    return codes
-
-
-def _extract_kiwi_carrier_codes(flight: dict[str, Any]) -> list[str]:
-    """Collect carrier codes from Kiwi's structured outbound/inbound legs."""
-    codes: list[str] = []
-    for leg_key in ("outbound", "inbound"):
-        leg = flight.get(leg_key)
-        if not isinstance(leg, dict):
-            continue
-        for seg in leg.get("segments") or []:
-            if not isinstance(seg, dict):
-                continue
-            carrier = seg.get("carrier")
-            if carrier:
-                code = str(carrier).upper()
-                if code not in codes:
-                    codes.append(code)
-    return codes
-
-
-def _filter_flights(flights: list[dict[str, Any]], prefs: dict[str, Any]) -> list[dict[str, Any]]:
-    """Filter flights by preferred airlines."""
-    airlines = [code.upper() for code in prefs.get("airlines", []) if isinstance(code, str)]
-    if not airlines:
-        return flights
-
-    return [flight for flight in flights if any(code in _extract_carrier_codes(flight) for code in airlines)]
 
 
 def _filter_hotels(hotels: list[dict[str, Any]], prefs: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1685,7 +1087,7 @@ def _priced_values(items: list[dict[str, Any]]) -> list[Decimal]:
     """Return the strictly-positive prices among the given offers.
 
     A price of 0 (or negative) means the provider returned an unpriced/degraded
-    offer — Skiplagged occasionally returns itineraries with ``amount: 0``. These
+    offer. These
     must not be counted as a real $0 fare, so they are excluded from both the
     minimum-price calculation and the priced-offer count.
     """
@@ -1725,35 +1127,3 @@ def _to_decimal(value: Any) -> Decimal | None:
         return Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return None
-
-
-def _normalize_raw(response: Any, provider: str) -> dict[str, Any]:
-    if isinstance(response, dict):
-        payload = response.copy()
-    elif isinstance(response, list):
-        payload = {"data": response}
-    else:
-        payload = {"response": response}
-    payload.setdefault("provider", provider)
-    return payload
-
-
-def _extract_offers(response: Any) -> list[dict[str, Any]]:
-    if isinstance(response, list):
-        return [item for item in response if isinstance(item, dict)]
-    if not isinstance(response, dict):
-        return []
-
-    for key in ("data", "offers", "results"):
-        value = response.get(key)
-        if isinstance(value, list):
-            return [item for item in value if isinstance(item, dict)]
-
-    nested = response.get("data")
-    if isinstance(nested, dict):
-        for key in ("offers", "results", "data"):
-            value = nested.get(key)
-            if isinstance(value, list):
-                return [item for item in value if isinstance(item, dict)]
-
-    return []
