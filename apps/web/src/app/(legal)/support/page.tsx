@@ -35,17 +35,21 @@ export default function SupportPage() {
 
       <h2>When do prices update?</h2>
       <p>
-        Once a day, and whenever you choose <strong>Refresh</strong> on a trip. If a daily check
-        fails, we try again later that day and keep showing the last price we found.
+        Once a day, and when you choose <strong>Refresh</strong> on a trip. You can refresh a trip
+        about every 30 minutes, up to a daily limit. If a daily check fails, we try again later
+        that day and keep showing the last price we found. Paused trips, and trips whose dates have
+        passed, are not checked each day.
       </p>
 
       <h2>Why is the seller&apos;s price different?</h2>
       <p>
         Prices come from Google Flights and Google Hotels, and they can change within minutes of a
-        check. The price on the seller&apos;s site is the one you would pay. Trips also leave out
-        basic fares and travel agencies unless you ask for them, so you may see a cheaper fare
-        elsewhere. To include them, edit the trip and turn on{" "}
-        <strong>Include basic fares</strong> or <strong>Include travel agencies</strong>.
+        check. The price on the seller&apos;s site is the one you would pay. Flight prices
+        also leave out basic fares and travel agencies unless you ask for them, so you may see a
+        cheaper fare elsewhere. To include them, open the trip&apos;s <strong>Actions</strong> in
+        your trip list, choose <strong>Edit</strong>, and turn on{" "}
+        <strong>Include basic fares</strong> or <strong>Include travel agencies</strong> in the
+        flight preferences.
       </p>
 
       <h2>I didn&apos;t get a price alert</h2>
@@ -61,14 +65,16 @@ export default function SupportPage() {
         </li>
         <li>
           After an alert at a price you set, you hear again only if the price falls further, or
-          goes back above your price and then drops again.
+          goes back above your price and then drops again. This also
+          counts an alert that came up while your notifications were off. Changing the alert price
+          starts it fresh.
         </li>
       </ul>
 
-      <h2>Can I book or change a trip here?</h2>
+      <h2>Can I book, change or cancel a booking here?</h2>
       <p>
-        No. Vacation Price Tracker watches prices, and <strong>Book</strong> opens the
-        seller&apos;s own site. For a change, a cancellation or a refund, contact the airline,
+        No. Vacation Price Tracker watches prices, and <strong>Book</strong> lists who
+        sells what you picked. Each one opens the seller&apos;s own site. For a change, a cancellation or a refund, contact the airline,
         hotel or agency you booked with.
       </p>
 

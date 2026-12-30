@@ -62,10 +62,12 @@ These can stop a release, so settle them before the rest.
   has its own channel, and add a deliberate step for publishing to it.
 - [x] **A support page.** App Store Connect requires a Support URL, and guideline
   1.5 wants an easy way to reach you there. `/support` has the contact address and
-  answers to common questions, opens signed out, and is linked from the sign-in page
-  and from Settings on both surfaces. Update its answers when payments go live.
+  answers to common questions, opens signed out, and is linked from the
+  website's sign-in page and from Settings on both surfaces. Update its answers when
+  payments go live.
 - [ ] **Legal links before sign-in.** On mobile they are only in Settings, which
-  needs an account. Add Privacy and Terms to the sign-in screen, as the website has.
+  needs an account. Add Support, Privacy and Terms to the sign-in screen, as
+  the website has.
 
 - [ ] **Price alerts on.** The listing promises them, and the `push_notifications`
   and `email_notifications` flags start off. Confirm both are on in production and
