@@ -197,7 +197,7 @@ function DevNotificationPreviewCard(): React.JSX.Element {
   );
 }
 
-/** Privacy, terms and the account-deletion explainer. They live on the web app, so each opens in the browser. */
+/** Support, privacy, terms and the account-deletion explainer. They live on the web app, so each opens in the browser. */
 function LegalCard(): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -210,7 +210,7 @@ function LegalCard(): React.JSX.Element {
 
   return (
     <AuroraCard style={styles.card} testID="settings-legal-card">
-      <SectionTitle icon={FileText}>Legal</SectionTitle>
+      <SectionTitle icon={FileText}>Help and legal</SectionTitle>
       <View style={styles.linkList}>
         {links.map((link, index) => (
           <Pressable

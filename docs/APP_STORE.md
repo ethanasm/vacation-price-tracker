@@ -59,11 +59,14 @@ These can stop a release, so settle them before the rest.
   that channel after each JavaScript-only merge. An App Store build made that way
   would take every merge without a release. Use the `production` profile, which
   has its own channel, and add a deliberate step for publishing to it.
-- [ ] **A support page.** App Store Connect requires a Support URL, and guideline
-  1.5 wants an easy way to reach you there. The site has none. Add `/support` with
-  the contact address and answers to common questions, and link it from Settings.
+- [x] **A support page.** App Store Connect requires a Support URL, and guideline
+  1.5 wants an easy way to reach you there. `/support` has the contact address and
+  answers to common questions, opens signed out, and is linked from the
+  website's sign-in page and from Settings on both surfaces. Update its answers when
+  payments go live.
 - [ ] **Legal links before sign-in.** On mobile they are only in Settings, which
-  needs an account. Add Privacy and Terms to the sign-in screen, as the website has.
+  needs an account. Add Support, Privacy and Terms to the sign-in screen, as
+  the website has.
 
 - [ ] **Price alerts on.** The listing promises them, and the `push_notifications`
   and `email_notifications` flags start off. Confirm both are on in production and
@@ -75,8 +78,8 @@ These can stop a release, so settle them before the rest.
   [privacy](https://vacation-price-tracker.ethanasm.me/privacy) and
   [terms](https://vacation-price-tracker.ethanasm.me/terms) pages show real values
   (checked December 29, 2026).
-- [ ] The contact is a personal address. Tiny Transit uses one on the app's
-  domain; consider the same here, and check that mail to it arrives.
+- [x] The contact is an address on the app's own domain, not a personal one. The
+  live pages show it (checked December 30, 2026).
 - [x] The privacy policy and terms name the price sources, SearchApi included.
 - [ ] Read the privacy, terms and account deletion pages in full, against what the
   release build does. Decide whether to keep the promise of 30-day answers to
@@ -142,7 +145,7 @@ Use the release candidate from TestFlight.
 | Subtitle | Flight and hotel price alerts |
 | Category | Travel |
 | Keywords | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,booking,round trip |
-| Support URL | https://vacation-price-tracker.ethanasm.me/support (not built) |
+| Support URL | https://vacation-price-tracker.ethanasm.me/support |
 | Privacy policy | https://vacation-price-tracker.ethanasm.me/privacy |
 | Marketing URL | https://vacation-price-tracker.ethanasm.me/ |
 | Copyright | Year, then the legal name of the rights holder |

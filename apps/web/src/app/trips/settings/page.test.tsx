@@ -154,7 +154,8 @@ it("offers account deletion and the legal pages to every user", () => {
   mockUser(true);
   render(<SettingsPage />);
   expect(screen.getByRole("button", { name: "Delete account" })).toBeInTheDocument();
-  const legal = screen.getByRole("navigation", { name: "Legal" });
+  const legal = screen.getByRole("navigation", { name: "Help and legal" });
+  expect(within(legal).getByRole("link", { name: "Support" })).toHaveAttribute("href", "/support");
   expect(within(legal).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
   expect(within(legal).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
 });
