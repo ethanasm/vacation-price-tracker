@@ -70,7 +70,7 @@ export function AiPermission({
           {AI_SHARING.allow}
         </Button>
       </div>
-      <Link href="/privacy" target="_blank" className="justify-self-center text-[13px] font-semibold underline underline-offset-4">
+      <Link href="/privacy" target="_blank" className="inline-flex min-h-11 items-center justify-self-center text-[13px] font-semibold underline underline-offset-4">
         {AI_SHARING.privacy}
       </Link>
     </section>
