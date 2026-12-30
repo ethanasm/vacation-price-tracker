@@ -9,6 +9,7 @@ import logging
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
+from redis.exceptions import RedisError
 
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.db.redis import redis_client
@@ -79,6 +80,18 @@ async def _existing_response(cache_key: str, request_hash: str) -> Response | No
     return _cached_payload_response(cached_payload, request_hash)
 
 
+def _log_store_failure(exc: RedisError) -> None:
+    logger.warning("Could not update an idempotency key", exc_info=exc, extra={"event": "idempotency.store_failed"})
+
+
+async def _release(cache_key: str) -> None:
+    """Free the key. Never fails: the request's own answer matters more."""
+    try:
+        await redis_client.delete(cache_key)
+    except RedisError as exc:
+        _log_store_failure(exc)
+
+
 async def idempotency_middleware(request: Request, call_next):
     """Repeat the first success for a duplicate idempotency key."""
     if request.method not in IDEMPOTENT_METHODS:
@@ -115,22 +128,25 @@ async def idempotency_middleware(request: Request, call_next):
     try:
         response = await call_next(request)
     except Exception:
-        await redis_client.delete(cache_key)
+        await _release(cache_key)
         raise
     # Only a success is repeated. The clients renew an expired session and send
     # the same key again, which must not get the first 401 back.
     if not 200 <= response.status_code < 300:
-        await redis_client.delete(cache_key)
+        await _release(cache_key)
         return response
     response_body = b"".join([chunk async for chunk in response.body_iterator])
 
     payload = {
         "hash": request_hash,
         "status_code": response.status_code,
-        "content_type": response.media_type,
+        "content_type": response.headers.get("content-type"),
         "body": base64.b64encode(response_body).decode("ascii"),
     }
-    await redis_client.set(cache_key, json.dumps(payload), ex=CacheTTL.IDEMPOTENCY)
+    try:
+        await redis_client.set(cache_key, json.dumps(payload), ex=CacheTTL.IDEMPOTENCY)
+    except RedisError as exc:
+        _log_store_failure(exc)
 
     return Response(
         content=response_body,

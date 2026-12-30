@@ -17,6 +17,7 @@ from app.models.trip import Trip
 from app.models.user import User
 from app.routers import trips as trips_module
 from app.schemas.trip import TripCreate, TripStatusUpdate, TripUpdate
+from redis.exceptions import RedisError
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
@@ -2412,12 +2413,44 @@ async def test_the_same_key_works_again_once_the_session_is_renewed(
     # A success is still repeated, not done twice.
     repeated = _create_trip(client_with_csrf, payload, "renewed")
     assert (repeated.status_code, repeated.json()) == (201, created.json())
+    assert repeated.headers["content-type"] == "application/json"
+    assert await _trip_count(test_session) == 1
+
+
+async def _trip_count(session) -> int:
+    return (await session.execute(select(func.count()).select_from(Trip))).scalar_one()
 
 
 @pytest.mark.asyncio
-async def test_a_crash_frees_the_key(client_with_csrf, test_session, idempotency_store, monkeypatch):
+async def test_a_crash_after_saving_frees_the_key_and_makes_no_second_trip(
+    client_with_csrf, test_session, idempotency_store, monkeypatch
+):
     _authorize_client(client_with_csrf, await _create_user(test_session, email="crash@example.com"))
     monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock(side_effect=RuntimeError))
     with pytest.raises(RuntimeError):
         _create_trip(client_with_csrf, _build_trip_payload(), "crash")
     assert idempotency_store == {}
+    again = _create_trip(client_with_csrf, _build_trip_payload(), "crash")
+    assert (again.status_code, again.json()["type"].rsplit("/")[-1]) == (409, "duplicate-trip-name")
+    assert await _trip_count(test_session) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed_in", [False, True])
+async def test_redis_failing_afterwards_does_not_change_the_answer(
+    client_with_csrf, test_session, mock_redis, idempotency_store, monkeypatch, signed_in
+):
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", AsyncMock())
+    if signed_in:
+        _authorize_client(client_with_csrf, await _create_user(test_session, email="redis@example.com"))
+    claim = mock_redis.set.side_effect
+
+    async def only_claim(key, value, ex=None, nx=False):
+        if not nx:
+            raise RedisError("down")
+        return await claim(key, value, ex=ex, nx=nx)
+
+    mock_redis.set.side_effect = only_claim
+    mock_redis.delete.side_effect = RedisError("down")
+    response = _create_trip(client_with_csrf, _build_trip_payload(), "redis")
+    assert response.status_code == (201 if signed_in else 401)
