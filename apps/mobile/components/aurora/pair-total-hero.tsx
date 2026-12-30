@@ -145,7 +145,7 @@ export function PairSide({
                 ? `Checking the ${side.speak.toLowerCase()} price, ${label}`
                 : price === null ? `${side.speak} price not known yet, ${label}` : `${side.speak} ${formatUsd(price)}, ${label}`
             }
-            style={[styles.amount, { color: price === null || checking ? c.muted : c.ink, fontFamily: tokens.font[900] }]}
+            style={[styles.amount, { color: price === null || checking ? c.muted : c.ink, fontFamily: tokens.font[900] }, checking ? styles.amountWord : null]}
           >
             {checking ? 'Checking' : price === null ? '—' : formatUsd(price)}
           </Text>
@@ -173,5 +173,7 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 13 },
   sideName: { fontSize: 15, lineHeight: 20 },
   amount: { fontSize: 22 },
+  // A word at the price's size would push the flights' names onto another line.
+  amountWord: { fontSize: 15, lineHeight: 26 },
   action: { flexDirection: 'row', marginTop: 10 },
 });
