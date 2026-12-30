@@ -174,6 +174,10 @@ app-wide limits still count it. It returns 204 and clears the auth cookies.
   explicitly rather than on Starlette's defaults: `Secure` in production,
   10-minute lifetime, and signed with `OAUTH_SESSION_SECRET_KEY` when set so it
   doesn't share `SECRET_KEY` with the JWTs.
+- A web sign-in that Google or Apple can't finish goes to `/?error=google` or
+  `/?error=apple`, never to a JSON error. A wrong state, a used code and Google's own
+  refusal are warnings (`auth.google.state_invalid`, `.code_rejected`, `.refused`);
+  anything else is `auth.google.exchange_failed` at error, because it is ours to look at.
 - OAuth callbacks need a public URL (the server opens no web ports) — a
   Cloudflare Tunnel fronts ingress; callback URL is
   `https://<domain>/v1/auth/google/callback`, and `/v1/auth/apple/callback` for Apple.
