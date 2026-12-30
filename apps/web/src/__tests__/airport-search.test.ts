@@ -79,6 +79,9 @@ describe("the iOS copy", () => {
   it.each([
     ["web/src/data/places.ts", "mobile/lib/places-data.ts"],
     ["web/src/lib/airport-search.ts", "mobile/lib/locations.ts"],
+    ["web/src/lib/airlines.ts", "mobile/lib/airlines.ts"],
+    ["web/src/lib/trip-filters.ts", "mobile/lib/trip-filters.ts"],
+    ["web/src/lib/first-check.ts", "mobile/lib/first-check.ts"],
   ])("%s says the same as %s", (web, mobile) => {
     expect(read(web)).toBe(read(mobile));
   });

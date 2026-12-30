@@ -34,6 +34,7 @@ import { OnSignProvider } from '@/components/aurora/sign-band';
 import { PriceChart } from '@/components/aurora/price-chart';
 import { alertPrice } from '@/lib/chart-scale';
 import { SettingsCog } from '@/components/aurora/settings-cog';
+import { FirstCheckPanel } from '@/components/aurora/first-check-panel';
 import { PairSide, PairTotalHero } from '@/components/aurora/pair-total-hero';
 import { PairVerdictCard } from '@/components/aurora/pair-verdict-card';
 import { ChartViewSwitch } from '@/components/aurora/chart-view-switch';
@@ -999,7 +1000,16 @@ function TripDetailBody({
     />
   );
 
-  const content = layout.offersColumn ? (
+  // No check has saved anything: one panel instead of empty prices, chart and lists.
+  const awaitingFirstPrice = history.length === 0 && purchases.length === 0 && !flightsPaused;
+  const content = awaitingFirstPrice ? (
+    <FirstCheckPanel
+      trip={trip}
+      trackFlights={trackFlights}
+      checking={awaitingInitialFetch || isRefreshing}
+      onRetry={onRefresh}
+    />
+  ) : layout.offersColumn ? (
     <View style={[styles.row, styles.gap, styles.start]}>
       <View style={styles.flex}>{leadPanels}</View>
       <View style={{ width: layout.offersColumn }}>{offersPanel}</View>

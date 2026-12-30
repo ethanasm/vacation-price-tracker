@@ -70,17 +70,22 @@ function seededForm(overrides: Partial<TripEditForm> = {}): TripEditForm {
     adults: '2',
     flightEnabled: true,
     cabin: 'economy',
-    nonStopOnly: false,
+    stopsMode: '1-stop',
+    airlines: ['UA', 'AS'],
     includeBasicFares: false,
     includeAgencyFares: false,
     hotelEnabled: true,
     hotelCity: 'Maui',
+    rooms: null,
+    minStarRating: '4',
+    roomTypes: ['Suite'],
+    views: ['Ocean'],
     alert: { enabled: false, type: 'flight_total', price: '1500' },
     ...overrides,
   };
 }
 
-test('a rename-only edit preserves every pref field the form does not expose', () => {
+test('a rename-only edit keeps every saved filter', () => {
   const body = buildTripUpdate(makeTrip(), seededForm({ name: 'Maui (Sept)' }));
   assert.equal(body.name, 'Maui (Sept)');
   assert.deepEqual(body.flight_prefs, {
@@ -108,14 +113,25 @@ test('a rename-only edit preserves every pref field the form does not expose', (
   });
 });
 
-test('nonstop toggle: on wins; off restores a saved non-nonstop mode; off over saved nonstop becomes any', () => {
-  const trip = makeTrip();
-  assert.equal(buildTripUpdate(trip, seededForm({ nonStopOnly: true })).flight_prefs?.stops_mode, 'nonstop');
-  assert.equal(buildTripUpdate(trip, seededForm({ nonStopOnly: false })).flight_prefs?.stops_mode, '1-stop');
-  const nonstopTrip = makeTrip({
-    flight_prefs: { airlines: [], stops_mode: 'nonstop', max_stops: null, cabin: 'economy', include_basic_fares: false, include_agency_fares: false },
-  });
-  assert.equal(buildTripUpdate(nonstopTrip, seededForm({ nonStopOnly: false })).flight_prefs?.stops_mode, 'any');
+test('the filters picked on the form are the ones saved', () => {
+  const body = buildTripUpdate(
+    makeTrip(),
+    seededForm({
+      stopsMode: 'nonstop',
+      airlines: ['DL'],
+      rooms: { rooms: 1, adultsPerRoom: 2 },
+      minStarRating: 'any',
+      roomTypes: [],
+      views: ['City'],
+    }),
+  );
+  assert.equal(body.flight_prefs?.stops_mode, 'nonstop');
+  assert.deepEqual(body.flight_prefs?.airlines, ['DL']);
+  assert.equal(body.hotel_prefs?.rooms, 1);
+  assert.equal(body.hotel_prefs?.adults_per_room, 2);
+  assert.equal(body.hotel_prefs?.min_star_rating, null);
+  assert.deepEqual(body.hotel_prefs?.preferred_room_types, []);
+  assert.deepEqual(body.hotel_prefs?.preferred_views, ['City']);
 });
 
 test('disabled sections omit their prefs object so saved prefs survive a re-enable', () => {
@@ -128,7 +144,7 @@ test('disabled sections omit their prefs object so saved prefs survive a re-enab
 
 test('a trip without saved prefs gets the create-form defaults', () => {
   const bare = makeTrip({ flight_prefs: null, hotel_prefs: null, notification_prefs: null });
-  const body = buildTripUpdate(bare, seededForm({ alert: { enabled: true, type: 'trip_total', price: '' } }));
+  const body = buildTripUpdate(bare, seededForm({ stopsMode: 'any', airlines: [], minStarRating: 'any', roomTypes: [], views: [], alert: { enabled: true, type: 'trip_total', price: '' } }));
   assert.deepEqual(body.flight_prefs, { airlines: [], stops_mode: 'any', max_stops: null, cabin: 'economy', include_basic_fares: false, include_agency_fares: false });
   assert.deepEqual(body.hotel_prefs, {
     rooms: 1,

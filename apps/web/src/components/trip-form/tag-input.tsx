@@ -8,28 +8,57 @@ export interface TagInputProps {
   tags: string[];
   onTagsChange: (tags: string[]) => void;
   placeholder: string;
+  /** Tags to offer, in the form they are saved. */
   suggestions?: string[];
+  /** The tag for what was typed, or null when there is none. Default: the text itself. */
+  parse?: (text: string) => string | null;
+  /** How a saved tag reads. Default: as saved. */
+  format?: (tag: string) => string;
+  /** Said when `parse` finds nothing. */
+  notFound?: string;
   id?: string;
   disabled?: boolean;
 }
+
+const asTyped = (text: string) => text;
 
 export function TagInput({
   tags,
   onTagsChange,
   placeholder,
   suggestions,
+  parse = asTyped,
+  format = asTyped,
+  notFound,
   id,
   disabled = false,
 }: TagInputProps) {
   const [inputValue, setInputValue] = useState("");
+  const [failed, setFailed] = useState(false);
 
-  const addTag = (tag: string) => {
+  const addTag = (text: string) => {
     if (disabled) return;
-    const trimmed = tag.trim();
-    if (trimmed && !tags.includes(trimmed)) {
-      onTagsChange([...tags, trimmed]);
+    const trimmed = text.trim();
+    const tag = trimmed && parse(trimmed);
+    if (trimmed && !tag) {
+      setFailed(true);
+      return;
+    }
+    if (tag && !tags.includes(tag)) {
+      onTagsChange([...tags, tag]);
     }
     setInputValue("");
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const text = e.target.value;
+    setInputValue(text);
+    setFailed(false);
+    // Picking from the list is not typing: add it without a press of Enter.
+    const typed = (e.nativeEvent as InputEvent).inputType;
+    if (!typed || typed === "insertReplacementText") {
+      if (suggestions?.some((s) => format(s) === text)) addTag(text);
+    }
   };
 
   const removeTag = (tagToRemove: string) => {
@@ -47,18 +76,19 @@ export function TagInput({
     }
   };
 
+  const errorId = `${id ?? "tag"}-error`;
   const datalistId = id ? `${id}-suggestions` : "tag-suggestions";
 
   return (
     <div className={styles.tagInput}>
       {tags.map((tag) => (
         <span key={tag} className={styles.tag}>
-          {tag}
+          {format(tag)}
           <button
             type="button"
             className={styles.tagRemove}
             onClick={() => removeTag(tag)}
-            aria-label={`Remove ${tag}`}
+            aria-label={`Remove ${format(tag)}`}
             disabled={disabled}
           >
             <X size={14} strokeWidth={2.5} aria-hidden="true" />
@@ -70,19 +100,26 @@ export function TagInput({
         id={id}
         className={styles.tagInputField}
         value={inputValue}
-        onChange={(e) => setInputValue(e.target.value)}
+        onChange={handleChange}
         onKeyDown={handleKeyDown}
         onBlur={() => inputValue && addTag(inputValue)}
         placeholder={tags.length === 0 ? placeholder : ""}
         list={suggestions ? datalistId : undefined}
         disabled={disabled}
+        aria-invalid={failed || undefined}
+        aria-describedby={failed ? errorId : undefined}
       />
+      {failed && notFound && (
+        <span id={errorId} role="alert" className={styles.notFound}>
+          {notFound}
+        </span>
+      )}
       {suggestions && (
         <datalist id={datalistId}>
           {suggestions
             .filter((s) => !tags.includes(s))
             .map((s) => (
-              <option key={s} value={s} />
+              <option key={s} value={format(s)} />
             ))}
         </datalist>
       )}

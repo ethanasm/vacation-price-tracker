@@ -15,10 +15,17 @@ import type { Purchase } from "../../lib/api";
 import { PURCHASE_COPY } from "../../lib/purchases";
 import { CollapsibleSection } from "./collapsible-section";
 import { trackingBadge } from "./tracking-badge";
+import { AIRLINE_NAMES, airlineCode } from "../../lib/airlines";
+import { getAirlineName } from "../../lib/format";
+import { flightSummary } from "../../lib/trip-filters";
 import { TagInput } from "./tag-input";
 import { CABIN_CLASSES, FARE_SETTINGS, STOPS_MODES } from "./constants";
 import shared from "./form-section.module.css";
 import styles from "./flight-prefs-section.module.css";
+
+const AIRLINE_SUGGESTIONS = Object.keys(AIRLINE_NAMES).sort((a, b) =>
+  getAirlineName(a).localeCompare(getAirlineName(b)),
+);
 
 export interface FlightPrefsSectionProps {
   isOpen: boolean;
@@ -68,6 +75,11 @@ export function FlightPrefsSection({
   return (
     <CollapsibleSection
       title="Flight Preferences"
+      summary={
+        trackEnabled && !purchase
+          ? flightSummary({ cabin, stopsMode, airlines, includeBasicFares, includeAgencyFares })
+          : undefined
+      }
       {...trackingBadge(purchase ? PURCHASE_COPY.flight.chip : null, trackEnabled)}
       isOpen={isOpen}
       onToggle={onToggle}
@@ -155,16 +167,22 @@ export function FlightPrefsSection({
             </Select>
           </div>
           <div className={shared.field}>
-            <Label className={shared.fieldLabel}>Preferred Airlines</Label>
+            <Label htmlFor="airlines" className={shared.fieldLabel}>
+              Airlines
+            </Label>
             <TagInput
               tags={airlines}
               onTagsChange={onAirlinesChange}
-              placeholder="Type airline codes (e.g., UA, AA, DL)"
+              placeholder="e.g., United, Delta"
+              suggestions={AIRLINE_SUGGESTIONS}
+              parse={airlineCode}
+              format={getAirlineName}
+              notFound="No airline by that name. Try its two-letter code."
               id="airlines"
               disabled={disabled}
             />
             <span className={shared.fieldHint}>
-              Enter 2-letter airline codes, press Enter to add
+              Leave blank for any airline. With airlines here, only flights on them are priced.
             </span>
           </div>
         </div>

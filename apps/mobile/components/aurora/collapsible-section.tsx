@@ -15,6 +15,7 @@ export function CollapsibleSection({
   onEnabledChange,
   expanded,
   onToggleExpanded,
+  summary,
   children,
   testID,
 }: {
@@ -23,6 +24,8 @@ export function CollapsibleSection({
   onEnabledChange: (v: boolean) => void;
   expanded: boolean;
   onToggleExpanded: () => void;
+  /** What the closed section holds, in one line. Shown while it is enabled. */
+  summary?: string;
   children?: React.ReactNode;
   testID?: string;
 }): React.JSX.Element {
@@ -37,16 +40,20 @@ export function CollapsibleSection({
         onPress={onToggleExpanded}
         style={styles.header}
       >
-        <Text
-          style={{
-            flex: 1,
-            color: c.ink,
-            fontFamily: tokens.font[tokens.type.sectionTitle.weight],
-            fontSize: tokens.type.sectionTitle.fontSize,
-          }}
-        >
-          {title}
-        </Text>
+        <View style={styles.titles}>
+          <Text
+            style={{
+              color: c.ink,
+              fontFamily: tokens.font[tokens.type.sectionTitle.weight],
+              fontSize: tokens.type.sectionTitle.fontSize,
+            }}
+          >
+            {title}
+          </Text>
+          {summary && enabled && !expanded ? (
+            <Text style={[styles.summary, { color: c.muted, fontFamily: tokens.font[500] }]}>{summary}</Text>
+          ) : null}
+        </View>
         <Switch
           value={enabled}
           onValueChange={onEnabledChange}
@@ -66,6 +73,8 @@ export function CollapsibleSection({
 
 const styles = StyleSheet.create({
   header: { minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
+  titles: { flex: 1, paddingRight: 12 },
+  summary: { fontSize: 13.5, lineHeight: 19, marginTop: 2 },
   chevron: { marginLeft: 10, width: 18, alignItems: 'center' },
   body: { marginTop: 10 },
 });

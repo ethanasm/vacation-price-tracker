@@ -152,7 +152,6 @@ export default function CreateTripPage() {
             travelers={formData.adults}
             city={formData.hotelPrefs.city}
             cityError={errors.hotelCity}
-            roomSelectionMode={formData.hotelPrefs.roomSelectionMode}
             roomTypes={formData.hotelPrefs.roomTypes}
             views={formData.hotelPrefs.views}
             minStarRating={formData.hotelPrefs.minStarRating}
@@ -161,7 +160,6 @@ export default function CreateTripPage() {
             onRoomsChange={setters.setRooms}
             onAdultsPerRoomChange={setters.setAdultsPerRoom}
             onCityChange={setters.setCity}
-            onRoomSelectionModeChange={setters.setRoomSelectionMode}
             onRoomTypesChange={setters.setRoomTypes}
             onViewsChange={setters.setViews}
             onMinStarRatingChange={setters.setMinStarRating}

@@ -6,7 +6,6 @@ import {
   addDaysIso,
   adjustReturnDate,
   alertPayload,
-  describeRooms,
   diffDaysIso,
   formatDisplayDate,
   hasNoErrors,
@@ -381,14 +380,6 @@ describe('hotelOccupancy', () => {
     assert.deepEqual(hotelOccupancy(-3), { rooms: 1, adultsPerRoom: 1 });
     assert.deepEqual(hotelOccupancy(42), { rooms: 3, adultsPerRoom: 3 });
     assert.deepEqual(hotelOccupancy(Number.NaN), { rooms: 1, adultsPerRoom: 1 });
-  });
-});
-
-describe('describeRooms', () => {
-  it('renders singular, plural, and multi-room forms', () => {
-    assert.equal(describeRooms(hotelOccupancy(1)), '1 room · 1 adult');
-    assert.equal(describeRooms(hotelOccupancy(2)), '1 room · 2 adults');
-    assert.equal(describeRooms(hotelOccupancy(5)), '2 rooms · 3 adults each');
   });
 });
 

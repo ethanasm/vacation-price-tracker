@@ -15,10 +15,15 @@ test('the plain form starts without dates', () => {
     adults: '1',
     roundTrip: true,
     cabin: 'economy',
-    nonStopOnly: false,
+    stopsMode: 'any',
+    airlines: [],
     includeBasicFares: false,
     includeAgencyFares: false,
     hotelCity: '',
+    rooms: null,
+    minStarRating: 'any',
+    roomTypes: [],
+    views: [],
   });
   assert.deepEqual(chatTripFormSeed({}, TODAY), defaultTripFormSeed());
 });
@@ -38,10 +43,15 @@ test('keeps everything the user already told the assistant', () => {
         stops_mode: 'nonstop',
         include_basic_fares: true,
         hotel_city: 'Honolulu',
+        airlines: ['ua', 'United', 7, 'UA'],
+        hotel_rooms: 1,
+        min_star_rating: 4,
+        room_types: ['King'],
+        views: ['Ocean'],
       },
       TODAY,
     ),
-    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', nonStopOnly: true, includeBasicFares: true, includeAgencyFares: false, hotelCity: 'Honolulu' },
+    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', stopsMode: 'nonstop', airlines: ['UA'], includeBasicFares: true, includeAgencyFares: false, hotelCity: 'Honolulu', rooms: { rooms: 1, adultsPerRoom: 2 }, minStarRating: '4', roomTypes: ['King'], views: ['Ocean'] },
   );
 });
 
@@ -93,8 +103,8 @@ test('a refused trip refills its form with what the user sent', () => {
     adults: 2,
     track_flights: true,
     track_hotels: true,
-    flight_prefs: { cabin: 'first', stops_mode: 'nonstop', include_agency_fares: true },
-    hotel_prefs: { city: 'Waikiki' },
+    flight_prefs: { cabin: 'first', stops_mode: 'nonstop', airlines: ['DL'], include_agency_fares: true },
+    hotel_prefs: { city: 'Waikiki', rooms: 2, adults_per_room: 1, min_star_rating: 3, preferred_room_types: ['Suite'] },
     notification_prefs: { threshold_value: 0 },
   } as TripCreate);
   assert.equal(again.toolCallId, 'c1');
@@ -107,9 +117,20 @@ test('a refused trip refills its form with what the user sent', () => {
     adults: '2',
     roundTrip: false,
     cabin: 'first',
-    nonStopOnly: true,
+    stopsMode: 'nonstop',
+    airlines: ['DL'],
     includeBasicFares: false,
     includeAgencyFares: true,
     hotelCity: 'Waikiki',
+    rooms: { rooms: 2, adultsPerRoom: 1 },
+    minStarRating: '3',
+    roomTypes: ['Suite'],
+    views: [],
   });
+});
+
+test('rooms: half an answer is completed from the travelers, and none leaves them to the form', () => {
+  assert.deepEqual(chatTripFormSeed({ adults: 4, adults_per_room: 2 }, TODAY).rooms, { rooms: 2, adultsPerRoom: 2 });
+  assert.deepEqual(chatTripFormSeed({ adults: 9, hotel_rooms: 3 }, TODAY).rooms, { rooms: 3, adultsPerRoom: 3 });
+  assert.equal(chatTripFormSeed({ adults: 4, hotel_rooms: 0 }, TODAY).rooms, null);
 });

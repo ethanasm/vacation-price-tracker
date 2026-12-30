@@ -1909,7 +1909,7 @@ describe("TripDetailPage", () => {
   });
 
   describe("fallback handling", () => {
-    it("handles null prices gracefully", async () => {
+    it("shows one panel, not empty prices, until something is priced", async () => {
       mockGetDetails.mockResolvedValue({
         data: {
           trip: {
@@ -1927,8 +1927,10 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+        expect(screen.getByTestId("first-check")).toHaveTextContent("No prices yet");
       });
+      expect(screen.queryByText("—")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
     });
 
     it("handles empty return date for one-way", async () => {

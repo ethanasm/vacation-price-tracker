@@ -51,6 +51,7 @@ import { formatPrice, formatShortDate, formatLocalShortDate, formatDuration, for
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
+import { FirstCheck } from "@/components/trip/first-check";
 import { LegRows } from "@/components/trip/leg-rows";
 import {
   arrivalDays,
@@ -1554,12 +1555,11 @@ export default function TripDetailPage({
   );
 
   const pollRefreshStatus = useCallback(
-    async (refreshGroupId: string) => {
+    async (refreshGroupId: string, maxPollMs = 60_000) => {
       const POLL_INTERVAL_MS = 2_000;
       const INITIAL_DELAY_MS = 500;
-      const MAX_POLL_MS = 60_000;
       const MAX_NOT_FOUND = 3;
-      const deadline = Date.now() + MAX_POLL_MS;
+      const deadline = Date.now() + maxPollMs;
       let first = true;
       let notFoundCount = 0;
 
@@ -1610,7 +1610,10 @@ export default function TripDetailPage({
     if (!Number.isFinite(createdAt) || Date.now() - createdAt > INITIAL_FETCH_WINDOW_MS) return;
     initialFetchPollStarted.current = true;
     setIsRefreshing(true);
-    pollRefreshStatus(`price-check-${tripId}`).catch(stopRefreshSpinner);
+    // For as long as the check may still be running, so the page never says it
+    // found nothing while it is still looking. Mobile's initialFetchPollBudgetMs.
+    const remaining = INITIAL_FETCH_WINDOW_MS - Math.max(0, Date.now() - createdAt);
+    pollRefreshStatus(`price-check-${tripId}`, Math.max(remaining, 60_000)).catch(stopRefreshSpinner);
   }, [isLoading, trip, priceHistory, tripId, pollRefreshStatus, stopRefreshSpinner]);
 
   const handleBack = useCallback(() => {
@@ -1749,6 +1752,10 @@ export default function TripDetailPage({
   else if (effectiveFlightPrice != null && effectiveHotelPrice != null)
     effectiveTotalPrice = effectiveFlightPrice + effectiveHotelPrice;
   else effectiveTotalPrice = effectiveFlightPrice ?? effectiveHotelPrice;
+
+  // No check has saved anything: one panel instead of empty prices, chart and lists.
+  const awaitingFirstPrice =
+    priceHistory.length === 0 && purchases.length === 0 && effectiveTotalPrice == null && !flightsPaused;
 
   const isActive = trip.status.toLowerCase() === "active";
 
@@ -1985,6 +1992,8 @@ export default function TripDetailPage({
               {sideRows}
             </section>
           </div>
+        ) : awaitingFirstPrice ? (
+          <FirstCheck trip={trip} trackFlights={trackFlights} checking={isRefreshing} onRetry={handleRefresh} />
         ) : (
           <div className={styles.trip}>
             {/* The picked pair's total leads the page. */}

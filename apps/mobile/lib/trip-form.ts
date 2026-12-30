@@ -546,6 +546,11 @@ export function alertPayload(alert: AlertForm): {
   };
 }
 
+export interface RoomsChoice {
+  rooms: number;
+  adultsPerRoom: number;
+}
+
 /**
  * Hotel occupancy derived from the trip's traveler count instead of a
  * hardcoded 2-adult double: as few rooms as the API's 4-adults-per-room cap
@@ -553,17 +558,10 @@ export function alertPayload(alert: AlertForm): {
  * rooms × adultsPerRoom never books meaningfully past the party size
  * (5 adults → 2 rooms × 3, not 2 × 4).
  */
-export function hotelOccupancy(adults: number): { rooms: number; adultsPerRoom: number } {
+export function hotelOccupancy(adults: number): RoomsChoice {
   const total = Math.min(9, Math.max(1, Math.trunc(adults) || 1));
   const rooms = Math.ceil(total / 4);
   return { rooms, adultsPerRoom: Math.ceil(total / rooms) };
-}
-
-/** Human summary of rooms: "1 room · 2 adults", "2 rooms · 4 adults each". */
-export function describeRooms({ rooms, adultsPerRoom }: { rooms: number; adultsPerRoom: number }): string {
-  const roomsLabel = rooms === 1 ? '1 room' : `${rooms} rooms`;
-  const adultsLabel = adultsPerRoom === 1 ? '1 adult' : `${adultsPerRoom} adults${rooms > 1 ? ' each' : ''}`;
-  return `${roomsLabel} · ${adultsLabel}`;
 }
 
 /** 'Aug 20' short date for name suggestions. */
