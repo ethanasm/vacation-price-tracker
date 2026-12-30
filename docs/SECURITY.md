@@ -26,10 +26,10 @@ In-scope examples:
 
 Out of scope:
 
-- Issues that require a self-hoster to misconfigure their own deployment
+- Issues that require someone running their own copy to misconfigure it
   (e.g. setting `ADMIN_QUERY_TOKEN` to a weak value, or pointing
   `ADMIN_QUERY_DATABASE_URL` at a writable role).
-- Denial of service against a self-hosted instance from an authenticated user.
+- Denial of service against your own copy from an authenticated user.
 - Findings against third-party dependencies with no working exploit path through
   this app. (Dependency CVEs are tracked separately via `pnpm audit` / `pip-audit`
   in CI.)
