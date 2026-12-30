@@ -43,6 +43,7 @@ from app.schemas.trip import (
 )
 from app.services.fare_rules import FareOption, FareRule, fare_options
 from app.services.flight_memory import RECENT, FlightMemory
+from app.services.guards import RELEASE_IF_OWNER_LUA
 from app.services.leg_boards import label_from_key
 from app.services.searchapi_pricing import ticket_fares
 
@@ -194,10 +195,14 @@ def _shown_hotel(detail: TripDetailResponse) -> HotelOffer | None:
     return min(offers, key=lambda offer: offer.price, default=None)
 
 
+def _dollars(price: Decimal) -> str:
+    return f"{price:,.0f}" if price == price.to_integral_value() else f"{price:,.2f}"
+
+
 async def _hotel_option(seller: HotelSeller, prefs: HotelPrefs, tracked: bool) -> BookingOption:
     includes = []
     if prefs.rooms > 1:
-        includes.append(f"{prefs.rooms} rooms at ${seller.price:,.0f} each. The link opens with 1 room.")
+        includes.append(f"{prefs.rooms} rooms at ${_dollars(seller.price)} each. The link opens with 1 room.")
     if seller.free_cancellation_until:
         includes.append(f"Free cancellation until {seller.free_cancellation_until}")
     if short := seller.too_small(prefs.adults_per_room):
@@ -238,7 +243,7 @@ async def _hotel(
         last_price=hotel.price if any_room else None,
         options=[await _hotel_option(seller, prefs, any_room and index == 0) for index, seller in enumerate(sellers)],
         problem=None if sellers else NO_SELLERS,
-        note=None if any_room else ANY_ROOM,
+        note=ANY_ROOM if sellers and not any_room else None,
     )
 
 
@@ -285,9 +290,9 @@ async def booking_options(
     if (known := await _cached(key)) is not None:
         return known
     await before_search()
-    lock = f"{key}:lock"
+    lock, mine = f"{key}:lock", secrets.token_urlsafe(8)
     for _ in range(WAIT_STEPS):
-        if await _claim(lock):
+        if await _claim(lock, mine):
             break
         await asyncio.sleep(WAIT_STEP_SECONDS)
         if (known := await _cached(key)) is not None:
@@ -300,20 +305,21 @@ async def booking_options(
             return known
         return await _look_up(detail, kind, stay, key)
     finally:
-        await _release(lock)
+        await _release(lock, mine)
 
 
-async def _claim(lock: str) -> bool:
+async def _claim(lock: str, mine: str) -> bool:
     """Whether this request is the one that searches; another tap for the same thing waits for its answer."""
     try:
-        return bool(await redis_client.set(lock, "1", nx=True, ex=CacheTTL.BOOKING_LOCK))
+        return bool(await redis_client.set(lock, mine, nx=True, ex=CacheTTL.BOOKING_LOCK))
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
 
 
-async def _release(lock: str) -> None:
+async def _release(lock: str, mine: str) -> None:
+    """Free the lock, unless it expired and another request holds it now."""
     try:
-        await redis_client.delete(lock)
+        await redis_client.eval(RELEASE_IF_OWNER_LUA, 1, lock, mine)
     except (RedisError, OSError):
         logger.warning("A booking lookup's lock was left to expire", extra={"event": "booking.lock.kept"})
 

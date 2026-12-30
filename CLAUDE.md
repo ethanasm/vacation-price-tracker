@@ -111,7 +111,7 @@ trip's fare settings may leave out. The hotel keeps updating.
 **The Book step** (`routers/booking.py`, `services/booking.py`) asks who sells the
 shown flights or hotel when the user opens it: one search when
 the last check left the flights' tokens, else one a flight plus one; one for a hotel.
-It is billed to the user and kept ten minutes. It lists every fare, the trip's
+It is billed to the user and kept ten minutes (90 seconds when nothing is for sale). It lists every fare, the trip's
 settings deciding which come first. VPT books nothing and takes no payment. A
 seller's link is `/v1/book/{random id}` on the API, which lasts an hour and needs no
 sign-in, because Google's flight links are forms to submit and an app can only open

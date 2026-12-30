@@ -33,7 +33,14 @@ from tests.routers.test_trip_legs import _trip as _legs_trip
 from tests.test_snapshot_prices import _stay_hotel
 
 GOOGLE = BookingLink("https://www.google.com/travel/clk/f", "u=EgA%3D&x=%22%3E%3Cb%3E")
-SEATED = SellerFare("ANA", Decimal(1410), "Value", ("Free seat selection", "Carry-on bag included"), bags=("1 free carry-on",), link=GOOGLE)
+SEATED = SellerFare(
+    "ANA",
+    Decimal(1410),
+    "Value",
+    ("Free seat selection", "Carry-on bag included"),
+    bags=("1 free carry-on",),
+    link=GOOGLE,
+)
 BASIC = SellerFare("ANA", Decimal(1200), "Basic", ("No seat selection",), link=GOOGLE)
 AGENCY = SellerFare("Cheapo", Decimal(1100))
 
@@ -45,7 +52,6 @@ def store(monkeypatch):
     fake = MagicMock()
     fake.get = AsyncMock(side_effect=saved.get)
 
-
     async def put(key, value, ex, nx=False):
         if nx and key in saved:
             return None
@@ -53,7 +59,13 @@ def store(monkeypatch):
         return True
 
     fake.set = AsyncMock(side_effect=put)
-    fake.delete = AsyncMock(side_effect=lambda key: saved.pop(key, None))
+
+    async def release(script, count, key, mine):
+        assert (script, count) == (booking.RELEASE_IF_OWNER_LUA, 1)
+        if saved.get(key) == mine:
+            del saved[key]
+
+    fake.eval = AsyncMock(side_effect=release)
     fake.saved = saved
     monkeypatch.setattr(booking, "redis_client", fake)
     return fake
@@ -137,7 +149,9 @@ async def test_when_searchapi_or_redis_is_down_there_is_no_price(api, test_sessi
 async def test_a_user_out_of_searches_is_refused_before_one_is_sent(api, test_session, store, fares, monkeypatch):
     trip = await _legs_trip(api, test_session, flight_prefs=None)
     await _check(test_session, trip)
-    monkeypatch.setattr("app.routers.booking.guards.require_manual_refresh", AsyncMock(side_effect=FeatureDisabled("off")))
+    monkeypatch.setattr(
+        "app.routers.booking.guards.require_manual_refresh", AsyncMock(side_effect=FeatureDisabled("off"))
+    )
     refused = _ask(api, trip["id"])
     assert refused.status_code == 503 and "sellers" in refused.json()["detail"]
     fares.assert_not_awaited()
@@ -170,7 +184,10 @@ async def test_the_hotel_tracked_or_picked_with_too_small_a_price_last(api, test
     [ticket] = body["tickets"]
     assert ticket["title"] == "Ritz" and Decimal(ticket["last_price"]) == 200
     assert re.search(r"to .+, \d+ nights?", ticket["detail"])
-    assert [(o["seller"], o["tracked"], o["fits"]) for o in ticket["options"]] == [("Direct", True, True), ("Tiny", False, False)]
+    assert [(o["seller"], o["tracked"], o["fits"]) for o in ticket["options"]] == [
+        ("Direct", True, True),
+        ("Tiny", False, False),
+    ]
     assert ticket["options"][0]["includes"] == ["Free cancellation until Jun 15"]
     assert ticket["options"][1]["includes"] == ["Price is for 1 guest, not 2"]
     assert _pick_hotel(api, trip_id, KAMA).status_code == 200
@@ -247,8 +264,23 @@ async def test_a_second_tap_waits_for_the_first_ones_answer(api, test_session, s
 async def test_a_lock_that_cannot_be_released_expires(api, test_session, store, fares):
     trip = await _legs_trip(api, test_session, flight_prefs=None)
     await _check(test_session, trip)
-    store.delete.side_effect = RedisError("down")
+    store.eval.side_effect = RedisError("down")
     assert _ask(api, trip["id"]).status_code == 200
+
+
+async def test_a_slow_lookup_leaves_the_next_ones_lock(api, test_session, store, fares):
+    trip = await _legs_trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip)
+    found = fares.return_value
+
+    async def slow(*args, **kwargs):
+        [lock] = [key for key in store.saved if key.endswith(":lock")]
+        store.saved[lock] = "another request"
+        return found
+
+    fares.side_effect = slow
+    assert _ask(api, trip["id"]).status_code == 200
+    assert "another request" in store.saved.values()
 
 
 async def test_another_users_trip_is_not_found(api, test_session, store, fares):
@@ -279,9 +311,15 @@ async def test_two_rooms_cost_twice_and_a_kind_of_room_is_not_compared(api, test
     prefs = await _prefs(test_session, trip_id)
     prefs.preferred_views = ["ocean"]
     await test_session.commit()
+    hotels.return_value = [HotelSeller("Direct", Decimal("205.50"), None, None, 2)]
     [ticket] = _ask(api, trip_id, "hotel").json()["data"]["tickets"]
     assert (ticket["last_price"], ticket["note"]) == (None, booking.ANY_ROOM)
     assert not any(option["tracked"] for option in ticket["options"])
+    assert ticket["options"][0]["includes"][0].startswith("2 rooms at $205.50 each")
+    store.saved.clear()
+    hotels.return_value = []
+    [ticket] = _ask(api, trip_id, "hotel").json()["data"]["tickets"]
+    assert (ticket["note"], ticket["problem"]) == (None, booking.NO_SELLERS)
 
 
 async def test_flights_on_two_tickets_are_asked_for_one_by_one(api, test_session, store, fares):
