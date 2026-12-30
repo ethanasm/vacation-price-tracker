@@ -111,6 +111,10 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: "180"
       # Don't make paid SearchApi searches during create-trip.
       MOCK_PRICES: "true"
+      # Never trace from here: the chat record cleanup compares Langfuse with its own database, so
+      # with production's keys it would delete the records of real accounts.
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
     ports:
       # The emulator reaches this at http://10.0.2.2:8010.
       - "127.0.0.1:8010:8000"
@@ -140,7 +144,12 @@ services:
       TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:-temporal:7233}
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-vacation-price-tracker-tasks}
+      ENVIRONMENT: e2e
       MOCK_PRICES: "true"
+      # Never trace from here: the chat record cleanup compares Langfuse with its own database, so
+      # with production's keys it would delete the records of real accounts.
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
     depends_on:
       db:
         condition: service_healthy

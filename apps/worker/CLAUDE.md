@@ -33,7 +33,7 @@ apps/worker/tests/       # pytest; integration tests marked `-m integration`
 ## Scheduled jobs (cron)
 
 Temporal schedules are created/updated idempotently on worker startup by
-`schedule_bootstrap.py` (`ensure_daily_refresh_schedule` + `ensure_daily_health_schedule`),
+`schedule_bootstrap.py` (the `ensure_*_schedule` functions),
 all with `ScheduleOverlapPolicy.SKIP`. Times are UTC.
 
 | Schedule id | Cron (env) | Default | Workflow | What it does |
@@ -169,7 +169,8 @@ Reads this environment's Langfuse traces and deletes the ones whose account is g
 `KEEP_DAYS` (21) old. Langfuse's free plan lists only 30 days but stores older traces for
 good, so a trace that gets past 30 days can't be found to delete: don't raise `KEEP_DAYS` near it.
 Every trace must name its user (`langfuse_context.update_current_trace`), or it is
-only removed by age.
+only removed by age. A failed run logs `langfuse.cleanup.failed` (error). Two databases must
+never share a `LANGFUSE_ENVIRONMENT` tag: each would delete the other's records.
 
 **Plans** (`subscriptions` flag, `app/services/accounts.py`). An account without a
 running trial or subscription is left out of the daily run, the retries and the count of checks a

@@ -10,6 +10,7 @@ import pytest
 from app.core.config import settings
 from app.models.user import User
 from langfuse.api.core import ApiError
+from sqlalchemy import delete
 from temporalio.testing import ActivityEnvironment
 from worker import schedule_bootstrap
 from worker.activities import chat_records
@@ -110,9 +111,37 @@ async def test_deletes_are_split_to_what_langfuse_accepts(run, monkeypatch):
     assert langfuse.deleted == [["a", "b"], ["c"]]
 
 
-async def test_a_refusal_fails_the_run_so_it_is_tried_again(run):
+async def test_an_empty_database_is_not_taken_for_everyone_leaving(run, worker_db, caplog):
+    async with worker_db() as session:
+        await session.execute(delete(User))
+        await session.commit()
+    langfuse = FakeLangfuse([step("someones", HERE), step("old", HERE, days_old=22)])
+
+    result = await run(langfuse)
+
+    assert langfuse.deleted == [["old"]]
+    assert result == {"deleted_account": 0, "expired": 1}
+    assert [record.event for record in caplog.records if record.levelname == "ERROR"] == ["langfuse.cleanup.no_accounts"]
+
+
+async def test_a_refusal_fails_the_run_so_it_is_tried_again(run, caplog):
     with pytest.raises(ApiError):
         await run(lambda _request: httpx.Response(401, json={"message": "Invalid credentials"}))
+    assert [record.event for record in caplog.records if record.levelname == "ERROR"] == ["langfuse.cleanup.failed"]
+
+
+async def test_a_busy_langfuse_is_asked_again(run):
+    langfuse = FakeLangfuse([step("gone", GONE)])
+    refused = []
+
+    def busy_once(request):
+        if not refused:
+            refused.append(request)
+            return httpx.Response(429, headers={"Retry-After": "1"})
+        return langfuse(request)
+
+    assert await run(busy_once) == {"deleted_account": 1, "expired": 0}
+    assert langfuse.deleted == [["gone"]]
 
 
 async def test_nothing_happens_without_langfuse_keys(monkeypatch):

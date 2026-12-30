@@ -21,7 +21,7 @@ KEEP_DAYS = 21
 LOOK_BACK_DAYS = 29
 
 _PAGE = 1000  # the most Langfuse returns at once
-_DELETE_BATCH = 1000  # the most it deletes at once; the free plan allows 50 requests a day
+_DELETE_BATCH = 1000  # the most it deletes at once; the free plan allows 50 requests a day, shared with Showbook
 
 
 async def _records(client: AsyncLangfuseAPI, now: datetime) -> AsyncIterator[ObservationV2]:
@@ -60,6 +60,16 @@ async def delete_chat_records_activity() -> dict[str, int]:
     """
     if not settings.langfuse_enabled:
         return {"deleted_account": 0, "expired": 0}
+    try:
+        return await _clean_up()
+    except Exception as exc:
+        # Temporal's own line about a failed activity never reaches Axiom, and a job that stays
+        # broken for a week loses records for good.
+        logger.error("Chat record cleanup failed", exc_info=exc, extra={"event": "langfuse.cleanup.failed"})
+        raise
+
+
+async def _clean_up() -> dict[str, int]:
     now = datetime.now(UTC)
     owners: dict[str, str] = {}
     expired: set[str] = set()
@@ -81,6 +91,12 @@ async def delete_chat_records_activity() -> dict[str, int]:
         # Read after the traces, so an account made meanwhile is never taken for a deleted one.
         async with AsyncSessionLocal() as session:
             accounts = {str(user_id) for user_id in (await session.execute(select(User.id))).scalars()}
+        if owners and not accounts:
+            logger.error(
+                "No accounts in the database, so no chat record was taken for a deleted account's",
+                extra={"event": "langfuse.cleanup.no_accounts", "count": len(owners)},
+            )
+            owners = {}
         orphaned = {trace_id for trace_id, owner in owners.items() if owner not in accounts}
         await _delete(client, sorted(orphaned | expired))
 
