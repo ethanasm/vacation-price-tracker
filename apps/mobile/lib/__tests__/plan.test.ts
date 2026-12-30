@@ -41,6 +41,10 @@ test('a date names the year only when it is another one', () => {
 test("a trial says when the first charge is, at the store's price", () => {
   const text = offer(PLAN, NOW, { ...DATES, price: '4,99 €', apple: true });
   assert.equal(text.button, 'Start free trial, then 4,99 € a month');
+  // On an iPhone the price is the headline, and the trial comes second.
+  assert.equal(text.title, '4,99 € a month');
+  assert.match(text.lead, /^The first 14 days are free/);
+  assert.equal(offer(PLAN, NOW, DATES).title, 'Try it free for 14 days');
   assert.deepEqual(
     text.terms.map((term) => term.when),
     ['Today', 'January 13, 2027', 'Every month after'],

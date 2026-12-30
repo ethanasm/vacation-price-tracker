@@ -106,8 +106,16 @@ export function offer(plan: Plan, now: number, opts: OfferOptions = {}): Offer {
   const europe = europeanTerms(plan, trialDays > 0, opts.apple === true);
   if (trialDays > 0) {
     return {
-      title: `Try it free for ${trialDays} days`,
-      lead: `Track one trip for free. After that it's ${price} a month for ${trips}.`,
+      // Apple turns an app down whose free trial stands out more than what is charged after it (guideline 3.1.2(c)).
+      ...(opts.apple
+        ? {
+            title: `${price} a month`,
+            lead: `The first ${trialDays} days are free, for one trip. After that you can track ${trips}.`,
+          }
+        : {
+            title: `Try it free for ${trialDays} days`,
+            lead: `Track one trip for free. After that it's ${price} a month for ${trips}.`,
+          }),
       terms: [
         { when: 'Today', what: "Nothing. You confirm how you'll pay, but you aren't charged yet." },
         {
