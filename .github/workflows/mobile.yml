@@ -18,6 +18,9 @@ on:
       - "apps/mobile/**"
       - "scripts/bump-mobile-version.mjs"
       - "scripts/__tests__/bump-mobile-version.test.mjs"
+      - "scripts/mobile-production-guard.sh"
+      - "scripts/mobile-native-paths.txt"
+      - "scripts/__tests__/mobile-production-guard.test.mjs"
       - "infra/docker-compose.e2e.yml"
       - ".github/workflows/mobile.yml"
       - ".github/workflows/mobile-deploy.yml"
@@ -80,8 +83,11 @@ jobs:
       - name: Lint / typecheck / test (mobile, enforces 80% lib/** gate)
         run: pnpm nx run-many -t lint typecheck test:coverage --projects=mobile
 
-      - name: Version-bump script unit test
-        run: node --test scripts/__tests__/bump-mobile-version.test.mjs
+      - name: Release script unit tests
+        run: >-
+          node --test
+          scripts/__tests__/bump-mobile-version.test.mjs
+          scripts/__tests__/mobile-production-guard.test.mjs
 
       - name: Validate Maestro flow YAML
         working-directory: apps/mobile
