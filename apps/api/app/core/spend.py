@@ -46,6 +46,7 @@ priced). It must not ship without one of those.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -640,7 +641,7 @@ async def paid_call(api: str) -> AsyncIterator[PaidReservation]:
     """Charge one flat-priced call to the current subject. The seam for new paid APIs.
 
     The price comes from :data:`FLAT_CALL_PRICES`. The charge stands when the
-    block completes and is given back when it raises.
+    block completes or is cancelled, and is given back when it raises.
     """
     if api not in FLAT_CALL_PRICES:
         logger.error("No price for paid API", extra={"event": "spend.unpriced", "api": api})
@@ -649,6 +650,10 @@ async def paid_call(api: str) -> AsyncIterator[PaidReservation]:
     reservation = await reserve_paid(api, price)
     try:
         yield reservation
+    except asyncio.CancelledError:
+        # Already sent, so the API may bill it.
+        await settle_paid(reservation, price)
+        raise
     except BaseException:
         await release_paid(reservation)
         raise

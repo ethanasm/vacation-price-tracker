@@ -40,7 +40,7 @@ with workflow.unsafe.imports_passed_through():
 
 # One search, asked again when it fails.
 ROUTE_INSIGHTS_TIMEOUT = timedelta(seconds=60)
-# One search per flight and up to three seller lookups, one after another.
+# One search per flight and up to three seller lookups, partly at the same time.
 # Usually under 40 s; a step can take 43 s, and a walk can start over.
 PRICE_TICKET_TIMEOUT = timedelta(minutes=5)
 # Pages of up to 60 s each, one after another, then the rooms.

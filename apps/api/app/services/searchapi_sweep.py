@@ -82,6 +82,8 @@ class Sweep:
     limit: int
     # Asked before each round: whether the day's searches still allow one.
     may_search: Callable[[], Awaitable[bool]]
+    # How many answers so far came from the check before it, and cost no search.
+    reused: Callable[[], int] = lambda: 0
     searches: int = 0
     priced: int = 0
     failed: int = 0
@@ -99,8 +101,10 @@ class Sweep:
                 self.stopped = "budget"
                 return
             batch = [heapq.heappop(queue)[3] for _ in range(min(WIDTH, len(queue), self.limit - self.searches))]
+            before = self.reused()
             self.searches += len(batch)
             fares, children = await self._round(batch)
+            self.searches -= self.reused() - before
             for child in children:
                 heapq.heappush(queue, (self._rank(child), child.price, next(order), child))
             fares |= self._open_fares([item[3] for item in queue])

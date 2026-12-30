@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import uuid
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
@@ -24,8 +25,12 @@ from app.core import spend
 from app.core.config import settings
 from app.core.constants import MOCK_SOURCE
 from app.core.spend import BUDGET_STOP_ERRORS
+from app.db.redis import redis_client
+from app.db.session import AsyncSessionLocal
+from app.models.snapshot_ticket import SnapshotTicketFares, SnapshotTicketPrice
 from app.services import searchapi_pricing
 from app.services.fare_rules import FareRule
+from app.services.flight_memory import NEVER, RECENT, FlightMemory
 from app.services.ticket_fares import (
     SEARCH,
     Fares,
@@ -44,6 +49,7 @@ from app.services.ticket_pricing import (
     failed_price,
     option_from_flight,
 )
+from sqlalchemy import select
 from temporalio import activity
 
 from worker.activities.price_check import (
@@ -175,11 +181,17 @@ async def _price_through_searchapi(
     trip: TripDetails, ticket: TicketData, legs: list[LegData]
 ) -> tuple[Priced, dict[str, Any] | None]:
     """The ticket, its boards and fares, and who sells it at that price."""
+    query = searchapi_ticket_query(trip, ticket["kind"], legs)
+    picks = [leg["picked_key"] for leg in legs]
+    # A new pick changes no list, so recent ones will do; its sellers are always asked now.
+    lists = RECENT if await _only_picks_changed(trip, ticket["ticket_id"], join_picks(picks)) else NEVER
+    memory = FlightMemory(SearchApiClient(), redis_client, query, lists=lists)
     try:
+        await memory.look_ahead(picks)
         priced = await searchapi_pricing.price_ticket(
-            SearchApiClient(),
-            searchapi_ticket_query(trip, ticket["kind"], legs),
-            [leg["picked_key"] for leg in legs],
+            memory,
+            query,
+            picks,
             positions=[leg["position"] for leg in legs],
             excluded=_excluded(trip),
             rule=fare_rule(trip),
@@ -194,11 +206,45 @@ async def _price_through_searchapi(
             },
         )
         return (failed_price(_picks_key(legs)), [], {}), None
+    finally:
+        await memory.close()
     fare: dict[str, Any] | None = dict(priced.fare) if priced.fare is not None else None
     if fare is not None and priced.left_out_price is not None:
         fare["left_out_price"] = _cents(priced.left_out_price)
     boards = [(leg["leg_id"], board) for leg, board in zip(legs, priced.boards, strict=False)]
     return (priced.price, boards, priced.fares), fare
+
+
+async def _only_picks_changed(trip: TripDetails, ticket_id: str, picks_key: str) -> bool:
+    """Whether the ticket's last check answered the same search for other picks.
+
+    That is how a check started by a new pick looks. The daily check, a refresh
+    and an edit of the search ask for everything again, unless the pick's own
+    check was never saved: then the next one follows the pick.
+    """
+    try:
+        async with AsyncSessionLocal() as session:
+            last = (
+                await session.execute(
+                    select(SnapshotTicketPrice.picks_key, SnapshotTicketFares.fares)  # type: ignore[call-overload]
+                    .join(
+                        SnapshotTicketFares,
+                        (SnapshotTicketFares.snapshot_id == SnapshotTicketPrice.snapshot_id)
+                        & (SnapshotTicketFares.ticket_id == SnapshotTicketPrice.ticket_id),
+                    )
+                    .where(SnapshotTicketPrice.ticket_id == uuid.UUID(ticket_id))
+                    .order_by(SnapshotTicketPrice.created_at.desc())
+                    .limit(1)
+                )
+            ).first()
+    except Exception as exc:  # noqa: BLE001 - asking again is always right, only slower
+        logger.warning(
+            "Could not read the ticket's last check",
+            exc_info=exc,
+            extra={"event": "activity.price_ticket.last_check_failed", "trip_id": trip["trip_id"]},
+        )
+        return False
+    return last is not None and last[0] != picks_key and last[1].get(SEARCH) == trip_search(trip)
 
 
 def searchapi_ticket_query(trip: TripDetails, kind: str, legs: Sequence[LegData]) -> FlightQuery:

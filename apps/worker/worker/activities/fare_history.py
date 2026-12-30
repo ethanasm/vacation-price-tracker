@@ -19,6 +19,7 @@ from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.trip import Trip
 from app.models.trip_leg import TripTicket
+from app.services.flight_memory import RECENT, FlightMemory
 from app.services.searchapi_sweep import Sweep
 from sqlalchemy import func, select
 from temporalio import activity
@@ -99,15 +100,19 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
         _heartbeat()
         return await spend.searches_remaining(subject) > reserve
 
+    query = searchapi_ticket_query(trip, ticket["kind"], legs)
+    # The check just before it asked for some of the same lists and fares.
+    memory = FlightMemory(SearchApiClient(), redis_client, query, lists=RECENT, sellers=RECENT)
     sweep = Sweep(
-        client=SearchApiClient(),
-        query=searchapi_ticket_query(trip, ticket["kind"], legs),
+        client=memory,
+        query=query,
         picks=[leg["picked_key"] for leg in legs],
         positions=[leg["position"] for leg in legs],
         excluded=frozenset(trip.get("excluded_flight_keys") or []),
         rule=fare_rule(trip),
         limit=await _searchapi_share(subject),
         may_search=_may_search,
+        reused=lambda: memory.reused,
     )
     # Before the sweep, so one cut short by a deploy does not spend its searches again.
     await redis_client.set(once, "1", ex=int(timedelta(days=1).total_seconds()))
@@ -121,6 +126,7 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
             "event": "activity.price_more_combinations.done",
             "trip_id": payload["trip_id"],
             "searches": sweep.searches,
+            "reused": memory.reused,
             "priced": sweep.priced,
             "failed": sweep.failed,
             "stopped": sweep.stopped,

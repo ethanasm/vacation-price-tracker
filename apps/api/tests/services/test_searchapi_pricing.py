@@ -106,8 +106,8 @@ async def test_a_dearer_fare_with_a_seat_moves_the_price_to_the_next_flight():
 
     google.list_sellers = dear_first  # type: ignore[method-assign]
     priced = await price_ticket(google, query(1), [None], positions=[0])
-    assert priced.price.price == 310 and google.lookups == ["UA1", "UA2"]
-    assert priced.fares == {key(0, "UA1"): "450", key(0, "UA2"): "310", "": "310"}
+    assert priced.price.price == 310 and google.lookups == ["UA1", "UA2", "UA3"]
+    assert priced.fares == {key(0, "UA1"): "450", key(0, "UA2"): "310", key(0, "UA3"): "320", "": "310"}
 
 
 async def test_a_round_trip_follows_the_pick_and_prices_the_pair():
