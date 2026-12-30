@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { AirlineChip } from "@/components/aurora/airline-chip";
 import { formatDuration, formatFlightTime, formatPrice, formatShortDate, getAirlineName } from "@/lib/format";
 import {
+  arrivalDays,
   carrierNames,
   fareText,
   listNote,
@@ -57,9 +58,14 @@ function stopsText(stops: number, airports: string[] = []): string {
   return `${stops} stop${stops === 1 ? "" : "s"}${where}`;
 }
 
+/** The arrival time, with "+1" when it lands on another day. */
+function arrivalText(departure: string, arrival: string): string {
+  return [formatFlightTime(arrival), arrivalDays(departure, arrival)].filter(Boolean).join(" ");
+}
+
 function timesText(option: Pick<LegOption, "departure_time" | "arrival_time">): string | null {
   if (!option.departure_time || !option.arrival_time) return null;
-  return `${formatFlightTime(option.departure_time)} to ${formatFlightTime(option.arrival_time)}`;
+  return `${formatFlightTime(option.departure_time)} to ${arrivalText(option.departure_time, option.arrival_time)}`;
 }
 
 /**
@@ -413,7 +419,9 @@ export function LegRows({
                                   {option.departure_time && option.arrival_time ? (
                                     <>
                                       <span className="whitespace-nowrap">{formatFlightTime(option.departure_time)}</span> to{" "}
-                                      <span className="whitespace-nowrap">{formatFlightTime(option.arrival_time)}</span>
+                                      <span className="whitespace-nowrap">
+                                        {arrivalText(option.departure_time, option.arrival_time)}
+                                      </span>
                                     </>
                                   ) : (
                                     option.label

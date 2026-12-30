@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   pausedFlightsLine,
   flightSeries,
-  heroLabel,
+  allFlightsPicked,
   isPricing,
   groupingAction,
   ticketTripTotal,
@@ -136,12 +136,11 @@ test("routeChain", () => {
   assert.deepEqual(routeChain([]), []);
 });
 
-test("heroLabel", () => {
+test("allFlightsPicked", () => {
   const picked = leg({ picked_key: "k" });
-  assert.equal(heroLabel([picked, picked], true), "Your pick, flights and hotel");
-  assert.equal(heroLabel([picked, leg()], true), "Cheapest right now, flights and hotel");
-  assert.equal(heroLabel([picked], false), "Your pick, flights");
-  assert.equal(heroLabel([], false), "Cheapest right now, flights");
+  assert.equal(allFlightsPicked([picked, picked]), true);
+  assert.equal(allFlightsPicked([picked, leg()]), false);
+  assert.equal(allFlightsPicked([]), false);
 });
 
 test("flightSeries keeps every check with the trip's key, across a gap", () => {
@@ -200,12 +199,6 @@ test("a multi-city leg's price is for one ticket with the other flights", () => 
   const multi = ticket({ kind: "multi_city", leg_ids: ["leg-0", "leg-1", "leg-2"] });
   assert.equal(priceColumnLabel(multi, leg(), leg().board ?? null), "One ticket from");
   assert.equal(priceColumnLabel(multi, leg({ id: "leg-2", position: 2 }), null), "Total with your other flights");
-});
-
-test("the hero reads Hotel only while flight prices are paused", () => {
-  const picked = leg({ picked_key: "k" });
-  assert.equal(heroLabel([picked, picked], true, true), "Hotel only");
-  assert.equal(heroLabel([picked, picked], true, false), "Your pick, flights and hotel");
 });
 
 test("pausedFlightsLine gives the last price and its date, in the viewer's day", () => {

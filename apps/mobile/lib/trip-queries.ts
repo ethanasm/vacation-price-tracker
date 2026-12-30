@@ -62,6 +62,12 @@ export function purchaseChanged(queryClient: QueryClient, tripId: string): Promi
   return invalidateTrip(queryClient, tripId);
 }
 
+/** After an alert edit: the trip and the list's alert line change, the insights don't. */
+export function alertChanged(queryClient: QueryClient, tripId: string): Promise<void> {
+  void queryClient.invalidateQueries({ queryKey: TRIPS_KEY });
+  return refreshTripDetail(queryClient, tripId);
+}
+
 /** Pull to refresh on the home list: the trips refetch themselves; this refetches the cards, and the summary follows. */
 export function refetchInsights(queryClient: QueryClient): Promise<void> {
   return queryClient.refetchQueries({ queryKey: INSIGHTS_KEY, exact: true });

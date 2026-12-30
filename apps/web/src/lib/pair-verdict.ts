@@ -1,6 +1,6 @@
-import type { ApiFlightOffer, ApiHotelOffer, PriceSnapshot, RouteInsights } from "@/lib/api";
+import type { ApiFlightOffer, PriceSnapshot, RouteInsights } from "@/lib/api";
 import { localDayKey } from "@/lib/local-day";
-import { flightStableKey, hotelStableKey, selectedOfferDailyMin } from "@/lib/price-history";
+import { flightStableKey, parsePrice, selectedOfferDailyMin } from "@/lib/price-history";
 
 export type VerdictState = "learning" | "lowest" | "near_low" | "above";
 
@@ -26,7 +26,6 @@ export interface PairVerdict {
 
 export interface VerdictInput {
   selectedFlightKey: string | null;
-  selectedHotelKey: string | null;
   trackFlights: boolean;
   trackHotels: boolean;
   now: Date;
@@ -57,6 +56,18 @@ function flightSide(snapshots: PriceSnapshot[], input: Omit<VerdictInput, "now">
     : null;
 }
 
+/**
+ * The hotel side of a day's (or one check's) snapshots. The server prices each
+ * check by the trip's hotel: the saved pick, or the cheapest that day. A check
+ * with no hotels listed priced another stay, so it never counts.
+ */
+function hotelSide(snapshots: PriceSnapshot[]): number | null {
+  const prices = snapshots
+    .filter((s) => (s.hotel_offers ?? []).length > 0)
+    .flatMap((s) => parsePrice(s.hotel_price) ?? []);
+  return prices.length > 0 ? Math.min(...prices) : null;
+}
+
 export const VERDICT_MIN_DAYS = 5;
 export const NEAR_LOW_PCT = 0.03;
 export const NEAR_LOW_FLOOR = 25;
@@ -71,7 +82,7 @@ function newestPairPrice(
   input: Omit<VerdictInput, "now">,
 ): number | null {
   if (!snapshot) return null;
-  const { selectedHotelKey, trackFlights, trackHotels } = input;
+  const { trackFlights, trackHotels } = input;
   if (!trackFlights && !trackHotels) return null;
   let total = 0;
   if (trackFlights) {
@@ -80,14 +91,7 @@ function newestPairPrice(
     total += flight;
   }
   if (trackHotels) {
-    const hotel = selectedHotelKey
-      ? selectedOfferDailyMin(
-          [snapshot],
-          (s) => (s.hotel_offers ?? []) as ApiHotelOffer[],
-          hotelStableKey,
-          selectedHotelKey,
-        )
-      : null;
+    const hotel = hotelSide([snapshot]);
     if (hotel === null) return null;
     total += hotel;
   }
@@ -133,7 +137,7 @@ export function pairTrend(
 }
 
 export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput): PairVerdict {
-  const { selectedHotelKey, trackFlights, trackHotels, now } = input;
+  const { trackFlights, trackHotels, now } = input;
 
   const byDay = new Map<string, PriceSnapshot[]>();
   let lastCheckedAt: string | null = null;
@@ -157,14 +161,7 @@ export function computePairVerdict(history: PriceSnapshot[], input: VerdictInput
       else total += flight;
     }
     if (trackHotels) {
-      const hotel = selectedHotelKey
-        ? selectedOfferDailyMin(
-            snapshots,
-            (s) => (s.hotel_offers ?? []) as ApiHotelOffer[],
-            hotelStableKey,
-            selectedHotelKey
-          )
-        : null;
+      const hotel = hotelSide(snapshots);
       if (hotel === null) counted = false;
       else total += hotel;
     }

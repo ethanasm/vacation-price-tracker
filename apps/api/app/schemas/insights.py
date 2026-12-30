@@ -31,6 +31,8 @@ class SideInsight(BaseModel):
     """The buy-now-or-wait read for one side (flights or hotel) of a trip."""
 
     kind: Literal["flight", "hotel"]
+    # The hotel the user picked, not the cheapest one.
+    picked: bool = False
     action: Literal["booked", "learning", "buy_now", "good_price", "wait", "above_low"]
     chip: str | None
     line: str

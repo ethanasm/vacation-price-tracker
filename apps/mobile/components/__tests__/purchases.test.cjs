@@ -262,9 +262,9 @@ describe('TripActionSheet on a fully booked trip', () => {
 
 describe('PriceChart purchase marker', () => {
   const points = [
-    { day: '2026-12-05', label: 'Dec 5', total: 900, hotel: 900, minFlight: 0, selectedHotel: 950 },
-    { day: '2026-12-09', label: 'Dec 9', total: 880, hotel: 880, minFlight: 0, selectedHotel: 940 },
-    { label: 'Now', total: 870, hotel: 870, minFlight: 0, selectedHotel: 930 },
+    { day: '2026-12-05', label: 'Dec 5', total: 900, hotel: 950, minFlight: 0 },
+    { day: '2026-12-09', label: 'Dec 9', total: 880, hotel: 940, minFlight: 0 },
+    { label: 'Now', total: 870, hotel: 930, minFlight: 0 },
   ];
   function renderChart(markers) {
     let r;

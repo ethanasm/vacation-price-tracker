@@ -37,6 +37,7 @@ from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.insights import one_ticket_insights
+from app.services.offers import hotel_name_key
 from app.services.searchapi_pricing import OPEN_LOOKUPS
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
@@ -142,7 +143,8 @@ def _searches_needed(trip: TripDetails) -> int:
     if trip["track_hotels"]:
         needed += SEARCHAPI_HOTEL_PAGES
         if trip["hotel_prefs"].get("preferred_room_types") or trip["hotel_prefs"].get("preferred_views"):
-            needed += SEARCHAPI_ROOM_LOOKUPS
+            # The picked hotel's rooms are looked up as well when it isn't among the cheapest.
+            needed += SEARCHAPI_ROOM_LOOKUPS + (1 if trip["hotel_prefs"].get("picked_hotel_key") else 0)
     return needed
 
 
@@ -242,6 +244,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
                 "preferred_room_types": hotel_prefs.preferred_room_types,
                 "preferred_views": hotel_prefs.preferred_views,
                 "min_star_rating": hotel_prefs.min_star_rating,
+                "picked_hotel_key": hotel_prefs.picked_hotel_key,
                 **_stay(trip, hotel_prefs),
             }
             if hotel_prefs
@@ -521,6 +524,19 @@ async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
     return await _searchapi_hotels(trip, hotel_prefs, checkin, checkout)
 
 
+def _cheapest_and_pick[Hotel: HotelSearchHotel](
+    hotels: Sequence[Hotel], limit: int, hotel_prefs: HotelPrefsData
+) -> list[Hotel]:
+    """The first ``limit`` hotels, and the picked one wherever it stands.
+
+    Cut off, it would leave the trip without a total. Priced with the cheap
+    ones on some days and without them on others, it would seem to move.
+    """
+    picked = hotel_prefs.get("picked_hotel_key")
+    beyond = [hotel for hotel in hotels[limit:] if picked and hotel_name_key(hotel.name) == picked]
+    return [*hotels[:limit], *beyond[:1]]
+
+
 async def _searchapi_hotels(
     trip: TripDetails, hotel_prefs: HotelPrefsData, checkin: str, checkout: str
 ) -> FetchResult:
@@ -551,10 +567,10 @@ async def _searchapi_hotels(
             extra={"event": "activity.fetch_hotels.failed", "trip_id": trip["trip_id"]},
         )
         raise
-    hotels = found.hotels[:SEARCHAPI_MAX_HOTELS]
+    hotels = _cheapest_and_pick(found.hotels, SEARCHAPI_MAX_HOTELS, hotel_prefs)
     named_rooms: dict[str, list[HotelRoom]] = {}
     if hotel_prefs.get("preferred_room_types") or hotel_prefs.get("preferred_views"):
-        looked_up = hotels[:SEARCHAPI_ROOM_LOOKUPS]
+        looked_up = _cheapest_and_pick(hotels, SEARCHAPI_ROOM_LOOKUPS, hotel_prefs)
 
         async def _rooms(hotel: HotelSearchHotel) -> list[HotelRoom]:
             try:

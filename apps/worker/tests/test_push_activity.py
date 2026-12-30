@@ -141,6 +141,13 @@ def test_push_for_one_side_names_the_side(threshold_type, expected):
     assert body == expected
 
 
+def test_push_says_how_far_below_the_alert_and_what_moved():
+    _, body = notif._format_push(
+        "Europe", Decimal("14758"), notif.ThresholdType.TRIP_TOTAL, Decimal("15000"), "Flights down $240, hotel unchanged."
+    )
+    assert body == "Europe is now $14,758, $242 below your $15,000 alert. Flights down $240, hotel unchanged."
+
+
 @pytest.mark.asyncio
 async def test_push_body_names_the_side_of_the_outbox_row():
     outbox = notif.NotificationOutbox(
@@ -337,3 +344,9 @@ async def test_a_failed_prune_does_not_fail_the_activity(session_factory, monkey
 
     with patch.object(notif.ExpoPushClient, "send", send_then_lose_the_database):
         assert await notif.send_push_notification_activity(str(snapshot_id)) == 1
+
+
+@pytest.mark.parametrize("price", ["1000", "999.80"])
+def test_push_at_the_alert_price_says_at(price):
+    _, body = notif._format_push("Maui", Decimal(price), notif.ThresholdType.TRIP_TOTAL, Decimal("1000"))
+    assert body == "Maui is now $1,000, at your $1,000 alert. Tap to see the latest prices."

@@ -753,6 +753,60 @@
         }
       }
     },
+    "/v1/trips/{trip_id}/hotel-pick": {
+      "put": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Pick Hotel",
+        "description": "Save the hotel picked for the trip, or clear it with a null key.\n\nEvery check already lists the hotels it found, so the pick needs no new\ncheck: the trip's prices, history and alert follow it at once.",
+        "operationId": "pick_hotel_v1_trips__trip_id__hotel_pick_put",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HotelPickUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_TripDetailResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/trips/{trip_id}/purchases": {
       "post": {
         "tags": [
@@ -1764,6 +1818,30 @@
         ],
         "title": "APIResponse[list[TripResponse]]"
       },
+      "ActiveAlert": {
+        "properties": {
+          "threshold_type": {
+            "$ref": "#/components/schemas/ThresholdType"
+          },
+          "threshold_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "threshold_type"
+        ],
+        "title": "ActiveAlert",
+        "description": "The price alert in force, after any purchase. None in its place means the alert is off."
+      },
       "AlertAdjustment": {
         "properties": {
           "threshold_type": {
@@ -2550,6 +2628,26 @@
         "title": "HotelOffer",
         "description": "Schema for a hotel offer."
       },
+      "HotelPickUpdate": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          }
+        },
+        "type": "object",
+        "title": "HotelPickUpdate",
+        "description": "The hotel picked for a trip, by its stable_key; null tracks the cheapest again."
+      },
       "HotelPrefs": {
         "properties": {
           "rooms": {
@@ -2973,6 +3071,25 @@
         ],
         "title": "NotificationPrefs",
         "description": "Notification preferences for a trip."
+      },
+      "PickedHotel": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "PickedHotel",
+        "description": "The hotel the trip is priced by. A check that does not list it has no hotel price."
       },
       "PriceSnapshotResponse": {
         "properties": {
@@ -3400,6 +3517,11 @@
               "hotel"
             ],
             "title": "Kind"
+          },
+          "picked": {
+            "type": "boolean",
+            "title": "Picked",
+            "default": false
           },
           "action": {
             "type": "string",
@@ -3940,6 +4062,26 @@
             "type": "array",
             "title": "Purchases"
           },
+          "alert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveAlert"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picked_hotel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PickedHotel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "legs": {
             "items": {
               "$ref": "#/components/schemas/TripLegDetail"
@@ -4011,6 +4153,17 @@
                 "type": "null"
               }
             ]
+          },
+          "alert_blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Blocked"
           },
           "tickets": {
             "items": {
@@ -4463,6 +4616,26 @@
             },
             "type": "array",
             "title": "Purchases"
+          },
+          "alert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveAlert"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picked_hotel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PickedHotel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "legs": {
             "items": {

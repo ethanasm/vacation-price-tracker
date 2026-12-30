@@ -583,10 +583,14 @@ def flight_offer_key(offer: FlightOffer) -> str | None:
     return f"f1:{outbound}|{inbound}"
 
 
-def hotel_offer_key(offer: HotelOffer) -> str | None:
+def hotel_name_key(name: str) -> str | None:
     """``h1:`` + the hotel name lowercased, trimmed and whitespace-collapsed."""
-    name = " ".join(offer.name.split()).lower()
-    return f"h1:{name}" if name else None
+    plain = " ".join(name.split()).lower()
+    return f"h1:{plain}" if plain else None
+
+
+def hotel_offer_key(offer: HotelOffer) -> str | None:
+    return hotel_name_key(offer.name)
 
 
 def _leg_label(itinerary: FlightItinerary | None) -> str:

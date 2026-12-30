@@ -50,13 +50,15 @@
                         <a href="{{ trip.trip_url }}" class="wf-ink" style="color:#1B1D21; text-decoration:none;">{{ trip.name }}</a>
                       </p>
                       <p style="margin:0; font-size:20px; font-weight:900; font-variant-numeric:tabular-nums lining-nums;">
+                        {% if trip.old_price is not none %}
                         <span class="wf-muted" style="color:#555B66; font-weight:700; text-decoration:line-through;">{{ format_price(trip.old_price) }}</span>
                         <span class="wf-muted" style="color:#555B66;">&nbsp;&rarr;&nbsp;</span>
+                        {% endif %}
                         <span class="wf-go" style="color:#00794F;">{{ format_price(trip.new_price) }}</span>
                       </p>
                       {% if trip.threshold_value is not none %}
                       <p class="wf-muted" style="margin:8px 0 0; font-size:13.5px; font-weight:700; color:#555B66;">
-                        {{ trip.threshold_label }} target: {{ format_price(trip.threshold_value) }}
+                        {{ trip.threshold_label }} alert: below {{ format_price(trip.threshold_value) }}
                       </p>
                       {% endif %}
                       {% if trip.threshold_note %}

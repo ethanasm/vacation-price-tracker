@@ -358,6 +358,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/hotel-pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pick Hotel
+         * @description Save the hotel picked for the trip, or clear it with a null key.
+         *
+         *     Every check already lists the hotels it found, so the pick needs no new
+         *     check: the trip's prices, history and alert follow it at once.
+         */
+        put: operations["pick_hotel_v1_trips__trip_id__hotel_pick_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/trips/{trip_id}/purchases": {
         parameters: {
             query?: never;
@@ -887,6 +910,15 @@ export interface components {
             } | null;
         };
         /**
+         * ActiveAlert
+         * @description The price alert in force, after any purchase. None in its place means the alert is off.
+         */
+        ActiveAlert: {
+            threshold_type: components["schemas"]["ThresholdType"];
+            /** Threshold Value */
+            threshold_value?: string | null;
+        };
+        /**
          * AlertAdjustment
          * @description How the trip's alert applies now that a side is bought.
          *
@@ -1257,6 +1289,14 @@ export interface components {
             stable_key?: string | null;
         };
         /**
+         * HotelPickUpdate
+         * @description The hotel picked for a trip, by its stable_key; null tracks the cheapest again.
+         */
+        HotelPickUpdate: {
+            /** Key */
+            key?: string | null;
+        };
+        /**
          * HotelPrefs
          * @description Hotel preferences for a trip.
          */
@@ -1498,6 +1538,16 @@ export interface components {
             email_enabled: boolean;
         };
         /**
+         * PickedHotel
+         * @description The hotel the trip is priced by. A check that does not list it has no hotel price.
+         */
+        PickedHotel: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * PriceSnapshotResponse
          * @description Schema for price snapshot in trip history.
          */
@@ -1669,6 +1719,11 @@ export interface components {
              * @enum {string}
              */
             kind: "flight" | "hotel";
+            /**
+             * Picked
+             * @default false
+             */
+            picked: boolean;
             /**
              * Action
              * @enum {string}
@@ -1883,6 +1938,8 @@ export interface components {
             last_refreshed?: string | null;
             /** Purchases */
             purchases?: components["schemas"]["Purchase"][];
+            alert?: components["schemas"]["ActiveAlert"] | null;
+            picked_hotel?: components["schemas"]["PickedHotel"] | null;
             /** Legs */
             legs?: components["schemas"]["TripLegDetail"][];
             /** Is Round Trip */
@@ -1905,6 +1962,8 @@ export interface components {
             /** Excluded Offers */
             excluded_offers?: components["schemas"]["ExcludedOffer"][];
             alert_adjustment?: components["schemas"]["AlertAdjustment"] | null;
+            /** Alert Blocked */
+            alert_blocked?: string | null;
             /** Tickets */
             tickets?: components["schemas"]["TripTicketOut"][];
             /** Flight Basis Key */
@@ -2076,6 +2135,8 @@ export interface components {
             last_refreshed?: string | null;
             /** Purchases */
             purchases?: components["schemas"]["Purchase"][];
+            alert?: components["schemas"]["ActiveAlert"] | null;
+            picked_hotel?: components["schemas"]["PickedHotel"] | null;
             /** Legs */
             legs?: components["schemas"]["TripLegOut"][];
         };
@@ -2797,6 +2858,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pick_hotel_v1_trips__trip_id__hotel_pick_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HotelPickUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_TripDetailResponse_"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -718,3 +718,12 @@ async def test_the_llm_never_sees_user_text(test_session, redis, quota, groq):
     assert "$230" in sent and "SFO-HNL" in sent
     assert result.source == "ai"
     assert result.text == "Zz Sentinel Trip hotel is $230."
+
+
+def test_a_picked_hotel_is_not_called_the_cheapest():
+    picked = wait().model_copy(update={"picked": True})
+    facts, _ = summary_facts(insights(trip(hotels=picked)), TODAY)
+
+    [t] = facts["trips"]
+    assert "cheapest_now" not in t and t["now"] == "$1,700"
+    assert t["hotel"]["picked_by_user"] is True

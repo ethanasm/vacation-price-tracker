@@ -51,6 +51,7 @@ import { formatPrice, formatShortDate, formatLocalShortDate, formatDuration, for
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
+import { AlertLine } from "@/components/trip/alert-line";
 import { FirstCheck } from "@/components/trip/first-check";
 import { isRechecking, noPriceYet, ticketIds } from "@/lib/first-check";
 import { LegRows } from "@/components/trip/leg-rows";
@@ -58,7 +59,7 @@ import {
   arrivalDays,
   flightSeries,
   flightsLabel,
-  heroLabel,
+  allFlightsPicked,
   isPricing,
   shownBasisKey,
   withPick,
@@ -93,8 +94,10 @@ import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { computePairVerdict, latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
 import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withGaps } from "@/lib/chart-scale";
+import { alertPrices, type AlertPrefs } from "@/lib/alert-line";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
-import { EMPTY_SELECTION, carrySelection, type OfferSelection } from "@/lib/offer-selection";
+import { EMPTY_SELECTION, carrySelection, cheapestFlightKey, type OfferSelection } from "@/lib/offer-selection";
+import { cheapestHotel, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "@/lib/hotel-pick";
 import {
   MARK_FAILED,
   PURCHASE_COPY,
@@ -116,7 +119,7 @@ import TripDetailLoading from "./loading";
 import styles from "./page.module.css";
 
 /**
- * Single source of truth for which flight/hotel are selected and which (if any)
+ * Single source of truth for which flight is selected and which (if any)
  * row is expanded. A row's radio selects it; its Details button toggles its
  * panel (one open row per side). This keeps the interactive screen's state
  * coherent so the selection -> total -> chart recompute stays consistent.
@@ -124,7 +127,6 @@ import styles from "./page.module.css";
 type SelectionState = OfferSelection;
 type SelectionAction =
   | { type: "selectFlight"; id: string }
-  | { type: "selectHotel"; id: string }
   | { type: "toggleFlightDetails"; id: string }
   | { type: "toggleHotelDetails"; id: string }
   | { type: "offersLoaded"; snapshot: PriceSnapshot | undefined };
@@ -133,14 +135,12 @@ function selectionReducer(state: SelectionState, action: SelectionAction): Selec
   switch (action.type) {
     case "selectFlight":
       return { ...state, selectedFlightId: action.id };
-    case "selectHotel":
-      return { ...state, selectedHotelId: action.id };
     case "toggleFlightDetails":
       return { ...state, expandedFlightId: state.expandedFlightId === action.id ? null : action.id };
     case "toggleHotelDetails":
       return { ...state, expandedHotelId: state.expandedHotelId === action.id ? null : action.id };
     case "offersLoaded":
-      // Keep each side's pick while it is still listed (see carrySelection).
+      // Keep the flight's pick while it is still listed (see carrySelection).
       return carrySelection(state, action.snapshot);
   }
 }
@@ -184,10 +184,10 @@ function providerLabel(provider: string): string {
 }
 
 /** The series a view plots: the total, or that side's pick (else the day's cheapest). */
-function plottedKey(view: ChartView, flightKey: string | null, hotelKey: string | null) {
+function plottedKey(view: ChartView, flightKey: string | null) {
   if (view === "total") return "total";
   if (view === "flight") return flightKey ? "selectedFlight" : "minFlight";
-  return hotelKey ? "selectedHotel" : "minHotel";
+  return "minHotel"; // The picked hotel's price, else the day's cheapest.
 }
 
 /** A chart row and where its day sits on the x-axis (see dayNumber). */
@@ -198,8 +198,7 @@ function PriceHistoryChart({
   view,
   routePoints,
   band,
-  selectedHotelKey,
-  selectedHotelLabel,
+  hotelLabel,
   selectedFlightKey,
   selectedFlightLabel,
   purchases = [],
@@ -212,8 +211,8 @@ function PriceHistoryChart({
   routePoints: { day: string; routeHistory: number }[];
   /** Google typical range (Flight view only). */
   band: { low: number; high: number } | null;
-  selectedHotelKey: string | null;
-  selectedHotelLabel?: string;
+  /** The picked hotel's name, or that it is each day's cheapest. */
+  hotelLabel: string;
   selectedFlightKey: string | null;
   selectedFlightLabel?: string;
   /** Bought sides, each marked on its own day (see withPurchaseDays). */
@@ -241,7 +240,7 @@ function PriceHistoryChart({
   const showBand = isFlight && band !== null;
   // One line per view: Total draws the total only; Flight and Hotel draw the
   // pick (the cheapest that day when nothing is picked).
-  const lineKey = plottedKey(view, selectedFlightKey, selectedHotelKey);
+  const lineKey = plottedKey(view, selectedFlightKey);
   // Every view fits its own prices: from $0, a $240 drop on a $15,000 trip is a flat line.
   const fitted = fittedDomain(chartData, isFlight ? [lineKey, "routeHistory"] : [lineKey], showBand ? band : null);
   const domain = fitted && withAlertPrice(fitted, alert);
@@ -259,7 +258,6 @@ function PriceHistoryChart({
     selectedFlight: { label: selectedFlightLabel ?? "Selected Flight", color: "var(--wf-ink)" },
     routeHistory: { label: "Route history (Google)", color: "var(--wf-muted)" },
     minHotel: { label: "Hotel (min)", color: "var(--wf-ink)" },
-    selectedHotel: { label: selectedHotelLabel ?? "Selected Hotel", color: "var(--wf-ink)" },
   } satisfies ChartConfig;
 
   return (
@@ -939,18 +937,23 @@ function FlightsList({
 
 function HotelRow({
   hotel,
-  isSelected,
+  isPicked,
+  isCheapest,
+  isPicking,
   isExpanded,
-  onSelect,
+  onPick,
   onToggleDetails,
   isRemoving,
   onRemove,
   nights,
 }: {
   hotel: ApiHotelOffer;
-  isSelected: boolean;
+  /** The hotel the user picked. */
+  isPicked: boolean;
+  isCheapest: boolean;
+  isPicking: boolean;
   isExpanded: boolean;
-  onSelect: (stableKey: string) => void;
+  onPick: (hotel: ApiHotelOffer) => void;
   onToggleDetails: (stableKey: string) => void;
   isRemoving: boolean;
   onRemove: RemoveOfferHandler;
@@ -963,20 +966,24 @@ function HotelRow({
     nights > 0 ? `${formatPrice((parsePrice(hotel.price) ?? 0) / nights)} / night` : null,
   ].filter(Boolean);
   return (
-    <div className={`${styles.orow} ${isSelected ? styles.orowOn : ""}`}>
+    <div className={`${styles.orow} ${isPicked ? styles.orowOn : ""}`}>
       <button
         type="button"
         role="radio"
-        aria-checked={isSelected}
+        aria-checked={isPicked}
         className={styles.orowPick}
-        onClick={() => onSelect(stableKey)}
+        disabled={!hotel.stable_key}
+        // Not `disabled` while a pick saves: that would drop the keyboard focus.
+        aria-disabled={isPicking || !hotel.stable_key}
+        onClick={() => !isPicked && !isPicking && onPick(hotel)}
       >
         <span className={styles.radio} aria-hidden="true" />
         <HotelPhoto alt={hotel.name} />
         <span className={styles.oinfo}>
           <span className={styles.oname}>
             <b>{hotel.name}</b>
-            {isSelected && <span className={styles.pickTag}>Your pick</span>}
+            {isPicked && <span className={styles.pickTag}>Your pick</span>}
+            {isCheapest && !isPicked && <span className={styles.cheapestTag}>Cheapest</span>}
           </span>
           {facts.length > 0 && <small>{facts.join(", ")}</small>}
         </span>
@@ -1011,9 +1018,11 @@ function HotelRow({
 
 function HotelsList({
   hotels,
-  selectedHotelKey,
+  pickedHotelKey,
+  cheapestHotelId,
   expandedHotelKey,
-  onSelectHotel,
+  onPickHotel,
+  isPicking,
   onToggleDetails,
   isRemoving,
   onRemove,
@@ -1021,15 +1030,20 @@ function HotelsList({
   isFetching = false,
 }: {
   hotels: ApiHotelOffer[];
-  selectedHotelKey: string | null;
+  /** The saved pick's stable_key; null while the trip tracks the cheapest. */
+  pickedHotelKey: string | null;
+  cheapestHotelId: string | null;
   expandedHotelKey: string | null;
-  onSelectHotel: (stableKey: string) => void;
+  /** Save a hotel as the pick, or null to track the cheapest. */
+  onPickHotel: (hotel: ApiHotelOffer | null) => void;
+  isPicking: boolean;
   onToggleDetails: (stableKey: string) => void;
   isRemoving: boolean;
   onRemove: RemoveOfferHandler;
   nights: number;
   isFetching?: boolean;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
   if (hotels.length === 0) {
     if (isFetching) {
       return <OffersFetching kind="hotel" />;
@@ -1043,16 +1057,19 @@ function HotelsList({
   }
 
   return (
-    <div role="radiogroup" aria-label="Hotels" className={`${styles.offerList} ${styles.hotelList}`}>
+    <>
+    <div ref={listRef} tabIndex={-1} role="radiogroup" aria-label="Hotels" className={`${styles.offerList} ${styles.hotelList}`}>
       {hotels.map((hotel) => {
         const stableKey = hotelStableKey(hotel);
         return (
           <HotelRow
             key={hotel.id}
             hotel={hotel}
-            isSelected={stableKey === selectedHotelKey}
+            isPicked={pickedHotelKey !== null && hotel.stable_key === pickedHotelKey}
+            isCheapest={hotel.id === cheapestHotelId}
+            isPicking={isPicking}
             isExpanded={stableKey === expandedHotelKey}
-            onSelect={onSelectHotel}
+            onPick={onPickHotel}
             onToggleDetails={onToggleDetails}
             isRemoving={isRemoving}
             onRemove={onRemove}
@@ -1061,6 +1078,22 @@ function HotelsList({
         );
       })}
     </div>
+    {pickedHotelKey !== null && (
+      <button
+        type="button"
+        data-testid="hotel-track-cheapest"
+        disabled={isPicking}
+        className="mt-3 font-bold underline underline-offset-[3px]"
+        onClick={() => {
+          // This button goes away with the pick.
+          listRef.current?.focus();
+          onPickHotel(null);
+        }}
+      >
+        Track the cheapest
+      </button>
+    )}
+    </>
   );
 }
 
@@ -1122,6 +1155,7 @@ export default function TripDetailPage({
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isPickingHotel, setIsPickingHotel] = useState(false);
   const [selection, dispatchSelection] = useReducer(selectionReducer, EMPTY_SELECTION);
   const [offersTab, setOffersTab] = useState<"flights" | "hotels">("flights");
   const [requestedChartView, setRequestedChartView] = useState<ChartView>("total");
@@ -1302,6 +1336,19 @@ export default function TripDetailPage({
     }
   };
 
+  const saveAlert = async (prefs: AlertPrefs): Promise<boolean> => {
+    if (!tripId) return false;
+    try {
+      await api.trips.update(tripId, { notification_prefs: prefs });
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Couldn't save that. Try again");
+      return false;
+    }
+    toast.success(prefs.email_enabled ? "Alert saved" : "Alert turned off");
+    await fetchTripDetails(false);
+    return true;
+  };
+
   const handleDelete = async () => {
     if (!tripId) return;
     setIsDeleting(true);
@@ -1335,6 +1382,26 @@ export default function TripDetailPage({
       }
     } finally {
       setIsRemovingOffer(false);
+    }
+  };
+
+  // The pick shows at once; the server's answer replaces it.
+  const handlePickHotel = async (hotel: ApiHotelOffer | null) => {
+    if (!trip || isPickingHotel || (hotel && !hotel.stable_key)) return;
+    const pick = hotel?.stable_key ? { key: hotel.stable_key, name: hotel.name } : null;
+    setIsPickingHotel(true);
+    legChanges.current += 1;
+    applyDetail(withHotelPick({ trip, price_history: priceHistory }, pick));
+    try {
+      const data = await api.trips.pickHotel(tripId, pick?.key ?? null);
+      legChanges.current += 1;
+      applyDetail(data);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Couldn't save that. Try again");
+      // The save may have gone through without its answer: read what the server has.
+      await fetchTripDetails(false, true);
+    } finally {
+      setIsPickingHotel(false);
     }
   };
 
@@ -1526,7 +1593,6 @@ export default function TripDetailPage({
     () =>
       computePairVerdict(priceHistory, {
         selectedFlightKey: selection.selectedFlightId,
-        selectedHotelKey: selection.selectedHotelId,
         trackFlights: trackFlights,
         trackHotels: trackHotels,
         now: new Date(),
@@ -1535,7 +1601,6 @@ export default function TripDetailPage({
     [
       priceHistory,
       selection.selectedFlightId,
-      selection.selectedHotelId,
       trackFlights,
       trackHotels,
       seriesKey,
@@ -1554,15 +1619,13 @@ export default function TripDetailPage({
       // On the ticket path the chart starts again with the current flights.
       seriesKey
         ? aggregateDailyPriceHistory(flightSeries(priceHistory, seriesKey), {
-            selectedHotelKey: selection.selectedHotelId,
             bothSides: trackFlights && trackHotels,
           })
         : aggregateDailyPriceHistory(priceHistory, {
             selectedFlightKey: selection.selectedFlightId,
-            selectedHotelKey: selection.selectedHotelId,
             bothSides: trackFlights && trackHotels,
           }),
-    [priceHistory, selection.selectedFlightId, selection.selectedHotelId, seriesKey, trackFlights, trackHotels]
+    [priceHistory, selection.selectedFlightId, seriesKey, trackFlights, trackHotels]
   );
   const routePoints = useMemo(
     () => routeHistoryPoints(routeInsights, trackedChartData[0]?.day ?? null),
@@ -1613,17 +1676,16 @@ export default function TripDetailPage({
   const latestOffers = tripOffers(priceHistory, trip);
 
   // Derive effective prices from selections (fall back to aggregate minimum)
-  const selectedHotelKey = selection.selectedHotelId;
+  const pickedHotel = trip.picked_hotel ?? null;
+  const selectedHotel = trackedHotel(latestOffers.hotels, pickedHotel);
+  const hotelNote = trackHotels ? missingHotelNote(latestOffers.hotels, pickedHotel) : null;
   // The old flight selection does not apply to tickets: legs carry their picks.
   const selectedFlightKey = onTicketPath ? null : selection.selectedFlightId;
-  const selectedHotel = selectedHotelKey
-    ? latestOffers.hotels.find((h) => hotelStableKey(h) === selectedHotelKey)
-    : null;
   const selectedFlight = selectedFlightKey
     ? latestOffers.flights.find((f) => flightStableKey(f) === selectedFlightKey)
     : null;
 
-  const effectiveHotelPrice = selectedHotel ? parsePrice(selectedHotel.price) : hotelPriceValue;
+  const effectiveHotelPrice = selectedHotel ? parsePrice(selectedHotel.price) : hotelNote ? null : hotelPriceValue;
   const effectiveFlightPrice = selectedFlight ? parsePrice(selectedFlight.price) : flightPriceValue;
   // On the ticket path the legs carry the flights: "Lufthansa LH459 + Austrian OS73".
   const ticketFlightsLabel = onTicketPath
@@ -1633,7 +1695,7 @@ export default function TripDetailPage({
       )
     : null;
   const selectedFlightLabel = selectedFlight ? flightDisplayLabel(selectedFlight) : (ticketFlightsLabel ?? undefined);
-  const selectedHotelLabel = selectedHotel ? selectedHotel.name ?? undefined : undefined;
+  const selectedHotelLabel = selectedHotel?.name ?? pickedHotel?.name ?? undefined;
   // One set of pick names for the hero breakdown and the verdict strip.
   const pair = pairLabels({
     trackFlights,
@@ -1648,7 +1710,7 @@ export default function TripDetailPage({
   const priceUpdating = pricingNow && (trip.tickets ?? []).some((t) => t.status === "pricing" && t.price == null);
   let effectiveTotalPrice: number | null;
   if (flightsPaused) effectiveTotalPrice = effectiveHotelPrice;
-  else if (ticketPriceMissing) effectiveTotalPrice = null;
+  else if (ticketPriceMissing || hotelNote) effectiveTotalPrice = null;
   else if (effectiveFlightPrice != null && effectiveHotelPrice != null)
     effectiveTotalPrice = effectiveFlightPrice + effectiveHotelPrice;
   else effectiveTotalPrice = effectiveFlightPrice ?? effectiveHotelPrice;
@@ -1662,7 +1724,6 @@ export default function TripDetailPage({
   // The picked pair's price in the newest check vs. the check before.
   const trend = pairTrend(priceHistory, {
     selectedFlightKey: selection.selectedFlightId,
-    selectedHotelKey: selection.selectedHotelId,
     trackFlights,
     trackHotels,
     flightBasisKey: ticketBasisKey,
@@ -1687,9 +1748,10 @@ export default function TripDetailPage({
     selectedFlight || (!pendingPick && seriesKey === ticketBasisKey && (trip.legs ?? []).every((leg) => leg.picked_key))
       ? selectedFlightLabel
       : undefined;
+  const chartHotelLabel = pickedHotel ? (selectedHotelLabel ?? "Your hotel") : "Cheapest hotel";
   const chartLowest = lowestPoint(
     trackedChartData,
-    (row) => row[plottedKey(chartView, selectedFlightKey, selectedHotelKey)],
+    (row) => row[plottedKey(chartView, selectedFlightKey)],
   );
   const chartAlert = alertPrice(trip, chartView, { trackFlights, trackHotels });
   const nowValue =
@@ -1732,8 +1794,15 @@ export default function TripDetailPage({
       </div>
     );
   });
-  const pickLabel = trackFlights && trackHotels ? "flights and hotel" : trackFlights ? "flights" : "hotel";
-  let heroText = onTicketPath ? heroLabel(trip.legs ?? [], trackHotels) : `Your pick, ${pickLabel}`;
+  // In the combinations list a flight counts as picked once it isn't the cheapest, the default.
+  const flightsPicked = onTicketPath
+    ? allFlightsPicked(trip.legs ?? [])
+    : selectedFlightKey !== null &&
+      selectedFlightKey !== cheapestFlightKey(offerSnapshot(priceHistory, trackedSides(trip)));
+  let heroText = pairLead({
+    flights: trackFlights ? flightsPicked : null,
+    hotel: trackHotels ? pickedHotel !== null : null,
+  });
   if (flightsPaused && trackHotels) heroText = "Hotel only";
 
   const trackingLabel = isActive ? "Tracking on" : trip.status.toLowerCase() === "paused" ? "Tracking paused" : "Tracking off";
@@ -1915,6 +1984,11 @@ export default function TripDetailPage({
                   Updating for your new pick
                 </p>
               )}
+              {hotelNote && (
+                <p role="status" className={styles.pickNote} data-testid="hotel-missing">
+                  {hotelNote}
+                </p>
+              )}
               {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
               {trackFlights && !flightsPaused && (
                 <p className={styles.coversNote} data-testid="price-covers">
@@ -1922,6 +1996,20 @@ export default function TripDetailPage({
                 </p>
               )}
               {splitNote}
+              {statusWord !== "expired" && (
+                <AlertLine
+                  trip={trip}
+                  prices={
+                    priceUpdating || flightsPaused
+                      ? { total: null, flight: null, hotel: effectiveHotelPrice }
+                      : alertPrices(
+                          { total: effectiveTotalPrice, flight: effectiveFlightPrice, hotel: effectiveHotelPrice },
+                          { trackFlights, trackHotels },
+                        )
+                  }
+                  onSave={saveAlert}
+                />
+              )}
             </section>
 
             <div className={styles.verdictSlot}>
@@ -1960,7 +2048,7 @@ export default function TripDetailPage({
                 <ChartLegend
                   view={chartView}
                   flightLabel={chartFlightLabel ?? (selectedFlightKey ? "Selected Flight" : "Flight (min)")}
-                  hotelLabel={selectedHotelKey ? (selectedHotelLabel ?? "Selected Hotel") : "Hotel (min)"}
+                  hotelLabel={chartHotelLabel}
                   showRoute={routePoints.length > 0}
                   showBand={routeTypicalBand !== null}
                   lowest={chartLowest && { price: chartLowest.value, label: chartLowest.point.label }}
@@ -1972,8 +2060,7 @@ export default function TripDetailPage({
                 view={chartView}
                 routePoints={routePoints}
                 band={routeTypicalBand}
-                selectedHotelKey={selectedHotelKey}
-                selectedHotelLabel={selectedHotelLabel}
+                hotelLabel={chartHotelLabel}
                 selectedFlightKey={selectedFlightKey}
                 selectedFlightLabel={chartFlightLabel}
                 purchases={purchases}
@@ -2031,9 +2118,11 @@ export default function TripDetailPage({
               ) : (
                 <HotelsList
                   hotels={latestOffers.hotels}
-                  selectedHotelKey={selectedHotelKey}
+                  pickedHotelKey={pickedHotel?.key ?? null}
+                  cheapestHotelId={cheapestHotel(latestOffers.hotels)?.id ?? null}
                   expandedHotelKey={selection.expandedHotelId}
-                  onSelectHotel={(id) => dispatchSelection({ type: "selectHotel", id })}
+                  onPickHotel={(hotel) => void handlePickHotel(hotel)}
+                  isPicking={isPickingHotel}
                   onToggleDetails={(id) => dispatchSelection({ type: "toggleHotelDetails", id })}
                   isRemoving={isRemovingOffer}
                   onRemove={handleRemoveOffer}

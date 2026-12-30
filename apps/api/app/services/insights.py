@@ -412,6 +412,11 @@ class SideRead:
     route: RouteBandValue | None
 
 
+def row_label(kind: OfferKind, *, picked: bool = False) -> str:
+    """What a side's prices are of: the cheapest, or the hotel the user picked."""
+    return "Your hotel" if picked else _ROW_LABELS[kind]
+
+
 def _booked(kind: OfferKind, bought: BoughtSide) -> SideRead:
     return SideRead(
         kind=kind,
@@ -494,12 +499,15 @@ def side_read(
     depart_date: date,
     newest_at: datetime | None,
     now: datetime,
+    picked: bool = False,
 ) -> SideRead:
     """Read one side of a trip: where its cheapest price today sits in its own run.
 
     ``run`` is the side's points for the trip's current search (see
     :func:`current_run`). ``newest_at`` is the trip's newest snapshot, priced
-    or not; ``route`` is ignored for hotels.
+    or not; ``route`` is ignored for hotels. ``picked`` says the run is one
+    picked hotel's: when the newest check has no price for it, the side has no
+    price now and no verdict, and its last price is only history.
     """
     if bought is not None:
         return _booked(kind, bought)
@@ -511,7 +519,8 @@ def side_read(
     priced = [p for p in run if p[1] is not None]
     newest_priced = max(priced, key=lambda p: as_utc(p[0]), default=None)
 
-    current = newest_priced[1] if newest_priced else None
+    unlisted = picked and bool(run) and max(run, key=lambda p: as_utc(p[0]))[1] is None
+    current = newest_priced[1] if newest_priced and not unlisted else None
     low = min((price for _, price in series), default=None)
     high = max((price for _, price in series), default=None)
     low_on = max((day for day, price in series if price == low), default=None)
@@ -528,8 +537,14 @@ def side_read(
         route=route,
         days_to_departure=(depart_date - today).days,
     )
+    chip = _CHIPS[action]
 
     parts: list[str] = []
+    if unlisted:
+        action, chip, line, run_trend = "learning", None, "Not in the last check", None
+        if newest_priced is not None:
+            seen = as_utc(newest_priced[0])
+            parts.append(f"Last price {format_money(newest_priced[1])}, {seen:%b} {seen.day}")
     if run_trend is not None:
         word = {"up": "Rising", "down": "Falling", "flat": "Steady"}[run_trend.direction]
         parts.append(f"{word} since {day_word(run_trend.since, today)}")
@@ -542,18 +557,20 @@ def side_read(
     window = series[-SPARK_DAYS:]
     points = [(day, float(price)) for day, price in window] if len(window) >= 2 else []
     spark_label = None
-    if points and current is not None:
+    if points:
         lows = [price for _, price in window]
         span = (window[-1][0] - window[0][0]).days + 1
         spark_label = (
-            f"{_ROW_LABELS[kind]}, last {span} days: low {format_money(min(lows))}, "
-            f"high {format_money(max(lows))}, now {format_money(current)}"
+            f"{row_label(kind, picked=picked)}, last {span} days: low {format_money(min(lows))}, "
+            f"high {format_money(max(lows))}"
         )
+        if current is not None:
+            spark_label += f", now {format_money(current)}"
 
     return SideRead(
         kind=kind,
         action=action,
-        chip=_CHIPS[action],
+        chip=chip,
         line=line,
         detail=" · ".join(parts) or None,
         current=current,

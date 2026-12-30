@@ -101,7 +101,7 @@ async def test_load_exclusions_includes_trips_with_only_purchases(test_session):
     counting = _CountingSession(test_session)
     result = await load_exclusions(counting, [trip_removed, trip_bought, trip_both, trip_none])
 
-    assert counting.queries == 2  # removed offers, then purchases
+    assert counting.queries == 3  # removed offers, purchases, then picked hotels
     assert set(result) == {trip_removed, trip_bought, trip_both}
     assert result[trip_removed] == Exclusions(flights=frozenset({"f1:a"}))
 

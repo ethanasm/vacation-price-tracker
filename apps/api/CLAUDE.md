@@ -81,6 +81,24 @@ the SQLite test DB.
   (`price_insights_to_json` shape), written by the worker's price check and
   `NULL` for older rows or when the insights fetch failed.
 
+## The hotel pick and the alert
+
+- `PUT /v1/trips/{id}/hotel-pick` saves the picked hotel (`trip_hotel_prefs.picked_hotel_key`,
+  its stable key; null tracks the cheapest). It travels in `Exclusions`, so every
+  reader of `snapshot_prices` (detail, list, SSE, insights, alerts) prices the
+  trip by it. A check that does not list it has no hotel price and **no total**:
+  never the cheapest hotel in its place. Ignored while hotels aren't tracked;
+  cleared when that hotel is removed or the hotel's city changes.
+- The worker prices the picked hotel wherever it ranks (`_cheapest_and_pick`), and
+  an any-drop alert compares with the last check that lists it. Changing the pick
+  drops alerts still waiting for the digest.
+- After a purchase the clients still save a trip budget as `trip_total` (the typed
+  price plus what was paid), so undoing the purchase brings the budget back.
+- `trip.alert` is the alert in force after any purchase (`threshold_value` null:
+  any drop); clients read it, not `notification_prefs`, to show the alert.
+  `trip.alert_blocked` says why no alert can reach the user (`services/alert_reach.py`,
+  which must match what the worker sends).
+
 ## Error handling
 
 - A global exception handler returns **RFC 7807 Problem Details** JSON.
@@ -128,7 +146,7 @@ and clears the auth cookies.
   `https://<domain>/v1/auth/google/callback`.
 - **CORS:** `CORS_ALLOWED_ORIGINS` is a comma-separated allowlist
   (`settings.cors_allowed_origins_list`). In prod set it to the single web origin.
-  Methods and headers are pinned to explicit lists (`GET/POST/PATCH/DELETE/OPTIONS`;
+  Methods and headers are pinned to explicit lists (`GET/POST/PUT/PATCH/DELETE/OPTIONS`;
   `Content-Type`, `X-CSRF-Token`, `X-Idempotency-Key`, `Authorization`) — wildcards
   are spec-invalid alongside `allow_credentials=True`.
 - **CSRF:** state-changing requests require a CSRF token (see `middleware/csrf.py`).

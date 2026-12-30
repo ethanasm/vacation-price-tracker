@@ -8,7 +8,7 @@ import {
   type VerdictInput,
   verdictCopy,
 } from "../../lib/pair-verdict";
-import { flightStableKey, hotelStableKey } from "../../lib/price-history";
+import { flightStableKey } from "../../lib/price-history";
 
 const HOUR = 3600_000;
 const FLIGHT = {
@@ -24,7 +24,6 @@ const hotelOffer = (price: number): ApiHotelOffer =>
   ({ name: "Hotel Test", price: String(price) }) as unknown as ApiHotelOffer;
 
 const FLIGHT_KEY = flightStableKey(flightOffer(0));
-const HOTEL_KEY = hotelStableKey(hotelOffer(0));
 
 const dayIso = (n: number, hour = 12) =>
   `2026-07-${String(n).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00:00Z`;
@@ -39,7 +38,7 @@ function snap(
     id: `snap-${created_at}-${flight}-${hotel}`,
     created_at,
     flight_price: null,
-    hotel_price: null,
+    hotel_price: hotel === null ? null : String(hotel),
     total_price: null,
     flight_offers: flight === null ? [] : [flightOffer(flight)],
     hotel_offers: hotel === null ? [] : [hotelOffer(hotel)],
@@ -54,7 +53,6 @@ const pairDays = (pairs: number[]): PriceSnapshot[] =>
 const NOW = new Date("2026-07-20T12:00:00Z");
 const both = (now: Date = NOW): VerdictInput => ({
   selectedFlightKey: FLIGHT_KEY,
-  selectedHotelKey: HOTEL_KEY,
   trackFlights: true,
   trackHotels: true,
   now,
@@ -170,8 +168,20 @@ describe("computePairVerdict states", () => {
   });
 
   it("is learning with no data when a tracked selection is missing", () => {
-    const v = computePairVerdict(pairDays([1, 2, 3, 4, 5]), { ...both(), selectedHotelKey: null });
+    const v = computePairVerdict(pairDays([1, 2, 3, 4, 5]), { ...both(), selectedFlightKey: null });
     expect(v).toMatchObject({ state: "learning", countedDays: 0, current: null, firstDay: null });
+  });
+
+  it("prices the hotel side as each check's hotel_price, and skips checks of another stay", () => {
+    const history = [
+      ...pairDays([1400, 1380]),
+      // Another stay: its hotels are left out, its price is not this hotel's.
+      snap(dayIso(3), 1000, null, { hotel_price: "50" }),
+      // The picked hotel was not found that day.
+      snap(dayIso(4), 1000, 300, { hotel_price: null }),
+    ];
+    const v = computePairVerdict(history, both());
+    expect(v).toMatchObject({ countedDays: 2, low: 1380, current: 1380 });
   });
 
   it("flags stale after 36h", () => {
@@ -314,7 +324,7 @@ describe("pairTrend", () => {
   });
 
   it("prices only the tracked side of a flight-only trip", () => {
-    const flightOnly = { ...both(), selectedHotelKey: null, trackHotels: false };
+    const flightOnly = { ...both(), trackHotels: false };
     const history = [snap(dayIso(2), 975, null), snap(dayIso(1), 1000, null)];
     expect(pairTrend(history, flightOnly)).toEqual({ percent: "-2.5%", down: true });
   });
@@ -363,7 +373,6 @@ describe("flight basis key", () => {
     const history = [1, 2, 3, 4, 5].map((d) => keyed(d, "k1", 600)).concat([6, 7].map((d) => keyed(d, "k2", 900)));
     const verdict = computePairVerdict(history, {
       selectedFlightKey: FLIGHT_KEY,
-      selectedHotelKey: HOTEL_KEY,
       trackFlights: true,
       trackHotels: true,
       now: new Date(dayIso(7, 13)),
@@ -379,7 +388,6 @@ describe("flight basis key", () => {
     const history = [keyed(5, "k2", 1000), keyed(6, "k2", 900)];
     const trend = pairTrend(history, {
       selectedFlightKey: null,
-      selectedHotelKey: HOTEL_KEY,
       trackFlights: true,
       trackHotels: true,
       flightBasisKey: "k2",
@@ -388,7 +396,6 @@ describe("flight basis key", () => {
     expect(
       pairTrend([keyed(5, "k1", 1000), keyed(6, "k2", 900)], {
         selectedFlightKey: null,
-        selectedHotelKey: HOTEL_KEY,
         trackFlights: true,
         trackHotels: true,
         flightBasisKey: "k2",

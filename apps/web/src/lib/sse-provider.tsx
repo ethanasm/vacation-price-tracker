@@ -144,9 +144,14 @@ export function SSEProvider({
       // This prevents toast spam on page load when SSE sends current prices
       const muted = (mutedTripsRef.current.get(update.trip_id) ?? 0) > 0;
       if (showToasts && initialSyncCompleteRef.current && !muted) {
-        const price = update.total_price || update.flight_price || "N/A";
+        // Without a total (one side has no price) name the side that has one.
+        const description = update.total_price
+          ? `New total: $${update.total_price}`
+          : update.flight_price
+            ? `Flights: $${update.flight_price}, no trip total yet`
+            : "No trip total yet";
         toast.success(`Price updated for ${update.trip_name}`, {
-          description: `New total: $${price}`,
+          description,
           duration: 4000,
         });
       }

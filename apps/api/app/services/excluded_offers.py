@@ -1,7 +1,8 @@
-"""Load what a user took out of a trip's tracking: removed offers and bought sides.
+"""Load what a user changed about a trip's tracking: removed offers, bought sides, the picked hotel.
 
 A removed offer drops one flight combination or hotel from a side; a purchase
-drops the whole side. Both are applied at read time by ``snapshot_prices``, so
+drops the whole side; a picked hotel is the only one its side is priced by. All
+are applied at read time by ``snapshot_prices``, so
 they travel together in one :class:`Exclusions` value.
 """
 
@@ -15,7 +16,9 @@ from typing import get_args
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_prefs import TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.services.offers import OfferKind
 
@@ -38,16 +41,25 @@ class BoughtSide:
 
 
 @dataclass(frozen=True)
+class PickedHotel:
+    """The hotel the user picked: the trip is priced by it, not by the cheapest."""
+
+    key: str
+    name: str
+
+
+@dataclass(frozen=True)
 class Exclusions:
-    """Stable offer keys removed from a trip, by kind, and the sides bought."""
+    """Stable offer keys removed from a trip, by kind, the sides bought and the hotel picked."""
 
     flights: frozenset[str] = frozenset()
     hotels: frozenset[str] = frozenset()
     # A tuple, not a list, so the dataclass stays hashable. Ordered by kind.
     bought: tuple[BoughtSide, ...] = ()
+    picked_hotel: PickedHotel | None = None
 
     def __bool__(self) -> bool:
-        return bool(self.flights or self.hotels or self.bought)
+        return bool(self.flights or self.hotels or self.bought or self.picked_hotel)
 
     def bought_kind(self, kind: OfferKind) -> BoughtSide | None:
         """The purchase for ``kind``, or None when that side isn't bought."""
@@ -75,22 +87,34 @@ def _bought_sides(rows: Iterable[TripPurchase]) -> tuple[BoughtSide, ...]:
     return tuple(bought_side(row) for row in sorted(known, key=lambda row: _KINDS.index(row.kind)))
 
 
+def picked_hotel(prefs: TripHotelPrefs | None) -> PickedHotel | None:
+    if prefs is None or not prefs.picked_hotel_key:
+        return None
+    return PickedHotel(key=prefs.picked_hotel_key, name=prefs.picked_hotel_name or "")
+
+
 def exclusions_from_rows(
     excluded_rows: Sequence[TripExcludedOffer],
     purchase_rows: Sequence[TripPurchase] = (),
+    hotel_prefs: TripHotelPrefs | None = None,
 ) -> Exclusions:
-    """One trip's exclusions from rows the caller already loaded."""
+    """One trip's exclusions from rows the caller already loaded.
+
+    Pass ``hotel_prefs`` only while the trip tracks hotels: a pick on a side
+    that is off would leave every check without a total.
+    """
     return Exclusions(
         flights=frozenset(row.offer_key for row in excluded_rows if row.kind == "flight"),
         hotels=frozenset(row.offer_key for row in excluded_rows if row.kind == "hotel"),
         bought=_bought_sides(purchase_rows),
+        picked_hotel=picked_hotel(hotel_prefs),
     )
 
 
 async def load_exclusions(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Exclusions]:
-    """Exclusions for many trips in two queries; trips with none are absent.
+    """Exclusions for many trips in three queries; trips with none are absent.
 
-    A trip is present when it has removed offers or a purchase.
+    A trip is present when it has removed offers, a purchase or a picked hotel.
     """
     if not trip_ids:
         return {}
@@ -114,13 +138,25 @@ async def load_exclusions(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) 
         if row.kind in _KINDS:
             purchase_rows.setdefault(row.trip_id, []).append(row)
 
+    prefs = await session.execute(
+        select(TripHotelPrefs)
+        .join(Trip, Trip.id == TripHotelPrefs.trip_id)  # type: ignore[arg-type]
+        .where(
+            Trip.track_hotels.is_(True),  # type: ignore[attr-defined]
+            TripHotelPrefs.trip_id.in_(trip_ids),  # type: ignore[attr-defined]
+            TripHotelPrefs.picked_hotel_key.is_not(None),  # type: ignore[union-attr]
+        )
+    )
+    picks = {row.trip_id: pick for row in prefs.scalars().all() if (pick := picked_hotel(row)) is not None}
+
     return {
         trip_id: Exclusions(
             flights=frozenset(flights.get(trip_id, ())),
             hotels=frozenset(hotels.get(trip_id, ())),
             bought=_bought_sides(purchase_rows.get(trip_id, ())),
+            picked_hotel=picks.get(trip_id),
         )
-        for trip_id in flights.keys() | hotels.keys() | purchase_rows.keys()
+        for trip_id in flights.keys() | hotels.keys() | purchase_rows.keys() | picks.keys()
     }
 
 

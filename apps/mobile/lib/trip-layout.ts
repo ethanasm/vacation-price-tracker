@@ -139,11 +139,3 @@ export function tripFacts(trip: {
     `${adults} adult${adults === 1 ? '' : 's'}`,
   ].filter(Boolean);
 }
-
-/** The pick panel's label, naming the tracked sides. */
-export function pickLabel(flights: boolean, hotel: boolean): string {
-  if (flights && hotel) return 'Your pick, flights and hotel';
-  if (flights) return 'Your pick, flights';
-  if (hotel) return 'Your pick, hotel';
-  return 'Your pick';
-}

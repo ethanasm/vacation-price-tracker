@@ -40,31 +40,26 @@ function carryId<T extends { id: string }>(
 
 /**
  * The selection after trip detail's offer list changes from `before` to
- * `after` (a refetch, a refresh, or removing an offer). Each side is carried
- * over on its own: a picked itinerary or hotel that is still listed stays
- * picked, wherever it now sits; otherwise that side falls back to its
- * cheapest offer. So removing a hotel never resets the picked flight, and
- * removing the picked flight moves to the next cheapest. An expanded row stays
- * open while it is still listed. Mirrors `carrySelection` in
+ * `after` (a refetch, a refresh, or removing an offer). A picked itinerary that
+ * is still listed stays picked, wherever it now sits; otherwise the cheapest
+ * is. An expanded row stays open while it is still listed. Mirrors `carrySelection` in
  * `apps/web/src/lib/offer-selection.ts`, which also matches on the client
  * stable keys (`flightStableKey` / `hotelStableKey`).
  *
  * Returns `prev` itself when nothing changed.
  */
 export function carrySelection(prev: Selection, before: OfferList, after: OfferList): Selection {
-  const fallback = initialSelection(after.flights, after.hotels);
+  const fallback = initialSelection(after.flights);
   const flightId = (id: string | null) => carryId(id, before.flights, after.flights, flightStableKey);
   const hotelId = (id: string | null) => carryId(id, before.hotels, after.hotels, hotelStableKey);
   const next: Selection = {
     selectedFlightId: flightId(prev.selectedFlightId) ?? fallback.selectedFlightId,
     expandedFlightId: flightId(prev.expandedFlightId),
-    selectedHotelId: hotelId(prev.selectedHotelId) ?? fallback.selectedHotelId,
     expandedHotelId: hotelId(prev.expandedHotelId),
   };
   const unchanged =
     next.selectedFlightId === prev.selectedFlightId &&
     next.expandedFlightId === prev.expandedFlightId &&
-    next.selectedHotelId === prev.selectedHotelId &&
     next.expandedHotelId === prev.expandedHotelId;
   return unchanged ? prev : next;
 }

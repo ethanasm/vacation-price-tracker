@@ -108,6 +108,10 @@ jest.mock("@/lib/api", () => {
       trips: {
         getDetails: jest.fn(),
         excludeOffer: jest.fn(),
+        pickHotel: jest.fn(async (_id: string, key: string) => {
+          const { data } = await jest.requireMock("@/lib/api").api.trips.getDetails();
+          return { ...data, trip: { ...trip, picked_hotel: { key, name: "Riverhouse" } } };
+        }),
       },
     },
   };
@@ -224,8 +228,8 @@ describe("Remove from tracking on trip detail", () => {
     await renderPage();
     await openHotels();
     const river = screen.getByRole("radio", { name: /Riverhouse/ });
-    await userEvent.click(river);
-    expect(river).toHaveAttribute("aria-checked", "true");
+    // Without its key it can't be saved as the pick either.
+    expect(river).toBeDisabled();
     // Nothing to remove, so no panel and no Details button.
     expect(screen.queryByRole("button", { name: /^Details: Riverhouse/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove .+ from tracking$/ })).not.toBeInTheDocument();
@@ -247,7 +251,8 @@ describe("Remove from tracking on trip detail", () => {
     await waitFor(() =>
       expect(within(screen.getByTestId("trip-total")).getByText("$715")).toBeInTheDocument(),
     );
-    expect(screen.getByRole("radio", { name: /Eviva/ })).toHaveAttribute("aria-checked", "true");
+    // The API clears the pick with the hotel, so the cheapest is tracked, not picked.
+    expect(screen.getByRole("radio", { name: /Eviva/ })).toHaveTextContent("Cheapest");
     await userEvent.click(screen.getByRole("button", { name: /^Flights$/ }));
     expect(flightRadio(/Alaska/)).toHaveAttribute("aria-checked", "true");
   });

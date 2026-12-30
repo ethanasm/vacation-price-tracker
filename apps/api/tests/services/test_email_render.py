@@ -106,7 +106,7 @@ def test_render_handles_missing_old_price_and_threshold():
 
     # Em dash rendered for the missing previous price; no per-trip threshold line.
     assert "&#8212;" in html or "—" in html
-    assert "Trip total target:" not in html
+    assert "Trip total alert:" not in html
 
 
 def test_render_daily_digest_shows_the_threshold_note_under_the_target():
@@ -117,7 +117,7 @@ def test_render_daily_digest_shows_the_threshold_note_under_the_target():
         trips=[trip], app_url="https://app.test", unsubscribe_url="https://u.test", physical_address=""
     )
 
-    assert html.index("Hotel target: $1,400.00") < html.index(note)
+    assert html.index("Hotel alert: below $1,400.00") < html.index(note)
 
 
 def test_render_daily_digest_without_a_note_has_no_note_line():
@@ -168,7 +168,7 @@ def test_daily_digest_uses_wayfinding_palette_and_keeps_links_and_numbers():
         'href="https://app.test/u?token=tok"',
         "$2,500.00",
         "$1,900.00",
-        "Trip total target: $2,000.00",
+        "Trip total alert: below $2,000.00",
         "Note text",
         "2 of your tracked trips",
         "1 Test St",
@@ -217,7 +217,7 @@ def test_daily_digest_copy_is_unchanged_by_the_restyle():
     )
     assert _visible_text(html) == (
         "Good news — prices dropped One of your tracked trips set off its price alert: "
-        "Maui Getaway $2,500.00 → $1,900.00 Trip total target: $2,000.00 Note "
+        "Maui Getaway $2,500.00 → $1,900.00 Trip total alert: below $2,000.00 Note "
         "View your dashboard You're receiving this because you set a price alert in "
         "Vacation Price Tracker. Unsubscribe from these emails . 1 St"
     )

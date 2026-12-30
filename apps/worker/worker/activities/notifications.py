@@ -145,14 +145,28 @@ def _comparable_previous_price(
     return _price_for(previous, threshold_type, exclusions)
 
 
+def _needs_picked_hotel(threshold_type: ThresholdType, exclusions: Exclusions) -> bool:
+    """Whether the price is one picked hotel's, alone or in a total."""
+    return (
+        threshold_type != ThresholdType.FLIGHT_TOTAL
+        and exclusions.picked_hotel is not None
+        and exclusions.bought_kind("hotel") is None
+    )
+
+
 def _price_at_fare(
     previous: PriceSnapshot, threshold_type: ThresholdType, exclusions: Exclusions, fare: Decimal
 ) -> Decimal | None:
-    """The previous check's price with its flights at ``fare``; none for flights since bought."""
+    """The previous check's price with its flights at ``fare``; none for flights since bought.
+
+    None too for a total without the picked hotel.
+    """
     _, hotel, _ = snapshot_prices(previous, exclusions)
     flight = None if exclusions.bought_kind("flight") is not None else fare
-    if threshold_type == ThresholdType.FLIGHT_TOTAL or hotel is None:
+    if threshold_type == ThresholdType.FLIGHT_TOTAL:
         return flight
+    if hotel is None:
+        return None if _needs_picked_hotel(threshold_type, exclusions) else flight
     return hotel if flight is None else flight + hotel
 
 
@@ -171,19 +185,39 @@ def _hotel_source_changed(snapshot: PriceSnapshot, previous: PriceSnapshot) -> b
     )
 
 
-async def _last_check(session, snapshot: PriceSnapshot) -> PriceSnapshot | None:
-    return (
-        await session.execute(
-            select(PriceSnapshot)
-            .where(PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at)
-            .order_by(PriceSnapshot.created_at.desc())
-            .limit(1)
+# How many checks back to look for one that lists the picked hotel.
+_PICK_LOOKBACK = 14
+
+
+async def _last_check(
+    session, snapshot: PriceSnapshot, threshold_type: ThresholdType, exclusions: Exclusions
+) -> PriceSnapshot | None:
+    """The check before this one. With a hotel picked, the last that lists it, so a drop spanning a gap counts."""
+    needs_pick = _needs_picked_hotel(threshold_type, exclusions)
+    earlier = (
+        (
+            await session.execute(
+                select(PriceSnapshot)
+                .where(PriceSnapshot.trip_id == snapshot.trip_id, PriceSnapshot.created_at < snapshot.created_at)
+                .order_by(PriceSnapshot.created_at.desc())
+                .limit(_PICK_LOOKBACK if needs_pick else 1)
+            )
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .all()
+    )
+    if needs_pick:
+        return next((check for check in earlier if snapshot_prices(check, exclusions)[1] is not None), None)
+    return earlier[0] if earlier else None
 
 
 async def _comparable_check(
-    session, snapshot: PriceSnapshot, rule: NotificationRule, threshold_type: ThresholdType, trip: Trip
+    session,
+    snapshot: PriceSnapshot,
+    rule: NotificationRule,
+    threshold_type: ThresholdType,
+    trip: Trip,
+    exclusions: Exclusions,
 ) -> PriceSnapshot | None:
     """The check before this one, unless it answers another question.
 
@@ -192,7 +226,7 @@ async def _comparable_check(
     After a change of nights the last alert was about other nights too, so its
     marker is cleared and the new price can alert.
     """
-    previous = await _last_check(session, snapshot)
+    previous = await _last_check(session, snapshot, threshold_type, exclusions)
     if previous is None:
         return None
     if threshold_type != ThresholdType.FLIGHT_TOTAL and _stay_changed(snapshot, previous, trip):
@@ -331,6 +365,10 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
 
         status = await _outbox_status(session, trip.user_id)
         if status is None:
+            logger.info(
+                "Alert not judged: email and push are off, or push has no device",
+                extra={"event": "notifications.evaluate.no_channel", "trip_id": str(snapshot.trip_id)},
+            )
             return False
 
         # The alert in force is judged against what's left to buy: a trip-total
@@ -351,7 +389,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
         if price is None or _is_partial_trip_total(snapshot, trip, threshold_type, exclusions):
             return False
 
-        previous = await _comparable_check(session, snapshot, rule, threshold_type, trip)
+        previous = await _comparable_check(session, snapshot, rule, threshold_type, trip, exclusions)
         # The previous snapshot is read with today's purchases too, so buying
         # a side never reads as a drop in what's left.
         same_flights = await _fare_for_same_flights(session, snapshot, previous)
@@ -367,8 +405,24 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
             should_notify = await _crossed_threshold(session, rule, price, threshold_value)
 
         if not should_notify:
+            logger.info(
+                "Price has not set off the alert",
+                extra={
+                    "event": "notifications.evaluate.not_reached",
+                    "trip_id": str(trip.id),
+                    "price": str(price),
+                    "threshold_type": threshold_type.value,
+                    "threshold_value": None if effective.notify_without_threshold else str(threshold_value),
+                },
+            )
             return False
 
+        # A total says what moved, unless the check before is not comparable
+        # (another provider or cabin). After a purchase the note is why the side
+        # left is watched.
+        note = effective.reason or _what_moved(
+            snapshot, previous if previous_price is not None else None, threshold_type, exclusions, same_flights
+        )
         session.add(
             NotificationOutbox(
                 user_id=trip.user_id,
@@ -379,7 +433,7 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
                 new_price=price,
                 # An any-drop alert has no target, whatever price the rule still stores.
                 threshold_value=None if effective.notify_without_threshold else threshold_value,
-                threshold_note=effective.reason,
+                threshold_note=note,
                 status=status,
                 sent_at=datetime.now(UTC) if status == NotificationStatus.SENT else None,
             )
@@ -403,6 +457,39 @@ async def evaluate_notifications_activity(snapshot_id: str) -> bool:
             },
         )
         return True
+
+
+def _side_move(name: str, now: Decimal, before: Decimal) -> str:
+    # Whole dollars, as the prices beside it.
+    change = round(now - before)
+    if change == 0:
+        return f"{name} unchanged"
+    return f"{name} {'down' if change < 0 else 'up'} {_whole(Decimal(abs(change)))}"
+
+
+def _what_moved(
+    snapshot: PriceSnapshot,
+    previous: PriceSnapshot | None,
+    threshold_type: ThresholdType,
+    exclusions: Exclusions,
+    same_flights: Decimal | None,
+) -> str | None:
+    """``Flights down $240, hotel unchanged.``: what moved a trip total since the check before.
+
+    None for an alert on one side, when either check lacks a side, or when
+    nothing moved (the alert price was changed, not the market).
+    """
+    if previous is None or threshold_type != ThresholdType.TRIP_TOTAL:
+        return None
+    flight, hotel, _ = snapshot_prices(snapshot, exclusions)
+    flight_before, hotel_before, _ = snapshot_prices(previous, exclusions)
+    flight_before = same_flights if same_flights is not None else flight_before
+    if flight is None or hotel is None or flight_before is None or hotel_before is None:
+        return None
+    if round(flight - flight_before) == 0 and round(hotel - hotel_before) == 0:
+        return None
+    hotel_name = "hotel" if exclusions.picked_hotel is not None else "cheapest hotel"
+    return f"{_side_move('Flights', flight, flight_before)}, {_side_move(hotel_name, hotel, hotel_before)}."
 
 
 async def _load_push_context(session, snapshot_uuid: uuid.UUID):
@@ -431,18 +518,32 @@ async def _load_push_context(session, snapshot_uuid: uuid.UUID):
 _PUSH_SIDES = {ThresholdType.FLIGHT_TOTAL: "Flights", ThresholdType.HOTEL_TOTAL: "Hotels"}
 
 
-def _format_push(trip_name: str, new_price: Decimal, threshold_type: ThresholdType) -> tuple[str, str]:
+def _format_push(
+    trip_name: str,
+    new_price: Decimal,
+    threshold_type: ThresholdType,
+    threshold_value: Decimal | None = None,
+    note: str | None = None,
+) -> tuple[str, str]:
     """Build the push title + body. Mirrors the digest's 'price dropped' framing.
 
     An alert on one side names it, so a hotel price isn't read as the trip's.
+    ``threshold_value`` is the price the user set, and ``note`` what moved.
     """
     title = "Price drop"
     side = _PUSH_SIDES.get(threshold_type)
     if side is None:
-        body = f"{trip_name} is now ${new_price:,.0f}. Tap to see the latest prices."
+        body = f"{trip_name} is now ${new_price:,.0f}"
     else:
-        body = f"{side} for {trip_name} are now ${new_price:,.0f}. Tap to see the latest prices."
-    return title, body
+        body = f"{side} for {trip_name} are now ${new_price:,.0f}"
+    if threshold_value is not None and new_price <= threshold_value:
+        gap = _whole(threshold_value - new_price)
+        body += f", {'at' if gap == '$0' else gap + ' below'} your {_whole(threshold_value)} alert"
+    return title, f"{body}. {note or 'Tap to see the latest prices.'}"
+
+
+def _whole(value: Decimal) -> str:
+    return f"${value:,.0f}"
 
 
 # Must match PRICE_DROP_CHANNEL_ID / PRICE_DROP_CATEGORY_ID in
@@ -535,7 +636,9 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
         if outbox is None or trip is None or not devices:
             return 0
 
-        title, body = _format_push(trip.name, outbox.new_price, outbox.threshold_type)
+        title, body = _format_push(
+            trip.name, outbox.new_price, outbox.threshold_type, outbox.threshold_value, outbox.threshold_note
+        )
         messages = [_push_message(device, title, body, trip.id) for device in devices]
 
     # Network send is outside the DB session (no row writes needed for the send).

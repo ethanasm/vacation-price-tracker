@@ -1,5 +1,5 @@
 import type { PriceSnapshot } from "../../lib/api";
-import { EMPTY_SELECTION, carrySelection, cheapestSelection } from "../../lib/offer-selection";
+import { EMPTY_SELECTION, carrySelection, cheapestFlightKey } from "../../lib/offer-selection";
 import { flightStableKey, hotelStableKey } from "../../lib/price-history";
 
 function flight(id: string, price: string, flightNumber: string) {
@@ -41,62 +41,53 @@ function snap(flights: unknown[], hotels: unknown[]): PriceSnapshot {
   return { id: "s", created_at: "2026-08-01T00:00:00Z", flight_offers: flights, hotel_offers: hotels } as unknown as PriceSnapshot;
 }
 
-describe("cheapestSelection", () => {
-  it("is empty without a snapshot", () => {
-    expect(cheapestSelection(undefined)).toEqual({ flightId: null, hotelId: null });
+describe("cheapestFlightKey", () => {
+  it("is null without a snapshot or flights", () => {
+    expect(cheapestFlightKey(undefined)).toBeNull();
+    expect(cheapestFlightKey(snap([], []))).toBeNull();
   });
 
-  it("picks each side's cheapest offer", () => {
-    expect(cheapestSelection(snap([AS, UA, DL], [RIVER, EVIVA]))).toEqual({ flightId: key.ua, hotelId: key.eviva });
-  });
-
-  it("treats an unpriced offer as the most expensive", () => {
+  it("is the cheapest flight, an unpriced one counting as the most expensive", () => {
     const unpriced = { ...flight("x", "", "XX1"), price: null };
-    expect(cheapestSelection(snap([unpriced, AS], [])).flightId).toBe(key.as);
-  });
-
-  it("leaves a side with no offers unselected", () => {
-    expect(cheapestSelection(snap([], []))).toEqual({ flightId: null, hotelId: null });
+    expect(cheapestFlightKey(snap([unpriced, AS, UA, DL], []))).toBe(key.ua);
+    expect(cheapestFlightKey(snap([unpriced, AS], []))).toBe(key.as);
   });
 });
 
 describe("carrySelection", () => {
-  it("selects the cheapest of each side on first load, with nothing expanded", () => {
+  it("selects the cheapest flight on first load, with nothing expanded", () => {
     expect(carrySelection(EMPTY_SELECTION, snap([AS, UA], [RIVER, EVIVA]))).toEqual({
       selectedFlightId: key.ua,
       expandedFlightId: null,
-      selectedHotelId: key.eviva,
       expandedHotelId: null,
     });
   });
 
-  it("keeps a picked flight and hotel that are still listed", () => {
-    const prev = { selectedFlightId: key.as, expandedFlightId: key.as, selectedHotelId: key.river, expandedHotelId: null };
+  it("keeps a picked flight that is still listed", () => {
+    const prev = { selectedFlightId: key.as, expandedFlightId: key.as, expandedHotelId: null };
     expect(carrySelection(prev, snap([AS, UA, DL], [RIVER, EVIVA]))).toEqual(prev);
   });
 
-  it("keeps the picked flight when the picked hotel was removed", () => {
-    const prev = { selectedFlightId: key.as, expandedFlightId: null, selectedHotelId: key.river, expandedHotelId: key.river };
+  it("keeps the picked flight and closes the open row of a removed hotel", () => {
+    const prev = { selectedFlightId: key.as, expandedFlightId: null, expandedHotelId: key.river };
     expect(carrySelection(prev, snap([AS, UA, DL], [EVIVA]))).toEqual({
       selectedFlightId: key.as,
       expandedFlightId: null,
-      selectedHotelId: key.eviva,
       expandedHotelId: null,
     });
   });
 
   it("moves to the next cheapest flight when the picked flight was removed", () => {
-    const prev = { selectedFlightId: key.ua, expandedFlightId: key.ua, selectedHotelId: key.river, expandedHotelId: null };
+    const prev = { selectedFlightId: key.ua, expandedFlightId: key.ua, expandedHotelId: null };
     expect(carrySelection(prev, snap([AS, DL], [RIVER, EVIVA]))).toEqual({
       selectedFlightId: key.dl,
       expandedFlightId: null,
-      selectedHotelId: key.river,
       expandedHotelId: null,
     });
   });
 
   it("clears a side whose offers are all gone", () => {
-    const prev = { selectedFlightId: key.ua, expandedFlightId: null, selectedHotelId: key.river, expandedHotelId: null };
+    const prev = { selectedFlightId: key.ua, expandedFlightId: null, expandedHotelId: null };
     expect(carrySelection(prev, snap([], []))).toEqual(EMPTY_SELECTION);
     expect(carrySelection(prev, undefined)).toEqual(EMPTY_SELECTION);
   });

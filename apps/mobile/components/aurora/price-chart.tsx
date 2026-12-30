@@ -75,7 +75,7 @@ export function PriceChart({
   view = 'total',
   routeInsights = null,
   selectedFlightLabel,
-  selectedHotelLabel,
+  hotelLabel = 'Cheapest hotel',
   markers = [],
   alert = null,
   height = 160,
@@ -87,7 +87,8 @@ export function PriceChart({
   view?: ChartView;
   routeInsights?: RouteInsights | null;
   selectedFlightLabel?: string | null;
-  selectedHotelLabel?: string | null;
+  /** The picked hotel's name, or that it is each day's cheapest. */
+  hotelLabel?: string;
   markers?: PurchaseMarker[];
   /** The price the alert waits for, when it watches this view's side. */
   alert?: number | null;
@@ -118,8 +119,6 @@ export function PriceChart({
   // The Total view draws the total only (no leg or pick lines).
   const hasSelectedFlight =
     mode === 'flight' && points.some((p) => isTracked(p) && p.selectedFlight !== undefined);
-  const hasSelectedHotel =
-    mode === 'hotel' && showHotel && points.some((p) => p.selectedHotel !== undefined);
 
   // Every view fits its own prices: from $0, a $240 drop on a $15,000 trip is a flat line.
   const fitted = withAlertPrice(
@@ -129,7 +128,7 @@ export function PriceChart({
         ? ['total']
         : mode === 'flight'
           ? ['minFlight', 'selectedFlight', 'routeHistory']
-          : ['hotel', 'selectedHotel'],
+          : ['hotel'],
       band,
     ) ?? [0, 1000],
     alert,
@@ -176,8 +175,7 @@ export function PriceChart({
 
   // Nothing selected on a single-leg layout: the hero line IS the leg's
   // minimum, so a separate dashed min line would just overdraw the same values.
-  const soloMinLine =
-    (mode === 'flight' && !hasSelectedFlight) || (mode === 'hotel' && !hasSelectedHotel);
+  const soloMinLine = mode === 'hotel' || (mode === 'flight' && !hasSelectedFlight);
 
   // The hero series carries the day dots and the "current" dot: Total in the
   // total layout, the cheapest flight in the Flight view (as on web, where the
@@ -188,7 +186,7 @@ export function PriceChart({
   const heroValue = (p: ChartPoint): number | undefined => {
     if (!isTracked(p)) return undefined;
     if (mode === 'total') return p.total;
-    return mode === 'flight' ? p.minFlight : (p.selectedHotel ?? p.hotel);
+    return mode === 'flight' ? p.minFlight : p.hotel;
   };
   const heroLine = linePath(heroValue, true);
   // The solid ink line: the total, or the side's pick (else its cheapest).
@@ -196,18 +194,13 @@ export function PriceChart({
     if (!isTracked(p)) return undefined;
     if (mode === 'total') return p.total;
     if (mode === 'flight') return hasSelectedFlight ? p.selectedFlight : p.minFlight;
-    return hasSelectedHotel ? p.selectedHotel : p.hotel;
+    return p.hotel;
   };
   const gaps = gapPath(plottedValue);
   const lowest = lowestPoint(points.map((p, i) => ({ p, i })), ({ p }) => plottedValue(p));
   const minFlightLine =
     mode !== 'flight' || soloMinLine ? '' : linePath((p) => (isTracked(p) ? p.minFlight : undefined), true);
   const selectedFlightLine = hasSelectedFlight ? linePath((p) => p.selectedFlight, true) : '';
-  const hotelLine =
-    mode === 'hotel' && !soloMinLine
-      ? linePath((p) => (isTracked(p) ? p.hotel : undefined), true)
-      : '';
-  const selectedHotelLine = hasSelectedHotel ? linePath((p) => p.selectedHotel, true) : '';
   // Google's route history ends where tracking starts and is NOT joined to the
   // tracked line: the two providers' cheapest fares can differ, and a joined
   // segment would draw that difference as a fake jump.
@@ -276,20 +269,10 @@ export function PriceChart({
     ...(mode === 'hotel'
       ? [
           {
-            label: 'Hotel (min)',
-            color: soloMinLine ? c.ink : c.muted,
-            dashed: !soloMinLine,
-            valueOf: (p: ChartPoint) => (isTracked(p) ? p.hotel : undefined),
-          },
-        ]
-      : []),
-    ...(hasSelectedHotel
-      ? [
-          {
-            label: selectedHotelLabel || 'Selected hotel',
+            label: hotelLabel,
             color: c.ink,
             dashed: false,
-            valueOf: (p: ChartPoint) => p.selectedHotel,
+            valueOf: (p: ChartPoint) => (isTracked(p) ? p.hotel : undefined),
           },
         ]
       : []),
@@ -418,28 +401,8 @@ export function PriceChart({
                 fill="none"
               />
             ) : null}
-            {hotelLine ? (
-              <Path
-                d={hotelLine}
-                stroke={c.muted}
-                strokeWidth={2}
-                strokeDasharray="5 4"
-                strokeLinecap="round"
-                fill="none"
-              />
-            ) : null}
             {gaps ? (
               <Path testID="chart-gaps" d={gaps} stroke={c.muted} strokeWidth={2} strokeDasharray="2 5" fill="none" />
-            ) : null}
-            {selectedHotelLine ? (
-              <Path
-                d={selectedHotelLine}
-                stroke={c.ink}
-                strokeWidth={3}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                fill="none"
-              />
             ) : null}
             {mode === 'total' && heroLine ? (
               <Path d={heroLine} stroke={c.ink} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" fill="none" />

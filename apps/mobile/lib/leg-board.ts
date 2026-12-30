@@ -125,10 +125,9 @@ export function routeChain(legs: { origin: string; destination: string }[]): str
   return chain;
 }
 
-export function heroLabel(legs: TripLegDetail[], hasHotel: boolean, flightsPaused = false): string {
-  if (flightsPaused) return "Hotel only";
-  const lead = legs.length > 0 && legs.every((leg) => leg.picked_key) ? "Your pick" : "Cheapest right now";
-  return `${lead}, ${hasHotel ? "flights and hotel" : "flights"}`;
+/** Whether every flight is one the user picked. */
+export function allFlightsPicked(legs: TripLegDetail[]): boolean {
+  return legs.length > 0 && legs.every((leg) => leg.picked_key);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { Suspense } from "react";
@@ -49,8 +49,8 @@ const snapshot = {
           departure_time: "2025-08-22T08:00:00", arrival_time: "2025-08-22T10:00:00", duration_minutes: 120 }] }] },
   ],
   hotel_offers: [
-    { id: "river", name: "Riverhouse", price: "612", rating: 4 },
-    { id: "eviva", name: "Eviva", price: "538", rating: 3 },
+    { id: "river", name: "Riverhouse", price: "612", rating: 4, stable_key: "h1:riverhouse" },
+    { id: "eviva", name: "Eviva", price: "538", rating: 3, stable_key: "h1:eviva" },
   ],
 };
 
@@ -72,6 +72,11 @@ jest.mock("@/lib/api", () => {
     api: {
       trips: {
         getDetails: jest.fn(async () => ({ data: { trip, price_history: [snapshot] } })),
+        update: jest.fn(async () => ({ data: trip })),
+        pickHotel: jest.fn(async (_id: string, key: string) => {
+          const { data } = await jest.requireMock("@/lib/api").api.trips.getDetails();
+          return { ...data, trip: { ...trip, picked_hotel: { key, name: "Riverhouse" } } };
+        }),
       },
     },
   };
@@ -118,6 +123,14 @@ async function selectHotel(name: RegExp) {
 }
 
 describe("Trip detail selection → total (verified)", () => {
+  it("keeps the keyboard focus in the hotel list when the pick is cleared", async () => {
+    await renderPage();
+    await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());
+    await selectHotel(/Riverhouse/i);
+    await userEvent.click(await screen.findByRole("button", { name: /Track the cheapest/ }));
+    expect(screen.getByRole("radiogroup", { name: "Hotels" })).toHaveFocus();
+  });
+
   it("Alaska (non-stop) + Riverhouse = $789", async () => {
     await renderPage();
     await waitFor(() => expect(screen.getByText("Test 2")).toBeInTheDocument());
@@ -160,6 +173,33 @@ describe("Trip detail selection → total (verified)", () => {
     await selectHotel(/Eviva/i);
     expect(within(screen.getByTestId("trip-total")).getByText("$680")).toBeInTheDocument();
     expect(screen.getByTestId("now-badge")).toHaveTextContent("Now $680");
+  });
+
+  it("saves an alert price from the trip page and reads the trip again", async () => {
+    await renderPage();
+    const reads = jest.mocked(api.trips.getDetails).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Set an alert" }));
+    fireEvent.change(screen.getByLabelText("Alert me when the total is below"), { target: { value: "700" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(api.trips.update).toHaveBeenCalledWith("t1", {
+      notification_prefs: {
+        threshold_type: "trip_total",
+        threshold_value: 700,
+        notify_without_threshold: false,
+        email_enabled: true,
+      },
+    });
+    expect(jest.mocked(api.trips.getDetails).mock.calls.length).toBe(reads + 1);
+    expect(screen.queryByTestId("alert-editor")).not.toBeInTheDocument();
+  });
+
+  it("keeps the alert editor open when the save fails", async () => {
+    jest.mocked(api.trips.update).mockRejectedValueOnce(new Error("offline"));
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Set an alert" }));
+    fireEvent.change(screen.getByLabelText("Alert me when the total is below"), { target: { value: "700" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(screen.getByTestId("alert-editor")).toBeInTheDocument();
   });
 
   it("selects with the radio and opens the panel with the row's Details button", async () => {

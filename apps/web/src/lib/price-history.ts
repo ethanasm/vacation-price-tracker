@@ -81,7 +81,6 @@ export interface DailyPricePoint {
   minFlight?: number;
   minHotel?: number;
   selectedFlight?: number;
-  selectedHotel?: number;
   /**
    * Flight provider the day's plotted snapshot was taken from
    * ("skiplagged" / "kiwi" / "fast_flights" / "searchapi"; null on rows predating the marker).
@@ -103,7 +102,6 @@ export const PROVIDER_META: Record<string, { label: string }> = {
 
 interface AggregateOptions {
   selectedFlightKey?: string | null;
-  selectedHotelKey?: string | null;
   /** The trip tracks flights and a hotel, so a check with one of them is not a total. */
   bothSides?: boolean;
 }
@@ -153,10 +151,11 @@ export function selectedOfferDailyMin<T>(
  * price-history chart stays readable over long tracking windows.
  *
  * For each of the viewer's days the total/min lines come from the snapshot with the
- * cheapest total (flight + hotel) — the best price seen that day. The optional
- * selected-flight and selected-hotel lines are matched across ALL of the day's
- * snapshots (cheapest match wins) and carry their last known price forward
- * across days where the selected offer wasn't returned at all.
+ * cheapest total (flight + hotel) — the best price seen that day. The hotel is
+ * each check's own `hotel_price`, which the server takes from the picked hotel,
+ * else the cheapest. The optional selected-flight line is matched across ALL of
+ * the day's snapshots (cheapest match wins) and carries its last known price
+ * forward across days where the flight wasn't returned at all.
  *
  * On a trip that tracks both sides, a check that missed one never stands for the
  * day when another has both, and alone it gives that day no total. (When no check
@@ -169,7 +168,7 @@ export function aggregateDailyPriceHistory(
   priceHistory: PriceSnapshot[],
   options: AggregateOptions = {}
 ): DailyPricePoint[] {
-  const { selectedFlightKey, selectedHotelKey } = options;
+  const { selectedFlightKey } = options;
   const needBoth = Boolean(options.bothSides) && priceHistory.some(isComplete);
   const isPartial = (snapshot: PriceSnapshot) => needBoth && !isComplete(snapshot);
 
@@ -198,7 +197,6 @@ export function aggregateDailyPriceHistory(
   const days = [...cheapestByDay.keys()].sort((a, b) => a.localeCompare(b));
 
   let lastKnownSelectedFlight: number | null = null;
-  let lastKnownSelectedHotel: number | null = null;
 
   return days.map((day) => {
     const snapshot = cheapestByDay.get(day) as PriceSnapshot;
@@ -206,22 +204,6 @@ export function aggregateDailyPriceHistory(
     const partial = isPartial(snapshot);
     const minFlight = parsePrice(snapshot.flight_price) ?? (partial ? undefined : 0);
     const minHotel = parsePrice(snapshot.hotel_price) ?? (partial ? undefined : 0);
-
-    let selectedHotel: number | undefined;
-    if (selectedHotelKey) {
-      const price = selectedOfferDailyMin(
-        daySnapshots,
-        (s) => (s.hotel_offers ?? []) as ApiHotelOffer[],
-        hotelStableKey,
-        selectedHotelKey
-      );
-      if (price != null) {
-        selectedHotel = price;
-        lastKnownSelectedHotel = price;
-      } else if (lastKnownSelectedHotel != null) {
-        selectedHotel = lastKnownSelectedHotel;
-      }
-    }
 
     let selectedFlight: number | undefined;
     if (selectedFlightKey) {
@@ -246,7 +228,6 @@ export function aggregateDailyPriceHistory(
       minFlight,
       selectedFlight,
       minHotel,
-      selectedHotel,
       provider: snapshot.provider ?? null,
     };
   });

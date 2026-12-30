@@ -374,6 +374,14 @@ class AlertAdjustment(BaseModel):
     reason: str
 
 
+class ActiveAlert(BaseModel):
+    """The price alert in force, after any purchase. None in its place means the alert is off."""
+
+    threshold_type: ThresholdType
+    # The alert price; None alerts on any drop.
+    threshold_value: Decimal | None = None
+
+
 class TripLegOut(BaseModel):
     """One flight of a trip as the user entered it, with the flight picked for it."""
 
@@ -393,6 +401,21 @@ class LegPickUpdate(BaseModel):
     """The flight picked for a leg, by its pick key; null tracks the cheapest again."""
 
     key: str | None = Field(default=None, max_length=128)
+
+
+class HotelPickUpdate(BaseModel):
+    """The hotel picked for a trip, by its stable_key; null tracks the cheapest again."""
+
+    key: str | None = Field(default=None, min_length=1, max_length=300)
+
+
+class PickedHotel(BaseModel):
+    """The hotel the trip is priced by. A check that does not list it has no hotel price."""
+
+    key: str
+    name: str
+
+    model_config = {"from_attributes": True}
 
 
 class LegGroupingUpdate(BaseModel):
@@ -420,6 +443,10 @@ class TripResponse(BaseModel):
     # The sides bought, flights before hotel. A bought side is untracked and
     # absent from the prices above.
     purchases: list[Purchase] = Field(default_factory=list)
+    # The alert in force; None when it is off.
+    alert: ActiveAlert | None = None
+    # The hotel the user picked; None tracks the cheapest.
+    picked_hotel: PickedHotel | None = None
     # The trip's flights in order (a round trip has two, a one-way one).
     legs: list[TripLegOut] = Field(default_factory=list)
 
@@ -464,6 +491,9 @@ class TripDetail(TripResponse):
     # The alert in force once a side is bought, with why; None when the
     # stored notification_prefs apply as they are.
     alert_adjustment: AlertAdjustment | None = None
+    # Why the alert in force can't reach the user (display copy); None when it
+    # can, or when there is no alert.
+    alert_blocked: str | None = None
     # The trip's flights with each one's newest option board (None with the
     # multi_city_trips flag off, or before a check lists it).
     legs: list["TripLegDetail"] = Field(default_factory=list)  # type: ignore[assignment]

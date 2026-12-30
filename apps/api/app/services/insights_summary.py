@@ -86,6 +86,7 @@ def _side_facts(side: SideInsight) -> dict[str, Any]:
             "low": _money(side.low),
             "low_on": side.low_on.isoformat() if side.low_on else None,
             "paid": _money(side.paid),
+            "picked_by_user": side.picked or None,
         }
     )
 
@@ -115,6 +116,7 @@ def summary_facts(insights: InsightsResponse, today: date) -> tuple[dict, dict[s
     for index, card in enumerate(ordered, start=1):
         ref = f"T{index}"
         names[ref] = card.name
+        picked = card.hotels is not None and card.hotels.picked
         trips.append(
             _compact(
                 {
@@ -122,7 +124,7 @@ def summary_facts(insights: InsightsResponse, today: date) -> tuple[dict, dict[s
                     "route": _route(card),
                     "depart": card.depart_date.isoformat(),
                     "days_to_departure": (card.depart_date - today).days,
-                    "cheapest_now": _money(card.cheapest_now),
+                    "now" if picked else "cheapest_now": _money(card.cheapest_now),
                     "all_booked": card.all_booked,
                     "flights": _side_facts(card.flights) if card.flights else None,
                     "hotel": _side_facts(card.hotels) if card.hotels else None,

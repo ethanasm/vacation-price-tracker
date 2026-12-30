@@ -15,8 +15,10 @@ from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
+from app.models.trip_prefs import TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
+from app.services.excluded_offers import Exclusions, PickedHotel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, select
@@ -920,7 +922,7 @@ async def test_undo_after_a_converted_alert_fires_again_at_budget(session_factor
     assert latest.threshold_type == ThresholdType.TRIP_TOTAL
     assert latest.threshold_value == Decimal("2000")
     assert latest.new_price == Decimal("1950")
-    assert latest.threshold_note is None
+    assert latest.threshold_note == "Flights up $50, cheapest hotel up $100."
 
 
 @pytest.mark.asyncio
@@ -936,7 +938,7 @@ async def test_digest_renders_the_threshold_note(session_factory, monkeypatch):
 
     html = fake.calls[0]["html"]
     assert CONVERTED_NOTE in html
-    assert "Hotel target: $1,400.00" in html
+    assert "Hotel alert: below $1,400.00" in html
 
 
 @pytest.mark.asyncio
@@ -1286,3 +1288,144 @@ async def test_a_new_hotel_source_never_alerts_again_and_later_drops_do(session_
     await check(0, 700, "skiplagged")
     assert await wn.evaluate_notifications_activity(str(await check(1, 800, "searchapi"))) is False
     assert await wn.evaluate_notifications_activity(str(await check(2, 790, "searchapi"))) is True
+
+
+# --------------------------------------------------------------------------- #
+# The picked hotel, and what an alert says moved
+# --------------------------------------------------------------------------- #
+
+
+def _stays_raw(**hotels):
+    data = [
+        {"id": name, "name": name.title(), "price": price, "total_price": price, "rooms": [], "provider": "searchapi"}
+        for name, price in hotels.items()
+    ]
+    return {"flights": {"data": [_flight(300, "UA670")]}, "hotels": {"data": data, "provider": "searchapi"}}
+
+
+async def _pick_hotel(factory, trip_id, key, name):
+    async with factory() as session:
+        session.add(TripHotelPrefs(trip_id=trip_id, picked_hotel_key=key, picked_hotel_name=name))
+        await session.commit()
+
+
+async def _two_stay_checks(factory, trip_id, first, second):
+    now = datetime.now(UTC)
+    ids = []
+    for hours, hotels in ((24, first), (0, second)):
+        cheapest = min(hotels.values())
+        ids.append(
+            await _add_snapshot(
+                factory, trip_id, total=300 + cheapest, flight=300, hotel=cheapest,
+                created_at=now - timedelta(hours=hours), raw_data=_stays_raw(**hotels),
+            )
+        )
+    return ids
+
+
+@pytest.mark.asyncio
+async def test_alert_follows_the_picked_hotel_not_the_cheapest(session_factory):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True)
+    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    _, newest = await _two_stay_checks(
+        session_factory, trip_id, {"ritz": 200, "kama": 260}, {"ritz": 150, "kama": 260}
+    )
+
+    # The Ritz fell $50; the picked Kama did not move.
+    assert await wn.evaluate_notifications_activity(str(newest)) is False
+    assert await _outbox_rows(session_factory, trip_id) == []
+
+
+@pytest.mark.asyncio
+async def test_a_drop_in_the_picked_hotel_alerts_and_says_what_moved(session_factory):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
+    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    _, newest = await _two_stay_checks(
+        session_factory, trip_id, {"ritz": 200, "kama": 260}, {"ritz": 200, "kama": 240}
+    )
+
+    assert await wn.evaluate_notifications_activity(str(newest)) is True
+    [row] = await _outbox_rows(session_factory, trip_id)
+    assert (row.old_price, row.new_price) == (Decimal("560"), Decimal("540"))
+    assert row.threshold_note == "Flights unchanged, hotel down $20."
+    assert row.threshold_value is None
+
+
+@pytest.mark.asyncio
+async def test_a_check_without_the_picked_hotel_never_alerts(session_factory):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory)
+    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    _, newest = await _two_stay_checks(session_factory, trip_id, {"ritz": 200, "kama": 260}, {"ritz": 150})
+
+    assert await wn.evaluate_notifications_activity(str(newest)) is False
+
+
+@pytest.mark.asyncio
+async def test_a_price_alert_says_what_moved_when_no_hotel_is_picked(session_factory):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("480"))
+    _, newest = await _two_stay_checks(session_factory, trip_id, {"ritz": 200}, {"ritz": 150})
+
+    assert await wn.evaluate_notifications_activity(str(newest)) is True
+    [row] = await _outbox_rows(session_factory, trip_id)
+    assert row.threshold_note == "Flights unchanged, cheapest hotel down $50."
+    assert row.threshold_value == Decimal("480")
+
+
+def test_moves_are_in_whole_dollars():
+    assert wn._side_move("Flights", Decimal("793.22"), Decimal("1040.14")) == "Flights down $247"
+    assert wn._side_move("hotel", Decimal("1500.30"), Decimal("250.10")) == "hotel up $1,250"
+    assert wn._side_move("hotel", Decimal("86.72"), Decimal("86.90")) == "hotel unchanged"
+
+
+@pytest.mark.asyncio
+async def test_an_alert_with_nothing_moved_has_no_note(session_factory):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal("600"))
+    _, newest = await _two_stay_checks(session_factory, trip_id, {"ritz": 200}, {"ritz": 200})
+
+    assert await wn.evaluate_notifications_activity(str(newest)) is True
+    [row] = await _outbox_rows(session_factory, trip_id)
+    assert row.threshold_note is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("newest_price", "alerts"), [(200, True), (260, False)])
+async def test_a_drop_across_a_check_without_the_pick_is_against_the_last_that_lists_it(
+    session_factory, newest_price, alerts
+):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
+    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    await _two_stay_checks(session_factory, trip_id, {"kama": 260}, {"ritz": 150})
+    newest = await _add_snapshot(
+        session_factory, trip_id, total=300 + newest_price, flight=300, hotel=newest_price,
+        created_at=datetime.now(UTC) + timedelta(hours=1), raw_data=_stays_raw(kama=newest_price),
+    )
+
+    assert await wn.evaluate_notifications_activity(str(newest)) is alerts
+    rows = await _outbox_rows(session_factory, trip_id)
+    assert [(row.old_price, row.new_price) for row in rows] == ([(560, 500)] if alerts else [])
+
+
+@pytest.mark.asyncio
+async def test_the_first_check_that_lists_the_pick_is_no_drop(session_factory):
+    await _set_email_flag(session_factory, True)
+    _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
+    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    _, newest = await _two_stay_checks(session_factory, trip_id, {"ritz": 900}, {"kama": 200})
+    assert await wn.evaluate_notifications_activity(str(newest)) is False
+
+
+def test_an_earlier_fare_gives_no_total_without_the_picked_hotel():
+    previous = PriceSnapshot(
+        trip_id=uuid.uuid4(), total_price=Decimal("450"), flight_price=Decimal("300"), hotel_price=Decimal("150"),
+        raw_data=_stays_raw(ritz=150),
+    )
+    picked = Exclusions(picked_hotel=PickedHotel(key="h1:kama", name="Kama"))
+    fare = Decimal("280")
+    assert wn._price_at_fare(previous, wn.ThresholdType.TRIP_TOTAL, picked, fare) is None
+    assert wn._price_at_fare(previous, wn.ThresholdType.FLIGHT_TOTAL, picked, fare) == fare

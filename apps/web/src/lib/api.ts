@@ -80,6 +80,9 @@ import type {
   InsightsSummary as GeneratedInsightsSummary,
 } from "./api/index";
 
+/** The hotel a trip is priced by. */
+export type PickedHotel = NonNullable<GeneratedTripDetail["picked_hotel"]>;
+
 /**
  * Extended TripDetail with track_flights/track_hotels flags and hotel city field.
  * The generated OpenAPI type does not yet include these fields (added in Task 9).
@@ -221,9 +224,14 @@ export interface TripDetailResponse {
 }
 
 /** PATCH a leg endpoint; both return the trip detail body inside the API envelope. */
-async function legRequest(path: string, body: unknown, failure: string): Promise<TripDetailResponse> {
+async function sendPick(
+  path: string,
+  body: unknown,
+  failure: string,
+  method: "PATCH" | "PUT" = "PATCH",
+): Promise<TripDetailResponse> {
   const response = await fetchWithAuth(path, {
-    method: "PATCH",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -890,18 +898,26 @@ export const api = {
     },
 
     /**
+     * Save the hotel the trip is priced by (an offer's stable_key), or null to
+     * track the cheapest. Returns the trip detail as it now stands.
+     */
+    async pickHotel(tripId: string, key: string | null): Promise<TripDetailResponse> {
+      return sendPick(`/v1/trips/${tripId}/hotel-pick`, { key }, "Failed to save the hotel", "PUT");
+    },
+
+    /**
      * Pick a flight for one leg (``key`` from the leg's board), or clear the
      * pick with null. Returns the trip detail as it now stands.
      */
     async pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse> {
-      return legRequest(`/v1/trips/${tripId}/legs/${legId}/pick`, { key }, "Failed to pick the flight");
+      return sendPick(`/v1/trips/${tripId}/legs/${legId}/pick`, { key }, "Failed to pick the flight");
     },
 
     /**
      * Book a leg on its own ticket (true) or with the trip's other flights (false).
      */
     async setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse> {
-      return legRequest(`/v1/trips/${tripId}/legs/${legId}/grouping`, { separate }, "Failed to change the booking");
+      return sendPick(`/v1/trips/${tripId}/legs/${legId}/grouping`, { separate }, "Failed to change the booking");
     },
 
     /**

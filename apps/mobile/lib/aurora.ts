@@ -312,14 +312,14 @@ export function makeIdempotencyKey(rand?: () => string): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-// --- Trip-detail selection state (same shape as P1) ---
+// --- Trip-detail selection state. The hotel pick is saved on the trip (lib/hotel-pick.ts). ---
 
 export interface Selection {
   selectedFlightId: string | null;
   expandedFlightId: string | null;
-  selectedHotelId: string | null;
   expandedHotelId: string | null;
 }
+/** `flight` selects a flight and opens it; `hotel` opens or closes a hotel's details. */
 export type SelectAction = { kind: 'flight'; id: string } | { kind: 'hotel'; id: string };
 
 function cheapestId<T extends { id: string; price: string }>(items: T[]): string | null {
@@ -332,11 +332,10 @@ function cheapestId<T extends { id: string; price: string }>(items: T[]): string
   return best?.id ?? null;
 }
 
-export function initialSelection(flights: FlightOffer[], hotels: HotelOffer[]): Selection {
+export function initialSelection(flights: FlightOffer[]): Selection {
   return {
     selectedFlightId: cheapestId(flights),
     expandedFlightId: null,
-    selectedHotelId: cheapestId(hotels),
     expandedHotelId: null,
   };
 }
@@ -350,12 +349,7 @@ export function selectReducer(state: Selection, action: SelectAction): Selection
       expandedFlightId: reTap ? null : action.id, // selecting expands; re-tap collapses, stays selected
     };
   }
-  const reTap = state.selectedHotelId === action.id && state.expandedHotelId === action.id;
-  return {
-    ...state,
-    selectedHotelId: action.id,
-    expandedHotelId: reTap ? null : action.id,
-  };
+  return { ...state, expandedHotelId: state.expandedHotelId === action.id ? null : action.id };
 }
 
 /**
@@ -379,14 +373,12 @@ export interface ChartPoint {
   routeHistory?: number;
   /** Unset when the day's checks missed a tracked side: one side alone is not the trip's total. */
   total?: number;
-  /** Cheapest hotel that day; unset when its checks have none. */
+  /** The picked hotel's price that day, else the cheapest (the server decides); unset when its checks have none. */
   hotel?: number;
   /** Cheapest flight seen that day (the dashed "Flight (min)" series); unset when its checks have none. */
   minFlight?: number;
   /** The selected round trip's price that day (carried forward across gaps). */
   selectedFlight?: number;
-  /** The selected hotel's price that day (carried forward across gaps). */
-  selectedHotel?: number;
   /**
    * Flight provider the day's plotted snapshot was taken from ("skiplagged" /
    * "kiwi" / "fast_flights"). Null on legacy snapshots predating the marker
@@ -415,17 +407,8 @@ export const PROVIDER_META: Record<string, { label: string }> = {
 
 export interface ChartSeriesOptions {
   selectedFlightKey?: string | null;
-  selectedHotelKey?: string | null;
   /** Live price of the currently selected flight, for the synthetic Now point. */
   nowSelectedFlight?: number | null;
-  /**
-   * Live price of the currently selected hotel, for the synthetic Now point.
-   * Pass the offer's `price` exactly as the API returns it (the same basis as
-   * the history points), not a per-night x nights total.
-   */
-  nowSelectedHotel?: number | null;
-  /** Cheapest hotel offer price on the same raw basis; defaults to `currentHotel`. */
-  nowCheapestHotel?: number | null;
   /** The trip tracks flights and a hotel, so a check with one of them is not a total. */
   bothSides?: boolean;
   /** The viewer's current day (YYYY-MM-DD), where the Now point sits. Defaults to today. */
@@ -470,7 +453,7 @@ export function selectedOfferDailyMin<T>(
 
 /**
  * One point per calendar day (the viewer's day of each check): total/hotel/minFlight from the day's
- * cheapest-total snapshot, and the selected flight/hotel matched across ALL of the
+ * cheapest-total snapshot, and the selected flight matched across ALL of the
  * day's snapshots by stable key (carried forward across days with no match);
  * then a synthetic "Now" point at the live selection so the chart's current
  * dot and the "Now $X" badge track the selection. Mirrors the web
@@ -481,15 +464,13 @@ export function buildChartSeries(
   history: PriceSnapshot[],
   /** Null while the trip has no total: the Now point then has none either. */
   currentTotal: number | null,
-  currentHotel: number,
+  /** The stay total of the hotel the trip is priced by; null when it has no price now. */
+  currentHotel: number | null,
   options: ChartSeriesOptions = {},
 ): { points: ChartPoint[]; nowLabel: string | null; view: ChartView } {
   const {
     selectedFlightKey,
-    selectedHotelKey,
     nowSelectedFlight,
-    nowSelectedHotel,
-    nowCheapestHotel,
     today = localDayKey(new Date().toISOString()) ?? undefined,
     view = 'total',
   } = options;
@@ -524,7 +505,6 @@ export function buildChartSeries(
   const days = [...cheapestByDay.keys()].sort((a, b) => a.localeCompare(b));
 
   let lastSelectedFlight: number | null = null;
-  let lastSelectedHotel: number | null = null;
   const points: ChartPoint[] = days.map((day) => {
     const v = cheapestByDay.get(day) as {
       total: number;
@@ -551,22 +531,6 @@ export function buildChartSeries(
       }
     }
 
-    let selectedHotel: number | undefined;
-    if (selectedHotelKey) {
-      const match = selectedOfferDailyMin(
-        daySnapshots,
-        (s) => (s.hotel_offers ?? []) as HotelOffer[],
-        hotelStableKey,
-        selectedHotelKey,
-      );
-      if (match !== null) {
-        selectedHotel = match;
-        lastSelectedHotel = match;
-      } else if (lastSelectedHotel !== null) {
-        selectedHotel = lastSelectedHotel;
-      }
-    }
-
     return {
       day,
       label: dayLabel(day),
@@ -574,7 +538,6 @@ export function buildChartSeries(
       hotel: v.hotel,
       minFlight: v.flight,
       selectedFlight,
-      selectedHotel,
       provider: v.provider,
     };
   });
@@ -594,14 +557,13 @@ export function buildChartSeries(
     nowDay: today,
     ...(checkedToday ? { provider: lastDay.provider } : {}),
     total: currentTotal ?? undefined,
-    hotel: nowCheapestHotel ?? currentHotel,
+    hotel: currentHotel ?? undefined,
     // Without a key the days already price the picked flights (the ticket path),
     // so their price now continues that line rather than starting another.
     minFlight:
       (selectedFlightKey ? null : nowSelectedFlight) ??
-      (lastDay ? lastDay.minFlight : Math.max((currentTotal ?? 0) - currentHotel, 0)),
+      (lastDay ? lastDay.minFlight : Math.max((currentTotal ?? 0) - (currentHotel ?? 0), 0)),
     selectedFlight: selectedFlightKey ? (nowSelectedFlight ?? lastSelectedFlight ?? undefined) : undefined,
-    selectedHotel: nowSelectedHotel ?? lastSelectedHotel ?? undefined,
   });
   const nowPoint = points[points.length - 1];
   // The badge shows the view's hero value: the live selected price, else the cheapest.
@@ -609,7 +571,7 @@ export function buildChartSeries(
     view === 'flight'
       ? (nowSelectedFlight ?? nowPoint.minFlight)
       : view === 'hotel'
-        ? (nowSelectedHotel ?? nowPoint.hotel)
+        ? nowPoint.hotel
         : currentTotal;
   const nowLabel = heroNow == null ? null : `Now $${Math.round(heroNow).toLocaleString('en-US')}`;
   return { points, nowLabel, view };
@@ -618,15 +580,15 @@ export function buildChartSeries(
 /**
  * ChartPoint keys the chart plots for a view, mirroring the web
  * PriceHistoryChart: Total plots the trip total plus each tracked leg's
- * cheapest and selected lines; Flight and Hotel plot only that leg's selected
- * and cheapest series. Points themselves are identical in every view.
+ * cheapest and selected lines; Flight plots its selected and
+ * cheapest series, Hotel its one price. Points themselves are identical in every view.
  */
 export function viewSeriesKeys(
   view: ChartView,
   opts: { trackFlights: boolean; trackHotels: boolean },
 ): (keyof ChartPoint)[] {
   const flight: (keyof ChartPoint)[] = opts.trackFlights ? ['selectedFlight', 'minFlight'] : [];
-  const hotel: (keyof ChartPoint)[] = opts.trackHotels ? ['selectedHotel', 'hotel'] : [];
+  const hotel: (keyof ChartPoint)[] = opts.trackHotels ? ['hotel'] : [];
   if (view === 'flight') return flight;
   if (view === 'hotel') return hotel;
   return ['total', ...flight, ...hotel];

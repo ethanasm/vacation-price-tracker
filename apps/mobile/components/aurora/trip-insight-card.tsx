@@ -96,7 +96,7 @@ function SideRow({ side, tripId }: { side: SideInsight; tripId: string }): React
   return (
     <View testID={`insight-side-${side.kind}-${tripId}`} style={[styles.side, { borderTopColor: c.bg }]}>
       <View style={styles.labelRow}>
-        <Text style={[styles.label, { color: c.muted, fontFamily: tokens.font[700] }]}>{sideLabel(side.kind)}</Text>
+        <Text style={[styles.label, { color: c.muted, fontFamily: tokens.font[700] }]}>{sideLabel(side.kind, side.picked)}</Text>
         {side.chip ? <StatusChip kind={look.chip} label={side.chip} /> : null}
       </View>
       <View style={styles.lineRow}>

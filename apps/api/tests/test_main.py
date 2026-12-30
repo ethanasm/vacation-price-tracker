@@ -175,6 +175,7 @@ class TestAppConfiguration:
         assert set(cors_middleware.kwargs["allow_methods"]) == {
             "GET",
             "POST",
+            "PUT",
             "PATCH",
             "DELETE",
             "OPTIONS",
@@ -342,3 +343,16 @@ class TestOAuthSessionCookie:
         assert kwargs["max_age"] == 600
         assert kwargs["same_site"] == "lax"
         assert "https_only" in kwargs
+
+
+def test_the_web_app_may_put_across_origins():
+    """The hotel pick is a PUT, which a browser checks with a preflight first."""
+    from app.core.config import settings
+    from app.main import app
+
+    response = TestClient(app).options(
+        "/v1/trips/1/hotel-pick",
+        headers={"Origin": settings.frontend_url, "Access-Control-Request-Method": "PUT"},
+    )
+    assert response.status_code == 200
+    assert "PUT" in response.headers["access-control-allow-methods"]

@@ -49,8 +49,9 @@ class NotificationOutbox(SQLModel, table=True):
     old_price: Decimal | None = Field(default=None, sa_column=Column(Numeric(10, 2)))
     new_price: Decimal = Field(sa_column=Column(Numeric(10, 2), nullable=False))
     threshold_value: Decimal | None = Field(default=None, sa_column=Column(Numeric(10, 2)))
-    # Why a converted threshold applies ("Watching hotels under ..."), rendered
-    # verbatim in the alert email. NULL when the rule applied unchanged.
+    # Rendered verbatim in the alert email and push: why a converted threshold
+    # applies ("Watching hotels under ..."), else what moved a trip total
+    # ("Flights down $240, hotel unchanged."). NULL when there is neither.
     threshold_note: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     status: NotificationStatus = Field(
         default=NotificationStatus.PENDING,

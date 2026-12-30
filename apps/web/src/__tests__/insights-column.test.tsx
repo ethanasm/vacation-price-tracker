@@ -32,6 +32,7 @@ const mockLog = logClientEvent as jest.Mock;
 function side(overrides: Partial<SideInsight> = {}): SideInsight {
   return {
     kind: "flight",
+    picked: false,
     action: "buy_now",
     chip: "Buy now",
     line: "Lowest in 21 days",

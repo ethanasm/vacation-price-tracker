@@ -1,0 +1,98 @@
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 2px solid var(--wf-line);
+}
+
+.icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+
+.text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.summary {
+  font-weight: 700;
+}
+
+.gap,
+.reached {
+  color: var(--wf-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reached {
+  color: var(--wf-go);
+  font-weight: 700;
+}
+
+.blocked {
+  color: var(--wf-hold);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.link {
+  flex: none;
+  min-height: 24px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:disabled {
+  opacity: 0.5;
+}
+
+.editor {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 2px solid var(--wf-line);
+}
+
+.label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.fieldRow {
+  display: flex;
+  gap: 8px;
+}
+
+.money {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 220px;
+  font-weight: 700;
+}
+
+.error {
+  margin: 0;
+  color: var(--wf-stop);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}

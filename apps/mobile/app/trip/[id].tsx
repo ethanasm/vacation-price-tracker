@@ -32,8 +32,10 @@ import { Pictogram } from '@/components/aurora/pictogram';
 import { StatusChip } from '@/components/aurora/status-chip';
 import { OnSignProvider } from '@/components/aurora/sign-band';
 import { PriceChart } from '@/components/aurora/price-chart';
+import { alertPrices, type AlertPrefs } from '@/lib/alert-line';
 import { alertPrice } from '@/lib/chart-scale';
 import { SettingsCog } from '@/components/aurora/settings-cog';
+import { AlertLine } from '@/components/aurora/alert-line';
 import { isRechecking, noPriceYet, ticketIds } from '@/lib/first-check';
 import { FirstCheckPanel } from '@/components/aurora/first-check-panel';
 import { PairSide, PairTotalHero } from '@/components/aurora/pair-total-hero';
@@ -47,7 +49,6 @@ import {
   computeTripTotal,
   buildChartSeries,
   flightStableKey,
-  hotelStableKey,
   flightDisplayLabel,
   parsePrice,
   availableChartViews,
@@ -63,7 +64,7 @@ import { computePairVerdict, formatLocalShortDate, latestRouteInsights, pairLabe
 import {
   flightSeries,
   flightsLabel,
-  heroLabel,
+  allFlightsPicked,
   isPricing,
   pausedFlightsLine,
   routeChain,
@@ -102,10 +103,18 @@ import {
   type PurchaseForm,
 } from '@/lib/purchases';
 import { todayIso } from '@/lib/trip-form';
-import { pickLabel, sideRowCount, stayNights, tripFacts, tripLayout, type TripPanel } from '@/lib/trip-layout';
+import {
+  cheapestHotel,
+  missingHotelNote,
+  pairLead,
+  trackedHotel,
+  withHotelPick,
+  type PickedHotel,
+} from '@/lib/hotel-pick';
+import { sideRowCount, stayNights, tripFacts, tripLayout, type TripPanel } from '@/lib/trip-layout';
 import { MarkBoughtButton, PurchaseRecord } from '@/components/aurora/purchase-record';
 import { MarkBoughtSheet, type MarkBoughtRequest } from '@/components/aurora/mark-bought-sheet';
-import { invalidateTrip, purchaseChanged, refreshTripDetail, storeTripDetail } from '@/lib/trip-queries';
+import { alertChanged, invalidateTrip, invalidateTripLists, purchaseChanged, refreshTripDetail, storeTripDetail } from '@/lib/trip-queries';
 
 const MAX_VISIBLE = 4;
 
@@ -337,11 +346,10 @@ function TripDetailBody({
   const nights = stayNights(trip) ?? 1;
 
   const [sel, dispatch] = React.useReducer(offerSelectionReducer, undefined, () =>
-    initialSelection(flights, hotels),
+    initialSelection(flights),
   );
-  // When the listed offers change, keep each side's pick that is still listed
-  // (matched on its stable key, wherever it now sits) and move a vanished one
-  // to that side's cheapest. Adjusted during render (React's "storing
+  // When the listed offers change, keep the picked flight while it is listed
+  // (matched on its stable key, wherever it now sits), else the cheapest. Adjusted during render (React's "storing
   // information from previous renders" pattern) so the screen never draws a
   // frame with a pick that is no longer listed.
   const offersKey = offerSetKey({ flights, hotels });
@@ -432,7 +440,36 @@ function TripDetailBody({
   });
 
   const selectedFlight = flights.find((f) => f.id === sel.selectedFlightId) ?? null;
-  const selectedHotel = hotels.find((h) => h.id === sel.selectedHotelId) ?? null;
+  // The saved hotel, or the cheapest while none is picked. A tap shows at once
+  // (withHotelPick); the server's answer replaces it.
+  const pickedHotel = trip.picked_hotel ?? null;
+  const selectedHotel = trackedHotel(hotels, pickedHotel);
+  const hotelPick = useMutation({
+    mutationFn: (pick: PickedHotel | null) => api.pickHotel(trip.id, pick?.key ?? null),
+    onMutate: (pick) => storeTripDetail(queryClient, trip.id, withHotelPick({ trip, price_history: history }, pick)),
+    onSuccess: (data) => {
+      void invalidateTripLists(queryClient);
+      return storeTripDetail(queryClient, trip.id, data);
+    },
+    onError: (err) => {
+      // The save may have gone through without its answer: read what the server has.
+      void refreshTripDetail(queryClient, trip.id);
+      Alert.alert('Couldn’t save that', err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+    },
+  });
+  const saveAlert = async (prefs: AlertPrefs): Promise<boolean> => {
+    try {
+      await api.updateTrip(trip.id, { notification_prefs: prefs });
+    } catch (err) {
+      Alert.alert('Couldn’t save that', err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+      return false;
+    }
+    await alertChanged(queryClient, trip.id);
+    return true;
+  };
+  const pickHotel = (hotel: HotelOffer) => {
+    if (hotel.stable_key) hotelPick.mutate({ key: hotel.stable_key, name: hotel.name });
+  };
   // One row per flight, with a saved pick, when the flag is on and the server
   // priced this trip by ticket. Otherwise the screen is the combinations list.
   const features = useFeatures();
@@ -454,7 +491,10 @@ function TripDetailBody({
       change.separate === undefined
         ? api.pickFlight(trip.id, change.legId, change.key ?? null)
         : api.setLegGrouping(trip.id, change.legId, change.separate),
-    onSuccess: (data) => storeTripDetail(queryClient, trip.id, data),
+    onSuccess: (data) => {
+      void invalidateTripLists(queryClient);
+      return storeTripDetail(queryClient, trip.id, data);
+    },
     onError: (err) => {
       // The save may have gone through without its answer: read what the server has.
       void refreshTripDetail(queryClient, trip.id);
@@ -479,23 +519,18 @@ function TripDetailBody({
       : 0;
   // A hotel offer's price is the whole stay; the per-night figure is derived.
   const hotelTotal = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : 0;
-  const hotelOfferPrices = hotels.flatMap((h) => {
-    const price = parsePrice(h.price);
-    return price === null ? [] : [price];
-  });
-  const cheapestHotelOffer = hotelOfferPrices.length > 0 ? Math.min(...hotelOfferPrices) : null;
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);
+  const hotelNote = trackHotels ? missingHotelNote(hotels, pickedHotel) : null;
   // Only tracked sides count, so the total always matches the hero's breakdown.
   const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelTotal, { trackFlights, trackHotels }) : null;
-  // No total on the ticket path while the flight side has no price.
-  const totalMissing = onTicketPath && ticketTotal === null;
+  // No total on the ticket path while the flight side has no price, nor without the picked hotel's.
+  const totalMissing = (onTicketPath && ticketTotal === null) || hotelNote !== null;
   const tripTotal = onTicketPath
     ? (ticketTotal ?? 0)
     : computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);
   // The combinations selection does not apply to tickets: legs carry their picks.
   const selectedFlightKey = !onTicketPath && selectedFlight ? flightStableKey(selectedFlight) : null;
-  const selectedHotelKey = selectedHotel ? hotelStableKey(selectedHotel) : null;
   const chartViews = availableChartViews({ trackFlights, trackHotels });
   const [requestedView, setRequestedView] = React.useState<ChartView>('total');
   const chartView: ChartView = chartViews.includes(requestedView) ? requestedView : chartViews[0];
@@ -504,18 +539,14 @@ function TripDetailBody({
   // One side alone is not a total to plot.
   const flightNow = onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null;
   const oneSideNow = trackFlights && trackHotels && (!flightNow || !hotelTotal);
-  const chart = buildChartSeries(chartHistory, totalMissing || oneSideNow ? null : tripTotal, hotelTotal, {
+  const chart = buildChartSeries(chartHistory, totalMissing || oneSideNow ? null : tripTotal, selectedHotel ? hotelTotal : null, {
     bothSides: trackFlights && trackHotels,
     selectedFlightKey,
-    selectedHotelKey,
     nowSelectedFlight: flightNow,
-    nowSelectedHotel: selectedHotel ? hotelTotal : null,
-    nowCheapestHotel: cheapestHotelOffer,
     view: chartView,
   });
   const verdict = computePairVerdict(history, {
     selectedFlightKey,
-    selectedHotelKey,
     trackFlights,
     trackHotels,
     now: new Date(),
@@ -540,7 +571,7 @@ function TripDetailBody({
     trackFlights,
     trackHotels,
     flightLabel: pickedFlights,
-    hotelLabel: selectedHotel?.name ?? null,
+    hotelLabel: selectedHotel?.name ?? pickedHotel?.name ?? null,
   });
 
   // Bought or never-tracked sides have no list; everything below reads these.
@@ -564,6 +595,10 @@ function TripDetailBody({
 
   const [showAllFlights, setShowAllFlights] = React.useState(false);
   const [showAllHotels, setShowAllHotels] = React.useState(false);
+  // In the combinations list a flight counts as picked once it isn't the cheapest, the default.
+  const flightsPicked = onTicketPath
+    ? allFlightsPicked(rowsTrip.legs ?? [])
+    : selectedFlight !== null && selectedFlight.id !== initialSelection(flights).selectedFlightId;
   const visibleFlights = showAllFlights ? listedFlights : listedFlights.slice(0, MAX_VISIBLE);
   const visibleHotels = showAllHotels ? listedHotels : listedHotels.slice(0, MAX_VISIBLE);
 
@@ -650,15 +685,17 @@ function TripDetailBody({
       <PairTotalHero
         total={heroTotal}
         label={
-          onTicketPath || flightsPaused
-            ? heroLabel(trip.legs ?? [], trackHotels, flightsPaused)
-            : pickLabel(trackFlights, trackHotels)
+          flightsPaused
+            ? 'Hotel only'
+            : pairLead({
+                flights: trackFlights ? flightsPicked : null,
+                hotel: trackHotels ? pickedHotel !== null : null,
+              })
         }
         waiting={awaitingInitialFetch && noPrices}
         updating={priceUpdating}
         trend={pairTrend(history, {
           selectedFlightKey,
-          selectedHotelKey,
           trackFlights,
           trackHotels,
           flightBasisKey: ticketBasisKey,
@@ -669,7 +706,30 @@ function TripDetailBody({
           {priceCovers(trip.flight_prefs?.cabin, trip.adults)}
         </Text>
       ) : null}
+      {hotelNote ? (
+        <Text
+          testID="hotel-missing"
+          accessibilityLiveRegion="polite"
+          style={[styles.priceCovers, { color: c.muted, fontFamily: tokens.font[600] }]}
+        >
+          {hotelNote}
+        </Text>
+      ) : null}
       {splitNote}
+      {trip.status !== 'expired' ? (
+        <AlertLine
+          trip={trip}
+          prices={
+            priceUpdating || flightsPaused
+              ? { total: null, flight: null, hotel: selectedHotel ? hotelTotal : null }
+              : alertPrices(
+                  { total: heroTotal, flight: flightNow, hotel: selectedHotel ? hotelTotal : null },
+                  { trackFlights, trackHotels },
+                )
+          }
+          onSave={saveAlert}
+        />
+      ) : null}
     </Panel>
   );
 
@@ -764,7 +824,7 @@ function TripDetailBody({
             view={chartView}
             routeInsights={routeInsights}
             selectedFlightLabel={chartFlights}
-            selectedHotelLabel={selectedHotel?.name ?? null}
+            hotelLabel={pickedHotel ? (selectedHotel?.name ?? (pickedHotel.name || 'Your hotel')) : undefined}
             alert={alertPrice(trip, chartView, { trackFlights, trackHotels })}
             markers={purchases.map((p) => ({ kind: p.kind, day: p.purchased_on, label: purchaseMarkerLabel(p) }))}
             height={widthClass === 'compact' ? 200 : 240}
@@ -864,15 +924,30 @@ function TripDetailBody({
               key={ho.id}
               offer={ho}
               nights={nights}
-              selected={sel.selectedHotelId === ho.id}
+              picked={pickedHotel !== null && ho.stable_key === pickedHotel.key}
+              cheapest={ho.id === cheapestHotel(hotels)?.id}
+              picking={hotelPick.isPending}
               expanded={sel.expandedHotelId === ho.id}
-              onPress={() => dispatch({ kind: 'hotel', id: ho.id })}
+              onPick={() => pickHotel(ho)}
+              onToggleDetails={() => dispatch({ kind: 'hotel', id: ho.id })}
               onRemove={onRemoveOffer('hotel', ho.stable_key)}
               removing={removeOffer.isPending}
             />
           ))}
           {listedHotels.length > MAX_VISIBLE && !showAllHotels ? (
             <ShowMore count={listedHotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
+          ) : null}
+          {pickedHotel ? (
+            <Pressable
+              testID="hotel-track-cheapest"
+              accessibilityRole="button"
+              disabled={hotelPick.isPending}
+              onPress={() => hotelPick.mutate(null)}
+              hitSlop={8}
+              style={styles.trackCheapest}
+            >
+              <Text style={[styles.undoLink, { color: c.ink, fontFamily: tokens.font[800] }]}>Track the cheapest</Text>
+            </Pressable>
           ) : null}
           {noticeKind === 'hotel' ? removedNoticeLine : null}
         </View>
@@ -1254,6 +1329,7 @@ const styles = StyleSheet.create({
   fact: { fontSize: 14.5, paddingRight: 12 },
   bandActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   pickLabel: { fontSize: 14.5 },
+  trackCheapest: { alignSelf: 'flex-start', paddingVertical: 8 },
   priceCovers: { fontSize: 13.5, marginTop: 8 },
   bookedPrice: { marginTop: 6, marginBottom: 10 },
   sides: { overflow: 'hidden' },

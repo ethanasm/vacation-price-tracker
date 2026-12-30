@@ -60,11 +60,6 @@ const flights = [
     itineraries: [{ direction: 'outbound', stops: 0, segments: [
       { carrier_code: 'DL', flight_number: '900', departure_airport: 'SFO', arrival_airport: 'RDM', departure_time: '2025-08-22T08:00:00', arrival_time: '2025-08-22T10:00:00' }] }] },
 ] as never[];
-const hotels = [
-  // Hotel offer prices are whole-stay totals (every night, taxes included).
-  { id: 'h-river', name: 'Riverhouse', price: '612.00', rating: 4 },
-  { id: 'h-eviva', name: 'Eviva', price: '538.00', rating: 3 },
-] as never[];
 
 test('airlineChip uses the carrier code as the monogram', () => {
   assert.equal(airlineChip('as').label, 'AS');
@@ -94,17 +89,16 @@ test('price parsing + formatting', () => {
   assert.equal(hotelPerNight(612, 4), 153);
 });
 
-test('initialSelection pre-selects the cheapest flight and hotel', () => {
-  const sel = initialSelection(flights, hotels);
+test('initialSelection pre-selects the cheapest flight', () => {
+  const sel = initialSelection(flights);
   // Cheapest flight is a tie at 142 (UA, DL) — the first cheapest wins: UA.
   assert.equal(sel.selectedFlightId, 'f-ua');
-  assert.equal(sel.selectedHotelId, 'h-eviva'); // 134.50 < 153
   assert.equal(sel.expandedFlightId, null);
   assert.equal(sel.expandedHotelId, null);
 });
 
 test('selectReducer: selecting expands; re-tapping selected collapses but stays selected; one-expanded-at-a-time', () => {
-  let s: Selection = { selectedFlightId: null, expandedFlightId: null, selectedHotelId: null, expandedHotelId: null };
+  let s: Selection = { selectedFlightId: null, expandedFlightId: null, expandedHotelId: null };
   s = selectReducer(s, { kind: 'flight', id: 'f-as' });
   assert.equal(s.selectedFlightId, 'f-as');
   assert.equal(s.expandedFlightId, 'f-as');     // selecting also expands
@@ -116,8 +110,8 @@ test('selectReducer: selecting expands; re-tapping selected collapses but stays 
   assert.equal(s.expandedFlightId, null);       // re-tap collapses
   // hotels are independent of flights
   s = selectReducer(s, { kind: 'hotel', id: 'h-river' });
-  assert.equal(s.selectedHotelId, 'h-river');
   assert.equal(s.expandedHotelId, 'h-river');
+  assert.equal(selectReducer(s, { kind: 'hotel', id: 'h-river' }).expandedHotelId, null);
   assert.equal(s.selectedFlightId, 'f-ua');     // flight untouched
 });
 
@@ -457,22 +451,6 @@ test('buildChartSeries carries the selected flight forward across a gap day', ()
   assert.deepEqual(points.map((p) => p.selectedFlight), [250, 250, 250]);
 });
 
-test('buildChartSeries matches a selected hotel by stable key', () => {
-  const history = [
-    {
-      created_at: '2026-07-06T06:00:00Z',
-      flight_price: '100',
-      hotel_price: '400',
-      hotel_offers: [{ id: 'h1', name: 'Riverhouse', price: '450' }],
-    } as never,
-  ];
-  const { points } = buildChartSeries(history, 550, 450, {
-    selectedHotelKey: 'riverhouse',
-    nowSelectedHotel: 450,
-  });
-  assert.deepEqual(points.map((p) => p.selectedHotel), [450, 450]);
-});
-
 const priced = (at: string, flight: string | null, hotel: string | null) =>
   ({ created_at: `2025-08-${at}Z`, flight_price: flight, hotel_price: hotel }) as never;
 
@@ -694,9 +672,7 @@ const viewHistory = [
 ] as never[];
 const viewOpts = {
   selectedFlightKey: flightStableKey(viewFlight),
-  selectedHotelKey: hotelStableKey(viewHotel),
   nowSelectedFlight: 290,
-  nowSelectedHotel: 125,
 };
 
 test('buildChartSeries defaults to the total view and pins the full point shape', () => {
@@ -711,7 +687,6 @@ test('buildChartSeries defaults to the total view and pins the full point shape'
       hotel: 120,
       minFlight: 300,
       selectedFlight: 300,
-      selectedHotel: 120,
       provider: null,
     },
     {
@@ -721,7 +696,6 @@ test('buildChartSeries defaults to the total view and pins the full point shape'
       hotel: 130,
       minFlight: 280,
       selectedFlight: 300,
-      selectedHotel: 120,
       provider: null,
     },
     {
@@ -731,7 +705,6 @@ test('buildChartSeries defaults to the total view and pins the full point shape'
       hotel: 125,
       minFlight: 280,
       selectedFlight: 290,
-      selectedHotel: 125,
     },
   ]);
 });
@@ -757,28 +730,22 @@ test('buildChartSeries nowLabel falls back to the cheapest leg without a live se
   assert.equal(buildChartSeries(viewHistory, 415, 125, { view: 'hotel' }).nowLabel, 'Now $125');
 });
 
-test('buildChartSeries Hotel view Now point uses the raw hotel offer price, not per-night x nights', () => {
-  // The newest snapshot's hotel offer is priced 120; a 3-night total would be 360.
-  const opts = { ...viewOpts, nowSelectedHotel: 120, nowCheapestHotel: 120, view: 'hotel' as const };
-  const { points, nowLabel } = buildChartSeries(viewHistory, 700, 360, opts);
-  const now = points[points.length - 1];
-  assert.equal(now.selectedHotel, 120);
-  assert.equal(now.hotel, 120);
-  assert.equal(nowLabel, 'Now $120');
-  // The flight fallback still subtracts the per-stay hotel total, untouched.
-  assert.equal(buildChartSeries([], 700, 360, opts).points[0].minFlight, 340);
+test('buildChartSeries Now point has no hotel price while the picked hotel has none', () => {
+  const { points, nowLabel } = buildChartSeries(viewHistory, null, null, { ...viewOpts, view: 'hotel' });
+  assert.equal(points[points.length - 1].hotel, undefined);
+  assert.equal(nowLabel, null);
 });
 
 test('viewSeriesKeys lists the series each view plots', () => {
   const both = { trackFlights: true, trackHotels: true };
-  assert.deepEqual(viewSeriesKeys('total', both), ['total', 'selectedFlight', 'minFlight', 'selectedHotel', 'hotel']);
+  assert.deepEqual(viewSeriesKeys('total', both), ['total', 'selectedFlight', 'minFlight', 'hotel']);
   assert.deepEqual(viewSeriesKeys('flight', both), ['selectedFlight', 'minFlight']);
-  assert.deepEqual(viewSeriesKeys('hotel', both), ['selectedHotel', 'hotel']);
+  assert.deepEqual(viewSeriesKeys('hotel', both), ['hotel']);
 });
 
 test('viewSeriesKeys drops an untracked leg', () => {
   assert.deepEqual(viewSeriesKeys('flight', { trackFlights: true, trackHotels: false }), ['selectedFlight', 'minFlight']);
-  assert.deepEqual(viewSeriesKeys('hotel', { trackFlights: false, trackHotels: true }), ['selectedHotel', 'hotel']);
+  assert.deepEqual(viewSeriesKeys('hotel', { trackFlights: false, trackHotels: true }), ['hotel']);
   assert.deepEqual(viewSeriesKeys('flight', { trackFlights: false, trackHotels: true }), []);
   assert.deepEqual(viewSeriesKeys('hotel', { trackFlights: true, trackHotels: false }), []);
   assert.deepEqual(viewSeriesKeys('total', { trackFlights: true, trackHotels: false }), ['total', 'selectedFlight', 'minFlight']);

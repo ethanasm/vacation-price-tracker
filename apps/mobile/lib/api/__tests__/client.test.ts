@@ -742,6 +742,25 @@ test('getFeatures GETs /v1/features and returns the body', async () => {
   assert.deepEqual(await client.getFeatures(), { multi_city_trips: true });
 });
 
+test('pickHotel PUTs the hotel key, or null, and unwraps trip detail', async () => {
+  const seen: { url: string; method: string; body: unknown }[] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seen.push({ url: String(url), method: init?.method ?? '', body: JSON.parse(String(init?.body)) });
+      return jsonResponse({ data: { trip: { id: 't1' }, price_history: [] } });
+    },
+  });
+  assert.equal((await client.pickHotel('t1', 'h1:kama')).trip.id, 't1');
+  await client.pickHotel('t1', null);
+  assert.deepEqual(seen, [
+    { url: 'https://api.test/v1/trips/t1/hotel-pick', method: 'PUT', body: { key: 'h1:kama' } },
+    { url: 'https://api.test/v1/trips/t1/hotel-pick', method: 'PUT', body: { key: null } },
+  ]);
+});
+
 test('pickFlight and setLegGrouping PATCH the leg and unwrap trip detail', async () => {
   const seen: { url: string; method: string; body: unknown }[] = [];
   const client = createApiClient({

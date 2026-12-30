@@ -555,6 +555,16 @@
   color: var(--wf-go);
 }
 
+.cheapestTag {
+  display: inline-block;
+  padding: 0 6px;
+  border: 2px solid var(--wf-line);
+  border-radius: var(--wf-radius-tag);
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 .pickTag {
   display: inline-block;
   padding: 2px 8px;
