@@ -405,6 +405,24 @@ that stay. Each snapshot records the nights it priced
 the flight dates, so a trip with its own hotel dates doesn't compare with it. Trip detail
 leaves the hotels of earlier checks for other nights out of `hotel_offers`.
 
+## The verdict
+
+`services/insights.py` is the only place that judges a price and words it. The
+trips list (`TripInsight.verdict`), trip detail (`TripDetail.verdict`), the
+summary and the assistant all show its words, and the clients only pick a color
+and an icon by `action`. It compares the total of the trip's current picks with
+the days that priced the same picks and with Google's usual fares for the route.
+It gives no
+advice when the newest check missed a tracked side, or when the trip is paused or
+past. Under `VERDICT_MIN_DAYS` (14) of history it says so and judges by the usual fares
+if it has them. Bump `INSIGHTS_VERSION` when the words change, since the summary
+is cached.
+
+`POST /v1/chat/messages` takes an optional `trip_id`, the trip whose page the
+chat is on. It is looked up among the user's own trips, and
+`services/trip_chat.py` adds that trip's verdict and what changed this week to
+the prompt.
+
 ## Offers in saved snapshots
 
 `services/offers.py` reads the offers of every snapshot ever saved, so it still

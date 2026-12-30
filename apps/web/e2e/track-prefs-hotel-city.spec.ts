@@ -79,7 +79,6 @@ test.describe("Trip tracking preferences and hotel city", () => {
     await createButton.click();
 
     await expect(page).toHaveURL(/\/trips$/, { timeout: 15_000 });
-    // Scoped to the table: the insights column's card links to the trip too.
     const tripLink = page.getByRole("table").getByRole("link", { name: tripName });
     await expect(tripLink).toBeVisible({ timeout: 10_000 });
   });

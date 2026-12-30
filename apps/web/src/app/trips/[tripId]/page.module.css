@@ -2,16 +2,21 @@
    stacked at compact, pick beside verdict at medium, offers in a right-hand
    column at expanded (500) and wide (540). Tokens and width classes only. */
 
-/* From expanded, the trips layout's <main> is a fixed-height, overflow-hidden
-   column that already sets the side gutters, so the page is its own scroll
-   area; below that the document scrolls. The 4px
-   inline padding keeps focus rings clear of the clip edge. */
+/* The band scrolls away with the page at every width, and the slim bar takes
+   over: below expanded the document scrolls, from there <main> does (it looks
+   for data-scroll="page"). */
 .page {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  margin: 0 -4px;
-  padding: 20px 4px 48px;
+  flex: 1 0 auto;
+  padding: 20px 0 48px;
+}
+
+.content {
+  min-width: 0;
+}
+
+/* Below expanded ChatPanel is a fixed drawer, so the cell has no box. */
+.chatCell {
+  display: contents;
 }
 
 .srOnly {
@@ -766,21 +771,59 @@
 /* Flights can run to 300 rows. The offers column is as tall as the panels on
    its left: size containment keeps its rows out of the grid's row sizing,
    and stretch fills the three rows it spans. When those panels are taller
-   than the page's visible height it stops at that height and stays in view
-   while they scroll. .page has a definite height from 1100 (the trips frame
-   is pinned there), so it can be a size container. */
+   than the window it stops at that height and stays in view, under the slim
+   bar, while they scroll. */
 @media (min-width: 1100px) {
-  .page {
-    container-type: size;
-  }
-
   .offersPanel {
     position: sticky;
-    top: 0;
+    top: 72px;
     align-self: stretch;
     contain: size;
-    max-height: 100cqh;
+    max-height: calc(100dvh - 132px);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+/* ---------- chat: a column that stays while the trip scrolls ---------- */
+
+@media (min-width: 1100px) {
+  .withChat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 20px;
+    align-items: start;
+  }
+
+  .chatCell {
+    position: sticky;
+    top: 72px;
+    display: block;
+    /* Below the band: the message box is in view before any scrolling. */
+    height: max(360px, calc(100dvh - 345px));
+  }
+
+  /* The slim bar has replaced the band, so there is room for more. */
+  :global(body:has([data-slim-bar])) .chatCell {
+    height: calc(100dvh - 132px);
+  }
+}
+
+/* The chat takes the offers column's room, so the trip goes back to two columns. */
+@media (min-width: 1100px) {
+  .withChat .trip {
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "pick verdict"
+      "sides sides"
+      "chart chart"
+      "offers offers";
+  }
+  .withChat .offersPanel {
+    position: static;
+    contain: none;
+    max-height: none;
+    overflow: visible;
   }
 }

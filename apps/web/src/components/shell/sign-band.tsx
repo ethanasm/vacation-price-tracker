@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { AppHeader } from "./app-header";
+import { SlimBar } from "./slim-bar";
 import styles from "./sign-band.module.css";
 
 export interface SignBandProps {
@@ -10,10 +11,12 @@ export interface SignBandProps {
   subtitle?: ReactNode;
   back?: { href: string; label: string };
   actions?: ReactNode;
+  /** Shows one slim line (with `back`) once the page has scrolled past the band. */
+  slim?: { title: ReactNode; aside?: ReactNode };
 }
 
 /** The sign-coloured header band: AppHeader, then the page title row. */
-export function SignBand({ title, kicker, subtitle, back, actions }: Readonly<SignBandProps>) {
+export function SignBand({ title, kicker, subtitle, back, actions, slim }: Readonly<SignBandProps>) {
   return (
     <header className={styles.band}>
       <AppHeader />
@@ -31,6 +34,7 @@ export function SignBand({ title, kicker, subtitle, back, actions }: Readonly<Si
         </div>
         {actions ? <div className={styles.actions}>{actions}</div> : null}
       </div>
+      {slim && back ? <SlimBar back={back} title={slim.title} aside={slim.aside} /> : null}
     </header>
   );
 }

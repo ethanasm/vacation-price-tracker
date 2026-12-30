@@ -392,25 +392,19 @@ describe("A trip with its flights bought", () => {
     expect(screen.queryByText("No flight offers available")).not.toBeInTheDocument();
   });
 
-  it("shows the route-insights line while flights are tracked", async () => {
-    getDetails.mockResolvedValue(TRACKING_BOTH);
-    await renderPage();
-    expect(screen.getByTestId("route-line")).toBeInTheDocument();
-  });
-
-  it("hides the route-insights line once flights are bought", async () => {
-    getDetails.mockResolvedValue(FLIGHTS_GONE);
-    await renderPage();
-    expect(screen.queryByTestId("route-line")).not.toBeInTheDocument();
-  });
-
-  it("names the hotel, not the pair, in the verdict once flights are bought", async () => {
-    getDetails.mockResolvedValue(FLIGHTS_GONE);
+  it("shows the API's verdict, naming only the side left", async () => {
+    const left = JSON.parse(JSON.stringify(FLIGHTS_GONE));
+    left.data.trip.verdict = {
+      kind: "trip", action: "good_price", chip: "Good price", line: "$12 above its low of $526",
+      detail: null, current: "538.00", low: "526.00", high: "610.00", since: "2026-07-10T12:00:00Z", points: [],
+    };
+    getDetails.mockResolvedValue(left);
     await renderPage();
     const strip = screen.getByTestId("pair-verdict-strip");
-    expect(strip).toHaveAccessibleName("Hotel price verdict");
-    expect(strip).toHaveTextContent("Hotel range from your tracking");
-    expect(strip).not.toHaveTextContent(/pair/i);
+    expect(strip).toHaveTextContent("Good price");
+    expect(strip).toHaveTextContent("$12 above its low of $526");
+    expect(strip).toHaveTextContent("Eviva");
+    expect(strip).not.toHaveTextContent(/UA508|Your flight/);
   });
 
   it("marks the purchase on the chart", async () => {

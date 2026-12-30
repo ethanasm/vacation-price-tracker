@@ -34,7 +34,7 @@ tags:
 # the bare row testID — Maestro matches the first one.
 - assertVisible:
     id: "trips-list"
-# The insights section is the list's header, so the first trip card can sit
+# The summary is the list's header, so the first trip card can sit
 # below the fold: scroll to it first.
 - scrollUntilVisible:
     element:

@@ -53,7 +53,7 @@ async def test_insights_lists_only_the_callers_cards(client, test_session, redis
     flights = c["flights"]
     assert flights["kind"] == "flight"
     assert flights["chip"] == "Still learning"
-    assert flights["line"] == "Tracking for 2 days"
+    assert flights["line"] == "Lowest so far, only 2 days tracked"
     assert [p["price"] for p in flights["points"]] == [420.0, 400.0]
     assert flights["points"][0]["day"] == (now - timedelta(days=1)).date().isoformat()
     assert flights["spark_label"].startswith("Cheapest flights, last 2 days")

@@ -1293,13 +1293,8 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const deleteButton = screen
-        .getAllByRole("button")
-        .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null);
-
-      if (deleteButton) {
-        await user.click(deleteButton);
-      }
+      await user.click(screen.getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
         expect(screen.getByText("Delete this trip?")).toBeInTheDocument();
@@ -1321,13 +1316,8 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const deleteButton = screen
-        .getAllByRole("button")
-        .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null);
-
-      if (deleteButton) {
-        await user.click(deleteButton);
-      }
+      await user.click(screen.getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
         expect(screen.getByText("Delete this trip?")).toBeInTheDocument();
@@ -1353,13 +1343,8 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const deleteButton = screen
-        .getAllByRole("button")
-        .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null);
-
-      if (deleteButton) {
-        await user.click(deleteButton);
-      }
+      await user.click(screen.getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
         expect(screen.getByText("Delete this trip?")).toBeInTheDocument();
@@ -1390,11 +1375,8 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const deleteButton = screen
-        .getAllByRole("button")
-        .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null);
-
-      if (deleteButton) await user.click(deleteButton);
+      await user.click(screen.getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
         expect(screen.getByText("Delete this trip?")).toBeInTheDocument();
@@ -1421,11 +1403,8 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const deleteButton = screen
-        .getAllByRole("button")
-        .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null);
-
-      if (deleteButton) await user.click(deleteButton);
+      await user.click(screen.getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
         expect(screen.getByText("Delete this trip?")).toBeInTheDocument();
@@ -1450,11 +1429,8 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const deleteButton = screen
-        .getAllByRole("button")
-        .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null);
-
-      if (deleteButton) await user.click(deleteButton);
+      await user.click(screen.getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
         expect(screen.getByText("Delete this trip?")).toBeInTheDocument();
@@ -1486,11 +1462,8 @@ describe("TripDetailPage", () => {
         expect(screen.getByText("Test Vacation")).toBeInTheDocument();
       });
 
-      const deleteButton = screen
-        .getAllByRole("button")
-        .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null);
-
-      if (deleteButton) await user.click(deleteButton);
+      await user.click(screen.getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete trip" }));
 
       await waitFor(() => {
         expect(screen.getByText("Delete this trip?")).toBeInTheDocument();

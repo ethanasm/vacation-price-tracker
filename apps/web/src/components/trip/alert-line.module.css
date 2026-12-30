@@ -45,7 +45,9 @@
 
 .link {
   flex: none;
-  min-height: 24px;
+  /* A 44px target that takes the room of its text. */
+  min-height: 44px;
+  margin: -10px 0;
   font-size: 14px;
   font-weight: 700;
   text-decoration: underline;

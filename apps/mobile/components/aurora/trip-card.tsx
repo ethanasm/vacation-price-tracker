@@ -4,12 +4,13 @@ import { Check, Plane } from '@/lib/icons';
 import { StatusChip, type ChipKind } from './status-chip';
 import { Button } from './button';
 import { Pictogram } from './pictogram';
-import { TripInsightRows } from './trip-insight-card';
+import { TripVerdict } from './trip-verdict';
 import { useTheme } from '@/lib/theme';
 import { alertListLine, alertPrices } from '@/lib/alert-line';
 import { formatMoneyString, isRefreshStale, parsePrice } from '@/lib/aurora';
 import { routeLine } from '@/lib/leg-board';
-import type { TripInsight, TripSummary } from '@/lib/api/client';
+import type { TripSummary } from '@/lib/api/client';
+import type { SideInsight } from '@/lib/insights';
 import type { TripRowLayout } from '@/lib/layout/trips-layout';
 import { bookedCardTotal, nothingLeftToTrack, orderedPurchases, purchaseChipLabel } from '@/lib/purchases';
 
@@ -53,8 +54,8 @@ function statusChip(trip: TripSummary): ChipKind | null {
  * nothing is left to track, else the formatted total, else "—"; a bought
  * side gets a `Flights bought` / `Hotel booked` chip.
  *
- * `insight` (stacked only) puts the trip's insight reads under the row, so a
- * phone shows one card per trip instead of an insight card and a trip row.
+ * `verdict` goes under the row at every width, in the words the trip page
+ * shows.
  */
 export function TripCard({
   trip,
@@ -62,7 +63,7 @@ export function TripCard({
   onLongPress,
   onActions,
   layout = 'stacked',
-  insight,
+  verdict,
   multiCity = false,
 }: {
   trip: TripSummary;
@@ -71,8 +72,8 @@ export function TripCard({
   /** Opens the trip action sheet. Without it there is no Actions button. */
   onActions?: () => void;
   layout?: TripRowLayout;
-  /** The trip's insight, shown under the stacked row. */
-  insight?: TripInsight | null;
+  /** The trip's verdict, shown under the row. */
+  verdict?: SideInsight | null;
   /** Multi-city trips are on: the codes become the legs' airports in order. */
   multiCity?: boolean;
 }): React.JSX.Element {
@@ -205,24 +206,21 @@ export function TripCard({
     <View
       style={[
         styles.card,
-        line ? styles.cardLine : null,
         { backgroundColor: c.surface, borderColor: c.line, borderRadius: tokens.radius.panel },
       ]}
     >
       {line ? (
-        <>
+        <View style={styles.cardLine}>
           {press}
           {actions}
-        </>
+        </View>
       ) : (
-        <>
-          <View>
-            {press}
-            {actions ? <View style={styles.actionsStacked}>{actions}</View> : null}
-          </View>
-          {insight ? <TripInsightRows insight={insight} onPress={onPress} /> : null}
-        </>
+        <View>
+          {press}
+          {actions ? <View style={styles.actionsStacked}>{actions}</View> : null}
+        </View>
       )}
+      {verdict ? <TripVerdict verdict={verdict} tripId={trip.id} onPress={onPress} /> : null}
     </View>
   );
 }

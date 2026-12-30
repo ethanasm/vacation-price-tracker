@@ -8,10 +8,11 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { RefreshCw } from "lucide-react";
+import { MessageSquare, RefreshCw } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { WIDTH_CLASS } from "../../lib/width-class";
 import { Button } from "../ui/button";
+import { EmptyState } from "../ui/empty-state";
 import { Panel } from "../ui/panel";
 import { useChatContext } from "../../lib/chat-provider";
 import { formatDailyLimit } from "../../lib/limits";
@@ -23,6 +24,8 @@ interface ChatPanelProps {
   className?: string;
   onClose?: () => void;
   showCloseButton?: boolean;
+  /** Questions to start with, shown until the first message. A trip page's are about that trip. */
+  prompts?: readonly string[];
 }
 
 /** Below the expanded width class the panel is a drawer over a scrim. */
@@ -61,6 +64,7 @@ export function ChatPanel({
   className,
   onClose,
   showCloseButton = false,
+  prompts,
 }: ChatPanelProps) {
   const {
     messages,
@@ -76,7 +80,7 @@ export function ChatPanel({
   } = useChatContext();
 
   const panelRef = useRef<HTMLElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
   const prevMessageCountRef = useRef(0);
   const wasDrawerOpenRef = useRef(false);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -85,8 +89,10 @@ export function ChatPanel({
   // Auto-scroll to bottom when message count changes
   useLayoutEffect(() => {
     const currentCount = messages.length;
-    if (currentCount !== prevMessageCountRef.current && messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+    if (currentCount !== prevMessageCountRef.current && messageListRef.current) {
+      // The list alone: scrollIntoView would move the page behind it too.
+      const list = messageListRef.current;
+      list.scrollTo?.({ top: list.scrollHeight, behavior: "smooth" });
       prevMessageCountRef.current = currentCount;
     }
   });
@@ -225,8 +231,31 @@ export function ChatPanel({
 
         <Panel as="div" className="flex min-h-0 flex-1 flex-col px-3.5 pb-3.5 pt-2">
           {/* Messages */}
-          <div className="min-h-0 flex-1 overflow-y-auto py-2.5">
-            <ChatMessageList messages={messages} pendingUpdateIds={pendingRefreshIds} />
+          <div ref={messageListRef} className="min-h-0 flex-1 overflow-y-auto py-2.5">
+            {messages.length === 0 && prompts ? (
+              <EmptyState
+                icon={MessageSquare}
+                title="Ask about this trip"
+                body="I can see its prices and what they did this week."
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {prompts.map((prompt) => (
+                      <Button
+                        key={prompt}
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void sendMessage(prompt)}
+                        disabled={isLoading || Boolean(dailyLimit)}
+                      >
+                        {prompt}
+                      </Button>
+                    ))}
+                  </div>
+                }
+              />
+            ) : (
+              <ChatMessageList messages={messages} pendingUpdateIds={pendingRefreshIds} />
+            )}
 
             {/* Error state */}
             {error && (
@@ -260,9 +289,6 @@ export function ChatPanel({
                 <p className="mt-0.5">{formatDailyLimit(dailyLimit)}</p>
               </div>
             )}
-
-            {/* Scroll anchor */}
-            <div ref={messagesEndRef} aria-hidden="true" />
           </div>
 
           {/* Input */}
@@ -270,7 +296,7 @@ export function ChatPanel({
             onSend={handleSend}
             isLoading={isLoading}
             disabled={Boolean(dailyLimit)}
-            placeholder={dailyLimit ? "Daily limit reached" : "Ask me to track a trip..."}
+            placeholder={dailyLimit ? "Daily limit reached" : prompts ? "Ask about this trip..." : "Ask me to track a trip..."}
           />
           <small className="mt-2 text-center text-[13px] text-[var(--wf-muted)]">
             Powered by Groq

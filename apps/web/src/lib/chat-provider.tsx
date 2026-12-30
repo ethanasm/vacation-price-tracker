@@ -53,6 +53,8 @@ export interface ChatProviderProps {
   children: ReactNode;
   api?: string;
   threadId?: string;
+  /** The trip whose page the chat is on. */
+  tripId?: string;
   onError?: (error: Error) => void;
   onToolCall?: (toolCall: ToolCall) => void;
   onToolResult?: (result: ToolResult) => void;
@@ -70,6 +72,7 @@ export function ChatProvider({
   children,
   api = "/api/chat",
   threadId: initialThreadId,
+  tripId,
   onError,
   onToolCall,
   onToolResult,
@@ -110,12 +113,13 @@ export function ChatProvider({
     () => ({
       api,
       threadId: initialThreadId,
+      tripId,
       onError,
       onToolCall,
       onToolResult,
       onElicitation: handleElicitation,
     }),
-    [api, initialThreadId, onError, onToolCall, onToolResult, handleElicitation]
+    [api, initialThreadId, tripId, onError, onToolCall, onToolResult, handleElicitation]
   );
 
   const chat = useChat(options);

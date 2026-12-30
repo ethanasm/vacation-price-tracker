@@ -35,6 +35,7 @@ class ChatRequest(BaseModel):
         message: The user's message content.
         thread_id: Optional conversation thread ID. If not provided,
                   a new conversation will be created.
+        trip_id: The trip whose page the message was sent from, if any.
     """
 
     message: str = Field(
@@ -46,6 +47,10 @@ class ChatRequest(BaseModel):
     thread_id: uuid.UUID | None = Field(
         default=None,
         description="Conversation thread ID. If not provided, creates a new conversation.",
+    )
+    trip_id: uuid.UUID | None = Field(
+        default=None,
+        description="The trip whose page the message was sent from. The assistant then knows its verdict and prices.",
     )
 
 

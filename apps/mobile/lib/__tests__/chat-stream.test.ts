@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSseChunk, type SseState } from '../chat-stream';
+import { initSseState, parseSseChunk, type SseState } from '../chat-stream';
 
 test('accumulates assistant text across chunks and surfaces tool-call events (real API shape)', () => {
   // The API streams ChatChunk JSON: text is {"type":"content","content":"…"},
@@ -143,4 +143,25 @@ test('reports the trip a successful create_trip made, and only that', () => {
   state = parseSseChunk(state, result('create_trip', true, 't2'));
   assert.equal(state.createdTripId, 't2');
   assert.equal(state.text, '');
+});
+
+test('reports the price check a refresh tool started', () => {
+  const ran = (name: string, result: object, success = true): string | undefined =>
+    parseSseChunk(
+      initSseState(),
+      `data: ${JSON.stringify({ type: 'tool_result', tool_result: { tool_call_id: 'c', name, result, success } })}\n\n`,
+    ).priceCheckId;
+  assert.equal(ran('refresh_trip_prices', { trip_id: 't1' }), 'price-check-t1');
+  assert.equal(ran('refresh_trip_prices', { trip_id: 't1' }, false), undefined);
+  assert.equal(ran('refresh_trip_prices', {}), undefined);
+  assert.equal(ran('refresh_all_trip_prices', { workflow_id: 'refresh-u1' }), 'refresh-u1');
+  assert.equal(ran('refresh_all_trip_prices', {}), undefined);
+});
+
+test('reports the trip a successful delete_trip deleted, and only that', () => {
+  const result = (success: boolean): string =>
+    `data: {"type":"tool_result","tool_result":{"tool_call_id":"c","name":"delete_trip","result":{"trip_id":"t1"},"success":${success}}}\n\n`;
+  const start: SseState = { buffer: '', text: '', toolCalls: [], done: false };
+  assert.equal(parseSseChunk(start, result(false)).deletedTripId, undefined);
+  assert.equal(parseSseChunk(start, result(true)).deletedTripId, 't1');
 });

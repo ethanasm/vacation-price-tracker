@@ -26,8 +26,9 @@ jest.mock("../../../lib/api", () => ({
 const mockFetch = jest.fn();
 global.fetch = mockFetch;
 
-// Mock scrollIntoView as jsdom doesn't support it
-Element.prototype.scrollIntoView = jest.fn();
+// jsdom has no scrollTo
+const mockScrollTo = jest.fn();
+Element.prototype.scrollTo = mockScrollTo;
 
 // Helper to create mock SSE stream
 function createMockSSEStream(
@@ -72,6 +73,15 @@ describe("ChatPanel", () => {
     jest.clearAllMocks();
     // Default mock for conversations list
     mockListConversations.mockResolvedValue({ data: [] });
+  });
+
+  it("follows a new message by scrolling its own list, never the page behind it", async () => {
+    mockFetch.mockResolvedValueOnce(createMockSSEStream([{ type: "content", content: "Hello there" }]));
+    renderWithProvider(<ChatPanel />);
+    await userEvent.type(screen.getByRole("textbox"), "Hi{Enter}");
+    await screen.findByText("Hello there");
+    expect(mockScrollTo).toHaveBeenCalled();
+    expect(mockScrollTo.mock.contexts[0]).toHaveClass("overflow-y-auto");
   });
 
   describe("rendering", () => {

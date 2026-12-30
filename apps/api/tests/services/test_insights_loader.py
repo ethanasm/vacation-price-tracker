@@ -528,9 +528,9 @@ async def test_card_reads_each_side_and_headlines_the_cheapest_total(test_sessio
     assert c.paid_total is None
     assert (c.name, c.origin_airport, c.destination_code, c.depart_date) == ("Maui", "SFO", "HNL", DEPART)
     assert c.flights.kind == "flight"
-    assert c.flights.action == "buy_now"
-    assert c.flights.chip == "Buy now"
-    assert c.flights.line == "Lowest in 5 days"
+    assert c.flights.action == "typical"
+    assert c.flights.chip == "Usual price"
+    assert c.flights.line == "Within the usual $320 to $450"
     assert c.flights.current == D(360)
     assert c.flights.route.price_level == "high"
     assert c.flights.route.typical_low == 320
@@ -540,6 +540,9 @@ async def test_card_reads_each_side_and_headlines_the_cheapest_total(test_sessio
     assert c.hotels.kind == "hotel"
     assert c.hotels.current == D(210)
     assert c.hotels.route is None
+    # The one verdict: the total, with the flights named because the range is theirs.
+    assert (c.verdict.kind, c.verdict.current, c.verdict.low, c.verdict.high) == ("trip", D(570), D(570), D(650))
+    assert (c.verdict.chip, c.verdict.line) == ("Usual price", "Flights are within the usual $320 to $450")
 
 
 async def test_trip_with_no_checks_yet(test_session, redis):
@@ -631,7 +634,7 @@ async def test_removed_cheapest_hotel_sets_neither_current_nor_low(test_session,
 
     assert c.hotels.current == D(280)
     assert c.hotels.low == D(200)
-    assert c.hotels.line == "$80 above the Jan 1 low of $200"
+    assert c.hotels.line == "$80 above its low so far, only 5 days tracked"
     assert c.cheapest_now == D(680)
 
 
@@ -648,7 +651,7 @@ async def test_date_edit_starts_each_side_at_the_new_search(test_session, redis)
 
     assert c.flights.low == D(400)
     assert c.flights.counted_days == 3
-    assert c.flights.line == "Tracking for 3 days"
+    assert c.flights.line == "Lowest so far, only 3 days tracked"
     assert [p.price for p in c.flights.points] == [420.0, 410.0, 400.0]
     assert c.hotels.low == D(300)
     assert c.hotels.counted_days == 3
@@ -663,7 +666,7 @@ async def test_route_band_is_read_only_from_the_flights_run(test_session, redis)
     c = card(await build(test_session, me), trip)
 
     assert c.flights.route is None
-    assert c.flights.line == "Tracking for 1 day"
+    assert c.flights.line == "Lowest so far, only 1 day tracked"
 
 
 async def test_route_band_from_the_run_is_shown(test_session, redis):
@@ -676,7 +679,7 @@ async def test_route_band_from_the_run_is_shown(test_session, redis):
 
     assert c.flights.route.price_level == "low"
     assert c.flights.action == "good_price"
-    assert c.flights.line == "Route fares are low right now"
+    assert c.flights.line == "Below the usual $320 to $450"
 
 
 async def test_route_band_hidden_when_flights_are_bought(test_session, redis):
@@ -1066,4 +1069,92 @@ async def test_a_picked_hotel_is_named_and_its_missing_price_leaves_no_total(tes
     facts, _ = summary_facts(response, NOW.date())
     hotel = facts["trips"][0]["hotel"]
     assert hotel["read"] == "Not in the last check" and "now" not in hotel
-    assert fallback_summary(response) == "Good prices now: Maui flights."
+    assert fallback_summary(response) == "Nothing is at a good price right now."
+    assert (c.verdict.chip, c.verdict.line, c.verdict.current) == (None, "Your hotel wasn't in the last check", None)
+    assert c.verdict.detail == "Last total $620, Jan 5"
+
+
+async def test_the_trip_verdict_follows_only_the_sides_still_tracked(test_session, redis):
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await daily(test_session, trip, [400] * 13 + [300], [200] * 14, route=ROUTE_LOW)
+
+    verdict = card(await build(test_session, me), trip).verdict
+    assert (verdict.chip, verdict.current) == ("Buy now", D(500))
+    assert verdict.line == "Lowest in 14 days, and flights are below the usual $320 to $450"
+    assert verdict.since == NOW - timedelta(days=13, hours=1)
+
+    await buy(test_session, trip, "flight")
+    verdict = card(await build(test_session, me), trip).verdict
+    # The hotel alone: no word about flights, and no Google range.
+    assert (verdict.current, verdict.line, verdict.route) == (D(200), "Lowest in 14 days", None)
+
+    await buy(test_session, trip, "hotel")
+    assert card(await build(test_session, me), trip).verdict is None
+
+
+async def test_a_check_without_a_side_is_not_a_total(test_session, redis):
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await daily(test_session, trip, [400, 390, None], [250, 240, 230])
+
+    verdict = card(await build(test_session, me), trip).verdict
+    # The newest check has no fare: no price now, and never the hotel alone.
+    assert (verdict.current, verdict.low, verdict.counted_days) == (None, D(630), 2)
+    assert verdict.line == "No flight price in the last check"
+
+
+@pytest.mark.parametrize(
+    ("flight", "hotel", "line"),
+    [
+        (None, 200, "No flight price in the last check"),
+        (300, None, "No hotel price in the last check"),
+        (None, None, "No prices in the last check"),
+    ],
+)
+async def test_checks_that_miss_a_side_take_the_advice_back(test_session, redis, flight, hotel, line):
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await daily(test_session, trip, [400] * 13 + [300] + [flight] * 4, [200] * 14 + [hotel] * 4)
+
+    c = card(await build(test_session, me), trip)
+    assert (c.verdict.action, c.verdict.chip, c.verdict.line) == ("learning", None, line)
+    assert (c.verdict.current, c.verdict.detail) == (None, "Last total $500, Jan 1")
+    assert (c.headline, c.cheapest_now) == (line, None)
+
+
+@pytest.mark.parametrize(
+    ("status", "days", "line"),
+    [
+        (TripStatus.PAUSED, 0, "Tracking is paused"),
+        (TripStatus.ERROR, 0, "The last check couldn't start"),
+        (TripStatus.ACTIVE, 400, "The departure date has passed"),
+    ],
+)
+async def test_a_trip_the_list_leaves_out_gets_no_advice_on_its_page(test_session, redis, status, days, line):
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, status=status)
+    await daily(test_session, trip, [400] * 13 + [300], [200] * 14)
+    now = NOW + timedelta(days=days)
+
+    assert (await build(test_session, me, now=now)).trips == []
+    [c] = await insights_loader.insight_cards(test_session, [trip], now=now)
+    assert (c.verdict.chip, c.verdict.line, c.verdict.current) == (None, line, None)
+    assert c.verdict.detail == "Last total $500, Jan 5"
+    assert {c.flights.chip, c.hotels.chip} == {None}
+
+
+async def test_a_paused_multi_city_flight_leaves_the_hotel_to_be_judged(test_session, redis):
+    from app.core.feature_flags import FeatureFlags, set_feature_flag
+    from app.services.trip_legs import LegSpec, ensure_trip_legs, sync_legs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await ensure_trip_legs(test_session, trip)
+    await sync_legs(test_session, trip, [LegSpec("SFO", "HNL", DEPART), LegSpec("OGG", "SFO", RETURN)])
+    await test_session.commit()
+    await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
+    await daily(test_session, trip, [None] * 14, [250] * 13 + [200])
+
+    verdict = card(await build(test_session, me), trip).verdict
+    assert (verdict.chip, verdict.line, verdict.current) == ("Buy now", "Lowest in 14 days", D(200))

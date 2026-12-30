@@ -625,6 +625,45 @@ class TestSendMessageEndpoint:
         assert captured["trip_purchases"] == purchases
         assert captured["trip_routes"] == {"trip-1": "SFO → BER → MUC → SFO"}
 
+    @pytest.mark.parametrize("mine", [True, False])
+    def test_send_message_from_a_trip_page(self, chat_app, mock_user, mine):
+        """The open trip's facts reach the prompt, for the user's own trip only."""
+        from types import SimpleNamespace
+
+        from app.db.deps import get_db
+        from app.services.chat import chat_service
+
+        mock_db = make_mock_db_session()
+        user_result = MagicMock()
+        user_result.scalars.return_value.first.return_value = mock_user
+        mock_db.execute = AsyncMock(return_value=user_result)
+
+        async def override_db():
+            yield mock_db
+
+        chat_app.dependency_overrides[get_db] = override_db
+        captured: dict = {}
+
+        async def mock_send_message(*args, **kwargs):
+            captured.update(kwargs)
+            yield ChatChunk.done_chunk(thread_id=uuid.uuid4())
+
+        trip = SimpleNamespace(id=uuid.uuid4())
+        asked = trip.id if mine else uuid.uuid4()
+        with (
+            patch.object(chat_service, "send_message", mock_send_message),
+            patch(
+                "app.routers.chat._get_user_trips_for_context",
+                new_callable=AsyncMock,
+                return_value=([trip], {}, {}, {}),
+            ),
+            patch("app.routers.chat.trip_focus", new_callable=AsyncMock, return_value="FOCUS") as focus,
+        ):
+            TestClient(chat_app).post("/v1/chat/messages", json={"message": "Should I book now?", "trip_id": str(asked)})
+
+        assert captured["trip_focus"] == ("FOCUS" if mine else None)
+        assert focus.await_count == (1 if mine else 0)
+
     def test_send_message_with_thread_id(self, chat_app, mock_user):
         """Test sending message with existing thread_id."""
         from app.db.deps import get_db

@@ -1,9 +1,9 @@
 /**
  * Pure helpers for the home insights section (web twin: apps/web/src/lib/insights.ts).
  *
- * The API writes every card string (chip, line, detail, headline, spark
- * label); the clients keep only the static chrome copy below, the side
- * labels, the chip tones and the sparkline geometry.
+ * The API writes every string of a verdict (chip, line, detail, spark label);
+ * the clients keep only the static chrome copy below, the chip tones and the
+ * sparkline geometry.
  */
 import type { components } from '@/lib/api/types';
 import { ApiError } from '@/lib/api/errors';
@@ -11,7 +11,6 @@ import { logClientEvent } from '@/lib/telemetry';
 
 export type SideInsight = components['schemas']['SideInsight'];
 export type SideAction = SideInsight['action'];
-export type SideKind = SideInsight['kind'];
 export type InsightsResponse = components['schemas']['InsightsResponse'];
 export type TripInsight = components['schemas']['TripInsight'];
 export type InsightsSource = components['schemas']['InsightsSummary']['source'];
@@ -23,7 +22,6 @@ export interface SparkInput {
 
 export type InsightTone = 'good' | 'warn' | 'neutral';
 
-export const INSIGHTS_HEADING = 'Insights';
 export const INSIGHTS_FOOTNOTE =
   "Reads come from your own price history and Google's route fares. They describe the trend, not a forecast.";
 export const INSIGHTS_ERROR = "Couldn't load insights.";
@@ -43,27 +41,8 @@ export function actionTone(action: SideAction): InsightTone {
   }
 }
 
-/** Row label. "Cheapest" unless it is the hotel you picked. */
-export function sideLabel(kind: SideKind, picked = false): string {
-  if (picked) return 'Your hotel';
-  return kind === 'flight' ? 'Cheapest flights' : 'Cheapest hotel';
-}
-
 export function summaryKicker(source: InsightsSource): string {
   return source === 'ai' ? 'AI summary' : 'Summary';
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function shortDate(iso: string): string {
-  const [, mo, dom] = iso.split('-');
-  const month = MONTHS[Number.parseInt(mo, 10) - 1];
-  return month && dom ? `${month} ${Number.parseInt(dom, 10)}` : iso;
-}
-
-/** `Mar 3 – Mar 10`, or `Mar 3` for a one-way trip. */
-export function insightDates(depart: string, ret: string | null | undefined): string {
-  return ret ? `${shortDate(depart)} – ${shortDate(ret)}` : shortDate(depart);
 }
 
 const round = (n: number): number => Math.round(n * 100) / 100;
@@ -104,35 +83,16 @@ export function sparklinePath(points: readonly SparkInput[], width: number, heig
   return sparklineGeometry(points, width, height, pad)?.path ?? '';
 }
 
-type LabelSide = Pick<SideInsight, 'kind' | 'picked' | 'chip' | 'line' | 'detail' | 'spark_label'>;
-type LabelCard = Pick<TripInsight, 'name' | 'depart_date' | 'return_date' | 'headline'> & {
-  flights: LabelSide | null;
-  hotels: LabelSide | null;
-};
-
-const sentence = (s: string): string => s.replace(/[.\s]+$/, '');
-
-/**
- * The whole card as one screen-reader label. The card is a single pressable,
- * which reads as one element (and hides the sparkline's own label on iOS), so
- * the label carries everything: name, dates, headline, then per side its row
- * label and chip, line, detail and the sparkline description.
- */
-export function insightCardLabel(card: LabelCard): string {
-  const parts = [`${card.name}, ${insightDates(card.depart_date, card.return_date)}`, card.headline];
-  for (const side of [card.flights, card.hotels]) {
-    if (!side) continue;
-    const label = sideLabel(side.kind, side.picked);
-    if (side.chip) parts.push(`${label}: ${side.chip}`, side.line);
-    else parts.push(`${label}: ${side.line}`);
-    if (side.detail) parts.push(side.detail);
-    if (side.spark_label) parts.push(side.spark_label);
-  }
-  return `${parts.map(sentence).join('. ')}.`;
+/** A verdict as one screen-reader label: its card reads as one element, sparkline included. */
+export function verdictSpoken(
+  verdict: Pick<SideInsight, 'chip' | 'line' | 'detail' | 'spark_label'>,
+): string {
+  const parts = [verdict.chip, verdict.line, verdict.detail, verdict.spark_label];
+  return `${parts.flatMap((part) => (part ? [part.replace(/[.\s]+$/, '')] : [])).join('. ')}.`;
 }
 
 /**
- * Whether the section shows at all. With no cards (every trip paused or past)
+ * Whether the section shows at all. With none (every trip paused or past)
  * there is no heading, no summary request and no summary: a summary of
  * nothing would only say "Nothing is at a good price right now."
  */
@@ -140,9 +100,9 @@ export function hasInsightCards(data: InsightsResponse | undefined): boolean {
   return (data?.trips.length ?? 0) > 0;
 }
 
-/** Each trip's insight by trip id, for the phone's trip rows. */
-export function insightsByTrip(data: InsightsResponse | undefined): Map<string, TripInsight> {
-  return new Map((data?.trips ?? []).map((trip) => [trip.trip_id, trip]));
+/** Each trip's verdict by trip id, for its card. A trip with nothing left to track has none. */
+export function verdictsByTrip(data: InsightsResponse | undefined): Map<string, SideInsight> {
+  return new Map((data?.trips ?? []).flatMap((trip) => (trip.verdict ? [[trip.trip_id, trip.verdict] as const] : [])));
 }
 
 /** Reports a failed cards load: the event, a fixed message and the HTTP status, nothing else. */

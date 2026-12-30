@@ -228,9 +228,11 @@ function collectFindings(checks: { overflow: boolean; controls: boolean }): RawF
   }
 
   // From 1100 the trip flights column ends where the panels on its left end,
-  // or at the page's visible height when they are taller.
+  // or at the page's visible height, less the slim bar it sticks under, when
+  // they are taller. With the chat open it sits below them instead.
   const offers = document.querySelector('section[aria-label="Offers"]');
-  if (offers && window.innerWidth >= 1100 && offers.parentElement) {
+  const offersStyle = offers ? getComputedStyle(offers) : null;
+  if (offers && offersStyle?.position === "sticky" && window.innerWidth >= 1100 && offers.parentElement) {
     const left = Array.from(offers.parentElement.children).filter((el) => el !== offers);
     let page: Element | null = offers.parentElement;
     while (page && getComputedStyle(page).overflowY !== "auto") page = page.parentElement;
@@ -242,7 +244,11 @@ function collectFindings(checks: { overflow: boolean; controls: boolean }): RawF
       const rect = offers.getBoundingClientRect();
       const leftBottom = Math.max(...left.map((el) => el.getBoundingClientRect().bottom));
       const style = getComputedStyle(page);
-      const cap = page.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+      const cap =
+        page.clientHeight -
+        Number.parseFloat(style.paddingTop) -
+        Number.parseFloat(style.paddingBottom) -
+        Number.parseFloat(offersStyle.top);
       const expected = Math.min(leftBottom - rect.top, cap);
       if (Math.abs(rect.height - expected) > 1) {
         findings.push({
@@ -461,7 +467,7 @@ for (const route of AUDIT_ROUTES) {
     }
 
     // Chat open at 1100 and 1400: the chat column takes the most width from the
-    // trip list (636px at 1400 with insights). Overflow and layout only.
+    // trip list and the trip page. Overflow and layout only.
     if (fixture.session) {
       for (const width of [1100, 1400]) {
         const chatContext = await newAuditContext(browser, {
@@ -471,7 +477,9 @@ for (const route of AUDIT_ROUTES) {
           baseURL: base,
         });
         await chatContext.addInitScript(() => {
+          // The home page and the trip page remember it apart.
           sessionStorage.setItem("vacation-tracker-chat-expanded", "true");
+          sessionStorage.setItem("vacation-tracker-trip-chat-expanded", "true");
         });
         try {
           const page = await chatContext.newPage();

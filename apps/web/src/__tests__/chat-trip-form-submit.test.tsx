@@ -12,7 +12,7 @@ jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }))
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() },
 }));
-jest.mock("../components/insights/insights-column", () => ({ InsightsColumn: () => null }));
+jest.mock("../components/insights/insights-summary", () => ({ InsightsSummary: () => null }));
 jest.mock("../components/chat/chat-panel", () => ({ ChatPanel: () => null }));
 jest.mock("../hooks/use-sse", () => ({ useSSE: () => ({ isConnected: true, priceUpdates: [], error: null }) }));
 
