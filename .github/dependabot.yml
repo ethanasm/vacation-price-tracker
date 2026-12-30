@@ -135,12 +135,11 @@ updates:
       - dependency-name: "react-native-screens"
       - dependency-name: "react-native-gesture-handler"
       - dependency-name: "react-native-safe-area-context"
-      # RevenueCat 12 installs on iPhone only through Swift Package Manager, which is
-      # a preview in Expo SDK 58. Our builds use CocoaPods, and version 12's pod
-      # (PurchasesHybridCommon 22) was never published there. Move to 12 with an Expo
-      # SDK that builds with Swift Package Manager by default.
+      # Stays on exactly 11.1.1. Every release asks CocoaPods for its own version of
+      # PurchasesHybridCommon, and CocoaPods takes no new ones since December 2026:
+      # 20.16.0, for 11.1.1, is the last. Move on once our iPhone builds use Swift
+      # Package Manager (a preview in Expo SDK 58).
       - dependency-name: "react-native-purchases"
-        update-types: ["version-update:semver-major"]
       # react-native-web 0.22 dropped dist/cjs, which the SDK-58 pin of
       # react-native-reanimated (4.7.1) imports, so the mobile web export fails
       # (PR #454). Patches are fine; minors move with the Expo SDK upgrade.

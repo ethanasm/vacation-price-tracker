@@ -79,9 +79,9 @@ no account, `useAuth().asking` is set and the sign-in screen asks before one is 
   (`expo.autolinking` in `package.json`). The store is also null without
   `EXPO_PUBLIC_REVENUECAT_IOS_KEY`, and on an installed app from before the SDK was
   added, which an over-the-air update still reaches. Keep that check.
-- `react-native-purchases` stays on version 11. Version 12 can't be installed with
-  CocoaPods, which Expo SDK 58 builds with. No check here builds for iPhone, so CI would
-  not notice.
+- `react-native-purchases` stays on exactly 11.1.1, the last release whose iPhone part
+  is on CocoaPods, which Expo SDK 58 builds with. No check here builds for iPhone, so CI
+  would not notice a newer one failing.
 - The phone never decides who gets in. After a purchase or restore, `lib/subscribe.ts`
   asks the server to read RevenueCat (`POST /v1/billing/refresh`).
 - RevenueCat learns who someone is only on the subscribe screen, so free accounts
