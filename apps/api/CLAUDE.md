@@ -297,7 +297,10 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
 - **Late news:** past its end and unconfirmed, a subscription stays open for
   `UNCONFIRMED_HOURS`. A failed renewal gets `GRACE_DAYS`; a failed first charge gets none.
 - **Deleting an account cancels its Stripe subscription first**, and deletes nothing if
-  that fails. Only the owner can cancel one bought from Apple.
+  that fails or payments are off. A checkout paid meanwhile is cancelled when it finishes.
+  Only the owner can cancel one bought from Apple.
+- **`updated_at` is set by hand**, not by the database: dated before `expires_at` it marks a
+  renewal that hasn't shown up, which the recheck then asks about again.
 - Webhooks answer 200 only once everything is saved, so the sender retries the rest.
 
 ### Per-user spend meter (`app/core/spend.py`)

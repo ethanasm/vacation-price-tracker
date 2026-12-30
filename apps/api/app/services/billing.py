@@ -87,8 +87,9 @@ def _apply(row: Subscription, details: dict[str, Any], *, now: datetime) -> None
     row.will_renew = refunded is None and not details.get("unsubscribe_detected_at")
     row.grace_until = None
     if failing is not None and row.is_trial:
-        # The first charge after the trial failed. The trial's own end stands: no days on a bad card.
-        expires = min(as_utc(row.expires_at), failing)
+        # The first charge after the trial failed, or the card did before it. The trial's own end
+        # stands: every promised day, and none after it on a bad card.
+        expires = as_utc(row.expires_at)
     else:
         row.is_trial = details.get("period_type") == "trial"
         row.period_started_at = datetime.fromisoformat(details["purchase_date"])
@@ -122,14 +123,20 @@ def _newest(reported: dict[str, dict[str, Any]], ours: set[str]) -> dict[tuple[s
 
 
 def _first_row(user_id: uuid.UUID, store: str, sandbox: bool, details: dict[str, Any]) -> Subscription:
+    started = datetime.fromisoformat(details["purchase_date"])
+    expires = datetime.fromisoformat(details["expires_date"])
+    is_trial = details.get("period_type") == "trial"
+    if is_trial and details.get("billing_issues_detected_at"):
+        # Stripe's retries have moved this day past the trial's end already.
+        expires = min(expires, started + timedelta(days=plans.TRIAL_DAYS))
     return Subscription(
         user_id=user_id,
         store=store,
         sandbox=sandbox,
         product_id="",
-        period_started_at=datetime.fromisoformat(details["purchase_date"]),
-        expires_at=datetime.fromisoformat(details["expires_date"]),
-        is_trial=details.get("period_type") == "trial",
+        period_started_at=started,
+        expires_at=expires,
+        is_trial=is_trial,
     )
 
 
@@ -177,7 +184,7 @@ async def refresh(
             _end(rows[key], now)
     if event_at is not None:
         for row in rows.values():
-            row.last_event_at = event_at
+            row.last_event_at = max(event_at, as_utc(row.last_event_at)) if row.last_event_at else event_at
     customer = user.stripe_customer_id
     await session.commit()
     for (store, _), (_, details) in listed.items():
@@ -299,6 +306,9 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
 
     The page people return to and Stripe's webhook both call this. The page
     gives the signed-in ``user_id``, which has to be the one that paid.
+
+    Raises:
+        BillingUnavailable: the purchase isn't in RevenueCat's answer yet, so it has to be tried again.
     """
     if not billing_open():
         raise BillingClosed()
@@ -309,16 +319,36 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
     if checkout.get("status") != "complete" or not checkout.get("subscription"):
         return False
     paid_by = uuid.UUID(labels["app_user_id"])
-    await revenuecat.record_stripe_purchase(str(paid_by), checkout["subscription"])
-    saved = await refresh(session, paid_by)
-    if not saved:
+    found = await session.get(User, paid_by) is not None
+    if found:
+        await revenuecat.record_stripe_purchase(str(paid_by), checkout["subscription"])
+        found = await refresh(session, paid_by)
+    if not found:
+        # Paid while the account was being deleted. Nobody could cancel it from the app any more.
+        await stripe.cancel(checkout["subscription"])
         logger.error(
             "A checkout was paid for an account that is gone",
             extra={"event": "billing.checkout.no_account", "user_id": str(paid_by)},
         )
         return False
+    if not await _has_purchase(session, paid_by, since=datetime.fromtimestamp(checkout["created"], UTC)):
+        logger.error(
+            "RevenueCat doesn't list a finished checkout",
+            extra={"event": "billing.checkout.unlisted", "user_id": str(paid_by)},
+        )
+        raise BillingUnavailable()
     logger.info("Checkout finished", extra={"event": "billing.checkout.finished", "user_id": str(paid_by)})
     return True
+
+
+async def _has_purchase(session: AsyncSession, user_id: uuid.UUID, *, since: datetime) -> bool:
+    """Whether a website subscription that ran at ``since`` or later is saved. It may have ended by now."""
+    found = await session.execute(
+        select(Subscription.store)
+        .where(Subscription.user_id == user_id, Subscription.store == "stripe", Subscription.expires_at >= since)
+        .limit(1)
+    )
+    return found.first() is not None
 
 
 async def open_portal(session: AsyncSession, user_id: uuid.UUID) -> str:
@@ -376,19 +406,23 @@ async def close_account(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Stop the website subscription and forget the customer, before the account is deleted.
 
     Only Apple can cancel a subscription bought there, so the app says that first.
+    The account stays locked until the caller commits, so no checkout can start
+    or finish between the cancelling and the deleting.
 
     Raises:
         BillingUnavailable: it may still be running, so the account must stay.
     """
-    user = await session.get(User, user_id)
+    user = await _locked_user(session, user_id)
     bought = await session.execute(select(Subscription.store).where(Subscription.user_id == user_id).limit(1))
     if user is None or (not user.stripe_customer_id and bought.first() is None):
         return
     if not billing_open():
         logger.error(
-            "Deleted an account without cancelling: billing is off",
-            extra={"event": "billing.close.skipped", "user_id": str(user_id)},
+            "An account that has paid is being deleted while billing is off",
+            extra={"event": "billing.close.closed", "user_id": str(user_id)},
         )
+        if user.stripe_customer_id:
+            raise BillingUnavailable()
         return
     if user.stripe_customer_id:
         try:

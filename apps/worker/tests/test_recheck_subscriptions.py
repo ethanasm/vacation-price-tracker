@@ -12,8 +12,8 @@ from worker.activities import subscriptions
 from worker.workflows import recheck_subscriptions
 
 
-@pytest.mark.parametrize("fails", [0, 1])
-async def test_every_due_account_is_read_and_a_failure_stops_none(worker_db, monkeypatch, fails):
+@pytest.mark.parametrize(("fails", "error"), [(0, None), (1, BillingUnavailable()), (1, KeyError("expires_date"))])
+async def test_every_due_account_is_read_and_a_failure_stops_none(worker_db, monkeypatch, fails, error):
     monkeypatch.setattr(subscriptions, "AsyncSessionLocal", worker_db)
     due = [uuid.uuid4() for _ in range(3)]
     read = []
@@ -21,7 +21,7 @@ async def test_every_due_account_is_read_and_a_failure_stops_none(worker_db, mon
     async def refresh(_session, user_id):
         read.append(user_id)
         if len(read) <= fails:
-            raise BillingUnavailable()
+            raise error
 
     monkeypatch.setattr(subscriptions.billing, "accounts_to_recheck", AsyncMock(return_value=due))
     monkeypatch.setattr(subscriptions.billing, "refresh", refresh)

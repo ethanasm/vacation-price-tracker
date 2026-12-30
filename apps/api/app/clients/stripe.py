@@ -19,8 +19,9 @@ from app.core.errors import BillingUnavailable
 logger = logging.getLogger(__name__)
 
 API = "https://api.stripe.com/v1"
-#: Pinned, and the same in all four apps: Managed Payments and branding_settings need this one or later.
-API_VERSION = "2025-09-30.clover"
+#: Pinned, and the same in all four apps. Managed Payments and branding_settings need 2025-09-30.clover
+#: or later, and the billing page's browser_binding needs this one.
+API_VERSION = "2026-12-16.endive"
 APP = "vpt"
 TIMEOUT_SECONDS = 15.0
 #: Subscriptions in these states can still charge someone.

@@ -5,17 +5,22 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients import revenuecat, stripe
-from app.core.errors import BadRequestError, BillingClosed
+from app.core.cache_keys import CacheKeys, CacheTTL
+from app.core.errors import BadRequestError, BillingClosed, BillingUnavailable
 from app.db.deps import get_db
+from app.db.redis import redis_client
 from app.routers.auth import UserResponse, get_current_user
 from app.services import billing
+from app.services.guards import RELEASE_IF_OWNER_LUA
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +41,29 @@ class FinishCheckoutResponse(BaseModel):
     finished: bool
 
 
-@router.post("/checkout", response_model=RedirectResponse)
+async def one_at_a_time(current_user: UserResponse = Depends(get_current_user)) -> AsyncIterator[None]:
+    """Refuse a second payment request while the account's first still runs.
+
+    They wait for each other on the account's database row, so one person
+    repeating them could otherwise hold every database connection.
+    """
+    lock, mine = CacheKeys.billing_lock(current_user.id), uuid.uuid4().hex
+    try:
+        claimed = await redis_client.set(lock, mine, nx=True, ex=CacheTTL.BILLING_LOCK)
+    except (RedisError, OSError) as exc:
+        raise BillingUnavailable() from exc
+    if not claimed:
+        raise BillingUnavailable("Still working on your last request. Try again in a moment.")
+    try:
+        yield
+    finally:
+        try:
+            await redis_client.eval(RELEASE_IF_OWNER_LUA, 1, lock, mine)
+        except (RedisError, OSError):
+            logger.warning("A payment request's lock was left to expire", extra={"event": "billing.lock.kept"})
+
+
+@router.post("/checkout", response_model=RedirectResponse, dependencies=[Depends(one_at_a_time)])
 async def checkout(
     db: AsyncSession = Depends(get_db), current_user: UserResponse = Depends(get_current_user)
 ) -> RedirectResponse:
@@ -44,7 +71,7 @@ async def checkout(
     return RedirectResponse(url=await billing.start_checkout(db, uuid.UUID(current_user.id)))
 
 
-@router.post("/checkout/finish", response_model=FinishCheckoutResponse)
+@router.post("/checkout/finish", response_model=FinishCheckoutResponse, dependencies=[Depends(one_at_a_time)])
 async def finish_checkout(
     payload: FinishCheckoutRequest,
     db: AsyncSession = Depends(get_db),
@@ -63,7 +90,7 @@ async def portal(
     return RedirectResponse(url=await billing.open_portal(db, uuid.UUID(current_user.id)))
 
 
-@router.post("/refresh", status_code=204)
+@router.post("/refresh", status_code=204, dependencies=[Depends(one_at_a_time)])
 async def refresh(
     db: AsyncSession = Depends(get_db), current_user: UserResponse = Depends(get_current_user)
 ) -> None:

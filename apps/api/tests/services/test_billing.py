@@ -6,20 +6,25 @@ import json
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qsl
 
 import httpx
 import pytest
 from app.clients import revenuecat, stripe
+from app.core.cache_keys import CacheKeys
 from app.core.config import Settings, settings
 from app.core.errors import AlreadySubscribed, BillingClosed, BillingUnavailable, ConflictError, NoSubscriptionToManage
 from app.core.security import create_access_token
 from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription
 from app.models.user import User
+from app.routers import billing as billing_router
 from app.services import billing
 from app.services.account_deletion import delete_account
 from app.services.accounts import as_utc, load_account, running_subscriptions, used_trial
+from redis.exceptions import RedisError
 from sqlalchemy import select
 
 NOW = datetime.now(UTC).replace(microsecond=0)
@@ -73,6 +78,26 @@ class Wire:
         }.get(path, {})
 
 
+class FakeRedis:
+    """Just enough of Redis for a lock."""
+
+    def __init__(self) -> None:
+        self.held: dict[str, str] = {}
+        self.down = False
+
+    async def set(self, key, value, *, nx, ex):
+        if self.down:
+            raise RedisError("down")
+        assert nx and ex
+        return self.held.setdefault(key, value) == value
+
+    async def eval(self, _script, _count, key, value):
+        if self.down:
+            raise RedisError("down")
+        if self.held.get(key) == value:
+            del self.held[key]
+
+
 @pytest.fixture
 def wire(monkeypatch):
     wire = Wire()
@@ -86,6 +111,7 @@ def wire(monkeypatch):
     monkeypatch.setattr(settings, "stripe_webhook_secret", "whsec")
     monkeypatch.setattr(settings, "revenuecat_webhook_auth", "Bearer hook")
     monkeypatch.setattr(settings, "revenuecat_webhook_signing_secret", "rcsec")
+    monkeypatch.setattr(billing_router, "redis_client", FakeRedis())
     return wire
 
 
@@ -316,6 +342,34 @@ async def test_recheck_finds_what_just_ended_and_what_was_not_read_lately(test_s
     assert await billing.accounts_to_recheck(test_session) == []
 
 
+async def test_a_renewal_not_seen_yet_stays_unconfirmed(test_session, wire):
+    """Saving the event's time and the first trial are updates of their own, which must not date the row as read."""
+    user = await _user(test_session)
+    ended = NOW - timedelta(minutes=5)
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought(kind="normal", started=NOW - 30 * DAY, ends=ended)}
+    for minutes in (3, 4, 1):
+        await billing.refresh(test_session, user.id, event_at=NOW - timedelta(minutes=minutes))
+        row = (await _rows(test_session, user))["app_store"]
+        assert as_utc(row.updated_at) < ended
+        assert await billing.accounts_to_recheck(test_session) == [user.id]
+    await billing.refresh(test_session, user.id, event_at=NOW - timedelta(minutes=9))
+    row = (await _rows(test_session, user))["app_store"]
+    assert as_utc(row.last_event_at) == NOW - timedelta(minutes=1)
+
+
+async def test_a_card_that_fails_during_the_trial_cuts_nothing_off(test_session, wire):
+    seen, unseen = await _user(test_session), await _user(test_session)
+    wire.reported[str(seen.id)] = {STRIPE_PRODUCT: _bought("stripe")}
+    await billing.refresh(test_session, seen.id)
+    # Stripe's retries move the reported end.
+    failing = _bought("stripe", ends=NOW + 28 * DAY, billing_issues_detected_at=NOW)
+    for user in (seen, unseen):
+        wire.reported[str(user.id)] = {STRIPE_PRODUCT: failing}
+        await billing.refresh(test_session, user.id)
+        assert as_utc((await _rows(test_session, user))["stripe"].expires_at) == NOW + 13 * DAY
+        assert await _state(test_session, user) == "trial"
+
+
 async def test_refreshing_a_deleted_account_does_nothing(test_session, wire):
     assert not await billing.refresh(test_session, uuid.uuid4())
     assert wire.calls == []
@@ -415,7 +469,8 @@ async def test_checkout_fails_cleanly_without_a_price_or_stripe(test_session, wi
 
 def _paid(user, **extra) -> dict:
     labels = {"app": "vpt", "app_user_id": str(user.id)}
-    return {"id": "cs_1", "status": "complete", "subscription": "sub_1", "metadata": labels} | extra
+    made = int((NOW - DAY).timestamp())
+    return {"id": "cs_1", "status": "complete", "subscription": "sub_1", "metadata": labels, "created": made} | extra
 
 
 async def test_finishing_a_checkout_opens_the_account(test_session, wire):
@@ -433,9 +488,35 @@ async def test_finishing_a_checkout_opens_the_account(test_session, wire):
     for _ in range(2):
         assert await billing.finish_checkout(test_session, "cs_1", user.id)
     assert await _state(test_session, user) == "trial"
+
+
+async def test_a_checkout_paid_for_a_deleted_account_is_cancelled(test_session, wire, monkeypatch):
     gone = User(id=uuid.uuid4(), email="gone@example.com")
     wire.checkouts["cs_1"] = _paid(gone)
     assert not await billing.finish_checkout(test_session, "cs_1")
+    assert wire.sent("POST", "receipts") == []
+    assert [path for verb, path, _ in wire.calls if verb == "DELETE"] == ["subscriptions/sub_1"]
+    # Deleted between the look and the lock.
+    user = await _user(test_session)
+    wire.checkouts["cs_1"] = _paid(user)
+    monkeypatch.setattr(billing, "refresh", AsyncMock(return_value=False))
+    assert not await billing.finish_checkout(test_session, "cs_1")
+    assert len(wire.sent("DELETE", "subscriptions/sub_1")) == 2
+
+
+async def test_a_checkout_is_not_done_until_revenuecat_lists_it(test_session, wire):
+    user = await _user(test_session)
+    wire.checkouts["cs_1"] = _paid(user)
+    with pytest.raises(BillingUnavailable):
+        await billing.finish_checkout(test_session, "cs_1")
+    # An earlier subscription, long over, is not this one.
+    over = _bought("stripe", kind="normal", started=NOW - 40 * DAY, ends=NOW - 10 * DAY, unsubscribe_detected_at=NOW - 20 * DAY)
+    wire.reported[str(user.id)] = {STRIPE_PRODUCT: over}
+    with pytest.raises(BillingUnavailable):
+        await billing.finish_checkout(test_session, "cs_1")
+    # The webhook for that earlier one, sent again, has nothing left to do.
+    wire.checkouts["cs_1"] = _paid(user, created=int((NOW - 41 * DAY).timestamp()))
+    assert await billing.finish_checkout(test_session, "cs_1")
 
 
 async def test_finishing_fails_until_revenuecat_has_the_purchase(test_session, wire, monkeypatch):
@@ -500,7 +581,18 @@ async def test_closing_an_account(test_session, wire, monkeypatch):
         await billing.close_account(test_session, erased.id)
     wire.calls.clear()
     monkeypatch.setattr(settings, "billing_mode", "off")
-    await billing.close_account(test_session, erased.id)
+    # A website subscription may still be running, and nobody could ask.
+    with pytest.raises(BillingUnavailable, match="nothing was deleted"):
+        await delete_account(test_session, erased.id)
+    assert await test_session.get(User, erased.id) is not None
+    # One of Apple's is cancelled in Apple's settings either way.
+    monkeypatch.setattr(settings, "billing_mode", "test")
+    apple = await _user(test_session)
+    wire.reported[str(apple.id)] = {"vpt_monthly": _bought()}
+    await billing.refresh(test_session, apple.id)
+    wire.calls.clear()
+    monkeypatch.setattr(settings, "billing_mode", "off")
+    await billing.close_account(test_session, apple.id)
     assert wire.calls == []
 
 
@@ -529,6 +621,30 @@ async def test_paying_through_the_routes(client, test_session, wire):
     assert (refused.status_code, refused.json()["type"].rsplit("/")[-1]) == (409, "already-subscribed")
     assert client.post("/v1/billing/portal").json() == {"url": "https://portal.example"}
     assert client.post("/v1/billing/refresh").status_code == 204
+
+
+async def test_one_payment_request_at_a_time(client, test_session, wire):
+    user = await _user(test_session)
+    client.headers["Authorization"] = f"Bearer {create_access_token(data={'sub': str(user.id)})}"
+    redis = billing_router.redis_client
+    redis.held[CacheKeys.billing_lock(str(user.id))] = "another"
+    for path, body in (("checkout", None), ("checkout/finish", {"session_id": "cs_1"}), ("refresh", None)):
+        assert client.post(f"/v1/billing/{path}", json=body).status_code == 503
+    assert wire.calls == []
+    redis.held.clear()
+    assert client.post("/v1/billing/refresh").status_code == client.post("/v1/billing/refresh").status_code == 204
+    assert redis.held == {}
+    redis.down = True
+    assert client.post("/v1/billing/refresh").status_code == 503
+
+
+async def test_a_lock_that_cannot_be_freed_expires(monkeypatch, wire):
+    redis, user = billing_router.redis_client, SimpleNamespace(id="u")
+    request = billing_router.one_at_a_time(user)
+    await anext(request)
+    redis.down = True
+    with pytest.raises(StopAsyncIteration):
+        await anext(request)
 
 
 async def test_a_failed_first_charge_is_told(client, test_session, wire):
