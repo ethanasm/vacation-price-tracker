@@ -73,7 +73,7 @@ def wire(monkeypatch):
             wire.charged += 1
             try:
                 yield
-            except BaseException:
+            except Exception:  # A cancelled search stays charged, as in ``spend.paid_call``.
                 wire.refunded += 1
                 raise
 
@@ -214,7 +214,8 @@ async def _silent(wire, monkeypatch, *answers, silent=1):
 async def test_a_silent_search_is_sent_again_and_the_first_answer_counts(wire, monkeypatch, caplog):
     sent = await _silent(wire, monkeypatch, load("mc3-book"), silent=2)
     assert (await SearchApiClient().list_sellers(ROUND_TRIP, "tok")).fares
-    assert (sent.charged, sent.refunded) == (3, 2)  # The two dropped ones cost the user nothing.
+    # SearchApi may still answer and bill the two dropped ones, so they stay counted.
+    assert (sent.charged, sent.refunded) == (3, 0)
     assert [r.event for r in caplog.records if hasattr(r, "event")].count("searchapi.slow_retry") == 2
 
 

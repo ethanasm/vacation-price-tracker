@@ -381,7 +381,7 @@ The env knobs are all in `.env.example`.
 - **"No results" is HTTP 200 with an `error`**, not a failure.
 - **Some searches never answer.** After `SLOW_ANSWER_SECONDS` (20) the search is sent
   again beside the first, up to 3 tries, and the first answer counts. Each try uses
-  one of the day's searches. `searchapi.slow_retry` logs it.
+  one of the day's searches and stays in the user's spend. `searchapi.slow_retry` logs it.
 - **Every search is metered before it is sent:** `SEARCHAPI_DAILY_SEARCHES` for
   the app, retries included, and $0.004 (`FLAT_CALL_PRICES`) to the user's cap,
   given back when the search failed.
