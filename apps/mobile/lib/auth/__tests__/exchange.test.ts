@@ -7,7 +7,6 @@ import {
   exchangeAppleCodeForSession,
   exchangeGoogleIdTokenForSession,
   fetchAppleEnabled,
-  joinAccount,
   requestAppleCode,
   requestGoogleIdToken,
 } from '../exchange';
@@ -169,21 +168,6 @@ test('a sign-in no account uses is a question, not a failure', async () => {
     }),
     /sign_in_in_use/,
   );
-});
-
-test('joining says whether the other sign-in was connected', async () => {
-  const join = (fetchImpl: typeof fetch) =>
-    joinAccount({ ...api, ticket: 't', provider: 'apple', accessToken: 'jwt', fetchImpl });
-  assert.equal(
-    await join(async (_url, init) => {
-      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer jwt');
-      return jsonResponse({ sign_in_methods: ['google', 'apple'] });
-    }),
-    true,
-  );
-  assert.equal(await join(async () => jsonResponse({ sign_in_methods: ['google'] })), false);
-  assert.equal(await join(async () => jsonResponse({}, 500)), false);
-  assert.equal(await join(async () => Promise.reject(new Error('offline'))), false);
 });
 
 test('Apple is offered only when the server says so', async () => {

@@ -178,12 +178,6 @@ class NoAccountYet(ConflictError):
     detail = "There is no account for this sign-in yet."
 
 
-class SignInInUse(ConflictError):
-    """A Google or Apple account can't be connected to this one."""
-
-    type = problem_type("sign-in-in-use")
-
-
 class TripNotFound(NotFoundError):
     type = problem_type("trip-not-found")
     detail = "Trip not found."

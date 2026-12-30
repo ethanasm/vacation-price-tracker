@@ -55,46 +55,14 @@
           "auth"
         ],
         "summary": "Start Apple Auth",
-        "description": "Go to Apple's sign-in page. ``connect`` and ``join`` are as for Google.",
+        "description": "Go to Apple's sign-in page.",
         "operationId": "start_apple_auth_v1_auth_apple_start_get",
-        "parameters": [
-          {
-            "name": "connect",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Connect"
-            }
-          },
-          {
-            "name": "join",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Join"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
               }
             }
           }
@@ -146,48 +114,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MobileTokenResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/apple/connect": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Connect Apple",
-        "description": "Add Apple to the signed-in account, from the app.",
-        "operationId": "connect_apple_v1_auth_apple_connect_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AppleCodeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
                 }
               }
             }
@@ -282,94 +208,20 @@
         }
       }
     },
-    "/v1/auth/join": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Join Account",
-        "description": "Connect the sign-in the app was asked about to the account the person then opened.\n\n``sign_in_methods`` in the answer says whether it worked.",
-        "operationId": "join_account_v1_auth_join_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TicketRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/auth/google/start": {
       "get": {
         "tags": [
           "auth"
         ],
         "summary": "Start Google Auth",
-        "description": "Redirects the user to Google for authentication.\n\n``connect`` adds Google to the signed-in account. ``join`` opens an existing\naccount and connects the sign-in the person was just asked about.",
+        "description": "Redirects the user to Google for authentication.",
         "operationId": "start_google_auth_v1_auth_google_start_get",
-        "parameters": [
-          {
-            "name": "connect",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Connect"
-            }
-          },
-          {
-            "name": "join",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Join"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
               }
             }
           }
@@ -535,48 +387,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUserResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/google/connect": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Connect Google",
-        "description": "Add Google to the signed-in account, from the app.",
-        "operationId": "connect_google_v1_auth_google_connect_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MobileTokenRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }

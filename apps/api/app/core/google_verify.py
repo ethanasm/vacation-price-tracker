@@ -40,6 +40,8 @@ class GoogleIdentity:
     sub: str
     email: str
     email_verified: bool
+    #: Google hosts the address, for a work or school account (the ``hd`` claim).
+    hosted: bool = False
 
 
 def fetch_google_jwks() -> dict:
@@ -91,4 +93,5 @@ def verify_google_id_token(
         sub=str(sub),
         email=str(email),
         email_verified=claims.get("email_verified") is True,
+        hosted=bool(claims.get("hd")),
     )

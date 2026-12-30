@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as Google from 'expo-auth-session/providers/google';
@@ -12,7 +12,6 @@ import {
   exchangeAppleCodeForSession,
   exchangeGoogleIdTokenForSession,
   fetchAppleEnabled,
-  joinAccount,
   requestAppleCode,
   requestGoogleIdToken,
 } from './exchange';
@@ -43,12 +42,9 @@ export interface AuthContextValue {
   signIn: (provider?: SignInProvider) => Promise<void>;
   /** The sign-in that no account uses, while the person is asked about it. */
   asking: NoAccountYet | null;
-  /** Answer it with a new account, or by signing in to an existing one with the other provider. */
+  /** Answer it with a new account. */
   createAccount: () => Promise<void>;
-  signInInstead: () => Promise<void>;
   dismissAsking: () => void;
-  /** Google's ID token or Apple's one-time code, for connecting it in Settings. Null when closed. */
-  getProof: (provider: SignInProvider) => Promise<string | null>;
   signOut: () => Promise<void>;
   refresh: () => Promise<boolean>;
 }
@@ -64,9 +60,7 @@ const AuthContext = React.createContext<AuthContextValue>({
   signIn: async () => undefined,
   asking: null,
   createAccount: async () => undefined,
-  signInInstead: async () => undefined,
   dismissAsking: () => undefined,
-  getProof: async () => null,
   signOut: async () => undefined,
   refresh: async () => false,
 });
@@ -193,6 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     return requestGoogleIdToken(promptAsync, token);
   }, [promptAsync]);
 
+  /** Google's ID token or Apple's one-time code. Null when the person closes the sheet. */
   const getProof = React.useCallback(
     async (provider: SignInProvider): Promise<string | null> => {
       if (provider === 'google') return getGoogleIdToken();
@@ -271,20 +266,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     await attempt(() => requestNewAccount({ ticket: asking.ticket, apiUrl: API_URL }));
   }, [asking, attempt]);
 
-  const signInInstead = React.useCallback(async () => {
-    if (!asking) return;
-    await attempt(async () => {
-      const session = await openSession(asking.provider === 'google' ? 'apple' : 'google');
-      if (!session) return null;
-      const name = asking.provider === 'google' ? 'Google' : 'Apple';
-      const { ticket, provider } = asking;
-      const joined = await joinAccount({ ticket, provider, accessToken: session.accessToken, apiUrl: API_URL });
-      if (joined) Alert.alert(`${name} connected`, 'Either sign-in now opens this account.');
-      else Alert.alert(`${name} was not connected`, 'You are signed in. You can connect it in Settings.');
-      return session;
-    });
-  }, [asking, attempt, openSession]);
-
   const dismissAsking = React.useCallback(() => {
     setAsking(null);
     setError(null);
@@ -332,9 +313,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       signIn,
       asking,
       createAccount,
-      signInInstead,
       dismissAsking,
-      getProof,
       signOut,
       refresh,
     }),
@@ -349,9 +328,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       signIn,
       asking,
       createAccount,
-      signInInstead,
       dismissAsking,
-      getProof,
       signOut,
       refresh,
     ],

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock, TriangleAlert, UserPlus } from "lucide-react";
 import { SignUpTerms } from "../../components/legal-links";
-import { ProviderButton } from "../../components/provider-button";
 import { StatusScreen } from "../../components/status-screen";
 import { Button } from "../../components/ui/button";
 import { ApiError, api, type NewAccountInfo } from "../../lib/api";
@@ -108,7 +107,6 @@ export default function NewAccountPage() {
   if (!info) return <main aria-busy="true" />;
 
   const name = PROVIDER_NAMES[info.provider];
-  const other = info.provider === "google" ? "apple" : "google";
   return (
     <main>
       <StatusScreen
@@ -119,8 +117,7 @@ export default function NewAccountPage() {
         text={
           <>
             No account uses {info.email ? <strong>{info.email}</strong> : `this ${name} sign-in`} yet. If you
-            already use Price Tracker with {PROVIDER_NAMES[other]}, sign in with that instead. We&apos;ll add{" "}
-            {name} to your account, so either one opens it.
+            already have an account, go back and sign in the way you did the first time.
           </>
         }
         actions={
@@ -128,9 +125,6 @@ export default function NewAccountPage() {
             <Button onClick={() => void create()} disabled={creating}>
               {creating ? "Creating…" : "Create a new account"}
             </Button>
-            <ProviderButton provider={other} purpose="join">
-              Sign in with {PROVIDER_NAMES[other]} instead
-            </ProviderButton>
             {back}
           </>
         }

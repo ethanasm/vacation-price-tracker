@@ -54,6 +54,9 @@ def test_valid_token_returns_identity(rsa_key, jwks):
     assert identity.sub == "google-sub-123"
     assert identity.email == "user@example.com"
     assert identity.email_verified is True
+    assert identity.hosted is False
+    work = verify_google_id_token(_mint(rsa_key, _claims(hd="example.com")), [AUDIENCE], jwks=jwks)
+    assert work.hosted is True
 
 
 def test_wrong_audience_rejected(rsa_key, jwks):

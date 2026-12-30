@@ -65,7 +65,6 @@ beforeEach(async () => {
     ],
     '/v1/auth/mobile-token': [200, session],
     '/v1/auth/new-account/mobile': [200, session],
-    '/v1/auth/join': [200, { sign_in_methods: ['google', 'apple'] }],
   };
   globalThis.fetch = async (url, init = {}) => {
     const path = new URL(String(url)).pathname;

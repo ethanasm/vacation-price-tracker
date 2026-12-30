@@ -17,9 +17,8 @@ import jwt
 import pytest
 from app.core import apple_auth
 from app.core.config import settings
-from app.core.constants import CookieNames, JWTClaims
+from app.core.constants import CookieNames
 from app.core.google_verify import GoogleIdentity
-from app.core.security import create_access_token
 from app.models.subscription import UsedTrial
 from app.models.user import User
 from app.routers import apple_auth as apple_router
@@ -78,12 +77,9 @@ async def _users(session) -> int:
     return (await session.execute(select(func.count()).select_from(User))).scalar_one()
 
 
-def _bearer(user: User) -> dict[str, str]:
-    return {"Authorization": f"Bearer {create_access_token(data={JWTClaims.SUBJECT: str(user.id)})}"}
-
-
-def _google(monkeypatch, sub: str, email: str) -> None:
-    info = {"sub": sub, "email": email, "email_verified": True}
+def _google(monkeypatch, sub: str, email: str, hd: str | None = None) -> None:
+    """Google's answer, on the website and in the app. ``hd`` marks a work or school account."""
+    info = {"sub": sub, "email": email, "email_verified": True} | ({"hd": hd} if hd else {})
     monkeypatch.setattr(
         auth_module.oauth.google, "authorize_access_token", AsyncMock(return_value={"userinfo": info})
     )
@@ -93,15 +89,13 @@ def _google(monkeypatch, sub: str, email: str) -> None:
 
     monkeypatch.setattr(auth_module.oauth.google, "authorize_redirect", redirect)
     monkeypatch.setattr(settings, "google_oauth_mobile_audiences", "ios")
-    monkeypatch.setattr(auth_module, "verify_google_id_token", lambda _token, _aud: GoogleIdentity(sub, email, True))
+    monkeypatch.setattr(auth_module, "verify_google_id_token", lambda _token, _aud: GoogleIdentity(sub, email, True, bool(hd)))
 
 
-def _web_apple(web, apple, query: str = "", **form):
+def _web_apple(web, apple, **form):
     """Go to Apple and come back."""
-    start = web.get(f"/v1/auth/apple/start{query}", follow_redirects=False)
+    start = web.get("/v1/auth/apple/start", follow_redirects=False)
     sent = {key: value[0] for key, value in parse_qs(urlparse(start.headers["location"]).query).items()}
-    if "state" not in sent:
-        return start
     apple.claims["nonce"] = sent["nonce"]
     # Browsers leave Lax cookies out of Apple's cross-site post.
     held = [cookie for cookie in web.cookies.jar if cookie.name != apple_router.STATE_COOKIE]
@@ -164,12 +158,67 @@ async def test_the_same_verified_email_is_the_same_account(web, apple, test_sess
     await test_session.refresh(google_first)
     assert google_first.apple_sub == "apple-1"
 
-    apple_first = await _user(test_session, email="two@example.com", apple_sub="apple-2")
-    _google(monkeypatch, "g-2", "two@example.com")
+    apple_first = await _user(test_session, email="two@gmail.com", apple_sub="apple-2")
+    _google(monkeypatch, "g-2", "Two@Gmail.com")
     assert web.get("/v1/auth/google/callback", follow_redirects=False).headers["location"].endswith("/trips")
     await test_session.refresh(apple_first)
     assert apple_first.google_sub == "g-2"
     assert await _users(test_session) == 2
+
+
+GOOGLE_ADDRESSES = [
+    ("me@gmail.com", None, True),
+    ("me@work.example", "work.example", True),
+    ("me@yahoo.com", None, False),
+    ("me@gmail.com.example", None, False),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("email", "hd", "opens"), GOOGLE_ADDRESSES)
+@pytest.mark.parametrize("surface", ["web", "app", "old app"])
+async def test_google_opens_an_account_by_email_only_for_addresses_it_hosts(
+    web, apple, test_session, monkeypatch, email, hd, opens, surface
+):
+    user = await _user(test_session, email=email, apple_sub="apple-1")
+    _google(monkeypatch, "g-1", email, hd)
+    if surface == "web":
+        response = web.get("/v1/auth/google/callback", follow_redirects=False)
+        assert response.headers["location"].endswith("/trips" if opens else "/access-denied?reason=in-use")
+        assert (CookieNames.ACCESS_TOKEN in response.headers.get("set-cookie", "")) is opens
+    else:
+        response = web.post("/v1/auth/mobile-token", json={"id_token": "t", "ask_new": surface == "app"})
+        assert response.status_code == (200 if opens else 403)
+        assert opens or response.json()["detail"] == "sign_in_in_use"
+    await test_session.refresh(user)
+    assert (user.google_sub, user.apple_sub) == ("g-1" if opens else None, "apple-1")
+    assert await _users(test_session) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("email", ["me@gmail.com", "me@yahoo.com"])
+async def test_an_account_with_both_sign_ins_opens_with_either(web, apple, test_session, monkeypatch, email):
+    """Known accounts are found by Google's and Apple's own ids, whatever the address."""
+    user = await _user(test_session, email=email, google_sub="g-1", apple_sub="apple-1")
+    _google(monkeypatch, "g-1", email)
+    assert web.get("/v1/auth/google/callback", follow_redirects=False).headers["location"].endswith("/trips")
+    assert _web_apple(web, apple).headers["location"].endswith("/trips")
+    for path, body in (("mobile-token", {"id_token": "t", "ask_new": True}), ("apple/mobile-token", {"code": "c"})):
+        assert web.post(f"/v1/auth/{path}", json=body).json()["user"]["id"] == str(user.id)
+    await test_session.refresh(user)
+    assert (user.google_sub, user.apple_sub) == ("g-1", "apple-1")
+    assert await _users(test_session) == 1
+
+
+@pytest.mark.asyncio
+async def test_signing_in_never_connects_the_sign_in_that_was_asked_about(web, apple, test_session, monkeypatch):
+    user = await _user(test_session, google_sub="g-1")
+    assert _web_apple(web, apple).headers["location"].endswith("/new-account")
+    _google(monkeypatch, "g-1", "me@example.com")
+    web.get("/v1/auth/google/start?join=true&connect=true", follow_redirects=False)
+    assert web.get("/v1/auth/google/callback", follow_redirects=False).headers["location"].endswith("/trips")
+    await test_session.refresh(user)
+    assert user.apple_sub is None
 
 
 @pytest.mark.asyncio
@@ -243,35 +292,6 @@ async def test_a_new_person_is_asked_and_can_create_the_account(web, apple, test
 
 
 @pytest.mark.asyncio
-async def test_someone_with_an_account_joins_the_two(web, apple, test_session, monkeypatch):
-    """Google on the website, then Apple with a hidden email: still one account."""
-    user = await _user(test_session, google_sub="g-1")
-    _web_apple(web, apple)
-    _google(monkeypatch, "g-1", "me@example.com")
-    web.get("/v1/auth/google/start?join=true", follow_redirects=False)
-    back = web.get("/v1/auth/google/callback", follow_redirects=False)
-    assert back.headers["location"].endswith("/trips/settings?connected=apple")
-    await test_session.refresh(user)
-    assert (user.google_sub, user.apple_sub) == ("g-1", "apple-1")
-    assert user.apple_tokens
-    assert await _users(test_session) == 1
-
-
-@pytest.mark.asyncio
-async def test_joining_works_from_google_to_apple_too(web, apple, test_session, monkeypatch):
-    """Paid on the iPhone with Apple, then opens the website with Google."""
-    user = await _user(test_session, email=HIDDEN, apple_sub="apple-1")
-    _google(monkeypatch, "g-1", "me@example.com")
-    asked = web.get("/v1/auth/google/callback", follow_redirects=False)
-    assert asked.headers["location"].endswith("/new-account")
-    assert web.get("/v1/auth/new-account").json() == {"provider": "google", "email": "me@example.com"}
-    back = _web_apple(web, apple, "?join=true")
-    assert back.headers["location"].endswith("/trips/settings?connected=google")
-    await test_session.refresh(user)
-    assert user.google_sub == "g-1"
-
-
-@pytest.mark.asyncio
 async def test_someone_is_asked_before_the_sign_up_limits_refuse_them(
     web, apple, test_session, monkeypatch, csrf_headers, csrf_token
 ):
@@ -301,12 +321,8 @@ async def test_a_known_person_needs_no_email_from_apple(web, apple, test_session
 async def test_two_sign_ins_at_once_make_one_account(apple, test_session, monkeypatch):
     identity = sign_in.Identity("apple", "apple-1", HIDDEN, True)
     first = await _user(test_session, email=HIDDEN, apple_sub="apple-1")
-    second = await _user(test_session, google_sub="g-1")
+    await _user(test_session, google_sub="g-1")
     first_id, by_sub, asked = first.id, sign_in._by_sub, []
-
-    async def forget():
-        asked.clear()
-        await test_session.refresh(second)
 
     async def not_yet(db, who):
         asked.append(who)
@@ -314,25 +330,13 @@ async def test_two_sign_ins_at_once_make_one_account(apple, test_session, monkey
 
     monkeypatch.setattr(sign_in, "_by_sub", not_yet)
     assert (await sign_in.sign_in(test_session, replace(identity, email="x@example.com"), create=True)).id == first_id
-    await forget()
-    with pytest.raises(sign_in.SignInInUse):
-        await sign_in.connect(test_session, second, identity)
-    assert second.apple_sub is None
-    await forget()
+    asked.clear()
     with pytest.raises(sign_in.SignInRefused):
         await sign_in.sign_in(test_session, replace(identity, email="me@example.com"), create=True)
-    await forget()
+    asked.clear()
     # An address nobody checked, which an account already has.
     with pytest.raises(sign_in.SignInRefused):
         await sign_in.sign_in(test_session, sign_in.Identity("google", "g-9", "me@example.com", None), create=True)
-
-
-@pytest.mark.asyncio
-async def test_joining_without_a_ticket_still_signs_in(web, apple, test_session):
-    await _user(test_session, apple_sub="apple-1")
-    back = _web_apple(web, apple, "?join=true")
-    assert back.headers["location"].endswith("/trips/settings?error=not_connected")
-    assert CookieNames.ACCESS_TOKEN in back.headers["set-cookie"]
 
 
 def test_a_changed_or_old_ticket_opens_nothing(monkeypatch):
@@ -341,50 +345,6 @@ def test_a_changed_or_old_ticket_opens_nothing(monkeypatch):
     assert sign_in.open_ticket(ticket[:-6] + "AAAA==") is None
     monkeypatch.setattr(sign_in, "TICKET_SECONDS", -1)
     assert sign_in.open_ticket(ticket) is None
-
-
-# --- Connecting in Settings ------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_settings_connects_apple_on_the_website(web, apple, test_session):
-    assert _web_apple(web, apple, "?connect=true").headers["location"] == settings.frontend_url
-
-    user = await _user(test_session, google_sub="g-1")
-    web.cookies.set(CookieNames.ACCESS_TOKEN, create_access_token(data={JWTClaims.SUBJECT: str(user.id)}))
-    assert _web_apple(web, apple, "?connect=true").headers["location"].endswith("/trips/settings?connected=apple")
-    assert web.get("/v1/auth/me").json()["sign_in_methods"] == ["google", "apple"]
-
-    apple.claims |= {"sub": "apple-2"}
-    refused = _web_apple(web, apple, "?connect=true")
-    assert refused.headers["location"].endswith("/trips/settings?error=apple_in_use")
-    user.approved = False
-    await test_session.commit()
-    state = {"state": "s", "nonce": "n", "connect": str(user.id), "exp": int(time.time()) + 60}
-    apple.claims["nonce"] = "n"
-    web.cookies.set("vpt_apple_state", jwt.encode(state, settings.oauth_session_secret, algorithm="HS256"))
-    turned_off = web.post("/v1/auth/apple/callback", data={"state": "s", "code": "c"}, follow_redirects=False)
-    assert turned_off.headers["location"] == settings.frontend_url
-
-
-@pytest.mark.asyncio
-async def test_settings_connects_google_on_the_website(web, apple, test_session, monkeypatch):
-    _google(monkeypatch, "g-1", "me@example.com")
-    signed_out = web.get("/v1/auth/google/start?connect=true", follow_redirects=False)
-    assert signed_out.headers["location"] == settings.frontend_url
-
-    user = await _user(test_session, email=HIDDEN, apple_sub="apple-1")
-    web.cookies.set(CookieNames.ACCESS_TOKEN, create_access_token(data={JWTClaims.SUBJECT: str(user.id)}))
-    for sub, ending in (("g-1", "?connected=google"), ("g-2", "?error=google_in_use")):
-        _google(monkeypatch, sub, "me@example.com")
-        web.get("/v1/auth/google/start?connect=true", follow_redirects=False)
-        back = web.get("/v1/auth/google/callback", follow_redirects=False)
-        assert back.headers["location"].endswith(f"/trips/settings{ending}")
-
-    web.get("/v1/auth/google/start?connect=true", follow_redirects=False)
-    user.approved = False
-    await test_session.commit()
-    assert web.get("/v1/auth/google/callback", follow_redirects=False).headers["location"] == settings.frontend_url
 
 
 # --- iPhone app ------------------------------------------------------------------------
@@ -406,37 +366,11 @@ async def test_the_app_asks_then_creates_the_account(client, apple, test_session
 
 
 @pytest.mark.asyncio
-async def test_the_app_joins_the_two(client, apple, test_session, monkeypatch):
-    user = await _user(test_session, google_sub="g-1")
-    ticket = client.post("/v1/auth/apple/mobile-token", json={"code": "c"}).json()["ticket"]
-    joined = client.post("/v1/auth/join", json={"ticket": ticket}, headers=_bearer(user))
-    assert joined.json()["sign_in_methods"] == ["google", "apple"]
-
-    other = await _user(test_session, email="other@example.com", google_sub="g-9")
-    refused = client.post("/v1/auth/join", json={"ticket": ticket}, headers=_bearer(other))
-    assert refused.json()["sign_in_methods"] == ["google"]
-
-
-@pytest.mark.asyncio
 async def test_only_an_app_that_can_ask_is_told_to(client, apple, test_session, monkeypatch):
     _google(monkeypatch, "g-1", "new@example.com")
     asked = client.post("/v1/auth/mobile-token", json={"id_token": "t", "ask_new": True})
     assert (asked.status_code, asked.json()["email"]) == (409, "new@example.com")
     assert client.post("/v1/auth/mobile-token", json={"id_token": "t"}).status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_the_app_connects_either_way(client, apple, test_session, monkeypatch):
-    user = await _user(test_session, google_sub="g-1")
-    connected = client.post("/v1/auth/apple/connect", json={"code": "c"}, headers=_bearer(user))
-    assert connected.json()["sign_in_methods"] == ["google", "apple"]
-    other = await _user(test_session, email="other@example.com", apple_sub="apple-9")
-    taken = client.post("/v1/auth/apple/connect", json={"code": "c"}, headers=_bearer(other))
-    assert taken.status_code == 409
-    assert "own Price Tracker account" in taken.json()["detail"]
-    _google(monkeypatch, "g-9", "other@example.com")
-    google = client.post("/v1/auth/google/connect", json={"id_token": "t"}, headers=_bearer(other))
-    assert google.json()["sign_in_methods"] == ["google", "apple"]
 
 
 @pytest.mark.asyncio
@@ -456,11 +390,12 @@ async def test_the_app_hears_what_went_wrong(client, apple, test_session, monkey
 
 
 @pytest.mark.asyncio
-async def test_connecting_marks_the_trial_used_for_both(client, apple, test_session):
+async def test_linking_marks_the_trial_used_for_both(client, apple, test_session):
     user = await _user(test_session, google_sub="g-1")
     await accounts.remember_trial(test_session, user, datetime.now(UTC))
     await test_session.commit()
-    client.post("/v1/auth/apple/connect", json={"code": "c"}, headers=_bearer(user))
+    apple.claims |= {"email": "me@example.com"}
+    assert client.post("/v1/auth/apple/mobile-token", json={"code": "c"}).status_code == 200
     assert (await test_session.execute(select(func.count()).select_from(UsedTrial))).scalar_one() == 2
 
 

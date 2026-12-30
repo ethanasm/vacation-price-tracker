@@ -1,9 +1,8 @@
 """Sign in with Apple, on the website and in the iPhone app.
 
 The website goes to Apple's page and back (``/start``, ``/callback``). The app
-shows the system sheet and sends its one-time code (``/mobile-token``). Both
-also connect Apple to an account that is already signed in. The rules on who
-may come in are shared with Google (``app.services.sign_in``).
+shows the system sheet and sends its one-time code (``/mobile-token``). The
+rules on who may come in are shared with Google (``app.services.sign_in``).
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ import hmac
 import logging
 import secrets
 import time
-import uuid
 from urllib.parse import parse_qs
 
 import jwt
@@ -22,23 +20,19 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import apple_auth
-from app.core.admission import may_use_app
 from app.core.apple_auth import AppleCodeRejected, AppleIdentity, AppleSignInError
 from app.core.config import settings
-from app.core.errors import AppError, AuthenticationRequired, NotFoundError, SignInInUse
+from app.core.errors import AppError, AuthenticationRequired, NotFoundError
 from app.db.deps import get_db
 from app.models.user import User
 from app.routers.auth import (
     TICKET_COOKIE,
     TICKET_PATH,
     MobileTokenResponse,
-    UserResponse,
-    _user_response,
     ask_mobile,
     ask_web,
-    finish_web_sign_in,
-    get_current_user,
     issue_mobile_session,
+    issue_web_session,
     log_refusal,
     mobile_refusal,
     set_web_session,
@@ -86,20 +80,10 @@ def _identity(apple: AppleIdentity, client_id: str) -> Identity:
 
 
 @router.get("/apple/start")
-async def start_apple_auth(
-    request: Request, connect: bool = False, join: bool = False, db: AsyncSession = Depends(get_db)
-) -> RedirectResponse:
-    """Go to Apple's sign-in page. ``connect`` and ``join`` are as for Google."""
+async def start_apple_auth() -> RedirectResponse:
+    """Go to Apple's sign-in page."""
     _require_enabled()
-    claims = {"state": secrets.token_urlsafe(32), "nonce": secrets.token_urlsafe(32), "join": join}
-    if connect:
-        try:
-            claims["connect"] = (await get_current_user(request, db)).id
-        except AuthenticationRequired:
-            return RedirectResponse(url=settings.frontend_url)
-    if join:
-        # Its own cookie is Lax, so it stays behind when Apple posts the answer.
-        claims["ticket"] = request.cookies.get(TICKET_COOKIE)
+    claims = {"state": secrets.token_urlsafe(32), "nonce": secrets.token_urlsafe(32)}
     response = RedirectResponse(url=apple_auth.authorize_url(state=claims["state"], nonce=claims["nonce"]))
     lifetime = settings.oauth_session_max_age_seconds
     response.set_cookie(
@@ -140,8 +124,7 @@ async def apple_auth_callback(request: Request, db: AsyncSession = Depends(get_d
     body = await request.body()
     form = parse_qs(body[:MAX_FORM_BYTES].decode("utf-8", "replace"))
     claims = _state_claims(request, form.get("state", [""])[0])
-    connecting = (claims or {}).get("connect")
-    back = f"{settings.frontend_url}/trips/settings" if connecting else f"{settings.frontend_url}/"
+    back = f"{settings.frontend_url}/"
     failed = _finish(RedirectResponse(url=f"{back}?error=apple"))
     if form.get("error") == ["user_cancelled_authorize"]:
         return _finish(RedirectResponse(url=back))
@@ -156,17 +139,6 @@ async def apple_auth_callback(request: Request, db: AsyncSession = Depends(get_d
         _log_exchange_failure(exc)
         return failed
 
-    if connecting:
-        user = await db.get(User, uuid.UUID(connecting))
-        if user is None or not may_use_app(email=user.email, approved=user.approved):
-            return _finish(RedirectResponse(url=settings.frontend_url))
-        try:
-            await sign_in.connect(db, user, _identity(apple, client_id))
-        except SignInInUse:
-            return _finish(RedirectResponse(url=f"{back}?error=apple_in_use"))
-        logger.info("Apple connected", extra={"event": "auth.apple.connected", "user_id": str(user.id)})
-        return _finish(RedirectResponse(url=f"{back}?connected=apple"))
-
     try:
         user = await sign_in.sign_in(db, _identity(apple, client_id), create=False)
     except SignInRefused as refused:
@@ -175,7 +147,7 @@ async def apple_auth_callback(request: Request, db: AsyncSession = Depends(get_d
     except NewAccount as new:
         return _finish(ask_web(new))
     logger.info("User logged in", extra={"event": "auth.apple.success", "user_id": str(user.id)})
-    return _finish(await finish_web_sign_in(db, user, joining=bool(claims.get("join")), ticket=claims.get("ticket")))
+    return _finish(await issue_web_session(user))
 
 
 def _log_exchange_failure(exc: AppleSignInError) -> None:
@@ -217,22 +189,6 @@ async def apple_mobile_token(payload: AppleCodeRequest, db: AsyncSession = Depen
         extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "apple"},
     )
     return await issue_mobile_session(user)
-
-
-@router.post("/apple/connect", response_model=UserResponse)
-async def connect_apple(
-    payload: AppleCodeRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: UserResponse = Depends(get_current_user),
-) -> UserResponse:
-    """Add Apple to the signed-in account, from the app."""
-    identity = await _exchange_app_code(payload.code)
-    user = await db.get(User, uuid.UUID(current_user.id))
-    if user is None:
-        raise AuthenticationRequired("Not authenticated")
-    await sign_in.connect(db, user, identity)
-    logger.info("Apple connected", extra={"event": "auth.apple.connected", "user_id": str(user.id)})
-    return _user_response(user)
 
 
 # --- "Create a new account?" -----------------------------------------------------------
@@ -289,20 +245,3 @@ async def create_account_web(request: Request, db: AsyncSession = Depends(get_db
 async def create_account_mobile(payload: TicketRequest, db: AsyncSession = Depends(get_db)) -> MobileTokenResponse:
     """Create it, for the app."""
     return await issue_mobile_session(await _create(db, payload.ticket))
-
-
-@router.post("/join", response_model=UserResponse)
-async def join_account(
-    payload: TicketRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: UserResponse = Depends(get_current_user),
-) -> UserResponse:
-    """Connect the sign-in the app was asked about to the account the person then opened.
-
-    ``sign_in_methods`` in the answer says whether it worked.
-    """
-    user = await db.get(User, uuid.UUID(current_user.id))
-    if user is None:
-        raise AuthenticationRequired("Not authenticated")
-    await sign_in.finish_joining(db, user, payload.ticket)
-    return _user_response(user)

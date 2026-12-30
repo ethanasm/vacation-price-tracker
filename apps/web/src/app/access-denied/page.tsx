@@ -20,7 +20,7 @@ const NOT_APPROVED = {
 
 const IN_USE = {
   title: "That account uses another sign-in",
-  text: "An account with this email address already uses a different sign-in. Go back and use the one you signed up with.",
+  text: "An account with this email address already uses a different sign-in. Go back and sign in the way you did the first time.",
 };
 
 /** Copy per `?reason=`; anything else is the allowlist denial. */
