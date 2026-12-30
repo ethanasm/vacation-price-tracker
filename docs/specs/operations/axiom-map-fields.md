@@ -26,6 +26,8 @@ keys call-sites log — with no call-site changes. stdout / `docker logs` stay f
 One dataset, `vacation-price-tracker-prod`, serves all three surfaces (api + worker + web),
 distinguished by the `service` field (`vpt-api` / `vpt-worker`) and, for browser
 events relayed through `POST /v1/telemetry/client`, `component=web.telemetry`.
+Tiny Transit's Worker is set up to share the dataset (`service: tiny-transit`), so filter this
+app's queries on `service startswith "vpt-"`.
 
 ### Code — `apps/api/app/core/observability.py`
 

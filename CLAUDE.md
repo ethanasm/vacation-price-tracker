@@ -233,7 +233,7 @@ showbook's logger) attaches a handler that ships to Axiom when **both**
 `AXIOM_TOKEN` and `AXIOM_DATASET` are set; otherwise it's stdout-only (dev, tests,
 CI never ship). One shared dataset (`vacation-price-tracker-prod`) serves api + worker + web,
 distinguished by a `service` field (`vpt-api` / `vpt-worker`; web-relayed events
-carry `component=web.telemetry`).
+carry `component=web.telemetry`). Tiny Transit shares the dataset, so filter on `service startswith "vpt-"`.
 
 ```python
 logger = logging.getLogger(__name__)
@@ -294,7 +294,7 @@ ORG=showbook-egap   # the Axiom org slug (hosts the vacation-price-tracker-prod 
 curl -sS -X POST "https://api.axiom.co/v1/datasets/_apl?format=tabular" \
   -H "Authorization: Bearer $TOKEN" -H "X-AXIOM-ORG-ID: $ORG" \
   -H "Content-Type: application/json" \
-  -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\")"}'
+  -d '{"apl":"[\"vacation-price-tracker-prod\"] | where _time > ago(1h) and level in (\"warn\",\"error\") and service startswith \"vpt-\""}'
 ```
 
 ## Development Phases
