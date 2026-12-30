@@ -1,5 +1,6 @@
 import logging
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -166,7 +167,8 @@ async def get_trips_to_retry() -> list[str]:
             )
         ).all()
         trip_ids = [trip_id for trip_id, email, approved in rows if may_use_app(email=email, approved=approved)]
-        retry = [str(trip_id) for trip_id in trip_ids if await _check_failed(session, trip_id, midnight)]
+        failed = await failed_checks(session, trip_ids, midnight)
+        retry = [str(trip_id) for trip_id in trip_ids if trip_id in failed]
     logger.info(
         "Found %d trips to check again",
         len(retry),
@@ -175,26 +177,41 @@ async def get_trips_to_retry() -> list[str]:
     return retry
 
 
-async def _check_failed(session: Any, trip_id: uuid.UUID, since: datetime) -> bool:
-    newest = (
-        await session.execute(
-            select(PriceSnapshot.id, PriceSnapshot.raw_data["errors"])
-            .where(PriceSnapshot.trip_id == trip_id, PriceSnapshot.created_at >= since)
-            .order_by(PriceSnapshot.created_at.desc())
-            .limit(1)
+async def failed_checks(session: Any, trip_ids: Iterable[uuid.UUID], since: datetime) -> set[uuid.UUID]:
+    """The trips whose newest check since ``since`` failed on a side, or that had none."""
+    wanted = set(trip_ids)
+    ranked = (
+        select(
+            PriceSnapshot.id,
+            PriceSnapshot.trip_id,
+            PriceSnapshot.raw_data["errors"].label("errors"),
+            func.row_number()
+            .over(partition_by=PriceSnapshot.trip_id, order_by=PriceSnapshot.created_at.desc())
+            .label("rank"),
         )
-    ).first()
-    if newest is None:
-        return True
-    snapshot_id, errors = newest
-    if isinstance(errors, dict) and any(error and error != NEEDS_TICKETS for error in errors.values()):
-        return True
-    failed = await session.execute(
-        select(SnapshotTicketPrice.ticket_id)
-        .where(SnapshotTicketPrice.snapshot_id == snapshot_id, SnapshotTicketPrice.status == "failed")
-        .limit(1)
+        .where(PriceSnapshot.trip_id.in_(wanted), PriceSnapshot.created_at >= since)
+        .subquery()
     )
-    return failed.first() is not None
+    newest = (
+        await session.execute(select(ranked.c.id, ranked.c.trip_id, ranked.c.errors).where(ranked.c.rank == 1))
+    ).all()
+    failed_tickets = set(
+        (
+            await session.execute(
+                select(SnapshotTicketPrice.snapshot_id).where(
+                    SnapshotTicketPrice.snapshot_id.in_([row[0] for row in newest]),
+                    SnapshotTicketPrice.status == "failed",
+                )
+            )
+        ).scalars()
+    )
+    good = {
+        trip_id
+        for snapshot_id, trip_id, errors in newest
+        if snapshot_id not in failed_tickets
+        and not (isinstance(errors, dict) and any(error and error != NEEDS_TICKETS for error in errors.values()))
+    }
+    return wanted - good
 
 
 @activity.defn

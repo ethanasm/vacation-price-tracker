@@ -65,7 +65,7 @@ Prices come from one paid source, **SearchApi** (`clients/searchapi.py`), which 
 - **History.** The source is part of `flight_basis_key`, so prices from before the switch are a separate series. The fare settings are part of the search digest, so changing one starts a new series too, re-arms the alert and checks the trip again.
 - **Other combinations** (`services/searchapi_sweep.py`). A daily sweep prices flight combinations nobody picked, cheapest first, within a fixed number of searches per ticket. A combination it does not reach has no entry.
 - **Failures.** The snapshot keeps no flight price, the page keeps the last one with its date, and `RetryFailedChecksWorkflow` checks the trip again at 10:00 and 16:00 UTC.
-- **Limits.** `SEARCHAPI_DAILY_SEARCHES` (320) for the whole app, with `SEARCHAPI_CHECK_RESERVE` (100) of them kept for price checks; each search also counts toward the user's `USER_DAILY_USD_CAP`.
+- **Limits.** `SEARCHAPI_DAILY_SEARCHES` (320) for the whole app, with `SEARCHAPI_CHECK_RESERVE` (100) of them, or more when the day's checks need more, kept for price checks; each search also counts toward the user's `USER_DAILY_USD_CAP`.
 
 - **Without tickets.** With the `multi_city_trips` flag off, flights are not priced and only the hotel updates.
 

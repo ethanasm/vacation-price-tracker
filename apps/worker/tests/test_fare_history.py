@@ -100,6 +100,7 @@ async def test_a_failed_sweep_does_not_fail_its_workflow(monkeypatch):
             retry_state=None,
         )
 
+    monkeypatch.setattr(module.workflow, "patched", lambda _id: True)
     monkeypatch.setattr(module.workflow, "execute_activity", fail)
     monkeypatch.setattr(module.workflow, "logger", logging.getLogger("fare-sweep-test"))
     await module.FareSweepWorkflow().run({"trip_id": "t", "snapshot_id": "s", "ticket_id": "k"})

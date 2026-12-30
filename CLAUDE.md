@@ -67,8 +67,9 @@ ITA Matrix were removed; don't bring one back as a fallback.
   `flight_basis_key`), and changing a fare setting starts a new one.
 - **Stay inside the plan:** 10,000 searches a month, so `SEARCHAPI_DAILY_SEARCHES`
   (320) a day for the whole app. Every search is charged before it is sent. The
-  daily sweep of other combinations goes cheapest first and is bounded, so not
-  every combination has a price every day.
+  daily sweep of other combinations runs after the day's checks, goes cheapest
+  first and is bounded, so not every combination has a price every day. What an
+  account's plan allows is in `apps/api/app/core/plans.py`.
 
 **Which source a price came from.** Every `price_snapshots` row carries a
 `provider` marker, exposed on `/v1/trips/{id}` snapshots. New rows say

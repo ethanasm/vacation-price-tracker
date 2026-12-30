@@ -58,6 +58,7 @@ from worker.activities.price_check import (
     _trip_max_stops,
     searchapi_query,
 )
+from worker.activities.search_plan import trip_plan
 from worker.types import LegData, PriceTicketInput, PriceTicketResult, TicketData, TripDetails
 
 logger = logging.getLogger(__name__)
@@ -195,6 +196,7 @@ async def _price_through_searchapi(
             positions=[leg["position"] for leg in legs],
             excluded=_excluded(trip),
             rule=fare_rule(trip),
+            open_lookups=trip_plan(trip).open_lookups,
         )
     except SearchApiError as exc:
         logger.warning(

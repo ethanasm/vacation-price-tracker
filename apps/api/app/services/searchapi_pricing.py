@@ -308,6 +308,7 @@ async def _walk(
     seen: list[Decimal],
     lists: dict[tuple[str, ...], Step],
     skip: frozenset[str],
+    open_lookups: int,
 ) -> PricedTicket | None:
     """One walk. ``skip`` holds first open flights already tried; None when no other is left."""
     first_open = next((i for i, pick in enumerate(picks) if pick is None), None)
@@ -341,7 +342,7 @@ async def _walk(
             chosen.append(option["key"])
             token, listed = step.tokens[option["key"]], Decimal(option["price"])
             continue
-        candidates = [option] if pick else open_options[:OPEN_LOOKUPS]
+        candidates = [option] if pick else open_options[:open_lookups]
         best, ending, fares = await _choose_ticket(client, query, step, candidates, chosen, picks, rule, names)
         if ending is None:
             return PricedTicket(
@@ -369,6 +370,7 @@ async def price_ticket(
     positions: Sequence[int],
     excluded: frozenset[str] = frozenset(),
     rule: FareRule | None = None,
+    open_lookups: int = OPEN_LOOKUPS,
 ) -> PricedTicket:
     """Walk the ticket, starting over when Google's lists contradict each other.
 
@@ -378,6 +380,7 @@ async def price_ticket(
 
     When an open ticket's cheapest first flight is sold only at fares the
     settings leave out, the next-cheapest are followed too (``OPEN_STARTS``).
+    ``open_lookups`` is how many options of an open last flight are looked up.
     """
     seen: list[Decimal] = []
     lists: dict[tuple[str, ...], Step] = {}
@@ -386,7 +389,7 @@ async def price_ticket(
     first_open = next((i for i, pick in enumerate(picks) if pick is None), len(picks))
     while len(seen) < WALK_ATTEMPTS:
         try:
-            found = await _walk(client, query, picks, positions, excluded, rule or FareRule(), seen, lists, skip)
+            found = await _walk(client, query, picks, positions, excluded, rule or FareRule(), seen, lists, skip, open_lookups)
         except Contradiction as exc:
             seen.append(exc.lowest)
             lists.clear()
