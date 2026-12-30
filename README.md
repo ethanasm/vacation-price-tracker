@@ -284,5 +284,4 @@ Production runs on a Google Cloud server with Docker Compose ([`infra/docker-com
 Copyright © 2026 Ethan Smith. The code is public to read, use, change and share under the
 [PolyForm Shield License 1.0.0](LICENSE). In short, it allows any use except providing a product that
 competes with Vacation Price Tracker or with another product the owner makes from this code; the
-license text decides. Versions published under the MIT License keep that license. Third-party
-material keeps its own terms, listed in [NOTICE.md](NOTICE.md).
+license text decides. Third-party material keeps its own terms, listed in [NOTICE.md](NOTICE.md).

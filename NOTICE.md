@@ -9,10 +9,6 @@ product that competes with Vacation Price Tracker or with another product the
 owner makes from this code; the license text decides. The third-party material
 and trademarks below keep their own terms.
 
-The license applies to this version and does not relicense older ones. Versions
-published with the MIT License keep it. Revisions from before the MIT License was
-added keep the terms stated in them, if any.
-
 ## Third-party material in this repository
 
 | Material | Where | Terms |
