@@ -364,7 +364,7 @@ class MCPRouter:
                 error=result.error or "Unknown error",
             )
 
-    @observe(name="mcp_router.execute")
+    @observe(name="mcp_router.execute", as_type="tool")
     async def execute(
         self,
         tool_name: str,
@@ -395,6 +395,7 @@ class MCPRouter:
             user_display,
             extra={"event": "mcp.tool_call.start", "tool_name": tool_name},
         )
+        langfuse_context.update_current_trace(user_id=user_id)
         langfuse_context.update_current_observation(
             input={"tool": tool_name, "arguments": arguments},
             metadata={"tool_name": tool_name},

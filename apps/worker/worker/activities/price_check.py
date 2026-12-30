@@ -25,7 +25,6 @@ from app.core.config import settings
 from app.core.constants import MOCK_SOURCE, SEARCHAPI
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.spend import BUDGET_STOP_ERRORS
-from app.core.telemetry import langfuse_context, observe
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
@@ -314,25 +313,6 @@ async def _ticket_fields(session: Any, trip: Trip, track_flights: bool) -> dict[
     }
 
 
-def _set_trip_trace_context(trip: TripDetails, activity_name: str) -> None:
-    """Tag the current Langfuse trace with workflow + trip context."""
-    try:
-        info = activity.info()
-        workflow_id = info.workflow_id
-    except Exception:
-        workflow_id = None
-    langfuse_context.update_current_trace(
-        tags=["worker", activity_name],
-        session_id=workflow_id,
-        metadata={
-            "trip_id": trip["trip_id"],
-            "origin": trip["origin_airport"],
-            "destination": trip["destination_code"],
-            "workflow_id": workflow_id,
-        },
-    )
-
-
 @activity.defn
 async def fetch_flights_activity(trip: TripDetails) -> FetchResult:
     """The flights of a trip that is not priced by ticket: none, and why.
@@ -477,11 +457,9 @@ def _stay_of(trip: TripDetails) -> tuple[str, str | None]:
 
 
 @activity.defn
-@observe(name="worker.fetch_hotels")
 @_billed_to_owner
 async def fetch_hotels_activity(trip: TripDetails) -> FetchResult:
     """Fetch hotel offers from SearchApi, or made-up ones with ``MOCK_PRICES``."""
-    _set_trip_trace_context(trip, "fetch_hotels")
     hotel_prefs = trip.get("hotel_prefs")
     checkin, checkout = _stay_of(trip)
     if not hotel_prefs or not checkout:

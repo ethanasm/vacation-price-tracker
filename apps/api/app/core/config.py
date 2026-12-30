@@ -201,7 +201,7 @@ class Settings(BaseSettings):
     # Langfuse (LLM/MCP tracing) — leave keys blank to disable
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
-    langfuse_host: str = "https://us.cloud.langfuse.com"
+    langfuse_host: str = "https://cloud.langfuse.com"
     langfuse_environment: str = ""  # overrides `environment` tag when set
 
     @model_validator(mode="after")

@@ -1,7 +1,6 @@
 import logging
 
 from app.core.config import settings
-from app.core.telemetry import langfuse_context, observe
 from app.services.billing import billing_open
 from temporalio.client import (
     Client,
@@ -75,43 +74,15 @@ async def _create_or_update_schedule(client: Client, schedule_id: str, schedule:
     return "updated"
 
 
-@observe(name="worker.ensure_daily_refresh_schedule")
 async def ensure_daily_refresh_schedule(client: Client) -> None:
-    langfuse_context.update_current_trace(
-        name="schedule_bootstrap",
-        tags=["worker", "schedule_bootstrap"],
-    )
-    langfuse_context.update_current_observation(
-        input={
-            "schedule_id": SCHEDULE_ID,
-            "workflow_name": WORKFLOW_NAME,
-            "cron": settings.daily_refresh_cron,
-            "task_queue": settings.temporal_task_queue,
-        },
-    )
     schedule = _build_schedule(WORKFLOW_NAME, WORKFLOW_ID, settings.daily_refresh_cron)
-    action = await _create_or_update_schedule(client, SCHEDULE_ID, schedule, settings.daily_refresh_cron)
-    langfuse_context.update_current_observation(output={"action": action})
+    await _create_or_update_schedule(client, SCHEDULE_ID, schedule, settings.daily_refresh_cron)
 
 
-@observe(name="worker.ensure_daily_health_schedule")
 async def ensure_daily_health_schedule(client: Client) -> None:
     """Create/update the daily system-health digest schedule (idempotent)."""
-    langfuse_context.update_current_trace(
-        name="schedule_bootstrap",
-        tags=["worker", "schedule_bootstrap"],
-    )
-    langfuse_context.update_current_observation(
-        input={
-            "schedule_id": HEALTH_SCHEDULE_ID,
-            "workflow_name": HEALTH_WORKFLOW_NAME,
-            "cron": settings.daily_health_cron,
-            "task_queue": settings.temporal_task_queue,
-        },
-    )
     schedule = _build_schedule(HEALTH_WORKFLOW_NAME, HEALTH_WORKFLOW_ID, settings.daily_health_cron)
-    action = await _create_or_update_schedule(client, HEALTH_SCHEDULE_ID, schedule, settings.daily_health_cron)
-    langfuse_context.update_current_observation(output={"action": action})
+    await _create_or_update_schedule(client, HEALTH_SCHEDULE_ID, schedule, settings.daily_health_cron)
 
 
 async def ensure_retry_schedule(client: Client) -> None:

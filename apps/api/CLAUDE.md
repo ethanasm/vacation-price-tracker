@@ -538,7 +538,8 @@ parsers while such rows exist.
   `set_notification`, `pause_trip`/`resume_trip`, `trigger_refresh`. Chat search
   tools: `search_flights`, `search_hotels`.
 - LLM/MCP traces go to **Langfuse** when `LANGFUSE_PUBLIC_KEY`/`SECRET_KEY` are set
-  (no-op otherwise). App logs ship to **Axiom** via `app/core/observability.py`
+  (no-op otherwise). `app/core/telemetry.py` wraps the SDK and its tests run the real
+  package, so an SDK upgrade that breaks tracing fails CI. App logs ship to **Axiom** via `app/core/observability.py`
   when `AXIOM_TOKEN`/`AXIOM_DATASET` are set — `service=vpt-api`. Log with
   structured fields: `logger.info("msg", extra={"event": "<dotted.name>", ...})`;
   errors with `exc_info=exc`. The `POST /v1/telemetry/client` router relays browser

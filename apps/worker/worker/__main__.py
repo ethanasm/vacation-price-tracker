@@ -6,7 +6,6 @@ from datetime import timedelta
 from app.core.config import settings
 from app.core.observability import flush as flush_observability
 from app.core.observability import init_observability
-from app.core.telemetry import flush as flush_telemetry
 from app.metrics.reporter import start_metrics, stop_metrics
 from temporalio.client import Client
 from temporalio.worker import Worker
@@ -71,7 +70,6 @@ async def main() -> None:
     metrics = start_metrics("vpt-worker")
     await _run_until_stopped(_worker(client))
     await stop_metrics(metrics)
-    flush_telemetry()
     flush_observability()
 
 

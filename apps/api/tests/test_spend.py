@@ -20,12 +20,12 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import anyio
 import pytest
 from app.clients.groq import GroqClient, Message, Tool
-from app.core import limits, spend
+from app.core import limits, spend, telemetry
 from app.core.config import Settings, settings
 from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.services import chat as chat_service
@@ -875,8 +875,15 @@ async def test_a_reply_without_usage_counts_its_worst_case(monkeypatch):
     assert await limits.used_today(limits.GROQ_SPEND_DAY) == await _groq_used() > 0
 
 
-async def test_a_dropped_stream_still_counts_its_worst_case(monkeypatch):
-    """The server cancels a dropped response through a task group, which cancels again at every await."""
+@pytest.mark.parametrize("traced", [False, True])
+async def test_a_dropped_stream_still_counts_its_worst_case(monkeypatch, traced):
+    """The server cancels a dropped response through a task group, which cancels again at every await.
+
+    With Langfuse on, as in production, the trace must not get between the two.
+    """
+    if traced:
+        monkeypatch.setattr(telemetry, "langfuse", MagicMock())
+        monkeypatch.setattr(GroqClient, "chat", telemetry.observe(name="groq.chat", as_type="generation")(GroqClient.chat))
 
     class SlowStore(limits.MemoryUsageStore):
         async def set_cap(self, *args):
