@@ -6,6 +6,7 @@ import json
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from string import ascii_uppercase
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qsl
@@ -14,6 +15,7 @@ import httpx
 import pytest
 from app.clients import revenuecat, stripe
 from app.clients.email import EmailSendError
+from app.core import plans
 from app.core.cache_keys import CacheKeys
 from app.core.config import Settings, settings
 from app.core.errors import (
@@ -112,7 +114,8 @@ class Wire:
             "prices": {"data": self.prices},
             "customers": {"id": "cus_new"},
             "subscriptions": {"data": self.stripe_subscriptions},
-            "invoices": {"data": self.invoices},
+            # An invoice that names no subscription belongs to whichever is asked about.
+            "invoices": {"data": [i for i in self.invoices if i.get("of") in (None, form.get("subscription"))]},
             "billing_portal/configurations": {"data": self.configurations, "id": "bpc_new"},
             "billing_portal/sessions": {"url": "https://portal.example"},
         }.get(path, {})
@@ -467,7 +470,7 @@ async def test_a_refund_only_revenuecat_told_us_of_is_looked_up(test_session, wi
     wire.reported[str(user.id)] = {STRIPE_PRODUCT: _bought("stripe", kind="normal", refunded_at=NOW)}
     given_back, since = _web("sub_refunded", status="active"), _web("sub_since", status="active", started=NOW + DAY)
     wire.stripe_subscriptions = [given_back]
-    wire.invoices = [_invoice(499, kind)]
+    wire.invoices = [_invoice(499, kind) | {"of": "sub_refunded"}]
     wire.invoices[0]["payments"]["data"][0]["payment"][kind] = {"charge": "ch_1", "payment_intent": "pi_1"}[kind]
     # Part of the money, say: Stripe knows nothing of a full refund or a dispute.
     wire.charges["ch_1"] = _charge(refunded=False)
@@ -491,7 +494,7 @@ async def test_a_payment_that_names_no_charge_was_not_given_back(wire):
 async def test_a_refund_ends_access_while_revenuecat_is_busy_and_stripe_cannot_cancel(test_session, wire, naps):
     user = await _payer(test_session, wire, _web("sub_1", status="active"))
     # The next month's invoice may be open already, and must not be charged either.
-    wire.invoices, wire.charges["ch_1"] = [_invoice(0), _invoice(499)], _charge()
+    wire.invoices, wire.charges["ch_1"] = [_invoice(0) | {"of": "sub_1"}, _invoice(499) | {"of": "sub_1"}], _charge()
     wire.fail = {("DELETE", "subscriptions/sub_1"): (500, {}), ("POST", "receipts"): (429, {"code": 7638})}
     refunded = _event("charge.refunded", _charge())
     asked = len([path for _, path, _ in wire.calls if path.startswith("subscribers/")])
@@ -950,8 +953,8 @@ async def test_news_that_could_not_be_read_is_told_later(test_session, wire):
     wire.fail["GET", f"subscribers/{user.id}"] = (429, {})
     for kind, status in (("created", "trialing"), ("deleted", "canceled")):
         await _set(test_session, user, untold_since=None)
+        event = _event(f"customer.subscription.{kind}", _labelled(user, status=status))
         with pytest.raises(BillingUnavailable):
-            event = _event(f"customer.subscription.{kind}", _labelled(user, status=status))
             await billing.apply_stripe_event(test_session, event)
         assert (await _rows(test_session, user))["stripe"].untold_since is not None
 
@@ -986,6 +989,14 @@ async def test_of_two_running_ones_each_refund_is_looked_up(test_session, wire):
     await billing.refresh(test_session, user.id)
     assert await _state(test_session, user) == "ended"
     assert _cancelled(wire) == ["subscriptions/sub_older", "subscriptions/sub_newer"]
+
+
+async def test_a_refunded_one_stays_closed_after_the_other_ended(test_session, wire):
+    over, given_back = _web("sub_over", status="canceled", ended_at=NOW), _web("sub_back", status="active", started=NOW)
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.stripe_subscriptions, wire.invoices, wire.charges["ch_1"] = [over, given_back], [_invoice(499)], _charge()
+    await billing.refresh(test_session, user.id)
+    assert (await _state(test_session, user), _cancelled(wire)) == ("ended", ["subscriptions/sub_back"])
 
 
 async def test_nothing_is_reported_without_a_website_subscription(test_session, wire, monkeypatch):
@@ -1034,9 +1045,8 @@ async def test_checkout_is_in_the_visitors_money(test_session, wire, country, cu
         ("test", None, True),
         ("test", "GB", True),
         *[(mode, country, False) for mode in ("test", "live") for country in ("AU", "NO", "CA", "XX", "T1")],
-        *[("live", country, True) for country in ("US", "DE", "RE")],
-        ("live", None, False),
-        ("live", "GB", False),
+        ("live", "US", True),
+        *[("live", country, False) for country in ("DE", "RE", "GB", "PR", "us", None)],
     ],
 )
 async def test_where_the_website_sells(client, test_session, wire, monkeypatch, mode, country, sold):
@@ -1052,6 +1062,11 @@ async def test_where_the_website_sells(client, test_session, wire, monkeypatch, 
         assert wire.sent("POST", "customers") == [] and wire.sent("POST", "checkout/sessions") == []
 
 
+def test_real_money_comes_from_the_us_alone():
+    everywhere = [a + b for a in ascii_uppercase for b in ascii_uppercase] + ["XX", "T1", "", None]
+    assert {country for country in everywhere if plans.sold_in(country, live=True)} == {"US"}
+
+
 async def test_a_payer_gets_in_from_anywhere(test_session, wire):
     user = await _user(test_session, stripe_customer_id="cus_1")
     wire.stripe_subscriptions = [_web(status="active")]
@@ -1062,7 +1077,10 @@ async def test_a_payer_gets_in_from_anywhere(test_session, wire):
 async def test_a_sale_to_an_address_we_dont_sell_to_is_reported(test_session, wire, caplog):
     user = await _subscriber(test_session, wire, country="CA", currency="usd")
     assert await _state(test_session, user) == "trial"
-    assert "billing.checkout.not_sold_here" in [getattr(r, "event", "") for r in caplog.records]
+    (said,) = [r for r in caplog.records if getattr(r, "event", "") == "billing.checkout.not_sold_here"]
+    # The country finds the sale in our own table, so the log names nobody.
+    assert (said.country, hasattr(said, "user_id")) == ("CA", False)
+    assert (await _rows(test_session, user))["stripe"].country == "CA"
 
 
 async def test_a_missing_country_in_live_is_said_once_an_hour(monkeypatch, caplog):

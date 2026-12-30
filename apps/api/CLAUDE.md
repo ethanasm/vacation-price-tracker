@@ -335,8 +335,9 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
   for 14 days from subscribing and from the first payment, for anyone with a billing address
   there or who pays in anything but dollars.
 - **The website sells only in `plans.WEB_COUNTRIES`** (US, EU, UK); `start_checkout` and the
-  locked screen refuse the rest, and in `live` a missing country too. `NOT_YET_LIVE` holds the UK
-  back until the two emails its law asks for are sent. Apple's sales don't look at this.
+  locked screen refuse the rest, and in `live` everything but `LIVE_COUNTRIES`, a missing country
+  too. That is the US alone (Ethan, 2026-12-30: launch without the EU and the UK); the others work in
+  test mode. Apple's sales don't look at this.
 - **Deleting an account cancels its Stripe subscription first**, and deletes nothing if
   that fails or payments are off. A checkout paid meanwhile is cancelled when it finishes.
   Only the owner can cancel one bought from Apple.
