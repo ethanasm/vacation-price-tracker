@@ -100,7 +100,7 @@ export type TripDetail = Omit<GeneratedTripDetail, "hotel_prefs" | "flights_paus
   }) | null;
 };
 
-import { airports, type Airport } from "../data/airports";
+import { searchAirports } from "./airport-search";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000";
 /** Snapshot history window for trip detail: the API maximum (kept equal to mobile). */
@@ -164,16 +164,6 @@ function problemError(response: Response, body: Record<string, unknown>, fallbac
 // =============================================================================
 // Extended types for UI features (not in OpenAPI spec yet)
 // =============================================================================
-
-// Location result for airport autocomplete
-// Uses static airport data instead of API
-export interface LocationResult {
-  code: string;
-  name: string;
-  city: string;
-  country: string;
-  type: "AIRPORT";
-}
 
 // Flight offer from search results (Phase 2+ feature)
 export interface FlightOffer {
@@ -679,59 +669,8 @@ export const api = {
   },
 
   locations: {
-    /**
-     * Search airports using static data.
-     * Filters locally from ~4500 large/medium airports.
-     */
-    search(query: string): LocationResult[] {
-      if (query.length < 2) {
-        return [];
-      }
-
-      const normalizedQuery = query.toLowerCase();
-
-      // Collect all matches with a relevance score
-      const scored: { airport: Airport; score: number }[] = [];
-
-      for (const airport of airports) {
-        const code = airport.code.toLowerCase();
-        const name = airport.name.toLowerCase();
-        const city = airport.city?.toLowerCase() ?? "";
-
-        // Exact code match (highest priority)
-        if (code === normalizedQuery) {
-          scored.push({ airport, score: 0 });
-        // Code starts with query
-        } else if (code.startsWith(normalizedQuery)) {
-          scored.push({ airport, score: 1 });
-        // City exact match
-        } else if (city === normalizedQuery) {
-          scored.push({ airport, score: 2 });
-        // City starts with query
-        } else if (city.startsWith(normalizedQuery)) {
-          scored.push({ airport, score: 3 });
-        // City contains query
-        } else if (city.includes(normalizedQuery)) {
-          scored.push({ airport, score: 4 });
-        // Airport name starts with query
-        } else if (name.startsWith(normalizedQuery)) {
-          scored.push({ airport, score: 5 });
-        // Airport name contains query
-        } else if (name.includes(normalizedQuery)) {
-          scored.push({ airport, score: 6 });
-        }
-      }
-
-      scored.sort((a, b) => a.score - b.score);
-
-      return scored.slice(0, 8).map(({ airport }) => ({
-        code: airport.code,
-        name: airport.name,
-        city: airport.city || "",
-        country: airport.country,
-        type: "AIRPORT" as const,
-      }));
-    },
+    /** Search the static airport list; no request is made. */
+    search: searchAirports,
   },
 
   trips: {
