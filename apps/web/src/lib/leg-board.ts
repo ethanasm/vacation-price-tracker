@@ -94,24 +94,22 @@ export function rowSummary(
   }
 }
 
-/** The open list's line while its ticket is priced for a new pick. */
-export const PRICING_LIST_TEXT = "Getting prices with your new pick. This takes up to a minute";
+/** A check slower than this says so. Most take 15 to 30 seconds. */
+export const SLOW_PRICING_MS = 45_000;
+export const SLOW_PRICING_TEXT = "This check is taking longer than usual. Prices show here when it finishes";
 
 /**
- * The open list's line while its prices are out of date for a new pick, or null
- * when they still hold. A multi-city total depends on every other pick. A round
- * trip's returns depend only on the outbound, and its outbounds and a one-way
- * ticket's flights on nothing else, so those lists stay as they are.
+ * The open list's line while it is out of date for a new pick, or null when it
+ * still holds. A list depends only on the flights before it on its ticket, so
+ * picking from the last list, or from the only one, changes none.
  */
 export function pricingListText(
   leg: TripLegDetail,
   ticket: TripTicketOut | undefined,
   outboundLabel?: string | null,
 ): string | null {
-  if (ticket?.status !== "pricing") return null;
-  if (ticket.kind === "multi_city") return PRICING_LIST_TEXT;
-  if (!leg.board?.stale) return null;
-  return `Getting return prices for ${outboundLabel ?? "your new pick"}. This takes a few seconds`;
+  if (ticket?.status !== "pricing" || !leg.board?.stale) return null;
+  return `Getting prices with ${outboundLabel ?? "your new pick"}. This usually takes under 30 seconds`;
 }
 
 /**
@@ -467,9 +465,13 @@ export function fareText(ticket: TripTicketOut | undefined, money: (amount: stri
 
 /**
  * The note over an open list with a "from" price: it is the flight's lowest from
- * any seller, and the fare settings apply once it is picked. Null when no row says "from".
+ * any seller, and the fare settings apply once it is picked. Null when no row says "from". A list
+ * whose new prices failed says that instead.
  */
 export function listNote(leg: TripLegDetail, ticket: TripTicketOut | undefined, saving: boolean): string | null {
+  if (ticket?.status === "failed" && leg.board?.stale) {
+    return "Couldn't get prices with your new pick. These are from before it.";
+  }
   if (!(leg.board?.options ?? []).some((option) => optionPrice(option, leg, ticket, saving).from)) return null;
   return "“From” is the lowest price from any seller. Pick a flight to see its price for your fare settings.";
 }

@@ -44,6 +44,9 @@ BASE_URL = "https://www.searchapi.io/api/v1/search"
 REQUEST_TIMEOUT_SECONDS = 60.0
 MAX_TRANSIENT_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 1.5
+# Most answers take 2 to 18 s, and some never come (seen 2026-12-30: twice in a row for one search).
+# After this long the search is sent again beside the first, and the first answer counts.
+SLOW_ANSWER_SECONDS = 20.0
 # "No results" is sometimes wrong: seen 2026-12-29 for a trip that listed 13 flights a minute later.
 EMPTY_RETRY_SECONDS = 4.0
 
@@ -438,25 +441,62 @@ class SearchApiClient:
 
     async def _ask(self, params: Mapping[str, str]) -> dict[str, Any]:
         engine = params["engine"]
-        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
-            try:
-                return await self._send(params)
-            except SearchApiRateLimitError:
-                self._log_failure(engine, "rate_limited")
-                raise
-            except SearchApiTransientError as exc:
-                if attempt == MAX_TRANSIENT_RETRIES:
-                    self._log_failure(engine, "transient", exc)
-                    raise
-                await asyncio.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
-            except SearchApiRequestError as exc:
-                logger.error(
-                    "SearchApi refused a request",
-                    exc_info=exc,
-                    extra={"event": "searchapi.request.refused", "engine": engine},
+        try:
+            return await self._first_answer(params)
+        except SearchApiRateLimitError:
+            self._log_failure(engine, "rate_limited")
+            raise
+        except SearchApiTransientError as exc:
+            self._log_failure(engine, "transient", exc)
+            raise
+        except SearchApiRequestError as exc:
+            logger.error(
+                "SearchApi refused a request",
+                exc_info=exc,
+                extra={"event": "searchapi.request.refused", "engine": engine},
+            )
+            raise
+
+    async def _first_answer(self, params: Mapping[str, str]) -> dict[str, Any]:
+        """The first answer to up to ``MAX_TRANSIENT_RETRIES`` + 1 tries, each metered.
+
+        The next try starts when one fails, or beside the others when none has
+        answered in ``SLOW_ANSWER_SECONDS``. Any other error (a refusal, a spent
+        budget) stops new tries, and is raised once no try is left to answer.
+        """
+        waiting: set[asyncio.Task[dict[str, Any]]] = set()
+        tries, limit = 0, MAX_TRANSIENT_RETRIES + 1
+        error: Exception | None = None
+        try:
+            while True:
+                if tries < limit:
+                    waiting.add(asyncio.create_task(self._send(params)))
+                    tries += 1
+                done, waiting = await asyncio.wait(
+                    waiting,
+                    timeout=SLOW_ANSWER_SECONDS if tries < limit else None,
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
-                raise
-        raise AssertionError("unreachable")  # pragma: no cover
+                if not done:
+                    logger.warning(
+                        "SearchApi is slow to answer, so the search is sent again",
+                        extra={"event": "searchapi.slow_retry", "engine": params["engine"], "attempt": tries},
+                    )
+                for task in done:
+                    try:
+                        return task.result()
+                    except Exception as exc:
+                        error = exc
+                        if not isinstance(exc, SearchApiTransientError) or isinstance(exc, SearchApiRateLimitError):
+                            limit = tries
+                if error is not None and not waiting and tries >= limit:
+                    raise error
+                if done and tries < limit:
+                    await asyncio.sleep(RETRY_BACKOFF_SECONDS * tries)
+        finally:
+            for task in waiting:
+                task.cancel()
+            await asyncio.gather(*waiting, return_exceptions=True)
 
     @staticmethod
     def _log_failure(engine: str, reason: str, exc: Exception | None = None) -> None:

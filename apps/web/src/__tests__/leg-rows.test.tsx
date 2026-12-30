@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { LegRows, type LegRowsTrip } from "@/components/trip/leg-rows";
 
 const seg = (n: string, day: string) => ({
@@ -280,6 +280,21 @@ test("a shared ticket being priced says Pricing once, over the rows", () => {
   expect(screen.getByTestId("ticket-price-0")).toHaveTextContent("Pricing");
   expect(screen.getByTestId("ticket-price-0")).not.toHaveTextContent("$");
   expect(screen.getByTestId("leg-row-0")).not.toHaveTextContent("Pricing");
+});
+
+test("a slow check says so, and stops saying it once the price lands", () => {
+  jest.useFakeTimers();
+  const pricing = trip({
+    tickets: [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "pricing", price: null }],
+  } as Partial<LegRowsTrip>);
+  const { rerender } = render(<LegRows trip={pricing} busyLegId={null} {...handlers()} />);
+  act(() => jest.advanceTimersByTime(44_000));
+  expect(screen.queryByText(/taking longer than usual/)).toBeNull();
+  act(() => jest.advanceTimersByTime(2_000));
+  expect(screen.getByText(/taking longer than usual/)).toBeInTheDocument();
+  rerender(<LegRows trip={trip()} busyLegId={null} {...handlers()} />);
+  expect(screen.queryByText(/taking longer than usual/)).toBeNull();
+  jest.useRealTimers();
 });
 
 test("a stale return names the outbound it updates for, without the return's times or logos", () => {

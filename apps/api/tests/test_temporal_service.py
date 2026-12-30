@@ -173,3 +173,23 @@ async def test_get_refresh_progress_reraises_without_status(monkeypatch):
 
     with pytest.raises(temporal_client.WorkflowQueryRejectedError):
         await temporal_service.get_refresh_progress("refresh-1")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "running"),
+    [
+        (temporal_client.WorkflowExecutionStatus.RUNNING, True),
+        (temporal_client.WorkflowExecutionStatus.FAILED, False),
+        (None, None),
+        (RuntimeError("down"), None),
+    ],
+)
+async def test_price_check_running(monkeypatch, status, running):
+    error = status if isinstance(status, Exception) else None
+    handle = MagicMock(describe=AsyncMock(return_value=MagicMock(status=status), side_effect=error))
+    client = MagicMock(get_workflow_handle=MagicMock(return_value=handle))
+    monkeypatch.setattr(temporal_service, "get_temporal_client", lambda: client)
+    trip_id = uuid.uuid4()
+    assert await temporal_service.price_check_running(trip_id) is running
+    client.get_workflow_handle.assert_called_once_with(f"price-check-{trip_id}")

@@ -1,5 +1,6 @@
 """SearchApi client against trimmed real answers."""
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from decimal import Decimal
@@ -190,6 +191,50 @@ async def test_a_blip_is_retried_and_each_try_is_metered(wire):
     sellers = await SearchApiClient().list_sellers(ROUND_TRIP, "tok")
     assert sellers.fares and sent.params["booking_token"] == "tok"
     assert (sent.charged, sent.refunded) == (3, 2)
+
+
+async def _silent(wire, monkeypatch, *answers, silent=1):
+    """A wire whose first ``silent`` searches never answer."""
+    sent = wire(*answers)
+    monkeypatch.setattr(searchapi, "SLOW_ANSWER_SECONDS", 0.01)
+    answer = SearchApiClient._send
+
+    async def send(self, params):
+        nonlocal silent
+        if silent:
+            silent -= 1
+            async with searchapi.spend.paid_call("searchapi"):
+                await asyncio.Event().wait()
+        return await answer(self, params)
+
+    monkeypatch.setattr(SearchApiClient, "_send", send)
+    return sent
+
+
+async def test_a_silent_search_is_sent_again_and_the_first_answer_counts(wire, monkeypatch, caplog):
+    sent = await _silent(wire, monkeypatch, load("mc3-book"), silent=2)
+    assert (await SearchApiClient().list_sellers(ROUND_TRIP, "tok")).fares
+    assert (sent.charged, sent.refunded) == (3, 2)  # The two dropped ones cost the user nothing.
+    assert [r.event for r in caplog.records if hasattr(r, "event")].count("searchapi.slow_retry") == 2
+
+
+async def test_a_refused_second_copy_still_waits_for_the_first(wire, monkeypatch):
+    monkeypatch.setattr(searchapi, "SLOW_ANSWER_SECONDS", 0.01)
+    second = asyncio.Event()
+    tries = 0
+
+    async def send(self, params):
+        nonlocal tries
+        tries += 1
+        if tries == 1:
+            await second.wait()
+            return load("mc3-book")
+        second.set()
+        raise GlobalBudgetExceeded("spent")
+
+    monkeypatch.setattr(SearchApiClient, "_send", send)
+    assert (await SearchApiClient().list_sellers(ROUND_TRIP, "tok")).fares
+    assert tries == 2
 
 
 @pytest.mark.parametrize(

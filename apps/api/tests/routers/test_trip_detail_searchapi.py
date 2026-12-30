@@ -3,9 +3,12 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
+from app.models.trip_leg import TripLeg, TripTicket
+from app.routers import trips as trips_module
 from app.services.ticket_fares import repriced_since, same_search, search_digest, ticket_search
 from app.services.trip_legs import SEARCHAPI_MARK, _basis_key, flight_basis_key
 from sqlmodel import select
@@ -94,6 +97,35 @@ async def test_a_new_pick_shows_only_a_fare_already_looked_up(api, test_session)
     assert body["legs"][1]["board"]["stale"] is True
     assert _pick(api, trip, 0, B).status_code == 200
     assert _detail(api, trip)["trip"]["tickets"][0]["price"] is None
+
+
+async def test_a_pick_waits_for_its_check_and_no_longer(api, test_session, monkeypatch):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    now = datetime.now(UTC)
+    await _check(test_session, trip, at=now - timedelta(hours=1))
+    assert _pick(api, trip, 0, A).status_code == 200
+    state = AsyncMock()
+    monkeypatch.setattr(trips_module, "price_check_running", state)
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.position == 0))).scalars().one()
+    ticket = (await test_session.execute(select(TripTicket))).scalars().one()
+
+    async def status(running, seconds):
+        state.return_value = running
+        leg.picked_at = datetime.now(UTC) - timedelta(seconds=seconds)
+        ticket.created_at = now - timedelta(hours=2)
+        await test_session.commit()
+        [shown] = _detail(api, trip)["trip"]["tickets"]
+        assert shown["provider"] == "searchapi"  # Its lists still read "from".
+        return shown["status"]
+
+    assert await status(False, 5) == "pricing"  # The check may be about to start.
+    assert await status(False, 30) == "failed"
+    assert await status(True, 400) == "pricing"
+    assert await status(None, 100) == "pricing"
+    assert await status(None, 200) == "failed"
+    asked = state.await_count
+    assert await status(True, 700) == "failed"
+    assert state.await_count == asked  # Long over: not asked.
 
 
 async def test_the_lists_show_the_fares_looked_up_for_the_trips_settings(api, test_session):  # noqa: F811

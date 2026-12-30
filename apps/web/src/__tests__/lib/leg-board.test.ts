@@ -322,12 +322,14 @@ test("while pricing, only a list priced for another pick says it is updating", (
   const pricing = ticket({ status: "pricing" });
   const stale = leg({ board: board(["k"], { stale: true }) });
   expect(pricingListText(leg(), pricing)).toBe(null);
-  expect(pricingListText(stale, pricing, "NH7")).toBe("Getting return prices for NH7. This takes a few seconds");
-  expect(pricingListText(stale, pricing)).toBe("Getting return prices for your new pick. This takes a few seconds");
+  expect(pricingListText(stale, pricing, "NH7")).toBe("Getting prices with NH7. This usually takes under 30 seconds");
+  expect(pricingListText(stale, pricing)).toBe("Getting prices with your new pick. This usually takes under 30 seconds");
   expect(pricingListText(stale, ticket())).toBe(null);
   expect(pricingListText(leg(), ticket({ status: "pricing", kind: "one_way" }))).toBe(null);
-  expect(pricingListText(leg(), ticket({ status: "pricing", kind: "multi_city" }))).toBe(
-    "Getting prices with your new pick. This takes up to a minute",
+  // Picking the last flight changes no list, on a multi-city ticket either.
+  expect(pricingListText(leg(), ticket({ status: "pricing", kind: "multi_city" }))).toBe(null);
+  expect(listNote(stale, ticket({ status: "failed" }), false)).toBe(
+    "Couldn't get prices with your new pick. These are from before it.",
   );
   expect(pricingListText(leg(), undefined)).toBe(null);
 });

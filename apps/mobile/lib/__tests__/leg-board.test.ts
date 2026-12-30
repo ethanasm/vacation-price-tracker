@@ -365,13 +365,15 @@ test("while pricing, only a list priced for another pick says it is updating", (
   const pricing = ticket({ status: "pricing" });
   const stale = leg({ board: board(["k"], { stale: true }) });
   assert.equal(pricingListText(leg(), pricing), null);
-  assert.equal(pricingListText(stale, pricing, "NH7"), "Getting return prices for NH7. This takes a few seconds");
-  assert.equal(pricingListText(stale, pricing), "Getting return prices for your new pick. This takes a few seconds");
+  assert.equal(pricingListText(stale, pricing, "NH7"), "Getting prices with NH7. This usually takes under 30 seconds");
+  assert.equal(pricingListText(stale, pricing), "Getting prices with your new pick. This usually takes under 30 seconds");
   assert.equal(pricingListText(stale, ticket()), null);
   assert.equal(pricingListText(leg(), ticket({ status: "pricing", kind: "one_way" })), null);
+  // Picking the last flight changes no list, on a multi-city ticket either.
+  assert.equal(pricingListText(leg(), ticket({ status: "pricing", kind: "multi_city" })), null);
   assert.equal(
-    pricingListText(leg(), ticket({ status: "pricing", kind: "multi_city" })),
-    "Getting prices with your new pick. This takes up to a minute",
+    listNote(stale, ticket({ status: "failed" }), false),
+    "Couldn't get prices with your new pick. These are from before it.",
   );
   assert.equal(pricingListText(leg(), undefined), null);
 });

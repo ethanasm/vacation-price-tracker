@@ -90,7 +90,7 @@ from app.services.excluded_offers import (
     load_trip_exclusions,
 )
 from app.services.insights import hotel_source, priced_nights
-from app.services.leg_boards import TicketView, load_ticket_view
+from app.services.leg_boards import TicketView, load_ticket_view, recently_changed
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
     OfferKind,
     _coerce_positive_price,
@@ -107,6 +107,7 @@ from app.services.purchases import effective_alert, has_side_to_track, rearm_if_
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     get_refresh_progress,
+    price_check_running,
     start_refresh_all_workflow,
     trigger_price_check_workflow,
 )
@@ -997,6 +998,11 @@ async def trip_detail_response(
 ) -> tuple[TripDetailResponse, int]:
     """The trip detail body (trip plus one page of price history) and the snapshot count."""
     trip_id = trip.id
+    shape = (await _load_shapes(db, [trip]))[trip_id]
+    flag_on = await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS)
+    # Asked before the snapshots are read: a check that has ended by now has saved its own.
+    waiting = flag_on and recently_changed(shape, datetime.now(UTC))
+    check_running = await price_check_running(trip_id) if waiting else None
     flight_prefs = (
         await db.execute(select(TripFlightPrefs).where(TripFlightPrefs.trip_id == trip_id))
     ).scalars().first()
@@ -1026,10 +1032,8 @@ async def trip_detail_response(
     purchase_rows = await _purchase_rows(db, trip_id)
     exclusions = exclusions_from_rows(excluded_rows, purchase_rows, hotel_prefs if trip.track_hotels else None)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
-    shape = (await _load_shapes(db, [trip]))[trip_id]
-    flag_on = await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS)
     view = await load_ticket_view(
-        db, trip, shape, flag_on=flag_on, now=datetime.now(UTC)
+        db, trip, shape, flag_on=flag_on, now=datetime.now(UTC), check_running=check_running
     )
     detail = _build_trip_detail(
         trip,

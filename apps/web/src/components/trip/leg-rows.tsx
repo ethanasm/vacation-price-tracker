@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AirlineChip } from "@/components/aurora/airline-chip";
@@ -19,7 +19,10 @@ import {
   optionCarriers,
   flightsCount,
   priceColumnLabel,
+  isPricing,
   pricingListText,
+  SLOW_PRICING_MS,
+  SLOW_PRICING_TEXT,
   priceOnRow,
   rowSummary,
   shownOption,
@@ -208,6 +211,17 @@ export function LegRows({
   const [flightsOf, setFlightsOf] = useState<string | null>(null);
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
+  // A check that takes long says so. The wait starts over with each new pick.
+  const pricing = isPricing(tickets);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pricing) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_PRICING_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [pricing, trip.flight_basis_key]);
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === "flight");
   const stateOf = (leg: TripLegDetail) =>
     legRowState(
@@ -249,6 +263,11 @@ export function LegRows({
           </div>
         );
       })}
+      {slow && (
+        <p role="status" className="px-0.5 text-sm font-bold">
+          {SLOW_PRICING_TEXT}
+        </p>
+      )}
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
         const state = stateOf(leg);

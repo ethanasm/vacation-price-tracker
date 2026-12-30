@@ -251,7 +251,7 @@ describe("a new pick on a round trip", () => {
     expect(mockMute).toHaveBeenCalledWith("t1");
     // The returns were priced for the other outbound.
     fireEvent.click(screen.getByTestId("leg-row-1"));
-    expect(screen.getByRole("status")).toHaveTextContent("Getting return prices for NH7. This takes a few seconds");
+    expect(screen.getByRole("status")).toHaveTextContent("Getting prices with NH7. This usually takes under 30 seconds");
   });
 
   test("the check's prices replace them and the toasts come back", async () => {
@@ -601,14 +601,18 @@ describe("multi-city trips", () => {
     }
     const board = (options: unknown[]) => ({ created_at: "2027-08-01T06:00:00Z", stale: false, options });
 
-    test("while a new pick is priced, an open leg says its list is about to change", async () => {
-      const trip = berlin(board([out]), board([lufthansa]), "pricing");
+    test("while a new pick is priced, only a list made for another flight before it is about to change", async () => {
+      const trip = berlin(board([out]), { ...board([lufthansa]), stale: true }, "pricing");
       getDetails.mockResolvedValue({ data: { trip, price_history: HISTORY } });
       await renderPage();
       await act(async () => {
+        fireEvent.click(screen.getByTestId("leg-row-0"));
+      });
+      expect(screen.queryByRole("status")).toBeNull();
+      await act(async () => {
         fireEvent.click(screen.getByTestId("leg-row-1"));
       });
-      expect(screen.getByRole("status")).toHaveTextContent("Getting prices with your new pick. This takes up to a minute");
+      expect(screen.getByRole("status")).toHaveTextContent("Getting prices with LH459. This usually takes under 30 seconds");
       expect(screen.getByRole("group", { name: "1 flight" })).toHaveAttribute("aria-busy", "true");
     });
   });

@@ -18,7 +18,10 @@ import {
   optionCarriers,
   flightsCount,
   priceColumnLabel,
+  isPricing,
   pricingListText,
+  SLOW_PRICING_MS,
+  SLOW_PRICING_TEXT,
   priceOnRow,
   rowSummary,
   shownOption,
@@ -201,6 +204,17 @@ export function LegRows({
   const [flightsOf, setFlightsOf] = React.useState<string | null>(null);
   const legs = trip.legs ?? [];
   const tickets = trip.tickets ?? [];
+  // A check that takes long says so. The wait starts over with each new pick.
+  const pricing = isPricing(tickets);
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    if (!pricing) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_PRICING_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [pricing, trip.flight_basis_key]);
   const flightsBought = (trip.purchases ?? []).some((p) => p.kind === 'flight');
   const muted = { color: c.muted, fontFamily: tokens.font[500] };
   const strong = { color: c.ink, fontFamily: tokens.font[800] };
@@ -251,6 +265,11 @@ export function LegRows({
           </View>
         );
       })}
+      {slow ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.small, { color: c.ink, fontFamily: tokens.font[700] }]}>
+          {SLOW_PRICING_TEXT}
+        </Text>
+      ) : null}
       {legs.map((leg) => {
         const ticket = tickets.find((t) => t.id === leg.ticket_id);
         const state = stateOf(leg);

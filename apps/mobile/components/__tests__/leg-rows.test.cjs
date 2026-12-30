@@ -245,7 +245,7 @@ describe('LegRows', () => {
     press(r, 'leg-row-0');
     assert.equal(viewByTestID(r, 'leg-board-updating-0'), undefined);
     press(r, 'leg-row-1');
-    assert.match(textOf(viewByTestID(r, 'leg-board-updating-1')), /Getting return prices for UA837/);
+    assert.match(textOf(viewByTestID(r, 'leg-board-updating-1')), /Getting prices with UA837/);
   });
 
   it("shows a stale return's outbound, without the return's times or logos", () => {
