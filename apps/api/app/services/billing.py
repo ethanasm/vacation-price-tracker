@@ -271,13 +271,19 @@ async def _found_paid(session: AsyncSession, user: User, existing: list[dict[str
     return False
 
 
+def _site() -> str:
+    """This server's public address."""
+    return settings.frontend_url.rstrip("/")
+
+
 async def _checkout_params(user: User, *, trial: bool) -> dict[str, Any]:
     price = next((p for p in await stripe.prices(plans.PRODUCT_IDS[:1]) if p.get("active")), None)
     if price is None:
         logger.error("Stripe has no price to sell", extra={"event": "billing.checkout.no_price"})
         raise BillingUnavailable()
-    site = settings.frontend_url.rstrip("/")
-    labels = {"app": stripe.APP, "app_user_id": str(user.id)}
+    site = _site()
+    # Servers that share Stripe's sandbox hear about each other's checkouts, hence the address.
+    labels = {"app": stripe.APP, "server": site, "app_user_id": str(user.id)}
     subscription: dict[str, Any] = {"metadata": labels}
     if trial:
         subscription["trial_period_days"] = plans.TRIAL_DAYS
@@ -314,7 +320,9 @@ async def finish_checkout(session: AsyncSession, session_id: str, user_id: uuid.
         raise BillingClosed()
     checkout = await stripe.checkout_session(session_id)
     labels = checkout.get("metadata") or {}
-    if labels.get("app") != stripe.APP or (user_id is not None and labels.get("app_user_id") != str(user_id)):
+    if labels.get("app") != stripe.APP or labels.get("server") != _site():
+        return False
+    if user_id is not None and labels.get("app_user_id") != str(user_id):
         return False
     if checkout.get("status") != "complete" or not checkout.get("subscription"):
         return False
@@ -358,7 +366,7 @@ async def open_portal(session: AsyncSession, user_id: uuid.UUID) -> str:
     user = await session.get(User, user_id)
     if user is None or not user.stripe_customer_id:
         raise NoSubscriptionToManage()
-    site = settings.frontend_url.rstrip("/")
+    site = _site()
     configuration = await stripe.portal_configuration(site)
     return await stripe.portal_url(user.stripe_customer_id, configuration, f"{site}/trips/settings")
 

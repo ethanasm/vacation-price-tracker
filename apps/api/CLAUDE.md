@@ -294,6 +294,8 @@ production) or `live` (refused outside it) *and* the `subscriptions` flag is on.
   selling another. One RevenueCat doesn't recognize is left for a person to look at.
 - **Prices are found by lookup key** (`plans.PRODUCT_IDS`). Never put a `prod_` or
   `price_` id in code, and never give a Stripe product our own id.
+- **Checkouts carry `app` and `server`** (`FRONTEND_URL`), and one from another app or server
+  is ignored: every server on Stripe's sandbox hears about all of them.
 - **Late news:** past its end and unconfirmed, a subscription stays open for
   `UNCONFIRMED_HOURS`. A failed renewal gets `GRACE_DAYS`; a failed first charge gets none.
 - **Deleting an account cancels its Stripe subscription first**, and deletes nothing if

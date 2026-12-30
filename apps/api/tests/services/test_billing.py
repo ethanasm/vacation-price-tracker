@@ -30,6 +30,7 @@ from sqlalchemy import select
 NOW = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
 STRIPE_PRODUCT = "prod_made_up_by_stripe"
+SERVER = settings.frontend_url.rstrip("/")
 
 
 class Wire:
@@ -390,6 +391,7 @@ async def test_checkout_asks_for_a_card_and_starts_the_trial(test_session, wire)
     assert form["subscription_data[trial_period_days]"] == "14"
     assert form["payment_method_collection"] == "always"
     assert form["metadata[app_user_id]"] == form["subscription_data[metadata][app_user_id]"] == str(user.id)
+    assert form["metadata[server]"] == form["subscription_data[metadata][server]"] == SERVER
     assert form["success_url"].endswith("/trips/subscribed?session_id={CHECKOUT_SESSION_ID}")
     refused_by_managed_payments = ("automatic_tax", "payment_method_types", "adaptive_pricing", "tax_id", "invoice_c")
     assert not [name for name in form if name.startswith(refused_by_managed_payments)]
@@ -468,7 +470,7 @@ async def test_checkout_fails_cleanly_without_a_price_or_stripe(test_session, wi
 
 
 def _paid(user, **extra) -> dict:
-    labels = {"app": "vpt", "app_user_id": str(user.id)}
+    labels = {"app": "vpt", "server": SERVER, "app_user_id": str(user.id)}
     made = int((NOW - DAY).timestamp())
     return {"id": "cs_1", "status": "complete", "subscription": "sub_1", "metadata": labels, "created": made} | extra
 
@@ -496,12 +498,17 @@ async def test_a_checkout_paid_for_a_deleted_account_is_cancelled(test_session, 
     assert not await billing.finish_checkout(test_session, "cs_1")
     assert wire.sent("POST", "receipts") == []
     assert [path for verb, path, _ in wire.calls if verb == "DELETE"] == ["subscriptions/sub_1"]
+    # One from another server on the same sandbox is left alone: its account is there, not here.
+    wire.calls.clear()
+    wire.checkouts["cs_1"] = _paid(gone, metadata={"app": "vpt", "server": "https://other.example", "app_user_id": str(gone.id)})
+    assert not await billing.finish_checkout(test_session, "cs_1")
+    assert [(verb, path) for verb, path, _ in wire.calls] == [("GET", "checkout/sessions/cs_1")]
     # Deleted between the look and the lock.
     user = await _user(test_session)
     wire.checkouts["cs_1"] = _paid(user)
     monkeypatch.setattr(billing, "refresh", AsyncMock(return_value=False))
     assert not await billing.finish_checkout(test_session, "cs_1")
-    assert len(wire.sent("DELETE", "subscriptions/sub_1")) == 2
+    assert len(wire.sent("DELETE", "subscriptions/sub_1")) == 1
 
 
 async def test_a_checkout_is_not_done_until_revenuecat_lists_it(test_session, wire):
