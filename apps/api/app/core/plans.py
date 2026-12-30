@@ -38,9 +38,9 @@ EU_COUNTRIES = frozenset(
 #: Where the website sells. Adding a country takes a price that follows its tax rules, here and in Stripe.
 #: Apple decides for itself. Whoever subscribed already keeps everything, wherever they are.
 WEB_COUNTRIES = EU_COUNTRIES | {"US", "GB"}
-#: Of those, not for real money yet. UK law asks for an email after the first charge and one after a
-#: cancellation, and nothing sends them so far.
-NOT_YET_LIVE = frozenset({"GB"})
+#: Of those, where it takes real money. The launch is US only (Ethan, 2026-12-30); the rest can be tried in
+#: test mode. Before the UK opens, its law asks for an email after the first charge and one after a cancellation.
+LIVE_COUNTRIES = frozenset({"US"})
 #: Days someone in the EU or the UK can end the contract and get the money back.
 WITHDRAWAL_DAYS = 14
 TRIAL_DAYS = 14
@@ -64,7 +64,7 @@ def sold_in(country: str | None, *, live: bool) -> bool:
     """Whether the website takes new subscribers from ``country``. None (no Cloudflare in front) only while testing."""
     if country is None:
         return not live
-    return country in WEB_COUNTRIES and not (live and country in NOT_YET_LIVE)
+    return country in (LIVE_COUNTRIES if live else WEB_COUNTRIES)
 
 
 @dataclass(frozen=True)
