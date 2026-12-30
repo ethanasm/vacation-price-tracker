@@ -211,11 +211,11 @@ test("bought flights show no ticket price", () => {
 test("rows and options name the airline and show its logo", () => {
   const { container } = render(<LegRows trip={trip()} busyLegId={null} {...handlers()} />);
   expect(screen.getByTestId("leg-flight-0")).toHaveTextContent("United UA837");
-  expect(container.querySelector('[data-testid="leg-row-0"] img[src*="/UA.png"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="leg-row-0"] img[src*="/united.com?"]')).not.toBeNull();
   fireEvent.click(screen.getByTestId("leg-row-0"));
   expect(screen.getByTestId("leg-option-0-0")).toHaveTextContent("United UA837");
   expect(screen.getByTestId("leg-option-0-1")).toHaveTextContent("ANA NH7");
-  expect(screen.getByTestId("leg-option-0-1").querySelector('img[src*="/NH.png"]')).not.toBeNull();
+  expect(screen.getByTestId("leg-option-0-1").querySelector('img[src*="/ana.co.jp?"]')).not.toBeNull();
 });
 
 test("a mixed itinerary names both airlines and shows both logos", () => {
@@ -227,8 +227,8 @@ test("a mixed itinerary names both airlines and shows both logos", () => {
   const option = screen.getByTestId("leg-option-1-0");
   expect(option).toHaveTextContent("ANA & United NH96 + UA876");
   const logos = Array.from(option.querySelectorAll("img")).map((img) => img.getAttribute("src"));
-  expect(logos.some((src) => src?.endsWith("/NH.png"))).toBe(true);
-  expect(logos.some((src) => src?.endsWith("/UA.png"))).toBe(true);
+  expect(logos.some((src) => src?.includes("/ana.co.jp?"))).toBe(true);
+  expect(logos.some((src) => src?.includes("/united.com?"))).toBe(true);
 });
 
 /** Three legs: legs 0 and 2 on one multi-city ticket, leg 1 on its own. */

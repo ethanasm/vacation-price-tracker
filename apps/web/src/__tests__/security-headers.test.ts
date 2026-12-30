@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { contentSecurityPolicy, securityHeaders } from "../../security-headers.mjs";
-import { airlineLogoUrl } from "../lib/aurora";
+import { airlineLogoUrl } from "../lib/airlines";
 
 const WEB_ROOT = path.resolve(__dirname, "..", "..");
 

@@ -87,6 +87,114 @@ export const AIRLINE_NAMES: Record<string, string> = {
   ZG: "ZIPAIR",
 };
 
+/**
+ * Each airline's own website, which is how Logo.dev looks up its logo. AirAsia is
+ * left out because its site brings up its travel app's logo, and Spirit because it
+ * closed in 2026.
+ */
+const AIRLINE_DOMAINS: Record<string, string> = {
+  UA: "united.com",
+  AA: "aa.com",
+  DL: "delta.com",
+  WN: "southwest.com",
+  B6: "jetblue.com",
+  AS: "alaskaair.com",
+  F9: "flyfrontier.com",
+  HA: "hawaiianairlines.com",
+  SY: "suncountry.com",
+  BA: "britishairways.com",
+  LH: "lufthansa.com",
+  AF: "airfrance.us",
+  KL: "klm.com",
+  EK: "emirates.com",
+  QR: "qatarairways.com",
+  SQ: "singaporeair.com",
+  CX: "cathaypacific.com",
+  NH: "ana.co.jp",
+  JL: "jal.com",
+  KE: "koreanair.com",
+  AC: "aircanada.com",
+  WS: "westjet.com",
+  QF: "qantas.com",
+  VS: "virginatlantic.com",
+  VA: "virginaustralia.com",
+  FI: "icelandair.com",
+  DY: "norwegian.com",
+  FR: "ryanair.com",
+  U2: "easyjet.com",
+  VY: "vueling.com",
+  IB: "iberia.com",
+  TP: "flytap.com",
+  LO: "lot.com",
+  LX: "swiss.com",
+  OS: "austrian.com",
+  SN: "brusselsairlines.com",
+  EI: "aerlingus.com",
+  AY: "finnair.com",
+  SK: "flysas.com",
+  TK: "turkishairlines.com",
+  EY: "etihad.com",
+  RJ: "rj.com",
+  LY: "elal.com",
+  MS: "egyptair.com",
+  SA: "flysaa.com",
+  CM: "copaair.com",
+  AV: "avianca.com",
+  LA: "latamairlines.com",
+  AM: "aeromexico.com",
+  AI: "airindia.com",
+  AT: "royalairmaroc.com",
+  AZ: "ita-airways.com",
+  BF: "frenchbee.com",
+  BR: "evaair.com",
+  CA: "airchina.com",
+  CI: "china-airlines.com",
+  CZ: "csair.com",
+  DE: "condor.com",
+  ET: "ethiopianairlines.com",
+  EW: "eurowings.com",
+  FJ: "fijiairways.com",
+  G4: "allegiantair.com",
+  GA: "garuda-indonesia.com",
+  HU: "hainanairlines.com",
+  JX: "starlux-airlines.com",
+  KQ: "kenya-airways.com",
+  MH: "malaysiaairlines.com",
+  MU: "ceair.com",
+  MX: "flybreeze.com",
+  NZ: "airnewzealand.com",
+  OZ: "flyasiana.com",
+  PD: "flyporter.com",
+  PR: "philippineairlines.com",
+  SV: "saudia.com",
+  TG: "thaiairways.com",
+  TR: "flyscoot.com",
+  TS: "airtransat.com",
+  VN: "vietnamairlines.com",
+  W6: "wizzair.com",
+  Y4: "volaris.com",
+  ZG: "zipair.net",
+};
+
+/**
+ * Made to be public: it only loads logos. The secret key must never be here. Leave
+ * "Allowed domains only" off for it in Logo.dev, or every logo becomes a code: the
+ * apps and the website send no referrer.
+ */
+const LOGO_DEV_KEY = "pk_L-dCSi9rSCy97jQVNhDcXg";
+
+/**
+ * A square logo for an airline we know, or null, which shows its code instead.
+ * `fallback=404` makes a missing logo an error rather than a made-up monogram,
+ * so the code shows then too, and when the monthly allowance runs out (429).
+ * `redirect=404` does the same for a site that now leads to another airline's.
+ */
+export function airlineLogoUrl(code?: string | null): string | null {
+  const domain = AIRLINE_DOMAINS[(code ?? "").trim().toUpperCase()];
+  if (!domain) return null;
+  return `https://img.logo.dev/${domain}?token=${LOGO_DEV_KEY}&size=64&retina=true&format=png&trimpad=0&fallback=404&redirect=404`;
+}
+
 /** Other names people type. */
 const ALIASES: Record<string, string> = {
   "all nippon airways": "NH",
