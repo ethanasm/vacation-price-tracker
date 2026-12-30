@@ -1068,3 +1068,36 @@ test('connectSignIn sends a Google token or an Apple code to its own address', a
   ]);
   assert.deepEqual(user.sign_in_methods, ['google', 'apple']);
 });
+
+test('the plan and the fresh look at the stores have their own calls', async () => {
+  const seen: string[] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seen.push(`${init?.method} ${String(url)}`);
+      return String(url).endsWith('/plan') ? jsonResponse({ state: 'new' }) : new Response(null, { status: 204 });
+    },
+  });
+  assert.equal((await client.getPlan()).state, 'new');
+  await client.refreshBilling();
+  assert.deepEqual(seen, ['GET https://api.test/v1/account/plan', 'POST https://api.test/v1/billing/refresh']);
+});
+
+test('any answer that says to subscribe first locks the app', async () => {
+  let locked = 0;
+  let type = 'https://x/problems/subscription-required';
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    onLocked: () => (locked += 1),
+    fetchImpl: async () => jsonResponse({ type, title: 'Subscribe' }, 403),
+  });
+  await assert.rejects(client.listTrips(), ApiError);
+  assert.equal(locked, 1);
+  type = 'https://x/problems/forbidden';
+  await assert.rejects(client.listTrips(), ApiError);
+  assert.equal(locked, 1);
+});

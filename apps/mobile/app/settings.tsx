@@ -21,13 +21,16 @@ import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
 import { useAuth } from '@/lib/auth';
 import { WEB_URL } from '@/lib/env';
+import { ApiError } from '@/lib/api/errors';
+import { deletionNote } from '@/lib/plan';
 import { DELETE_CONFIRMATION, isDeleteConfirmed, legalLinks } from '@/lib/legal';
 import { AuroraCard, Button, Pictogram, SignBand, StatusChip } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
+import { SubscriptionCard } from '@/components/subscription-card';
 import { SignInCard } from '@/components/sign-in-card';
 import { AdminUsersCard } from '@/components/admin-users-card';
-import type { FeatureFlagItem, TripSummary, UserResponse } from '@/lib/api/client';
+import type { CurrentUser, FeatureFlagItem, TripSummary } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 import { usePushRegistration } from '@/components/push-registration';
 import { PushToggleRow } from '@/components/push-toggle-row';
@@ -274,6 +277,8 @@ function DeleteAccountCard(): React.JSX.Element {
   const { signOut } = useAuth();
   const [confirming, setConfirming] = React.useState(false);
   const [typed, setTyped] = React.useState('');
+  const { data: plan } = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
+  const note = deletionNote(plan);
 
   const mutation = useMutation({
     mutationFn: () => api.deleteAccount(),
@@ -281,8 +286,10 @@ function DeleteAccountCard(): React.JSX.Element {
       queryClient.clear();
       await signOut();
     },
-    onError: () => {
-      Alert.alert('Failed to delete account', 'Nothing was deleted. Please try again.');
+    onError: (err) => {
+      // A 503 says why: the subscription could not be cancelled.
+      const reason = err instanceof ApiError && err.status === 503 ? err.detail : null;
+      Alert.alert('Failed to delete account', reason ?? 'Nothing was deleted. Please try again.');
     },
   });
 
@@ -300,6 +307,7 @@ function DeleteAccountCard(): React.JSX.Element {
       </SectionCaption>
       {confirming ? (
         <View style={styles.confirmStack}>
+          {note ? <SectionCaption>{note}</SectionCaption> : null}
           <FormField
             label={`Type ${DELETE_CONFIRMATION} to confirm`}
             value={typed}
@@ -347,7 +355,7 @@ export default function SettingsScreen(): React.JSX.Element {
   const emailMutation = useMutation({
     mutationFn: (next: boolean) => api.updatePreferences({ email_notifications_enabled: next }),
     onSuccess: (updated) => {
-      queryClient.setQueryData<UserResponse>(['me'], (current) =>
+      queryClient.setQueryData<CurrentUser>(['me'], (current) =>
         current ? { ...current, email_notifications_enabled: updated.email_notifications_enabled } : current,
       );
     },
@@ -365,6 +373,8 @@ export default function SettingsScreen(): React.JSX.Element {
         testID="settings-scroll-region"
       >
         <View style={styles.column}>
+        <SubscriptionCard />
+
         <AuroraCard style={styles.card}>
           <SectionTitle icon={Mail}>Notifications</SectionTitle>
           <SectionCaption>

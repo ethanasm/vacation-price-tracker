@@ -9,6 +9,7 @@
  */
 import type { components } from './types';
 import { logClientEvent } from '../telemetry';
+import type { Plan } from '../plan';
 import { ApiError, AuthError, NetworkError } from './errors';
 
 export type TripStatus = components['schemas']['TripStatus'];
@@ -21,6 +22,8 @@ export type PriceSnapshot = components['schemas']['PriceSnapshotResponse'];
 export type RefreshStartResponse = components['schemas']['RefreshStartResponse'];
 export type RefreshStatusResponse = components['schemas']['RefreshStatusResponse'];
 export type UserResponse = components['schemas']['UserResponse'];
+/** Who is signed in. `locked`: the app is closed to them until they subscribe. */
+export type CurrentUser = UserResponse & Partial<Pick<components['schemas']['CurrentUserResponse'], 'locked'>>;
 export type FeatureFlagItem = components['schemas']['FeatureFlagItem'];
 export type FeatureFlagsResponse = components['schemas']['FeatureFlagsResponse'];
 /** One user's access state and spend today (admin Users card). */
@@ -72,6 +75,8 @@ export interface ApiClientOptions {
   baseUrl: string;
   getToken: () => string | null;
   refresh: () => Promise<boolean>;
+  /** Any answer says the caller has to subscribe first. */
+  onLocked?: () => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -98,7 +103,10 @@ export interface ApiClient {
     toolCallId: string,
     body: { thread_id: string; tool_name: string; data: Record<string, unknown> },
   ): Promise<Response>;
-  getMe(): Promise<UserResponse>;
+  getMe(): Promise<CurrentUser>;
+  getPlan(): Promise<Plan>;
+  /** Read again from the stores what this account has paid for: after a purchase or a restore. */
+  refreshBilling(): Promise<void>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
   /** Add Google or Apple to the signed-in account. 409 when it opens another one. */
   connectSignIn(proof: { provider: 'google'; idToken: string } | { provider: 'apple'; code: string }): Promise<UserResponse>;
@@ -199,6 +207,12 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         });
         throw new AuthError('Authentication failed after token refresh.');
       }
+    }
+
+    // The trial or the subscription ended while the app was open.
+    if (res.status === 403 && opts.onLocked) {
+      const problem = (await res.clone().json().catch(() => null)) as { type?: unknown } | null;
+      if (typeof problem?.type === 'string' && problem.type.endsWith('/subscription-required')) opts.onLocked();
     }
 
     return res;
@@ -450,10 +464,20 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     // The auth/user/flag endpoints below return their models directly (no
     // {data} envelope), matching the web client (apps/web/src/lib/api.ts).
     async getMe() {
-      return requestJson<UserResponse>('/v1/auth/me', {
+      return requestJson<CurrentUser>('/v1/auth/me', {
         method: 'GET',
         headers: buildHeaders(),
       });
+    },
+
+    async getPlan() {
+      return requestJson<Plan>('/v1/account/plan', { method: 'GET', headers: buildHeaders() });
+    },
+
+    async refreshBilling() {
+      const path = '/v1/billing/refresh';
+      const res = await request(path, { method: 'POST', headers: buildHeaders() });
+      await ensureOk(res, path);
     },
 
     async connectSignIn(proof) {

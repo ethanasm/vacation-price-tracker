@@ -9,7 +9,6 @@
 // Re-export generated types for use throughout the app
 // =============================================================================
 export type {
-  UserResponse as User,
   NewAccountInfo,
   FeatureFlagItem,
   UserAccessItem,
@@ -59,6 +58,7 @@ export type {
 
 import type {
   UserResponse,
+  CurrentUserResponse,
   SignInOptions,
   NewAccountInfo,
   FeatureFlagItem as GeneratedFeatureFlagItem,
@@ -104,6 +104,10 @@ export type TripDetail = Omit<GeneratedTripDetail, "hotel_prefs" | "flights_paus
   }) | null;
 };
 
+/** Who is signed in. `locked`: the app is closed to them until they subscribe. */
+export type User = UserResponse & Partial<Pick<CurrentUserResponse, "locked">>;
+
+import type { Plan } from "./plan";
 import { searchAirports } from "./airport-search";
 
 /** Where a price's Book link goes: a page on the API that passes the browser on to the seller. */
@@ -114,6 +118,8 @@ export function sellerUrl(path: string): string {
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost:8000";
 /** Snapshot history window for trip detail: the API maximum (kept equal to mobile). */
 export const TRIP_HISTORY_LIMIT = 100;
+/** Sent on the window when the API answers that the caller has to subscribe first. */
+export const LOCKED_EVENT = "vpt:locked";
 const CSRF_COOKIE_NAME = "csrf_token";
 const CSRF_HEADER_NAME = "X-CSRF-Token";
 
@@ -253,6 +259,18 @@ async function sendPick(
   }
   const envelope: ApiResponse<TripDetailResponse> = await response.json();
   return envelope.data;
+}
+
+async function sendBilling<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetchWithAuth(`/v1/billing/${path}`, {
+    method: "POST",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw problemError(response, await response.json().catch(() => ({})), "The payment service didn't answer");
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
 }
 
 // Generic API response wrapper
@@ -451,6 +469,14 @@ export async function fetchWithAuth(
     }
   }
 
+  // The trial or the subscription ended while the page was open.
+  if (response.status === 403 && globalThis.window !== undefined) {
+    const problem = await response.clone().json().catch(() => null);
+    if (typeof problem?.type === "string" && problem.type.endsWith("/subscription-required")) {
+      globalThis.dispatchEvent(new Event(LOCKED_EVENT));
+    }
+  }
+
   return response;
 }
 
@@ -463,7 +489,7 @@ export const api = {
      * Get the current authenticated user's info.
      * Throws AuthError if not authenticated.
      */
-    async me(): Promise<UserResponse> {
+    async me(): Promise<User> {
       const response = await fetchWithAuth("/v1/auth/me");
 
       if (!response.ok) {
@@ -507,6 +533,37 @@ export const api = {
         method: "POST",
         credentials: "include",
       }));
+    },
+  },
+
+  billing: {
+    /** The caller's plan: what the locked screen and Settings show. */
+    async plan(): Promise<Plan> {
+      const response = await fetchWithAuth("/v1/account/plan");
+      if (!response.ok) {
+        throw problemError(response, await response.json().catch(() => ({})), "Failed to load your plan");
+      }
+      return response.json();
+    },
+
+    /** The address of Stripe's payment page for this account. */
+    async checkout(): Promise<string> {
+      return (await sendBilling<{ url: string }>("checkout")).url;
+    },
+
+    /** Back from the payment page. False: the payment isn't through yet. */
+    async finishCheckout(sessionId: string): Promise<boolean> {
+      return (await sendBilling<{ finished: boolean }>("checkout/finish", { session_id: sessionId })).finished;
+    },
+
+    /** The address of Stripe's page for cancelling, changing the card and seeing invoices. */
+    async portal(): Promise<string> {
+      return (await sendBilling<{ url: string }>("portal")).url;
+    },
+
+    /** Read again from the stores what this account has paid for. */
+    async refresh(): Promise<void> {
+      await sendBilling<void>("refresh");
     },
   },
 

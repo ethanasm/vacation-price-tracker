@@ -94,6 +94,14 @@ Link previews use `src/app/opengraph-image.png` (1200x630) and each page's own t
 and description. `NEXT_PUBLIC_SITE_URL`, a build argument in
 `build-prod-images.yml`, makes the image address absolute.
 
+## Subscriptions
+
+`trips/layout.tsx` shows `components/billing/subscribe-screen.tsx` instead of the page
+when `user.locked`, except on `/trips/settings` and `/trips/subscribed` (where Stripe
+sends people back). Any 403 `subscription-required` locks the open page at once
+(`LOCKED_EVENT` in `lib/api.ts`). The wording is in `lib/plan.ts`, kept in step with
+`apps/mobile/lib/plan.ts`.
+
 ## Client telemetry (Axiom)
 
 The browser never ships to Axiom directly. Report genuine client errors with

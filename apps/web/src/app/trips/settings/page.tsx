@@ -13,6 +13,8 @@ import { useAuth } from "../../../context/AuthContext";
 import { useFeatures } from "../../../context/FeaturesContext";
 import { SignBand } from "../../../components/shell/sign-band";
 import { DeleteAccountPanel } from "../../../components/settings/delete-account-panel";
+import { SubscriptionPanel } from "../../../components/billing/subscription-panel";
+import { usePlan } from "../../../hooks/use-plan";
 import { SignInPanel } from "../../../components/settings/sign-in-panel";
 import { LegalLinks } from "../../../components/legal-links";
 import { api, type FeatureFlagItem } from "../../../lib/api";
@@ -150,6 +152,7 @@ export default function SettingsPage() {
   const { user, isLoading, refreshUser } = useAuth();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
+  const { plan } = usePlan();
 
   // Middleware redirects unauthenticated users; show a shell while auth loads.
   if (isLoading || !user) {
@@ -209,6 +212,8 @@ export default function SettingsPage() {
             Back
           </Button>
 
+          <SubscriptionPanel plan={plan} />
+
           <Panel>
             <PanelHeading icon={Mail}>Notifications</PanelHeading>
             <p className="mb-3 text-[var(--wf-muted)]">
@@ -230,7 +235,7 @@ export default function SettingsPage() {
 
           <SignInPanel user={user} />
 
-          <DeleteAccountPanel />
+          <DeleteAccountPanel plan={plan} />
 
           <LegalLinks className="mt-5" />
         </div>

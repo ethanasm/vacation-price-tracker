@@ -18,7 +18,8 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Panel } from "../ui/panel";
 import { Pictogram } from "../ui/pictogram";
-import { api } from "../../lib/api";
+import { ApiError, api } from "../../lib/api";
+import { deletionNote, type Plan } from "../../lib/plan";
 import { redirectTo } from "../../lib/navigation";
 
 /** What the user must type before the delete button arms. */
@@ -28,10 +29,11 @@ export const DELETE_CONFIRMATION = "DELETE";
  * Settings "Delete account" control. Deleting is permanent, so the dialog only
  * arms its button once the user has typed the confirmation word.
  */
-export function DeleteAccountPanel() {
+export function DeleteAccountPanel({ plan = null }: Readonly<{ plan?: Plan | null }>) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const note = deletionNote(plan);
   const armed = typed.trim() === DELETE_CONFIRMATION;
 
   const handleOpenChange = (next: boolean) => {
@@ -45,10 +47,12 @@ export function DeleteAccountPanel() {
     setDeleting(true);
     try {
       await api.users.deleteAccount();
-    } catch {
+    } catch (error) {
       setDeleting(false);
+      // A 503 says why: the subscription could not be cancelled.
+      const reason = error instanceof ApiError && error.status === 503 ? error.detail : null;
       toast.error("Failed to delete account", {
-        description: "Nothing was deleted. Please try again.",
+        description: reason ?? "Nothing was deleted. Please try again.",
       });
       return;
     }
@@ -82,7 +86,7 @@ export function DeleteAccountPanel() {
             <AlertDialogDescription>
               This permanently deletes your account, every trip and its price
               history, and your chat conversations, and signs you out on every
-              device. There is no undo.
+              device. There is no undo.{note ? ` ${note}` : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="grid gap-1.5">

@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '@/lib/api/provider';
-import type { UserResponse } from '@/lib/api/client';
+import type { CurrentUser, UserResponse } from '@/lib/api/client';
 import { isProblem } from '@/lib/api/errors';
 import { useAuth, type SignInProvider } from '@/lib/auth';
 import { KeyRound } from '@/lib/icons';
@@ -31,7 +31,7 @@ export function SignInCard({ user }: { user: UserResponse }): React.JSX.Element 
     },
     onSuccess: (updated, provider) => {
       if (!updated) return;
-      queryClient.setQueryData<UserResponse>(['me'], updated);
+      queryClient.setQueryData<CurrentUser>(['me'], (current) => ({ ...current, ...updated }));
       Alert.alert(`${PROVIDER_NAMES[provider]} connected`, 'Either sign-in now opens this account.');
     },
     onError: (err, provider) => {

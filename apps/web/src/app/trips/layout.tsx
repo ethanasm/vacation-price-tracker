@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
+import { SubscribeScreen } from "../../components/billing/subscribe-screen";
 import styles from "./page.module.css";
+
+/** Open without a subscription: managing and deleting the account, and the way back from paying. */
+const NEVER_LOCKED = new Set(["/trips/settings", "/trips/subscribed"]);
 
 export default function DashboardLayout({
   children,
@@ -12,6 +16,7 @@ export default function DashboardLayout({
 }>) {
   const { user, isLoading, logout } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   // Middleware redirects visitors with no live session, but it only inspects
   // the cookies — a refresh token the server has revoked (rotated elsewhere,
@@ -32,5 +37,6 @@ export default function DashboardLayout({
   }, [isLoading, user, logout, router]);
 
   // Every page under /trips draws its own SignBand; the layout is just the frame.
-  return <main className={styles.main}>{children}</main>;
+  const locked = user?.locked === true && !NEVER_LOCKED.has(pathname);
+  return <main className={styles.main}>{locked ? <SubscribeScreen /> : children}</main>;
 }

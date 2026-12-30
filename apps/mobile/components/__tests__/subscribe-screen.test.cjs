@@ -1,0 +1,200 @@
+/** The locked screen and Settings > Subscription, with the session, the API and Apple's store faked. */
+require('./_setup-rn-mocks.cjs');
+const Module = require('module');
+const { beforeEach, it } = require('node:test');
+const assert = require('node:assert/strict');
+const React = require('react');
+const TestRenderer = require('react-test-renderer');
+const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
+
+let api;
+let opened;
+let pushed;
+let signedOut;
+const shop = { store: null };
+const STUBS = {
+  '@/lib/auth': { useAuth: () => ({ user: { id: 'u1', email: 'sam@example.com' } }) },
+  '@/lib/api/provider': { useApiClient: () => api },
+  './push-registration': { usePushRegistration: () => ({ signOut: async () => (signedOut += 1) }) },
+  '@/lib/store': shop,
+  'expo-linking': { openURL: async (url) => opened.push(url) },
+  'expo-router': { useRouter: () => ({ push: (path) => pushed.push(path) }) },
+};
+const load = Module._load;
+Module._load = function patched(request, ...rest) {
+  return STUBS[request] ?? load.call(this, request, ...rest);
+};
+
+const { Alert, AppState, Platform } = require('react-native');
+const { ThemeProvider } = require('../../lib/theme/index.tsx');
+const { SubscribeScreen } = require('../subscribe-screen.tsx');
+const { SubscriptionCard } = require('../subscription-card.tsx');
+
+const h = React.createElement;
+const PLAN = {
+  subscriptions_enabled: true,
+  state: 'new',
+  trips_used: 0,
+  payment_failed: false,
+  subscriptions: [],
+  checkout_open: true,
+  store: null,
+  trial_available: true,
+  price_usd: 4.99,
+  subscriber_trips: 3,
+  trial_days: 14,
+};
+const WEB = { store: 'stripe', until: '2099-01-13T18:00:00Z', is_trial: false, will_renew: true, payment_failed: false };
+let queries;
+
+const settle = () => TestRenderer.act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+async function render(Component = SubscribeScreen) {
+  let r;
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: 0 } } });
+  TestRenderer.act(() => {
+    r = TestRenderer.create(h(QueryClientProvider, { client: queries }, h(ThemeProvider, null, h(Component))));
+  });
+  await settle();
+  return r;
+}
+const button = (r, id) => r.root.findAll((n) => n.type === 'rn-pressable' && n.props.testID === id)[0];
+const words = (r) =>
+  r.root
+    .findAll((n) => n.type === 'rn-text')
+    .map((n) => [n.props.children].flat(9).filter((x) => typeof x === 'string').join(''))
+    .join('\n');
+const press = async (node) => {
+  TestRenderer.act(() => node.props.onPress());
+  await settle();
+};
+const appleStore = (over = {}) => ({
+  setUser: async () => undefined,
+  monthly: async () => ({ price: '4,99 €', trial: true, buy: async () => 'bought' }),
+  restore: async () => undefined,
+  ...over,
+});
+
+beforeEach(() => {
+  Alert.shown.length = 0;
+  Platform.OS = 'ios';
+  opened = [];
+  pushed = [];
+  signedOut = 0;
+  shop.store = appleStore();
+  api = { getPlan: async () => PLAN, refreshBilling: async () => undefined, getMe: async () => ({ id: 'u1', locked: false }) };
+});
+
+it("shows Apple's price and opens the app after buying", async () => {
+  const users = [];
+  shop.store = appleStore({ setUser: async (id) => users.push(id) });
+  const r = await render();
+  assert.match(words(r), /Your first payment, 4,99 €/);
+  await press(button(r, 'subscribe-buy'));
+  assert.deepEqual(users, ['u1']);
+  assert.equal(queries.getQueryData(['me']).locked, false);
+  assert.deepEqual(Alert.shown, []);
+});
+
+it('says nothing when the person closes Apple’s sheet', async () => {
+  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trial: false, buy: async () => 'cancelled' }) });
+  api.refreshBilling = async () => assert.fail('nothing was bought');
+  await press(button(await render(), 'subscribe-buy'));
+  assert.deepEqual(Alert.shown, []);
+});
+
+it('explains a purchase that waits for approval, and one that failed', async () => {
+  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trial: false, buy: async () => 'pending' }) });
+  await press(button(await render(), 'subscribe-buy'));
+  assert.equal(Alert.shown[0][0], 'Waiting for approval');
+  shop.store = appleStore({
+    monthly: async () => ({ price: '$4.99', trial: false, buy: async () => Promise.reject(new Error('no')) }),
+  });
+  await press(button(await render(), 'subscribe-buy'));
+  assert.equal(Alert.shown[1][0], "The purchase didn't go through");
+});
+
+it('restores, and says when there was nothing to restore', async () => {
+  let restored = 0;
+  shop.store = appleStore({ restore: async () => (restored += 1) });
+  api.getMe = async () => ({ id: 'u1', locked: true });
+  await press(button(await render(), 'subscribe-restore'));
+  assert.equal(restored, 1);
+  assert.equal(Alert.shown[0][0], 'No subscription found');
+});
+
+it('offers another try when the App Store does not answer', async () => {
+  shop.store = appleStore({ monthly: async () => Promise.reject(new Error('offline')) });
+  const r = await render();
+  assert.equal(button(r, 'subscribe-buy'), undefined);
+  shop.store.monthly = async () => ({ price: '$4.99', trial: true, buy: async () => 'bought' });
+  await press(button(r, 'subscribe-retry'));
+  assert.ok(button(r, 'subscribe-buy'));
+});
+
+for (const [name, change, expected] of [
+  ['payments are closed', () => (api.getPlan = async () => ({ ...PLAN, checkout_open: false })), /aren't open yet/],
+  ['the installed app is too old', () => (shop.store = null), /Update the app/],
+  ['it is not an iPhone', () => (Platform.OS = 'android'), /can't subscribe in this version/],
+  [
+    'the payment failed on the website',
+    () => (api.getPlan = async () => ({ ...PLAN, state: 'ended', payment_failed: true, store: 'stripe' })),
+    /Fix the payment there/,
+  ],
+]) {
+  it(`sells nothing when ${name}`, async () => {
+    change();
+    const r = await render();
+    assert.match(words(r), expected);
+    assert.equal(button(r, 'subscribe-buy'), undefined);
+    assert.ok(button(r, 'subscribe-sign-out'));
+  });
+}
+
+it('sends a failed Apple payment to Apple', async () => {
+  api.getPlan = async () => ({ ...PLAN, state: 'ended', payment_failed: true, store: 'app_store' });
+  await press(button(await render(), 'subscribe-fix'));
+  assert.deepEqual(opened, ['https://apps.apple.com/account/subscriptions']);
+});
+
+it('leaves every way out open', async () => {
+  const r = await render();
+  await press(button(r, 'subscribe-settings'));
+  assert.deepEqual(pushed, ['/settings']);
+  for (const link of r.root.findAll((n) => n.type === 'rn-pressable' && n.props.accessibilityHint)) await press(link);
+  assert.deepEqual(
+    opened.map((url) => new URL(url).pathname + new URL(url).hash),
+    ['/terms#contact', '/privacy', '/terms'],
+  );
+  await press(button(r, 'subscribe-sign-out'));
+  assert.equal(signedOut, 1);
+});
+
+it('looks again when the app comes back', async () => {
+  let asked = 0;
+  api.getPlan = async () => ((asked += 1), PLAN);
+  await render();
+  const before = asked;
+  for (const listener of AppState.listeners) listener('active');
+  await settle();
+  assert.ok(asked > before);
+});
+
+it('Settings names a web subscription without a link, and warns about paying twice', async () => {
+  api.getPlan = async () => ({ ...PLAN, state: 'subscribed', subscriptions: [WEB] });
+  let r = await render(SubscriptionCard);
+  assert.match(words(r), /You subscribed on the web\./);
+  assert.equal(button(r, 'settings-manage-subscription'), undefined);
+  api.getPlan = async () => ({ ...PLAN, state: 'subscribed', subscriptions: [WEB, { ...WEB, store: 'app_store' }] });
+  r = await render(SubscriptionCard);
+  assert.match(words(r), /paying twice/);
+  await press(button(r, 'settings-manage-subscription'));
+  assert.deepEqual(opened, ['https://apps.apple.com/account/subscriptions']);
+});
+
+it('Settings shows nothing to a free account, and the price to a locked one', async () => {
+  api.getPlan = async () => ({ ...PLAN, state: 'free' });
+  assert.equal((await render(SubscriptionCard)).toJSON(), null);
+  api.getPlan = async () => PLAN;
+  await press(button(await render(SubscriptionCard), 'settings-see-price'));
+  assert.deepEqual(pushed, ['/subscribe']);
+});

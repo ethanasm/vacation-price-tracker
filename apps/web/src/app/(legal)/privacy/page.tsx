@@ -17,6 +17,7 @@ export const dynamic = "force-dynamic";
 // (Google scope, cookies), core/prompts.py (what the chat sends to Groq),
 // core/telemetry.py + the clients (Langfuse), core/observability.py (Axiom),
 // clients/searchapi.py (search parameters),
+// clients/stripe.py, clients/revenuecat.py, services/billing.py (payments),
 // worker activities/notifications.py (Resend, Expo push),
 // services/account_deletion.py (deletion).
 export default function PrivacyPage() {
@@ -58,6 +59,11 @@ export default function PrivacyPage() {
           <strong>Chat.</strong> Your conversations with the assistant: your messages, its
           replies, and the actions it took for you. We keep up to 20 conversations of up to 100
           messages each; older ones are removed as new ones arrive.
+        </li>
+        <li>
+          <strong>Your subscription, if you have one.</strong> Where you subscribed (the website
+          or the iPhone app), when it started and ends, whether it renews, whether a payment
+          failed, and the ID the payment service gave it. We never see or store your card number.
         </li>
         <li>
           <strong>Notification settings.</strong> Whether email and push notifications are on.
@@ -131,6 +137,22 @@ export default function PrivacyPage() {
           tell us.
         </li>
         <li>
+          <strong>Stripe and Link (payments on the website).</strong> If you subscribe on the
+          website, you type your payment details on Stripe&apos;s page, not ours. We send Stripe
+          your account ID and your email address, unless Apple hides your address. Link, part of Stripe, is the seller.
+        </li>
+        <li>
+          <strong>Apple (payments in the iPhone app).</strong> If you subscribe in the app, Apple
+          takes the payment. We don&apos;t see your Apple payment details.
+        </li>
+        <li>
+          <strong>RevenueCat (subscriptions).</strong> Tells us whether a subscription bought on
+          the website or from Apple is running, so that one works in both places. It receives your
+          account ID and the purchase, and, from the iPhone app&apos;s subscribe screen, basic
+          details about the phone such as its model, iOS version and country. It does not receive
+          your trips.
+        </li>
+        <li>
           <strong>Resend (email).</strong> Sends price alerts to your email address. The email
           contains your trip names and prices. Every email has an unsubscribe link.
         </li>
@@ -195,6 +217,11 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Days you used the app.</strong> Until you delete your account.
+        </li>
+        <li>
+          <strong>Used free trials.</strong> A scrambled code made from your Google or Apple ID,
+          kept after your account is deleted so that a free trial is given once. It can&apos;t be
+          turned back into your ID or your email address, and is stored with nothing but the date the trial started.
         </li>
         <li>
           <strong>Sign-in sessions.</strong> 30 days after last use, or until you sign out.

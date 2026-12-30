@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { type User, api, AuthError } from "../lib/api";
+import { type User, api, AuthError, LOCKED_EVENT } from "../lib/api";
 
 interface AuthContextType {
   user: User | null;
@@ -61,6 +61,13 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
   useEffect(() => {
     void fetchUser();
   }, [fetchUser]);
+
+  // Any answer that says "subscribe first" locks the app at once.
+  useEffect(() => {
+    const lock = () => setUser((current) => (current ? { ...current, locked: true } : current));
+    globalThis.addEventListener(LOCKED_EVENT, lock);
+    return () => globalThis.removeEventListener(LOCKED_EVENT, lock);
+  }, []);
 
   const value: AuthContextType = useMemo(
     () => ({

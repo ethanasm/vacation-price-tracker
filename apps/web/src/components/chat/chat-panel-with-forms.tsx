@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import type { TripPayload } from "@/components/trip-form";
 import { api, ApiError } from "@/lib/api";
 import { useChatContext } from "@/lib/chat-provider";
-import { formatDailyLimit } from "@/lib/limits";
+import { formatDailyLimit, limitTitle } from "@/lib/limits";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
 import { ChatPanel } from "./chat-panel";
 import { ElicitationDrawer } from "./elicitation-drawer";
@@ -127,7 +127,7 @@ export function ChatPanelWithForms({
       // The daily assistant limit also turns sending off in the panel.
       const limit = noteDailyLimit(err);
       if (limit) {
-        toast.error("Daily limit reached", {
+        toast.error(limitTitle(limit), {
           description: formatDailyLimit(limit),
         });
       } else if (err instanceof ApiError) {

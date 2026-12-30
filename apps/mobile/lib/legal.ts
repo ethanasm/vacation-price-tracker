@@ -28,6 +28,9 @@ const LEGAL_PAGES: readonly { page: LegalPage; label: string }[] = [
 
 /** The three legal pages as absolute URLs on the web origin. */
 export function legalLinks(webUrl: string): LegalLink[] {
-  const origin = webUrl.replace(/\/+$/, '');
-  return LEGAL_PAGES.map(({ page, label }) => ({ page, label, url: `${origin}/${page}` }));
+  return LEGAL_PAGES.map(({ page, label }) => ({ page, label, url: legalUrl(webUrl, page) }));
+}
+
+export function legalUrl(webUrl: string, page: LegalPage): string {
+  return `${webUrl.replace(/\/+$/, '')}/${page}`;
 }

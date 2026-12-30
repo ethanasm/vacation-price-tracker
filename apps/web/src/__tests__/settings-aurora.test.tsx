@@ -14,6 +14,7 @@ jest.mock("@/context/AuthContext", () => ({
 }));
 jest.mock("@/lib/api", () => ({
   api: {
+    billing: { plan: () => Promise.reject(new Error("not asked")) },
     auth: { options: jest.fn().mockResolvedValue({ apple: false }) },
     users: { updatePreferences: jest.fn() },
   },

@@ -19,6 +19,9 @@ export const GOOGLE_OAUTH_CLIENT_ID_IOS = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_C
 export const GOOGLE_OAUTH_CLIENT_ID_ANDROID = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_ANDROID;
 export const GOOGLE_OAUTH_CLIENT_ID_WEB = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID_WEB;
 
+/** RevenueCat's public key for the iPhone app. Unset: nothing can be bought in the app. */
+export const REVENUECAT_IOS_KEY = process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY;
+
 /** Returns a human-readable misconfiguration message, or null if API_URL is usable. */
 export function describeApiMisconfiguration(apiUrl: string = API_URL): string | null {
   try {

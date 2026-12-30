@@ -15,7 +15,7 @@ import { Button } from "../ui/button";
 import { EmptyState } from "../ui/empty-state";
 import { Panel } from "../ui/panel";
 import { useChatContext } from "../../lib/chat-provider";
-import { formatDailyLimit } from "../../lib/limits";
+import { formatDailyLimit, limitTitle } from "../../lib/limits";
 import { ChatMessageList } from "./chat-message";
 import { ChatInput } from "./chat-input";
 import { ThreadHistoryDropdown } from "./thread-history-dropdown";
@@ -285,7 +285,7 @@ export function ChatPanel({
                 data-testid="chat-daily-limit"
                 className="mt-2.5 max-w-[88%] rounded-[var(--wf-radius-panel)] bg-[var(--wf-bg)] px-3.5 py-2.5 text-[14.5px] shadow-[inset_0_0_0_2px_var(--wf-hold)]"
               >
-                <p className="font-extrabold">Daily limit reached</p>
+                <p className="font-extrabold">{limitTitle(dailyLimit)}</p>
                 <p className="mt-0.5">{formatDailyLimit(dailyLimit)}</p>
               </div>
             )}
@@ -296,7 +296,7 @@ export function ChatPanel({
             onSend={handleSend}
             isLoading={isLoading}
             disabled={Boolean(dailyLimit)}
-            placeholder={dailyLimit ? "Daily limit reached" : prompts ? "Ask about this trip..." : "Ask me to track a trip..."}
+            placeholder={dailyLimit ? limitTitle(dailyLimit) : prompts ? "Ask about this trip..." : "Ask me to track a trip..."}
           />
           <small className="mt-2 text-center text-[13px] text-[var(--wf-muted)]">
             Powered by Groq

@@ -28,8 +28,9 @@ jest.mock("../../hooks/use-sse", () => ({
 // Tests that need to simulate an unauthenticated user mutate `mockIsAuthenticated`
 // before rendering.
 let mockIsAuthenticated = true;
+let mockLocked = false;
 jest.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ isAuthenticated: mockIsAuthenticated }),
+  useAuth: () => ({ isAuthenticated: mockIsAuthenticated, user: { locked: mockLocked } }),
 }));
 
 const mockToastSuccess = toast.success as jest.Mock;
@@ -58,6 +59,7 @@ describe("SSEProvider", () => {
     jest.useFakeTimers();
     capturedCallbacks = {};
     mockIsAuthenticated = true;
+    mockLocked = false;
     mockUseSSE.mockReturnValue(defaultMockReturn);
   });
 
@@ -449,8 +451,9 @@ describe("SSEProvider", () => {
       expect(onConnectionStateChange).toHaveBeenCalledWith("disconnected");
     });
 
-    it("disconnects when autoConnect is true but the user is not authenticated", () => {
-      mockIsAuthenticated = false;
+    it.each(["signed out", "locked"])("does not connect while %s", (why) => {
+      mockIsAuthenticated = why !== "signed out";
+      mockLocked = why === "locked";
       const disconnect = jest.fn();
       mockUseSSE.mockReturnValue({ ...defaultMockReturn, disconnect });
 

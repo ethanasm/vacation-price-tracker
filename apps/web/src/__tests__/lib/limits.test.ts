@@ -7,6 +7,8 @@ import {
   formatClock,
   formatDailyLimit,
   formatResetTime,
+  limitTimeout,
+  limitTitle,
   nextUtcMidnight,
   problemSlug,
   refreshErrorCopy,
@@ -51,7 +53,7 @@ describe("reset time", () => {
     expect(formatClock(NOW + FOUR_HOURS * 1000, LA)).toBe("4:00 PM");
     // 0.4s short of the minute still reads as the minute.
     expect(formatClock(NOW + FOUR_HOURS * 1000 - 400, LA)).toBe("4:00 PM");
-    expect(formatResetTime(NOW + FOUR_HOURS * 1000, LA)).toBe("Resets at 4:00 PM.");
+    expect(formatResetTime(NOW + FOUR_HOURS * 1000, { ...LA, now: NOW })).toBe("Resets at 4:00 PM.");
   });
 
   it("formats in the runtime's own zone by default", () => {
@@ -104,7 +106,7 @@ describe("daily assistant limit", () => {
   it("reads the limit from a DailyLimitError", () => {
     const limit = dailyLimitFromError(new DailyLimitError("Out for today.", FOUR_HOURS), NOW);
     expect(limit).toEqual({ message: "Out for today.", resetAt: NOW + FOUR_HOURS * 1000 });
-    expect(limit && formatDailyLimit(limit, LA)).toBe("Out for today. Resets at 4:00 PM.");
+    expect(limit && formatDailyLimit(limit, { ...LA, now: NOW })).toBe("Out for today. Resets at 4:00 PM.");
   });
 
   it("reads the limit from an ApiError (the elicitation submit)", () => {
@@ -210,5 +212,39 @@ describe("refreshErrorCopy", () => {
     expect(refreshErrorCopy(undefined)).toBeNull();
     const noDetail = Object.assign(new Error("x"), { type: `${PROBLEMS}/feature-disabled`, detail: "" });
     expect(refreshErrorCopy(noDetail)).toBeNull();
+  });
+});
+
+describe("a plan's limit", () => {
+  const DAYS_10 = 10 * 24 * 60 * 60;
+  const err = new ApiError(429, "Used up", "You've used this month's price checks.", `${PROBLEMS}/allowance-used-up`, {
+    limit: "price_checks",
+    retryAfter: DAYS_10,
+  });
+
+  it("names the day it comes back, for the assistant and for a refresh", () => {
+    const limit = dailyLimitFromError(err, NOW);
+    expect(limit && limitTitle(limit, NOW)).toBe("Plan limit reached");
+    expect(limit && formatDailyLimit(limit, { ...LA, now: NOW })).toBe(
+      "You've used this month's price checks. Resets on December 22.",
+    );
+    expect(refreshErrorCopy(err, NOW, LA)).toEqual({
+      title: "Plan limit reached",
+      message: "You've used this month's price checks. Resets on December 22.",
+    });
+  });
+
+  it("reads it from a stream's problem body too", () => {
+    expect(dailyLimitFromProblem(429, { type: err.type, retry_after: DAYS_10 })).toBeInstanceOf(DailyLimitError);
+  });
+
+  it("keeps the daily heading for a limit that lifts today", () => {
+    expect(limitTitle({ message: "", resetAt: NOW + FOUR_HOURS * 1000 }, NOW)).toBe("Daily limit reached");
+  });
+
+  it("never sets a timer further ahead than a browser can hold", () => {
+    expect(limitTimeout({ message: "", resetAt: NOW + 5000 }, NOW)).toBe(5000);
+    expect(limitTimeout({ message: "", resetAt: NOW - 5000 }, NOW)).toBe(0);
+    expect(limitTimeout({ message: "", resetAt: NOW + 60 * 86_400_000 }, NOW)).toBe(2 ** 31 - 1);
   });
 });

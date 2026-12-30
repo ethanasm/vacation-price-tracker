@@ -25,6 +25,8 @@ import {
   dailyLimitFromError,
   errorFromChunk,
   formatDailyLimit,
+  limitTimeout,
+  limitTitle,
   unavailableDetail,
   type DailyLimit,
 } from '@/lib/limits';
@@ -119,7 +121,7 @@ export function Assistant({
 
   React.useEffect(() => {
     if (!dailyLimit) return;
-    const timer = setTimeout(() => setDailyLimit(null), Math.max(0, dailyLimit.resetAt - Date.now()));
+    const timer = setTimeout(() => setDailyLimit(null), limitTimeout(dailyLimit));
     return () => clearTimeout(timer);
   }, [dailyLimit]);
 
@@ -359,7 +361,7 @@ export function Assistant({
             ]}
           >
             <Text style={{ color: c.ink, fontFamily: tokens.font[800], fontSize: 14.5, lineHeight: 21 }}>
-              Daily limit reached
+              {limitTitle(dailyLimit)}
             </Text>
             <Text style={{ color: c.ink, fontFamily: tokens.font[500], fontSize: 14.5, lineHeight: 21 }}>
               {formatDailyLimit(dailyLimit)}
@@ -370,7 +372,7 @@ export function Assistant({
           <TextInput
             testID="chat-input"
             accessibilityLabel={tripId ? 'Ask about this trip' : 'Ask anything'}
-            placeholder={dailyLimit ? 'Daily limit reached' : tripId ? 'Ask about this trip…' : 'Ask anything…'}
+            placeholder={dailyLimit ? limitTitle(dailyLimit) : tripId ? 'Ask about this trip…' : 'Ask anything…'}
             editable={!dailyLimit}
             placeholderTextColor={c.muted}
             value={input}
