@@ -44,6 +44,8 @@ class BookingTicket(BaseModel):
     options: list[BookingOption] = Field(default_factory=list)
     # Why there are none, as display copy.
     problem: str | None = None
+    # What to know about the prices, as display copy.
+    note: str | None = None
 
 
 class BookingOptions(BaseModel):

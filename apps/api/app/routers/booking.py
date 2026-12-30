@@ -8,12 +8,13 @@ from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core import spend
 from app.core.constants import MOCK_SOURCE
-from app.core.errors import AlreadyBought, NotPricedYet, SideNotTracked
+from app.core.errors import AlreadyBought, FeatureDisabled, NotPricedYet, SideNotTracked
 from app.db.deps import get_db
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip_prefs import TripHotelPrefs
@@ -58,12 +59,20 @@ async def list_booking_options(
         raise NotPricedYet()
     prefs = (await db.execute(select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip.id))).scalars().first()
     subject = spend.subject_for(current_user.id, current_user.email)
+
+    async def before_search() -> None:
+        try:
+            await guards.require_manual_refresh(db, subject)
+        except FeatureDisabled as exc:
+            raise FeatureDisabled("Looking up sellers is turned off right now.") from exc
+        await db.commit()  # A search takes seconds: give the connection back first.
+
     with spend.bill_to(subject):
         found = await booking_options(
             detail,
             payload.kind,
             stay=stay_dates(trip, prefs),
-            before_search=lambda: guards.require_manual_refresh(db, subject),
+            before_search=before_search,
         )
     return APIResponse(data=found)
 
@@ -101,7 +110,12 @@ def _page(title: str, body: str, *, nonce: str, status: int = 200, extra: str = 
 async def open_seller(link_id: str) -> Response:
     """Send the browser on to the seller. Reached from a plain link, so it has no sign-in."""
     nonce = secrets.token_urlsafe(16)
-    link = await find_link(link_id)
+    try:
+        link = await find_link(link_id)
+    except (RedisError, OSError):
+        return _page(
+            "Try again shortly", "<p>We can't open this link right now. Try again shortly.</p>", nonce=nonce, status=503
+        )
     if link is None:
         return _page(
             "Link expired",
@@ -125,5 +139,6 @@ async def open_seller(link_id: str) -> Response:
         "Opening the seller",
         body,
         nonce=nonce,
-        extra=f"script-src 'nonce-{nonce}'; form-action https://www.google.com; ",
+        # Not only Google: a browser also checks where the form's answer redirects, which is the seller.
+        extra=f"script-src 'nonce-{nonce}'; form-action https:; ",
     )

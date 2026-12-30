@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApiClient } from '@/lib/api/provider';
@@ -7,6 +7,7 @@ import { useTheme } from '@/lib/theme';
 import type { BookingOption, BookingTicket, PurchaseKind } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import {
+  arrivedLine,
   BOOK_COPY,
   BOOK_FAILED,
   checkedLine,
@@ -88,6 +89,7 @@ function Ticket({
       </Text>
       <Text style={[styles.small, { color: c.muted, fontFamily: tokens.font[600] }]}>{ticket.detail}</Text>
       {move ? <Text style={[styles.body, { color: c.ink, fontFamily: tokens.font[700] }]}>{move}</Text> : null}
+      {ticket.note ? <Text style={body}>{ticket.note}</Text> : null}
       {ticket.problem ? <Text style={body}>{ticket.problem}</Text> : null}
       {list(fits)}
       {fits.length === 0 && others.length > 0 ? (
@@ -125,6 +127,11 @@ function BookBody({
   const sellers = useMutation({ mutationFn: () => api.bookingOptions(tripId, kind) });
   const { mutate, data: found, error } = sellers;
   React.useEffect(() => mutate(), [mutate]);
+  const failed = error ? (error instanceof ApiError && error.detail) || BOOK_FAILED : null;
+  React.useEffect(() => {
+    const news = found ? arrivedLine(found) : failed;
+    if (news) AccessibilityInfo.announceForAccessibility(news);
+  }, [found, failed]);
   const paid = found ? openedTotal(found.tickets, opened) : null;
   const text = [styles.body, { color: c.ink, fontFamily: tokens.font[600] }];
   return (
@@ -136,10 +143,10 @@ function BookBody({
         {found ? checkedLine(found) : "You book and pay on the seller's site."}
       </Text>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
-        {error ? (
+        {failed ? (
           <View style={styles.ticket}>
             <Text accessibilityRole="alert" style={text}>
-              {error instanceof ApiError && error.detail ? error.detail : BOOK_FAILED}
+              {failed}
             </Text>
             <Button label="Try again" variant="secondary" onPress={() => mutate()} />
           </View>
@@ -153,7 +160,7 @@ function BookBody({
             />
           ))
         ) : (
-          <View style={styles.loading} accessibilityLiveRegion="polite">
+          <View style={styles.loading}>
             <ActivityIndicator color={c.ink} />
             <Text style={[text, styles.flex]}>{copy.loading}</Text>
           </View>

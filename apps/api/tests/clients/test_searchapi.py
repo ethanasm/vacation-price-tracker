@@ -343,7 +343,7 @@ async def test_hotel_sellers_cheapest_first_one_line_each(monkeypatch):
     listed = [
         offer("B", 300, link="https://b.example/", num_guests=2, free_cancellation_until={"date": "Jun 15"}),
         offer("A", 250, tracking_link="https://www.google.com/x"),
-        offer("B", 320),
+        offer("B", 200, num_guests=1),
         offer("C", None),
         offer("D", 400, link="javascript:alert(1)"),
     ]
@@ -355,11 +355,11 @@ async def test_hotel_sellers_cheapest_first_one_line_each(monkeypatch):
         return {"property": {"all_offers": listed}}
 
     monkeypatch.setattr(client, "_get", get)
-    found = await client.list_hotel_sellers(hotel_id="H", checkin="2027-06-10", checkout="2027-06-15", adults=3)
+    found = await client.list_hotel_sellers(hotel_id="H", checkin="2027-06-10", checkout="2027-06-15", adults=2)
     assert [(s.seller, s.price, s.link and s.link.url) for s in found] == [
         ("A", 250, "https://www.google.com/x"),
         ("B", 300, "https://b.example/"),
         ("D", 400, None),
     ]
     assert (found[1].free_cancellation_until, found[1].guests) == ("Jun 15", 2)
-    assert (asked["property_token"], asked["adults"]) == ("H", "3")
+    assert (asked["property_token"], asked["adults"]) == ("H", "2")

@@ -210,6 +210,9 @@ class HotelSeller:
     guests: int | None = None
     """How many guests the price is for, which can be fewer than asked."""
 
+    def too_small(self, adults: int) -> bool:
+        return self.guests is not None and self.guests < adults
+
 
 @dataclass(frozen=True)
 class SellerList:
@@ -313,24 +316,32 @@ def _google_link(request: Mapping[str, Any]) -> BookingLink | None:
     return BookingLink(url, form)
 
 
-def parse_hotel_sellers(data: Mapping[str, Any]) -> list[HotelSeller]:
-    """The sites that sell one hotel for the stay, cheapest first."""
+def parse_hotel_sellers(data: Mapping[str, Any], adults: int = 2) -> list[HotelSeller]:
+    """The sites that sell one hotel for the stay, each at its cheapest price for enough guests.
+
+    Cheapest first, and a site that only has prices for fewer guests last.
+    """
+
+    def rank(offer: HotelSeller) -> tuple[bool, Decimal]:
+        return offer.too_small(adults), offer.price
+
     found: dict[str, HotelSeller] = {}
     listed = _dict(data.get("property"))
     for offer in (*_dicts(listed.get("all_offers")), *_dicts(listed.get("featured_offers"))):
         seller = _text(offer.get("source"))
         price = _amount(_dict(offer.get("total_price")).get("extracted_price"))
-        if seller is None or price is None or (seller in found and found[seller].price <= price):
+        if seller is None or price is None:
             continue
         url = _text(offer.get("link")) or _text(offer.get("tracking_link"))
-        found[seller] = HotelSeller(
+        offered = HotelSeller(
             seller=seller,
             price=price,
             link=BookingLink(url) if url and url.startswith("https://") else None,
             free_cancellation_until=_text(_dict(offer.get("free_cancellation_until")).get("date")),
             guests=offer.get("num_guests") if isinstance(offer.get("num_guests"), int) else None,
         )
-    return sorted(found.values(), key=lambda offer: offer.price)
+        found[seller] = min(found.get(seller, offered), offered, key=rank)
+    return sorted(found.values(), key=rank)
 
 
 def parse_sellers(data: Mapping[str, Any]) -> SellerList:
@@ -704,7 +715,7 @@ class SearchApiClient:
         self, *, hotel_id: str, checkin: str, checkout: str, adults: int = 2
     ) -> list[HotelSeller]:
         """Who sells one hotel for the stay."""
-        return parse_hotel_sellers(await self._property(hotel_id, checkin, checkout, adults))
+        return parse_hotel_sellers(await self._property(hotel_id, checkin, checkout, adults), adults)
 
     async def _property(self, hotel_id: str, checkin: str, checkout: str, adults: int) -> dict[str, Any]:
         params = {

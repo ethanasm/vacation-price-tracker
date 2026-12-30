@@ -1039,6 +1039,8 @@ export interface components {
             options?: components["schemas"]["BookingOption"][];
             /** Problem */
             problem?: string | null;
+            /** Note */
+            note?: string | null;
         };
         /**
          * BulkDeleteResponse

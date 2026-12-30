@@ -579,7 +579,7 @@ function TripDetailBody({
   const listedHotels = trackHotels && !nothingLeft ? hotels : [];
   // The sellers are asked for the flights and hotel the server has, so not while a pick is being saved or priced.
   const canBook = (kind: PurchaseKind) =>
-    kind === 'flight' ? ticketFlightPrice !== null && !pricingNow : selectedHotel !== null && !hotelPick.isPending;
+    kind === 'flight' ? ticketFlightPrice !== null && !pricingNow && !legChange.isPending : selectedHotel !== null && !hotelPick.isPending;
   // From the hero's pick, or with what the sellers just opened ask.
   const openMark = (kind: PurchaseKind, paid?: number) => {
     const pick = kind === 'flight' ? selectedFlight : selectedHotel;
@@ -1108,9 +1108,10 @@ function TripDetailBody({
   );
 }
 
-/** Pick column beside the verdict (wf.css `.trip.full` columns). */
 /** How long a sheet takes to slide out, with some to spare. */
 const SHEET_CLOSE_MS = 500;
+
+/** Pick column beside the verdict (wf.css `.trip.full` columns). */
 const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expanded: 264, wide: 360 };
 
 /** A flat surface panel (wf.css `.panel`). `centered` fills the row it shares with a taller one, its content in the middle. */

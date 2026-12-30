@@ -58,7 +58,7 @@ it("lists each fare with what it includes and a link that opens in a new tab", a
     ),
   );
   open();
-  expect(screen.getByText(/Asking who sells these flights/)).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Asking who sells these flights");
   const link = await screen.findByRole("link", { name: /Book at TAP/ });
   expect(link).toHaveAttribute("href", "https://api.test/v1/book/TAP");
   expect(link).toHaveAttribute("target", "_blank");

@@ -23,11 +23,18 @@ export const BOOK_COPY = {
 
 export const BOOK_FAILED = "Couldn't find out who sells this right now. Try again in a few minutes.";
 
-/** `Prices from the last few minutes, for 2 travelers. You book and pay on the seller's site.` */
+/** `Checked at 6:02 PM, for 2 travelers. You book and pay on the seller's site.` */
 export function checkedLine(found: BookingOptions): string {
   const one = found.travelers === 1;
   const who = found.kind === "flight" ? (one ? "traveler" : "travelers") : one ? "adult" : "adults";
-  return `Prices from the last few minutes, for ${found.travelers} ${who}. You book and pay on the seller's site.`;
+  const at = new Date(found.checked_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return `Checked at ${at}, for ${found.travelers} ${who}. You book and pay on the seller's site.`;
+}
+
+/** What a screen reader hears when the list arrives, instead of every price in it. */
+export function arrivedLine(found: BookingOptions): string {
+  const listed = found.tickets.reduce((n, ticket) => n + splitOptions(ticket).fits.length, 0);
+  return `${counted(listed, "price", "prices")} found.`;
 }
 
 /** The prices the trip's settings allow, then the rest. */

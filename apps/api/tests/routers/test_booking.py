@@ -16,15 +16,17 @@ from app.clients.searchapi import (
     SellerList,
 )
 from app.core.errors import FeatureDisabled
+from app.models.trip_leg import TripTicket
 from app.services import booking
 from app.services.fare_rules import FareRule, fare_options
 from app.services.trip_legs import stay_dates
 from redis.exceptions import RedisError
 
-from tests.routers.test_excluded_offers import _snapshot, _trip
+from tests.routers.test_excluded_offers import RITZ, _exclusion, _snapshot, _trip
 from tests.routers.test_excluded_offers import api as api
-from tests.routers.test_hotel_pick import KAMA
+from tests.routers.test_hotel_pick import KAMA, _prefs
 from tests.routers.test_hotel_pick import _pick as _pick_hotel
+from tests.routers.test_trip_detail_legs import _shape
 from tests.routers.test_trip_detail_searchapi import B, _check
 from tests.routers.test_trip_legs import _pick
 from tests.routers.test_trip_legs import _trip as _legs_trip
@@ -42,7 +44,16 @@ def store(monkeypatch):
     saved: dict[str, str] = {}
     fake = MagicMock()
     fake.get = AsyncMock(side_effect=saved.get)
-    fake.set = AsyncMock(side_effect=lambda key, value, ex: saved.__setitem__(key, value))
+
+
+    async def put(key, value, ex, nx=False):
+        if nx and key in saved:
+            return None
+        saved[key] = value
+        return True
+
+    fake.set = AsyncMock(side_effect=put)
+    fake.delete = AsyncMock(side_effect=lambda key: saved.pop(key, None))
     fake.saved = saved
     monkeypatch.setattr(booking, "redis_client", fake)
     return fake
@@ -61,8 +72,8 @@ def fares(monkeypatch):
 def hotels(monkeypatch):
     asked = AsyncMock(
         return_value=[
-            HotelSeller("Tiny", Decimal(150), BookingLink("https://tiny.example/x"), None, 1),
             HotelSeller("Direct", Decimal(205), BookingLink("https://direct.example/x"), "Jun 15", 2),
+            HotelSeller("Tiny", Decimal(150), BookingLink("https://tiny.example/x"), None, 1),
         ]
     )
     monkeypatch.setattr(booking.SearchApiClient, "list_hotel_sellers", asked)
@@ -99,11 +110,12 @@ async def test_fares_for_the_flights_shown_tracked_one_first(api, test_session, 
     assert fares.await_count == 2
 
 
-async def test_flights_no_longer_sold_say_so_and_are_not_kept(api, test_session, store, fares):
+async def test_flights_no_longer_sold_say_so(api, test_session, store, fares):
     trip = await _legs_trip(api, test_session, flight_prefs=None)
     await _check(test_session, trip)
     for found, problem in ((None, booking.NOT_SOLD), ([], booking.NO_SELLERS)):
         fares.return_value = found
+        store.saved.clear()
         [ticket] = _ask(api, trip["id"]).json()["data"]["tickets"]
         assert (ticket["options"], ticket["problem"]) == ([], problem)
     assert fares.await_count == 2
@@ -115,6 +127,8 @@ async def test_when_searchapi_or_redis_is_down_there_is_no_price(api, test_sessi
     store.set.side_effect = RedisError("down")
     store.get.side_effect = RedisError("down")
     assert _ask(api, trip["id"]).status_code == 503
+    store.get = AsyncMock(return_value=None)
+    store.set = AsyncMock(return_value=True)
     fares.side_effect = SearchApiTransientError("down")
     response = _ask(api, trip["id"])
     assert response.status_code == 502 and response.json()["type"].endswith("sellers-unavailable")
@@ -124,7 +138,8 @@ async def test_a_user_out_of_searches_is_refused_before_one_is_sent(api, test_se
     trip = await _legs_trip(api, test_session, flight_prefs=None)
     await _check(test_session, trip)
     monkeypatch.setattr("app.routers.booking.guards.require_manual_refresh", AsyncMock(side_effect=FeatureDisabled("off")))
-    assert _ask(api, trip["id"]).status_code == 503
+    refused = _ask(api, trip["id"])
+    assert refused.status_code == 503 and "sellers" in refused.json()["detail"]
     fares.assert_not_awaited()
 
 
@@ -192,7 +207,7 @@ def test_a_link_opens_the_seller_through_googles_form(client, store):
     policy = page.headers["content-security-policy"]
     nonce = re.search(r"script-src 'nonce-([^']+)'", policy)
     assert nonce and f'<script nonce="{nonce[1]}">' in page.text
-    assert "form-action https://www.google.com" in policy and page.headers["cache-control"] == "no-store"
+    assert "form-action https:;" in policy and page.headers["cache-control"] == "no-store"
 
 
 def test_a_plain_link_redirects_and_an_old_one_says_so(client, store):
@@ -202,7 +217,8 @@ def test_a_plain_link_redirects_and_an_old_one_says_so(client, store):
     gone = client.get("/v1/book/other")
     assert gone.status_code == 404 and "expired" in gone.text
     store.get.side_effect = RedisError("down")
-    assert client.get("/v1/book/abc").status_code == 404
+    down = client.get("/v1/book/abc")
+    assert down.status_code == 503 and "expired" not in down.text
 
 
 def test_an_open_jaw_names_both_parts():
@@ -210,3 +226,76 @@ def test_an_open_jaw_names_both_parts():
     assert booking._route(legs) == "SFO → MUC, VIE → BOS → SFO"
     assert booking._stay_text(date(2027, 6, 30), date(2027, 7, 1)) == "Jun 30 to Jul 1, 1 night"
     assert stay_dates(MagicMock(depart_date=1, return_date=2), None) == (1, 2)
+
+
+async def test_a_second_tap_waits_for_the_first_ones_answer(api, test_session, store, fares, monkeypatch):
+    trip = await _legs_trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip)
+    body = _ask(api, trip["id"]).json()["data"]
+    [(key, answer)] = [(k, v) for k, v in store.saved.items() if k.startswith("booking:options:")]
+    monkeypatch.setattr(booking, "WAIT_STEP_SECONDS", 0)
+    monkeypatch.setattr(booking, "WAIT_STEPS", 3)
+    store.saved.pop(key)
+    store.saved[f"{key}:lock"] = "1"
+    assert _ask(api, trip["id"]).status_code == 502
+    reads = iter([None, None, answer])
+    store.get.side_effect = lambda _: next(reads)
+    assert _ask(api, trip["id"]).json()["data"] == body
+    assert fares.await_count == 1
+
+
+async def test_a_lock_that_cannot_be_released_expires(api, test_session, store, fares):
+    trip = await _legs_trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip)
+    store.delete.side_effect = RedisError("down")
+    assert _ask(api, trip["id"]).status_code == 200
+
+
+async def test_another_users_trip_is_not_found(api, test_session, store, fares):
+    theirs = await _trip(api, test_session, "book-owner@example.com")
+    await _trip(api, test_session, "book-other@example.com")
+    assert _ask(api, theirs).status_code == 404
+
+
+async def test_removing_the_hotel_shown_asks_about_the_next_one(api, test_session, store, hotels):
+    trip_id = await _trip(api, test_session, "book-removed@example.com")
+    await _snapshot(test_session, trip_id)
+    assert _ask(api, trip_id, "hotel").json()["data"]["tickets"][0]["title"] == "Ritz"
+    await _exclusion(test_session, trip_id, "hotel", RITZ)
+    assert _ask(api, trip_id, "hotel").json()["data"]["tickets"][0]["title"] == "Kama"
+
+
+async def test_two_rooms_cost_twice_and_a_kind_of_room_is_not_compared(api, test_session, store, hotels):
+    trip_id = await _trip(api, test_session, "book-rooms@example.com")
+    await _snapshot(test_session, trip_id)
+    prefs = await _prefs(test_session, trip_id)
+    prefs.rooms = 2
+    await test_session.commit()
+    body = _ask(api, trip_id, "hotel").json()["data"]
+    [ticket] = body["tickets"]
+    assert (body["travelers"], ticket["detail"].endswith(", 2 rooms"), ticket["note"]) == (4, True, None)
+    assert (ticket["options"][0]["price"], ticket["options"][0]["tracked"]) == ("410", True)
+    assert ticket["options"][0]["includes"][0] == "2 rooms at $205 each. The link opens with 1 room."
+    prefs = await _prefs(test_session, trip_id)
+    prefs.preferred_views = ["ocean"]
+    await test_session.commit()
+    [ticket] = _ask(api, trip_id, "hotel").json()["data"]["tickets"]
+    assert (ticket["last_price"], ticket["note"]) == (None, booking.ANY_ROOM)
+    assert not any(option["tracked"] for option in ticket["options"])
+
+
+async def test_flights_on_two_tickets_are_asked_for_one_by_one(api, test_session, store, fares):
+    trip = await _legs_trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip)
+    shape = await _shape(test_session, trip)
+    second = TripTicket(trip_id=uuid.UUID(trip["id"]), position=1, kind="one_way")
+    shape.tickets[0].kind = "one_way"
+    test_session.add(second)
+    await test_session.flush()
+    shape.legs[1].ticket_id = second.id
+    await test_session.commit()
+    tickets = _ask(api, trip["id"]).json()["data"]["tickets"]
+    assert [ticket["title"] for ticket in tickets] == ["SFO → HNL", "HNL → SFO"]
+    store.saved.clear()
+    fares.side_effect = [SearchApiTransientError("down"), fares.return_value]
+    assert _ask(api, trip["id"]).status_code == 502

@@ -32,7 +32,15 @@ from app.core.constants import StopsMode
 from app.core.errors import MeterUnavailable, NotPricedYet, SellersUnavailable
 from app.db.redis import redis_client
 from app.schemas.booking import BookingKind, BookingOption, BookingOptions, BookingTicket
-from app.schemas.trip import FlightPrefs, HotelPrefs, TripDetail, TripDetailResponse, TripLegDetail, TripTicketOut
+from app.schemas.trip import (
+    FlightPrefs,
+    HotelOffer,
+    HotelPrefs,
+    TripDetail,
+    TripDetailResponse,
+    TripLegDetail,
+    TripTicketOut,
+)
 from app.services.fare_rules import FareOption, FareRule, fare_options
 from app.services.flight_memory import RECENT, FlightMemory
 from app.services.leg_boards import label_from_key
@@ -42,6 +50,9 @@ logger = logging.getLogger(__name__)
 
 NOT_SOLD = "These flights aren't listed any more. Pick others, or refresh the trip."
 NO_SELLERS = "No one lists a price for this right now."
+ANY_ROOM = "Each price is the site's lowest for any room. Look for the kind of room you want on their site."
+# How long a second tap waits for the first one's answer.
+WAIT_STEP_SECONDS, WAIT_STEPS = 0.5, 90
 
 
 async def _save(key: str, value: str, ttl: int) -> None:
@@ -63,10 +74,8 @@ async def _link_path(link: BookingLink | None) -> str | None:
 
 
 async def find_link(link_id: str) -> BookingLink | None:
-    try:
-        raw = await redis_client.get(CacheKeys.booking_link(link_id))
-    except (RedisError, OSError):
-        return None
+    """Where a Book button leads, or None once it has expired. Raises RedisError or OSError when Redis is down."""
+    raw = await redis_client.get(CacheKeys.booking_link(link_id))
     if not raw:
         return None
     saved = json.loads(raw)
@@ -176,53 +185,60 @@ def _stay_text(check_in: date, check_out: date) -> str:
     return f"{check_in:%b} {check_in.day} to {check_out:%b} {check_out.day}, {nights} night{'' if nights == 1 else 's'}"
 
 
-async def _hotel_option(seller: HotelSeller, adults: int, tracked: bool) -> BookingOption:
+def _shown_hotel(detail: TripDetailResponse) -> HotelOffer | None:
+    """The hotel the trip shows: the pick, or the cheapest."""
+    offers = detail.price_history[0].hotel_offers if detail.price_history else []
+    picked = detail.trip.picked_hotel
+    if picked is not None:
+        return next((offer for offer in offers if offer.stable_key == picked.key), None)
+    return min(offers, key=lambda offer: offer.price, default=None)
+
+
+async def _hotel_option(seller: HotelSeller, prefs: HotelPrefs, tracked: bool) -> BookingOption:
     includes = []
+    if prefs.rooms > 1:
+        includes.append(f"{prefs.rooms} rooms at ${seller.price:,.0f} each. The link opens with 1 room.")
     if seller.free_cancellation_until:
         includes.append(f"Free cancellation until {seller.free_cancellation_until}")
-    if short := seller.guests is not None and seller.guests < adults:
-        includes.append(f"Price is for {seller.guests} guest{'' if seller.guests == 1 else 's'}, not {adults}")
+    if short := seller.too_small(prefs.adults_per_room):
+        guests = f"{seller.guests} guest{'' if seller.guests == 1 else 's'}"
+        includes.append(f"Price is for {guests}, not {prefs.adults_per_room}")
     return BookingOption(
         seller=seller.seller,
-        price=seller.price,
+        price=seller.price * prefs.rooms,
         includes=includes,
-        tracked=tracked,
+        tracked=tracked and not short,
         fits=not short,
         link=await _link_path(seller.link),
     )
 
 
 async def _hotel(
-    client: SearchApiClient, trip: TripDetail, detail: TripDetailResponse, stay: tuple[date, date | None]
+    client: SearchApiClient, trip: TripDetail, hotel: HotelOffer | None, stay: tuple[date, date | None]
 ) -> BookingTicket:
     check_in, check_out = stay
-    offers = detail.price_history[0].hotel_offers if detail.price_history else []
-    picked = trip.picked_hotel
-    if picked is not None:
-        hotel = next((offer for offer in offers if offer.stable_key == picked.key), None)
-    else:
-        hotel = min(offers, key=lambda offer: offer.price, default=None)
     if hotel is None or check_out is None:
         raise NotPricedYet()
     prefs = trip.hotel_prefs or HotelPrefs()
-    adults = prefs.adults_per_room
     if settings.mock_prices:
-        sellers = mock_hotel_sellers(hotel.price)
+        sellers = mock_hotel_sellers(hotel.price / prefs.rooms)
     else:
         sellers = await client.list_hotel_sellers(
-            hotel_id=hotel.id, checkin=check_in.isoformat(), checkout=check_out.isoformat(), adults=adults
+            hotel_id=hotel.id,
+            checkin=check_in.isoformat(),
+            checkout=check_out.isoformat(),
+            adults=prefs.adults_per_room,
         )
-    # A price for fewer guests than asked goes last, and is never the one compared.
-    sellers = sorted(sellers, key=lambda s: (s.guests is not None and s.guests < adults, s.price))
+    # The trip's price is for a kind of room; these are each site's lowest, for any room, so none is the tracked one.
+    any_room = not prefs.preferred_room_types and not prefs.preferred_views
+    rooms = f", {prefs.rooms} rooms" if prefs.rooms > 1 else ""
     return BookingTicket(
         title=hotel.name,
-        detail=_stay_text(check_in, check_out) + (", price for 1 room" if prefs.rooms > 1 else ""),
-        last_price=hotel.price,
-        options=[
-            await _hotel_option(seller, adults, index == 0 and (seller.guests is None or seller.guests >= adults))
-            for index, seller in enumerate(sellers)
-        ],
+        detail=_stay_text(check_in, check_out) + rooms,
+        last_price=hotel.price if any_room else None,
+        options=[await _hotel_option(seller, prefs, any_room and index == 0) for index, seller in enumerate(sellers)],
         problem=None if sellers else NO_SELLERS,
+        note=None if any_room else ANY_ROOM,
     )
 
 
@@ -237,7 +253,7 @@ def _digest(detail: TripDetailResponse, stay: tuple[date, date | None]) -> str:
         trip.adults,
         trip.flight_prefs.model_dump(mode="json") if trip.flight_prefs else None,
         trip.hotel_prefs.model_dump(mode="json") if trip.hotel_prefs else None,
-        trip.picked_hotel.key if trip.picked_hotel else None,
+        [hotel.id, str(hotel.price)] if (hotel := _shown_hotel(detail)) is not None else None,
         [str(day) for day in stay],
     ]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
@@ -269,9 +285,50 @@ async def booking_options(
     if (known := await _cached(key)) is not None:
         return known
     await before_search()
+    lock = f"{key}:lock"
+    for _ in range(WAIT_STEPS):
+        if await _claim(lock):
+            break
+        await asyncio.sleep(WAIT_STEP_SECONDS)
+        if (known := await _cached(key)) is not None:
+            return known
+    else:
+        raise SellersUnavailable()
+    try:
+        # Another tap can have finished between the last look and the claim.
+        if (known := await _cached(key)) is not None:
+            return known
+        return await _look_up(detail, kind, stay, key)
+    finally:
+        await _release(lock)
+
+
+async def _claim(lock: str) -> bool:
+    """Whether this request is the one that searches; another tap for the same thing waits for its answer."""
+    try:
+        return bool(await redis_client.set(lock, "1", nx=True, ex=CacheTTL.BOOKING_LOCK))
+    except (RedisError, OSError) as exc:
+        raise MeterUnavailable() from exc
+
+
+async def _release(lock: str) -> None:
+    try:
+        await redis_client.delete(lock)
+    except (RedisError, OSError):
+        logger.warning("A booking lookup's lock was left to expire", extra={"event": "booking.lock.kept"})
+
+
+async def _look_up(
+    detail: TripDetailResponse, kind: BookingKind, stay: tuple[date, date | None], key: str
+) -> BookingOptions:
+    trip = detail.trip
     client = SearchApiClient()
     try:
-        tickets = await _flights(client, trip) if kind == "flight" else [await _hotel(client, trip, detail, stay)]
+        tickets = (
+            await _flights(client, trip)
+            if kind == "flight"
+            else [await _hotel(client, trip, _shown_hotel(detail), stay)]
+        )
     except SearchApiError as exc:
         logger.warning(
             "Could not list who sells a trip",
@@ -283,15 +340,15 @@ async def booking_options(
             },
         )
         raise SellersUnavailable() from exc
-    hotel_adults = trip.hotel_prefs.adults_per_room if trip.hotel_prefs else trip.adults
+    prefs = trip.hotel_prefs or HotelPrefs()
     found = BookingOptions(
         kind=kind,
         checked_at=datetime.now(UTC),
-        travelers=trip.adults if kind == "flight" else hotel_adults,
+        travelers=trip.adults if kind == "flight" else prefs.adults_per_room * prefs.rooms,
         tickets=tickets,
     )
-    if any(ticket.options for ticket in tickets):
-        await _save(key, found.model_dump_json(), CacheTTL.BOOKING_OPTIONS)
+    listed = all(ticket.options for ticket in tickets)
+    await _save(key, found.model_dump_json(), CacheTTL.BOOKING_OPTIONS if listed else CacheTTL.BOOKING_NOTHING)
     logger.info(
         "Listed who sells a trip",
         extra={

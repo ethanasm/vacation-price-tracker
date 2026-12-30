@@ -22,6 +22,7 @@ import {
   type PurchaseKind,
 } from "@/lib/api";
 import {
+  arrivedLine,
   BOOK_COPY,
   BOOK_FAILED,
   checkedLine,
@@ -94,6 +95,7 @@ function Ticket({
       <h3>{ticket.title}</h3>
       <p className={styles.detail}>{ticket.detail}</p>
       {move && <p className={styles.move}>{move}</p>}
+      {ticket.note && <p>{ticket.note}</p>}
       {ticket.problem && <p>{ticket.problem}</p>}
       {fits.length > 0 && list(fits)}
       {fits.length === 0 && others.length > 0 && <p>Nothing for sale now fits this trip&apos;s settings.</p>}
@@ -141,9 +143,12 @@ function BookContent({
         <AlertDialogTitle>{copy.title}</AlertDialogTitle>
         <AlertDialogDescription>{found ? checkedLine(found) : "You book and pay on the seller's site."}</AlertDialogDescription>
       </AlertDialogHeader>
-      <div className={styles.body} aria-live="polite" aria-busy={answer === null}>
+      <p className="sr-only" role="status">
+        {found ? arrivedLine(found) : answer === null ? copy.loading : ""}
+      </p>
+      <div className={styles.body} aria-busy={answer === null}>
         {answer === null && (
-          <p className={styles.loading}>
+          <p className={styles.loading} aria-hidden="true">
             <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
             {copy.loading}
           </p>
