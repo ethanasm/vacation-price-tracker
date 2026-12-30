@@ -160,6 +160,7 @@ async def test_load_trip_details(monkeypatch):
         min_star_rating=None,
         check_in=None,
         check_out=None,
+        picked_hotel_key="h1:kama",
     )
 
     session = DummySession(
@@ -203,6 +204,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
         min_star_rating=None,
         check_in=None,
         check_out=None,
+        picked_hotel_key="h1:kama",
     )
 
     session = DummySession(
@@ -215,6 +217,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
     assert result["track_flights"] is False
     assert result["track_hotels"] is True
     assert result["hotel_prefs"]["city"] == "Downtown Orlando"
+    assert result["hotel_prefs"]["picked_hotel_key"] == "h1:kama"
 
 
 @pytest.mark.asyncio
@@ -2644,6 +2647,7 @@ async def test_load_trip_details_gives_the_stay_dates(monkeypatch):
         min_star_rating=None,
         check_in=date(2027, 5, 5),
         check_out=None,
+        picked_hotel_key="h1:kama",
     )
     session = DummySession(
         trip, [DummyResult(None), DummyResult(hotel_prefs), DummyResult([]), DummyResult("owner@example.com")]
