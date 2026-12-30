@@ -1,6 +1,7 @@
 {
   "name": "vacation-price-tracker",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "packageManager": "pnpm@9.12.1",
   "engines": {
     "node": ">=22.13",

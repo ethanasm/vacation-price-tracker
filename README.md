@@ -1,6 +1,8 @@
 # Vacation Price Tracker
 
-Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked daily, each trip gets a buy-or-wait verdict from its own price history, and you get an email or iOS push alert when it drops under your budget. Self-hosted, with a web app and an iOS/Android app.
+Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked daily, each trip gets a buy-or-wait verdict from its own price history, and you get an email or iOS push alert when it drops under your budget. It has a web app and an iOS/Android app.
+
+**[vacation-price-tracker.ethanasm.me](https://vacation-price-tracker.ethanasm.me)**
 
 ![Trips list with buy-or-wait verdicts for each trip](docs/screenshots/web-trips-dark.webp)
 
@@ -279,4 +281,8 @@ Production runs on a Google Cloud server with Docker Compose ([`infra/docker-com
 
 ## License
 
-[MIT](./LICENSE) © 2026 Ethan Smith.
+Copyright © 2026 Ethan Smith. The code is public to read, use, change and share under the
+[PolyForm Shield License 1.0.0](LICENSE). In short, it allows any use except providing a product that
+competes with Vacation Price Tracker or with another product the owner makes from this code; the
+license text decides. Versions published under the MIT License keep that license. Third-party
+material keeps its own terms, listed in [NOTICE.md](NOTICE.md).
