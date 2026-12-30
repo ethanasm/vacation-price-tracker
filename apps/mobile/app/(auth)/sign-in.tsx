@@ -8,6 +8,7 @@ import { WEB_URL } from '@/lib/env';
 import { legalLinks } from '@/lib/legal';
 import { useAuth, type SignInProvider } from '@/lib/auth';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
+import { ReviewSignInForm } from '@/components/review-sign-in';
 import { PROVIDER_MARKS, PROVIDER_NAMES } from '@/components/provider-marks';
 
 /** Headline size per width class (wf.css `.signin h1`: 44, 64, 80). */
@@ -22,7 +23,8 @@ function newAccountText(provider: SignInProvider, email: string | null): string 
 
 export default function SignInScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const { signIn, isSigningIn, error, appleAvailable, asking, createAccount, dismissAsking } = useAuth();
+  const { signIn, isSigningIn, error, appleAvailable, reviewAvailable, asking, createAccount, dismissAsking } = useAuth();
+  const [reviewing, setReviewing] = React.useState(false);
   // Which button shows the spinner.
   const [pressed, setPressed] = React.useState<SignInProvider | 'create'>('google');
   const press = (button: SignInProvider | 'create', action: () => Promise<void>): Promise<void> => {
@@ -97,12 +99,14 @@ export default function SignInScreen(): React.JSX.Element {
             ]}
           >
             <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 22 }}>
-              {asking ? 'Create a new account?' : 'Ready to get started?'}
+              {asking ? 'Create a new account?' : reviewing ? 'App Review sign-in' : 'Ready to get started?'}
             </Text>
             <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 15, lineHeight: 21, marginTop: 4, marginBottom: 16 }}>
               {asking
                 ? newAccountText(asking.provider, asking.email)
-                : 'Sign in to create your first trip and start tracking prices.'}
+                : reviewing
+                  ? 'For Apple’s reviewers. Everyone else signs in with Google or Apple.'
+                  : 'Sign in to create your first trip and start tracking prices.'}
             </Text>
             {error ? (
               <View
@@ -125,6 +129,13 @@ export default function SignInScreen(): React.JSX.Element {
                   />
                   <Button label="Back to sign in" variant="quiet" onPress={dismissAsking} disabled={isSigningIn} testID="new-account-back" />
                 </>
+              ) : reviewing ? (
+                <ReviewSignInForm
+                  onBack={() => {
+                    dismissAsking();
+                    setReviewing(false);
+                  }}
+                />
               ) : (
                 <>
                   <Button
@@ -147,12 +158,24 @@ export default function SignInScreen(): React.JSX.Element {
                       testID="sign-in-apple-button"
                     />
                   ) : null}
+                  {reviewAvailable ? (
+                    <Button
+                      label="App Review sign-in"
+                      variant="quiet"
+                      onPress={() => {
+                        dismissAsking();
+                        setReviewing(true);
+                      }}
+                      disabled={isSigningIn}
+                      testID="sign-in-review-button"
+                    />
+                  ) : null}
                 </>
               )}
             </View>
-            {asking ? null : <Text style={[note, { marginTop: 12 }]}>We never store passwords.</Text>}
+            {asking || reviewing ? null : <Text style={[note, { marginTop: 12 }]}>We never store passwords.</Text>}
             {/* Web twin: SignUpTerms. */}
-            <Text style={[note, { marginTop: asking ? 12 : 4 }]}>
+            <Text style={[note, { marginTop: asking || reviewing ? 12 : 4 }]}>
               By continuing you agree to the terms. The privacy policy says what we store and why.
             </Text>
             <View style={styles.legal}>

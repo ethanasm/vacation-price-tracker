@@ -67,6 +67,10 @@ supports it and `GET /v1/auth/options` says the server has it on, so an
 over-the-air update is safe on builds without the permission. When a sign-in has
 no account, `useAuth().asking` is set and the sign-in screen asks before one is made.
 
+App Review signs in with a username and password (`components/review-sign-in.tsx`). The
+button shows only while `GET /v1/auth/options` says `review`. The website has none on
+purpose: only the app is reviewed.
+
 ## Subscriptions
 
 `GET /v1/auth/me` says `locked` when the account needs a subscription, and any 403

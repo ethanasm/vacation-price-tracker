@@ -40,13 +40,26 @@ export function createAccount(args: SignInArgs & { ticket: string }): Promise<Se
   return requestSession(args, '/v1/auth/new-account/mobile', { ticket: args.ticket }, 'sign_in_expired');
 }
 
-/** Whether this server offers Sign in with Apple. False when it can't be asked, or is older. */
-export async function fetchAppleEnabled(args: SignInArgs): Promise<boolean> {
+/** App Review's username and password, from App Store Connect. The server refuses them unless it has this switched on. */
+export function exchangeReviewSignIn(args: SignInArgs & { username: string; password: string }): Promise<SessionData> {
+  const { username, password } = args;
+  return requestSession(args, '/v1/auth/review', { username, password }, 'invalid_review_sign_in');
+}
+
+/** What this server offers besides Google. Nothing when it can't be asked, or is older. */
+export interface SignInOptions {
+  apple: boolean;
+  /** App Review's username and password. */
+  review: boolean;
+}
+
+export async function fetchSignInOptions(args: SignInArgs): Promise<SignInOptions> {
   try {
     const res = await (args.fetchImpl ?? fetch)(endpointOf(args.apiUrl, '/v1/auth/options'));
-    return res.ok && ((await res.json()) as { apple?: unknown }).apple === true;
+    const body = (res.ok ? await res.json() : {}) as { apple?: unknown; review?: unknown };
+    return { apple: body.apple === true, review: body.review === true };
   } catch {
-    return false;
+    return { apple: false, review: false };
   }
 }
 
@@ -173,6 +186,8 @@ export function describeSignInError(err: unknown): string {
         return 'An account with this email address uses a different sign-in. Sign in the way you did the first time.';
       case 'sign_in_expired':
         return 'That sign-in timed out. Please sign in again.';
+      case 'invalid_review_sign_in':
+        return "That username and password don't match.";
       case 'apple_error':
         return 'Apple sign-in failed. Please try again.';
       case 'rate_limited':

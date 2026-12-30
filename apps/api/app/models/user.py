@@ -11,7 +11,8 @@ class User(SQLModel, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     email: str = Field(unique=True, index=True, max_length=255)
-    #: The Google and Apple accounts that sign in to this one. At least one is set.
+    #: The Google and Apple accounts that sign in to this one. At least one is set:
+    #: App Review's two accounts have a made-up Google one (app.services.review_accounts).
     google_sub: str | None = Field(default=None, unique=True, index=True, max_length=255)
     apple_sub: str | None = Field(default=None, unique=True, index=True, max_length=255)
     #: Apple's refresh tokens, encrypted (app.core.apple_auth). Deleting the account revokes them.

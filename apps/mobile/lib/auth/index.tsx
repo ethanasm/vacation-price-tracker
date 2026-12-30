@@ -11,7 +11,8 @@ import {
   describeSignInError,
   exchangeAppleCodeForSession,
   exchangeGoogleIdTokenForSession,
-  fetchAppleEnabled,
+  exchangeReviewSignIn,
+  fetchSignInOptions,
   requestAppleCode,
   requestGoogleIdToken,
 } from './exchange';
@@ -40,6 +41,9 @@ export interface AuthContextValue {
   /** Whether this phone and this server both offer Sign in with Apple. */
   appleAvailable: boolean;
   signIn: (provider?: SignInProvider) => Promise<void>;
+  /** Whether this server lets App Review in with a username and password. */
+  reviewAvailable: boolean;
+  signInForReview: (username: string, password: string) => Promise<void>;
   /** The sign-in that no account uses, while the person is asked about it. */
   asking: NoAccountYet | null;
   /** Answer it with a new account. */
@@ -58,6 +62,8 @@ const AuthContext = React.createContext<AuthContextValue>({
   error: null,
   appleAvailable: false,
   signIn: async () => undefined,
+  reviewAvailable: false,
+  signInForReview: async () => undefined,
   asking: null,
   createAccount: async () => undefined,
   dismissAsking: () => undefined,
@@ -88,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const [error, setError] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<NoAccountYet | null>(null);
   const [appleAvailable, setAppleAvailable] = React.useState(false);
+  const [reviewAvailable, setReviewAvailable] = React.useState(false);
 
   // The session itself; `user` and `token` mirror it for rendering. A refresh
   // compares identity before and after its request, so one that outlasts a
@@ -161,9 +168,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const onPhone = await AppleAuthentication.isAvailableAsync().catch(() => false);
-      const available = onPhone && (await fetchAppleEnabled({ apiUrl: API_URL }));
-      if (!cancelled) setAppleAvailable(available);
+      const [onPhone, options] = await Promise.all([
+        AppleAuthentication.isAvailableAsync().catch(() => false),
+        fetchSignInOptions({ apiUrl: API_URL }),
+      ]);
+      if (cancelled) return;
+      setAppleAvailable(onPhone && options.apple);
+      setReviewAvailable(options.review);
     })();
     return () => {
       cancelled = true;
@@ -261,6 +272,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     [attempt, openSession],
   );
 
+  const signInForReview = React.useCallback(
+    (username: string, password: string) =>
+      attempt(() => exchangeReviewSignIn({ username, password, apiUrl: API_URL })),
+    [attempt],
+  );
+
   const createAccount = React.useCallback(async () => {
     if (!asking) return;
     await attempt(() => requestNewAccount({ ticket: asking.ticket, apiUrl: API_URL }));
@@ -311,6 +328,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       error,
       appleAvailable,
       signIn,
+      reviewAvailable,
+      signInForReview,
       asking,
       createAccount,
       dismissAsking,
@@ -326,6 +345,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       error,
       appleAvailable,
       signIn,
+      reviewAvailable,
+      signInForReview,
       asking,
       createAccount,
       dismissAsking,

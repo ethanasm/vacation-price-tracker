@@ -170,6 +170,11 @@ app-wide limits still count it. It returns 204 and clears the auth cookies.
   refresh rotates in a *fresh* 30-day expiry every time: without the re-check a
   removed user stayed signed in indefinitely, and the allowlist is the app's only
   membership concept. Mirrors showbook's `resolveTrpcSession`.
+- **App Review's sign-in** (`core/review_access.py`, `POST /v1/auth/review`) is a username and
+  password, 404 until `REVIEW_SIGN_IN_PASSWORD` has 24 characters. It opens two accounts with
+  addresses at `review.invalid`, made on sign-in: one with example trips
+  (`services/example_trips.py`: made-up past prices marked `mock`, then real checks), one that has
+  to subscribe. `is_admitted` lets them in only while the password is set, whatever the allowlist says.
 - The Authlib OAuth `state`/`nonce` cookie (`vpt_oauth_session`) is configured
   explicitly rather than on Starlette's defaults: `Secure` in production,
   10-minute lifetime, and signed with `OAUTH_SESSION_SECRET_KEY` when set so it

@@ -2225,6 +2225,11 @@ export interface components {
         SignInOptions: {
             /** Apple */
             apple: boolean;
+            /**
+             * Review
+             * @default false
+             */
+            review: boolean;
         };
         /**
          * SparkPoint

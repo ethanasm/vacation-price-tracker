@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # approved on sign-up, bounded by max_users.
     signup_requires_approval: bool = False
 
+    # App Review's way in (app.core.review_access). Blank, or under 24 characters: off.
+    review_sign_in_password: str = ""
+
     # Mobile auth bridge: comma-separated Google OAuth client IDs (iOS + Android)
     # that may mint a session via POST /v1/auth/mobile-token. The native app's
     # ID token's `aud` claim must match one of these.
