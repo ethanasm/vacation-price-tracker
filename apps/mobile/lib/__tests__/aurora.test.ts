@@ -626,8 +626,8 @@ test('initialFetchPollBudgetMs: floor for missing or unparseable created_at', ()
 });
 
 test('airlineLogoUrl asks Logo.dev by website, and skips airlines we do not know', () => {
-  assert.match(airlineLogoUrl(' ua ') ?? '', /^https:\/\/img\.logo\.dev\/united\.com\?token=pk_.*&fallback=404$/);
-  assert.deepEqual(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code)), ['AK']);
+  assert.match(airlineLogoUrl(' ua ') ?? '', /^https:\/\/img\.logo\.dev\/united\.com\?token=pk_.*&fallback=404&redirect=404$/);
+  assert.deepEqual(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code)), ['NK', 'AK']);
   for (const code of ['ZZ', '', null, undefined]) assert.equal(airlineLogoUrl(code), null);
 });
 

@@ -41,11 +41,12 @@ describe("airlineLogoUrl", () => {
     const url = new URL(airlineLogoUrl(" ua ") ?? "");
     expect(url.origin + url.pathname).toBe("https://img.logo.dev/united.com");
     expect(url.searchParams.get("fallback")).toBe("404");
+    expect(url.searchParams.get("redirect")).toBe("404");
     // Logo.dev's public key. The secret one starts with sk_.
     expect(url.searchParams.get("token")).toMatch(/^pk_/);
   });
-  it("covers every airline we can name but AirAsia", () => {
-    expect(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code))).toEqual(["AK"]);
+  it("covers every airline we can name but AirAsia and Spirit", () => {
+    expect(Object.keys(AIRLINE_NAMES).filter((code) => !airlineLogoUrl(code))).toEqual(["NK", "AK"]);
   });
   it("returns null for an airline we don't know", () => {
     expect(airlineLogoUrl("ZZ")).toBeNull();

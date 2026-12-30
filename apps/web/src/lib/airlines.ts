@@ -89,7 +89,8 @@ export const AIRLINE_NAMES: Record<string, string> = {
 
 /**
  * Each airline's own website, which is how Logo.dev looks up its logo. AirAsia is
- * left out: its site brings up its travel app's logo.
+ * left out because its site brings up its travel app's logo, and Spirit because it
+ * closed in 2026.
  */
 const AIRLINE_DOMAINS: Record<string, string> = {
   UA: "united.com",
@@ -98,13 +99,12 @@ const AIRLINE_DOMAINS: Record<string, string> = {
   WN: "southwest.com",
   B6: "jetblue.com",
   AS: "alaskaair.com",
-  NK: "spirit.com",
   F9: "flyfrontier.com",
   HA: "hawaiianairlines.com",
   SY: "suncountry.com",
   BA: "britishairways.com",
   LH: "lufthansa.com",
-  AF: "airfrance.com",
+  AF: "airfrance.us",
   KL: "klm.com",
   EK: "emirates.com",
   QR: "qatarairways.com",
@@ -176,18 +176,23 @@ const AIRLINE_DOMAINS: Record<string, string> = {
   ZG: "zipair.net",
 };
 
-/** Made to be public: it only loads logos. The secret key must never be here. */
+/**
+ * Made to be public: it only loads logos. The secret key must never be here. Leave
+ * "Allowed domains only" off for it in Logo.dev, or every logo becomes a code: the
+ * apps and the website send no referrer.
+ */
 const LOGO_DEV_KEY = "pk_L-dCSi9rSCy97jQVNhDcXg";
 
 /**
  * A square logo for an airline we know, or null, which shows its code instead.
  * `fallback=404` makes a missing logo an error rather than a made-up monogram,
  * so the code shows then too, and when the monthly allowance runs out (429).
+ * `redirect=404` does the same for a site that now leads to another airline's.
  */
 export function airlineLogoUrl(code?: string | null): string | null {
   const domain = AIRLINE_DOMAINS[(code ?? "").trim().toUpperCase()];
   if (!domain) return null;
-  return `https://img.logo.dev/${domain}?token=${LOGO_DEV_KEY}&size=64&retina=true&format=png&trimpad=0&fallback=404`;
+  return `https://img.logo.dev/${domain}?token=${LOGO_DEV_KEY}&size=64&retina=true&format=png&trimpad=0&fallback=404&redirect=404`;
 }
 
 /** Other names people type. */

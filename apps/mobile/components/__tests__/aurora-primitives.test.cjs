@@ -51,7 +51,7 @@ describe('AirlineChipPair', () => {
     assert.equal(r.root.findAllByType('rn-image').length, 0);
     assert.ok(texts(r).includes('DL'));
   });
-  it('AirlineChip renders the monogram for a carrier outside the logo corpus', () => {
+  it('AirlineChip renders the monogram for a carrier we do not know', () => {
     const r = render(React.createElement(AirlineChip, { code: 'ZZ' }));
     assert.equal(r.root.findAllByType('rn-image').length, 0);
     assert.ok(texts(r).includes('ZZ'));
