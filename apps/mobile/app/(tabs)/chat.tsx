@@ -43,7 +43,7 @@ interface Message {
   failed?: boolean;
 }
 
-const QUICK_REPLIES = ['Track a new trip', 'Cheapest week to Maui?', 'Show my alerts'];
+const QUICK_REPLIES = ['Track a new trip', 'Show my alerts'];
 
 let messageSeq = 0;
 function nextId(): string {
