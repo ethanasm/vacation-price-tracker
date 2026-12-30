@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import app.routers.auth as auth_module
+import httpx
 import jwt
 import pytest
 from app.core.cache_keys import CacheKeys
@@ -35,6 +36,37 @@ def _make_request(path: str, method: str = "GET", cookies: dict[str, str] | None
         "session": {},
     }
     return Request(scope)
+
+
+def _google_events(caplog) -> list[tuple[str, str]]:
+    return [
+        (r.event, r.levelname) for r in caplog.records if getattr(r, "event", "").startswith("auth.google")
+    ]
+
+
+def _start_google(client, monkeypatch, answer: httpx.Response | Exception) -> str:
+    """Begin a real sign-in whose code exchange gets ``answer``, and return its state."""
+
+    def token_endpoint(_request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    google = auth_module.oauth.google
+    monkeypatch.setattr(
+        google,
+        "server_metadata",
+        {
+            "_loaded_at": 1,
+            "authorization_endpoint": "https://google.test/authorize",
+            "token_endpoint": "https://google.test/token",
+        },
+    )
+    monkeypatch.setattr(
+        google, "client_kwargs", google.client_kwargs | {"transport": httpx.MockTransport(token_endpoint)}
+    )
+    start = client.get("/v1/auth/google/start", follow_redirects=False)
+    return httpx.URL(start.headers["location"]).params["state"]
 
 
 class TestGoogleOAuthCallback:
@@ -128,31 +160,14 @@ class TestGoogleOAuthCallback:
         redirect_uri = authorize_redirect.call_args[0][1]
         assert redirect_uri == "https://vacation-price-tracker.ethanasm.me/v1/auth/google/callback"
 
-    def test_callback_returns_400_without_userinfo(self, client, monkeypatch):
-        """Test callback returns 400 when userinfo missing."""
-        monkeypatch.setattr(
-            auth_module.oauth.google,
-            "authorize_access_token",
-            AsyncMock(return_value={}),
-        )
+    @pytest.mark.parametrize("token", [{}, {"userinfo": {"sub": "google_user_123"}}])
+    def test_callback_without_who_it_is_goes_back_to_sign_in(self, client, monkeypatch, caplog, token):
+        monkeypatch.setattr(auth_module.oauth.google, "authorize_access_token", AsyncMock(return_value=token))
 
-        response = client.get("/v1/auth/google/callback")
+        response = client.get("/v1/auth/google/callback", follow_redirects=False)
 
-        assert response.status_code == 400
-        assert response.json()["detail"] == "Failed to get user info from Google."
-
-    def test_callback_returns_400_with_missing_fields(self, client, monkeypatch):
-        """Test callback returns 400 when userinfo missing required fields."""
-        monkeypatch.setattr(
-            auth_module.oauth.google,
-            "authorize_access_token",
-            AsyncMock(return_value={"userinfo": {"sub": "google_user_123"}}),
-        )
-
-        response = client.get("/v1/auth/google/callback")
-
-        assert response.status_code == 400
-        assert response.json()["detail"] == "Missing required user info from Google."
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        assert _google_events(caplog) == [("auth.google.exchange_failed", "ERROR")]
 
     def test_callback_denied_by_allowlist_redirects(self, client, monkeypatch):
         """A non-allowlisted email is redirected to /access-denied, not logged in."""
@@ -176,6 +191,67 @@ class TestGoogleOAuthCallback:
 
         assert response.status_code == 307
         assert response.headers["location"].endswith("/access-denied")
+
+    @pytest.mark.parametrize("query", ["?code=c&state=not-ours", "?code=c", ""])
+    def test_callback_without_our_state_goes_back_to_sign_in(self, client, caplog, query):
+        """The real state check: an answer this browser didn't ask for signs nobody in."""
+        response = client.get(f"/v1/auth/google/callback{query}", follow_redirects=False)
+
+        assert response.status_code == 307
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        assert CookieNames.ACCESS_TOKEN not in response.headers.get("set-cookie", "")
+        assert _google_events(caplog) == [("auth.google.state_invalid", "WARNING")]
+
+    def test_callback_after_cancelling_goes_back_quietly(self, client, caplog):
+        response = client.get("/v1/auth/google/callback?error=access_denied&state=s", follow_redirects=False)
+
+        assert response.status_code == 307
+        assert response.headers["location"] == f"{settings.frontend_url}/"
+        assert _google_events(caplog) == []
+
+    def test_callback_refused_by_google_does_not_log_the_address(self, client, caplog):
+        response = client.get("/v1/auth/google/callback?error=made-up-text", follow_redirects=False)
+
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        [record] = [r for r in caplog.records if getattr(r, "event", "").startswith("auth.google")]
+        assert (record.event, record.levelname) == ("auth.google.refused", "WARNING")
+        assert record.reason == "other"
+        assert record.exc_info is None
+        assert "made-up-text" not in record.getMessage()
+
+    def test_callback_logs_a_refusal_we_know(self, client, caplog):
+        client.get("/v1/auth/google/callback?error=invalid_scope", follow_redirects=False)
+
+        [record] = [r for r in caplog.records if getattr(r, "event", "") == "auth.google.refused"]
+        assert record.reason == "invalid_scope"
+
+    @pytest.mark.parametrize(
+        ("answer", "event", "level"),
+        [
+            (httpx.Response(400, json={"error": "invalid_grant"}), "auth.google.code_rejected", "WARNING"),
+            (httpx.Response(401, json={"error": "invalid_client"}), "auth.google.exchange_failed", "ERROR"),
+            (httpx.Response(200, text="not json"), "auth.google.exchange_failed", "ERROR"),
+            (httpx.Response(503), "auth.google.exchange_failed", "ERROR"),
+            (httpx.ConnectError("down"), "auth.google.exchange_failed", "ERROR"),
+        ],
+    )
+    def test_callback_failed_exchange_goes_back_to_sign_in(self, client, monkeypatch, caplog, answer, event, level):
+        """A used or old code is a warning; anything else is ours to look at, so an error."""
+        state = _start_google(client, monkeypatch, answer)
+
+        response = client.get(f"/v1/auth/google/callback?code=c&state={state}", follow_redirects=False)
+
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        assert CookieNames.ACCESS_TOKEN not in response.headers.get("set-cookie", "")
+        assert _google_events(caplog) == [(event, level)]
+
+    def test_callback_without_a_code_goes_back_to_sign_in(self, client, monkeypatch, caplog):
+        state = _start_google(client, monkeypatch, httpx.Response(500))
+
+        response = client.get(f"/v1/auth/google/callback?state={state}", follow_redirects=False)
+
+        assert response.headers["location"] == f"{settings.frontend_url}/?error=google"
+        assert _google_events(caplog) == [("auth.google.state_invalid", "WARNING")]
 
     @pytest.mark.asyncio
     async def test_callback_success_creates_user(self, test_session, mock_redis, monkeypatch):
