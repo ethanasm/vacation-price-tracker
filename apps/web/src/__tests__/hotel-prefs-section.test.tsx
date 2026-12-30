@@ -1,3 +1,4 @@
+import type React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -12,17 +13,20 @@ jest.mock("../components/trip-form/collapsible-section", () => ({
   CollapsibleSection: ({
     title,
     badge,
+    summary,
     isOpen,
     onToggle,
     children,
   }: {
     title: string;
     badge?: string;
+    summary?: string;
     isOpen: boolean;
     onToggle: () => void;
     children: ReactNode;
   }) => (
     <section data-testid="collapsible" data-open={isOpen} data-badge={badge}>
+      <p>{summary}</p>
       <button type="button" onClick={onToggle}>
         {title}
       </button>
@@ -129,14 +133,12 @@ describe("HotelPrefsSection", () => {
         rooms={baseTripFormData.hotelPrefs.rooms}
         adultsPerRoom={baseTripFormData.hotelPrefs.adultsPerRoom}
         travelers={baseTripFormData.adults}
-        roomSelectionMode={baseTripFormData.hotelPrefs.roomSelectionMode}
         roomTypes={baseTripFormData.hotelPrefs.roomTypes}
         views={baseTripFormData.hotelPrefs.views}
         minStarRating={baseTripFormData.hotelPrefs.minStarRating}
         onToggle={jest.fn()}
         onRoomsChange={jest.fn()}
         onAdultsPerRoomChange={jest.fn()}
-        onRoomSelectionModeChange={jest.fn()}
         onRoomTypesChange={jest.fn()}
         onViewsChange={jest.fn()}
         onMinStarRatingChange={jest.fn()}
@@ -146,7 +148,6 @@ describe("HotelPrefsSection", () => {
     expect(screen.getByText("Hotel Preferences")).toBeInTheDocument();
     expect(screen.getByText("Rooms")).toBeInTheDocument();
     expect(screen.getByText("Adults per Room")).toBeInTheDocument();
-    expect(screen.getByText("Room Selection")).toBeInTheDocument();
     expect(screen.getByText("Preferred Room Types")).toBeInTheDocument();
     expect(screen.getByText("Preferred Views")).toBeInTheDocument();
     expect(screen.getByTestId("tag-input-room-types")).toBeInTheDocument();
@@ -167,7 +168,6 @@ function setup(trackEnabled = true, city = "Miami Beach", travelers = "2") {
     travelers,
     city,
     cityError: undefined as string | undefined,
-    roomSelectionMode: "cheapest",
     roomTypes: [] as string[],
     views: [] as string[],
     minStarRating: "any",
@@ -176,7 +176,6 @@ function setup(trackEnabled = true, city = "Miami Beach", travelers = "2") {
     onRoomsChange: jest.fn(),
     onAdultsPerRoomChange: jest.fn(),
     onCityChange: jest.fn(),
-    onRoomSelectionModeChange: jest.fn(),
     onRoomTypesChange: jest.fn(),
     onViewsChange: jest.fn(),
     onMinStarRatingChange: jest.fn(),
@@ -232,5 +231,36 @@ describe("HotelPrefsSection – Track Hotel Prices & City field", () => {
       screen.getByRole("checkbox", { name: /track hotel prices/i })
     );
     expect(props.onTrackEnabledChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("HotelPrefsSection, closed", () => {
+  const closed = (props: Partial<React.ComponentProps<typeof HotelPrefsSection>> = {}) =>
+    render(
+      <HotelPrefsSection
+        isOpen={false}
+        rooms="1"
+        adultsPerRoom="2"
+        travelers="2"
+        city="Maui"
+        roomTypes={["King"]}
+        views={[]}
+        minStarRating="4"
+        onToggle={jest.fn()}
+        onRoomsChange={jest.fn()}
+        onAdultsPerRoomChange={jest.fn()}
+        onRoomTypesChange={jest.fn()}
+        onViewsChange={jest.fn()}
+        onMinStarRatingChange={jest.fn()}
+        {...props}
+      />
+    );
+
+  it("sums up its settings while hotels are tracked", () => {
+    closed();
+    expect(screen.getByText("Maui · 1 room for 2 adults · 4★ or higher · King")).toBeInTheDocument();
+    cleanup();
+    closed({ trackEnabled: false });
+    expect(screen.queryByText(/1 room for 2 adults/)).not.toBeInTheDocument();
   });
 });

@@ -6,7 +6,6 @@ import {
   addDaysIso,
   adjustReturnDate,
   alertPayload,
-  describeRooms,
   diffDaysIso,
   formatDisplayDate,
   hasNoErrors,
@@ -384,14 +383,6 @@ describe('hotelOccupancy', () => {
   });
 });
 
-describe('describeRooms', () => {
-  it('renders singular, plural, and multi-room forms', () => {
-    assert.equal(describeRooms(hotelOccupancy(1)), '1 room · 1 adult');
-    assert.equal(describeRooms(hotelOccupancy(2)), '1 room · 2 adults');
-    assert.equal(describeRooms(hotelOccupancy(5)), '2 rooms · 3 adults each');
-  });
-});
-
 describe('suggestTripName', () => {
   it('renders same-month ranges compactly', () => {
     assert.equal(suggestTripName('Maui', '2026-08-20', '2026-08-27', true), 'Maui · Aug 20–27');
@@ -647,4 +638,16 @@ test('untrackedAlertNote: only for an alert on a side the trip does not track', 
   assert.equal(untrackedAlertNote('flight_total', false, true), "This trip doesn't track flights, so this alert won't go off.");
   assert.equal(untrackedAlertNote('hotel_total', false, true), null);
   assert.equal(untrackedAlertNote('trip_total', true, false), null);
+});
+
+test('airline text that fits no one airline stops the save, only while flights are tracked', () => {
+  const values = {
+    name: 'Maui', origin: 'SFO', destination: 'OGG', isRoundTrip: false, departDate: todayIso(), returnDate: '',
+    flightEnabled: true, hotelEnabled: false, hotelCity: '',
+  };
+  const error = (extra: object) => validateTripFormFields({ ...values, ...extra }, todayIso()).airlines;
+  assert.match(error({ airlineText: 'aegean' }) ?? '', /two-letter code/);
+  assert.equal(error({ airlineText: 'united' }), undefined);
+  assert.equal(error({ airlineText: ' ' }), undefined);
+  assert.equal(error({ airlineText: 'aegean', flightEnabled: false }), undefined);
 });

@@ -38,9 +38,10 @@ import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { makeIdempotencyKey } from '@/lib/aurora';
-import { type Cabin, chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
-import { FARE_SETTINGS } from '@/lib/fare-settings';
+import { chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
+import { withTypedAirline } from '@/lib/airlines';
 import { findAirportByCode } from '@/lib/locations';
+import { flightSummary, minStars, type HotelFilters } from '@/lib/trip-filters';
 import {
   adjustReturnDate,
   DEFAULT_ALERT,
@@ -49,7 +50,6 @@ import {
   addLegRow,
   alertPayload,
   defaultHotelDates,
-  describeRooms,
   firstMessage,
   hasNoErrors,
   hotelOccupancy,
@@ -67,9 +67,11 @@ import {
   type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
-import { AuroraCard, Button, SegmentedControl, SignBand, type SegmentedOption } from '@/components/aurora';
+import { AuroraCard, Button, SegmentedControl, SignBand } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
+import { FlightFiltersFields, type FlightFilterForm } from '@/components/aurora/flight-filters-fields';
+import { HotelFiltersFields } from '@/components/aurora/hotel-filters-fields';
 import { CollapsibleSection } from '@/components/aurora/collapsible-section';
 import { AirportField } from '@/components/aurora/airport-field';
 import { DateField } from '@/components/aurora/date-field';
@@ -79,13 +81,6 @@ import { SelectField } from '@/components/aurora/select-field';
 import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
 import { useFeatures } from '@/components/use-features';
 import { invalidateTripLists } from '@/lib/trip-queries';
-
-const CABIN_OPTIONS: SegmentedOption<Cabin>[] = [
-  { value: 'economy', label: 'Economy' },
-  { value: 'premium_economy', label: 'Premium' },
-  { value: 'business', label: 'Business' },
-  { value: 'first', label: 'First' },
-];
 
 // 1–9 adults, matching the API bound and web's traveler select.
 const ADULT_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
@@ -103,6 +98,7 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   returnDate: 'details',
   legs: 'details',
   tracking: 'flight',
+  airlines: 'flight',
   hotelCity: 'hotel',
   hotelCheckIn: 'hotel',
   hotelCheckOut: 'hotel',
@@ -139,10 +135,15 @@ export default function NewTripScreen(): React.JSX.Element {
 
   const [flightEnabled, setFlightEnabled] = React.useState(true);
   const [flightExpanded, setFlightExpanded] = React.useState(false);
-  const [cabin, setCabin] = React.useState<Cabin>(seed.cabin);
-  const [nonStopOnly, setNonStopOnly] = React.useState(seed.nonStopOnly);
-  const [includeBasicFares, setIncludeBasicFares] = React.useState(seed.includeBasicFares);
-  const [includeAgencyFares, setIncludeAgencyFares] = React.useState(seed.includeAgencyFares);
+  const [seedFilters] = React.useState<FlightFilterForm>({
+    cabin: seed.cabin,
+    stopsMode: seed.stopsMode,
+    airlines: seed.airlines,
+    airlineText: '',
+    includeBasicFares: seed.includeBasicFares,
+    includeAgencyFares: seed.includeAgencyFares,
+  });
+  const [flightFilters, setFlightFilters] = React.useState(seedFilters);
 
   const [hotelEnabled, setHotelEnabled] = React.useState(true);
   const [hotelCity, setHotelCity] = React.useState(seed.hotelCity);
@@ -150,6 +151,13 @@ export default function NewTripScreen(): React.JSX.Element {
   const [hotelCheckIn, setHotelCheckIn] = React.useState('');
   const [hotelCheckOut, setHotelCheckOut] = React.useState('');
   const stayTouched = React.useRef(false);
+  // The rooms follow the number of travelers until someone picks their own.
+  const [rooms, setRooms] = React.useState(seed.rooms);
+  const [hotelPicks, setHotelPicks] = React.useState({
+    minStarRating: seed.minStarRating,
+    roomTypes: seed.roomTypes,
+    views: seed.views,
+  });
 
   const [alert, setAlert] = React.useState(DEFAULT_ALERT);
 
@@ -172,6 +180,16 @@ export default function NewTripScreen(): React.JSX.Element {
   const cityTouched = React.useRef(seed.hotelCity !== '');
 
   const adultsCount = Math.min(9, Math.max(1, Number.parseInt(adults, 10) || 1));
+
+  const hotelFilters = { ...(rooms ?? hotelOccupancy(adultsCount)), ...hotelPicks };
+
+  function changeHotelFilters(next: HotelFilters): void {
+    const { rooms: count, adultsPerRoom, ...picks } = next;
+    if (count !== hotelFilters.rooms || adultsPerRoom !== hotelFilters.adultsPerRoom) {
+      setRooms({ rooms: count, adultsPerRoom });
+    }
+    setHotelPicks(picks);
+  }
 
   function clearError(field: keyof TripFormErrors): void {
     setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
@@ -267,7 +285,6 @@ export default function NewTripScreen(): React.JSX.Element {
 
   const mutation = useMutation({
     mutationFn: async (): Promise<{ id: string } | null> => {
-      const occupancy = hotelOccupancy(adultsCount);
       // Multi-city sends its flights; the server fills the route from them.
       const route = multiCity
         ? routeFromLegs(legs)
@@ -287,16 +304,20 @@ export default function NewTripScreen(): React.JSX.Element {
         track_hotels: hotelEnabled,
         flight_prefs: flightEnabled
           ? {
-              stops_mode: nonStopOnly ? 'nonstop' : 'any',
-              cabin,
-              include_basic_fares: includeBasicFares,
-              include_agency_fares: includeAgencyFares,
+              stops_mode: flightFilters.stopsMode,
+              airlines: withTypedAirline(flightFilters.airlines, flightFilters.airlineText),
+              cabin: flightFilters.cabin,
+              include_basic_fares: flightFilters.includeBasicFares,
+              include_agency_fares: flightFilters.includeAgencyFares,
             }
           : null,
         hotel_prefs: hotelEnabled
           ? {
-              rooms: occupancy.rooms,
-              adults_per_room: occupancy.adultsPerRoom,
+              rooms: hotelFilters.rooms,
+              adults_per_room: hotelFilters.adultsPerRoom,
+              min_star_rating: minStars(hotelFilters.minStarRating),
+              preferred_room_types: hotelFilters.roomTypes,
+              preferred_views: hotelFilters.views,
               room_selection_mode: 'cheapest',
               city: hotelCity.trim(),
               ...(multiCity ? { check_in: hotelCheckIn, check_out: hotelCheckOut } : {}),
@@ -335,6 +356,7 @@ export default function NewTripScreen(): React.JSX.Element {
         departDate,
         returnDate,
         flightEnabled,
+        airlineText: flightFilters.airlineText,
         hotelEnabled,
         hotelCity,
         hotelCheckIn,
@@ -344,6 +366,7 @@ export default function NewTripScreen(): React.JSX.Element {
     );
     setErrors(next);
     if (!hasNoErrors(next)) {
+      if (next.airlines) setFlightExpanded(true);
       const firstField = (Object.keys(ERROR_CARD) as (keyof TripFormErrors)[]).find((key) => firstMessage(next[key]));
       const cardY = firstField ? cardYs.current[ERROR_CARD[firstField]] : undefined;
       const firstLeg = next.legs?.findIndex(Boolean) ?? -1;
@@ -372,10 +395,11 @@ export default function NewTripScreen(): React.JSX.Element {
       tripType !== (seed.roundTrip ? 'round_trip' : 'one_way') ||
       !flightEnabled ||
       !hotelEnabled ||
-      cabin !== seed.cabin ||
-      nonStopOnly !== seed.nonStopOnly ||
-      includeBasicFares !== seed.includeBasicFares ||
-      includeAgencyFares !== seed.includeAgencyFares
+      rooms !== seed.rooms ||
+      JSON.stringify(flightFilters) !== JSON.stringify(seedFilters) ||
+      hotelPicks.minStarRating !== seed.minStarRating ||
+      hotelPicks.roomTypes.join() !== seed.roomTypes.join() ||
+      hotelPicks.views.join() !== seed.views.join()
     );
   }
 
@@ -549,13 +573,9 @@ export default function NewTripScreen(): React.JSX.Element {
                 expanded={flightExpanded}
                 onToggleExpanded={() => setFlightExpanded((e) => !e)}
                 testID="create-trip-flight-prefs"
+                summary={flightSummary(flightFilters)}
               >
-                <Text style={[styles.subLabel, { color: c.ink, fontFamily: tokens.font[700] }]}>Cabin</Text>
-                <SegmentedControl options={CABIN_OPTIONS} value={cabin} onChange={setCabin} testID="create-trip-cabin" />
-                <View style={{ height: 6 }} />
-                <ToggleRow title="Non-stop only" subtitle="Only track non-stop flights" value={nonStopOnly} onValueChange={setNonStopOnly} testID="create-trip-nonstop" />
-                <ToggleRow title={FARE_SETTINGS.basic.title} subtitle={FARE_SETTINGS.basic.hint} value={includeBasicFares} onValueChange={setIncludeBasicFares} testID="create-trip-basic-fares" />
-                <ToggleRow title={FARE_SETTINGS.agencies.title} subtitle={FARE_SETTINGS.agencies.hint} value={includeAgencyFares} onValueChange={setIncludeAgencyFares} testID="create-trip-agency-fares" />
+                <FlightFiltersFields value={flightFilters} onChange={(next) => { setFlightFilters(next); clearError('airlines'); }} airlineError={errors.airlines} testIDPrefix="create-trip" />
               </CollapsibleSection>
               {errors.tracking ? (
                 <Text testID="create-trip-tracking-error" style={[styles.errorText, { color: c.stop, fontFamily: tokens.font[700], marginTop: 6 }]}>
@@ -571,7 +591,7 @@ export default function NewTripScreen(): React.JSX.Element {
                 title="Hotel tracking"
                 subtitle={
                   hotelEnabled
-                    ? `Cheapest room · ${describeRooms(hotelOccupancy(adultsCount))}`
+                    ? 'The cheapest hotel that matches'
                     : 'Off — this trip tracks flight prices only'
                 }
                 value={hotelEnabled}
@@ -639,6 +659,12 @@ export default function NewTripScreen(): React.JSX.Element {
                       </View>
                     </View>
                   ) : null}
+                  <HotelFiltersFields
+                    value={hotelFilters}
+                    onChange={changeHotelFilters}
+                    travelers={adultsCount}
+                    testIDPrefix="create-trip"
+                  />
                 </View>
               ) : null}
             </AuroraCard>

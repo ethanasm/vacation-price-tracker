@@ -75,3 +75,11 @@
 .tagInputField:disabled {
   cursor: not-allowed;
 }
+
+/* Under the text, inside the field, across its full width. */
+.notFound {
+  flex-basis: 100%;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--wf-stop);
+}

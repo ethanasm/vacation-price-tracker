@@ -43,6 +43,11 @@ tags:
 # loaded.
 - assertVisible:
     text: "Maestro Test Trip"
+# The blocks replace the waiting panel once the trip's first check is in.
+- extendedWaitUntil:
+    visible:
+      id: "trip-detail-total-stat"
+    timeout: 120000
 # The flight and hotel stats sit below the pick and verdict panels, near the
 # fold on a phone: scroll to each first (a no-op when it is already on screen).
 - scrollUntilVisible:

@@ -1,3 +1,5 @@
+export { MIN_STAR_RATING_ANY, MIN_STAR_RATINGS, ROOM_TYPES, VIEW_TYPES } from "../../lib/trip-filters";
+
 export const CABIN_CLASSES = [
   { value: "economy", label: "Economy" },
   { value: "premium_economy", label: "Premium Economy" },
@@ -11,29 +13,10 @@ export const STOPS_MODES = [
   { value: "1-stop", label: "1 stop maximum" },
 ] as const;
 
-export const ROOM_SELECTION_MODES = [
-  { value: "cheapest", label: "Cheapest available" },
-  { value: "preferred", label: "Match my preferences" },
-] as const;
-
 export const THRESHOLD_TYPES = [
   { value: "trip_total", label: "Total trip price" },
   { value: "flight_total", label: "Flight price only" },
   { value: "hotel_total", label: "Hotel price only" },
-] as const;
-
-export const ROOM_TYPES = ["King", "Queen", "Double", "Suite", "Studio"];
-
-export const VIEW_TYPES = ["Ocean", "City", "Garden", "Pool", "Mountain"];
-
-export const MIN_STAR_RATING_ANY = "any";
-
-export const MIN_STAR_RATINGS = [
-  { value: MIN_STAR_RATING_ANY, label: "Any rating" },
-  { value: "2", label: "2★ or higher" },
-  { value: "3", label: "3★ or higher" },
-  { value: "4", label: "4★ or higher" },
-  { value: "5", label: "5★ only" },
 ] as const;
 
 export const TRAVELER_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;

@@ -54,7 +54,7 @@ describe("FlightPrefsSection", () => {
     );
 
     expect(screen.getByText("Flight Preferences")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Type airline codes (e.g., UA, AA, DL)")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("e.g., United, Delta")).toBeInTheDocument();
 
     // Cabin class is rendered as pill chip buttons (aria-pressed marks selection).
     const economyChip = screen.getByRole("button", { name: /^Economy$/i });

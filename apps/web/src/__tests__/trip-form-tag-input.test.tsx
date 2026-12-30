@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TagInput } from "../components/trip-form/tag-input";
 
@@ -114,5 +114,49 @@ describe("TagInput", () => {
     await user.type(input, "UA{enter}");
 
     expect(onTagsChange).not.toHaveBeenCalled();
+  });
+
+  describe("with names for codes", () => {
+    const NAMES: Record<string, string> = { UA: "United", DL: "Delta" };
+    const setup = (tags: string[] = []) => {
+      const onTagsChange = jest.fn();
+      render(
+        <TagInput
+          tags={tags}
+          onTagsChange={onTagsChange}
+          placeholder="Add tag"
+          suggestions={["UA", "DL"]}
+          parse={(text) => Object.keys(NAMES).find((code) => NAMES[code].toLowerCase() === text.toLowerCase()) ?? null}
+          format={(code) => NAMES[code]}
+          notFound="No airline by that name."
+          id="airlines"
+        />
+      );
+      return onTagsChange;
+    };
+
+    it("saves the code and shows the name", async () => {
+      const onTagsChange = setup(["DL"]);
+      expect(screen.getByText("Delta")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove Delta" })).toBeInTheDocument();
+      await userEvent.type(screen.getByRole("combobox"), "united{enter}");
+      expect(onTagsChange).toHaveBeenCalledWith(["DL", "UA"]);
+    });
+
+    it("adds a name picked from the list at once", () => {
+      const onTagsChange = setup();
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "United" } });
+      expect(onTagsChange).toHaveBeenCalledWith(["UA"]);
+    });
+
+    it("keeps text it can't match and says so until it changes", async () => {
+      const onTagsChange = setup();
+      await userEvent.type(screen.getByRole("combobox"), "zzz{enter}");
+      expect(onTagsChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent("No airline by that name.");
+      expect(screen.getByRole("combobox")).toHaveValue("zzz");
+      await userEvent.type(screen.getByRole("combobox"), "{backspace}");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
   });
 });

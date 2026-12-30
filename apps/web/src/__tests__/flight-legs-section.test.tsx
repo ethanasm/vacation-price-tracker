@@ -95,14 +95,12 @@ function MultiCityForm({ pickedPositions = [] }: Readonly<{ pickedPositions?: nu
         rooms="1"
         adultsPerRoom="2"
         travelers="1"
-        roomSelectionMode="cheapest"
         roomTypes={[]}
         views={[]}
         minStarRating=""
         onToggle={() => {}}
         onRoomsChange={() => {}}
         onAdultsPerRoomChange={() => {}}
-        onRoomSelectionModeChange={() => {}}
         onRoomTypesChange={() => {}}
         onViewsChange={() => {}}
         onMinStarRatingChange={() => {}}

@@ -2,6 +2,7 @@
  * Shared formatting utilities for displaying prices, dates, and other values.
  */
 
+import { AIRLINE_NAMES } from "@/lib/airlines";
 import { localDayKey } from "@/lib/local-day";
 
 /**
@@ -223,63 +224,7 @@ export function formatDateRange(departDate: string, returnDate: string | null): 
   return `${depart} → ${ret}`;
 }
 
-/**
- * Map airline IATA codes to display names.
- * Falls back to the carrier code if not found.
- */
-const AIRLINE_NAMES: Record<string, string> = {
-  UA: "United",
-  AA: "American",
-  DL: "Delta",
-  WN: "Southwest",
-  B6: "JetBlue",
-  AS: "Alaska",
-  NK: "Spirit",
-  F9: "Frontier",
-  HA: "Hawaiian",
-  SY: "Sun Country",
-  BA: "British Airways",
-  LH: "Lufthansa",
-  AF: "Air France",
-  KL: "KLM",
-  EK: "Emirates",
-  QR: "Qatar Airways",
-  SQ: "Singapore",
-  CX: "Cathay Pacific",
-  NH: "ANA",
-  JL: "JAL",
-  KE: "Korean Air",
-  AC: "Air Canada",
-  WS: "WestJet",
-  QF: "Qantas",
-  VS: "Virgin Atlantic",
-  VA: "Virgin Australia",
-  FI: "Icelandair",
-  DY: "Norwegian",
-  FR: "Ryanair",
-  U2: "easyJet",
-  VY: "Vueling",
-  IB: "Iberia",
-  TP: "TAP Portugal",
-  LO: "LOT",
-  LX: "Swiss",
-  OS: "Austrian",
-  SN: "Brussels",
-  EI: "Aer Lingus",
-  AY: "Finnair",
-  SK: "SAS",
-  TK: "Turkish",
-  EY: "Etihad",
-  RJ: "Royal Jordanian",
-  LY: "El Al",
-  MS: "EgyptAir",
-  SA: "South African",
-  CM: "Copa",
-  AV: "Avianca",
-  LA: "LATAM",
-  AM: "Aeromexico",
-};
-
+/** An airline's display name, or its code when the table has none. */
 export function getAirlineName(carrierCode: string | null | undefined): string {
   if (!carrierCode) return "—";
   const code = carrierCode.toUpperCase();

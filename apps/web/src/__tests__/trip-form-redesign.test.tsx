@@ -63,7 +63,6 @@ function renderForm(purchase: Purchase | null = null) {
         rooms={f.hotelPrefs.rooms}
         adultsPerRoom={f.hotelPrefs.adultsPerRoom}
         travelers={f.adults}
-        roomSelectionMode={f.hotelPrefs.roomSelectionMode}
         roomTypes={[]}
         views={[]}
         minStarRating={f.hotelPrefs.minStarRating}
@@ -71,7 +70,6 @@ function renderForm(purchase: Purchase | null = null) {
         onToggle={noop}
         onRoomsChange={noop}
         onAdultsPerRoomChange={noop}
-        onRoomSelectionModeChange={noop}
         onRoomTypesChange={noop}
         onViewsChange={noop}
         onMinStarRatingChange={noop}
@@ -104,11 +102,10 @@ describe("trip form inventory", () => {
       "Number of Travelers",
       "Cabin Class",
       "Stops",
-      "Preferred Airlines",
+      "Airlines",
       "City",
       "Rooms",
       "Adults per Room",
-      "Room Selection",
       "Preferred Room Types",
       "Preferred Views",
       "Minimum Star Rating",
@@ -129,7 +126,7 @@ describe("trip form inventory", () => {
     expect(screen.getByPlaceholderText("e.g., Ocean, City, Garden")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Any drop")).toBeInTheDocument();
     for (const hint of [
-      "Enter 2-letter airline codes, press Enter to add",
+      "Leave blank for any airline. With airlines here, only flights on them are priced.",
       "Used instead of the destination airport when searching for hotels.",
       "Hotels below this star rating are excluded from tracking.",
       "Leave blank to hear about any drop.",
@@ -146,7 +143,6 @@ describe("trip form inventory", () => {
     expect(screen.getAllByText("Any number of stops").length).toBeGreaterThan(0);
     expect(screen.getByRole("checkbox", { name: "Track Flight Prices" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Track Hotel Prices" })).toBeChecked();
-    expect(screen.getAllByText("Cheapest available").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Any rating").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Total trip price").length).toBeGreaterThan(0);
     expect(screen.getByRole("switch", { name: "Tell me when the price drops" })).toBeChecked();

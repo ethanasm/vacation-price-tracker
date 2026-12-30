@@ -1,4 +1,4 @@
-import { render, screen, waitFor, act, within } from "@testing-library/react";
+import { render, screen, waitFor, act, cleanup, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { Suspense } from "react";
@@ -1909,7 +1909,7 @@ describe("TripDetailPage", () => {
   });
 
   describe("fallback handling", () => {
-    it("handles null prices gracefully", async () => {
+    it("shows one panel, not empty prices, until something is priced", async () => {
       mockGetDetails.mockResolvedValue({
         data: {
           trip: {
@@ -1927,8 +1927,10 @@ describe("TripDetailPage", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+        expect(screen.getByTestId("first-check")).toHaveTextContent("No prices yet");
       });
+      expect(screen.queryByText("—")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
     });
 
     it("handles empty return date for one-way", async () => {
@@ -2318,57 +2320,80 @@ describe("TripDetailPage", () => {
   });
 
   describe("initial price fetch (just-created trip)", () => {
-    it("auto-polls the creation workflow and shows the fetching state", async () => {
-      mockGetDetails.mockResolvedValue({
-        data: {
-          trip: { ...baseTripData, created_at: new Date().toISOString() },
-          price_history: [],
-        },
-      });
+    const unpriced = { ...baseTripData, current_flight_price: null, current_hotel_price: null, total_price: null };
+    const load = (trip: object, price_history: object[] = []) =>
+      mockGetDetails.mockResolvedValue({ data: { trip, price_history } });
+    const nothing = { ...basePriceHistory[0], flight_price: null, hotel_price: null, total_price: null, flight_offers: [], hotel_offers: [] };
 
+    it("follows the creation check and shows the waiting panel until it ends", async () => {
+      load({ ...unpriced, created_at: new Date().toISOString() });
       await act(async () => {
         render(<TestWrapper tripId="test-trip" />);
       });
-
-      // The in-flight initial fetch is surfaced instead of a bare empty state.
-      await waitFor(() => {
-        expect(screen.getByTestId("flights-fetching")).toBeInTheDocument();
-      });
-
-      await waitFor(
-        () => {
-          expect(mockGetRefreshStatus).toHaveBeenCalledWith("price-check-test-trip");
-        },
-        { timeout: 3000 }
-      );
-
-      // Poll reports completed → details are refetched (the completion path
-      // awaits the refetch before clearing the fetching state, so the spinner
-      // disappearing proves the refetch ran — no SSE dependency).
-      await waitFor(
-        () => {
-          expect(screen.queryByTestId("flights-fetching")).not.toBeInTheDocument();
-        },
-        { timeout: 5000 }
-      );
+      await waitFor(() => expect(screen.getByTestId("first-check")).toHaveTextContent("Finding prices for"));
+      expect(screen.queryByText("Price history")).not.toBeInTheDocument();
+      await waitFor(() => expect(mockGetRefreshStatus).toHaveBeenCalledWith("price-check-test-trip"), { timeout: 3000 });
+      // It ended without a price; the server refuses another check this soon.
+      await waitFor(() => expect(screen.getByTestId("first-check")).toHaveTextContent("No prices yet"), { timeout: 5000 });
+      expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
     });
 
-    it("does not auto-poll an old snapshot-less trip", async () => {
-      mockGetDetails.mockResolvedValue({
-        data: {
-          trip: { ...baseTripData },
-          price_history: [],
-        },
-      });
-
+    it("does not auto-poll an old trip, and offers another check", async () => {
+      load(unpriced);
       await act(async () => {
         render(<TestWrapper tripId="test-trip" />);
       });
-
-      await waitFor(() => {
-        expect(screen.getByText("No flight offers available")).toBeInTheDocument();
-      });
+      expect(await screen.findByRole("button", { name: "Check again" })).toBeInTheDocument();
       expect(mockGetRefreshStatus).not.toHaveBeenCalled();
+    });
+
+    it("keeps the panel when a check saved itself without a price", async () => {
+      load(unpriced, [nothing]);
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      expect(await screen.findByTestId("first-check")).toHaveTextContent("Nothing we found fits this trip");
+      expect(screen.queryByText("—")).not.toBeInTheDocument();
+    });
+
+    it("says it is checking while an edited trip's new flights are priced", async () => {
+      load({ ...unpriced, tickets: [{ id: "t2", position: 0, kind: "round_trip", leg_ids: [], price: null, status: "pricing" }] }, [nothing]);
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      expect(await screen.findByTestId("first-check")).toHaveTextContent("Finding prices for");
+    });
+
+    it("still says it is checking after a minute, for the first check and for Check again", async () => {
+      jest.useFakeTimers();
+      try {
+        mockGetRefreshStatus.mockResolvedValue({ data: { refresh_group_id: "g", status: "running" } });
+        mockRefresh.mockResolvedValue({ data: { refresh_group_id: "g" } });
+        load({ ...unpriced, created_at: new Date().toISOString() });
+        await act(async () => {
+          render(<TestWrapper tripId="test-trip" />);
+        });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(90_000);
+        });
+        expect(screen.getByTestId("first-check")).toHaveTextContent("Finding prices for");
+        cleanup();
+
+        load(unpriced);
+        await act(async () => {
+          render(<TestWrapper tripId="test-trip" />);
+        });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(100);
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(90_000);
+        });
+        expect(screen.getByTestId("first-check")).toHaveTextContent("Finding prices for");
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 
