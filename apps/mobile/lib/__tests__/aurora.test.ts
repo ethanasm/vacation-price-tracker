@@ -253,6 +253,28 @@ test('buildChartSeries appends a Now point at the current total and labels it', 
   assert.equal(points[1].label, 'Aug 10');
 });
 
+test("buildChartSeries holds today's place while a pick is checked, unless today already has its price", () => {
+  const history = [{ created_at: '2025-08-10T12:00:00Z', flight_price: '180', hotel_price: null }] as never[];
+  const last = (today: string, checking: boolean) =>
+    buildChartSeries(history, 180, null, { today, checking, nowSelectedFlight: 180 }).points.at(-1);
+  assert.equal(last('2025-08-11', true)?.empty, true);
+  assert.equal(last('2025-08-11', false)?.empty, undefined);
+  assert.equal(last('2025-08-10', true)?.empty, undefined);
+});
+
+test("buildChartSeries keeps the last pick's price off the new flights' line and scale", () => {
+  const history = [{ created_at: '2025-08-10T12:00:00Z', flight_price: '3369', hotel_price: null }] as never[];
+  const build = (today: string) =>
+    buildChartSeries(history, 3156, null, { today, checking: true, nowIsLastPicks: true, nowSelectedFlight: 3156, view: 'flight' });
+  const waiting = build('2025-08-11');
+  assert.equal(waiting.nowLabel, null);
+  assert.deepEqual(waiting.points.map((p) => p.empty ?? false), [false, true]);
+  const domain = fittedDomain(waiting.points, ['minFlight']);
+  assert.ok(domain && domain[0] > 3156);
+  // An earlier check today found these flights: that is the line's end.
+  assert.deepEqual(build('2025-08-10').points.map((p) => p.day), ['2025-08-10']);
+});
+
 test("buildChartSeries buckets a check by the viewer's day, not the UTC day", () => {
   // Local clock parts, so this holds in any zone. Pinned to America/Los_Angeles
   // the late check is stored on the next UTC day (07:59Z Dec 14), the old bug.

@@ -70,6 +70,7 @@ import {
   routeChain,
   separatedLeg as findSeparatedLeg,
   shownBasisKey,
+  CHECKING_PRICE,
   priceCovers,
   ticketTripTotal,
   withPick,
@@ -513,8 +514,13 @@ function TripDetailBody({
   const busyLegId = legChange.isPending ? (legChange.variables?.legId ?? null) : null;
   // The rows show the pick being saved over whatever the server last said.
   const saving = legChange.isPending ? legChange.variables : undefined;
-  const rowsTrip = saving && saving.separate === undefined ? withPick(trip, saving.legId, saving.key ?? null) : trip;
-
+  const savingPick = saving !== undefined && saving.separate === undefined;
+  const rowsTrip = savingPick ? withPick(trip, saving.legId, saving.key ?? null) : trip;
+  // From the tap until the new flights' prices are in. Every panel says so together, and
+  // changes once more when they land.
+  const checking = legChange.isPending || pricingNow;
+  // Until the server answers, or with no fare known, the price shown is the last pick's.
+  const lastPicksPrice = savingPick || priceUpdating;
 
   const flightPrice = onTicketPath
     ? (ticketFlightPrice ?? 0)
@@ -543,11 +549,15 @@ function TripDetailBody({
   // One side alone is not a total to plot.
   const flightNow = onTicketPath ? ticketFlightPrice : selectedFlight ? flightPrice : null;
   const oneSideNow = trackFlights && trackHotels && (!flightNow || !hotelTotal);
+  const checksShownLine = pricingNow && !legChange.isPending && seriesKey === ticketBasisKey;
   const chart = buildChartSeries(chartHistory, totalMissing || oneSideNow ? null : tripTotal, selectedHotel ? hotelTotal : null, {
     bothSides: trackFlights && trackHotels,
     selectedFlightKey,
     nowSelectedFlight: flightNow,
     view: chartView,
+    // Today keeps its place on the new flights' line. The last pick's line has no use for one.
+    checking: checksShownLine,
+    nowIsLastPicks: checksShownLine && priceUpdating,
   });
   // Google's flight-route band is about flights: hidden once they aren't tracked.
   const routeInsights = latestRouteInsights(history, { trackFlights });
@@ -578,13 +588,13 @@ function TripDetailBody({
   const showLegs = onTicketPath && !nothingLeft && (trip.legs ?? []).length > 0;
   const listedHotels = trackHotels && !nothingLeft ? hotels : [];
   // The sellers are asked for the flights and hotel the server has, so not while a pick is being saved or priced.
-  const canBook = (kind: PurchaseKind) =>
-    kind === 'flight' ? ticketFlightPrice !== null && !pricingNow && !legChange.isPending : selectedHotel !== null && !hotelPick.isPending;
+  const canBook = (kind: PurchaseKind) => (kind === 'flight' ? !checking : !hotelPick.isPending);
+  const hasBook = (kind: PurchaseKind) => (kind === 'flight' ? ticketFlightPrice !== null : selectedHotel !== null);
   // From the hero's pick, or with what the sellers just opened ask.
   const openMark = (kind: PurchaseKind, paid?: number) => {
     const pick = kind === 'flight' ? selectedFlight : selectedHotel;
     // No pick: the hero's figure for that side ($0 leaves the price blank).
-    const heroPrice = kind === 'flight' ? flightPrice : hotelTotal;
+    const heroPrice = kind === 'flight' ? (lastPicksPrice ? 0 : flightPrice) : hotelTotal;
     // The label the hero shows for the pick: the flights label or the hotel name.
     const label = kind === 'flight' ? pickedFlights : (selectedHotel?.name ?? null);
     setMarkRequest({
@@ -694,7 +704,8 @@ function TripDetailBody({
               })
         }
         waiting={awaitingInitialFetch && noPrices}
-        updating={priceUpdating}
+        checking={checking}
+        lastPicksPrice={lastPicksPrice}
         trend={pairTrend(history, {
           selectedFlightKey,
           trackFlights,
@@ -721,7 +732,7 @@ function TripDetailBody({
         <AlertLine
           trip={trip}
           prices={
-            priceUpdating || flightsPaused
+            lastPicksPrice || flightsPaused
               ? { total: null, flight: null, hotel: selectedHotel ? hotelTotal : null }
               : alertPrices(
                   { total: heroTotal, flight: flightNow, hotel: selectedHotel ? hotelTotal : null },
@@ -740,7 +751,7 @@ function TripDetailBody({
   const verdictPanel = (
     <PairVerdictCard
       verdict={trip.verdict ?? null}
-      updating={priceUpdating || (pricingNow && trip.verdict?.current == null)}
+      updating={checking}
       {...verdictNames}
       asks={[
         ...TRIP_QUESTIONS.map((question) => ({
@@ -771,6 +782,7 @@ function TripDetailBody({
       <PairSide
         key={kind}
         kind={kind}
+        checking={kind === 'flight' && lastPicksPrice}
         price={
           kind === 'flight'
             ? onTicketPath
@@ -786,8 +798,14 @@ function TripDetailBody({
         action={
           markable.includes(kind) ? (
             <View style={styles.sideActions}>
-              {canBook(kind) ? (
-                <Button label={BOOK_COPY[kind].button} testID={`book-${kind}`} onPress={() => setBookKind(kind)} />
+              {/* Kept in place, but off, while a pick is checked: the screen doesn't jump. */}
+              {hasBook(kind) ? (
+                <Button
+                  label={BOOK_COPY[kind].button}
+                  testID={`book-${kind}`}
+                  disabled={!canBook(kind)}
+                  onPress={() => setBookKind(kind)}
+                />
               ) : null}
               <MarkBoughtButton kind={kind} onPress={() => openMark(kind)} disabled={markBought.isPending} />
             </View>
@@ -830,18 +848,16 @@ function TripDetailBody({
           <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedView} />
         ) : null}
       </View>
-      {onTicketPath && (trip.flight_series_since || seriesKey !== ticketBasisKey) ? (
-        <Text style={[styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
-          {trip.flight_series_since
-            ? `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`
-            : 'Updating for your new pick'}
+      {onTicketPath && (checking || trip.flight_series_since) ? (
+        <Text testID="series-note" style={[styles.seriesNote, { color: c.muted, fontFamily: tokens.font[600] }]}>
+          {checking ? CHECKING_PRICE : `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`}
         </Text>
       ) : null}
-      {chart.points.length > 0 ? (
+      {chart.points.some((point) => !point.empty) ? (
         <View style={styles.chartBody}>
           <PriceChart
             points={chart.points}
-            nowLabel={chart.nowLabel}
+            nowLabel={lastPicksPrice && chartView !== 'hotel' ? null : chart.nowLabel}
             showHotel={trackHotels}
             view={chartView}
             routeInsights={routeInsights}
@@ -855,7 +871,9 @@ function TripDetailBody({
       ) : (
         <View style={styles.emptyBox}>
           <Pictogram icon={Clock} tone="mute" />
-          <Text style={[styles.emptyText, { color: c.muted, fontFamily: tokens.font[600] }]}>No price history yet</Text>
+          <Text style={[styles.emptyText, { color: c.muted, fontFamily: tokens.font[600] }]}>
+            {checking ? 'Their first price goes here' : 'No price history yet'}
+          </Text>
         </View>
       )}
     </Panel>
@@ -1099,7 +1117,7 @@ function TripDetailBody({
       <CollapsedBar
         trip={trip}
         top={insets.top}
-        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : heroTotal === null ? '—' : formatUsd(heroTotal)}
+        totalLabel={nothingLeft ? formatMoney(paidTotal(purchases)) : heroTotal === null || lastPicksPrice ? '—' : formatUsd(heroTotal)}
         opacity={scrollY.interpolate({ inputRange: [120, 200], outputRange: [0, 1], extrapolate: 'clamp' })}
         shown={barShown}
         onBack={() => router.back()}

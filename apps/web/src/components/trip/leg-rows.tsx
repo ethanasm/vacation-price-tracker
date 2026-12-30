@@ -256,7 +256,12 @@ export function LegRows({
             {fare && (
               <span
                 data-testid={`ticket-fare-${ticket.position}`}
-                className={cn("text-[13px] text-[var(--wf-muted)]", ticket.status === "no_fare" ? "col-span-2" : "col-start-1")}
+                className={cn(
+                  "text-[13px] text-[var(--wf-muted)]",
+                  ticket.status === "no_fare" ? "col-span-2" : "col-start-1",
+                  // A fare usually takes two lines: the list below must not move when one lands.
+                  ticket.status === "pricing" && "min-h-[2lh]",
+                )}
               >
                 {fare}
               </span>

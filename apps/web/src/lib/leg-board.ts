@@ -127,6 +127,9 @@ export function withPick<T extends { legs?: TripLegDetail[] }>(trip: T, legId: s
   };
 }
 
+/** What every panel says from a new pick until its prices are in. */
+export const CHECKING_PRICE = "Checking today's price";
+
 /**
  * Which flights the verdict and chart describe. While a new pick is being
  * checked and has no checks of its own yet, they keep the last flights they
@@ -452,6 +455,7 @@ function leftOutText(fare: NonNullable<TripTicketOut["fare"]>, money: (amount: s
  */
 export function fareText(ticket: TripTicketOut | undefined, money: (amount: string) => string): string | null {
   const fare = ticket?.fare;
+  if (ticket?.status === "pricing") return "Checking who sells these flights at your fare settings";
   if (!fare) return null;
   const name = [fare.seller, fare.name].filter(Boolean).join(" ");
   if (ticket.status === "no_fare") {

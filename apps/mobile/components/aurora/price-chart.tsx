@@ -207,6 +207,8 @@ export function PriceChart({
   const routeLine = routePoints.length > 0 ? linePath((p) => p.routeHistory) : '';
 
   const last = points[points.length - 1];
+  // Today's place, held while its price is looked up.
+  const awaitsToday = last?.empty === true && last.day === undefined;
 
   const placedMarkers = markers.flatMap((m) => {
     const index = purchaseMarkerIndex(points, m.day);
@@ -381,6 +383,18 @@ export function PriceChart({
                 strokeDasharray="4 4"
               />
             ))}
+            {awaitsToday ? (
+              <Line
+                testID="chart-checking"
+                x1={x(points.length - 1)}
+                x2={x(points.length - 1)}
+                y1={pad.t}
+                y2={pad.t + innerH}
+                stroke={c.muted}
+                strokeWidth={2}
+                strokeDasharray="2 5"
+              />
+            ) : null}
             {routeLine ? (
               <Path
                 d={routeLine}
@@ -536,6 +550,17 @@ export function PriceChart({
               </Text>
             ))
           : null}
+        {w > 0 && awaitsToday ? (
+          <Text
+            style={[
+              styles.markerLabel,
+              markerLabelPlacement(x(points.length - 1), w, placedMarkers.length, pad.b),
+              { color: c.muted, backgroundColor: c.surface, fontFamily: tokens.font[700] },
+            ]}
+          >
+            Checking
+          </Text>
+        ) : null}
         {activeIdx === null && nowLabel !== null ? (
           <View style={[styles.nowBadge, { backgroundColor: c.ink, borderRadius: tokens.radius.control }]}>
             <Text style={{ color: c.surface, fontFamily: tokens.font[800], fontSize: 13 }}>{nowLabel}</Text>

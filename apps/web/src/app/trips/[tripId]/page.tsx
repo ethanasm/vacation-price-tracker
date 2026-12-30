@@ -52,6 +52,7 @@ import {
 import type { TripDetail, PriceSnapshot, ApiFlightOffer, ApiHotelOffer, Purchase, PurchaseKind } from "@/lib/api";
 import { api, ApiError } from "@/lib/api";
 import { refreshErrorCopy } from "@/lib/limits";
+import { localDayKey } from "@/lib/local-day";
 import { formatPrice, formatShortDate, formatLocalShortDate, formatDuration, formatFlightTime, renderStars, getAirlineName } from "@/lib/format";
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
@@ -70,6 +71,7 @@ import {
   isPricing,
   shownBasisKey,
   withPick,
+  CHECKING_PRICE,
   priceCovers,
   routeChain,
   separatedLeg as findSeparatedLeg,
@@ -100,7 +102,7 @@ import { HotelPhoto } from "@/components/aurora/hotel-photo";
 import { PairVerdictStrip } from "@/components/aurora/pair-verdict-strip";
 import { ChartViewSwitch } from "@/components/aurora/chart-view-switch";
 import { latestRouteInsights, pairLabels, pairTrend } from "@/lib/pair-verdict";
-import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withGaps } from "@/lib/chart-scale";
+import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withCheckingDay, withGaps } from "@/lib/chart-scale";
 import { alertPrices, type AlertPrefs } from "@/lib/alert-line";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
 import { EMPTY_SELECTION, carrySelection, cheapestFlightKey, type OfferSelection } from "@/lib/offer-selection";
@@ -213,6 +215,7 @@ function PriceHistoryChart({
   selectedFlightLabel,
   purchases = [],
   alert = null,
+  checkingDay = null,
 }: {
   /** Daily aggregated tracked data; can be empty (e.g. only degraded snapshots). */
   chartData: DailyPricePoint[];
@@ -229,12 +232,14 @@ function PriceHistoryChart({
   purchases?: Purchase[];
   /** The price the alert waits for, when it watches this view's side. */
   alert?: number | null;
+  /** Today, while these flights are being checked: the day keeps its place until its price lands. */
+  checkingDay?: string | null;
 }) {
   if (trackedData.length === 0) {
     return (
       <div className={styles.emptyChart}>
         <Pictogram icon={Clock} tone="mute" />
-        <p>No price history yet</p>
+        <p>{checkingDay ? "Their first price goes here" : "No price history yet"}</p>
       </div>
     );
   }
@@ -243,7 +248,9 @@ function PriceHistoryChart({
   // Google's data lives in the Flight view only; other views plot tracked days.
   const baseRows: ChartRow[] = isFlight ? mergeRouteHistory(trackedData, routePoints) : trackedData;
   // A purchase day with no check gets an empty slot so its marker sits on its own date.
-  const { rows: datedRows, markers } = withPurchaseDays(baseRows, purchases);
+  const { rows: purchaseRows, markers } = withPurchaseDays(baseRows, purchases);
+  const datedRows = withCheckingDay(purchaseRows, checkingDay, checkingDay ? formatShortDate(checkingDay) : "");
+  const awaitsToday = checkingDay !== null && datedRows.length > purchaseRows.length;
   // Days sit at their true distance, and the line breaks where no check ran.
   const chartData: PlacedRow[] = withGaps(datedRows).map((row) => ({ ...row, x: dayNumber(row.day) }));
   const showRoute = isFlight && routePoints.length > 0;
@@ -342,6 +349,23 @@ function PriceHistoryChart({
             }}
           />
         ))}
+        {/* Today's place, held while its price is looked up, so the line doesn't rescale when it lands. */}
+        {awaitsToday && checkingDay && (
+          <ReferenceLine
+            x={dayNumber(checkingDay)}
+            stroke="var(--wf-muted)"
+            strokeWidth={2}
+            strokeDasharray="2 5"
+            label={{
+              value: "Checking",
+              position: "insideTopRight",
+              fontSize: 12,
+              fontWeight: 700,
+              fill: "var(--wf-muted)",
+            }}
+          />
+        )}
+        {/* No line animates: every read of the trip would draw it from the start again. */}
         {/* Google's route history before tracking began: dashed, muted. */}
         {showRoute && (
           <Line
@@ -352,6 +376,7 @@ function PriceHistoryChart({
             strokeDasharray="4 4"
             dot={false}
             connectNulls
+            isAnimationActive={false}
           />
         )}
         {/* Days with no check: a thin dotted link, not a price. */}
@@ -366,6 +391,7 @@ function PriceHistoryChart({
             activeDot={false}
             tooltipType="none"
             connectNulls
+            isAnimationActive={false}
           />
         )}
         <Line
@@ -374,6 +400,7 @@ function PriceHistoryChart({
           stroke={`var(--color-${lineKey})`}
           strokeWidth={3}
           dot={{ r: 3, fill: `var(--color-${lineKey})`, strokeWidth: 0 }}
+          isAnimationActive={false}
         />
         {lowest && (
           <ReferenceDot
@@ -444,6 +471,16 @@ function ChartLegend({
         </span>
       )}
     </div>
+  );
+}
+
+/** Says that the prices beside it are being looked up. The hero's copy is the one read aloud. */
+function CheckingNote({ announce = false }: Readonly<{ announce?: boolean }>) {
+  return (
+    <span className={styles.checking} role={announce ? "status" : undefined}>
+      <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      {CHECKING_PRICE}
+    </span>
   );
 }
 
@@ -1182,9 +1219,14 @@ export default function TripDetailPage({
   // The pick being saved. The rows show it over whatever the server last said.
   const [pendingPick, setPendingPick] = useState<{ legId: string; key: string | null } | null>(null);
 
+  // Failed reads in a row while a ticket is being priced (see the poll below).
+  const [pricingMisses, setPricingMisses] = useState(0);
+
   const applyDetail = useCallback((data: { trip: TripDetail; price_history: PriceSnapshot[] }) => {
     setTrip(data.trip);
     setPriceHistory(data.price_history);
+    // Any answer from the server, a saved pick included, starts a stopped poll again.
+    setPricingMisses(0);
     dispatchSelection({
       type: "offersLoaded",
       snapshot: offerSnapshot(data.price_history, trackedSides(data.trip)),
@@ -1239,12 +1281,11 @@ export default function TripDetailPage({
   // MAX_PRICING_MISSES failures in a row (a lost session, a deleted trip) the
   // page says so once and stops.
   const pricingNow = onTicketPath && isPricing(trip?.tickets ?? []);
-  const [pricingMisses, setPricingMisses] = useState(0);
   useEffect(() => {
     if (!pricingNow || pricingMisses >= MAX_PRICING_MISSES) return;
     const timer = setTimeout(async () => {
       const landed = await fetchTripDetails(false, true);
-      setPricingMisses((misses) => (landed ? 0 : misses + 1));
+      if (!landed) setPricingMisses((misses) => misses + 1);
     }, 3000);
     return () => clearTimeout(timer);
   }, [pricingNow, trip, pricingMisses, fetchTripDetails]);
@@ -1256,6 +1297,15 @@ export default function TripDetailPage({
   const [settledBasisKey, setSettledBasisKey] = useState<string | null>(null);
   if (!pricingNow && settledBasisKey !== ticketBasisKey) setSettledBasisKey(ticketBasisKey);
   const seriesKey = shownBasisKey(priceHistory, ticketBasisKey, settledBasisKey, pricingNow);
+
+  // From the tap until the new flights' prices are in. Every panel says so together, and
+  // changes once more when they land.
+  const savingPick = pendingPick !== null;
+  const checkRunning = pricingNow && pricingMisses < MAX_PRICING_MISSES;
+  const checking = savingPick || busyLegId !== null || checkRunning;
+  // Today keeps its place on the new flights' line. The last pick's line has no use for one.
+  const checkingDay =
+    checkRunning && busyLegId === null && seriesKey === ticketBasisKey ? localDayKey(new Date().toISOString()) : null;
 
   // The page already shows a new pick's price, so its check lands without a toast.
   const muteTripToasts = useSSEContextOptional()?.muteTripToasts;
@@ -1718,6 +1768,8 @@ export default function TripDetailPage({
   const ticketPriceMissing = onTicketPath && trackFlights && effectiveFlightPrice == null;
   // A new pick with no fare listed for it yet: the last total stays, muted, until its check lands.
   const priceUpdating = pricingNow && (trip.tickets ?? []).some((t) => t.status === "pricing" && t.price == null);
+  // Until the server answers, or with no fare known, the price shown is the last pick's.
+  const lastPicksPrice = savingPick || priceUpdating;
   let effectiveTotalPrice: number | null;
   if (flightsPaused) effectiveTotalPrice = effectiveHotelPrice;
   else if (ticketPriceMissing || hotelNote) effectiveTotalPrice = null;
@@ -1744,7 +1796,7 @@ export default function TripDetailPage({
   const openMarkBought = (kind: PurchaseKind, paid?: number) => {
     const pick =
       kind === "flight"
-        ? { label: selectedFlightLabel, price: selectedFlight?.price ?? effectiveFlightPrice, key: selectedFlight?.stable_key }
+        ? { label: selectedFlightLabel, price: selectedFlight?.price ?? (lastPicksPrice ? null : effectiveFlightPrice), key: selectedFlight?.stable_key }
         : { label: selectedHotelLabel, price: selectedHotel?.price ?? effectiveHotelPrice, key: selectedHotel?.stable_key };
     setMarkRequest({
       kind,
@@ -1753,8 +1805,7 @@ export default function TripDetailPage({
     });
   };
   // The sellers are asked for the flights and hotel the server has, so not while a pick is being priced.
-  const canBook = (kind: PurchaseKind, price: number | null | undefined) =>
-    price != null && (kind === "flight" ? onTicketPath && !pendingPick && !pricingNow : !isPickingHotel);
+  const canBook = (kind: PurchaseKind) => (kind === "flight" ? !checking && !pricingNow : !isPickingHotel);
   const tracksSide = (kind: PurchaseKind) => (kind === "flight" ? trackFlights : trackHotels);
   // The line follows these flights only once each is picked and the new pick is priced;
   // until then it is each day's cheapest, whichever flights those were.
@@ -1795,11 +1846,17 @@ export default function TripDetailPage({
           <b title={name ?? undefined}>{isFlight ? (selectedAirline ?? name) : name}</b>
           {detail && <small>{detail}</small>}
         </div>
-        <span className={styles.sideAmount}>{formatPrice(price)}</span>
+        {isFlight && lastPicksPrice ? (
+          <span className={`${styles.sideAmount} ${styles.priceUpdating}`}>{checking ? "Checking" : formatPrice(null)}</span>
+        ) : (
+          <span className={styles.sideAmount}>{formatPrice(price)}</span>
+        )}
         <div className={styles.sideButtons}>
-          {canBook(kind, price) && (
+          {/* Kept in place, but off, while a pick is checked: the page doesn't jump. */}
+          {price != null && (!isFlight || onTicketPath) && (
             <Button
               type="button"
+              disabled={!canBook(kind)}
               className={styles.sideButton}
               data-testid={`book-${kind}`}
               onClick={() => setBookKind(kind)}
@@ -1981,7 +2038,7 @@ export default function TripDetailPage({
         actions={bandActions}
         slim={{
           title: slimRoute || `${trip.origin_airport} → ${trip.destination_code}`,
-          aside: allBooked || effectiveTotalPrice == null ? null : formatPrice(effectiveTotalPrice),
+          aside: allBooked || lastPicksPrice || effectiveTotalPrice == null ? null : formatPrice(effectiveTotalPrice),
         }}
       />
 
@@ -2030,23 +2087,21 @@ export default function TripDetailPage({
           <div className={styles.trip}>
             {/* The picked pair's total leads the page. */}
             <section className={`${styles.panel} ${styles.pick}`} data-testid="pair-hero" aria-labelledby="pair-hero-label">
-              <span id="pair-hero-label" className={styles.pickLabel}>
-                {heroText}
-              </span>
-              <span className={`${styles.price} ${priceUpdating ? styles.priceUpdating : ""}`} data-testid="trip-total">
+              <div className={styles.pickHead}>
+                <span id="pair-hero-label" className={styles.pickLabel}>
+                  {heroText}
+                </span>
+                {checking && <CheckingNote announce />}
+              </div>
+              <span className={`${styles.price} ${lastPicksPrice ? styles.priceUpdating : ""}`} data-testid="trip-total">
                 {formatPrice(effectiveTotalPrice)}
               </span>
-              {priceUpdating && (
-                <p role="status" className={styles.pickNote}>
-                  Updating for your new pick
-                </p>
-              )}
               {hotelNote && (
                 <p role="status" className={styles.pickNote} data-testid="hotel-missing">
                   {hotelNote}
                 </p>
               )}
-              {effectiveTotalPrice != null && trend && <PriceTrend trend={trend} />}
+              {effectiveTotalPrice != null && trend && !lastPicksPrice && <PriceTrend trend={trend} />}
               {trackFlights && !flightsPaused && (
                 <p className={styles.coversNote} data-testid="price-covers">
                   {priceCovers(trip.flight_prefs?.cabin, trip.adults)}
@@ -2057,7 +2112,7 @@ export default function TripDetailPage({
                 <AlertLine
                   trip={trip}
                   prices={
-                    priceUpdating || flightsPaused
+                    lastPicksPrice || flightsPaused
                       ? { total: null, flight: null, hotel: effectiveHotelPrice }
                       : alertPrices(
                           { total: effectiveTotalPrice, flight: effectiveFlightPrice, hotel: effectiveHotelPrice },
@@ -2071,9 +2126,9 @@ export default function TripDetailPage({
 
             <div className={styles.verdictSlot}>
               <PairVerdictStrip
-                verdict={trip.verdict ?? null}
+                verdict={priceUpdating || (pricingNow && trip.verdict?.current == null) ? null : (trip.verdict ?? null)}
                 {...verdictNames}
-                updating={priceUpdating || (pricingNow && trip.verdict?.current == null)}
+                updating={checking}
               >
                 {TRIP_QUESTIONS.map((text) => (
                   <Button key={text} variant="outline" size="sm" disabled={chatBusy} onClick={() => ask(text)}>
@@ -2098,17 +2153,19 @@ export default function TripDetailPage({
                 {chartViews.length > 1 && (
                   <ChartViewSwitch views={chartViews} value={chartView} onChange={setRequestedChartView} />
                 )}
-                {nowValue != null && (
+                {nowValue != null && !(lastPicksPrice && chartView !== "hotel") && (
                   <span data-testid="now-badge" className={styles.nowBadge}>
                     Now {formatPrice(nowValue)}
                   </span>
                 )}
               </div>
-              {onTicketPath && (trip.flight_series_since || seriesKey !== ticketBasisKey) && (
+              {onTicketPath && (checking || trip.flight_series_since) && (
                 <p className={styles.pickNote}>
-                  {trip.flight_series_since
-                    ? `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`
-                    : "Updating for your new pick"}
+                  {checking ? (
+                    <CheckingNote />
+                  ) : (
+                    `Tracking these flights since ${formatLocalShortDate(trip.flight_series_since)}`
+                  )}
                 </p>
               )}
               {trackedChartData.length > 0 && (
@@ -2132,6 +2189,7 @@ export default function TripDetailPage({
                 selectedFlightLabel={chartFlightLabel}
                 purchases={purchases}
                 alert={chartAlert}
+                checkingDay={checkingDay}
               />
             </section>
 

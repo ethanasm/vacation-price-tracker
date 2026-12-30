@@ -256,7 +256,11 @@ export function LegRows({
               <View style={styles.flex}>
                 <Text style={[styles.small, muted]}>{heading}</Text>
                 {fare ? (
-                  <Text testID={`ticket-fare-${ticket.position}`} style={[styles.small, muted]}>
+                  // A fare usually takes two lines: the list below must not move when one lands.
+                  <Text
+                    testID={`ticket-fare-${ticket.position}`}
+                    style={[styles.small, muted, ticket.status === 'pricing' ? styles.twoLines : null]}
+                  >
                     {fare}
                   </Text>
                 ) : null}
@@ -533,6 +537,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   body: { fontSize: 15, lineHeight: 20 },
   small: { fontSize: 13.5, lineHeight: 18 },
+  twoLines: { minHeight: 36 },
   amount: { fontSize: 17 },
   flip: { transform: [{ rotate: '180deg' }] },
   chevronSpace: { width: 20 },

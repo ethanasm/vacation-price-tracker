@@ -54,6 +54,14 @@ describe('PriceChart (flights-only)', () => {
     assert.equal(stroked.filter((p) => p.props.strokeDasharray).length, 1);
   });
 
+  it("holds today's place without a price while it is checked", () => {
+    const waiting = [points[0], { label: 'Now', nowDay: '2026-07-07', total: 900, hotel: 0, minFlight: 900, empty: true }];
+    const r = render(React.createElement(PriceChart, { points: waiting, nowLabel: null, showHotel: false }));
+    assert.ok(r.root.findAll((n) => n.props.testID === 'chart-checking').length > 0);
+    assert.ok(texts(r).includes('Checking'));
+    assert.equal(render(el).root.findAll((n) => n.props.testID === 'chart-checking').length, 0);
+  });
+
   it('names the visible series in the legend, and skips hotel entries', () => {
     const labels = texts(render(el));
     assert.ok(labels.includes('Flight (min)'));

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, View, Text, StyleSheet } from 'react-native';
+import { ActivityIndicator, Pressable, View, Text, StyleSheet } from 'react-native';
 import { ArrowDown, ArrowUp, Clock, Minus, type LucideIcon } from '@/lib/icons';
 import { useTheme, formatUsd, type Tokens } from '@/lib/theme';
 import { parsePrice } from '@/lib/aurora';
@@ -81,6 +81,15 @@ export function PairVerdictCard({
         look.ring ? { borderWidth: 3, borderColor: look.ring, padding: 15 } : null,
       ]}
     >
+      {/* The same lines a verdict has, so the card keeps its height when one lands. */}
+      {updating ? (
+        <View style={styles.kindRow}>
+          <View style={[styles.square, { backgroundColor: look.fg, borderRadius: tokens.radius.chip }]}>
+            <ActivityIndicator size="small" color={look.bg} />
+          </View>
+          <Text style={text(800, 15)}>Updating</Text>
+        </View>
+      ) : null}
       {shown?.chip ? (
         <View style={styles.kindRow}>
           <View style={[styles.square, { backgroundColor: look.fg, borderRadius: tokens.radius.chip }]}>
@@ -92,11 +101,12 @@ export function PairVerdictCard({
         </View>
       ) : null}
       <Text style={[styles.headline, text(800, tokens.type.verdictHeadline.fontSize)]}>
-        {shown?.line ?? (updating ? "Waiting for your new pick's price" : 'Waiting for the next check')}
+        {shown?.line ?? (updating ? "Checking these flights' price" : 'Waiting for the next check')}
       </Text>
       {names ? <Text style={[styles.small, text(600, 13)]}>{names}</Text> : null}
       {shown ? <Gauge verdict={shown} fg={look.fg} /> : null}
       {shown?.detail ? <Text style={[styles.footnote, text(500, 13)]}>{shown.detail}</Text> : null}
+      {updating ? <Text style={[styles.footnote, text(500, 13)]}>This usually takes under 30 seconds.</Text> : null}
       {asks.length > 0 ? (
         <View style={styles.asks}>
           {asks.map(({ label, onPress }) => (

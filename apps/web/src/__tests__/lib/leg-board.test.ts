@@ -372,6 +372,7 @@ describe("SearchApi tickets", () => {
       "United Base Business, seat selection costs extra",
     );
     expect(fareText(ticket({ status: "failed", fare }), usd)).toBeNull();
+    expect(fareText(ticket({ status: "pricing" }), usd)).toBe("Checking who sells these flights at your fare settings");
     expect(fareText(ticket(), usd)).toBeNull();
     expect(fareText(ticket({ fare: { ...fare, left_out_price: "10758" } }), usd)).toBe(
       "United Business, seat selection included. Your settings leave out a $10758 fare",

@@ -105,7 +105,12 @@ describe('PairVerdictCard', () => {
 
   it("does not show the last pick's verdict while a new pick is being priced", () => {
     const r = render({ ...base, verdict: verdict(), updating: true });
-    assert.deepEqual(texts(r), ["Waiting for your new pick's price", 'Delta 9:00 nonstop + Hotel Lumen']);
+    assert.deepEqual(texts(r), [
+      'Updating',
+      "Checking these flights' price",
+      'Delta 9:00 nonstop + Hotel Lumen',
+      'This usually takes under 30 seconds.',
+    ]);
   });
 
   it('asks the assistant from the card', () => {

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Clock, type LucideIcon, Minus } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Loader2, type LucideIcon, Minus } from "lucide-react";
 import type { SideInsight } from "@/lib/api";
 import { formatPrice, formatLocalShortDate } from "@/lib/format";
 import { parsePrice } from "@/lib/price-history";
@@ -63,6 +63,15 @@ export function PairVerdictStrip({
   const Icon = look.icon;
   return (
     <section className={`${styles.verdict} ${look.className}`} aria-label="Price verdict" data-testid="pair-verdict-strip">
+      {/* The same lines a verdict has, so the panel keeps its height when one lands. */}
+      {updating && (
+        <div className={styles.kind}>
+          <span className={styles.square}>
+            <Loader2 className={`${styles.squareIcon} animate-spin motion-reduce:animate-none`} aria-hidden="true" strokeWidth={3} />
+          </span>
+          <span>Updating</span>
+        </div>
+      )}
       {shown?.chip && (
         <div className={styles.kind}>
           <span className={styles.square}>
@@ -71,10 +80,11 @@ export function PairVerdictStrip({
           <span data-testid="verdict-chip">{shown.chip}</span>
         </div>
       )}
-      <h3 className={styles.headline}>{shown?.line ?? (updating ? "Waiting for your new pick's price" : "Waiting for the next check")}</h3>
+      <h3 className={styles.headline}>{shown?.line ?? (updating ? "Checking these flights' price" : "Waiting for the next check")}</h3>
       {names && <p className={styles.note}>{names}</p>}
       {shown && <Gauge verdict={shown} />}
       {shown?.detail && <p className={styles.footnote}>{shown.detail}</p>}
+      {updating && <p className={styles.footnote}>This usually takes under 30 seconds.</p>}
       {children && <div className={styles.asks}>{children}</div>}
     </section>
   );
