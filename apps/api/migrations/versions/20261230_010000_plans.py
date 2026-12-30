@@ -1,0 +1,78 @@
+"""Add what plans and Sign in with Apple need to store.
+
+- ``users.free_access``: the account never pays. True for every account that
+  exists now, and for new ones until subscriptions are switched on.
+- ``users.trial_started_at``: when the account's free trial began.
+- ``users.apple_sub``: the Apple account's id. ``google_sub`` becomes optional,
+  because an account can now have either or both.
+- ``users.apple_tokens``: Apple's refresh tokens, encrypted. Deleting an
+  account has to revoke them.
+- ``subscriptions``: one row per account that has ever paid, as last reported
+  by the payment provider.
+- ``used_trials``: a keyed hash of each sign-in identity that has used its
+  trial. It outlives the account, so deleting it does not start another trial.
+
+Deploy-ahead rule: the deploy starts new images before running migrations, so
+this revision ships ahead of any code that reads or writes the columns.
+
+Revision ID: 024_plans
+Revises: 023_picked_hotel
+Create Date: 2026-12-30 01:00:00.000000
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "024_plans"
+down_revision: str | None = "023_picked_hotel"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def _time(name: str, *, nullable: bool = False, now: bool = False) -> sa.Column:
+    return sa.Column(
+        name, sa.DateTime(timezone=True), nullable=nullable, server_default=sa.func.now() if now else None
+    )
+
+
+def upgrade() -> None:
+    op.add_column("users", sa.Column("free_access", sa.Boolean(), nullable=False, server_default=sa.text("true")))
+    op.add_column("users", _time("trial_started_at", nullable=True))
+    op.add_column("users", sa.Column("apple_sub", sa.String(255), nullable=True))
+    op.add_column("users", sa.Column("apple_tokens", sa.Text(), nullable=True))
+    op.create_index("ix_users_apple_sub", "users", ["apple_sub"], unique=True)
+    op.alter_column("users", "google_sub", existing_type=sa.String(255), nullable=True)
+    op.create_table(
+        "subscriptions",
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("store", sa.String(16), nullable=False),
+        sa.Column("product_id", sa.String(100), nullable=False),
+        _time("period_started_at"),
+        _time("expires_at"),
+        _time("grace_until", nullable=True),
+        sa.Column("will_renew", sa.Boolean(), nullable=False, server_default=sa.text("true")),
+        sa.Column("sandbox", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        # The provider's own time for the newest event applied, so a late one is ignored.
+        _time("last_event_at"),
+        _time("created_at", now=True),
+        _time("updated_at", now=True),
+    )
+    op.create_table(
+        "used_trials",
+        sa.Column("identity_hash", sa.String(64), primary_key=True),
+        _time("started_at"),
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("used_trials")
+    op.drop_table("subscriptions")
+    # Fails while an account made with Apple alone exists, rather than delete it.
+    op.alter_column("users", "google_sub", existing_type=sa.String(255), nullable=False)
+    op.drop_index("ix_users_apple_sub", table_name="users")
+    op.drop_column("users", "apple_tokens")
+    op.drop_column("users", "apple_sub")
+    op.drop_column("users", "trial_started_at")
+    op.drop_column("users", "free_access")

@@ -443,3 +443,32 @@ def test_picked_hotel_migration_adds_and_drops_columns() -> None:
             assert tuple(row) == (None, None)
             module.downgrade()
             assert [c["name"] for c in sa.inspect(conn).get_columns("trip_hotel_prefs")] == ["id"]
+
+
+def test_plans_migration_keeps_every_account_free_and_deletes_none() -> None:
+    """024 in Postgres SQL: SQLite cannot drop ``google_sub``'s NOT NULL."""
+    import importlib.util
+    import io
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = VERSIONS_DIR / "20261230_010000_plans.py"
+    spec = importlib.util.spec_from_file_location("plans_migration", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert (module.revision, module.down_revision) == ("024_plans", "023_picked_hotel")
+
+    def sql(step) -> str:
+        out = io.StringIO()
+        context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": out})
+        with Operations.context(context):
+            step()
+        return out.getvalue()
+
+    up, down = sql(module.upgrade), sql(module.downgrade)
+    assert "ADD COLUMN free_access BOOLEAN DEFAULT true NOT NULL" in up
+    assert "ALTER COLUMN google_sub DROP NOT NULL" in up
+    assert "REFERENCES users (id) ON DELETE CASCADE" in up
+    assert "ALTER COLUMN google_sub SET NOT NULL" in down and "DELETE" not in down
