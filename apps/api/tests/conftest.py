@@ -205,6 +205,26 @@ def mock_redis():
 
 
 @pytest.fixture
+def idempotency_store(mock_redis, monkeypatch) -> dict[str, str]:
+    """What the idempotency middleware keeps, with Redis's real ``nx`` behavior."""
+    from app.middleware import idempotency
+
+    kept: dict[str, str] = {}
+
+    async def keep(key, value, ex=None, nx=False):
+        if nx and key in kept:
+            return None
+        kept[key] = value
+        return True
+
+    mock_redis.get.side_effect = kept.get
+    mock_redis.set.side_effect = keep
+    mock_redis.delete.side_effect = lambda *keys: [kept.pop(key, None) for key in keys]
+    monkeypatch.setattr(idempotency, "redis_client", mock_redis)
+    return kept
+
+
+@pytest.fixture
 def mock_temporal_client():
     """Mock Temporal client for testing."""
     mock = MagicMock()
