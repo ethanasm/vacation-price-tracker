@@ -1,7 +1,7 @@
 import React, { type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, View, Text, StyleSheet } from 'react-native';
 import { ArrowDown, ArrowUp, BedDouble, Plane } from '@/lib/icons';
-import { useTheme, formatUsd } from '@/lib/theme';
+import { useTheme, displayLineHeight, formatUsd } from '@/lib/theme';
 import { CHECKING_PRICE } from '@/lib/leg-board';
 import { Pictogram } from './pictogram';
 
@@ -61,9 +61,8 @@ export function PairTotalHero({
           color: unknown || lastPicksPrice ? c.muted : c.ink,
           fontFamily: tokens.font[display.weight],
           fontSize: size,
-          lineHeight: Math.round(size * 1.05),
+          lineHeight: displayLineHeight(size),
           letterSpacing: -0.03 * size,
-          marginTop: 6,
           // Room for the line under the price, when there is one.
           marginBottom: below ? 10 : 0,
         }}

@@ -24,7 +24,7 @@ import {
   TriangleAlert,
 } from '@/lib/icons';
 import { useApiClient } from '@/lib/api/provider';
-import { useTheme, formatUsd } from '@/lib/theme';
+import { useTheme, displayLineHeight, formatUsd } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
 import { Button } from '@/components/aurora/button';
@@ -1232,7 +1232,7 @@ function TripBand({
                         color: c.signInk,
                         fontFamily: tokens.font[codes.weight],
                         fontSize: codeSize,
-                        lineHeight: Math.round(codeSize * 1.05),
+                        lineHeight: displayLineHeight(codeSize),
                         letterSpacing: -0.02 * codeSize,
                       }}
                     >
@@ -1377,7 +1377,7 @@ const styles = StyleSheet.create({
   },
   // The wrap on `codes` keeps a long chain inside the band on native; maxWidth is the web guard.
   bandTitle: { flexShrink: 1, minWidth: 0, maxWidth: '100%' },
-  tripName: { fontSize: 19, lineHeight: 24, marginBottom: 2 },
+  tripName: { fontSize: 19, lineHeight: 25, marginBottom: 2 },
   codes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
   stop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, marginTop: 10 },

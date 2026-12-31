@@ -2,7 +2,7 @@ import React from 'react';
 import { AccessibilityInfo, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
-import { useTheme } from '@/lib/theme';
+import { useTheme, displayLineHeight } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { WEB_URL } from '@/lib/env';
 import { legalLinks } from '@/lib/legal';
@@ -66,7 +66,7 @@ export default function SignInScreen(): React.JSX.Element {
                 color: c.signInk,
                 fontFamily: tokens.font[900],
                 fontSize: headlineSize,
-                lineHeight: headlineSize,
+                lineHeight: displayLineHeight(headlineSize),
                 letterSpacing: -0.02 * headlineSize,
               }}
             >

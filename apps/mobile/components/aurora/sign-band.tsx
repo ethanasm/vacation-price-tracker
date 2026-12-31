@@ -2,7 +2,7 @@ import React, { type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, type LucideIcon } from '@/lib/icons';
-import { useTheme } from '@/lib/theme';
+import { useTheme, displayLineHeight } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 
 /**
@@ -99,7 +99,7 @@ export function SignBand({ title, kicker, subtitle, back, actions }: SignBandPro
             color: c.signInk,
             fontFamily: tokens.font[tokens.type.pageTitle.weight],
             fontSize: titleSize,
-            lineHeight: Math.round(titleSize * 1.05),
+            lineHeight: displayLineHeight(titleSize),
             letterSpacing: -0.01 * titleSize,
           }}
         >
