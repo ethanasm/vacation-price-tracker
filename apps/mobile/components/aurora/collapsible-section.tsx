@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, Switch, StyleSheet } from 'react-native';
 import { ChevronDown, ChevronRight } from '@/lib/icons';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 
 /**
@@ -42,6 +43,7 @@ export function CollapsibleSection({
       >
         <View style={styles.titles}>
           <Text
+            maxFontSizeMultiplier={MAX_TEXT_SCALE.section}
             style={{
               color: c.ink,
               fontFamily: tokens.font[tokens.type.sectionTitle.weight],

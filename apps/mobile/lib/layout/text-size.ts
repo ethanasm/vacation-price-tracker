@@ -20,6 +20,7 @@ export function useLargeText(): boolean {
  * inside the price chart, `bar` for the header that stays while a trip
  * scrolls, `control` for the segments of a switch, `title` for page titles,
  * which start large, `section` for the headings under them, whose longest word
- * must fit a phone's width, `row` for the words beside a switch. The same text is in the page at full size, or is a title.
+ * must fit a phone's width, `row` for the words beside a switch. The same text
+ * is in the page at full size, or is a title.
  */
 export const MAX_TEXT_SCALE = { chart: 1.3, bar: 1.35, control: 1.6, title: 1.5, section: 2, row: 2.4 } as const;

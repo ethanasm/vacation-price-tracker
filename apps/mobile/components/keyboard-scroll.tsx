@@ -47,14 +47,15 @@ export function KeyboardScrollView({
       const keyboard = Keyboard.metrics();
       if (Platform.OS !== 'ios' || !scroll || !content || !keyboard?.height) return;
       box.measureInWindow((_x, boxTop, _w, boxHeight) =>
-        scroll.measureInWindow((_sx, scrollTop) =>
+        scroll.measureInWindow((_sx, scrollTop, _sw, scrollHeight) =>
           content.measureInWindow((_cx, contentTop) => {
             const y = revealOffset({
               boxTop,
               boxHeight,
               scrollTop,
               contentTop,
-              keyboardTop: keyboard.screenY - sheetTop,
+              // Buttons under the scroll view can hide a box before the keyboard does.
+              keyboardTop: Math.min(keyboard.screenY - sheetTop, scrollTop + scrollHeight),
             });
             if (y !== null) scroll.scrollTo({ y, animated: true });
           }),
