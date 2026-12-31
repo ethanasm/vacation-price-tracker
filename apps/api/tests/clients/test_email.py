@@ -49,7 +49,13 @@ async def test_dry_run_when_no_api_key():
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("contact", "reply_to"),
-    [(" help@deploy.test ", "help@deploy.test"), ("  ", None), ("", None)],
+    [
+        (" help@deploy.test ", "help@deploy.test"),
+        ("", None),
+        ("  ", None),
+        ("help@deploy", None),
+        ("help@deploy.test, other@deploy.test", None),
+    ],
 )
 async def test_replies_go_to_the_public_contact(monkeypatch, contact, reply_to):
     monkeypatch.setattr(email_module.httpx, "AsyncClient", _FakeAsyncClient)
