@@ -94,7 +94,7 @@ Settings → Secrets and variables → Actions → Secrets:
 ## 4. Release approval gate (`mobile-release` environment)
 
 `mobile-deploy.yml`'s `release` job targets the `mobile-release` environment.
-GitHub auto-creates it (no protection) on first run, so releases ship
+So does its `ota` job when the target is `production` (section 6). GitHub auto-creates it (no protection) on first run, so releases ship
 immediately until you arm the gate:
 
 Settings → Environments → `mobile-release` → check **Required reviewers** → add
@@ -120,7 +120,8 @@ cannot be bypass-listed, so either:
 **Expo SDK upgrades bump `version` by hand, in the same PR.** OTA updates go to
 every install with the same `version`, so new-SDK JavaScript must never ship
 under a version an old-SDK binary uses. Pick one that no waiting release run
-could still compute. The release job keeps a manual bump and does not tag it.
+could still compute. The release job keeps a manual bump and tags it
+`mobile-vX.Y.Z` when it builds.
 
 **New Google client IDs need the same hand-set `version`.** Android's sign-in return
 address is built into the app from its client ID, so the new IDs must never reach an
@@ -135,10 +136,72 @@ older install over the air.
 and that no Mobile Deploy run is waiting or running. If either is true, move to the next
 unused minor version. After merging, check that a release run is waiting for approval.
 
-## 6. Self-hosted Android runner (mobile-e2e)
+## 6. Production releases and updates
+
+There are two update channels, and an installed app listens only to the one it was
+built with (`apps/mobile/eas.json`):
+
+| Channel | Who has it | What reaches it |
+|---|---|---|
+| `preview` | TestFlight and Play internal testing (`preview-store` profile) | Every JavaScript-only merge to `main`, automatically |
+| `production` | The App Store app (`production` profile) | Only what someone sends by hand and approves |
+
+Production updates and builds both start from **Actions → Mobile Deploy → Run
+workflow** with target `production`, and both wait at the `mobile-release` gate (section 4). With no required reviewer on
+that environment they would run at once.
+
+**Send a production update** (JavaScript only, no store review):
+
+1. Try the change on TestFlight first. A JavaScript-only merge is
+   sent there once its Mobile Deploy run succeeds.
+2. Run the workflow from `main`: target `production`, mode `update`. It sends
+   everything on that commit, not only the latest merge.
+3. Approve it. Phones download it on the next cold start and run it on the one after.
+
+An update reaches only installs with the same `version`. The run's summary names it.
+Once `main` has moved to a newer version, an update from `main` no longer reaches the
+version in the App Store: release the newer version instead.
+
+**Make an App Store build:**
+
+Before the first one, open TestFlight's internal group in App Store Connect and check
+whether it gets every new build automatically. If it does, testers get this build too.
+
+1. The version must have been through TestFlight, and its `mobile-vX.Y.Z` tag must
+   exist. The workflow never bumps a production build.
+2. Run the workflow: target `production`, mode `build`, platform `ios`.
+3. Approve it. It uploads to App Store Connect and stops there.
+4. Attach that build to the version and send it for review by hand. The TestFlight build
+   has the same version, so go by the build number: the build's page on expo.dev, linked
+   in the run's log, shows the `production` profile and its number.
+
+Android production isn't set up. The workflow would leave a draft on Play's production
+track, but the upload account is only known to have access to the testing tracks. Give it
+permission to release to production first, or the upload fails after the build.
+
+Apple also lists that build in TestFlight. A tester who installs it moves to the
+`production` channel and stops getting the automatic updates until they install the next
+preview build.
+
+`scripts/mobile-production-guard.sh` refuses both modes when the version has no tag, the
+commit is not on `main`, or native code changed since the tag. In the last case, make a
+new preview release first. A build can also run from the tag. Never run an update from the
+tag: it would send that version's original JavaScript and undo every update since.
+
+**Undo a production update** from `apps/mobile`, signed in to Expo:
+
+```bash
+pnpm dlx eas-cli update:rollback   # pick an earlier update on the production branch, or the embedded one
+```
+
+A production build and a preview release never run together. One waiting for approval
+holds back the next, and GitHub cancels a queued one when a newer one arrives. Before
+starting a production build, check that no release is waiting.
+
+## 7. Self-hosted Android runner (mobile-e2e)
 
 `mobile.yml` runs on the self-hosted `vpt-prod` runner. Despite the label, that
-machine no longer runs production (section 7), and `pnpm prod:up` must not be run
+machine no longer runs production (section 8), and `pnpm prod:up` must not be run
 there: it would start a second live worker. If `DEPLOY_RUNNER_LABELS` is unset,
 `deploy.yml` falls back to that machine, so keep it set. Add Android tooling once:
 
@@ -150,7 +213,7 @@ bash scripts/setup-runner-android.sh   # Android SDK + AVD (vpt_e2e) + Maestro
 Optionally set repo variables `ANDROID_SDK_ROOT` (default `/opt/android-sdk`)
 and `ANDROID_AVD_HOME`.
 
-## 7. VPT e2e backend stack (one-time bring-up)
+## 8. VPT e2e backend stack (one-time bring-up)
 
 `mobile.yml` mints its bearer session from an **isolated** VPT e2e backend,
 NOT prod. The compose file `infra/docker-compose.e2e.yml` is authored by P4

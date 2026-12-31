@@ -112,11 +112,10 @@ reading, not legal advice.
   accounts, because a free one never sees the subscribe screen: `reviewer` has example
   trips, and `reviewer-subscribe` has to subscribe first. Left: a build with this
   sign-in in it, and [switching it on](#switch-the-reviewers-sign-in-on).
-- [ ] **Ship from the `production` channel.** `mobile-deploy.yml` builds with the
-  `preview-store` profile, whose channel is `preview`, and publishes an update to
-  that channel after each JavaScript-only merge. An App Store build made that way
-  would take every merge without a release. Use the `production` profile, which
-  has its own channel, and add a deliberate step for publishing to it.
+- [x] **A `production` channel.** The Mobile Deploy workflow makes the App Store build
+  and its updates with target `production`, by hand and after an approval. Merges
+  reach only the TestFlight app. See [production releases and
+  updates](mobile-cicd.md#6-production-releases-and-updates).
 - [x] **A support page.** App Store Connect requires a Support URL, and guideline
   1.5 wants an easy way to reach you there. `/support` has the contact address and
   answers to common questions, opens signed out, and is linked from both sign-in
@@ -205,10 +204,16 @@ Use the release candidate from TestFlight.
 - [x] Encryption declaration. The app declares no non-exempt encryption
   (`usesNonExemptEncryption: false`). Recheck it if dependencies change.
 - [ ] App Review contact name, email and phone number.
-- [ ] Set the version to 1.0.0 in `apps/mobile/app.config.ts` in its own PR, after
-  the `production` channel work above, because merging it starts a release build.
-  The workflow keeps a hand-set version for that build only, so use `bump: none`
-  for any later 1.0.0 build. See [mobile CI/CD](mobile-cicd.md).
+- [ ] Set the version to 1.0.0 in `apps/mobile/app.config.ts` in its own PR, after the
+  [checks for a hand-set version](mobile-cicd.md#5-versioning--branch-ruleset-bypass-for-the-version-bump-push).
+  Merging it queues a TestFlight release, which tags `mobile-v1.0.0` once approved. If
+  that run is rejected or cancelled first, start it by hand: target `preview`, mode
+  `build`, platform `all`, `bump: none`. Any other `bump` skips past 1.0.0.
+  A JavaScript fix after that keeps 1.0.0. A native fix gets the next version, and that
+  one goes to the App Store.
+- [ ] Make the App Store build: Mobile Deploy with target `production`, mode `build`,
+  platform `ios`. Submit the build number that run made. The TestFlight build of the
+  same version is also in the list, and it would take every merge.
 - [ ] Submit for review separately, after everything above.
 
 ## Store listing draft

@@ -519,7 +519,9 @@ outside the `creating-prs` skill too.
 - **Mobile:** built and released via **EAS**. `mobile-deploy.yml` (P4) does
   continuous **OTA** (JS-only) updates to the `preview` channel plus an
   approval-gated **native release** (EAS build → submit to TestFlight + Play
-  internal) that auto-bumps the `mobile-v*` tag. Maestro e2e runs via
+  internal) that auto-bumps the `mobile-v*` tag. The App Store app listens to the
+  `production` channel, which only a hand-started, approved run with target
+  `production` reaches. Maestro e2e runs via
   `mobile.yml`'s **E2E Test** job on the self-hosted runner against the isolated
   `vpt-e2e` stack. Details: [`apps/mobile/CLAUDE.md`](apps/mobile/CLAUDE.md) and
   `docs/mobile-cicd.md` (added by P4).
