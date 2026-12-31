@@ -545,8 +545,16 @@ Hotel prefs carry `check_in`/`check_out` (default: first and last flight dates,
 `stay_dates` in `services/trip_legs.py`), and insights match a hotel series on
 that stay. Each snapshot records the nights it priced
 (`raw_data.hotels.check_in`/`check_out`); one that recorded none was priced for
-the flight dates, so a trip with its own hotel dates doesn't compare with it. Trip detail
-leaves the hotels of earlier checks for other nights out of `hotel_offers`.
+the flight dates, so a trip with its own hotel dates doesn't compare with it.
+
+`services/hotel_search.py` decides whether a check answered the hotel question the
+trip asks now (nights, city, rooms, adults, stars, room types, views; hashed into
+`raw_data.hotels.search`). An edit to any of them starts a check on an active trip.
+Until one has answered, the list, trip detail, SSE and the insight cards show no
+hotel price and no total, `TripDetail.hotel_check` says `checking` or `waiting`,
+and `hotel_offers` leaves out that check and every one behind it. The stored prices
+of old checks stay: the charts count a missing hotel as $0. A new hotel setting that
+changes the price must join `hotel_search_key`.
 
 ## The verdict
 

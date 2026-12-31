@@ -2391,6 +2391,11 @@ export interface components {
             last_flight_price?: string | null;
             /** Last Flight Price At */
             last_flight_price_at?: string | null;
+            /**
+             * Hotel Check
+             * @description Set while no check has priced the hotels the trip asks for now (its stay, city, rooms or filters changed): a check is running, or the next one will do it. Read again while checking.
+             */
+            hotel_check?: ("checking" | "waiting") | null;
         };
         /**
          * TripDetailResponse

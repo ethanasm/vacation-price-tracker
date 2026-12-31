@@ -134,6 +134,10 @@ off, removed or blocked stops costing calls. Steps:
    leg and the run's `flight_basis_key`. Boards older than 30 days are pruned, except
    each live leg's newest. Step 5 compares a flight price only with snapshots of the
    same `flight_basis_key`, or that found a fare for the same flights.
+   The run then reads the trip again: picks or a hotel search (`hotel_search`) edited
+   meanwhile are priced and saved once more before step 5, because an edit starts no
+   second run (the workflow id is fixed). A save within 60 seconds of a healthy one is
+   dropped as a duplicate only when both the flights and the hotel search are the same.
 5. Check `NotificationRule` thresholds, queue notification events.
 6. Push the update to the UI over SSE.
 

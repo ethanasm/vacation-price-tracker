@@ -2,7 +2,7 @@ import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 import type { components } from "../api/types";
 import type { HotelOffer, PriceSnapshot } from "../aurora";
-import { cheapestHotel, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "../hotel-pick";
+import { cheapestHotel, hasHotelStay, hotelCheckNote, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "../hotel-pick";
 
 type TripDetail = components["schemas"]["TripDetail"];
 
@@ -70,3 +70,15 @@ for (const [picked, expected] of [
     assert.equal(pairLead(picked), expected);
   });
 }
+
+test("hotelCheckNote says a changed hotel search is being checked, or waits for the next check", () => {
+  assert.equal(hotelCheckNote("checking"), "Checking hotel prices for your changes.");
+  assert.equal(hotelCheckNote("waiting"), "No hotel price for your changes yet. The next check will add it.");
+  assert.equal(hotelCheckNote(null), null);
+});
+
+test("hasHotelStay needs a check-out or a flight home", () => {
+  assert.equal(hasHotelStay({ return_date: "2027-07-13", hotel_prefs: { check_out: null } }), true);
+  assert.equal(hasHotelStay({ return_date: null, hotel_prefs: { check_out: "2027-07-13" } }), true);
+  assert.equal(hasHotelStay({ return_date: null, hotel_prefs: { check_out: null } }), false);
+});

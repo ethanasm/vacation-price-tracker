@@ -58,6 +58,21 @@ export function missingHotelNote(hotels: HotelOffer[], pick: PickedHotel | null 
   return `${pick.name || "Your hotel"} wasn't in the last check, so there's no total for it.`;
 }
 
+/** Whether checks can price the trip's hotel: a one-way trip with no check-out has no stay to ask for. */
+export function hasHotelStay(trip: {
+  return_date?: string | null;
+  hotel_prefs?: { check_out?: string | null } | null;
+}): boolean {
+  return Boolean(trip.hotel_prefs?.check_out || trip.return_date);
+}
+
+/** Why there is no hotel price after the stay, city, rooms or filters changed, or null. Same words on both clients. */
+export function hotelCheckNote(check: "checking" | "waiting" | null | undefined): string | null {
+  if (check === "checking") return "Checking hotel prices for your changes.";
+  if (check === "waiting") return "No hotel price for your changes yet. The next check will add it.";
+  return null;
+}
+
 /** The hero's label: whether its price is what the user picked or the cheapest found. */
 export function pairLead(picked: { flights: boolean | null; hotel: boolean | null }): string {
   const { flights, hotel } = picked;

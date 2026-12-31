@@ -110,6 +110,8 @@ import {
 import { todayIso } from '@/lib/trip-form';
 import {
   cheapestHotel,
+  hasHotelStay,
+  hotelCheckNote,
   missingHotelNote,
   pairLead,
   trackedHotel,
@@ -151,11 +153,13 @@ export default function TripDetailScreen(): React.JSX.Element {
     enabled: Boolean(id) && !signInLoading && user !== null,
     // A just-created trip has its initial price fetch running server-side
     // (creation starts a PriceCheckWorkflow) — poll until the snapshot lands.
-    // A changed pick reprices its ticket the same way; mobile has no SSE.
+    // A changed pick reprices its ticket the same way, and a changed hotel
+    // search its hotels; mobile has no SSE.
     refetchInterval: (q) =>
       (!initialFetchEnded &&
         q.state.data &&
         isAwaitingInitialFetch(q.state.data.trip, q.state.data.price_history ?? [])) ||
+      q.state.data?.trip.hotel_check === 'checking' ||
       (features.multiCityTrips && q.state.data && isPricing(q.state.data.trip.tickets ?? []))
         ? 3000
         : false,
@@ -534,14 +538,19 @@ function TripDetailBody({
       ? (parsePrice(selectedFlight.price) ?? 0)
       : 0;
   // A hotel offer's price is the whole stay; the per-night figure is derived.
-  const hotelTotal = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : 0;
+  const parsedHotelPrice = selectedHotel ? parsePrice(selectedHotel.price) : null;
+  const hotelPrice = parsedHotelPrice !== null ? Math.round(parsedHotelPrice) : null;
+  const hotelTotal = hotelPrice ?? 0;
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);
-  const hotelNote = trackHotels ? missingHotelNote(hotels, pickedHotel) : null;
+  const hotelNote = trackHotels
+    ? (hotelCheckNote(trip.hotel_check) ?? missingHotelNote(hotels, pickedHotel))
+    : null;
   // Only tracked sides count, so the total always matches the hero's breakdown.
-  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelTotal, { trackFlights, trackHotels }) : null;
-  // No total on the ticket path while the flight side has no price, nor without the picked hotel's.
-  const totalMissing = (onTicketPath && ticketTotal === null) || hotelNote !== null;
+  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hasHotelStay(trip) ? hotelPrice : hotelTotal, { trackFlights, trackHotels }) : null;
+  // No total when a tracked side has no price, nor without the picked hotel's.
+  const hotelPriceMissing = trackHotels && hasHotelStay(trip) && hotelPrice === null;
+  const totalMissing = (onTicketPath && ticketTotal === null) || hotelPriceMissing || hotelNote !== null;
   const tripTotal = onTicketPath
     ? (ticketTotal ?? 0)
     : computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);
@@ -711,7 +720,7 @@ function TripDetailBody({
               })
         }
         waiting={awaitingInitialFetch && noPrices}
-        checking={checking}
+        checking={checking || trip.hotel_check === 'checking'}
         lastPicksPrice={lastPicksPrice}
         trend={pairTrend(history, {
           selectedFlightKey,
@@ -963,27 +972,35 @@ function TripDetailBody({
         </View>
       ) : null}
 
-      {listedHotels.length > 0 ? (
+      {trackHotels && !nothingLeft && (listedHotels.length > 0 || !awaitingInitialFetch) ? (
         <View style={[styles.section, listedFlights.length > 0 || showLegs || flightsPaused ? styles.sectionNext : null]}>
           {sectionHead('Hotels', listedHotels.length)}
-          {visibleHotels.map((ho) => (
-            <HotelRow
-              key={ho.id}
-              offer={ho}
-              nights={nights}
-              picked={pickedHotel !== null && ho.stable_key === pickedHotel.key}
-              cheapest={ho.id === cheapestHotel(hotels)?.id}
-              picking={hotelPick.isPending}
-              expanded={sel.expandedHotelId === ho.id}
-              onPick={() => pickHotel(ho)}
-              onToggleDetails={() => dispatch({ kind: 'hotel', id: ho.id })}
-              onRemove={onRemoveOffer('hotel', ho.stable_key)}
-              removing={removeOffer.isPending}
-            />
-          ))}
-          {listedHotels.length > MAX_VISIBLE && !showAllHotels ? (
-            <ShowMore count={listedHotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
-          ) : null}
+          {listedHotels.length > 0 ? (
+            <>
+              {visibleHotels.map((ho) => (
+                <HotelRow
+                  key={ho.id}
+                  offer={ho}
+                  nights={nights}
+                  picked={pickedHotel !== null && ho.stable_key === pickedHotel.key}
+                  cheapest={ho.id === cheapestHotel(hotels)?.id}
+                  picking={hotelPick.isPending}
+                  expanded={sel.expandedHotelId === ho.id}
+                  onPick={() => pickHotel(ho)}
+                  onToggleDetails={() => dispatch({ kind: 'hotel', id: ho.id })}
+                  onRemove={onRemoveOffer('hotel', ho.stable_key)}
+                  removing={removeOffer.isPending}
+                />
+              ))}
+              {listedHotels.length > MAX_VISIBLE && !showAllHotels ? (
+                <ShowMore count={listedHotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
+              ) : null}
+            </>
+          ) : (
+            <Text style={[styles.emptyText, styles.emptyLine, { color: c.muted, fontFamily: tokens.font[600] }]}>
+              {trip.hotel_check === 'checking' ? 'Fetching latest hotel prices…' : 'No hotel offers available'}
+            </Text>
+          )}
           {pickedHotel ? (
             <Pressable
               testID="hotel-track-cheapest"
@@ -1000,7 +1017,7 @@ function TripDetailBody({
         </View>
       ) : null}
 
-      {listedFlights.length === 0 && listedHotels.length === 0 && !showLegs && !flightsPaused ? (
+      {listedFlights.length === 0 && listedHotels.length === 0 && !showLegs && !flightsPaused && !(trackHotels && !nothingLeft && !awaitingInitialFetch) ? (
         awaitingInitialFetch ? (
           <View style={styles.emptyBox} testID="initial-fetch-indicator">
             <ActivityIndicator color={c.ink} />

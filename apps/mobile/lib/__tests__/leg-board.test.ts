@@ -189,12 +189,15 @@ test("separatedLeg is the first leg off the shared ticket", () => {
   assert.equal(separatedLeg([{ id: "b", ticket_id: "t-0" }], tickets), undefined);
 });
 
-test("ticketTripTotal: no flight price means no total", () => {
+test("ticketTripTotal: any tracked side without a price means no total", () => {
   assert.equal(ticketTripTotal(1446, 900, { trackFlights: true, trackHotels: true }), 2346);
   assert.equal(ticketTripTotal(1446, 900, { trackFlights: true, trackHotels: false }), 1446);
+  assert.equal(ticketTripTotal(1446, null, { trackFlights: true, trackHotels: false }), 1446);
+  assert.equal(ticketTripTotal(1446, null, { trackFlights: true, trackHotels: true }), null);
   assert.equal(ticketTripTotal(null, 900, { trackFlights: true, trackHotels: true }), null);
   assert.equal(ticketTripTotal(null, 0, { trackFlights: true, trackHotels: false }), null);
   assert.equal(ticketTripTotal(null, 900, { trackFlights: false, trackHotels: true }), 900);
+  assert.equal(ticketTripTotal(null, null, { trackFlights: false, trackHotels: true }), null);
 });
 
 test("a multi-city leg's price is for one ticket with the other flights", () => {

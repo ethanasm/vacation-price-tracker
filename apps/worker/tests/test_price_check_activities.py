@@ -202,6 +202,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
     assert result["track_hotels"] is True
     assert result["hotel_prefs"]["city"] == "Downtown Orlando"
     assert result["hotel_prefs"]["picked_hotel_key"] == "h1:kama"
+    assert result["hotel_search"]
 
 
 @pytest.mark.asyncio
@@ -1041,6 +1042,30 @@ async def test_a_different_basis_key_within_60s_is_not_a_duplicate(worker_db):
 
 
 @pytest.mark.asyncio
+async def test_a_different_hotel_stay_within_60s_is_not_a_duplicate(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+
+    def payload_for_stay(check_in: str, check_out: str) -> dict:
+        payload = _ticket_payload(trip_id, ticket_id, leg_ids, key="k1")
+        payload["hotel_search"] = f"{check_in} to {check_out}"
+        payload["raw_data"] = {
+            **payload["raw_data"],
+            "hotels": {
+                "provider": "searchapi",
+                "check_in": check_in,
+                "check_out": check_out,
+                "data": payload["hotels"],
+            },
+        }
+        return payload
+
+    first = await pc.save_snapshot_activity(payload_for_stay("2027-07-09", "2027-07-13"))
+    same = await pc.save_snapshot_activity(payload_for_stay("2027-07-09", "2027-07-13"))
+    shortened = await pc.save_snapshot_activity(payload_for_stay("2027-07-10", "2027-07-13"))
+    assert same == first and shortened != first
+
+
+@pytest.mark.asyncio
 async def test_a_failed_ticket_makes_the_recent_snapshot_degraded(worker_db):
     trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
     first = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids, price=None, status="failed"))
@@ -1460,3 +1485,16 @@ async def test_a_search_that_outlives_its_owner_leaves_no_spend_under_them(worke
     async with pc.billed_to(spend.Subject("not-an-id")):
         pass
     assert "spend.forget_failed" in [getattr(record, "event", None) for record in caplog.records]
+
+
+@pytest.mark.asyncio
+async def test_a_check_after_a_hotel_edit_within_60s_is_not_a_duplicate(worker_db):
+    """Same flights, other nights or city: the paid answer must be saved, not dropped for the old one."""
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids)
+    first = await pc.save_snapshot_activity({**payload, "hotel_search": "four-nights"})
+    same = await pc.save_snapshot_activity({**payload, "hotel_search": "four-nights"})
+    edited = await pc.save_snapshot_activity({**payload, "hotel_search": "three-nights"})
+    assert same == first and edited != first
+    [snapshot] = await _rows(worker_db, PriceSnapshot, id=uuid.UUID(edited))
+    assert snapshot.raw_data["hotels"]["search"] == "three-nights"

@@ -85,7 +85,15 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
-from app.services.insights import hotel_source, priced_nights
+from app.services.hotel_search import (
+    asked_other_hotels,
+    awaits_hotel_check,
+    current_prices,
+    hotel_check_state,
+    hotel_prefs_by_trip,
+    hotel_search_key,
+)
+from app.services.insights import hotel_source
 from app.services.insights_loader import insight_cards
 from app.services.leg_boards import TicketView, load_ticket_view, recently_changed
 from app.services.offers import (  # noqa: F401 - private names re-exported for tests/test_trips.py
@@ -118,7 +126,6 @@ from app.services.trip_legs import (
     ensure_trip_legs,
     is_plain,
     load_live,
-    stay_dates,
     summary_leg_specs,
     sync_legs,
     ticket_kind,
@@ -203,10 +210,9 @@ def _build_trip_response(
     exclusions: Exclusions = EMPTY_EXCLUSIONS,
     legs: Sequence[TripLeg] = (),
     alert_rule: NotificationRule | None = None,
+    hotel_prefs: TripHotelPrefs | None = None,
 ) -> TripResponse:
-    flight_price, hotel_price, total_price = (
-        snapshot_prices(snapshot, exclusions) if snapshot else (None, None, None)
-    )
+    flight_price, hotel_price, total_price = current_prices(trip, snapshot, exclusions, hotel_prefs)
     return TripResponse(
         id=trip.id,
         name=trip.name,
@@ -240,7 +246,7 @@ def _build_trip_detail(
 ) -> TripDetail:
     alert = effective_alert(notification_rule, trip, exclusions.bought)
     return TripDetail(
-        **_build_trip_response(trip, snapshot, exclusions, legs, notification_rule).model_dump(),
+        **_build_trip_response(trip, snapshot, exclusions, legs, notification_rule, hotel_prefs).model_dump(),
         is_round_trip=trip.is_round_trip,
         adults=trip.adults,
         flight_prefs=_flight_prefs_to_schema(flight_prefs),
@@ -270,6 +276,10 @@ async def _alert_rules(db: AsyncSession, trip_ids: list[uuid.UUID]) -> dict[uuid
 
 
 def _hotel_open(detail: TripDetail) -> bool:
+    """``tracks_priceable_hotel``, from the response."""
+    prefs = detail.hotel_prefs
+    if not detail.track_hotels or prefs is None or (prefs.check_out or detail.return_date) is None:
+        return False
     return not any(purchase.kind == "hotel" for purchase in detail.purchases)
 
 
@@ -286,8 +296,8 @@ def _total_current_flights(detail: TripDetail, newest_key: str | None) -> None:
     if not checking and newest_key == detail.flight_basis_key:
         return
     detail.current_flight_price = sum(prices, Decimal(0))
-    if detail.picked_hotel is not None and detail.current_hotel_price is None and _hotel_open(detail):
-        return  # The picked hotel is not in the newest check: no total.
+    if _hotel_open(detail) and detail.current_hotel_price is None:
+        return  # The flights alone are not the trip's price (see ``current_prices``).
     detail.total_price = detail.current_flight_price + (detail.current_hotel_price or Decimal(0))
 
 
@@ -470,12 +480,19 @@ async def list_trips(
         stmt = stmt.where(Trip.status == status_filter)
 
     rows = (await db.execute(stmt)).all()
-    exclusions = await load_exclusions(db, [trip.id for trip, _ in rows])
+    trip_ids = [trip.id for trip, _ in rows]
+    exclusions = await load_exclusions(db, trip_ids)
     shapes = await _load_shapes(db, [trip for trip, _ in rows])
-    rules = await _alert_rules(db, [trip.id for trip, _ in rows])
+    rules = await _alert_rules(db, trip_ids)
+    hotel_prefs = await hotel_prefs_by_trip(db, trip_ids)
     trips = [
         _build_trip_response(
-            trip, snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS), shapes[trip.id].legs, rules.get(trip.id)
+            trip,
+            snapshot,
+            exclusions.get(trip.id, EMPTY_EXCLUSIONS),
+            shapes[trip.id].legs,
+            rules.get(trip.id),
+            hotel_prefs.get(trip.id),
         )
         for trip, snapshot in rows
     ]
@@ -674,11 +691,29 @@ def _flight_search_fields(trip: Trip) -> tuple:
     return (trip.origin_airport, trip.destination_code, trip.depart_date, trip.return_date, trip.is_round_trip)
 
 
-async def _hotel_city(db: AsyncSession, trip_id: uuid.UUID) -> str | None:
-    city = (
-        await db.execute(select(TripHotelPrefs.city).where(TripHotelPrefs.trip_id == trip_id))
-    ).scalars().first()
-    return city or None
+async def _hotel_search_changed(
+    db: AsyncSession, trip: Trip, hotel_prefs: TripHotelPrefs | None, before: str | None
+) -> bool:
+    """Whether an edit asks for other hotels, or for hotels again. A bought hotel is not asked about."""
+    if not trip.track_hotels or hotel_search_key(trip, hotel_prefs) == before:
+        return False
+    return (await load_trip_exclusions(db, trip.id)).bought_kind("hotel") is None
+
+
+async def _apply_recheck_changes(
+    db: AsyncSession,
+    trip: Trip,
+    changed_positions: frozenset[int],
+    refared: bool,
+    rehotel: bool,
+) -> bool:
+    """Clear stale alert state for changed search inputs and return whether a recheck is needed."""
+    if refared or rehotel:
+        await clear_alert_marker(db, trip.id)
+    if rehotel:
+        await _drain_pending_alerts(db, trip.id, "hotel")
+        trip.updated_at = datetime.now(UTC)  # The settings are another row; ``hotel_check_state`` counts from here.
+    return bool(changed_positions) or refared or rehotel
 
 
 def _search_changed_kinds(
@@ -793,7 +828,11 @@ async def update_trip(
     await _refuse_multi_city_when_off(db, specs)
 
     flight_fields_before = _flight_search_fields(trip)
-    hotel_city_before = await _hotel_city(db, trip.id)
+    hotel_prefs_before = (
+        await db.execute(select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip.id))
+    ).scalars().first()
+    hotel_city_before = (hotel_prefs_before.city if hotel_prefs_before else None) or None
+    hotel_search_before = hotel_search_key(trip, hotel_prefs_before) if trip.track_hotels else None
     fare_settings_before = await _fare_settings(db, trip.id)
 
     await _apply_trip_fields(db, trip, payload, specs)
@@ -809,8 +848,8 @@ async def update_trip(
     )
     changed_positions = legs_synced.changed_positions
     refared = trip.track_flights and await _fare_settings(db, trip.id) != fare_settings_before
-    if refared:
-        await clear_alert_marker(db, trip.id)
+    rehotel = await _hotel_search_changed(db, trip, hotel_prefs_row, hotel_search_before)
+    needs_recheck = await _apply_recheck_changes(db, trip, changed_positions, refared, rehotel)
 
     try:
         await db.commit()
@@ -819,7 +858,7 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
-    if (changed_positions or refared) and await accounts.may_start_check(db, trip.user_id):
+    if needs_recheck and trip.status in accounts.CHECKED and await accounts.may_start_check(db, trip.user_id):
         await _start_check_quietly(trip.id)
     if cleared_kinds:
         logger.info(
@@ -970,21 +1009,30 @@ def _price_for_current_picks(history: list[PriceSnapshotResponse], view: TicketV
             item.total_price = None if unlisted else fare + (item.hotel_price or Decimal(0))
 
 
-def _drop_other_nights(
+def _drop_other_hotels(
     history: list[PriceSnapshotResponse],
     snapshots: Sequence[PriceSnapshot],
     trip: Trip,
-    stay: tuple,
+    hotel_prefs: TripHotelPrefs | None,
+    *,
+    keep_newest_legacy_source: bool = False,
+    hotel_stale: bool = False,
 ) -> None:
-    """Leave out the hotels of earlier checks that priced other nights, or are older than SearchApi's prices.
+    """Leave out the hotels of checks that asked for others, and of checks before SearchApi.
 
-    The clients follow the chosen hotel through these lists for the verdict and
-    the trend, where another stay's price would read as a price move. The
-    check's prices stay: the charts count a missing hotel as $0. ``history``
-    and ``snapshots`` line up and don't include the newest check.
+    A price for other nights, on any check, would be divided by the trip's nights
+    of now; one for another city or room would read as a price move. Read newest
+    first, the first such check ends the run (as in ``insights.current_run``), so
+    clients can't fall back to an older check behind it. The newest check may
+    predate SearchApi: its hotels are all there is to show. The checks' prices
+    stay: the charts count a missing hotel as $0.
     """
-    for item, snapshot in zip(history, snapshots, strict=True):
-        if priced_nights(snapshot.raw_data, trip) != stay or hotel_source(snapshot.raw_data) != SEARCHAPI:
+    search_ended = hotel_stale
+    for index, (item, snapshot) in enumerate(zip(history, snapshots, strict=True)):
+        if asked_other_hotels(snapshot.raw_data, trip, hotel_prefs):
+            search_ended = True
+        old_source = not (keep_newest_legacy_source and index == 0) and hotel_source(snapshot.raw_data) != SEARCHAPI
+        if search_ended or old_source:
             item.hotel_offers = []
 
 
@@ -995,15 +1043,20 @@ async def trip_detail_response(
     trip_id = trip.id
     shape = (await _load_shapes(db, [trip]))[trip_id]
     flag_on = await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS)
-    # Asked before the snapshots are read: a check that has ended by now has saved its own.
-    waiting = flag_on and recently_changed(shape, datetime.now(UTC))
-    check_running = await price_check_running(trip_id) if waiting else None
     flight_prefs = (
         await db.execute(select(TripFlightPrefs).where(TripFlightPrefs.trip_id == trip_id))
     ).scalars().first()
     hotel_prefs = (
         await db.execute(select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip_id))
     ).scalars().first()
+    excluded_rows = await _excluded_offer_rows(db, trip_id)
+    purchase_rows = await _purchase_rows(db, trip_id)
+    exclusions = exclusions_from_rows(excluded_rows, purchase_rows, hotel_prefs if trip.track_hotels else None)
+    # Asked before the snapshots are read: a check that has ended by now has saved its own.
+    waiting = (flag_on and recently_changed(shape, datetime.now(UTC))) or awaits_hotel_check(
+        trip, await _get_latest_snapshot(db, trip_id), exclusions, hotel_prefs
+    )
+    check_running = await price_check_running(trip_id) if waiting else None
     notification_rule = (
         await db.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))
     ).scalars().first()
@@ -1023,9 +1076,6 @@ async def trip_detail_response(
         )
     ).scalars().all()
 
-    excluded_rows = await _excluded_offer_rows(db, trip_id)
-    purchase_rows = await _purchase_rows(db, trip_id)
-    exclusions = exclusions_from_rows(excluded_rows, purchase_rows, hotel_prefs if trip.track_hotels else None)
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
     view = await load_ticket_view(
         db, trip, shape, flag_on=flag_on, now=datetime.now(UTC), check_running=check_running
@@ -1046,6 +1096,9 @@ async def trip_detail_response(
     detail.verdict = card.verdict
     detail.legs = view.legs
     detail.tickets = view.tickets
+    hotel_stale = awaits_hotel_check(trip, latest_snapshot, exclusions, hotel_prefs)
+    if hotel_stale:
+        detail.hotel_check = hotel_check_state(trip, check_running, datetime.now(UTC))
     if trip.track_flights and not exclusions.bought_kind("flight"):
         _total_current_flights(detail, latest_snapshot.flight_basis_key if latest_snapshot else None)
     detail.flight_basis_key = view.flight_basis_key
@@ -1056,9 +1109,14 @@ async def trip_detail_response(
     detail.flights_paused = multi_city and not flag_on
     detail.last_flight_price, detail.last_flight_price_at = await _last_flight_price(db, trip_id)
     history = [_snapshot_to_response(snapshot, exclusions) for snapshot in snapshots]
-    # Only the first page starts with the newest check.
-    earlier = 1 if page == 1 else 0
-    _drop_other_nights(history[earlier:], snapshots[earlier:], trip, stay_dates(trip, hotel_prefs))
+    _drop_other_hotels(
+        history,
+        snapshots,
+        trip,
+        hotel_prefs,
+        keep_newest_legacy_source=(page == 1),
+        hotel_stale=hotel_stale,
+    )
     _price_for_current_picks(history, view, exclusions)
     if multi_city:
         # Builds that predate legs would show these as round-trip fares.
@@ -1137,7 +1195,12 @@ async def update_trip_status(
     latest_snapshot = await _get_latest_snapshot(db, trip_id)
     exclusions = await load_trip_exclusions(db, trip_id)
     rules = await _alert_rules(db, [trip.id])
-    return APIResponse(data=_build_trip_response(trip, latest_snapshot, exclusions, alert_rule=rules.get(trip.id)))
+    hotel_prefs = (await hotel_prefs_by_trip(db, [trip.id])).get(trip.id)
+    return APIResponse(
+        data=_build_trip_response(
+            trip, latest_snapshot, exclusions, alert_rule=rules.get(trip.id), hotel_prefs=hotel_prefs
+        )
+    )
 
 
 @router.post("/v1/trips/{trip_id}/refresh", response_model=APIResponse[RefreshStartResponse])

@@ -295,8 +295,8 @@ async def test_cold_load_reads_every_raw_data_once_in_one_query(test_session, re
     key = CacheKeys.insights_memo(str(maui.id), removed_digest(await _excl(test_session, maui)))
     assert len(redis.hashes[key]) == 3
     assert redis.ttls[key] == int(MEMO_TTL.total_seconds())
-    # origin, destination, depart, return, check-in, check-out (no hotel search URL here), hotel source
-    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()},,,|") for v in redis.hashes[key].values())
+    # origin, destination, depart, return, check-in, check-out (no hotel search URL here), hotel source, hotel search
+    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()},,,,|") for v in redis.hashes[key].values())
 
 
 async def _excl(session, trip):
@@ -974,6 +974,46 @@ async def test_a_stay_edit_starts_the_hotel_side_at_the_new_stay(test_session, r
     assert c.flights.counted_days == 4
 
 
+async def test_a_stay_edit_clears_stale_cheapest_now_until_the_new_stay_is_checked(test_session, redis):
+    from app.models.trip_prefs import TripHotelPrefs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    test_session.add(TripHotelPrefs(trip_id=trip.id, city="Honolulu", check_in=date(2027, 3, 2), check_out=RETURN))
+    await test_session.commit()
+
+    snapshot = await snap(test_session, trip, NOW - timedelta(hours=1), flight=615, hotel=205)
+    snapshot.raw_data = {
+        **snapshot.raw_data,
+        "hotels": {
+            "provider": "searchapi",
+            "check_in": "2027-03-01",
+            "check_out": RETURN.isoformat(),
+            "data": [],
+        },
+    }
+    await test_session.commit()
+
+    c = card(await build(test_session, me), trip)
+
+    assert c.cheapest_now is None
+    assert c.headline == "No prices yet"
+    assert c.flights.current == D(615)
+    assert c.hotels.current is None
+    assert c.verdict.current is None
+    assert c.verdict.line == "Waiting for the next check"
+
+    # Even if the old-stay snapshot had no hotel price, the headline/verdict must not show a stale missing note.
+    snapshot.hotel_price = None
+    snapshot.total_price = D(615)
+    await test_session.commit()
+    redis.values.clear()
+    c_missing_old = card(await build(test_session, me), trip)
+    assert c_missing_old.cheapest_now is None
+    assert c_missing_old.headline == "No prices yet"
+    assert c_missing_old.verdict.line == "Waiting for the next check"
+
+
 async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
     from app.models.snapshot_ticket import SnapshotTicketFares
     from app.services.ticket_fares import search_digest, ticket_search
@@ -1158,3 +1198,43 @@ async def test_a_paused_multi_city_flight_leaves_the_hotel_to_be_judged(test_ses
 
     verdict = card(await build(test_session, me), trip).verdict
     assert (verdict.chip, verdict.line, verdict.current) == ("Buy now", "Lowest in 14 days", D(200))
+
+
+async def test_a_city_edit_waits_for_a_check_of_the_new_city(test_session, redis):
+    """The nights match, so only the saved question tells the two cities apart, also once memoized."""
+    from app.models.trip_prefs import TripHotelPrefs
+    from app.services.hotel_search import hotel_search_key
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    prefs = TripHotelPrefs(trip_id=trip.id, city="Honolulu")
+    test_session.add(prefs)
+    await test_session.commit()
+    snapshot = await snap(test_session, trip, NOW - timedelta(hours=1), flight=615, hotel=205)
+    snapshot.raw_data = {
+        **snapshot.raw_data,
+        "hotels": {"provider": "searchapi", "search": hotel_search_key(trip, prefs), "data": []},
+    }
+    await test_session.commit()
+    assert card(await build(test_session, me), trip).cheapest_now == D(820)
+
+    prefs.city = "Kailua"
+    await test_session.commit()
+
+    c = card(await build(test_session, me), trip)
+    assert c.cheapest_now is None and c.hotels.current is None
+    assert c.verdict.line == "Waiting for the next check"
+
+
+async def test_a_failed_check_of_another_search_does_not_speak_for_the_edited_hotel(test_session, redis):
+    from app.models.trip_prefs import TripHotelPrefs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    test_session.add(TripHotelPrefs(trip_id=trip.id, city="Kailua"))
+    await test_session.commit()
+    snapshot = await snap(test_session, trip, NOW - timedelta(hours=1), flight=615, hotel=None)
+    snapshot.raw_data = {**snapshot.raw_data, "hotels": {"status": "error", "search": "another", "data": []}}
+    await test_session.commit()
+
+    assert card(await build(test_session, me), trip).verdict.line == "Waiting for the next check"
