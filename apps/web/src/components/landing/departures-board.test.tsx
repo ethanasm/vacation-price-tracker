@@ -70,26 +70,15 @@ describe("DeparturesBoard", () => {
     expect(screen.getByText("Alert sent")).toBeInTheDocument();
   });
 
-  it("stops while paused and carries on after", () => {
+  it("plays once, then stays on the drop", () => {
     const { container } = render(<DeparturesBoard />);
-    act(() => screen.getByRole("button", { name: "Pause the example board" }).click());
-    advance(20_000);
+    advance(1800 + 3200 * 3 + 2000);
     expect(rows(container)).toEqual(LAST_DAY);
+    expect(jest.getTimerCount()).toBe(0);
 
-    act(() => screen.getByRole("button", { name: "Play the example board" }).click());
-    advance(1800);
-    advance(2000);
-    expect(rows(container)?.[4]).toBe("WAIT   ");
-  });
-
-  it("finishes the change it is in when paused halfway through it", () => {
-    const { container } = render(<DeparturesBoard />);
-    advance(2100);
-    expect(rows(container)).not.toEqual([" DEC  8", " $1,720", " $1,976", " $3,696", "WAIT   "]);
-    act(() => screen.getByRole("button", { name: "Pause the example board" }).click());
-    advance(20_000);
-    expect(rows(container)).toEqual([" DEC  8", " $1,720", " $1,976", " $3,696", "WAIT   "]);
-    expect(verdictTones(container)).toEqual(["wait"]);
+    advance(60_000);
+    expect(rows(container)).toEqual(LAST_DAY);
+    expect(screen.getByText("Alert sent")).toBeInTheDocument();
   });
 
   it("stays on the finished board with reduced motion, also when it comes on halfway", () => {
@@ -104,7 +93,6 @@ describe("DeparturesBoard", () => {
     });
     advance(20_000);
     expect(rows(container)).toEqual(LAST_DAY);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("keeps every example total equal to its flights plus hotel", () => {
