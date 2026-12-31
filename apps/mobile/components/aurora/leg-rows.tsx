@@ -1,7 +1,7 @@
 import React from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArrowRight, ChevronDown } from '@/lib/icons';
-import { useTheme } from '@/lib/theme';
+import { displayLineHeight, useTheme } from '@/lib/theme';
 import { useLargeText } from '@/lib/layout/text-size';
 import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
 import { formatShortDate } from '@/lib/pair-verdict';
@@ -533,7 +533,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   main: { flex: 1, gap: 2 },
   codes: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  code: { fontSize: 22, lineHeight: 27, letterSpacing: -0.2 },
+  code: { fontSize: 22, lineHeight: displayLineHeight(22), letterSpacing: -0.2 },
   when: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   optionLogo: { width: 52 },
   ticket: { flexDirection: 'row', alignItems: 'baseline', gap: 16, paddingHorizontal: 2 },

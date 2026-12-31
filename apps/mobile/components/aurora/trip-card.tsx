@@ -5,7 +5,7 @@ import { StatusChip, type ChipKind } from './status-chip';
 import { Button } from './button';
 import { Pictogram } from './pictogram';
 import { TripVerdict } from './trip-verdict';
-import { useTheme } from '@/lib/theme';
+import { displayLineHeight, useTheme } from '@/lib/theme';
 import { useLargeText } from '@/lib/layout/text-size';
 import { alertListLine, alertPrices } from '@/lib/alert-line';
 import { formatMoneyString, isRefreshStale, parsePrice } from '@/lib/aurora';
@@ -244,7 +244,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     columnGap: 12,
   },
-  codes: { fontSize: 24, lineHeight: 27, letterSpacing: -0.24 },
+  codes: { fontSize: 24, lineHeight: displayLineHeight(24), letterSpacing: -0.24 },
   // Shrinks (and wraps) so a long multi-city chain can't push the total off the card.
   codesLine: { flexShrink: 1, minWidth: 150 },
   main: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, rowGap: 6 },

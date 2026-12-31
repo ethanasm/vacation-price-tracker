@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, View, Text, StyleSheet } from 'react-native';
 import { RotateCw } from '@/lib/icons';
-import { useTheme } from '@/lib/theme';
+import { displayLineHeight, useTheme } from '@/lib/theme';
 import { firstCheckCopy } from '@/lib/first-check';
 import { Button } from './button';
 
@@ -55,7 +55,7 @@ export function FirstCheckPanel({
 const styles = StyleSheet.create({
   panel: { padding: 20 },
   spinner: { alignSelf: 'flex-start', marginBottom: 14 },
-  title: { fontSize: 26, lineHeight: 31, marginBottom: 8 },
+  title: { fontSize: 26, lineHeight: displayLineHeight(26), marginBottom: 8 },
   line: { fontSize: 15.5, lineHeight: 22, marginTop: 4 },
   retry: { marginTop: 18, alignSelf: 'flex-start' },
 });
