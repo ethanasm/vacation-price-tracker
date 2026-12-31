@@ -651,3 +651,16 @@ test('airline text that fits no one airline stops the save, only while flights a
   assert.equal(error({ airlineText: ' ' }), undefined);
   assert.equal(error({ airlineText: 'aegean', flightEnabled: false }), undefined);
 });
+
+test('a round trip or one-way needs two different airports', () => {
+  for (const isRoundTrip of [true, false]) {
+    const values = {
+      name: 'Maui', origin: 'SFO', destination: ' sfo', isRoundTrip, departDate: '2027-05-04', returnDate: '2027-05-10',
+      flightEnabled: true, hotelEnabled: false, hotelCity: '',
+    };
+    const errors = validateTripFormFields(values, '2027-05-01');
+    assert.equal(errors.origin, undefined);
+    assert.equal(errors.destination, 'Pick two different airports');
+    assert.equal(validateTripFormFields({ ...values, destination: 'OGG' }, '2027-05-01').destination, undefined);
+  }
+});

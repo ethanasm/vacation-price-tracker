@@ -90,14 +90,19 @@ function dayOnly(date: Date): number {
   return copy.getTime();
 }
 
+const SAME_AIRPORT = "Pick two different airports";
 export const LEG_BEFORE_ABOVE = "This flight is before the one above it";
+
+function sameAirport(origin: string, destination: string): boolean {
+  return origin.trim().toUpperCase() === destination.trim().toUpperCase();
+}
 
 /** One Multi-city row's first problem, or undefined. */
 export function validateLeg(leg: TripFormLeg, previous?: TripFormLeg): string | undefined {
   const airportError = validateAirportCode(leg.origin) ?? validateAirportCode(leg.destination);
   if (airportError) return airportError;
-  if (leg.origin.trim().toUpperCase() === leg.destination.trim().toUpperCase()) {
-    return "Pick two different airports";
+  if (sameAirport(leg.origin, leg.destination)) {
+    return SAME_AIRPORT;
   }
   const dateError = validateDepartDate(leg.date);
   if (dateError) return dateError;
@@ -160,6 +165,7 @@ export function validateTripForm(data: TripFormData): TripFormErrors {
 
     const destinationError = validateAirportCode(data.destinationCode);
     if (destinationError) errors.destinationCode = destinationError;
+    else if (sameAirport(data.originAirport, data.destinationCode)) errors.destinationCode = SAME_AIRPORT;
 
     const departError = validateDepartDate(data.departDate);
     if (departError) errors.departDate = departError;
