@@ -292,6 +292,7 @@ export function LegRows({
         const detail = detailParts(leg, state);
         const price = !flightsBought && priceOnRow(ticket) ? priceText(ticketPriceShown(ticket, [state]), ticket?.price) : null;
         const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatMoneyString) : null;
+        const priceLine = price ? <Text style={[styles.body, price === 'Pricing' ? muted : strong]}>{price}</Text> : null;
         const canOpen = state !== 'bought';
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -334,6 +335,8 @@ export function LegRows({
                   <ArrowRight size={16} strokeWidth={3} color={c.ink} />
                   <Text style={[styles.code, { color: c.ink, fontFamily: tokens.font[900] }]}>{leg.destination}</Text>
                 </View>
+                {/* Beside large codes the price would leave them no room. */}
+                {largeText ? priceLine : null}
                 <Text testID={`leg-flight-${leg.position}`} style={[styles.small, muted]}>
                   <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{summary}</Text>
                   {detail.map((part) => `, ${keepWhole(part)}`).join('')}
@@ -344,7 +347,7 @@ export function LegRows({
                   </Text>
                 ) : null}
               </View>
-              {price ? <Text style={[styles.body, price === 'Pricing' ? muted : strong]}>{price}</Text> : null}
+              {largeText ? null : priceLine}
               {canOpen ? (
                 <View style={open ? styles.flip : null}>
                   <ChevronDown size={20} color={open ? c.ink : c.muted} />

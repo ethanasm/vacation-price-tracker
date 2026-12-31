@@ -70,8 +70,8 @@ it('puts a field button under the field at the accessibility text sizes', () => 
     for (let node = render(field, scale).root.findByType('button').parent; node; node = node.parent) {
       if (typeof node.type === 'string') holders.push(node);
     }
-    return styleOf(holders[1]);
+    return [styleOf(holders[1]).flexDirection, styleOf(holders[1].findByType('rn-textinput')).flex];
   };
-  assert.equal(rowOf(1).flexDirection, 'row');
-  assert.equal(rowOf(2).flexDirection, undefined);
+  assert.deepEqual(rowOf(1), ['row', 1]);
+  assert.deepEqual(rowOf(2), [undefined, undefined]);
 });

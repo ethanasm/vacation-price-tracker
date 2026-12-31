@@ -17,7 +17,6 @@
  * Check-in and Check-out. Every save sends the flights as `legs`
  * (lib/trip-edit's buildTripUpdate).
  */
-import { ButtonRow } from '@/components/aurora/button-row';
 import React from 'react';
 import {
   View,
@@ -83,6 +82,7 @@ import {
   type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
+import { ButtonRow } from '@/components/aurora/button-row';
 import { AuroraCard, Button, SegmentedControl, SignBand } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';

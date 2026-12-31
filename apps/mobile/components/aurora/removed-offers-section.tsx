@@ -3,6 +3,7 @@ import { Text, View, StyleSheet } from 'react-native';
 import { Hotel, Plane, Undo2 } from '@/lib/icons';
 import { AuroraCard } from './aurora-card';
 import { Button } from './button';
+import { useLargeText } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import type { ExcludedOffer } from '@/lib/api/client';
 import type { RemovedOfferGroup } from '@/lib/removed-offers';
@@ -29,6 +30,7 @@ export function RemovedOffersSection({
   onRestore: (offer: ExcludedOffer) => void;
 }): React.JSX.Element {
   const { tokens } = useTheme();
+  const largeText = useLargeText();
   const c = tokens.color;
 
   return (
@@ -56,9 +58,12 @@ export function RemovedOffersSection({
               {offers.map((offer, i) => (
                 <View
                   key={offer.id}
-                  style={[styles.row, i > 0 ? { borderTopWidth: 2, borderTopColor: c.bg } : null]}
+                  style={[styles.row, largeText ? styles.stack : null, i > 0 ? { borderTopWidth: 2, borderTopColor: c.bg } : null]}
                 >
-                  <Text numberOfLines={2} style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>
+                  <Text
+                    numberOfLines={largeText ? undefined : 2}
+                    style={[styles.label, largeText ? null : styles.fill, { color: c.ink, fontFamily: tokens.font[700] }]}
+                  >
                     {offer.label}
                   </Text>
                   <Button
@@ -88,5 +93,8 @@ const styles = StyleSheet.create({
   groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   groupTitle: { fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 },
-  label: { flex: 1, minWidth: 0, fontSize: 15 },
+  // Beside large text the button would leave the label no room.
+  stack: { flexDirection: 'column', alignItems: 'stretch' },
+  fill: { flex: 1, minWidth: 0 },
+  label: { fontSize: 15 },
 });

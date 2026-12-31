@@ -17,6 +17,7 @@ import {
   unpaidStore,
   type Plan,
 } from '@/lib/plan';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { useFreshPlanOnReturn } from '@/lib/use-app-return';
 import { AuroraCard, Button, Pictogram } from './aurora';
@@ -116,10 +117,12 @@ export function SubscriptionCard(): React.JSX.Element | null {
         <Pictogram icon={CreditCard} size="sm" />
         <Text
           accessibilityRole="header"
+          maxFontSizeMultiplier={MAX_TEXT_SCALE.section}
           style={{
             color: c.ink,
             fontFamily: tokens.font[tokens.type.sectionTitle.weight],
             fontSize: tokens.type.sectionTitle.fontSize,
+            flexShrink: 1,
           }}
         >
           Subscription

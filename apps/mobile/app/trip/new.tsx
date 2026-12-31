@@ -26,7 +26,6 @@
  * already said and hands the trip back to the chat instead of creating it.
  * The assistant can't make a multi-city trip, so that type is not offered.
  */
-import { ButtonRow } from '@/components/aurora/button-row';
 import React from 'react';
 import { View, Text, ScrollView, type ScrollViewInstance, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -68,6 +67,7 @@ import {
   type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
+import { ButtonRow } from '@/components/aurora/button-row';
 import { AuroraCard, Button, SegmentedControl, SignBand } from '@/components/aurora';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
