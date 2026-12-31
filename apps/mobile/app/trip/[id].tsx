@@ -534,7 +534,8 @@ function TripDetailBody({
       ? (parsePrice(selectedFlight.price) ?? 0)
       : 0;
   // A hotel offer's price is the whole stay; the per-night figure is derived.
-  const hotelPrice = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : null;
+  const parsedHotelPrice = selectedHotel ? parsePrice(selectedHotel.price) : null;
+  const hotelPrice = parsedHotelPrice !== null ? Math.round(parsedHotelPrice) : null;
   const hotelTotal = hotelPrice ?? 0;
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);
@@ -965,27 +966,35 @@ function TripDetailBody({
         </View>
       ) : null}
 
-      {listedHotels.length > 0 ? (
+      {trackHotels && !nothingLeft && (listedHotels.length > 0 || !awaitingInitialFetch) ? (
         <View style={[styles.section, listedFlights.length > 0 || showLegs || flightsPaused ? styles.sectionNext : null]}>
           {sectionHead('Hotels', listedHotels.length)}
-          {visibleHotels.map((ho) => (
-            <HotelRow
-              key={ho.id}
-              offer={ho}
-              nights={nights}
-              picked={pickedHotel !== null && ho.stable_key === pickedHotel.key}
-              cheapest={ho.id === cheapestHotel(hotels)?.id}
-              picking={hotelPick.isPending}
-              expanded={sel.expandedHotelId === ho.id}
-              onPick={() => pickHotel(ho)}
-              onToggleDetails={() => dispatch({ kind: 'hotel', id: ho.id })}
-              onRemove={onRemoveOffer('hotel', ho.stable_key)}
-              removing={removeOffer.isPending}
-            />
-          ))}
-          {listedHotels.length > MAX_VISIBLE && !showAllHotels ? (
-            <ShowMore count={listedHotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
-          ) : null}
+          {listedHotels.length > 0 ? (
+            <>
+              {visibleHotels.map((ho) => (
+                <HotelRow
+                  key={ho.id}
+                  offer={ho}
+                  nights={nights}
+                  picked={pickedHotel !== null && ho.stable_key === pickedHotel.key}
+                  cheapest={ho.id === cheapestHotel(hotels)?.id}
+                  picking={hotelPick.isPending}
+                  expanded={sel.expandedHotelId === ho.id}
+                  onPick={() => pickHotel(ho)}
+                  onToggleDetails={() => dispatch({ kind: 'hotel', id: ho.id })}
+                  onRemove={onRemoveOffer('hotel', ho.stable_key)}
+                  removing={removeOffer.isPending}
+                />
+              ))}
+              {listedHotels.length > MAX_VISIBLE && !showAllHotels ? (
+                <ShowMore count={listedHotels.length - MAX_VISIBLE} onPress={() => setShowAllHotels(true)} />
+              ) : null}
+            </>
+          ) : (
+            <Text style={[styles.emptyText, styles.emptyLine, { color: c.muted, fontFamily: tokens.font[600] }]}>
+              No hotel offers available
+            </Text>
+          )}
           {pickedHotel ? (
             <Pressable
               testID="hotel-track-cheapest"
@@ -1002,7 +1011,7 @@ function TripDetailBody({
         </View>
       ) : null}
 
-      {listedFlights.length === 0 && listedHotels.length === 0 && !showLegs && !flightsPaused ? (
+      {listedFlights.length === 0 && listedHotels.length === 0 && !showLegs && !flightsPaused && !(trackHotels && !nothingLeft && !awaitingInitialFetch) ? (
         awaitingInitialFetch ? (
           <View style={styles.emptyBox} testID="initial-fetch-indicator">
             <ActivityIndicator color={c.ink} />

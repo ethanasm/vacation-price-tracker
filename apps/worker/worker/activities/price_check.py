@@ -38,7 +38,7 @@ from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.accounts import allowance_of, load_account, uncovered_trips
-from app.services.insights import one_ticket_insights
+from app.services.insights import one_ticket_insights, recorded_stay
 from app.services.offers import hotel_name_key
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
@@ -829,8 +829,11 @@ async def _save_snapshot(payload: SaveSnapshotInput) -> str | None:
         )
         recent_snapshot = existing_result.scalars().first()
         basis_key = payload.get("flight_basis_key")
-        if recent_snapshot is not None and recent_snapshot.flight_basis_key != basis_key:
-            # Priced other flights (a pick changed mid-run): not a duplicate.
+        if recent_snapshot is not None and (
+            recent_snapshot.flight_basis_key != basis_key
+            or recorded_stay(recent_snapshot.raw_data) != recorded_stay(payload["raw_data"])
+        ):
+            # Priced other flights or another hotel stay: not a duplicate.
             recent_snapshot = None
 
         if recent_snapshot is not None and await _is_healthy_duplicate(session, recent_snapshot, payload):

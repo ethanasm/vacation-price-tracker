@@ -1099,6 +1099,17 @@ function HotelsList({
       <div className={styles.emptyChart}>
         <Pictogram icon={BedDouble} tone="mute" />
         <p>No hotel offers available</p>
+        {pickedHotelKey !== null && (
+          <button
+            type="button"
+            data-testid="hotel-track-cheapest"
+            disabled={isPicking}
+            className="mt-3 font-bold underline underline-offset-[3px]"
+            onClick={() => onPickHotel(null)}
+          >
+            Track the cheapest
+          </button>
+        )}
       </div>
     );
   }

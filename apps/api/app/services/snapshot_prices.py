@@ -19,8 +19,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 
 from app.models.price_snapshot import PriceSnapshot
+from app.models.trip import Trip
+from app.models.trip_prefs import TripHotelPrefs
 from app.schemas.trip import FlightOffer, HotelOffer
 from app.services.excluded_offers import Exclusions
+from app.services.insights import priced_nights
 from app.services.offer_prices import (
     coerce_positive_price,
     extract_price,
@@ -28,12 +31,15 @@ from app.services.offer_prices import (
     is_nightly_only_hotel,
 )
 from app.services.offers import parse_snapshot_offers
+from app.services.trip_legs import stay_dates
 
 # The per-item helpers live in offer_prices; they stay importable from here.
 __all__ = [
     "coerce_positive_price",
+    "current_snapshot_prices",
     "extract_price",
     "filter_offers",
+    "hotel_stay_is_stale",
     "hotel_stay_price",
     "is_nightly_only_hotel",
     "snapshot_hotel_items",
@@ -150,3 +156,33 @@ def snapshot_prices(
     if unlisted:
         return flight, None, None
     return flight, hotel, _total(flight, hotel)
+
+
+def hotel_stay_is_stale(
+    trip: Trip,
+    snapshot: PriceSnapshot | None,
+    exclusions: Exclusions,
+    hotel_prefs: TripHotelPrefs | None,
+) -> bool:
+    """Whether ``snapshot``'s hotel side does not match the stay ``trip`` tracks now."""
+    return (
+        snapshot is not None
+        and trip.track_hotels
+        and exclusions.bought_kind("hotel") is None
+        and priced_nights(snapshot.raw_data, trip) != stay_dates(trip, hotel_prefs)
+    )
+
+
+def current_snapshot_prices(
+    trip: Trip,
+    snapshot: PriceSnapshot | None,
+    exclusions: Exclusions,
+    hotel_prefs: TripHotelPrefs | None,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
+    """Current (flight, hotel, total) prices for ``trip``, clearing stale hotel and combined totals."""
+    if snapshot is None:
+        return None, None, None
+    flight_price, hotel_price, total_price = snapshot_prices(snapshot, exclusions)
+    if hotel_stay_is_stale(trip, snapshot, exclusions, hotel_prefs):
+        return flight_price, None, None
+    return flight_price, hotel_price, total_price

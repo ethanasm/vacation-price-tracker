@@ -997,10 +997,21 @@ async def test_a_stay_edit_clears_stale_cheapest_now_until_the_new_stay_is_check
     c = card(await build(test_session, me), trip)
 
     assert c.cheapest_now is None
+    assert c.headline == "No prices yet"
     assert c.flights.current == D(615)
     assert c.hotels.current is None
     assert c.verdict.current is None
     assert c.verdict.line == "Waiting for the next check"
+
+    # Even if the old-stay snapshot had no hotel price, the headline/verdict must not show a stale missing note.
+    snapshot.hotel_price = None
+    snapshot.total_price = D(615)
+    await test_session.commit()
+    redis.values.clear()
+    c_missing_old = card(await build(test_session, me), trip)
+    assert c_missing_old.cheapest_now is None
+    assert c_missing_old.headline == "No prices yet"
+    assert c_missing_old.verdict.line == "Waiting for the next check"
 
 
 async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):

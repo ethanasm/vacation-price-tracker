@@ -41,7 +41,7 @@ MEMO_TTL = timedelta(days=35)
 CARD_TTL = timedelta(hours=26)
 SUMMARY_TTL = timedelta(hours=48)
 FALLBACK_TTL = timedelta(minutes=15)
-INSIGHTS_VERSION = 7
+INSIGHTS_VERSION = 8
 
 # Summary.
 SUMMARY_TIMEOUT = timedelta(seconds=10)
@@ -155,13 +155,19 @@ def hotel_source(raw_data: object) -> str | None:
 
 
 def priced_nights(raw_data: object, trip: _TripShape) -> tuple[date | None, date | None]:
-    """``recorded_stay``, else the trip's flight dates.
+    """``recorded_stay``, else the trip's flight dates when hotels were priced.
 
-    The worker priced hotels for the flight dates, whatever the trip's hotel
-    dates were, until it recorded the stay (2026-12-29).
+    Snapshots where hotels were skipped or errored priced no stay at all.
+    Earlier snapshots that recorded no stay were priced for the flight dates
+    until the worker began stamping the stay (2026-12-29).
     """
     stay = recorded_stay(raw_data)
-    return stay if stay[0] is not None else (trip.depart_date, trip.return_date)
+    if stay[0] is not None:
+        return stay
+    hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
+    if isinstance(hotels, dict) and hotels.get("status") in ("skipped", "error"):
+        return None, None
+    return trip.depart_date, trip.return_date
 
 
 def _first_known(*values: Any) -> Any:

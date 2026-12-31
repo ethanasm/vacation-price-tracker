@@ -18,9 +18,7 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
 from app.routers.auth import UserResponse, get_current_user
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, Exclusions, load_exclusions
-from app.services.insights import priced_nights
-from app.services.snapshot_prices import snapshot_prices
-from app.services.trip_legs import stay_dates
+from app.services.snapshot_prices import hotel_stay_is_stale, snapshot_prices
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -93,11 +91,7 @@ async def _get_user_trips_with_snapshots(
         snapshot = await _get_latest_snapshot_for_trip(db, trip.id)
         if snapshot is not None and _should_include_snapshot(snapshot, since):
             trip_exclusions = exclusions.get(trip.id, EMPTY_EXCLUSIONS)
-            hotel_stale = (
-                trip.track_hotels
-                and trip_exclusions.bought_kind("hotel") is None
-                and priced_nights(snapshot.raw_data, trip) != stay_dates(trip, hotel_prefs.get(trip.id))
-            )
+            hotel_stale = hotel_stay_is_stale(trip, snapshot, trip_exclusions, hotel_prefs.get(trip.id))
             updates.append(_format_snapshot_update(trip, snapshot, trip_exclusions, hotel_stale=hotel_stale))
 
     return updates
