@@ -19,9 +19,13 @@ const api = {
   getInsights: async () => ({ trips: [] }),
 };
 RN.Alert = { alert: (title) => world.alerts.push(title) };
-RN.RefreshControl = (props) => React.createElement('refresh', props);
-RN.FlatList = ({ data, renderItem, refreshControl }) =>
-  React.createElement('list', null, refreshControl, data.map((item) => React.createElement(React.Fragment, { key: item.id }, renderItem({ item }))));
+RN.RefreshControl = function RefreshControl(props) {
+  return React.createElement('refresh', props);
+};
+RN.FlatList = function FlatList({ data, renderItem, refreshControl }) {
+  const rows = data.map((item) => React.createElement(React.Fragment, { key: item.id }, renderItem({ item })));
+  return React.createElement('list', null, refreshControl, rows);
+};
 const nothing = () => null;
 const STUBS = {
   'expo-router': { useRouter: () => ({ push() {} }) },
