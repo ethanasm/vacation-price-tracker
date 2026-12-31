@@ -1140,7 +1140,6 @@ const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expa
 /** A flat surface panel (wf.css `.panel`). `centered` fills the row it shares with a taller one, its content in the middle. */
 function Panel({ children, centered = false }: { children: React.ReactNode; centered?: boolean }): React.JSX.Element {
   const { tokens } = useTheme();
-  const largeText = useLargeText();
   return (
     <View
       style={[
@@ -1178,6 +1177,7 @@ function TripBand({
 }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
+  const largeText = useLargeText();
   const codes = tokens.type.routeCodesHeader;
   const codeSize = codes.byWidth?.[widthClass] ?? codes.fontSize;
   // A chain of legs reads left to right; the two-code band keeps its round-trip arrow.
