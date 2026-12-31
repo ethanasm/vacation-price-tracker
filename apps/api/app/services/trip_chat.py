@@ -80,7 +80,7 @@ def _side_facts(side: SideInsight) -> dict[str, Any]:
             f"{format_money(above)} above the lowest seen" if above > 0 else "this is the lowest seen"
         )
     facts["highest_seen"] = format_money(side.high)
-    facts["days_tracked"] = side.days_tracked
+    facts["days_with_a_price"] = side.counted_days
     if side.current is not None:
         facts["past_week"] = week_line("", side.points, side.current).removeprefix(": ")
     return facts
@@ -95,25 +95,45 @@ def _priced_sides(card: TripInsight) -> dict[str, SideInsight]:
     }
     if card.verdict is None or len(sides) < 2:
         return sides
+    # The total is priced only when every side it covers is. A total beside an unpriced
+    # side leaves that side out (flights not being checked), so it isn't the trip's.
+    if card.verdict.current is not None and any(side.current is None for side in sides.values()):
+        return sides
     return {"total": card.verdict, **sides}
 
 
-def price_facts(card: TripInsight) -> dict[str, Any]:
-    """A trip's prices and the advice its page shows, for the assistant's tools."""
+# What comparing trips needs. Ten trips with every fact don't fit in a tool result
+# (``CHAT_TOOL_RESULT_MAX_CHARS``), and the ones cut would be left out of the advice.
+_BRIEF = ("now", "lowest_seen", "past_week")
+
+
+def price_facts(card: TripInsight, *, brief: bool = False) -> dict[str, Any]:
+    """A trip's prices and the advice its page shows, for the assistant's tools.
+
+    ``brief`` keeps the total alone, or each side when there is no total.
+    """
     if card.verdict is None:
         return {"advice": f"{card.headline}. Nothing is left to track."}
-    return {
-        "advice": _advice(card.verdict),
-        "prices": {name: _side_facts(side) for name, side in _priced_sides(card).items()},
-    }
+    prices = {name: _side_facts(side) for name, side in _priced_sides(card).items()}
+    if brief:
+        prices = {
+            name: {key: facts[key] for key in _BRIEF if key in facts}
+            for name, facts in prices.items()
+            if name == "total" or "total" not in prices
+        }
+    return {"advice": _advice(card.verdict), "prices": prices}
 
 
 def daily_prices(card: TripInsight) -> list[str]:
     """Each day's lowest prices, newest first, one line a day: ``December 28: total $749``."""
     by_day: dict[date, list[str]] = {}
     for name, side in _priced_sides(card).items():
-        for point in side.points:
-            by_day.setdefault(point.day, []).append(f"{name} {format_money(Decimal(str(point.price)))}")
+        points = [(point.day, Decimal(str(point.price))) for point in side.points]
+        # A card draws no line through a single day, so it holds no points for it.
+        if not points and side.current is not None and side.last_priced_at is not None:
+            points = [(side.last_priced_at.date(), side.current)]
+        for day, price in points:
+            by_day.setdefault(day, []).append(f"{name} {format_money(price)}")
     return [f"{_day(day)}: {', '.join(by_day[day])}" for day in sorted(by_day, reverse=True)]
 
 

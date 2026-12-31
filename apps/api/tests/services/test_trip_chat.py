@@ -1,14 +1,19 @@
 """What the assistant is told about the trip a message was sent from."""
 
+import json
 from datetime import date
 from decimal import Decimal
 
 import pytest
+from app.core.config import settings
 from app.core.constants import TripStatus
 from app.models.trip_prefs import TripHotelPrefs
 from app.schemas.insights import SparkPoint
+from app.services import insights_loader
+from app.services.chat import trim_tool_result
 from app.services.insights_loader import insight_cards
 from app.services.trip_chat import daily_prices, price_facts, trip_focus, week_line
+from app.tools import ListTripsTool
 
 from tests.services.test_insights_loader import (  # noqa: F401  (redis is a fixture)
     NOW,
@@ -104,7 +109,7 @@ async def test_each_price_reaches_the_model_finished(test_session, redis):  # no
         "lowest_seen": "$4,622 on December 27",
         "now_against_lowest": "$65 above the lowest seen",
         "highest_seen": "$4,722",
-        "days_tracked": 10,
+        "days_with_a_price": 10,
         "past_week": "$4,712 on December 29, $4,687 on January 5 ($25 less)",
     }
     assert facts["prices"]["hotel"]["lowest_seen"] == "$605 on January 3"
@@ -141,3 +146,50 @@ async def test_a_trip_never_checked_has_no_prices(test_session, redis):  # noqa:
     [new] = await insight_cards(test_session, [trip], now=NOW)
     assert price_facts(new)["prices"]["total"] == {"now": None}
     assert daily_prices(new) == []
+
+
+async def test_one_day_of_prices_is_still_listed(test_session, redis):  # noqa: F811
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await daily(test_session, trip, [400], [200])
+    [first] = await insight_cards(test_session, [trip], now=NOW)
+    assert daily_prices(first) == ["January 5: total $600, flights $400, hotel $200"]
+
+
+async def test_days_without_a_price_are_not_counted(test_session, redis):  # noqa: F811
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await daily(test_session, trip, [400, None, None, 390], [200] * 4)
+    [gaps] = await insight_cards(test_session, [trip], now=NOW)
+    facts = price_facts(gaps)
+    assert facts["prices"]["total"]["days_with_a_price"] == 2
+    assert "only 2 days tracked" in facts["advice"]
+
+
+async def test_a_total_without_the_flights_is_not_called_the_total(test_session, redis, monkeypatch):  # noqa: F811
+    """With multi-city pricing off, such a trip's flights aren't checked and its verdict is the hotel's."""
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await daily(test_session, trip, [None, None], [200, 190])
+
+    async def paused(_session, trips):
+        return {}, frozenset(trip.id for trip in trips)
+
+    monkeypatch.setattr(insights_loader, "_current_shapes", paused)
+    [found] = await insight_cards(test_session, [trip], now=NOW)
+    for facts in (price_facts(found), price_facts(found, brief=True)):
+        assert list(facts["prices"]) == ["flights", "hotel"]
+        assert facts["prices"]["flights"]["now"] is None
+        assert facts["prices"]["hotel"]["now"] == "$190"
+
+
+async def test_every_trip_a_user_can_have_reaches_the_model(test_session, redis):  # noqa: F811
+    """A list too long for the model is cut, and the advice would then skip those trips."""
+    me = await make_user(test_session)
+    for number in range(settings.max_trips_per_user):
+        trip = await make_trip(test_session, me, f"A fairly long trip name, number {number}")
+        await daily(test_session, trip, [4000 + 10 * day for day in range(16)], [1622] * 16, route=ROUTE_LOW)
+    result = await ListTripsTool().execute({}, str(me.id), test_session)
+    seen = json.loads(trim_tool_result(result.data, settings.chat_tool_result_max_chars))
+    assert [trip["id"] for trip in seen["trips"]] == [trip["id"] for trip in result.data["trips"]]
+    assert len(seen["trips"]) == settings.max_trips_per_user

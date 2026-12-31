@@ -13,7 +13,7 @@ from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
 from app.services.insights_loader import insight_cards
 from app.services.purchases import has_side_to_track, purchase_facts
 from app.services.trip_chat import price_facts
-from app.services.trip_legs import leg_facts, load_live, route_text
+from app.services.trip_legs import load_live, route_text
 from app.tools.base import BaseTool
 
 
@@ -27,7 +27,8 @@ class ListTripsTool(BaseTool):
     description = (
         "List all vacation trips being tracked for the current user. "
         "Returns trip names, routes, dates, status, and for each the current price, its lowest, its change "
-        "over the past week, the advice the trip page shows, and the flights or hotel the  user already bought (a bought side is no longer tracked or priced)."
+        "over the past week, the advice the trip page shows, and the flights or hotel "
+        "the  user already bought (a bought side is no longer tracked or priced)."
     )
 
     async def execute(
@@ -70,14 +71,12 @@ class ListTripsTool(BaseTool):
                     "id": str(trip.id),
                     "name": trip.name,
                     "route": route_text(trip, shapes.get(trip.id)),
-                    "dates": f"{trip.depart_date} - {trip.return_date}",
-                    # Every flight in order: a multi-city trip is not a round trip.
-                    "legs": leg_facts(trip, shapes.get(trip.id)),
+                    "dates": f"{trip.depart_date} - {trip.return_date}" if trip.return_date else f"{trip.depart_date}, one-way",
                     "status": trip.status.value,
                     # The prices cover only the sides still tracked.
                     "purchases": [purchase_facts(side) for side in bought],
                     "everything_booked": not has_side_to_track(trip, bought),
-                    **price_facts(card),
+                    **price_facts(card, brief=True),
                 }
             )
 

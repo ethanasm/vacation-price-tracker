@@ -303,7 +303,10 @@ async def test_chat_trip_details_list_the_legs(api, test_session):
 
     assert [leg["destination"] for leg in details.data["legs"]] == ["NRT", "KIX", "SFO"]
     assert details.data["legs"][1] == {"origin": "NRT", "destination": "KIX", "date": "2027-05-10"}
-    assert listed.data["trips"][0]["legs"] == details.data["legs"]
+    # The list leaves the legs out so that every trip fits; its route names each stop.
+    assert "legs" not in listed.data["trips"][0]
+    assert listed.data["trips"][0]["route"] == details.data["route"]
+    assert all(code in details.data["route"] for code in ("NRT", "KIX", "SFO"))
 
 
 async def _signed_in_user_id(test_session, email: str) -> str:

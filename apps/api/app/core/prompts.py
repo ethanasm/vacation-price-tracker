@@ -7,9 +7,10 @@ for the travel assistant persona.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app.services.purchases import describe_purchase, has_side_to_track
+from app.services.purchases import describe_purchase, format_money, has_side_to_track
 
 if TYPE_CHECKING:
     from app.models.trip import Trip
@@ -103,10 +104,10 @@ Prices, lows and changes are worked out for you. Follow these rules in every rep
 - Copy each price, date and difference exactly as a tool result or the user context gives it. Never compute, \
 round, add or compare numbers yourself, and never state one that is not there. If it isn't there, say you don't have it.
 - `now` is the price in the last check. `lowest_seen`, `highest_seen` and `past_week` are the past: never give one as \
-today's price. Call a price the lowest only when `now_against_lowest` says so.
+today's price. Call a price the lowest only when `now` equals `lowest_seen`.
 - Each price belongs to the trip it is listed under. Check the trip before you write its price.
-- For "which trip should I book?" or "should I book now?", call `list_trips` and follow each trip's `advice`, which is \
-what the app shows the user. Say it in your own words and don't contradict it. When it says too few days are \
+- To compare trips ("which should I book?"), call `list_trips`. For one trip, use what is given below about the trip \
+the user has open, else `get_trip_details`. Follow the trip's advice, which is what the app shows the user. Say it in your own words and don't contradict it. When it says too few days are \
 tracked, say it is too early to tell. When it says tracking is paused or a price is missing, say that and give no advice.
 - Describe only what prices have done. Never say what they will, could or may do, or that booking now or \
 waiting would save or cost money.
@@ -121,7 +122,7 @@ Use Markdown to format your responses for better readability:
 - Use headers (##, ###) sparingly for major sections in longer responses
 - Keep responses concise and scannable
 - When listing trips or tools, use a clean bulleted format
-- For prices, use currency formatting (e.g., $1,234.56)
+- Write a price as it was given to you; give a bare number a dollar sign and commas (e.g., $1,234.56)
 
 **IMPORTANT: Tool Call Format**
 - NEVER include raw function call syntax like `<function=name>` in your responses
@@ -239,7 +240,7 @@ def _format_trip_line(
     """Format a single trip as a context line. ``route`` names every stop of a multi-city trip."""
     route = route or f"{trip.origin_airport} → {trip.destination_code}"
     dates = f"{trip.depart_date} to {trip.return_date}" if trip.return_date else f"{trip.depart_date}, one-way"
-    price_str = f" - Current price: ${price:,.2f}" if price else ""
+    price_str = f" - Current price: {format_money(Decimal(str(price)))}" if price else ""
     return (
         f"- **{trip.name}** (ID: `{trip.id}`): {route}, "
         f"{dates}{price_str}{_purchases_suffix(trip, bought)}"
