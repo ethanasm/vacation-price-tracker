@@ -22,6 +22,7 @@ import { API_URL } from '@/lib/env';
 import { formatMoney } from '@/lib/purchases';
 import { ExternalLink } from '@/lib/icons';
 import { BottomSheet } from './bottom-sheet';
+import { ButtonRow } from './button-row';
 import { Button } from './button';
 import { GlassSurface } from './glass-surface';
 
@@ -169,16 +170,12 @@ function BookBody({
       {paid !== null ? (
         <Text style={[styles.body, { color: c.ink, fontFamily: tokens.font[800] }]}>{copy.asked}</Text>
       ) : null}
-      <View style={styles.footer}>
-        <View style={styles.flex}>
-          <Button label={paid === null ? 'Close' : 'Not yet'} variant="secondary" testID="book-close" onPress={onClose} />
-        </View>
+      <ButtonRow>
+        <Button label={paid === null ? 'Close' : 'Not yet'} variant="secondary" testID="book-close" onPress={onClose} />
         {paid !== null ? (
-          <View style={styles.flex}>
-            <Button label="Yes, I booked" testID="book-done" onPress={() => onBooked(paid)} />
-          </View>
+          <Button label="Yes, I booked" testID="book-done" onPress={() => onBooked(paid)} />
         ) : null}
-      </View>
+      </ButtonRow>
     </>
   );
 }
@@ -251,5 +248,4 @@ const styles = StyleSheet.create({
   price: { fontSize: 20 },
   small: { fontSize: 14, lineHeight: 20 },
   body: { fontSize: 15, lineHeight: 21 },
-  footer: { flexDirection: 'row', gap: 12, marginTop: 4 },
 });

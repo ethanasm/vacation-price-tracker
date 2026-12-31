@@ -80,6 +80,7 @@ import {
   type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
+import { ButtonRow } from '@/components/aurora/button-row';
 import { AuroraCard, Button, SegmentedControl, SignBand } from '@/components/aurora';
 import { KeyboardScrollView, useSheetTop } from '@/components/keyboard-scroll';
 import { FormField } from '@/components/aurora/form-field';
@@ -778,21 +779,17 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
             </Text>
           ) : null}
 
-          <View style={styles.footer}>
-            <View style={styles.footerBtn}>
-              <Button label="Cancel" variant="secondary" onPress={() => router.back()} testID="edit-trip-cancel" />
-            </View>
-            <View style={styles.footerBtn}>
-              <Button
-                label="Save changes"
-                onPress={onSubmit}
-                loading={mutation.isPending}
-                disabled={undo.isPending}
-                testID="edit-trip-submit"
-                accessibilityLabel="Save changes"
-              />
-            </View>
-          </View>
+          <ButtonRow>
+            <Button label="Cancel" variant="secondary" onPress={() => router.back()} testID="edit-trip-cancel" />
+            <Button
+              label="Save changes"
+              onPress={onSubmit}
+              loading={mutation.isPending}
+              disabled={undo.isPending}
+              testID="edit-trip-submit"
+              accessibilityLabel="Save changes"
+            />
+          </ButtonRow>
         </KeyboardScrollView>
     </SafeAreaView>
   );
@@ -822,6 +819,4 @@ const styles = StyleSheet.create({
   swapRow: { alignSelf: 'flex-start', marginTop: -4, marginBottom: 14 },
   hint: { fontSize: 13 },
   errorText: { fontSize: 13.5 },
-  footer: { flexDirection: 'row', gap: 12 },
-  footerBtn: { flex: 1 },
 });

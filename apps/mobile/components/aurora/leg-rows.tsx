@@ -292,6 +292,7 @@ export function LegRows({
         const detail = detailParts(leg, state);
         const price = !flightsBought && priceOnRow(ticket) ? priceText(ticketPriceShown(ticket, [state]), ticket?.price) : null;
         const fare = !flightsBought && priceOnRow(ticket) ? fareText(ticket, formatMoneyString) : null;
+        const priceLine = price ? <Text style={[styles.body, price === 'Pricing' ? muted : strong]}>{price}</Text> : null;
         const canOpen = state !== 'bought';
         const open = canOpen && openLegId === leg.id;
         const options = leg.board?.options ?? [];
@@ -334,6 +335,8 @@ export function LegRows({
                   <ArrowRight size={16} strokeWidth={3} color={c.ink} />
                   <Text style={[styles.code, { color: c.ink, fontFamily: tokens.font[900] }]}>{leg.destination}</Text>
                 </View>
+                {/* Beside large codes the price would leave them no room. */}
+                {largeText ? priceLine : null}
                 <Text testID={`leg-flight-${leg.position}`} style={[styles.small, muted]}>
                   <Text style={{ color: c.ink, fontFamily: tokens.font[600] }}>{summary}</Text>
                   {detail.map((part) => `, ${keepWhole(part)}`).join('')}
@@ -344,7 +347,7 @@ export function LegRows({
                   </Text>
                 ) : null}
               </View>
-              {price ? <Text style={[styles.body, price === 'Pricing' ? muted : strong]}>{price}</Text> : null}
+              {largeText ? null : priceLine}
               {canOpen ? (
                 <View style={open ? styles.flip : null}>
                   <ChevronDown size={20} color={open ? c.ink : c.muted} />
@@ -532,7 +535,7 @@ const styles = StyleSheet.create({
   frame: { borderWidth: 2, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   main: { flex: 1, gap: 2 },
-  codes: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  codes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
   code: { fontSize: 22, lineHeight: displayLineHeight(22), letterSpacing: -0.2 },
   when: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   optionLogo: { width: 52 },
@@ -546,7 +549,7 @@ const styles = StyleSheet.create({
   flip: { transform: [{ rotate: '180deg' }] },
   chevronSpace: { width: 20 },
   board: { borderTopWidth: 2, paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 },
-  boardHead: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8, paddingBottom: 2 },
+  boardHead: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12, paddingTop: 8, paddingBottom: 2 },
   empty: { paddingVertical: 12 },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   optionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },

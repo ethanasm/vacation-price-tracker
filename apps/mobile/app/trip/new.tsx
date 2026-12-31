@@ -67,6 +67,7 @@ import {
   type TripType,
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
+import { ButtonRow } from '@/components/aurora/button-row';
 import { AuroraCard, Button, SegmentedControl, SignBand } from '@/components/aurora';
 import { KeyboardScrollView, useSheetTop } from '@/components/keyboard-scroll';
 import { FormField } from '@/components/aurora/form-field';
@@ -685,20 +686,16 @@ export default function NewTripScreen(): React.JSX.Element {
             </Text>
           ) : null}
 
-          <View style={styles.footer}>
-            <View style={styles.footerBtn}>
-              <Button label="Cancel" variant="secondary" onPress={requestClose} testID="create-trip-cancel" />
-            </View>
-            <View style={styles.footerBtn}>
-              <Button
-                label="Create trip"
-                onPress={onSubmit}
-                loading={mutation.isPending}
-                testID="create-trip-submit"
-                accessibilityLabel="Create trip"
-              />
-            </View>
-          </View>
+          <ButtonRow>
+            <Button label="Cancel" variant="secondary" onPress={requestClose} testID="create-trip-cancel" />
+            <Button
+              label="Create trip"
+              onPress={onSubmit}
+              loading={mutation.isPending}
+              testID="create-trip-submit"
+              accessibilityLabel="Create trip"
+            />
+          </ButtonRow>
         </KeyboardScrollView>
     </SafeAreaView>
   );
@@ -725,6 +722,4 @@ const styles = StyleSheet.create({
   swapRow: { alignSelf: 'flex-start', marginTop: -4, marginBottom: 14 },
   hint: { fontSize: 13 },
   errorText: { fontSize: 13.5 },
-  footer: { flexDirection: 'row', gap: 12 },
-  footerBtn: { flex: 1 },
 });

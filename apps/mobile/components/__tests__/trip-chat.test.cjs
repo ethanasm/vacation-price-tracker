@@ -179,6 +179,8 @@ it('asks again when the server refuses because it was turned off somewhere else'
     throw new ApiError(403, 'Forbidden', 'Allow it first.', 'https://x.dev/problems/ai-permission-needed');
   };
   const r = await mount();
+  // The refusal, then the account read again: more steps than one wait covers on a busy machine.
+  await settle();
   assert.ok(texts(r).includes(AI_SHARING.offTitle));
 });
 
@@ -193,6 +195,8 @@ it('asks again when AI was turned off while a reply was being written', async ()
     return { body: null, text: async () => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') };
   };
   const r = await mount();
+  // The refusal, then the account read again: more steps than one wait covers on a busy machine.
+  await settle();
   assert.ok(texts(r).includes(AI_SHARING.offTitle));
 });
 

@@ -9,6 +9,7 @@ import React from 'react';
 import { View, Text, Switch, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users } from '@/lib/icons';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { useApiClient } from '@/lib/api/provider';
 import type { UserAccessResponse } from '@/lib/api/client';
@@ -61,6 +62,7 @@ export function AdminUsersCard({ currentUserId }: { currentUserId?: string }): R
         <Pictogram icon={Users} size="sm" />
         <Text
           accessibilityRole="header"
+          maxFontSizeMultiplier={MAX_TEXT_SCALE.section}
           style={{
             color: c.ink,
             fontFamily: tokens.font[tokens.type.sectionTitle.weight],

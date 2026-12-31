@@ -1411,9 +1411,10 @@ const styles = StyleSheet.create({
   sectionNext: { marginTop: 14 },
   sectionHead: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    columnGap: 10,
     marginBottom: 6,
   },
   count: { fontSize: 13.5 },

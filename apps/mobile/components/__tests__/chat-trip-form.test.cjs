@@ -153,6 +153,8 @@ it('asks again behind the form, which keeps what was typed, when AI was turned o
   await TestRenderer.act(async () => hosts(form, 'create-trip-name-input')[0].props.onChangeText('Hawaii'));
   await press(form, 'create-trip-submit');
   assert.equal(hosts(form, 'create-trip-name-input')[0].props.value, 'Hawaii');
+  // The refusal, then the account read again: more steps than one wait covers on a busy machine.
+  await TestRenderer.act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.equal(hosts(chat, 'ai-permission-off').length, 1);
   assert.equal(hosts(chat, 'chat-input').length, 0);
 });

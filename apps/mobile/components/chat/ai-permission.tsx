@@ -10,6 +10,7 @@ import { WEB_URL } from '@/lib/env';
 import { ShieldCheck } from '@/lib/icons';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { legalUrl } from '@/lib/legal';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/aurora/button';
 import { Pictogram } from '@/components/aurora/pictogram';
@@ -66,7 +67,7 @@ export function AiPermission({
       {asking ? (
         <View style={styles.column} testID="ai-permission">
           <Pictogram icon={ShieldCheck} />
-          <Text accessibilityRole="header" style={title}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_TEXT_SCALE.section} style={title}>
             {AI_SHARING.title}
           </Text>
           <Text style={body}>{AI_SHARING.intro}</Text>
@@ -99,7 +100,7 @@ export function AiPermission({
       ) : (
         <View style={[styles.column, styles.off]} testID="ai-permission-off">
           <Pictogram icon={ShieldCheck} tone="mute" />
-          <Text accessibilityRole="header" style={title}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_TEXT_SCALE.section} style={title}>
             {AI_SHARING.offTitle}
           </Text>
           <Text style={[body, { color: c.muted, textAlign: 'center' }]}>{AI_SHARING.offBody}</Text>

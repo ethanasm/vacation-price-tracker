@@ -62,6 +62,18 @@ describe('KeyboardScrollView', () => {
     assert.deepEqual(scrolls, [{ y: 372, animated: true }]);
   });
 
+  it('brings the box above what stands under the scroll view, when that is higher than the keyboard', () => {
+    const page = nodes['rn-scrollview'];
+    nodes['rn-scrollview'] = { ...page, ...at(130, 350) };
+    try {
+      box(render()).onFocus();
+      openKeyboard();
+      assert.deepEqual(scrolls, [{ y: 432, animated: true }]);
+    } finally {
+      nodes['rn-scrollview'] = page;
+    }
+  });
+
   it('counts how far down the display a sheet starts', () => {
     box(render({ sheetTop: 60 })).onFocus();
     openKeyboard();

@@ -14,6 +14,7 @@ import { store } from '@/lib/store';
 import type { StoreOffer } from '@/lib/store-client';
 import { unlock, UNLOCK_WAITS } from '@/lib/subscribe';
 import { errorMessage, logClientEvent } from '@/lib/telemetry';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { useFreshPlanOnReturn } from '@/lib/use-app-return';
 import { AuroraCard, Button, SignBand } from './aurora';
@@ -42,7 +43,11 @@ function Body({ children, strong = false, small = false }: { children: React.Rea
 function Heading({ children, size }: { children: string; size: number }) {
   const { tokens } = useTheme();
   return (
-    <Text accessibilityRole="header" style={{ color: tokens.color.ink, fontFamily: tokens.font[800], fontSize: size }}>
+    <Text
+      accessibilityRole="header"
+      maxFontSizeMultiplier={MAX_TEXT_SCALE.section}
+      style={{ color: tokens.color.ink, fontFamily: tokens.font[800], fontSize: size }}
+    >
       {children}
     </Text>
   );
