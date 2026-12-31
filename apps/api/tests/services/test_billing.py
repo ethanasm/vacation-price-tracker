@@ -1008,6 +1008,22 @@ async def test_nothing_is_reported_without_a_website_subscription(test_session, 
     assert await billing.untold(test_session) == []
 
 
+def _portal(*, invoices: bool) -> dict:
+    return {"id": "bpc_vpt", "metadata": {"app": "vpt"}, "features": {"invoice_history": {"enabled": invoices}}}
+
+
+@pytest.mark.parametrize("refused", [False, True])
+async def test_older_portal_settings_lose_the_invoice_list(test_session, wire, refused):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    wire.configurations = [_portal(invoices=True)]
+    path = "billing_portal/configurations/bpc_vpt"
+    if refused:
+        wire.fail["POST", path] = (400, {"error": {}})
+    assert await billing.open_portal(test_session, user.id) == "https://portal.example"
+    assert wire.sent("POST", path) == [{"features[invoice_history][enabled]": "false"}]
+    assert wire.sent("POST", "billing_portal/sessions")[0]["configuration"] == "bpc_vpt"
+
+
 async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkeypatch):
     user = await _user(test_session)
     with pytest.raises(NoSubscriptionToManage):
@@ -1020,8 +1036,10 @@ async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkey
     [made] = wire.sent("POST", "billing_portal/configurations")
     assert made["features[subscription_cancel][mode]"] == "at_period_end"
     assert made["features[browser_binding][enabled]"] == "true"
-    wire.configurations.append({"id": "bpc_vpt", "metadata": {"app": "vpt"}})
+    assert made["features[invoice_history][enabled]"] == "false"
+    wire.configurations.append(_portal(invoices=False))
     await billing.open_portal(test_session, user.id)
+    assert wire.sent("POST", "billing_portal/configurations/bpc_vpt") == []
     assert [form["configuration"] for form in wire.sent("POST", "billing_portal/sessions")] == ["bpc_new", "bpc_vpt"]
     monkeypatch.setattr(settings, "billing_mode", "off")
     with pytest.raises(BillingClosed):

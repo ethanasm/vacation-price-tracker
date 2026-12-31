@@ -12,6 +12,7 @@ import {
   NOT_SOLD_HERE,
   paysTwice,
   showsPlan,
+  STRIPE_FIX,
   subscriptionText,
   UNPAID_DETAIL,
   unpaidStore,
@@ -39,8 +40,9 @@ function Row({
   store,
   title,
   detail,
+  owes,
   children,
-}: Readonly<{ store: Plan["store"]; title: string; detail: string; children?: ReactNode }>) {
+}: Readonly<{ store: Plan["store"]; title: string; detail: string; owes: boolean; children?: ReactNode }>) {
   const { opening, openPortal } = useBillingPortal();
 
   return (
@@ -49,7 +51,7 @@ function Row({
         <p className="font-bold">
           {title} {store === "app_store" ? "with Apple" : "on the website"}
         </p>
-        <p className="text-[13px] text-[var(--wf-muted)]">{detail}</p>
+        <p className="text-[13px] text-[var(--wf-muted)]">{owes && store === "stripe" ? `${detail} ${STRIPE_FIX}` : detail}</p>
       </div>
       {store === "app_store" ? (
         <Button asChild variant="outline" size="sm">
@@ -94,7 +96,7 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
     return (
       <Frame>
         <ul>
-          <Row store={unpaid} title="Payment problem" detail={UNPAID_DETAIL} />
+          <Row store={unpaid} title="Payment problem" detail={UNPAID_DETAIL} owes />
         </ul>
       </Frame>
     );
@@ -129,7 +131,12 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
         {plan.subscriptions.map((found) => {
           const price = typeof found.price === "number" ? money(found.price, found.currency) : null;
           return (
-            <Row key={`${found.store} ${found.until}`} store={found.store} {...subscriptionText(found, price, Date.now())}>
+            <Row
+              key={`${found.store} ${found.until}`}
+              store={found.store}
+              owes={found.payment_failed}
+              {...subscriptionText(found, price, Date.now())}
+            >
               {found.withdraw_until ? (
                 <WithdrawButton until={found.withdraw_until} isTrial={found.is_trial} onWithdrawn={onWithdrawn} />
               ) : null}

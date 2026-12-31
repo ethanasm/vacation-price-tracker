@@ -35,6 +35,9 @@ OVER = ("canceled", "incomplete_expired")
 NEVER_PAID = ("incomplete", "incomplete_expired")
 #: Kinds of invoice payment that a refund can name.
 REFUNDABLE = ("payment_intent", "charge")
+#: Off: paying an overdue bill from Stripe's list leaves the failed card on the
+#: plan, so the next renewal fails too. Paying on the plan's page changes the card.
+INVOICE_LIST = {"invoice_history": {"enabled": False}}
 
 
 class StripeRefused(BillingUnavailable):
@@ -206,11 +209,23 @@ async def portal_url(customer: str, configuration: str, return_url: str) -> str:
     return (await _call("POST", "billing_portal/sessions", params))["url"]
 
 
+async def _hide_invoices(configuration: dict[str, Any]) -> None:
+    """Bring settings made before ``INVOICE_LIST`` up to date. The page opens either way."""
+    if not configuration["features"]["invoice_history"]["enabled"]:
+        return
+    try:
+        await _call("POST", f"billing_portal/configurations/{configuration['id']}", {"features": INVOICE_LIST})
+    except BillingUnavailable:  # Logged by the call. The next visit tries again.
+        return
+    logger.info("Hid the invoice list", extra={"event": "billing.portal.updated"})
+
+
 async def portal_configuration(site: str) -> str:
     """This app's own billing page settings, made the first time they are needed."""
     found = await _call("GET", "billing_portal/configurations", {"active": True, "limit": 100})
     for configuration in found["data"]:
         if (configuration.get("metadata") or {}).get("app") == APP:
+            await _hide_invoices(configuration)
             return configuration["id"]
     made = await _call(
         "POST",
@@ -221,7 +236,7 @@ async def portal_configuration(site: str) -> str:
             "features": {
                 "subscription_cancel": {"enabled": True, "mode": "at_period_end"},
                 "payment_method_update": {"enabled": True},
-                "invoice_history": {"enabled": True},
+                **INVOICE_LIST,
                 "browser_binding": {"enabled": True},
             },
         },

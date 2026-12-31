@@ -221,6 +221,7 @@ describe("SubscribeScreen", () => {
     const { unmount } = render(<SubscribeScreen />);
     await userEvent.click(await screen.findByRole("button", { name: "Fix payment" }));
     await waitFor(() => expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1"));
+    expect(screen.getByText(/open your plan and pay with a card that works/)).toBeInTheDocument();
     expect(screen.queryByText(/Not sold|4\.99/)).not.toBeInTheDocument();
     // Where the website sells too: a new subscription could charge beside the old one.
     unmount();
@@ -306,11 +307,13 @@ describe("SubscriptionPanel", () => {
     portal.mockResolvedValue("https://billing.stripe.com/p/1");
     const { rerender } = render(<SubscriptionPanel plan={{ ...unpaid, store: "stripe" }} />);
     expect(screen.getByText("Payment problem on the website")).toBeInTheDocument();
+    expect(screen.getByText(/open your plan and pay with a card that works/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
     expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1");
     comeBack(true);
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
     rerender(<SubscriptionPanel plan={{ ...unpaid, store: "app_store" }} />);
+    expect(screen.queryByText(/Stripe/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Manage subscription" })).toHaveAttribute(
       "href",
       "https://apps.apple.com/account/subscriptions",
