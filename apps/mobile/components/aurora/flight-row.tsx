@@ -4,6 +4,7 @@ import { StatusChip } from './status-chip';
 import { AirlineChip, AirlineChipPair } from './airline-chip';
 import { RemoveOfferButton } from './remove-offer-button';
 import { DetailsCue, OfferRadio, PickTag, useOfferFrame } from './offer-row-parts';
+import { useLargeText } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import {
   airlineChip,
@@ -67,6 +68,7 @@ export function FlightRow({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
+  const largeText = useLargeText();
   const frame = useOfferFrame(selected);
   const legs = displayLegs(offer);
   // Carrier codes span every leg so a return-only codeshare still reads as multi-carrier.
@@ -98,9 +100,9 @@ export function FlightRow({
       >
         <OfferRadio selected={selected} />
         <View style={styles.body}>
-          <View style={styles.top}>
+          <View style={[styles.top, largeText ? styles.stack : null]}>
             {multiCarrier ? <AirlineChipPair codes={codes as [string, string]} /> : <AirlineChip code={offer.airline_code} />}
-            <View style={styles.names}>
+            <View style={largeText ? styles.namesFull : styles.names}>
               <Text style={[styles.name, { color: c.ink, fontFamily: tokens.font[800] }]}>
                 {offer.airline_name ?? airlineChip(offer.airline_code).label}
               </Text>
@@ -197,6 +199,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   body: { flex: 1, minWidth: 0, gap: 2 },
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 },
+  // Side by side, large text breaks inside words: each part goes under the last.
+  stack: { flexDirection: 'column', gap: 6 },
+  namesFull: { alignSelf: 'stretch', gap: 4 },
   names: { flex: 1, minWidth: 0, gap: 2 },
   name: { fontSize: 15, lineHeight: 20 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },

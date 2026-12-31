@@ -4,6 +4,7 @@ import { Star } from '@/lib/icons';
 import { HotelPhoto } from './hotel-photo';
 import { RemoveOfferButton } from './remove-offer-button';
 import { CheapestTag, DetailsCue, OfferRadio, PickTag, useOfferFrame } from './offer-row-parts';
+import { useLargeText } from '@/lib/layout/text-size';
 import { useTheme, formatUsd } from '@/lib/theme';
 import { hotelPerNight, parsePrice, type HotelOffer } from '@/lib/aurora';
 
@@ -43,6 +44,7 @@ export function HotelRow({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
+  const largeText = useLargeText();
   const frame = useOfferFrame(picked);
   // The offer's price is the whole stay; the nightly figure is derived from it.
   const total = parsePrice(offer.price) ?? 0;
@@ -63,9 +65,9 @@ export function HotelRow({
       >
         <OfferRadio selected={picked} />
         <View style={styles.body}>
-          <View style={styles.top}>
+          <View style={[styles.top, largeText ? styles.stack : null]}>
             <HotelPhoto uri={null} />
-            <View style={styles.names}>
+            <View style={largeText ? styles.namesFull : styles.names}>
               <Text style={[styles.name, { color: c.ink, fontFamily: tokens.font[800] }]}>{offer.name}</Text>
               <View style={styles.tags}>
                 <View style={styles.starRow} accessibilityLabel={`${stars} stars`}>
@@ -82,7 +84,7 @@ export function HotelRow({
                 {picked ? <PickTag /> : cheapest ? <CheapestTag /> : null}
               </View>
             </View>
-            <View style={styles.amount}>
+            <View style={largeText ? null : styles.amount}>
               <Text style={[styles.price, { color: c.ink, fontFamily: tokens.font[900] }]}>{formatUsd(total)}</Text>
               <Text style={[styles.nights, { color: c.ink, fontFamily: tokens.font[600] }]}>
                 {`${nights} night${nights === 1 ? '' : 's'}`}
@@ -90,7 +92,7 @@ export function HotelRow({
             </View>
           </View>
           {offer.description ? (
-            <Text numberOfLines={1} style={small}>
+            <Text numberOfLines={largeText ? undefined : 1} style={small}>
               {offer.description}
             </Text>
           ) : null}
@@ -128,6 +130,9 @@ const styles = StyleSheet.create({
   cue: { marginLeft: 34, alignSelf: 'flex-start' },
   body: { flex: 1, minWidth: 0, gap: 2 },
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 },
+  // Side by side, large text breaks inside words: each part goes under the last.
+  stack: { flexDirection: 'column', gap: 6 },
+  namesFull: { alignSelf: 'stretch', gap: 4 },
   names: { flex: 1, minWidth: 0, gap: 4 },
   name: { fontSize: 15, lineHeight: 20 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
