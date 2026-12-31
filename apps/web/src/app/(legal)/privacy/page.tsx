@@ -112,7 +112,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>To run the service safely and at a cost we can carry</strong> (legitimate
-          interests). Logs, the days you used the app, the check that a
+          interests). Logs, the days you used the app, counting visitors, the check that a
           free trial is used once, backups, and Cloudflare&apos;s protection against abuse. You can
           object to these.
         </li>
@@ -227,7 +227,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Cloudflare.</strong> Carries all traffic to the service, so it sees your IP
-          address and the requests you make.
+          address and the requests you make. We use its records to count how many different
+          people open our front page. For that count we tell visitors apart by IP address and
+          browser, and keep only the totals.
         </li>
         <li>
           <strong>Logo.dev (airline logos).</strong> Airline logos load from Logo.dev&apos;s
