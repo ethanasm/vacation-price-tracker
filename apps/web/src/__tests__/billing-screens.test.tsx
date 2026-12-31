@@ -221,7 +221,7 @@ describe("SubscribeScreen", () => {
     const { unmount } = render(<SubscribeScreen />);
     await userEvent.click(await screen.findByRole("button", { name: "Fix payment" }));
     await waitFor(() => expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1"));
-    expect(screen.getByText(/open your plan and pay with a card that works/)).toBeInTheDocument();
+    expect(screen.getByText(/open your plan and choose "Pay failed amount"/)).toBeInTheDocument();
     expect(screen.queryByText(/Not sold|4\.99/)).not.toBeInTheDocument();
     // Where the website sells too: a new subscription could charge beside the old one.
     unmount();
@@ -298,7 +298,7 @@ describe("SubscriptionPanel", () => {
     const owed = { ...WEB, payment_failed: true, until: "2026-01-01T00:00:00Z" };
     render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [{ ...WEB, store: "app_store" }, owed] }} />);
     expect(screen.getByText("Payment problem on the website")).toBeInTheDocument();
-    expect(screen.queryByText(/pay with a card that works/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pay failed amount/)).not.toBeInTheDocument();
   });
 
   it("says when the billing page doesn't open", async () => {
@@ -314,7 +314,7 @@ describe("SubscriptionPanel", () => {
     portal.mockResolvedValue("https://billing.stripe.com/p/1");
     const { rerender } = render(<SubscriptionPanel plan={{ ...unpaid, store: "stripe" }} />);
     expect(screen.getByText("Payment problem on the website")).toBeInTheDocument();
-    expect(screen.getByText(/open your plan and pay with a card that works/)).toBeInTheDocument();
+    expect(screen.getByText(/open your plan and choose "Pay failed amount"/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
     expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1");
     comeBack(true);
