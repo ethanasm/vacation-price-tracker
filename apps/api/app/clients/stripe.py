@@ -220,7 +220,7 @@ async def portal_url(customer: str, configuration: str, return_url: str) -> str:
 async def _update_portal(configuration: dict[str, Any]) -> None:
     """Turn off what older settings still have on. The page opens either way."""
     has = configuration["features"]
-    if not any(has.get(name, {}).get("enabled") for name, wanted in PORTAL_FEATURES.items() if not wanted["enabled"]):
+    if not any((has.get(name) or {}).get("enabled") for name, wanted in PORTAL_FEATURES.items() if not wanted["enabled"]):
         return
     try:
         await _call("POST", f"billing_portal/configurations/{configuration['id']}", {"features": PORTAL_FEATURES})

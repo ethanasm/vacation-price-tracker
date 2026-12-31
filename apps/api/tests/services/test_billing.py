@@ -1045,6 +1045,15 @@ async def test_older_portal_settings_lose_the_invoice_list_and_the_browser_lock(
     assert wire.sent("POST", "billing_portal/sessions")[0]["configuration"] == "bpc_vpt"
 
 
+async def test_portal_settings_without_the_browser_lock_are_left_alone(test_session, wire):
+    user = await _user(test_session, stripe_customer_id="cus_1")
+    missing = _portal(invoice_history=False)
+    for older in (missing, missing | {"features": missing["features"] | {"browser_binding": None}}):
+        wire.configurations = [older]
+        assert await billing.open_portal(test_session, user.id) == "https://portal.example"
+    assert wire.sent("POST", "billing_portal/configurations/bpc_vpt") == []
+
+
 async def test_the_portal_uses_this_apps_own_settings(test_session, wire, monkeypatch):
     user = await _user(test_session)
     with pytest.raises(NoSubscriptionToManage):
