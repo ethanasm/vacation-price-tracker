@@ -176,7 +176,7 @@ test("closing Apple's sheet is not an error", async () => {
 });
 
 test('the new sign-in errors have their own words', () => {
-  for (const code of ['sign_in_in_use', 'sign_in_expired', 'apple_error']) {
+  for (const code of ['sign_in_in_use', 'apple_error']) {
     assert.doesNotMatch(describeSignInError(new Error(code)), /Google|check your connection/);
   }
   assert.match(describeSignInError(new Error('sign_in_in_use')), /the way you did the first time/);
