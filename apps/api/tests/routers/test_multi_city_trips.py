@@ -407,8 +407,14 @@ async def test_earlier_checks_for_other_nights_list_no_hotels(api, test_session)
         api, test_session, hotel_prefs={"city": "Tokyo", "check_in": "2027-05-05", "check_out": "2027-05-10"}
     )
     now = datetime.now(UTC)
-    # Newest first: other nights, the trip's nights, other nights, none recorded.
-    stays = [("2027-05-04", "2027-05-18"), ("2027-05-05", "2027-05-10"), ("2027-05-04", "2027-05-18"), None]
+    # Newest first: matching stay, matching stay, other nights, matching stay behind the break, none recorded.
+    stays = [
+        ("2027-05-05", "2027-05-10"),
+        ("2027-05-05", "2027-05-10"),
+        ("2027-05-04", "2027-05-18"),
+        ("2027-05-05", "2027-05-10"),
+        None,
+    ]
     for days_ago, stay in enumerate(stays):
         snapshot = await _snapshot(test_session, trip, "900.00", at=now - timedelta(days=days_ago))
         nights = {} if stay is None else {"check_in": stay[0], "check_out": stay[1]}
@@ -421,15 +427,40 @@ async def test_earlier_checks_for_other_nights_list_no_hotels(api, test_session)
     body = _detail(api, trip)
     history = body["price_history"]
 
-    assert [len(item["hotel_offers"]) for item in history] == [0, 1, 0, 0]
-    # Newest check priced other nights, so current hotel & combined totals wait for the new stay's check.
-    assert body["trip"]["current_flight_price"] == "900.00"
-    assert body["trip"]["current_hotel_price"] is None
-    assert body["trip"]["total_price"] is None
+    assert [len(item["hotel_offers"]) for item in history] == [1, 1, 0, 0, 0]
+    assert body["trip"]["current_hotel_price"] == "500.00"
+    assert body["trip"]["total_price"] == "1400.00"
     # The charts read a missing hotel price as $0, so each check keeps its stored prices.
     assert {item["total_price"] for item in history} == {"1400.00"}
     second_page = api.get(f"/v1/trips/{trip['id']}?page=2&limit=2").json()["data"]["price_history"]
     assert [len(item["hotel_offers"]) for item in second_page] == [0, 0]
+
+
+@pytest.mark.asyncio
+async def test_newest_wrong_night_check_clears_earlier_matching_stay_offers(api, test_session):
+    """When the newest check priced another stay (A -> B -> A), earlier stay-A offers must not be resurrected."""
+    trip = await _create(
+        api, test_session, hotel_prefs={"city": "Tokyo", "check_in": "2027-05-05", "check_out": "2027-05-10"}
+    )
+    now = datetime.now(UTC)
+    for hours_ago, stay in ((1, ("2027-05-04", "2027-05-18")), (12, ("2027-05-05", "2027-05-10"))):
+        snapshot = await _snapshot(test_session, trip, "900.00", at=now - timedelta(hours=hours_ago))
+        hotel = {"id": "1", "name": "Stay", "price": 500, "total_price": 500}
+        snapshot.hotel_price = Decimal("500.00")
+        snapshot.total_price = Decimal("1400.00")
+        snapshot.raw_data = {
+            "flights": {},
+            "hotels": {"provider": "searchapi", "data": [hotel], "check_in": stay[0], "check_out": stay[1]},
+        }
+    await test_session.commit()
+
+    body = _detail(api, trip)
+    assert [len(item["hotel_offers"]) for item in body["price_history"]] == [0, 0]
+    assert body["trip"]["current_flight_price"] == "900.00"
+    assert body["trip"]["current_hotel_price"] is None
+    assert body["trip"]["total_price"] is None
+    second_page = api.get(f"/v1/trips/{trip['id']}?page=2&limit=1").json()["data"]["price_history"]
+    assert [len(item["hotel_offers"]) for item in second_page] == [0]
 
 
 @pytest.mark.asyncio
@@ -518,23 +549,36 @@ async def test_editing_hotel_dates_triggers_check_and_hides_stale_hotel_prices(a
     assert status_res.json()["data"]["current_hotel_price"] is None
     assert status_res.json()["data"]["total_price"] is None
 
-    # Renaming the trip without changing hotel dates must not start a redundant check.
+    # Editing hotel dates while the trip is paused must NOT start a paid check.
     trigger.reset_mock()
+    paused_edit = patch_trip({"hotel_prefs": {"city": "San Diego", "check_in": "2027-07-10", "check_out": "2027-07-14"}})
+    assert paused_edit.status_code == 200
+    trigger.assert_not_awaited()
+
+    # Resume tracking; renaming without changing hotel dates still starts no check.
+    resume_res = api.patch(
+        f"/v1/trips/{trip['id']}/status",
+        json={"status": "active"},
+        headers={"X-CSRF-Token": api.headers.get("X-CSRF-Token")},
+    )
+    assert resume_res.status_code == 200
     renamed = patch_trip(
         {
             "name": "San Diego Shortened",
-            "hotel_prefs": {"city": "San Diego", "check_in": "2027-07-10", "check_out": "2027-07-13"},
+            "hotel_prefs": {"city": " San Diego ", "check_in": "2027-07-10", "check_out": "2027-07-14"},
         }
     )
     assert renamed.status_code == 200
     trigger.assert_not_awaited()
 
-    # Extending check-out triggers another check.
-    extended = patch_trip({"hotel_prefs": {"city": "San Diego", "check_in": "2027-07-10", "check_out": "2027-07-14"}})
-    assert extended.status_code == 200
+    # Editing check-out on the active trip triggers a fresh check.
+    shortened_again = patch_trip(
+        {"hotel_prefs": {"city": "San Diego", "check_in": "2027-07-10", "check_out": "2027-07-13"}}
+    )
+    assert shortened_again.status_code == 200
     trigger.assert_awaited_once()
 
-    # Once a fresh check lands for Jul 10–14, hotel offers and combined total return.
+    # Once a fresh check lands for Jul 10–13, hotel offers and combined total return.
     fresh = await _snapshot(test_session, trip, "615.00", at=now)
     hotel_fresh = {"id": "h2", "name": "San Diego Stay", "price": 240, "total_price": 240}
     fresh.hotel_price = Decimal("240.00")
@@ -544,7 +588,7 @@ async def test_editing_hotel_dates_triggers_check_and_hides_stale_hotel_prices(a
         "hotels": {
             "provider": "searchapi",
             "check_in": "2027-07-10",
-            "check_out": "2027-07-14",
+            "check_out": "2027-07-13",
             "data": [hotel_fresh],
         },
     }
@@ -558,6 +602,48 @@ async def test_editing_hotel_dates_triggers_check_and_hides_stale_hotel_prices(a
     listed_after = api.get("/v1/trips").json()["data"]
     assert listed_after[0]["current_hotel_price"] == "240.00"
     assert listed_after[0]["total_price"] == "855.00"
+
+
+@pytest.mark.asyncio
+async def test_enabling_hotel_tracking_on_skipped_snapshot_clears_flight_only_total(api, test_session, monkeypatch):
+    """Turning track_hotels on after a flights-only (hotels skipped) check must not serve flight price as total."""
+    from unittest.mock import AsyncMock
+
+    from app.routers import trips as trips_module
+
+    trigger = AsyncMock()
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", trigger)
+
+    trip = await _create(api, test_session, track_hotels=False, hotel_prefs=None)
+    snapshot = await _snapshot(test_session, trip, "615.00", at=datetime.now(UTC) - timedelta(hours=1))
+    snapshot.hotel_price = None
+    snapshot.total_price = Decimal("615.00")
+    snapshot.raw_data = {"flights": {}, "hotels": {"status": "skipped", "label": "hotels"}}
+    await test_session.commit()
+
+    assert api.get("/v1/trips").json()["data"][0]["total_price"] == "615.00"
+
+    trigger.reset_mock()
+    patched = api.patch(
+        f"/v1/trips/{trip['id']}",
+        json={"track_hotels": True, "hotel_prefs": {"city": "Tokyo"}},
+        headers={"X-CSRF-Token": api.headers.get("X-CSRF-Token")},
+    )
+    assert patched.status_code == 200, patched.text
+    trigger.assert_awaited_once()
+    assert patched.json()["data"]["current_flight_price"] == "615.00"
+    assert patched.json()["data"]["current_hotel_price"] is None
+    assert patched.json()["data"]["total_price"] is None
+
+    detail = _detail(api, trip)["trip"]
+    assert detail["current_flight_price"] == "615.00"
+    assert detail["current_hotel_price"] is None
+    assert detail["total_price"] is None
+
+    listed = api.get("/v1/trips").json()["data"][0]
+    assert listed["current_flight_price"] == "615.00"
+    assert listed["current_hotel_price"] is None
+    assert listed["total_price"] is None
 
 
 @pytest.mark.asyncio

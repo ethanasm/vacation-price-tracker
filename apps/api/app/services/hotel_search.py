@@ -43,6 +43,12 @@ def hotel_search_key(trip: Trip, prefs: TripHotelPrefs | None) -> str | None:
     return hashlib.sha256(json.dumps(search, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def hotels_skipped(raw_data: object) -> bool:
+    """Whether a check asked for no hotels: a gap in their history, not another question."""
+    hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
+    return isinstance(hotels, dict) and hotels.get("status") == "skipped"
+
+
 def answers_hotel_search(raw_data: object, trip: Trip, prefs: TripHotelPrefs | None) -> bool:
     """Whether a check priced the hotels the trip asks for now.
 
@@ -54,9 +60,8 @@ def answers_hotel_search(raw_data: object, trip: Trip, prefs: TripHotelPrefs | N
     if key is not None and recorded is not None:
         return recorded == key
     stay = stay_dates(trip, prefs)
-    hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
-    if key is not None and stay[1] is not None and isinstance(hotels, dict) and hotels.get("status") == "skipped":
-        return False
+    if key is None or stay[1] is None:
+        return True  # Nothing to ask with, so nothing to wait for.
     return priced_nights(raw_data, trip) == stay
 
 

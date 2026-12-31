@@ -1042,6 +1042,30 @@ async def test_a_different_basis_key_within_60s_is_not_a_duplicate(worker_db):
 
 
 @pytest.mark.asyncio
+async def test_a_different_hotel_stay_within_60s_is_not_a_duplicate(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+
+    def payload_for_stay(check_in: str, check_out: str) -> dict:
+        payload = _ticket_payload(trip_id, ticket_id, leg_ids, key="k1")
+        payload["hotel_search"] = f"{check_in} to {check_out}"
+        payload["raw_data"] = {
+            **payload["raw_data"],
+            "hotels": {
+                "provider": "searchapi",
+                "check_in": check_in,
+                "check_out": check_out,
+                "data": payload["hotels"],
+            },
+        }
+        return payload
+
+    first = await pc.save_snapshot_activity(payload_for_stay("2027-07-09", "2027-07-13"))
+    same = await pc.save_snapshot_activity(payload_for_stay("2027-07-09", "2027-07-13"))
+    shortened = await pc.save_snapshot_activity(payload_for_stay("2027-07-10", "2027-07-13"))
+    assert same == first and shortened != first
+
+
+@pytest.mark.asyncio
 async def test_a_failed_ticket_makes_the_recent_snapshot_degraded(worker_db):
     trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
     first = await pc.save_snapshot_activity(_ticket_payload(trip_id, ticket_id, leg_ids, price=None, status="failed"))

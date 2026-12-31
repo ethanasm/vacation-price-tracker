@@ -91,6 +91,7 @@ from app.services.hotel_search import (
     current_prices,
     hotel_prefs_by_trip,
     hotel_search_key,
+    hotels_skipped,
 )
 from app.services.insights import hotel_source
 from app.services.insights_loader import insight_cards
@@ -695,6 +696,21 @@ async def _hotel_search_changed(
     return (await load_trip_exclusions(db, trip.id)).bought_kind("hotel") is None
 
 
+async def _apply_recheck_changes(
+    db: AsyncSession,
+    trip: Trip,
+    changed_positions: frozenset[int],
+    refared: bool,
+    rehotel: bool,
+) -> bool:
+    """Clear stale alert state for changed search inputs and return whether a recheck is needed."""
+    if refared or rehotel:
+        await clear_alert_marker(db, trip.id)
+    if rehotel:
+        await _drain_pending_alerts(db, trip.id, "hotel")
+    return bool(changed_positions) or refared or rehotel
+
+
 def _search_changed_kinds(
     trip: Trip,
     hotel_prefs: TripHotelPrefs | None,
@@ -828,9 +844,7 @@ async def update_trip(
     changed_positions = legs_synced.changed_positions
     refared = trip.track_flights and await _fare_settings(db, trip.id) != fare_settings_before
     rehotel = await _hotel_search_changed(db, trip, hotel_prefs_row, hotel_search_before)
-    if refared or rehotel:
-        await clear_alert_marker(db, trip.id)
-    needs_recheck = bool(changed_positions) or refared or rehotel
+    needs_recheck = await _apply_recheck_changes(db, trip, changed_positions, refared, rehotel)
 
     try:
         await db.commit()
@@ -839,7 +853,7 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
-    if needs_recheck and await accounts.may_start_check(db, trip.user_id):
+    if needs_recheck and trip.status in accounts.CHECKED and await accounts.may_start_check(db, trip.user_id):
         await _start_check_quietly(trip.id)
     if cleared_kinds:
         logger.info(
@@ -997,18 +1011,23 @@ def _drop_other_hotels(
     hotel_prefs: TripHotelPrefs | None,
     *,
     keep_newest_legacy_source: bool = False,
+    hotel_stale: bool = False,
 ) -> None:
     """Leave out the hotels of checks that asked for others, and of checks before SearchApi.
 
-    A price for other nights, on any check, would be divided by the trip's
-    nights of now; one for another city or room would read as a price move. The
-    newest check may predate SearchApi: its hotels are all there is to show. The
-    check's prices stay: the charts count a missing hotel as $0.
+    A price for other nights, on any check, would be divided by the trip's nights
+    of now; one for another city or room would read as a price move. Read newest
+    first, the first such check ends the run (as in ``insights.current_run``), so
+    clients can't fall back to an older check behind it. The newest check may
+    predate SearchApi: its hotels are all there is to show. The checks' prices
+    stay: the charts count a missing hotel as $0.
     """
+    search_ended = hotel_stale
     for index, (item, snapshot) in enumerate(zip(history, snapshots, strict=True)):
-        other_search = not answers_hotel_search(snapshot.raw_data, trip, hotel_prefs)
+        if not hotels_skipped(snapshot.raw_data) and not answers_hotel_search(snapshot.raw_data, trip, hotel_prefs):
+            search_ended = True
         old_source = not (keep_newest_legacy_source and index == 0) and hotel_source(snapshot.raw_data) != SEARCHAPI
-        if other_search or old_source:
+        if search_ended or old_source:
             item.hotel_offers = []
 
 
@@ -1072,7 +1091,8 @@ async def trip_detail_response(
     detail.verdict = card.verdict
     detail.legs = view.legs
     detail.tickets = view.tickets
-    if awaits_hotel_check(trip, latest_snapshot, exclusions, hotel_prefs):
+    hotel_stale = awaits_hotel_check(trip, latest_snapshot, exclusions, hotel_prefs)
+    if hotel_stale:
         detail.hotel_check = "checking" if check_running else "waiting"
     if trip.track_flights and not exclusions.bought_kind("flight"):
         _total_current_flights(detail, latest_snapshot.flight_basis_key if latest_snapshot else None)
@@ -1090,6 +1110,7 @@ async def trip_detail_response(
         trip,
         hotel_prefs,
         keep_newest_legacy_source=(page == 1),
+        hotel_stale=hotel_stale,
     )
     _price_for_current_picks(history, view, exclusions)
     if multi_city:

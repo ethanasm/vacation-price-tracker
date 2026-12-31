@@ -482,10 +482,11 @@ def _build_card(
     flights = hotels = verdict = None
     if not all_booked:
         runs = _current_runs(rows, trip, basis_key=basis_key, stay=stay, hotel_search=hotel_search)
-        # When the stay or the hotel search changed since the newest check, its hotel price
-        # answers another question and must not stand as now.
+        # When the stay or the hotel search changed since the newest check, its hotel
+        # price and its missing-hotel note answer another question.
         if watches_hotels and not runs.hotel:
             cheapest_now = None
+            missing = None
         read = functools.partial(
             side_read,
             depart_date=trip.depart_date,
