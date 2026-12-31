@@ -1,11 +1,12 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/lib/theme';
 import type { PurchaseKind } from '@/lib/api/client';
 import { MARK_COPY, PURCHASE_MIN_DATE, validatePurchaseForm, type PurchaseForm } from '@/lib/purchases';
 import { sanitizeDecimal } from '@/lib/trip-form';
 import { Check } from '@/lib/icons';
+import { KeyboardScrollView } from '../keyboard-scroll';
 import { BottomSheet } from './bottom-sheet';
 import { ButtonRow } from './button-row';
 import { Button } from './button';
@@ -109,7 +110,12 @@ export function MarkBoughtSheet({
         >
           {dialog ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
           {/* Large text makes the form taller than the screen: it scrolls, and the buttons stay. */}
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+          <KeyboardScrollView
+            // The sheet itself moves above the keyboard.
+            automaticallyAdjustKeyboardInsets={false}
+            style={styles.scroll}
+            contentContainerStyle={styles.form}
+          >
             <Text
               accessibilityRole="header"
               style={[styles.title, { color: c.ink, fontFamily: tokens.font[tokens.type.dialogTitle.weight] }]}
@@ -143,7 +149,7 @@ export function MarkBoughtSheet({
               testID="mark-bought-date-input"
               error={errorFor('date')}
             />
-          </ScrollView>
+          </KeyboardScrollView>
           <ButtonRow>
             <Button
               label="Cancel"

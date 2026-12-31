@@ -223,3 +223,10 @@ it('says once, in plain words, what the assistant is doing', async () => {
   assert.equal(shown.filter((text) => text === 'Looking at trip details').length, 1);
   assert.ok(!shown.join(' ').includes('_'));
 });
+
+it('keeps the box above the keyboard, though the chat opens as a sheet below the top of the display', async () => {
+  const r = await mount();
+  const [screen] = r.root.findAll((n) => n.type === 'rn-view' && n.props.onLayout);
+  TestRenderer.act(() => screen.props.onLayout({ nativeEvent: { layout: { height: 812 - 62 } } }));
+  assert.equal(r.root.findByType('rn-keyboardavoidingview').props.keyboardVerticalOffset, 8 + 62);
+});

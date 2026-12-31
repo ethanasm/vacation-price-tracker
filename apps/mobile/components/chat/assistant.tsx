@@ -90,6 +90,8 @@ function applyState(
 interface AssistantProps {
   tripId?: string;
   question?: string;
+  /** From useSheetTop, on a screen shown as a sheet. */
+  sheetTop?: number;
   onTripDeleted?: () => void;
 }
 
@@ -124,6 +126,7 @@ export function Assistant(props: AssistantProps): React.JSX.Element {
 function Conversation({
   tripId,
   question,
+  sheetTop = 0,
   onTripDeleted,
 }: AssistantProps): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
@@ -335,7 +338,7 @@ function Conversation({
     <KeyboardAvoidingView
       style={styles.fill}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 8 + sheetTop : 0}
     >
       <ScrollView
         ref={scrollRef}

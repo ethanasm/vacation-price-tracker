@@ -28,6 +28,7 @@ import { useTheme, displayLineHeight, formatUsd } from '@/lib/theme';
 import { MAX_TEXT_SCALE, useLargeText } from '@/lib/layout/text-size';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
+import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { Button } from '@/components/aurora/button';
 import { Pictogram } from '@/components/aurora/pictogram';
 import { StatusChip } from '@/components/aurora/status-chip';
@@ -1101,7 +1102,7 @@ function TripDetailBody({
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
       {markSheet}
       <View style={{ height: insets.top, backgroundColor: c.sign }} />
-      <Animated.ScrollView
+      <KeyboardScrollView
         style={styles.fill}
         contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
         showsVerticalScrollIndicator={false}
@@ -1118,7 +1119,7 @@ function TripDetailBody({
         <View style={[styles.overscroll, { backgroundColor: c.sign }]} />
         {band(0)}
         <View style={{ padding: gutter }}>{content}</View>
-      </Animated.ScrollView>
+      </KeyboardScrollView>
       <CollapsedBar
         trip={trip}
         top={insets.top}

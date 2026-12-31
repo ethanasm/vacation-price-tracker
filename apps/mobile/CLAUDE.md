@@ -205,7 +205,9 @@ screen opens with (its `back` slot takes a contract testID such as
 Liquid Glass on system chrome only: tab bar, New-trip button, the two sheets,
 the chat composer. Every card that comes up from the bottom uses `BottomSheet`
 (`components/aurora/bottom-sheet.tsx`): a Modal that slides drags its scrim along as a
-dark block, and a test rejects one. New screens consume the tokens via `useTheme()` — never
+dark block, and a test rejects one. A screen
+with a typing box scrolls with `KeyboardScrollView` (`components/keyboard-scroll.tsx`), or the
+iPhone keyboard covers the box; wrap a box and its button in `KeepAboveKeyboard`. New screens consume the tokens via `useTheme()` — never
 hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this and fails
 on any finding (each occurrence reported with its line). `redesign-fixmes.json`
 must stay `[]`: the audit fails on any row.

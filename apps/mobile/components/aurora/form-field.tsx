@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TextInput, StyleSheet, type TextInputProps } from 'react-native';
 import { useLargeText } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
+import { KeepAboveKeyboard } from '../keyboard-scroll';
 import { useOnSign } from './sign-band';
 
 /**
@@ -57,7 +58,7 @@ export function FormField({
     ? { ...tokens.color, ink: tokens.color.signInk, muted: tokens.color.signMuted, surface: tokens.color.paper }
     : tokens.color;
   return (
-    <View style={styles.wrap}>
+    <KeepAboveKeyboard style={styles.wrap}>
       <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
       <View style={right && largeText ? styles.stack : styles.row}>
         <TextInput
@@ -101,7 +102,7 @@ export function FormField({
           {error}
         </Text>
       ) : null}
-    </View>
+    </KeepAboveKeyboard>
   );
 }
 

@@ -86,8 +86,7 @@ export default function AccountDeletionPage() {
           <strong>Days you used the app.</strong> The list of dates we use to count active users.
         </li>
         <li>
-          <strong>Your subscription record.</strong> Here and at RevenueCat, which tells us whether
-          a subscription is running.
+          <strong>Your subscription record.</strong> Our copy of what you subscribed to and until when.
         </li>
         <li>
           <strong>Sign-in sessions.</strong> You are signed out everywhere, on every device.
@@ -115,6 +114,10 @@ export default function AccountDeletionPage() {
           <strong>AI request records.</strong> Records of your chat requests in Langfuse, our AI
           debugging tool, are deleted within about a day. Until then they show your account ID
           and what you typed.
+        </li>
+        <li>
+          <strong>RevenueCat&apos;s record.</strong> RevenueCat keeps track of subscriptions for us.
+          We ask it to delete what it has about you, which is usually done within a day.
         </li>
         <li>
           <strong>A used free trial.</strong> If you had one, a scrambled code made from your Google
