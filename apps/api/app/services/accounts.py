@@ -131,14 +131,28 @@ def is_free_email(email: str | None) -> bool:
     return bool(email) and email.strip().lower() in settings.free_access_emails_list
 
 
+def _never_pays(user: User) -> bool:
+    # Either is enough. The setting never writes the column, so taking someone off the list ends only what the list gave.
+    return user.free_access or is_free_email(user.email)
+
+
+def sign_in_mark(user: User) -> dict[str, bool]:
+    """``free: true`` for a sign-in's log line when the account isn't a customer's, so the money dashboard skips it.
+
+    Who it is decides, not what they pay: an account with free access is marked even if it also subscribed.
+    ``TEST_ACCOUNT_EMAILS`` gives the mark and nothing else: those accounts still have to subscribe.
+    """
+    ours = (user.email or "").strip().lower() in settings.test_account_emails_list
+    return {"free": True} if ours or _never_pays(user) or spend.is_exempt_email(user.email) else {}
+
+
 def account_of(user: User, subscription: Subscription | None, *, on: bool, now: datetime) -> Account:
     """The account's state at ``now``. ``on`` is the ``subscriptions`` flag."""
     exempt = spend.is_exempt_email(user.email)
     if not on or exempt:
         return Account(user.id, "free", None, subscription=subscription if on else None, exempt=exempt)
     until = paid_until(subscription, now) if subscription is not None else None
-    # Either is enough. The setting never writes the column, so taking someone off the list ends only what the list gave.
-    never_pays = user.free_access or is_free_email(user.email)
+    never_pays = _never_pays(user)
     # A free account that starts a trial keeps the larger limits it has.
     if subscription is not None and until is not None and now < until and not (never_pays and subscription.is_trial):
         state, plan = ("trial", plans.TRIAL) if subscription.is_trial else ("subscribed", plans.STANDARD)

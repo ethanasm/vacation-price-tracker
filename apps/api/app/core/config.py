@@ -181,6 +181,8 @@ class Settings(BaseSettings):
     cost_cap_exempt_emails: str = ""
     # Emails (comma-separated) that never pay: a subscriber's limits, no paywall, no checkout.
     free_access_emails: str = ""
+    # Emails (comma-separated) of our own test accounts that do pay: only marks their sign-ins in the logs.
+    test_account_emails: str = ""
     # What the whole app may spend on Groq per UTC day, exempt users included.
     # Groq has one monthly limit for every app on the account, and passing it
     # stops AI in all of them until the next month. This stops ours for a day.
@@ -309,6 +311,11 @@ class Settings(BaseSettings):
     def free_access_emails_list(self) -> list[str]:
         """Lowercased FREE_ACCESS_EMAILS."""
         return [e.strip().lower() for e in self.free_access_emails.split(",") if e.strip()]
+
+    @property
+    def test_account_emails_list(self) -> list[str]:
+        """Lowercased TEST_ACCOUNT_EMAILS."""
+        return [e.strip().lower() for e in self.test_account_emails.split(",") if e.strip()]
 
     @property
     def admin_emails_list(self) -> list[str]:
