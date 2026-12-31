@@ -5,6 +5,8 @@ import {
   formLegsFromTrip,
   legPickNotes,
   pickNoteFields,
+  savedAutoName,
+  savedCustomStay,
   seedAlert,
   editedRooms,
   tripTypeForTrip,
@@ -257,18 +259,19 @@ describe('pickNoteFields', () => {
   });
 });
 
+const tripLeg = (position: number, origin: string, destination: string, depart_date: string, picked_key: string | null = null) => ({
+  id: `leg-${position}`,
+  position,
+  origin,
+  destination,
+  depart_date,
+  ticket_id: 't-0',
+  picked_key,
+  picked_label: null,
+  board: null,
+});
+
 describe('legs on edit', () => {
-  const tripLeg = (position: number, origin: string, destination: string, depart_date: string, picked_key: string | null = null) => ({
-    id: `leg-${position}`,
-    position,
-    origin,
-    destination,
-    depart_date,
-    ticket_id: 't-0',
-    picked_key,
-    picked_label: null,
-    board: null,
-  });
   const multiCityTrip = makeTrip({
     origin_airport: 'SFO',
     destination_code: 'NRT',
@@ -338,10 +341,20 @@ describe('legs on edit', () => {
     ]);
     const oneWay = buildTripUpdate(
       multiCityTrip,
-      seededForm({ tripType: 'one_way', isRoundTrip: false, origin: 'SFO', destination: 'NRT', departDate: '2027-05-04' }),
+      seededForm({
+        tripType: 'one_way',
+        isRoundTrip: false,
+        origin: 'SFO',
+        destination: 'NRT',
+        departDate: '2027-05-04',
+        hotelCheckIn: '2027-05-04',
+        hotelCheckOut: '2027-05-07',
+      }),
     );
     assert.deepEqual(oneWay.legs, [{ origin: 'SFO', destination: 'NRT', depart_date: '2027-05-04' }]);
     assert.equal(oneWay.return_date, null);
+    assert.equal(oneWay.hotel_prefs?.check_in, '2027-05-04');
+    assert.equal(oneWay.hotel_prefs?.check_out, '2027-05-07');
   });
 
   it('notes a changed row only when its flight has a pick', () => {
@@ -350,5 +363,49 @@ describe('legs on edit', () => {
     assert.deepEqual(legPickNotes(multiCityTrip, edited), [true, false, false]);
     // A row added past the saved legs has no pick to clear.
     assert.deepEqual(legPickNotes(multiCityTrip, [...savedRows, savedRows[0]]), [false, false, false, false]);
+  });
+});
+
+describe('a saved trip whose dates move', () => {
+  const oneWay = (check_in: string | null, check_out: string | null, legs = true) =>
+    makeTrip({
+      name: 'San Diego · Jun 1',
+      origin_airport: 'SFO',
+      destination_code: 'SAN',
+      depart_date: '2027-06-01',
+      return_date: null,
+      is_round_trip: false,
+      legs: legs ? [tripLeg(0, 'SFO', 'SAN', '2027-06-01')] : [],
+      hotel_prefs: { ...makeTrip({}).hotel_prefs!, check_in, check_out },
+    });
+
+  it('keeps one-way hotel dates only when they were moved off the flight', () => {
+    // The dates every one-way trip is created with follow the flight.
+    assert.equal(savedCustomStay(oneWay('2027-06-01', '2027-06-02')), null);
+    assert.equal(savedCustomStay(oneWay('2027-06-01', '2027-06-02', false)), null);
+    assert.equal(savedCustomStay(oneWay(null, null)), null);
+    assert.deepEqual(savedCustomStay(oneWay('2027-06-01', '2027-06-04')), { checkIn: '2027-06-01', checkOut: '2027-06-04' });
+  });
+
+  it('sends the one-way hotel dates on save', () => {
+    const body = buildTripUpdate(
+      oneWay(null, null),
+      seededForm({
+        tripType: 'one_way', isRoundTrip: false, departDate: '2027-06-10', returnDate: '',
+        hotelCheckIn: '2027-06-10', hotelCheckOut: '2027-06-11',
+      }),
+    );
+    assert.equal(body.hotel_prefs?.check_in, '2027-06-10');
+    assert.equal(body.hotel_prefs?.check_out, '2027-06-11');
+  });
+
+  it('knows a suggested name from a typed one', () => {
+    const roundTrip = { origin_airport: 'SFO', destination_code: 'SAN', depart_date: '2027-05-10', return_date: '2027-05-14', is_round_trip: true, legs: [] };
+    assert.equal(savedAutoName(oneWay(null, null)), 'San Diego · Jun 1');
+    assert.equal(savedAutoName(makeTrip({ ...roundTrip, name: 'San Diego · May 10–14' })), 'San Diego · May 10–14');
+    assert.equal(savedAutoName(makeTrip({ ...roundTrip, name: 'Beach week' })), '');
+    assert.equal(savedAutoName(makeTrip({ ...roundTrip, destination_code: 'QQQ', name: 'QQQ · May 10–14' })), '');
+    const legs = [tripLeg(0, 'SFO', 'SAN', '2027-05-10'), tripLeg(1, 'SAN', 'LAX', '2027-05-12'), tripLeg(2, 'LAX', 'SFO', '2027-05-18')];
+    assert.equal(savedAutoName(makeTrip({ ...roundTrip, legs, name: 'San Diego · May 10–18' })), 'San Diego · May 10–18');
   });
 });

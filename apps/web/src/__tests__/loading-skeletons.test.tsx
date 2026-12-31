@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 
 // Mock CSS modules
 jest.mock("../app/trips/page.module.css", () =>
@@ -18,6 +18,7 @@ import TripsLoading from "../app/trips/loading";
 import TripDetailLoading from "../app/trips/[tripId]/loading";
 import NewTripLoading from "../app/trips/new/loading";
 import EditTripLoading from "../app/trips/[tripId]/edit/loading";
+import SettingsLoading from "../app/trips/settings/loading";
 
 // The sign band draws the app header, which needs auth/theme providers these tests do not mount.
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
@@ -41,5 +42,12 @@ describe("Loading skeletons", () => {
   it("renders edit trip loading skeleton", () => {
     const { container } = render(<EditTripLoading />);
     expect(container.firstChild).toBeTruthy();
+  });
+
+  it("renders settings loading skeleton without flashing the trips list skeleton", () => {
+    render(<SettingsLoading />);
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByText("Your trips")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("trip-row-skeleton")).not.toBeInTheDocument();
   });
 });

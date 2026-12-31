@@ -8,14 +8,17 @@ import type { components } from './api/types';
 import {
   alertPayload,
   hotelOccupancy,
+  isCustomStay,
   legsPayload,
   routeFromLegs,
+  suggestTripName,
   tripTypeOfLegs,
   type AlertForm,
   type FlightLegRow,
   type RoomsChoice,
   type TripType,
 } from './trip-form';
+import { findAirportByCode } from './locations';
 import { minStars, type StopsMode } from './trip-filters';
 
 type TripDetail = components['schemas']['TripDetail'];
@@ -32,7 +35,7 @@ export interface TripEditForm {
   returnDate: string;
   /** The flight rows, read only for Multi-city. */
   legs: FlightLegRow[];
-  /** Hotel stay, sent only for Multi-city. */
+  /** Hotel stay, sent for Multi-city and One-way. */
   hotelCheckIn?: string;
   hotelCheckOut?: string;
   adults: string;
@@ -98,6 +101,35 @@ export function formLegsFromTrip(trip: Pick<TripDetail, 'legs'>): FlightLegRow[]
   return [...(trip.legs ?? [])]
     .sort((a, b) => a.position - b.position)
     .map((leg) => ({ origin: leg.origin, destination: leg.destination, date: leg.depart_date }));
+}
+
+/** The saved trip's flights as rows; a trip saved without legs has its first flight only. */
+function savedRows(trip: Pick<TripDetail, 'legs' | 'origin_airport' | 'destination_code' | 'depart_date'>): FlightLegRow[] {
+  const rows = formLegsFromTrip(trip);
+  return rows.length > 0 ? rows : [{ origin: trip.origin_airport, destination: trip.destination_code, date: trip.depart_date }];
+}
+
+/** The saved hotel stay when the user moved it off the flight dates; null when it follows them. */
+export function savedCustomStay(trip: TripDetail): { checkIn: string; checkOut: string } | null {
+  const { check_in: checkIn, check_out: checkOut } = trip.hotel_prefs ?? {};
+  if (!checkIn || !checkOut) return null;
+  const stay = { checkIn, checkOut };
+  return isCustomStay(stay, savedRows(trip)) ? stay : null;
+}
+
+/** The trip's name when it is the one the form suggested, so it can follow new dates; '' for a typed name. */
+export function savedAutoName(trip: TripDetail): string {
+  const multiCity = tripTypeForTrip(trip) === 'multi_city';
+  const rows = savedRows(trip);
+  const airport = findAirportByCode(multiCity ? rows[0].destination : trip.destination_code);
+  if (!airport) return '';
+  const suggested = suggestTripName(
+    airport.city || airport.code,
+    multiCity ? rows[0].date : trip.depart_date,
+    multiCity ? rows[rows.length - 1].date : (trip.return_date ?? ''),
+    tripTypeForTrip(trip) !== 'one_way',
+  );
+  return trip.name.trim() === suggested ? suggested : '';
 }
 
 /** The flights the form describes, as rows: the Multi-city rows, or the round trip's or one-way's. */
@@ -178,9 +210,9 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
       preferred_room_types: form.roomTypes,
       preferred_views: form.views,
       min_star_rating: minStars(form.minStarRating),
-      // Multi-city sets its own stay; otherwise the server uses the flight dates.
-      check_in: multiCity ? (form.hotelCheckIn ?? '').trim() || null : null,
-      check_out: multiCity ? (form.hotelCheckOut ?? '').trim() || null : null,
+      // Multi-city and one-way trips set their own stay; round trips use the flight dates.
+      check_in: multiCity || form.tripType === 'one_way' ? (form.hotelCheckIn ?? '').trim() || null : null,
+      check_out: multiCity || form.tripType === 'one_way' ? (form.hotelCheckOut ?? '').trim() || null : null,
     };
   }
   return body;

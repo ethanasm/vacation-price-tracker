@@ -117,14 +117,16 @@ export function validateLegs(legs: TripFormLeg[]): (string | undefined)[] {
 }
 
 /**
- * A Multi-city trip's hotel stay: the dates the user set, else the first and
- * last flight dates. Flights all on one day check out the day after.
+ * A Multi-city or One-way trip's hotel stay: the dates the user set, else the
+ * first and last flight dates (or departure date for one-way). A same-day stay
+ * checks out the day after.
  */
 export function stayDates(
-  data: Pick<TripFormData, "legs" | "hotelPrefs">
+  data: Pick<TripFormData, "legs" | "hotelPrefs"> & Partial<Pick<TripFormData, "tripType" | "departDate">>
 ): { checkIn: Date | undefined; checkOut: Date | undefined } {
-  const first = data.legs[0]?.date;
-  const last = data.legs[data.legs.length - 1]?.date;
+  const oneWay = data.tripType === "one_way";
+  const first = oneWay ? data.departDate : data.legs[0]?.date;
+  const last = oneWay ? data.departDate : data.legs[data.legs.length - 1]?.date;
   const checkIn = data.hotelPrefs.checkIn ?? first;
   let checkOut = data.hotelPrefs.checkOut ?? last;
   if (!data.hotelPrefs.checkOut && checkIn && checkOut && dayOnly(checkOut) <= dayOnly(checkIn)) {
@@ -133,7 +135,9 @@ export function stayDates(
   return { checkIn, checkOut };
 }
 
-export function validateStayDates(data: Pick<TripFormData, "legs" | "hotelPrefs">): string | undefined {
+export function validateStayDates(
+  data: Pick<TripFormData, "legs" | "hotelPrefs"> & Partial<Pick<TripFormData, "tripType" | "departDate">>
+): string | undefined {
   const { checkIn, checkOut } = stayDates(data);
   if (!checkIn) return "Check-in date is required";
   if (!checkOut || dayOnly(checkOut) <= dayOnly(checkIn)) return "Check-out must be after check-in";
@@ -183,7 +187,7 @@ export function validateTripForm(data: TripFormData): TripFormErrors {
   if (data.trackHotels) {
     const cityError = validateHotelCity(data.hotelPrefs.city);
     if (cityError) errors.hotelCity = cityError;
-    if (data.tripType === "multi_city") {
+    if (data.tripType === "multi_city" || data.tripType === "one_way") {
       const stayError = validateStayDates(data);
       if (stayError) errors.hotelDates = stayError;
     }

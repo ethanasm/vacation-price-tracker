@@ -148,9 +148,9 @@ export function routeChain(legs: { origin: string; destination: string }[]): str
   return chain;
 }
 
-/** Whether every flight is one the user picked. */
-export function allFlightsPicked(legs: TripLegDetail[]): boolean {
-  return legs.length > 0 && legs.every((leg) => leg.picked_key);
+/** Whether at least one flight is one the user picked. */
+export function anyFlightPicked(legs: TripLegDetail[]): boolean {
+  return legs.some((leg) => Boolean(leg.picked_key));
 }
 
 /**

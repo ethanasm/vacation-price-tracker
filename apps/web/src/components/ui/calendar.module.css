@@ -1,0 +1,71 @@
+/* Month selector inside the calendar caption.
+ * A visible flex face renders the month name and a single aligned Lucide
+ * chevron while the transparent native <select> overlays the full hit target.
+ * This keeps native picker/keyboard/screen-reader behavior while preventing
+ * Chromium/macOS from painting a second native triangle caret or misaligning text. */
+.monthSelectWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--wf-radius-control);
+}
+
+.monthSelectWrap:hover .monthSelectFace {
+  background-color: var(--wf-soft);
+}
+
+.monthSelectWrap:has(.monthSelect:focus-visible) {
+  outline: 3px solid var(--wf-blue);
+  outline-offset: 2px;
+}
+
+.monthSelectFace {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 10px 0 12px;
+  border-radius: var(--wf-radius-control);
+  color: var(--wf-ink);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (min-width: 700px) {
+  .monthSelectFace {
+    font-size: 14px;
+  }
+}
+
+.monthSelectIcon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--wf-muted);
+}
+
+.monthSelect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background: transparent;
+  color: var(--wf-ink);
+  font-size: 16px;
+}
+
+.monthSelect option {
+  color: var(--wf-ink);
+  background-color: var(--wf-surface);
+}

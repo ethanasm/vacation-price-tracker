@@ -561,6 +561,36 @@ describe('validateTripFormFields for Multi-city', () => {
     assert.equal(validateTripFormFields({ ...base, hotelCheckIn: '' }, today).hotelCheckIn, 'Check-in date is required.');
     assert.deepEqual(validateTripFormFields({ ...base, hotelEnabled: false, hotelCity: '', hotelCheckIn: '' }, today), {});
   });
+
+  it('validates hotel check-in and check-out on one-way trips when hotel tracking is enabled', () => {
+    const oneWay = {
+      name: 'San Diego · May 10',
+      origin: 'SFO',
+      destination: 'SAN',
+      isRoundTrip: false,
+      tripType: 'one_way' as const,
+      departDate: d(10),
+      returnDate: '',
+      flightEnabled: true,
+      hotelEnabled: true,
+      hotelCity: 'San Diego',
+      hotelCheckIn: d(10),
+      hotelCheckOut: d(13),
+    };
+    assert.deepEqual(validateTripFormFields(oneWay, today), {});
+    assert.equal(
+      validateTripFormFields({ ...oneWay, hotelCheckIn: '' }, today).hotelCheckIn,
+      'Check-in date is required.',
+    );
+    assert.equal(
+      validateTripFormFields({ ...oneWay, hotelCheckOut: d(10) }, today).hotelCheckOut,
+      'Check-out must be after check-in.',
+    );
+    assert.deepEqual(
+      validateTripFormFields({ ...oneWay, hotelEnabled: false, hotelCity: '', hotelCheckIn: '', hotelCheckOut: '' }, today),
+      {},
+    );
+  });
 });
 
 describe('setLegRow', () => {

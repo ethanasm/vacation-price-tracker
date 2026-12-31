@@ -7,6 +7,7 @@ import { DayPicker, useDayPicker, type MonthCaptionProps } from "react-day-picke
 
 import { cn } from "../../lib/utils"
 import { buttonVariants } from "./button"
+import styles from "./calendar.module.css"
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>
 
@@ -65,9 +66,14 @@ function MonthCaption({
     return <div {...props}>{children}</div>
   }
   const shown = calendarMonth.date
+  const shownLabel = `${MONTH_NAMES[shown.getMonth()]} ${shown.getFullYear()}`
   return (
     <div {...props}>
-      <span className="relative inline-flex">
+      <span className={styles.monthSelectWrap}>
+        <span className={styles.monthSelectFace} aria-hidden="true">
+          <span>{shownLabel}</span>
+          <ChevronDown className={styles.monthSelectIcon} />
+        </span>
         <select
           aria-label="Month"
           value={monthKey(shown)}
@@ -75,7 +81,7 @@ function MonthCaption({
             const [year, month] = event.target.value.split("-").map(Number)
             goToMonth(new Date(year, month, 1))
           }}
-          className="field-sizing-content h-11 cursor-pointer appearance-none rounded-[var(--wf-radius-control)] bg-transparent pl-3 pr-8 text-base font-medium sm:text-sm text-[var(--wf-ink)] hover:bg-[var(--wf-soft)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
+          className={styles.monthSelect}
         >
           {months.map((month) => (
             <option key={monthKey(month)} value={monthKey(month)}>
@@ -83,14 +89,10 @@ function MonthCaption({
             </option>
           ))}
         </select>
-        <ChevronDown
-          aria-hidden="true"
-          className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--wf-muted)]"
-        />
       </span>
       {/* Announces the month when the arrows or PageUp/PageDown change it. */}
       <span role="status" aria-live="polite" className="sr-only">
-        {MONTH_NAMES[shown.getMonth()]} {shown.getFullYear()}
+        {shownLabel}
       </span>
     </div>
   )

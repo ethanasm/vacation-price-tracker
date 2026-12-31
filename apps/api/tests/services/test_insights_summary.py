@@ -741,3 +741,76 @@ def test_a_picked_hotel_is_not_called_the_cheapest():
     [t] = facts["trips"]
     assert "cheapest_now" not in t and t["now"] == "$1,700"
     assert t["hotel"]["picked_by_user"] is True
+
+
+def test_combined_trip_scopes_google_usual_range_to_flights_only():
+    from app.core.prompts import INSIGHTS_SUMMARY_PROMPT
+    from app.schemas.insights import RouteBand
+
+    route = RouteBand(price_level="typical", typical_low=410, typical_high=770)
+    flights_side = side(
+        "flight",
+        "typical",
+        chip="Usual price",
+        line="Within the usual $410 to $770",
+        detail="Usual range from Google",
+        current=D("414.00"),
+        low=D("414.00"),
+        low_on=TODAY,
+        counted_days=1,
+        days_tracked=1,
+        route=route,
+    )
+    hotel_side = side(
+        "hotel",
+        "learning",
+        chip="Still learning",
+        line="Lowest so far, only 1 day tracked",
+        current=D("345.00"),
+        low=D("345.00"),
+        low_on=TODAY,
+        counted_days=1,
+        days_tracked=1,
+    )
+    total_verdict = side(
+        "trip",
+        "typical",
+        chip="Usual price",
+        line="Flights are within the usual $410 to $770",
+        detail="Usual range from Google",
+        current=D("759.00"),
+        low=D("759.00"),
+        low_on=TODAY,
+        counted_days=1,
+        days_tracked=1,
+        route=route,
+    )
+    facts, _ = summary_facts(
+        insights(
+            trip(
+                "San Diego · May 10–14",
+                origin="SFO",
+                destination="SAN",
+                cheapest_now="759.00",
+                flights=flights_side,
+                hotels=hotel_side,
+                verdict=total_verdict,
+            )
+        ),
+        TODAY,
+    )
+
+    [t] = facts["trips"]
+    assert t["total"]["now"] == "$759"
+    assert t["flights"]["now"] == "$414"
+    assert t["hotel"]["now"] == "$345"
+    assert t["total"]["usual_range_scope"] == "flights_only"
+    assert t["total"]["detail"] == "Flight-only usual range from Google"
+    # Flights-only trips do not need the combined-total disambiguation marker.
+    flights_only_facts, _ = summary_facts(
+        insights(trip(cheapest_now="414.00", flights=flights_side, hotels=None, verdict=flights_side.model_copy(update={"kind": "trip"}))),
+        TODAY,
+    )
+    assert "usual_range_scope" not in flights_only_facts["trips"][0]["total"]
+    assert "flights only" in INSIGHTS_SUMMARY_PROMPT
+    assert "never compare `total.now` or `cheapest_now` to the usual range" in INSIGHTS_SUMMARY_PROMPT

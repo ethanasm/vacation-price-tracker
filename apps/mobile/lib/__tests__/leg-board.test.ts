@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   pausedFlightsLine,
   flightSeries,
-  allFlightsPicked,
+  anyFlightPicked,
   isPricing,
   groupingAction,
   ticketTripTotal,
@@ -137,11 +137,12 @@ test("routeChain", () => {
   assert.deepEqual(routeChain([]), []);
 });
 
-test("allFlightsPicked", () => {
+test("anyFlightPicked", () => {
   const picked = leg({ picked_key: "k" });
-  assert.equal(allFlightsPicked([picked, picked]), true);
-  assert.equal(allFlightsPicked([picked, leg()]), false);
-  assert.equal(allFlightsPicked([]), false);
+  assert.equal(anyFlightPicked([picked, picked]), true);
+  assert.equal(anyFlightPicked([picked, leg()]), true);
+  assert.equal(anyFlightPicked([leg(), leg()]), false);
+  assert.equal(anyFlightPicked([]), false);
 });
 
 test("flightSeries keeps every check with the trip's key, across a gap", () => {

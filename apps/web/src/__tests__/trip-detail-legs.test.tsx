@@ -202,18 +202,33 @@ test("flag off: renders the combinations list", async () => {
   expect(screen.getByRole("radiogroup", { name: "Flights" })).toBeInTheDocument();
 });
 
-test("a pick replaces the trip with the response", async () => {
+test("a pick replaces the trip with the response and updates the hero subtitle", async () => {
   const picked = JSON.parse(JSON.stringify(TRIP));
   picked.legs[0].picked_key = "2027-05-04:NH7";
   picked.legs[0].picked_label = "NH7";
   pickFlight.mockResolvedValue({ trip: picked, price_history: HISTORY });
   await renderPage();
+  expect(screen.getByTestId("pair-hero")).toHaveTextContent("Cheapest right now, flights");
   fireEvent.click(screen.getByTestId("leg-row-0"));
   await act(async () => {
     fireEvent.click(screen.getByTestId("leg-option-0-1"));
   });
   expect(pickFlight).toHaveBeenCalledWith("t1", "leg-0", "2027-05-04:NH7");
   await waitFor(() => expect(screen.getByTestId("leg-row-0")).toHaveTextContent("NH7"));
+  expect(screen.getByTestId("pair-hero")).toHaveTextContent("Your pick, flights");
+});
+
+test("picking a non-cheapest outbound flight alongside a picked hotel says 'Your pick, flights and hotel'", async () => {
+  const withHotel = JSON.parse(JSON.stringify(TRIP));
+  withHotel.track_hotels = true;
+  withHotel.hotel_prefs = { rooms: 1, adults_per_room: 1, city: "Tokyo" };
+  withHotel.picked_hotel = { key: "h1:pleasant", name: "Pleasant Inn" };
+  withHotel.legs[0].picked_key = "2027-05-04:NH7";
+  withHotel.legs[0].picked_label = "NH7";
+  getDetails.mockResolvedValue({ data: { trip: withHotel, price_history: HISTORY } });
+  await renderPage();
+  expect(screen.getByTestId("pair-hero")).toHaveTextContent("Your pick, flights and hotel");
+  expect(screen.getByTestId("pair-hero")).not.toHaveTextContent("Cheapest flights");
 });
 
 describe("a new pick on a round trip", () => {

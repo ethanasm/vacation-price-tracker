@@ -53,7 +53,7 @@ export function useRevealHotelCity({
   }, [needsCity, isOpen, setOpen]);
 }
 
-/** A Multi-city trip's hotel stay, prefilled with the first and last flight dates. */
+/** A Multi-city or One-way trip's hotel stay, prefilled from the flight dates. */
 export interface HotelStayProps {
   checkIn: Date | undefined;
   checkOut: Date | undefined;
@@ -86,7 +86,7 @@ export interface HotelPrefsSectionProps {
   onRoomTypesChange: (value: string[]) => void;
   onViewsChange: (value: string[]) => void;
   onMinStarRatingChange: (value: string) => void;
-  /** Check-in and Check-out, shown for Multi-city only. */
+  /** Check-in and Check-out, shown for Multi-city and One-way trips. */
   stay?: HotelStayProps;
 }
 

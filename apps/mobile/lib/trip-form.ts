@@ -272,8 +272,8 @@ export function routeFromLegs(legs: FlightLegRow[]): {
 }
 
 /**
- * The hotel stay a Multi-city form starts with: the first and last flight
- * dates. Flights all on one day still give a one-night stay.
+ * The hotel stay a Multi-city or One-way form starts with: the first and last
+ * flight dates. One flight, or flights all on one day, give a one-night stay.
  */
 export function defaultHotelDates(legs: FlightLegRow[]): { checkIn: string; checkOut: string } {
   const checkIn = legs[0]?.date ?? '';
@@ -284,7 +284,7 @@ export function defaultHotelDates(legs: FlightLegRow[]): { checkIn: string; chec
 }
 
 /**
- * A saved Multi-city stay the user moved off the flight dates. Trip creation
+ * A saved Multi-city or One-way stay the user moved off the flight dates. Trip creation
  * always saves a stay, so one equal to `defaultHotelDates` still follows the
  * flights when they are edited.
  */
@@ -306,7 +306,7 @@ export interface TripFormValues {
   tripType?: TripType;
   /** The flight rows, read only for Multi-city. */
   legs?: FlightLegRow[];
-  /** Hotel stay, shown and checked only for Multi-city. */
+  /** Hotel stay, shown and checked for Multi-city and One-way. */
   hotelCheckIn?: string;
   hotelCheckOut?: string;
   departDate: string;
@@ -405,7 +405,7 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
   if (values.hotelEnabled) {
     if (!values.hotelCity.trim()) errors.hotelCity = 'Hotel city is required when tracking hotels.';
     else if (values.hotelCity.trim().length > 200) errors.hotelCity = 'Hotel city must be 200 characters or less.';
-    if (multiCity) {
+    if (multiCity || values.tripType === 'one_way') {
       const checkIn = (values.hotelCheckIn ?? '').trim();
       const checkOut = (values.hotelCheckOut ?? '').trim();
       if (!parseIsoDate(checkIn)) errors.hotelCheckIn = 'Check-in date is required.';

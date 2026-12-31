@@ -76,18 +76,36 @@ def _compact(fields: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in fields.items() if value is not None}
 
 
-def _side_facts(side: SideInsight) -> dict[str, Any]:
+def _side_facts(side: SideInsight, *, flight_only_range: bool = False) -> dict[str, Any]:
+    detail = side.detail
+    if flight_only_range and detail:
+        detail = detail.replace("Usual range from Google", "Flight-only usual range from Google").replace(
+            "Route level from Google", "Flight-only route level from Google"
+        )
     return _compact(
         {
             "action": side.action,
             "read": side.line,
-            "detail": side.detail,
+            "detail": detail,
             "now": _money(side.current),
             "low": _money(side.low),
             "low_on": side.low_on.isoformat() if side.low_on else None,
             "paid": _money(side.paid),
             "picked_by_user": side.picked or None,
+            "usual_range_scope": "flights_only" if flight_only_range else None,
         }
+    )
+
+
+def _has_flight_only_range_on_total(card: TripInsight) -> bool:
+    """True when ``card.verdict`` is a combined flight+hotel total carrying Google's flight-only range."""
+    return (
+        card.verdict is not None
+        and card.verdict.route is not None
+        and card.flights is not None
+        and card.flights.action != "booked"
+        and card.hotels is not None
+        and card.hotels.action != "booked"
     )
 
 
@@ -126,7 +144,11 @@ def summary_facts(insights: InsightsResponse, today: date) -> tuple[dict, dict[s
                     "days_to_departure": (card.depart_date - today).days,
                     "now" if picked else "cheapest_now": _money(card.cheapest_now),
                     "all_booked": card.all_booked,
-                    "total": _side_facts(card.verdict) if card.verdict else None,
+                    "total": _side_facts(
+                        card.verdict, flight_only_range=_has_flight_only_range_on_total(card)
+                    )
+                    if card.verdict
+                    else None,
                     "flights": _side_facts(card.flights) if card.flights else None,
                     "hotel": _side_facts(card.hotels) if card.hotels else None,
                 }

@@ -43,7 +43,9 @@ export default function EditTripPage({
   const [undoingPurchaseId, setUndoingPurchaseId] = useState<string | null>(null);
 
   // Initialize form with empty state; will be populated after loading trip
-  const { formData, setters, errors, validate, getPayload } = useTripForm();
+  const { formData, setters, errors, validate, seedForm, getPayload } = useTripForm(undefined, {
+    autoUpdateName: true,
+  });
   const features = useFeatures();
   const stay = stayDates(formData);
   useRevealHotelCity({
@@ -69,37 +71,10 @@ export default function EditTripPage({
         }
         setTrip(tripData);
 
-        // Populate form with trip data
+        // Populate form with trip data atomically so an auto-generated title
+        // stays synced when dates or route are edited, while custom names stay fixed.
         const formInitialData = tripDetailToFormData(tripData);
-        setters.setName(formInitialData.name);
-        setters.setOriginAirport(formInitialData.originAirport);
-        setters.setDestinationCode(formInitialData.destinationCode);
-        setters.setDepartDate(formInitialData.departDate);
-        setters.setReturnDate(formInitialData.returnDate);
-        setters.setLegs(formInitialData.legs);
-        setters.setTripType(formInitialData.tripType);
-        setters.setAdults(formInitialData.adults);
-        setters.setTrackFlights(formInitialData.trackFlights);
-        setters.setTrackHotels(formInitialData.trackHotels);
-        setters.setCabin(formInitialData.flightPrefs.cabin);
-        setters.setStopsMode(formInitialData.flightPrefs.stopsMode);
-        setters.setAirlines(formInitialData.flightPrefs.airlines);
-        setters.setIncludeBasicFares(formInitialData.flightPrefs.includeBasicFares);
-        setters.setIncludeAgencyFares(formInitialData.flightPrefs.includeAgencyFares);
-        setters.setRooms(formInitialData.hotelPrefs.rooms);
-        setters.setAdultsPerRoom(formInitialData.hotelPrefs.adultsPerRoom);
-        setters.setCity(formInitialData.hotelPrefs.city);
-        setters.setRoomSelectionMode(formInitialData.hotelPrefs.roomSelectionMode);
-        setters.setRoomTypes(formInitialData.hotelPrefs.roomTypes);
-        setters.setViews(formInitialData.hotelPrefs.views);
-        setters.setCheckIn(formInitialData.hotelPrefs.checkIn);
-        setters.setCheckOut(formInitialData.hotelPrefs.checkOut);
-        setters.setThresholdType(formInitialData.notificationPrefs.thresholdType);
-        setters.setThresholdValue(formInitialData.notificationPrefs.thresholdValue);
-        setters.setEmailEnabled(formInitialData.notificationPrefs.emailEnabled);
-        setters.setFlightPrefsOpen(formInitialData.flightPrefsOpen);
-        setters.setHotelPrefsOpen(formInitialData.hotelPrefsOpen);
-        setters.syncPurchases(boughtSides(tripData.purchases));
+        seedForm(formInitialData);
       } catch (error) {
         console.error("Failed to load trip:", error);
         logClientEvent("trip.load.failed", {
@@ -122,7 +97,7 @@ export default function EditTripPage({
     }
 
     loadTrip();
-  }, [tripId, setters]);
+  }, [tripId, seedForm]);
 
   // After a Restore or an Undo, reload the trip so the removed list and the
   // purchases are current. Only the trip is replaced; the form keeps any
@@ -356,7 +331,7 @@ export default function EditTripPage({
             onViewsChange={setters.setViews}
             onMinStarRatingChange={setters.setMinStarRating}
             stay={
-              formData.tripType === "multi_city"
+              formData.tripType === "multi_city" || formData.tripType === "one_way"
                 ? {
                     checkIn: stay.checkIn,
                     checkOut: stay.checkOut,

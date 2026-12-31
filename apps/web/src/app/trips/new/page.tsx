@@ -166,7 +166,7 @@ export default function CreateTripPage() {
             onViewsChange={setters.setViews}
             onMinStarRatingChange={setters.setMinStarRating}
             stay={
-              formData.tripType === "multi_city"
+              formData.tripType === "multi_city" || formData.tripType === "one_way"
                 ? {
                     checkIn: stay.checkIn,
                     checkOut: stay.checkOut,

@@ -67,7 +67,7 @@ import {
   arrivalDays,
   flightSeries,
   flightsLabel,
-  allFlightsPicked,
+  anyFlightPicked,
   isPricing,
   shownBasisKey,
   withPick,
@@ -1384,8 +1384,11 @@ export default function TripDetailPage({
     const newStatus = checked ? "active" : "paused";
     try {
       await api.trips.updateStatus(tripId, newStatus);
-      setTrip({ ...trip, status: newStatus });
+      setTrip((prev) => (prev ? { ...prev, status: newStatus } : prev));
       toast.success(newStatus === "active" ? "Tracking resumed" : "Tracking paused");
+      // Refetch trip detail so the server-computed verdict updates immediately
+      // (e.g. clearing "Tracking is paused" on resume or showing it on pause).
+      await fetchTripDetails(false);
     } catch (err) {
       if (err instanceof ApiError) {
         toast.error(err.detail || "Failed to update trip status");
@@ -1878,8 +1881,9 @@ export default function TripDetailPage({
     );
   });
   // In the combinations list a flight counts as picked once it isn't the cheapest, the default.
+  // On the ticket path, picking any leg pins that flight so the total is no longer the cheapest flights.
   const flightsPicked = onTicketPath
-    ? allFlightsPicked(trip.legs ?? [])
+    ? anyFlightPicked(trip.legs ?? [])
     : selectedFlightKey !== null &&
       selectedFlightKey !== cheapestFlightKey(offerSnapshot(priceHistory, trackedSides(trip)));
   let heroText = pairLead({

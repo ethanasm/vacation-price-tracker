@@ -20,6 +20,7 @@ test('the plain form starts without dates', () => {
     includeBasicFares: false,
     includeAgencyFares: false,
     hotelCity: '',
+    hotelStay: null,
     rooms: null,
     minStarRating: 'any',
     roomTypes: [],
@@ -51,7 +52,7 @@ test('keeps everything the user already told the assistant', () => {
       },
       TODAY,
     ),
-    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', stopsMode: 'nonstop', airlines: ['UA'], includeBasicFares: true, includeAgencyFares: false, hotelCity: 'Honolulu', rooms: { rooms: 1, adultsPerRoom: 2 }, minStarRating: '4', roomTypes: ['King'], views: ['Ocean'] },
+    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', stopsMode: 'nonstop', airlines: ['UA'], includeBasicFares: true, includeAgencyFares: false, hotelCity: 'Honolulu', hotelStay: null, rooms: { rooms: 1, adultsPerRoom: 2 }, minStarRating: '4', roomTypes: ['King'], views: ['Ocean'] },
   );
 });
 
@@ -104,7 +105,7 @@ test('a refused trip refills its form with what the user sent', () => {
     track_flights: true,
     track_hotels: true,
     flight_prefs: { cabin: 'first', stops_mode: 'nonstop', airlines: ['DL'], include_agency_fares: true },
-    hotel_prefs: { city: 'Waikiki', rooms: 2, adults_per_room: 1, min_star_rating: 3, preferred_room_types: ['Suite'] },
+    hotel_prefs: { check_in: '2027-06-10', check_out: '2027-06-13', city: 'Waikiki', rooms: 2, adults_per_room: 1, min_star_rating: 3, preferred_room_types: ['Suite'] },
     notification_prefs: { threshold_value: 0 },
   } as TripCreate);
   assert.equal(again.toolCallId, 'c1');
@@ -122,11 +123,21 @@ test('a refused trip refills its form with what the user sent', () => {
     includeBasicFares: false,
     includeAgencyFares: true,
     hotelCity: 'Waikiki',
+    hotelStay: { checkIn: '2027-06-10', checkOut: '2027-06-13' },
     rooms: { rooms: 2, adultsPerRoom: 1 },
     minStarRating: '3',
     roomTypes: ['Suite'],
     views: [],
   });
+});
+
+test('hotel dates come back only when they were moved off the flight', () => {
+  const stay = (hotel_check_in: unknown, hotel_check_out: unknown) =>
+    chatTripFormSeed({ depart_date: '2027-06-10', is_round_trip: false, hotel_check_in, hotel_check_out }, TODAY).hotelStay;
+  assert.equal(stay('2027-06-10', '2027-06-11'), null);
+  assert.deepEqual(stay('2027-06-10', '2027-06-12'), { checkIn: '2027-06-10', checkOut: '2027-06-12' });
+  assert.equal(stay('2027-06-12', '2027-06-10'), null);
+  assert.equal(stay(undefined, '2027-06-12'), null);
 });
 
 test('rooms: half an answer is completed from the travelers, and none leaves them to the form', () => {

@@ -1179,8 +1179,45 @@ describe("TripDetailPage", () => {
       (toast.error as jest.Mock).mockReset();
     });
 
-    it("toggles status from active to paused", async () => {
+    it("toggles status from active to paused and syncs the verdict card", async () => {
       const user = userEvent.setup();
+      const activeVerdict = {
+        kind: "trip",
+        action: "typical",
+        chip: "Usual price",
+        line: "Flights are within the usual $410 to $770",
+        detail: "Usual range from Google",
+        current: "759.00",
+        low: "759.00",
+        high: "759.00",
+        paid: null,
+        low_on: "2026-12-30",
+        counted_days: 1,
+        days_tracked: 1,
+        trend: null,
+        trend_since: null,
+        stale: false,
+        last_priced_at: "2026-12-30T10:00:00Z",
+        points: [],
+        spark_label: null,
+        route: { price_level: "typical", typical_low: 410, typical_high: 770 },
+        picked: false,
+      };
+      const pausedVerdict = {
+        ...activeVerdict,
+        action: "learning",
+        chip: null,
+        line: "Tracking is paused",
+        detail: "Last total $759, Dec 30",
+        current: null,
+      };
+      mockGetDetails
+        .mockResolvedValueOnce({
+          data: { trip: { ...baseTripData, status: "active", verdict: activeVerdict }, price_history: [] },
+        })
+        .mockResolvedValueOnce({
+          data: { trip: { ...baseTripData, status: "paused", verdict: pausedVerdict }, price_history: [] },
+        });
       mockUpdateStatus.mockResolvedValue(undefined);
 
       await act(async () => {
@@ -1189,6 +1226,7 @@ describe("TripDetailPage", () => {
 
       await waitFor(() => {
         expect(screen.getByText("Tracking on")).toBeInTheDocument();
+        expect(screen.getByText("Flights are within the usual $410 to $770")).toBeInTheDocument();
       });
 
       const switchElement = screen.getByRole("switch");
@@ -1198,17 +1236,49 @@ describe("TripDetailPage", () => {
         expect(mockUpdateStatus).toHaveBeenCalledWith("test-trip", "paused");
         expect(toast.success).toHaveBeenCalledWith("Tracking paused");
         expect(screen.getByText("Tracking paused")).toBeInTheDocument();
+        expect(screen.getByText("Tracking is paused")).toBeInTheDocument();
       });
     });
 
-    it("toggles status from paused to active", async () => {
+    it("toggles status from paused to active and replaces 'Tracking is paused' verdict", async () => {
       const user = userEvent.setup();
-      mockGetDetails.mockResolvedValue({
-        data: {
-          trip: { ...baseTripData, status: "paused" },
-          price_history: [],
-        },
-      });
+      const resumedVerdict = {
+        kind: "trip",
+        action: "typical",
+        chip: "Usual price",
+        line: "Flights are within the usual $410 to $770",
+        detail: "Usual range from Google",
+        current: "759.00",
+        low: "759.00",
+        high: "759.00",
+        paid: null,
+        low_on: "2026-12-30",
+        counted_days: 1,
+        days_tracked: 1,
+        trend: null,
+        trend_since: null,
+        stale: false,
+        last_priced_at: "2026-12-30T10:00:00Z",
+        points: [],
+        spark_label: null,
+        route: { price_level: "typical", typical_low: 410, typical_high: 770 },
+        picked: false,
+      };
+      const pausedVerdict = {
+        ...resumedVerdict,
+        action: "learning",
+        chip: null,
+        line: "Tracking is paused",
+        detail: "Last total $759, Dec 30",
+        current: null,
+      };
+      mockGetDetails
+        .mockResolvedValueOnce({
+          data: { trip: { ...baseTripData, status: "paused", verdict: pausedVerdict }, price_history: [] },
+        })
+        .mockResolvedValueOnce({
+          data: { trip: { ...baseTripData, status: "active", verdict: resumedVerdict }, price_history: [] },
+        });
       mockUpdateStatus.mockResolvedValue(undefined);
 
       await act(async () => {
@@ -1217,6 +1287,7 @@ describe("TripDetailPage", () => {
 
       await waitFor(() => {
         expect(screen.getByText("Tracking paused")).toBeInTheDocument();
+        expect(screen.getByText("Tracking is paused")).toBeInTheDocument();
       });
 
       const switchElement = screen.getByRole("switch");
@@ -1226,6 +1297,8 @@ describe("TripDetailPage", () => {
         expect(mockUpdateStatus).toHaveBeenCalledWith("test-trip", "active");
         expect(toast.success).toHaveBeenCalledWith("Tracking resumed");
         expect(screen.getByText("Tracking on")).toBeInTheDocument();
+        expect(screen.getByText("Flights are within the usual $410 to $770")).toBeInTheDocument();
+        expect(screen.queryByText("Tracking is paused")).not.toBeInTheDocument();
       });
     });
 
