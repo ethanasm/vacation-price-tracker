@@ -1020,7 +1020,16 @@ async def test_older_portal_settings_lose_the_invoice_list(test_session, wire, r
     if refused:
         wire.fail["POST", path] = (400, {"error": {}})
     assert await billing.open_portal(test_session, user.id) == "https://portal.example"
-    assert wire.sent("POST", path) == [{"features[invoice_history][enabled]": "false"}]
+    # Every feature is sent, so none is left to how Stripe treats a missing one.
+    assert wire.sent("POST", path) == [
+        {
+            "features[subscription_cancel][enabled]": "true",
+            "features[subscription_cancel][mode]": "at_period_end",
+            "features[payment_method_update][enabled]": "true",
+            "features[invoice_history][enabled]": "false",
+            "features[browser_binding][enabled]": "true",
+        }
+    ]
     assert wire.sent("POST", "billing_portal/sessions")[0]["configuration"] == "bpc_vpt"
 
 

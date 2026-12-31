@@ -294,6 +294,13 @@ describe("SubscriptionPanel", () => {
     expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1");
   });
 
+  it("doesn't ask for a second payment while Apple's subscription runs", () => {
+    const owed = { ...WEB, payment_failed: true, until: "2026-01-01T00:00:00Z" };
+    render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [{ ...WEB, store: "app_store" }, owed] }} />);
+    expect(screen.getByText("Payment problem on the website")).toBeInTheDocument();
+    expect(screen.queryByText(/pay with a card that works/)).not.toBeInTheDocument();
+  });
+
   it("says when the billing page doesn't open", async () => {
     portal.mockRejectedValue(new ApiError(503, "no"));
     render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [WEB] }} />);

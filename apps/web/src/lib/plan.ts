@@ -2,7 +2,7 @@
  * The words about a trial, a subscription and its end, from what
  * `GET /v1/account/plan` answers. No components and no fetching, so tests cover
  * it directly. Kept in step with apps/mobile/lib/plan.ts, except that Apple's trial
- * offer leads with the price there.
+ * offer leads with the price there, and only the website opens Stripe's page (STRIPE_FIX).
  */
 import type { components } from "./api/types";
 
