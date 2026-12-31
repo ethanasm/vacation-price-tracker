@@ -349,13 +349,15 @@ export function firstMessage(value: TripFormErrors[keyof TripFormErrors]): strin
   return Array.isArray(value) ? value.find(Boolean) : value;
 }
 
+const SAME_AIRPORT = 'Pick two different airports';
+
 /** One Multi-city row's error, or undefined. `previousDate` is the row above's. */
 function legRowError(leg: FlightLegRow, previousDate: string | null, minDepartIso: string, maxIso: string): string | undefined {
   const origin = leg.origin.trim().toUpperCase();
   const destination = leg.destination.trim().toUpperCase();
   if (!AIRPORT_CODE_RE.test(origin)) return 'Choose an origin airport from the list.';
   if (!AIRPORT_CODE_RE.test(destination)) return 'Choose a destination airport from the list.';
-  if (origin === destination) return 'Pick two different airports';
+  if (origin === destination) return SAME_AIRPORT;
   const date = leg.date.trim();
   if (!parseIsoDate(date)) return 'Departure date is required.';
   if (date < minDepartIso) return 'Departure date cannot be in the past.';
@@ -415,11 +417,15 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
 
 /** Round trip and one-way: the From, To, Depart and Return fields. */
 function validateRoute(values: TripFormValues, minDepartIso: string, maxIso: string, errors: TripFormErrors): void {
-  if (!AIRPORT_CODE_RE.test(values.origin.trim().toUpperCase())) {
+  const origin = values.origin.trim().toUpperCase();
+  const destination = values.destination.trim().toUpperCase();
+  if (!AIRPORT_CODE_RE.test(origin)) {
     errors.origin = 'Choose an origin airport from the list.';
   }
-  if (!AIRPORT_CODE_RE.test(values.destination.trim().toUpperCase())) {
+  if (!AIRPORT_CODE_RE.test(destination)) {
     errors.destination = 'Choose a destination airport from the list.';
+  } else if (origin === destination) {
+    errors.destination = SAME_AIRPORT;
   }
 
   const depart = values.departDate.trim();

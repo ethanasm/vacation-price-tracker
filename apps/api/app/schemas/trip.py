@@ -150,6 +150,9 @@ class LegIn(BaseModel):
     depart_date: date = Field(description="Date of this flight")
 
 
+SAME_AIRPORT = "Pick two different airports"
+
+
 def _check_legs(legs: list[LegIn]) -> list[LegIn]:
     """1 to 6 flights, each between two airports, in date order, inside the booking window."""
     if len(legs) < MIN_LEGS:
@@ -158,7 +161,7 @@ def _check_legs(legs: list[LegIn]) -> list[LegIn]:
         raise ValueError(f"A trip can have at most {MAX_LEGS} flights")
     for index, leg in enumerate(legs):
         if leg.origin == leg.destination:
-            raise ValueError(f"Flight {index + 1}: Pick two different airports")
+            raise ValueError(f"Flight {index + 1}: {SAME_AIRPORT}")
         if index and leg.depart_date < legs[index - 1].depart_date:
             raise ValueError(f"Flight {index + 1}: This flight is before the one above it")
         _check_booking_window(leg.depart_date)
@@ -271,6 +274,13 @@ class TripCreate(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def validate_different_airports(self) -> "TripCreate":
+        """A flight goes somewhere else. Legs were checked one by one."""
+        if self.legs is None and self.origin_airport == self.destination_code:
+            raise ValueError(SAME_AIRPORT)
+        return self
+
+    @model_validator(mode="after")
     def validate_tracking_selection(self) -> "TripCreate":
         """Enforce tracking flag rules: at least one on, hotel city required when tracking hotels."""
         if not self.track_flights and not self.track_hotels:
@@ -311,6 +321,13 @@ class TripUpdate(BaseModel):
     @classmethod
     def validate_date_within_range(cls, v: date | None) -> date | None:
         return _check_booking_window(v) if v is not None else None
+
+    @model_validator(mode="after")
+    def validate_different_airports(self) -> "TripUpdate":
+        """The same check as on create. With ``legs`` the route fields are ignored."""
+        if self.legs is None and self.origin_airport is not None and self.origin_airport == self.destination_code:
+            raise ValueError(SAME_AIRPORT)
+        return self
 
 
 _EARLIEST_PURCHASE = date(2020, 1, 1)
