@@ -536,7 +536,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                 <AirportField
                   label="From"
                   value={origin}
-                  onChangeText={(v) => { setOrigin(v); clearError('origin'); }}
+                  onChangeText={(v) => { setOrigin(v); clearError('origin'); clearError('destination'); }}
                   placeholder="Search airports…"
                   testID="edit-trip-origin-input"
                   accessibilityLabel="From (origin)"

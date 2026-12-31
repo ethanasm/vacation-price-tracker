@@ -481,7 +481,7 @@ export default function NewTripScreen(): React.JSX.Element {
                 <AirportField
                   label="From"
                   value={origin}
-                  onChangeText={(v) => { setOrigin(v); clearError('origin'); }}
+                  onChangeText={(v) => { setOrigin(v); clearError('origin'); clearError('destination'); }}
                   placeholder="Search airports…"
                   testID="create-trip-origin-input"
                   accessibilityLabel="From (origin)"
