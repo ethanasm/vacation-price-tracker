@@ -28,7 +28,7 @@ _HOW_TO_ANSWER = """How to answer about this trip:
 Don't contradict it. With too few days tracked, say it is too early to tell. \
 When the verdict says tracking is paused, the departure date has passed or a price is missing, say that and give no advice.
 - "What changed this week?": use the week lines below. Name which side moved and by how much.
-- Never predict where a price will go, and never invent a price that is not here or in a tool result.
+- Never predict where a price will go or whether waiting would help: say you can't tell. Never invent a price that is not here or in a tool result.
 - Nothing is booked in this app: the user books with the airline or hotel, then marks it as booked here."""
 
 

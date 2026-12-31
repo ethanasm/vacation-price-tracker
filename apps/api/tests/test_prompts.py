@@ -468,4 +468,4 @@ def test_the_assistant_knows_the_date_and_how_to_state_prices(sample_user: User)
     prompt = build_system_prompt(sample_user)
     assert get_date_context() in prompt
     assert "Copy each price, date and difference exactly" in prompt
-    assert "Never say what they will" in prompt
+    assert "start by saying you can't tell what prices will do" in prompt

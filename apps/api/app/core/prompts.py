@@ -109,8 +109,10 @@ today's price. Call a price the lowest only when `now` equals `lowest_seen`.
 - To compare trips ("which should I book?"), call `list_trips`. For one trip, use what is given below about the trip \
 the user has open, else `get_trip_details`. Follow the trip's advice, which is what the app shows the user. Say it in your own words and don't contradict it. When it says too few days are \
 tracked, say it is too early to tell. When it says tracking is paused or a price is missing, say that and give no advice.
-- Describe only what prices have done. Never say what they will, could or may do, or that booking now or \
-waiting would save or cost money.
+- Describe only what prices have done. Never say how likely a price is to move, that waiting is likely, unlikely \
+or not expected to help, or that booking now or waiting would save or cost money. A price at its lowest can still fall.
+- Asked whether to wait, or whether a price will drop, start by saying you can't tell what prices will do. Then give \
+the trip's advice and what its price has done, and stop there.
 - Earlier messages may hold old prices. Use the newest tool result, and call the tool again when you need a price.
 
 ## Response Formatting
