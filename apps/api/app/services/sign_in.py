@@ -3,16 +3,15 @@
 One account can have both. A sign-in finds its account by the provider's own
 id, then by an email address the provider vouches for
 (:attr:`Identity.email_is_proof`), so someone who used Google first gets the
-same account with Apple. Nothing else connects two sign-ins. An address hidden
-with "Hide My Email" matches nothing, so a sign-in with no account is asked
-about before one is made (:class:`NewAccount`). Without the question, someone
-paying through one could end up with a second account that has no subscription.
+same account with Apple. Nothing else connects two sign-ins. A sign-in that
+matches no account gets a new one at once. An address hidden with "Hide My
+Email" matches nothing, so it always makes its own account.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Literal
 
 from sqlalchemy import func, select
@@ -24,7 +23,6 @@ from app.core.admins import is_admin_email
 from app.core.admission import has_free_seat, is_admitted
 from app.core.auth_allowlist import parse_allowlist, should_allow_sign_in
 from app.core.config import settings
-from app.core.sealed import seal, unseal
 from app.models.user import User
 from app.services.accounts import is_free_email, remember_trial, set_up_new_user
 
@@ -58,35 +56,6 @@ class Identity:
         if self.email_verified is not True:
             return False
         return self.provider == "apple" or self.google_hosted or self.email.lower().endswith("@gmail.com")
-
-    @property
-    def email_hidden(self) -> bool:
-        """Apple's "Hide My Email" address, or none: neither says whose account it is."""
-        return not self.email or self.email.lower().endswith("@privaterelay.appleid.com")
-
-
-#: How long someone has to answer "create a new account?".
-TICKET_SECONDS = 600
-_TICKET = "sign-in-ticket"
-
-
-def ticket_for(identity: Identity) -> str:
-    """The checked sign-in, sealed, for the client to hold while it asks."""
-    return seal(_TICKET, asdict(identity))
-
-
-def open_ticket(ticket: str | None) -> Identity | None:
-    """None when it is missing, changed or too old."""
-    value = unseal(_TICKET, ticket, max_age=TICKET_SECONDS)
-    return Identity(**value) if value else None
-
-
-class NewAccount(Exception):
-    """The sign-in may come in, but has no account and may belong to one that signs in another way."""
-
-    def __init__(self, identity: Identity) -> None:
-        super().__init__("no account yet")
-        self.identity = identity
 
 
 class SignInRefused(Exception):
@@ -136,15 +105,11 @@ def _check_admission(identity: Identity, user: User | None) -> None:
         raise SignInRefused("blocked", user)
 
 
-async def sign_in(db: AsyncSession, identity: Identity, *, create: bool) -> User:
-    """The account this sign-in opens, linked when needed. Commits.
-
-    ``create`` makes a missing account at once. Without it the person is asked
-    first, unless Google is the only way to sign in and there is nothing to ask.
+async def sign_in(db: AsyncSession, identity: Identity) -> User:
+    """The account this sign-in opens, made or linked when needed. Commits.
 
     Raises:
         SignInRefused: it may not come in.
-        NewAccount: it has no account yet.
     """
     user = await _by_sub(db, identity)
     linking = False
@@ -152,14 +117,9 @@ async def sign_in(db: AsyncSession, identity: Identity, *, create: bool) -> User
         by_email = select(User).where(func.lower(User.email) == identity.email.lower())
         user = (await db.execute(by_email)).scalars().first()
         linking = user is not None
-        # Not asked about a new account: one address can't have two.
+        # No new account either: one address can't have two.
         if linking and not identity.email_is_proof:
             raise SignInRefused("in_use", user)
-
-    # Asked before the sign-up limits apply: the person may have an account under
-    # another address, and the limits are for people who don't.
-    if user is None and not create and apple_auth.apple_enabled():
-        raise NewAccount(identity)
 
     _check_admission(identity, user)
     if user is None:
@@ -200,6 +160,10 @@ async def _new_user(db: AsyncSession, identity: Identity) -> User:
             raise SignInRefused("in_use") from None
         return existing
     await db.refresh(user)
+    logger.info(
+        "Account created",
+        extra={"event": "auth.new_account", "user_id": str(user.id), "provider": identity.provider},
+    )
     return user
 
 

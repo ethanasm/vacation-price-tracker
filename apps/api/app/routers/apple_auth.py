@@ -14,7 +14,7 @@ import time
 from urllib.parse import parse_qs
 
 import jwt
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,23 +25,17 @@ from app.core.config import settings
 from app.core.errors import AppError, AuthenticationRequired, NotFoundError
 from app.core.review_access import review_sign_in_on
 from app.db.deps import get_db
-from app.models.user import User
 from app.routers.auth import (
-    TICKET_COOKIE,
-    TICKET_PATH,
     MobileTokenResponse,
-    ask_mobile,
-    ask_web,
     issue_mobile_session,
     issue_web_session,
     log_refusal,
     mobile_refusal,
-    set_web_session,
     web_refusal,
 )
 from app.services import sign_in
 from app.services.accounts import sign_in_mark
-from app.services.sign_in import Identity, NewAccount, SignInRefused
+from app.services.sign_in import Identity, SignInRefused
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -144,12 +138,10 @@ async def apple_auth_callback(request: Request, db: AsyncSession = Depends(get_d
         return failed
 
     try:
-        user = await sign_in.sign_in(db, _identity(apple, client_id), create=False)
+        user = await sign_in.sign_in(db, _identity(apple, client_id))
     except SignInRefused as refused:
         log_refusal("auth.apple", refused)
         return _finish(web_refusal(refused))
-    except NewAccount as new:
-        return _finish(ask_web(new))
     logger.info("User logged in", extra={"event": "auth.apple.success", "user_id": str(user.id)} | sign_in_mark(user))
     return _finish(await issue_web_session(user))
 
@@ -182,70 +174,12 @@ async def apple_mobile_token(payload: AppleCodeRequest, db: AsyncSession = Depen
     """Exchange the app's one-time code for the same JWT pair Google sign-in gives."""
     identity = await _exchange_app_code(payload.code)
     try:
-        user = await sign_in.sign_in(db, identity, create=False)
+        user = await sign_in.sign_in(db, identity)
     except SignInRefused as refused:
         log_refusal("auth.mobile", refused)
         raise mobile_refusal(refused) from None
-    except NewAccount as new:
-        raise ask_mobile(new) from None
     logger.info(
         "Mobile sign-in successful",
         extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "apple"} | sign_in_mark(user),
     )
     return await issue_mobile_session(user)
-
-
-# --- "Create a new account?" -----------------------------------------------------------
-
-
-class NewAccountInfo(BaseModel):
-    """The sign-in the person is being asked about."""
-
-    provider: sign_in.Provider
-    #: None when Apple hides it.
-    email: str | None
-
-
-class TicketRequest(BaseModel):
-    ticket: str
-
-
-@router.get("/new-account", response_model=NewAccountInfo)
-async def new_account(request: Request) -> NewAccountInfo:
-    """What the website's question is about. 404 once it is answered or too old."""
-    identity = sign_in.open_ticket(request.cookies.get(TICKET_COOKIE))
-    if identity is None:
-        raise NotFoundError("Not found.")
-    return NewAccountInfo(provider=identity.provider, email=None if identity.email_hidden else identity.email)
-
-
-async def _create(db: AsyncSession, ticket: str | None) -> User:
-    identity = sign_in.open_ticket(ticket)
-    if identity is None:
-        raise AuthenticationRequired("sign_in_expired")
-    try:
-        user = await sign_in.sign_in(db, identity, create=True)
-    except SignInRefused as refused:
-        log_refusal(f"auth.{identity.provider}", refused)
-        raise mobile_refusal(refused) from None
-    logger.info(
-        "Account created after asking",
-        extra={"event": "auth.new_account", "user_id": str(user.id), "provider": identity.provider} | sign_in_mark(user),
-    )
-    return user
-
-
-@router.post("/new-account", status_code=204)
-async def create_account_web(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
-    """Create it, and sign the browser in."""
-    user = await _create(db, request.cookies.get(TICKET_COOKIE))
-    response = Response(status_code=204)
-    await set_web_session(response, user)
-    response.delete_cookie(TICKET_COOKIE, path=TICKET_PATH)
-    return response
-
-
-@router.post("/new-account/mobile", response_model=MobileTokenResponse)
-async def create_account_mobile(payload: TicketRequest, db: AsyncSession = Depends(get_db)) -> MobileTokenResponse:
-    """Create it, for the app."""
-    return await issue_mobile_session(await _create(db, payload.ticket))

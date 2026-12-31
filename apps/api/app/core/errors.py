@@ -185,13 +185,6 @@ class NothingToWithdraw(ConflictError):
     detail = "There is no subscription here that you can withdraw from any more."
 
 
-class NoAccountYet(ConflictError):
-    """A sign-in that matches no account. The app asks before making one (``app.services.sign_in``)."""
-
-    type = problem_type("no-account-yet")
-    detail = "There is no account for this sign-in yet."
-
-
 class TripNotFound(NotFoundError):
     type = problem_type("trip-not-found")
     detail = "Trip not found."

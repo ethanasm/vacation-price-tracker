@@ -104,50 +104,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/new-account": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * New Account
-         * @description What the website's question is about. 404 once it is answered or too old.
-         */
-        get: operations["new_account_v1_auth_new_account_get"];
-        put?: never;
-        /**
-         * Create Account Web
-         * @description Create it, and sign the browser in.
-         */
-        post: operations["create_account_web_v1_auth_new_account_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/auth/new-account/mobile": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Account Mobile
-         * @description Create it, for the app.
-         */
-        post: operations["create_account_mobile_v1_auth_new_account_mobile_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/auth/google/start": {
         parameters: {
             query?: never;
@@ -1800,11 +1756,6 @@ export interface components {
         MobileTokenRequest: {
             /** Id Token */
             id_token: string;
-            /**
-             * Ask New
-             * @default false
-             */
-            ask_new: boolean;
         };
         /**
          * MobileTokenResponse
@@ -1816,19 +1767,6 @@ export interface components {
             /** Refresh Token */
             refresh_token: string;
             user: components["schemas"]["UserResponse"];
-        };
-        /**
-         * NewAccountInfo
-         * @description The sign-in the person is being asked about.
-         */
-        NewAccountInfo: {
-            /**
-             * Provider
-             * @enum {string}
-             */
-            provider: "google" | "apple";
-            /** Email */
-            email: string | null;
         };
         /**
          * NotificationPrefs
@@ -2290,11 +2228,6 @@ export interface components {
             /** Left Out Price */
             left_out_price?: string | null;
             left_out?: components["schemas"]["FareTerms"] | null;
-        };
-        /** TicketRequest */
-        TicketRequest: {
-            /** Ticket */
-            ticket: string;
         };
         /**
          * TripCreate
@@ -2894,77 +2827,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AppleCodeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MobileTokenResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    new_account_v1_auth_new_account_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NewAccountInfo"];
-                };
-            };
-        };
-    };
-    create_account_web_v1_auth_new_account_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    create_account_mobile_v1_auth_new_account_mobile_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TicketRequest"];
             };
         };
         responses: {

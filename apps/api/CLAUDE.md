@@ -149,14 +149,12 @@ app-wide limits still count it. It returns 204 and clears the auth cookies.
   (`Identity.email_is_proof`). Google does that only for `@gmail.com` and for
   addresses it hosts (the `hd` claim); `email_verified` alone is not enough.
 - **People can't connect two sign-ins themselves** (removed 2026-12-30, on web and
-  mobile). A sign-in that matches no account is told to use the one the account
-  was made with. Accounts that already have both keep both.
-- **A sign-in with no account asks before making one** when the person may already
-  have one: a sealed ten-minute ticket (`core/sealed.py`) holds the checked sign-in
-  while they choose "Create account" or go back and sign in the other way. The
-  sign-up limits apply when they choose, not before the question. Without the
-  question, a hidden Apple address would give someone who pays a second account
-  with no subscription.
+  mobile). Accounts that already have both keep both.
+- **A sign-in with no account gets one at once**, if the allowlist and the sign-up
+  limits let it in. The "Create a new account?" question was removed on 2026-12-31
+  (the owner's call), so the terms and the privacy policy are linked beside the
+  sign-in buttons. Someone who pays and then uses a hidden Apple address gets a
+  second account with no subscription.
 - Apple (`core/apple_auth.py`, `routers/apple_auth.py`) is off, and its button hidden
   (`GET /v1/auth/options`), until `APPLE_TEAM_ID`, `APPLE_KEY_ID` and
   `APPLE_PRIVATE_KEY` are set. Its callback is a cross-site POST, so the state

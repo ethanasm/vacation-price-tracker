@@ -1,8 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  NoAccountYet,
-  createAccount,
   describeSignInError,
   exchangeAppleCodeForSession,
   exchangeGoogleIdTokenForSession,
@@ -38,7 +36,7 @@ test('posts the Google id_token and returns the parsed session', async () => {
     },
   });
   assert.equal(seenUrl, 'https://api.test/v1/auth/mobile-token');
-  assert.deepEqual(JSON.parse(seenBody), { id_token: 'google-id-token', ask_new: true });
+  assert.deepEqual(JSON.parse(seenBody), { id_token: 'google-id-token' });
   assert.equal(session.accessToken, 'access-jwt');
   assert.equal(session.refreshToken, 'refresh-jwt');
   assert.equal(session.user.id, 'u1');
@@ -131,44 +129,20 @@ test('describeSignInError has its own copy for full sign-ups and for an allowlis
 
 const api = { apiUrl: 'https://api.test/' };
 
-test('Apple codes and answered questions go to their own endpoints', async () => {
+test('Apple codes go to their own endpoint', async () => {
   const seen: Array<[string, unknown]> = [];
   const fetchImpl: typeof fetch = async (url, init) => {
     seen.push([String(url), JSON.parse(String(init?.body))]);
     return jsonResponse(okBody);
   };
   assert.equal((await exchangeAppleCodeForSession({ ...api, code: 'c', fetchImpl })).user.id, 'u1');
-  assert.equal((await createAccount({ ...api, ticket: 't', fetchImpl })).user.id, 'u1');
   assert.deepEqual(seen, [
     ['https://api.test/v1/auth/apple/mobile-token', { code: 'c' }],
-    ['https://api.test/v1/auth/new-account/mobile', { ticket: 't' }],
   ]);
   const refused: typeof fetch = async () => jsonResponse({}, 401);
   await assert.rejects(exchangeAppleCodeForSession({ ...api, code: 'c', fetchImpl: refused }), /apple_error/);
-  await assert.rejects(createAccount({ ...api, ticket: 't', fetchImpl: refused }), /sign_in_expired/);
-});
-
-test('a sign-in no account uses is a question, not a failure', async () => {
-  const problem = { type: 'https://x/problems/no-account-yet', ticket: 't', provider: 'apple', email: null };
-  const ask = (body: unknown) =>
-    exchangeAppleCodeForSession({ ...api, code: 'c', fetchImpl: async () => jsonResponse(body, 409) });
-  await assert.rejects(ask(problem), (err: unknown) => {
-    assert.ok(err instanceof NoAccountYet);
-    assert.deepEqual([err.ticket, err.provider, err.email], ['t', 'apple', null]);
-    return true;
-  });
-  await assert.rejects(ask({ ...problem, email: 'a@b.com' }), { email: 'a@b.com' });
-  for (const broken of [{ ...problem, ticket: 1 }, { ...problem, provider: 'x' }, { type: 'other' }]) {
-    await assert.rejects(ask(broken), /access_denied/);
-  }
-  await assert.rejects(
-    exchangeAppleCodeForSession({
-      ...api,
-      code: 'c',
-      fetchImpl: async () => jsonResponse({ detail: 'sign_in_in_use' }, 403),
-    }),
-    /sign_in_in_use/,
-  );
+  const inUse: typeof fetch = async () => jsonResponse({ detail: 'sign_in_in_use' }, 403);
+  await assert.rejects(exchangeAppleCodeForSession({ ...api, code: 'c', fetchImpl: inUse }), /sign_in_in_use/);
 });
 
 test('Apple and the review sign-in are offered only when the server says so', async () => {

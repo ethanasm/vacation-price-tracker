@@ -64,8 +64,8 @@ redirect URI Google rejects for the native flow). Use a development build
 Sign in with Apple (`expo-apple-authentication`, iPhone only) sends Apple's one-time
 code to `POST /v1/auth/apple/mobile-token`. The button shows only when the phone
 supports it and `GET /v1/auth/options` says the server has it on, so an
-over-the-air update is safe on builds without the permission. When a sign-in has
-no account, `useAuth().asking` is set and the sign-in screen asks before one is made.
+over-the-air update is safe on builds without the permission. A first sign-in
+makes the account at once, so the terms and privacy links stay on the sign-in screen.
 
 App Review signs in with a username and password (`components/review-sign-in.tsx`). The
 button shows only while `GET /v1/auth/options` says `review`. The website has none on

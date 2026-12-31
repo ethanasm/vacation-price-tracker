@@ -131,83 +131,6 @@
         }
       }
     },
-    "/v1/auth/new-account": {
-      "get": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "New Account",
-        "description": "What the website's question is about. 404 once it is answered or too old.",
-        "operationId": "new_account_v1_auth_new_account_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NewAccountInfo"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Create Account Web",
-        "description": "Create it, and sign the browser in.",
-        "operationId": "create_account_web_v1_auth_new_account_post",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          }
-        }
-      }
-    },
-    "/v1/auth/new-account/mobile": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Create Account Mobile",
-        "description": "Create it, for the app.",
-        "operationId": "create_account_mobile_v1_auth_new_account_mobile_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TicketRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MobileTokenResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/auth/google/start": {
       "get": {
         "tags": [
@@ -3603,11 +3526,6 @@
           "id_token": {
             "type": "string",
             "title": "Id Token"
-          },
-          "ask_new": {
-            "type": "boolean",
-            "title": "Ask New",
-            "default": false
           }
         },
         "type": "object",
@@ -3639,36 +3557,6 @@
         ],
         "title": "MobileTokenResponse",
         "description": "The JWT pair + user, returned in the BODY (never Set-Cookie) for mobile."
-      },
-      "NewAccountInfo": {
-        "properties": {
-          "provider": {
-            "type": "string",
-            "enum": [
-              "google",
-              "apple"
-            ],
-            "title": "Provider"
-          },
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          }
-        },
-        "type": "object",
-        "required": [
-          "provider",
-          "email"
-        ],
-        "title": "NewAccountInfo",
-        "description": "The sign-in the person is being asked about."
       },
       "NotificationPrefs-Input": {
         "properties": {
@@ -4763,19 +4651,6 @@
         ],
         "title": "TicketFare",
         "description": "The fare a ticket is priced at."
-      },
-      "TicketRequest": {
-        "properties": {
-          "ticket": {
-            "type": "string",
-            "title": "Ticket"
-          }
-        },
-        "type": "object",
-        "required": [
-          "ticket"
-        ],
-        "title": "TicketRequest"
       },
       "TripCreate": {
         "properties": {

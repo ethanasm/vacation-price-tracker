@@ -21,8 +21,6 @@ export interface SessionData {
 /** Request body the device POSTs to /v1/auth/mobile-token. */
 export interface MobileTokenRequest {
   id_token: string;
-  /** Answer 409 `no-account-yet` instead of creating an account. */
-  ask_new?: boolean;
 }
 
 /** Success (200) body the endpoint must return. */

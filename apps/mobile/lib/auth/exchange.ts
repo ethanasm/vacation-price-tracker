@@ -1,43 +1,21 @@
 /**
- * Pure sign-in calls: a Google ID token, an Apple code or an answered "create an
- * account?" becomes a VPT session. No Expo/RN imports so node:test can run it
- * directly (mirrors showbook's auth-helpers.ts split from auth.ts).
+ * Pure sign-in calls: a Google ID token or an Apple code becomes a VPT session.
+ * No Expo/RN imports so node:test can run it directly (mirrors showbook's
+ * auth-helpers.ts split from auth.ts).
  */
-import { isMobileTokenResponse, type SessionData, type SignInProvider } from './contract';
+import { isMobileTokenResponse, type SessionData } from './contract';
 
 export interface SignInArgs {
   apiUrl: string;
   fetchImpl?: typeof fetch;
 }
 
-/**
- * No account uses this sign-in. The person may have one under the other
- * provider, so they are asked before a second one is made. `ticket` answers for
- * this sign-in for ten minutes.
- */
-export class NoAccountYet extends Error {
-  constructor(
-    readonly ticket: string,
-    readonly provider: SignInProvider,
-    /** Null when Apple hides it. */
-    readonly email: string | null,
-  ) {
-    super('no_account_yet');
-    this.name = 'NoAccountYet';
-  }
-}
-
 export function exchangeGoogleIdTokenForSession(args: SignInArgs & { idToken: string }): Promise<SessionData> {
-  // ask_new: this version can ask before a second account is made.
-  return requestSession(args, '/v1/auth/mobile-token', { id_token: args.idToken, ask_new: true }, 'invalid_google_token');
+  return requestSession(args, '/v1/auth/mobile-token', { id_token: args.idToken }, 'invalid_google_token');
 }
 
 export function exchangeAppleCodeForSession(args: SignInArgs & { code: string }): Promise<SessionData> {
   return requestSession(args, '/v1/auth/apple/mobile-token', { code: args.code }, 'apple_error');
-}
-
-export function createAccount(args: SignInArgs & { ticket: string }): Promise<SessionData> {
-  return requestSession(args, '/v1/auth/new-account/mobile', { ticket: args.ticket }, 'sign_in_expired');
 }
 
 /** App Review's username and password, from App Store Connect. The server refuses them unless it has this switched on. */
@@ -106,21 +84,6 @@ function endpointOf(apiUrl: string, path: string): string {
   return `${apiUrl.replace(/\/+$/, '')}${path}`;
 }
 
-interface Problem {
-  detail?: unknown;
-  type?: unknown;
-  ticket?: unknown;
-  provider?: unknown;
-  email?: unknown;
-}
-
-function noAccountYet(problem: Problem | null): NoAccountYet | null {
-  if (typeof problem?.type !== 'string' || !problem.type.endsWith('/no-account-yet')) return null;
-  const { ticket, provider, email } = problem;
-  if (typeof ticket !== 'string' || (provider !== 'google' && provider !== 'apple')) return null;
-  return new NoAccountYet(ticket, provider, typeof email === 'string' ? email : null);
-}
-
 async function requestSession(
   { apiUrl, fetchImpl = fetch }: SignInArgs,
   path: string,
@@ -139,15 +102,13 @@ async function requestSession(
   }
 
   if (res.status === 401) throw new Error(unauthorized);
-  if (res.status === 403 || res.status === 409) {
+  if (res.status === 403) {
     // 403s are told apart by the problem detail: the sign-up seat cap
     // (`signups_full`), an account waiting for approval or turned off by an
     // admin (`not_approved`), an email whose account uses another sign-in
     // (`sign_in_in_use`), and the allowlist denial (`access_denied`, also the
     // fallback for any other body).
-    const problem = (await res.json().catch(() => null)) as Problem | null;
-    const asked = res.status === 409 ? noAccountYet(problem) : null;
-    if (asked) throw asked;
+    const problem = (await res.json().catch(() => null)) as { detail?: unknown } | null;
     const detail = problem?.detail;
     const known = detail === 'signups_full' || detail === 'not_approved' || detail === 'sign_in_in_use';
     throw new Error(known ? detail : 'access_denied');
@@ -184,8 +145,6 @@ export function describeSignInError(err: unknown): string {
         return 'This account is waiting for approval or has been turned off.';
       case 'sign_in_in_use':
         return 'An account with this email address uses a different sign-in. Sign in the way you did the first time.';
-      case 'sign_in_expired':
-        return 'That sign-in timed out. Please sign in again.';
       case 'invalid_review_sign_in':
         return "That username and password don't match.";
       case 'apple_error':

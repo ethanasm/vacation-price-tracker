@@ -25,7 +25,6 @@ from app.core.errors import (
     AppError,
     AuthenticationRequired,
     BadRequestError,
-    NoAccountYet,
     NotFoundError,
 )
 from app.core.google_verify import GoogleIdentity, GoogleTokenError, verify_google_id_token
@@ -36,7 +35,7 @@ from app.metrics.activity import activity_log
 from app.models.user import User
 from app.services import sign_in
 from app.services.accounts import load_account, sign_in_mark
-from app.services.sign_in import Identity, NewAccount, SignInRefused
+from app.services.sign_in import Identity, SignInRefused
 
 
 class UserResponse(BaseModel):
@@ -76,9 +75,8 @@ def _user_response(user: "User") -> UserResponse:
 class MobileTokenRequest(BaseModel):
     """Body the native app POSTs: a Google ID token obtained via Expo AuthSession."""
 
+    # App 0.9.0 and 0.10.0 also send ``ask_new``, which is ignored.
     id_token: str
-    #: The app can ask "create a new account?". Older versions can't, and get one made.
-    ask_new: bool = False
 
 
 class MobileTokenResponse(BaseModel):
@@ -251,8 +249,6 @@ async def issue_web_session(user: User) -> RedirectResponse:
     """Sign the browser in and send it to its trips."""
     response = RedirectResponse(url=f"{settings.frontend_url}/trips")
     await set_web_session(response, user)
-    # Going back to the question about a new account must not find it still open.
-    response.delete_cookie(TICKET_COOKIE, path=TICKET_PATH)
     return response
 
 
@@ -284,34 +280,6 @@ def web_refusal(refused: SignInRefused) -> RedirectResponse:
 def mobile_refusal(refused: SignInRefused) -> AccessDenied:
     detail = {"full": "signups_full", "not_approved": "not_approved", "in_use": "sign_in_in_use"}
     return AccessDenied(detail.get(refused.reason, "access_denied"))
-
-
-#: Holds the ticket of a sign-in that has no account yet, while the website asks about it.
-TICKET_COOKIE = "vpt_new_sign_in"
-TICKET_PATH = "/v1/auth"
-
-
-def ask_web(new: NewAccount) -> RedirectResponse:
-    """Send the browser to the page that asks whether to create an account."""
-    response = RedirectResponse(url=f"{settings.frontend_url}/new-account")
-    response.set_cookie(
-        TICKET_COOKIE,
-        sign_in.ticket_for(new.identity),
-        max_age=sign_in.TICKET_SECONDS,
-        **(get_cookie_params() | {"path": TICKET_PATH}),
-    )
-    return response
-
-
-def ask_mobile(new: NewAccount) -> NoAccountYet:
-    identity = new.identity
-    return NoAccountYet(
-        extra={
-            "ticket": sign_in.ticket_for(identity),
-            "provider": identity.provider,
-            "email": None if identity.email_hidden else identity.email,
-        }
-    )
 
 
 # --- Google -------------------------------------------------------------------------
@@ -387,12 +355,10 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
     )
 
     try:
-        user = await sign_in.sign_in(db, identity, create=False)
+        user = await sign_in.sign_in(db, identity)
     except SignInRefused as refused:
         log_refusal("auth.google", refused)
         return web_refusal(refused)
-    except NewAccount as new:
-        return ask_web(new)
     logger.info("User logged in", extra={"event": "auth.google.success", "user_id": str(user.id)} | sign_in_mark(user))
     return await issue_web_session(user)
 
@@ -429,12 +395,10 @@ async def mobile_token(
     stores it in expo-secure-store and sends `Authorization: Bearer`."""
     identity = _verified_google_identity(payload.id_token)
     try:
-        user = await sign_in.sign_in(db, identity, create=not payload.ask_new)
+        user = await sign_in.sign_in(db, identity)
     except SignInRefused as refused:
         log_refusal("auth.mobile", refused)
         raise mobile_refusal(refused) from None
-    except NewAccount as new:
-        raise ask_mobile(new) from None
     logger.info(
         "Mobile sign-in successful",
         extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "google"} | sign_in_mark(user),
