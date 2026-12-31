@@ -101,7 +101,7 @@ export function PairVerdictCard({
           </Text>
         </View>
       ) : null}
-      <Text style={[styles.headline, text(800, headlineSize), { lineHeight: displayLineHeight(headlineSize) }]}>
+      <Text style={[styles.headline, text(800, headlineSize), { fontSize: headlineSize, lineHeight: displayLineHeight(headlineSize) }]}>
         {shown?.line ?? (updating ? "Checking these flights' price" : 'Waiting for the next check')}
       </Text>
       {names ? <Text style={[styles.small, text(600, 13)]}>{names}</Text> : null}

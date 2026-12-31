@@ -2,7 +2,8 @@
  * No text style in the app may have a line too short for its letters: iOS cuts
  * the tops off, and neither the browser build nor Android shows it. Large text
  * takes its line from `displayLineHeight`; any other line height is a number
- * beside its font size, so that this test can compare the two.
+ * beside its font size, so that this test can compare the two. It can't see a
+ * font size given inline over a style that has its own line height.
  */
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,9 +35,11 @@ function badLines(source: string): string[] {
   const constants = new Map([...source.matchAll(/^const (\w+) = (\d+(?:\.\d+)?);/gm)].map((m) => [m[1], m[2]]));
   return [...source.matchAll(/\blineHeight:\s*([^,}\n]+)/g)].flatMap((match) => {
     const value = match[1].trim();
-    if (value.startsWith('displayLineHeight(')) return [];
+    const size = objectAround(source, match.index).match(/\bfontSize:\s*([^,}\n]+)/)?.[1].trim();
+    const sizedFor = value.match(/^displayLineHeight\((.+)\)$/)?.[1];
+    if (sizedFor !== undefined && sizedFor === size) return [];
     const lines = numbers(constants.get(value) ?? value);
-    const sizes = numbers(objectAround(source, match.index).match(/\bfontSize:\s*([^,}\n]+)/)?.[1]);
+    const sizes = numbers(size);
     const fits = lines.length > 0 && lines.length === sizes.length && lines.every((line, i) => line >= sizes[i] * TIGHTEST);
     return fits ? [] : [`line ${source.slice(0, match.index).split('\n').length}: ${match[0]}`];
   });
@@ -49,6 +52,7 @@ it('finds a short line, and one it cannot compare', () => {
   assert.deepEqual(badLines('a: { fontSize: 24, lineHeight: size }').length, 1);
   assert.deepEqual(badLines('const LINE = 16;\na: { fontSize: 12, lineHeight: LINE }'), []);
   assert.deepEqual(badLines('a: { fontSize: size, lineHeight: displayLineHeight(size) }'), []);
+  assert.deepEqual(badLines('a: { fontSize: size, lineHeight: displayLineHeight(12) }').length, 1);
 });
 
 it('gives every text style a line its letters fit in', () => {

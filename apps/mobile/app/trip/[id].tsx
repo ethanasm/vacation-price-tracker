@@ -846,7 +846,7 @@ function TripDetailBody({
   const chartPanel = (
     <Panel>
       <View style={styles.chartHead}>
-        <Text accessibilityRole="header" style={[styles.h2, largeText ? null : styles.flex, { color: c.ink, fontFamily: tokens.font[800] }]}>
+        <Text accessibilityRole="header" style={[styles.h2, largeText ? styles.grow : styles.flex, { color: c.ink, fontFamily: tokens.font[800] }]}>
           Price history
         </Text>
         {chartViews.length > 1 ? (
@@ -1140,6 +1140,7 @@ const PICK_WIDTH: Record<WidthClass, number> = { compact: 300, medium: 300, expa
 /** A flat surface panel (wf.css `.panel`). `centered` fills the row it shares with a taller one, its content in the middle. */
 function Panel({ children, centered = false }: { children: React.ReactNode; centered?: boolean }): React.JSX.Element {
   const { tokens } = useTheme();
+  const largeText = useLargeText();
   return (
     <View
       style={[
@@ -1214,7 +1215,7 @@ function TripBand({
             <View style={styles.bandTitle}>
               <Text
                 accessibilityRole="header"
-                numberOfLines={2}
+                numberOfLines={largeText ? undefined : 2}
                 style={[styles.tripName, { color: c.signInk, fontFamily: tokens.font[700] }]}
               >
                 {trip.name}
@@ -1398,6 +1399,7 @@ const styles = StyleSheet.create({
   sideNotice: { paddingHorizontal: 16, paddingBottom: 14 },
   notice: { fontSize: 13.5 },
   centerText: { textAlign: 'center', paddingTop: 4 },
+  grow: { flexGrow: 1 },
   chartHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
   chartBody: { marginTop: 12 },
   h2: { fontSize: 18 },

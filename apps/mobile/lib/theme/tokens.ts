@@ -223,7 +223,8 @@ export function tokensFor(scheme: ColorScheme): Tokens {
 /**
  * The tightest line height for large Overpass text. iOS cuts the tops off
  * letters when the line is shorter: capitals need 1.1 times the font size and
- * the dollar sign 1.17. The app's browser build never shows the cut.
+ * the dollar sign 1.17. The app's browser build never shows the cut. Accented
+ * capitals need 1.31, so trip and hotel names take a taller line than this.
  */
 export function displayLineHeight(fontSize: number): number {
   return Math.ceil(fontSize * 1.17);
