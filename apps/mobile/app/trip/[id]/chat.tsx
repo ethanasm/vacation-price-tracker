@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Assistant } from '@/components/chat/assistant';
 import { SignBand } from '@/components/aurora/sign-band';
 import { useApiClient } from '@/lib/api/provider';
+import { useAuth } from '@/lib/auth';
 import { X } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { tripQuestion } from '@/lib/trip-chat';
@@ -23,7 +24,12 @@ export default function TripChatScreen(): React.JSX.Element {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   // The trip page's query: its name is already there.
-  const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api.getTrip(id) });
+  const { user, isLoading: signInLoading } = useAuth();
+  const { data } = useQuery({
+    queryKey: ['trip', id],
+    queryFn: () => api.getTrip(id),
+    enabled: !signInLoading && user !== null,
+  });
   return (
     <View style={[styles.fill, { backgroundColor: tokens.color.bg, paddingBottom: insets.bottom }]}>
       <SignBand

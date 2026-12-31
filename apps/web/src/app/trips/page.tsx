@@ -210,6 +210,10 @@ export default function DashboardPage() {
     },
   });
 
+  useEffect(() => {
+    hasTripsRef.current = trips.length > 0;
+  }, [trips]);
+
   const fetchTrips = useCallback(async () => {
     setIsLoading(true);
     setError(null);
@@ -220,7 +224,6 @@ export default function DashboardPage() {
       const response = await api.trips.list();
       const displayTrips = response.data.map(mapApiTripToDisplayTrip);
       setTrips(displayTrips);
-      hasTripsRef.current = displayTrips.length > 0;
       if (!isFirstLoad) bumpInsights();
     } catch (err) {
       console.error("Failed to fetch trips:", err);
@@ -229,14 +232,13 @@ export default function DashboardPage() {
         level: "error",
         context: { status: err instanceof ApiError ? err.status : undefined },
       });
-      if (err instanceof ApiError) {
+      if (hasTripsRef.current) {
+        // The loaded trips stay on screen, so say that they are not new.
+        toast.error("Couldn't update your trips", { description: "Please try again in a moment." });
+      } else if (err instanceof ApiError) {
         setError(err.detail || err.message);
       } else {
         setError("Failed to load trips. Please try again.");
-      }
-      // The loaded trips stay on screen, so say that they are not new.
-      if (hasTripsRef.current) {
-        toast.error("Couldn't update your trips", { description: "Please try again in a moment." });
       }
     } finally {
       setIsLoading(false);
@@ -457,10 +459,8 @@ export default function DashboardPage() {
   }, [fetchTrips, pollRefreshStatus]);
 
   const verdicts = new Map((insights.trips ?? []).map((card) => [card.trip_id, card.verdict]));
-  // A failed reload keeps the trips that were already loaded.
-  const failed = error !== null && trips.length === 0;
   let listState: InsightsListState = "ready";
-  if (failed) listState = "error";
+  if (error) listState = "error";
   else if (isLoading) listState = "loading";
   else if (trips.length === 0) listState = "empty";
 
@@ -482,7 +482,7 @@ export default function DashboardPage() {
   );
 
   let list: ReactNode;
-  if (failed) {
+  if (error) {
     list = (
       <div className={styles.emptyPanel}>
         <FailedState onRetry={handleRetry} />

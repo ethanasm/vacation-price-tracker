@@ -32,7 +32,10 @@ const nothing = () => null;
 const STUBS = {
   'expo-router': {
     useRouter: () => ({ push() {} }),
-    useFocusEffect: (effect) => React.useEffect(() => (world.focused ? effect() : undefined), [effect]),
+    useFocusEffect: (effect) => React.useEffect(() => {
+      world.blur = effect();
+      return world.blur;
+    }, [effect]),
   },
   '@/lib/api/provider': { useApiClient: () => api },
   '../lib/api/provider': { useApiClient: () => api },
@@ -71,7 +74,7 @@ async function open() {
 }
 
 const SIGNED_IN = { user: { id: 'u1' }, isLoading: false };
-beforeEach(() => Object.assign(world, { failure: new NetworkError('offline'), trips: [{ id: 't1', name: 'Lisbon & Porto' }], focused: true, down: false, asked: [], alerts: [], auth: SIGNED_IN }));
+beforeEach(() => Object.assign(world, { failure: new NetworkError('offline'), trips: [{ id: 't1', name: 'Lisbon & Porto' }], down: false, asked: [], alerts: [], auth: SIGNED_IN }));
 
 describe('Trip list without a server', () => {
   it('keeps the loaded trips when a refresh fails, and says so', async () => {
@@ -101,11 +104,11 @@ describe('Trip list without a server', () => {
   });
 
   it('does not alert over another screen', async () => {
-    world.focused = false;
     const { r, close } = await open();
     world.down = true;
     await TestRenderer.act(async () => {
       r.root.findByType('refresh').props.onRefresh();
+      world.blur();
       await settle();
     });
     assert.deepEqual(world.alerts, []);

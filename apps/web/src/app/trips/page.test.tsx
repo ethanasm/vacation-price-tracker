@@ -609,6 +609,8 @@ describe("DashboardPage", () => {
     });
 
     it("keeps the loaded trips and says so when a reload fails", async () => {
+      const user = userEvent.setup();
+      (api.trips.list as jest.Mock).mockResolvedValue({ data: [mockApiTrips[0]], meta: { page: 1, total: 1 } });
       render(<DashboardPage />);
       await screen.findByText("Orlando Family Vacation");
 
@@ -621,6 +623,14 @@ describe("DashboardPage", () => {
         expect(toast.error).toHaveBeenCalledWith("Couldn't update your trips", expect.anything());
       });
       expect(await screen.findByText("Orlando Family Vacation")).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Failed to load trips" })).not.toBeInTheDocument();
+
+      // With its last trip deleted the list is empty, not failed.
+      (api.trips.delete as jest.Mock).mockResolvedValue(undefined);
+      await user.click(screen.getByRole("button", { name: /Actions/ }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+      await user.click(await screen.findByRole("button", { name: /^Delete/ }));
+      expect(await screen.findByText("No trips yet")).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Failed to load trips" })).not.toBeInTheDocument();
     });
 
