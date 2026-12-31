@@ -308,10 +308,18 @@ export function useTripForm(
     autoUpdateName = false,
   }: { fillFromDestination?: boolean; autoUpdateName?: boolean } = {}
 ): UseTripFormReturn {
-  const [formData, setFormData] = useState<TripFormData>(() => ({
-    ...getDefaultFormData(),
-    ...initialData,
-  }));
+  const [formData, setFormData] = useState<TripFormData>(() => {
+    const merged = {
+      ...getDefaultFormData(),
+      ...initialData,
+    };
+    // One-way forms default hotel tracking off unless explicitly passed, without
+    // marking it touched so switching back to Round trip restores it.
+    if (merged.tripType === "one_way" && initialData?.trackHotels === undefined) {
+      merged.trackHotels = false;
+    }
+    return merged;
+  });
   const [errors, setErrors] = useState<TripFormErrors>({});
   const [touched, setTouched] = useState<TripFormTouched>({});
   const allTouchedRef = useRef(false);

@@ -41,7 +41,7 @@ import { makeIdempotencyKey } from '@/lib/aurora';
 import { chatTripFormSeed, defaultTripFormSeed, getChatTripForm } from '@/lib/chat-trip-form';
 import { withTypedAirline } from '@/lib/airlines';
 import { findAirportByCode } from '@/lib/locations';
-import { flightSummary, minStars, type HotelFilters } from '@/lib/trip-filters';
+import { flightSummary, minStars, MIN_STAR_RATING_ANY, type HotelFilters } from '@/lib/trip-filters';
 import {
   adjustReturnDate,
   DEFAULT_ALERT,
@@ -147,8 +147,14 @@ export default function NewTripScreen(): React.JSX.Element {
   });
   const [flightFilters, setFlightFilters] = React.useState(seedFilters);
 
-  const [hotelEnabled, setHotelEnabled] = React.useState(seed.roundTrip || seed.hotelCity !== '');
-  const hotelEnabledTouched = React.useRef(seed.hotelCity !== '');
+  const hasPrefilledHotel =
+    seed.hotelCity !== '' ||
+    seed.rooms !== null ||
+    seed.minStarRating !== MIN_STAR_RATING_ANY ||
+    seed.roomTypes.length > 0 ||
+    seed.views.length > 0;
+  const [hotelEnabled, setHotelEnabled] = React.useState(seed.roundTrip || hasPrefilledHotel);
+  const hotelEnabledTouched = React.useRef(hasPrefilledHotel);
   const [hotelCity, setHotelCity] = React.useState(seed.hotelCity);
   // Multi-city / one-way stay: follows the flight dates until edited.
   const [customStay, setCustomStay] = React.useState<{ checkIn?: string; checkOut?: string }>({});
@@ -156,7 +162,11 @@ export default function NewTripScreen(): React.JSX.Element {
     ? defaultHotelDates(legs)
     : { checkIn: departDate, checkOut: departDate ? addDaysIso(departDate, 1) : '' };
   const hotelCheckIn = customStay.checkIn ?? defaultStay.checkIn;
-  const hotelCheckOut = customStay.checkOut ?? defaultStay.checkOut;
+  const rawCheckOut = customStay.checkOut ?? defaultStay.checkOut;
+  const hotelCheckOut =
+    !customStay.checkOut && hotelCheckIn && rawCheckOut && rawCheckOut <= hotelCheckIn
+      ? addDaysIso(hotelCheckIn, 1)
+      : rawCheckOut;
   // The rooms follow the number of travelers until someone picks their own.
   const [rooms, setRooms] = React.useState(seed.rooms);
   const [hotelPicks, setHotelPicks] = React.useState({

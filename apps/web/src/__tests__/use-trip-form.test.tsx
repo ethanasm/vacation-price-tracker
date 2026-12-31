@@ -1100,6 +1100,16 @@ describe("one-way hotel tracking defaults", () => {
     expect(result.current.formData.trackHotels).toBe(true);
   });
 
+  it("initializes one-way forms with Track Hotel Prices unchecked and restores it when switched to round trip", () => {
+    const { result } = renderHook(() =>
+      useTripForm({ tripType: "one_way", isRoundTrip: false }, { fillFromDestination: true })
+    );
+    expect(result.current.formData.trackHotels).toBe(false);
+
+    act(() => result.current.setters.setTripType("round_trip"));
+    expect(result.current.formData.trackHotels).toBe(true);
+  });
+
   it("respects an explicit hotel tracking choice on One-way and sends explicit check-in/out dates", () => {
     const { result } = renderHook(() =>
       useTripForm(

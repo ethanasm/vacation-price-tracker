@@ -1,6 +1,5 @@
 import {
   flightSeries,
-  allFlightsPicked,
   anyFlightPicked,
   isPricing,
   groupingAction,
@@ -126,13 +125,6 @@ test("routeChain", () => {
     "SFO",
   ]);
   expect(routeChain([])).toEqual([]);
-});
-
-test("allFlightsPicked", () => {
-  const picked = leg({ picked_key: "k" });
-  expect(allFlightsPicked([picked, picked])).toBe(true);
-  expect(allFlightsPicked([picked, leg()])).toBe(false);
-  expect(allFlightsPicked([])).toBe(false);
 });
 
 test("anyFlightPicked", () => {

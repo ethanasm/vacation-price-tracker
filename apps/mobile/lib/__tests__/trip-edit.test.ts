@@ -338,10 +338,20 @@ describe('legs on edit', () => {
     ]);
     const oneWay = buildTripUpdate(
       multiCityTrip,
-      seededForm({ tripType: 'one_way', isRoundTrip: false, origin: 'SFO', destination: 'NRT', departDate: '2027-05-04' }),
+      seededForm({
+        tripType: 'one_way',
+        isRoundTrip: false,
+        origin: 'SFO',
+        destination: 'NRT',
+        departDate: '2027-05-04',
+        hotelCheckIn: '2027-05-04',
+        hotelCheckOut: '2027-05-07',
+      }),
     );
     assert.deepEqual(oneWay.legs, [{ origin: 'SFO', destination: 'NRT', depart_date: '2027-05-04' }]);
     assert.equal(oneWay.return_date, null);
+    assert.equal(oneWay.hotel_prefs?.check_in, '2027-05-04');
+    assert.equal(oneWay.hotel_prefs?.check_out, '2027-05-07');
   });
 
   it('notes a changed row only when its flight has a pick', () => {

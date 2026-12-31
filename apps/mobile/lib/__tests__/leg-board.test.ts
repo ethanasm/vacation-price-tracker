@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   pausedFlightsLine,
   flightSeries,
-  allFlightsPicked,
   anyFlightPicked,
   isPricing,
   groupingAction,
@@ -136,13 +135,6 @@ test("routeChain", () => {
     "SFO",
   ]);
   assert.deepEqual(routeChain([]), []);
-});
-
-test("allFlightsPicked", () => {
-  const picked = leg({ picked_key: "k" });
-  assert.equal(allFlightsPicked([picked, picked]), true);
-  assert.equal(allFlightsPicked([picked, leg()]), false);
-  assert.equal(allFlightsPicked([]), false);
 });
 
 test("anyFlightPicked", () => {

@@ -405,7 +405,7 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
   if (values.hotelEnabled) {
     if (!values.hotelCity.trim()) errors.hotelCity = 'Hotel city is required when tracking hotels.';
     else if (values.hotelCity.trim().length > 200) errors.hotelCity = 'Hotel city must be 200 characters or less.';
-    if (multiCity) {
+    if (multiCity || values.tripType === 'one_way') {
       const checkIn = (values.hotelCheckIn ?? '').trim();
       const checkOut = (values.hotelCheckOut ?? '').trim();
       if (!parseIsoDate(checkIn)) errors.hotelCheckIn = 'Check-in date is required.';

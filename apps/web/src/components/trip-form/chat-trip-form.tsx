@@ -144,8 +144,8 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
     };
     data.hotelPrefsOpen = Boolean(hasHotelPrefs);
   }
-  if (prefilled.is_round_trip === false && !hasHotelPrefs) {
-    data.trackHotels = false;
+  if (hasHotelPrefs) {
+    data.trackHotels = true;
   }
 
   return data;

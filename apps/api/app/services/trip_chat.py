@@ -62,9 +62,14 @@ def _read_line(side: SideInsight) -> str:
     return f"- {_NAMES[side.kind]}: {_advice(side)}"
 
 
-def _advice(side: SideInsight) -> str:
+def _advice(side: SideInsight, *, flight_only_range: bool = False) -> str:
     chip = f"{side.chip}. " if side.chip else ""
-    detail = f". {side.detail}" if side.detail else ""
+    detail_text = side.detail
+    if flight_only_range and detail_text:
+        detail_text = detail_text.replace("Usual range from Google", "Flight-only usual range from Google").replace(
+            "Route level from Google", "Flight-only route level from Google"
+        )
+    detail = f". {detail_text}" if detail_text else ""
     return f"{chip}{side.line}{detail}"
 
 
@@ -120,17 +125,26 @@ def price_facts(card: TripInsight, *, brief: bool = False) -> dict[str, Any]:
     """
     if card.verdict is None:
         return {"advice": f"{card.headline}. Nothing is left to track."}
-    prices = {name: _side_facts(side) for name, side in _priced_sides(card).items()}
+    priced = _priced_sides(card)
+    has_combined_flight_range = (
+        "total" in priced and "flights" in priced and "hotel" in priced and card.verdict.route is not None
+    )
+    prices = {name: _side_facts(side) for name, side in priced.items()}
     if brief:
         prices = {
             name: {key: facts[key] for key in _BRIEF if key in facts}
             for name, facts in prices.items()
             if name == "total" or "total" not in prices
         }
-    result: dict[str, Any] = {"advice": _advice(card.verdict), "prices": prices}
-    if not brief and "total" in prices and "flights" in prices and "hotel" in prices and card.verdict.route is not None:
+    result: dict[str, Any] = {
+        "advice": _advice(card.verdict, flight_only_range=has_combined_flight_range),
+        "prices": prices,
+    }
+    if has_combined_flight_range:
         result["usual_range_scope"] = (
-            "Google's usual range applies to flights only, not the combined flights + hotel total."
+            "flights_only"
+            if brief
+            else "Google's usual range applies to flights only, not the combined flights + hotel total."
         )
     return result
 
@@ -148,20 +162,21 @@ def daily_prices(card: TripInsight) -> list[str]:
     return [f"{_day(day)}: {', '.join(by_day[day])}" for day in sorted(by_day, reverse=True)]
 
 
-def _current_price_lines(verdict: SideInsight, active_sides: list[SideInsight]) -> list[str]:
-    """Current price lines for the open trip, distinguishing combined total from each side."""
+def _current_price_lines(priced: dict[str, SideInsight]) -> list[str]:
+    """Current price lines for the open trip, only calling it a combined total when both sides are priced."""
     lines: list[str] = []
-    if len(active_sides) > 1 and verdict.current is not None:
-        lines.append(f"- Total (flights + hotel): {format_money(verdict.current)}")
-    for side in active_sides:
-        if side.current is not None:
+    if "total" in priced and priced["total"].current is not None:
+        lines.append(f"- Total (flights + hotel): {format_money(priced['total'].current)}")
+    for key in ("flights", "hotel"):
+        side = priced.get(key)
+        if side is not None and side.current is not None:
             lines.append(f"- {_NAMES[side.kind]}: {format_money(side.current)}")
     return lines
 
 
-def _range_scope_note(card: TripInsight, both_tracked: bool) -> str | None:
+def _range_scope_note(card: TripInsight, priced: dict[str, SideInsight]) -> str | None:
     """Clarify that Google's usual range covers flights only on combined flight+hotel trips."""
-    if not both_tracked or card.verdict is None or card.verdict.route is None:
+    if "total" not in priced or card.verdict is None or card.verdict.route is None:
         return None
     flight_now = format_money(card.flights.current) if card.flights and card.flights.current is not None else None
     total_now = format_money(card.verdict.current) if card.verdict.current is not None else None
@@ -192,15 +207,15 @@ async def trip_focus(session: AsyncSession, trip: Trip, *, now: datetime | None 
         parts.append(f"\nPicked hotel: {picked_hotel}")
     # With one side tracked, its read says the same as the total's.
     sides = [side for side in (card.flights, card.hotels) if side is not None]
-    active_sides = [side for side in sides if side.action != "booked"]
-    current_lines = _current_price_lines(card.verdict, active_sides)
+    priced = _priced_sides(card)
+    current_lines = _current_price_lines(priced)
     if current_lines:
         parts += ["\nCurrent prices:", *current_lines]
 
     parts += ["\nVerdict shown on the page:", _read_line(card.verdict)]
     if len(sides) > 1:
         parts += [_read_line(side) for side in sides]
-    if scope_note := _range_scope_note(card, len(active_sides) > 1):
+    if scope_note := _range_scope_note(card, priced):
         parts.append(scope_note)
     parts.append("\nPrices over the last week of checks:")
     shown = [card.verdict, *(side for side in sides if len(sides) > 1 and side.action != "booked")]

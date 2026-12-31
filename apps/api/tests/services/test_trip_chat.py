@@ -225,7 +225,10 @@ async def test_trip_focus_and_price_facts_scope_usual_range_to_flights_only(test
     [found] = await insight_cards(test_session, [trip], now=NOW)
     facts = price_facts(found)
     assert facts["usual_range_scope"] == "Google's usual range applies to flights only, not the combined flights + hotel total."
-    assert "usual_range_scope" not in price_facts(found, brief=True)
+    assert "Flight-only usual range from Google" in facts["advice"]
+    brief_facts = price_facts(found, brief=True)
+    assert brief_facts["usual_range_scope"] == "flights_only"
+    assert "Flight-only usual range from Google" in brief_facts["advice"]
 
     # Flights-only trips omit the combined-total note.
     flights_only = await make_trip(test_session, me, "Flights only", track_hotels=False)
@@ -237,3 +240,18 @@ async def test_trip_focus_and_price_facts_scope_usual_range_to_flights_only(test
     assert "usual_range_scope" not in price_facts(flights_card)
 
     assert "Google's usual price range applies to flights only" in TRAVEL_ASSISTANT_PROMPT
+
+
+async def test_trip_focus_omits_combined_total_when_flights_paused(test_session, redis, monkeypatch):  # noqa: F811
+    """A hotel-only verdict when flights are paused must not be labelled Total (flights + hotel)."""
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, "Multi-city paused")
+    await daily(test_session, trip, [None, None], [345, 345])
+
+    async def paused(_session, trips):
+        return {}, frozenset(t.id for t in trips)
+
+    monkeypatch.setattr(insights_loader, "_current_shapes", paused)
+    text = await trip_focus(test_session, trip, now=NOW)
+    assert "- Hotel: $345" in text
+    assert "Total (flights + hotel)" not in text

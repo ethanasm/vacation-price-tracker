@@ -284,7 +284,11 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     ? defaultHotelDates(legs)
     : { checkIn: departDate, checkOut: departDate ? addDaysIso(departDate, 1) : '' };
   const hotelCheckIn = customStay.checkIn ?? defaultStay.checkIn;
-  const hotelCheckOut = customStay.checkOut ?? defaultStay.checkOut;
+  const rawCheckOut = customStay.checkOut ?? defaultStay.checkOut;
+  const hotelCheckOut =
+    !customStay.checkOut && hotelCheckIn && rawCheckOut && rawCheckOut <= hotelCheckIn
+      ? addDaysIso(hotelCheckIn, 1)
+      : rawCheckOut;
 
   const [alert, setAlert] = React.useState(() => seedAlert(trip));
 
@@ -336,6 +340,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     if (next === 'multi_city' && legs.length === 0) setLegs(startLegs(origin, destination, departDate));
     clearError('returnDate');
     clearError('legs');
+    clearError('hotelCheckIn');
+    clearError('hotelCheckOut');
   }
 
   function changeLeg(index: number, leg: FlightLegRow): void {
