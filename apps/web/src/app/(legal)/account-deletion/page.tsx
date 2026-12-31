@@ -86,13 +86,16 @@ export default function AccountDeletionPage() {
           <strong>Days you used the app.</strong> The list of dates we use to count active users.
         </li>
         <li>
-          <strong>Your subscription record.</strong> Here and at RevenueCat, which tells us whether
-          a subscription is running.
+          <strong>Your subscription record.</strong> Our copy of what you subscribed to and until when.
         </li>
         <li>
           <strong>Sign-in sessions.</strong> You are signed out everywhere, on every device.
         </li>
       </ul>
+      <p>
+        If you ever subscribed, we also tell RevenueCat, which tells us whether a subscription is
+        running, to delete its record of you. That is usually done within a day.
+      </p>
       <p>
         Price checks that are running for your trips are stopped, and no further checks, emails
         or notifications are sent. If you sign in the same way later, you start

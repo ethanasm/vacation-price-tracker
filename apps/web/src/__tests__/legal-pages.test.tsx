@@ -178,6 +178,13 @@ describe("account deletion page", () => {
     expect(screen.getByText(/Each backup is deleted 30 days after it was made/)).toBeInTheDocument();
     expect(screen.getByText(/are deleted within about a day/)).toBeInTheDocument();
   });
+
+  it("does not promise that RevenueCat's record goes at once", () => {
+    render(<AccountDeletionPage />);
+    expect(screen.getByText(/to delete its record of you\. That is usually done within a day/)).toBeInTheDocument();
+    const { container } = render(<PrivacyPage />);
+    expect(container).toHaveTextContent("RevenueCat's copy usually goes within a day after that.");
+  });
 });
 
 describe("support page", () => {
