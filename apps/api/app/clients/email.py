@@ -58,6 +58,24 @@ class EmailSendError(EmailError):
         self.status_code = status_code
 
 
+def _reply_to() -> str | None:
+    """The public contact address, or None when it isn't one plain address.
+
+    Resend refuses a whole email over a bad reply address, and an alert that
+    arrives without one is better than no alert.
+    """
+    contact = settings.legal_contact_email.strip()
+    if not contact:
+        return None
+    if _EMAIL_ADDRESS.fullmatch(contact) and "." in contact.rpartition("@")[2]:
+        return contact
+    logger.warning(
+        "LEGAL_CONTACT_EMAIL is not one plain email address; sending without a reply address",
+        extra={"event": "email.reply_to.invalid"},
+    )
+    return None
+
+
 class ResendClient:
     """Sends transactional email via Resend, with a dry-run fallback."""
 
@@ -120,6 +138,8 @@ class ResendClient:
             "subject": subject,
             "html": html,
         }
+        if reply_to := _reply_to():
+            payload["reply_to"] = reply_to
         if cc:
             payload["cc"] = cc
         if headers:
