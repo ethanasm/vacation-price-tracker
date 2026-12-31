@@ -35,7 +35,7 @@ from app.db.redis import redis_client
 from app.metrics.activity import activity_log
 from app.models.user import User
 from app.services import sign_in
-from app.services.accounts import load_account
+from app.services.accounts import load_account, sign_in_mark
 from app.services.sign_in import Identity, NewAccount, SignInRefused
 
 
@@ -393,7 +393,7 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
         return web_refusal(refused)
     except NewAccount as new:
         return ask_web(new)
-    logger.info("User logged in", extra={"event": "auth.google.success", "user_id": str(user.id)})
+    logger.info("User logged in", extra={"event": "auth.google.success", "user_id": str(user.id)} | sign_in_mark(user))
     return await issue_web_session(user)
 
 
@@ -437,7 +437,7 @@ async def mobile_token(
         raise ask_mobile(new) from None
     logger.info(
         "Mobile sign-in successful",
-        extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "google"},
+        extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "google"} | sign_in_mark(user),
     )
     return await issue_mobile_session(user)
 

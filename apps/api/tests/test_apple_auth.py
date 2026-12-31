@@ -19,6 +19,7 @@ from app.core import apple_auth
 from app.core.config import settings
 from app.core.constants import CookieNames
 from app.core.google_verify import GoogleIdentity
+from app.models.feature_flag import FeatureFlag
 from app.models.subscription import UsedTrial
 from app.models.user import User
 from app.routers import apple_auth as apple_router
@@ -208,6 +209,59 @@ async def test_an_account_with_both_sign_ins_opens_with_either(web, apple, test_
     await test_session.refresh(user)
     assert (user.google_sub, user.apple_sub) == ("g-1", "apple-1")
     assert await _users(test_session) == 1
+
+
+def _marks(caplog) -> dict[tuple[str, str | None], bool | None]:
+    """Each finished sign-in's log line, and its ``free`` mark."""
+    lines = [r for r in caplog.records if getattr(r, "event", "").endswith((".success", ".new_account"))]
+    assert not any("@" in str(vars(line)) for line in lines)
+    return {(line.event, getattr(line, "provider", None)): getattr(line, "free", None) for line in lines}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("setting", "free_access", "mark"),
+    [
+        (None, False, None),
+        (None, True, True),
+        ("free_access_emails", False, True),
+        ("cost_cap_exempt_emails", False, True),
+        ("test_account_emails", False, True),
+    ],
+)
+async def test_sign_ins_that_are_not_a_customers_are_marked_in_the_logs(
+    web, apple, test_session, monkeypatch, caplog, setting, free_access, mark
+):
+    caplog.set_level("INFO")
+    await _user(test_session, email="Me@gmail.com", google_sub="g-1", apple_sub="apple-1", free_access=free_access)
+    if setting:
+        monkeypatch.setattr(settings, setting, "other@example.com, ME@Gmail.com")
+    _google(monkeypatch, "g-1", "me@gmail.com")
+    web.get("/v1/auth/google/callback", follow_redirects=False)
+    _web_apple(web, apple)
+    web.post("/v1/auth/mobile-token", json={"id_token": "t", "ask_new": True})
+    web.post("/v1/auth/apple/mobile-token", json={"code": "c"})
+    assert _marks(caplog) == {
+        ("auth.google.success", None): mark,
+        ("auth.apple.success", None): mark,
+        ("auth.mobile.success", "google"): mark,
+        ("auth.mobile.success", "apple"): mark,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("listed", "mark"), [("", None), ("me@example.com", True)])
+async def test_a_new_test_account_is_marked_and_still_has_to_pay(web, apple, test_session, monkeypatch, caplog, listed, mark):
+    test_session.add(FeatureFlag(name="subscriptions", description="", enabled=True))
+    await test_session.commit()
+    monkeypatch.setattr(settings, "test_account_emails", listed)
+    caplog.set_level("INFO")
+    apple.claims |= {"email": "me@example.com"}
+    ticket = web.post("/v1/auth/apple/mobile-token", json={"code": "c"}).json()["ticket"]
+    assert web.post("/v1/auth/new-account/mobile", json={"ticket": ticket}).status_code == 200
+    assert _marks(caplog) == {("auth.new_account", "apple"): mark}
+    user = (await test_session.execute(select(User))).scalar_one()
+    assert (await accounts.load_account(test_session, user.id)).state == "new"
 
 
 @pytest.mark.asyncio
