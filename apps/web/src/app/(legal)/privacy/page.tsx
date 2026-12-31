@@ -93,8 +93,8 @@ export default function PrivacyPage() {
           <strong>Logs.</strong> Technical records of what the service did: event names, your
           account ID, trip IDs, and error details, including errors reported by the website and
           the mobile app. They record each sign-in, whether it was with Google or Apple, and
-          whether the account uses the service for free. We use them to see how much the service
-          is used.
+          whether the account is a customer&apos;s or a free or test account of ours. We use them to
+          see how much the service is used.
         </li>
       </ul>
 

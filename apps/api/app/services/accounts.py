@@ -139,6 +139,7 @@ def _never_pays(user: User) -> bool:
 def sign_in_mark(user: User) -> dict[str, bool]:
     """``free: true`` for a sign-in's log line when the account isn't a customer's, so the money dashboard skips it.
 
+    Who it is decides, not what they pay: an account with free access is marked even if it also subscribed.
     ``TEST_ACCOUNT_EMAILS`` gives the mark and nothing else: those accounts still have to subscribe.
     """
     ours = (user.email or "").strip().lower() in settings.test_account_emails_list
