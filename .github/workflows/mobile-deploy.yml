@@ -1,4 +1,4 @@
-name: Mobile Deploy (preview)
+name: Mobile Deploy
 
 # Continuous mobile deployment, with an approval gate on store releases.
 #
@@ -27,7 +27,8 @@ name: Mobile Deploy (preview)
 # `mobile-v*` tag: any `feat:` (or a breaking `!`) → minor, otherwise patch
 # (pre-1.0 the 1.0.0 jump is manual). The OTA path NEVER bumps. A manual bump
 # in the triggering merge is respected. workflow_dispatch `bump` overrides the
-# scan. The bump-back push has to clear main's required-PR rule, and the
+# scan. A version set by hand gets its tag here too, on the first build of it.
+# The bump-back push has to clear main's required-PR rule, and the
 # built-in github-actions app can NOT be on a ruleset bypass list — so the push
 # authenticates as a deploy key (RELEASE_DEPLOY_KEY; recommended) or a
 # bypass-listed PAT (RELEASE_PUSH_TOKEN). [skip ci] in the bump commit
@@ -37,6 +38,15 @@ name: Mobile Deploy (preview)
 # Approved builds auto-submit to the preview store track on BOTH platforms via
 # `eas submit`: Android → Play internal (PLAY_SERVICE_ACCOUNT_JSON), iOS →
 # TestFlight internal (ASC_API_KEY_* secrets).
+#
+# PUBLIC RELEASES use the same workflow, only ever dispatched by hand: Run
+# workflow with target `production`. `update` sends JavaScript to the App Store
+# app; `build` makes the store build on the `production` update channel, uploads
+# it to App Store Connect, and leaves a draft on Play's production track. Both
+# wait at the mobile-release gate, and nothing is public from a build until it is
+# sent for review in each console. Neither bumps the version: a public release is
+# always a version testers have had (scripts/mobile-production-guard.sh). See
+# docs/mobile-cicd.md § "Production releases and updates".
 #
 # Required secrets (Settings → Secrets → Actions):
 #  - EXPO_TOKEN — eas-cli access token (drives update + build + submit).
@@ -56,8 +66,15 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      target:
+        description: "Who gets it: preview (testers) or production (App Store and Play users; a build is only uploaded, you send it for review)"
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
       mode:
-        description: "update (OTA JS) or build (new native binary; pauses at the mobile-release gate, then auto-submits to Play internal / TestFlight)"
+        description: "update (OTA JS) or build (new native binary; pauses at the mobile-release gate, then uploads to the stores)"
         type: choice
         options:
           - update
@@ -72,7 +89,7 @@ on:
           - all
         default: android
       bump:
-        description: "Version bump (build mode only): auto scans commits since the last mobile-v* tag; none ships the version already in app.config.ts"
+        description: "Version bump (preview builds only; production never bumps): auto scans commits since the last mobile-v* tag; none ships the version already in app.config.ts"
         type: choice
         options:
           - auto
@@ -108,23 +125,21 @@ jobs:
           fetch-depth: 0
 
       # Native changes can't ship via `eas update` (OTA only swaps the JS
-      # bundle). We watch the paths that flow into the native binary; anything
-      # else under apps/mobile/ (app/, components/, lib/, e2e/, tests) is
-      # OTA-shippable. VPT mobile has no local Expo Modules dir, so the watched
-      # set is package.json + app.config.ts + eas.json + assets/ + plugins/
-      # (local config plugins run at prebuild and change the native project).
+      # bundle). The paths that flow into the native binary are in
+      # scripts/mobile-native-paths.txt, plus the build profiles in eas.json
+      # (its submit settings never reach the app). Anything else under
+      # apps/mobile/ (app/, components/, lib/, e2e/, tests) is OTA-shippable.
       - name: Detect native changes
         id: detect-native
         run: |
           if git rev-parse HEAD~1 >/dev/null 2>&1; then
-            CHANGED=$(git diff --name-only HEAD~1 HEAD -- \
-              'apps/mobile/package.json' \
-              'apps/mobile/app.config.ts' \
-              'apps/mobile/eas.json' \
-              'apps/mobile/assets/' \
-              'apps/mobile/plugins/' \
-              ':(exclude)apps/mobile/plugins/__tests__/' \
-              || true)
+            CHANGED=$(xargs git diff --name-only HEAD~1 HEAD -- < scripts/mobile-native-paths.txt)
+            THEN=$(git show HEAD~1:apps/mobile/eas.json | jq -S .build)
+            NOW=$(git show HEAD:apps/mobile/eas.json | jq -S .build)
+            if [ "$THEN" != "$NOW" ]; then
+              CHANGED="$CHANGED
+          apps/mobile/eas.json (build)"
+            fi
             if [ -n "$CHANGED" ]; then
               echo "needs_build=true" >> "$GITHUB_OUTPUT"
               {
@@ -153,16 +168,28 @@ jobs:
       || (github.event_name == 'workflow_dispatch' && inputs.mode == 'update')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Per target, so a production update waiting for approval can't hold back
+    # the testers' updates.
     concurrency:
-      group: mobile-deploy-ota
+      group: mobile-deploy-ota-${{ inputs.target || 'preview' }}
       cancel-in-progress: false
+    # Production is gated like a store release: an update reaches everyone. An
+    # empty name means no environment, so preview stays automatic.
+    environment: ${{ inputs.target == 'production' && 'mobile-release' || '' }}
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      TARGET: ${{ inputs.target || 'preview' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # Quoted: a bare 0 counts as false here and would always give 1.
+          fetch-depth: ${{ inputs.target == 'production' && '0' || '1' }}
+
+      - name: Check the native code matches the public build
+        if: inputs.target == 'production'
+        run: bash scripts/mobile-production-guard.sh
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6.1.1
@@ -192,7 +219,7 @@ jobs:
         run: |
           MSG=$(git -C "$GITHUB_WORKSPACE" log -1 --pretty=%s)
           pnpm dlx eas-cli update \
-            --branch preview \
+            --branch "$TARGET" \
             --message "$MSG" \
             --non-interactive 2>&1 | tee -a "$GITHUB_WORKSPACE/eas-output.log"
 
@@ -217,8 +244,8 @@ jobs:
             echo "- Trigger: ${{ github.event_name }}"
             echo "- Mode: update"
             echo "- Status: ${{ job.status }}"
-            echo "- Channel: preview"
-            echo "- Version: unchanged (OTA)"
+            echo "- Channel: $TARGET"
+            echo "- Reaches installs of version: $(node scripts/bump-mobile-version.mjs --print || echo unknown)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   release:
@@ -233,6 +260,8 @@ jobs:
     # approved. Without protection rules it's pass-through (fail-open). See
     # docs/mobile-cicd.md § "Release approval gate".
     environment: mobile-release
+    # One group for both targets: `eas submit --latest` takes the newest build of
+    # a platform whatever its profile, so two releases must never overlap.
     concurrency:
       group: mobile-deploy-release
       cancel-in-progress: false
@@ -241,6 +270,9 @@ jobs:
     timeout-minutes: 75
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      TARGET: ${{ inputs.target || 'preview' }}
+      # Build and submit profile in eas.json.
+      PROFILE: ${{ inputs.target == 'production' && 'production' || 'preview-store' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -258,6 +290,10 @@ jobs:
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
           token: ${{ secrets.RELEASE_PUSH_TOKEN || github.token }}
           fetch-depth: 0
+
+      - name: Check testers have had this version
+        if: inputs.target == 'production'
+        run: bash scripts/mobile-production-guard.sh
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6.1.1
@@ -283,6 +319,12 @@ jobs:
           BUMP_INPUT: ${{ inputs.bump || 'auto' }}
         run: |
           set -euo pipefail
+
+          if [ "$TARGET" = production ]; then
+            VERSION=$(node scripts/bump-mobile-version.mjs --print)
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           git fetch origin main
           if ! git merge-base --is-ancestor HEAD origin/main; then
@@ -317,6 +359,13 @@ jobs:
 
           if [ "$BUMP" = "none" ]; then
             VERSION=$(node scripts/bump-mobile-version.mjs --print)
+            # Production releases compare against this tag, and the next run
+            # scans commits since it. This commit is already on main, so only
+            # the tag is pushed.
+            if ! git rev-parse -q --verify "refs/tags/mobile-v$VERSION" >/dev/null; then
+              git tag "mobile-v$VERSION"
+              git push origin "refs/tags/mobile-v$VERSION"
+            fi
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"
             echo "### Version: ${VERSION} (no auto-bump)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -364,7 +413,7 @@ jobs:
       # cert + provisioning profile must already be in EAS credentials —
       # run `eas build --profile preview-store --platform ios` once locally
       # so EAS generates them; CI can't answer the prompts.
-      - name: Build store binaries (preview-store profile)
+      - name: Build store binaries
         id: build
         # workflow_run releases build both platforms; dispatch respects the
         # platform input.
@@ -373,12 +422,12 @@ jobs:
           PLATFORM: ${{ github.event_name == 'workflow_run' && 'all' || inputs.platform }}
         run: |
           pnpm dlx eas-cli build \
-            --profile preview-store \
+            --profile "$PROFILE" \
             --platform "$PLATFORM" \
             --non-interactive \
             --wait 2>&1 | tee -a "$GITHUB_WORKSPACE/eas-output.log"
 
-      - name: Submit Android AAB to Play internal track
+      - name: Submit Android AAB to Play (internal track, or a production draft)
         # Gate on the build succeeding and on Android being one of the
         # platforms built.
         if: >-
@@ -400,13 +449,13 @@ jobs:
           printf '%s' "$PLAY_SA_JSON" > "$SA"
           chmod 600 "$SA"
           pnpm dlx eas-cli submit \
-            --profile preview-store \
+            --profile "$PROFILE" \
             --platform android \
             --latest \
             --non-interactive 2>&1 | tee -a "$GITHUB_WORKSPACE/eas-output.log"
           rm -f "$SA"
 
-      - name: Submit iOS IPA to TestFlight internal testing
+      - name: Upload iOS IPA to App Store Connect (TestFlight)
         # Same gating as the Android submit step.
         if: >-
           steps.build.outcome == 'success'
@@ -437,10 +486,11 @@ jobs:
           jq --arg keyId "$ASC_API_KEY_ID" \
              --arg issuerId "$ASC_API_KEY_ISSUER_ID" \
              --arg appId "$ASC_APP_ID" \
-             '.submit."preview-store".ios += {ascApiKeyId: $keyId, ascApiKeyIssuerId: $issuerId, ascAppId: $appId}' \
+             --arg profile "$PROFILE" \
+             '.submit[$profile].ios += {ascApiKeyId: $keyId, ascApiKeyIssuerId: $issuerId, ascAppId: $appId}' \
              eas.json > eas.json.tmp && mv eas.json.tmp eas.json
           pnpm dlx eas-cli submit \
-            --profile preview-store \
+            --profile "$PROFILE" \
             --platform ios \
             --latest \
             --non-interactive 2>&1 | tee -a "$GITHUB_WORKSPACE/eas-output.log"
@@ -468,6 +518,6 @@ jobs:
             echo "- Trigger: ${{ github.event_name }}"
             echo "- Mode: build"
             echo "- Status: ${{ job.status }}"
-            echo "- Channel: preview"
+            echo "- Channel: $TARGET"
             echo "- Version: ${{ steps.bump-version.outputs.version || 'unknown' }}"
           } >> "$GITHUB_STEP_SUMMARY"
