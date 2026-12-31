@@ -9,7 +9,9 @@ import hashlib
 import json
 import uuid
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +20,8 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
 from app.services.excluded_offers import Exclusions
-from app.services.insights import priced_nights, recorded_hotel_search
+from app.services.insights import as_utc, priced_nights, recorded_hotel_search
+from app.services.leg_boards import CHECK_LIMIT_SECONDS
 from app.services.snapshot_prices import snapshot_prices
 from app.services.trip_legs import stay_dates
 
@@ -43,10 +46,14 @@ def hotel_search_key(trip: Trip, prefs: TripHotelPrefs | None) -> str | None:
     return hashlib.sha256(json.dumps(search, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def hotels_skipped(raw_data: object) -> bool:
-    """Whether a check asked for no hotels: a gap in their history, not another question."""
+def _hotels_status(raw_data: object) -> str | None:
     hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
-    return isinstance(hotels, dict) and hotels.get("status") == "skipped"
+    return hotels.get("status") if isinstance(hotels, dict) else None
+
+
+def asked_other_hotels(raw_data: object, trip: Trip, prefs: TripHotelPrefs | None) -> bool:
+    """Whether a check priced other hotels. One that asked for none is a gap in their history, not another question."""
+    return _hotels_status(raw_data) != "skipped" and not answers_hotel_search(raw_data, trip, prefs)
 
 
 def answers_hotel_search(raw_data: object, trip: Trip, prefs: TripHotelPrefs | None) -> bool:
@@ -54,6 +61,7 @@ def answers_hotel_search(raw_data: object, trip: Trip, prefs: TripHotelPrefs | N
 
     Checks from before the question was saved are judged by their nights alone.
     One that asked for no hotels (they were off, or bought) answered nothing.
+    A trip with no check-out can't be asked about, so it waits for nothing.
     """
     key = hotel_search_key(trip, prefs)
     recorded = recorded_hotel_search(raw_data)
@@ -62,6 +70,8 @@ def answers_hotel_search(raw_data: object, trip: Trip, prefs: TripHotelPrefs | N
     stay = stay_dates(trip, prefs)
     if key is None or stay[1] is None:
         return True  # Nothing to ask with, so nothing to wait for.
+    if _hotels_status(raw_data) == "error":
+        return True  # Failed without saying what it asked: not known to be another question.
     return priced_nights(raw_data, trip) == stay
 
 
@@ -74,6 +84,26 @@ def awaits_hotel_check(
         and trip.track_hotels
         and exclusions.bought_kind("hotel") is None
         and not answers_hotel_search(snapshot.raw_data, trip, prefs)
+    )
+
+
+def hotel_check_state(trip: Trip, running: bool | None, now: datetime) -> Literal["checking", "waiting"]:
+    """What a trip whose hotels were edited is waiting for: the check running now, or the next one.
+
+    ``running`` is None when Temporal didn't say. Either way it reads as checking
+    for ten minutes from the edit at most, so a page never asks for ever.
+    """
+    recent = now - as_utc(trip.updated_at) <= timedelta(seconds=CHECK_LIMIT_SECONDS)
+    return "checking" if recent and running is not False else "waiting"
+
+
+def tracks_priceable_hotel(trip: Trip, exclusions: Exclusions, prefs: TripHotelPrefs | None) -> bool:
+    """Whether checks price a hotel for this trip: tracked, not bought, with a check-out to ask for."""
+    return (
+        trip.track_hotels
+        and prefs is not None
+        and stay_dates(trip, prefs)[1] is not None
+        and exclusions.bought_kind("hotel") is None
     )
 
 
@@ -91,8 +121,7 @@ def current_prices(
     flight, hotel, total = snapshot_prices(snapshot, exclusions)
     if awaits_hotel_check(trip, snapshot, exclusions, prefs):
         hotel = None
-    tracked = trip.track_hotels and prefs is not None and exclusions.bought_kind("hotel") is None
-    if hotel is None and tracked:
+    if hotel is None and tracks_priceable_hotel(trip, exclusions, prefs):
         total = None
     return flight, hotel, total
 

@@ -179,6 +179,8 @@ def _stay_changed(snapshot: PriceSnapshot, previous: PriceSnapshot, trip: Trip) 
     asked, before = recorded_hotel_search(snapshot.raw_data), recorded_hotel_search(previous.raw_data)
     if asked is not None and before is not None:
         return asked != before
+    if priced_nights(previous.raw_data, trip)[0] is None:
+        return False  # Its hotels failed or were off, so it says nothing about another stay.
     stay = recorded_stay(snapshot.raw_data)
     return stay[0] is not None and stay != priced_nights(previous.raw_data, trip)
 

@@ -106,7 +106,7 @@ import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withCheckingDay, wi
 import { alertPrices, type AlertPrefs } from "@/lib/alert-line";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
 import { EMPTY_SELECTION, carrySelection, cheapestFlightKey, type OfferSelection } from "@/lib/offer-selection";
-import { cheapestHotel, hotelCheckNote, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "@/lib/hotel-pick";
+import { cheapestHotel, hasHotelStay, hotelCheckNote, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "@/lib/hotel-pick";
 import {
   MARK_FAILED,
   PURCHASE_COPY,
@@ -1314,18 +1314,19 @@ export default function TripDetailPage({
   // From the tap until the new flights' prices are in. Every panel says so together, and
   // changes once more when they land.
   const savingPick = pendingPick !== null;
+  const showHotelChecking = hotelChecking && pricingMisses < MAX_PRICING_MISSES;
   const checkRunning = pricingNow && pricingMisses < MAX_PRICING_MISSES;
   const checking = savingPick || busyLegId !== null || checkRunning;
   // Today keeps its place on the new flights' line. The last pick's line has no use for one.
   const checkingDay =
     checkRunning && busyLegId === null && seriesKey === ticketBasisKey ? localDayKey(new Date().toISOString()) : null;
 
-  // The page already shows a new pick's price, so its check lands without a toast.
+  // The page shows the price as it lands, so the check needs no toast.
   const muteTripToasts = useSSEContextOptional()?.muteTripToasts;
   useEffect(() => {
-    if (!pricingNow || !muteTripToasts) return;
+    if (!awaitingCheck || !muteTripToasts) return;
     return muteTripToasts(tripId);
-  }, [pricingNow, muteTripToasts, tripId]);
+  }, [awaitingCheck, muteTripToasts, tripId]);
 
   const legRequest = useCallback(
     async (legId: string, call: () => Promise<{ trip: TripDetail; price_history: PriceSnapshot[] }>) => {
@@ -1755,7 +1756,7 @@ export default function TripDetailPage({
   const pickedHotel = trip.picked_hotel ?? null;
   const selectedHotel = trackedHotel(latestOffers.hotels, pickedHotel);
   const hotelNote = trackHotels
-    ? (hotelCheckNote(trip.hotel_check) ?? missingHotelNote(latestOffers.hotels, pickedHotel))
+    ? (hotelCheckNote(hotelChecking && !showHotelChecking ? "waiting" : trip.hotel_check) ?? missingHotelNote(latestOffers.hotels, pickedHotel))
     : null;
   // The old flight selection does not apply to tickets: legs carry their picks.
   const selectedFlightKey = onTicketPath ? null : selection.selectedFlightId;
@@ -1785,7 +1786,7 @@ export default function TripDetailPage({
   // hotel stay awaiting a fresh check) has no combined total: one side alone
   // is not the trip's price.
   const ticketPriceMissing = onTicketPath && trackFlights && effectiveFlightPrice == null;
-  const hotelPriceMissing = trackHotels && effectiveHotelPrice == null;
+  const hotelPriceMissing = trackHotels && hasHotelStay(trip) && effectiveHotelPrice == null;
   // A new pick with no fare listed for it yet: the last total stays, muted, until its check lands.
   const priceUpdating = pricingNow && (trip.tickets ?? []).some((t) => t.status === "pricing" && t.price == null);
   // Until the server answers, or with no fare known, the price shown is the last pick's.
@@ -2112,7 +2113,7 @@ export default function TripDetailPage({
                 <span id="pair-hero-label" className={styles.pickLabel}>
                   {heroText}
                 </span>
-                {(checking || hotelChecking) && <CheckingNote announce />}
+                {(checking || showHotelChecking) && <CheckingNote announce />}
               </div>
               <span className={`${styles.price} ${lastPicksPrice ? styles.priceUpdating : ""}`} data-testid="trip-total">
                 {formatPrice(effectiveTotalPrice)}
@@ -2273,7 +2274,7 @@ export default function TripDetailPage({
                   isRemoving={isRemovingOffer}
                   onRemove={handleRemoveOffer}
                   nights={nights}
-                  isFetching={isRefreshing || hotelChecking}
+                  isFetching={isRefreshing || showHotelChecking}
                 />
               )}
             </section>

@@ -1,7 +1,7 @@
 """What a trip asks hotels for, and which checks answered it (``services/hotel_search``)."""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -11,8 +11,10 @@ from app.models.trip_prefs import TripHotelPrefs
 from app.services.excluded_offers import EMPTY_EXCLUSIONS
 from app.services.hotel_search import (
     answers_hotel_search,
+    asked_other_hotels,
     awaits_hotel_check,
     current_prices,
+    hotel_check_state,
     hotel_prefs_by_trip,
     hotel_search_key,
 )
@@ -128,3 +130,35 @@ def test_the_flights_alone_are_no_total_for_a_trip_that_tracks_a_hotel():
 
 async def test_no_trips_reads_no_settings():
     assert await hotel_prefs_by_trip(None, []) == {}  # type: ignore[arg-type]
+
+
+def test_a_one_way_trip_with_no_check_out_keeps_its_flight_total():
+    """No check can ever price that hotel, so its absence hides nothing."""
+    trip = _trip(return_date=None, is_round_trip=False)
+    check = _check({"status": "skipped"}, hotel=None)
+    assert not awaits_hotel_check(trip, check, EMPTY_EXCLUSIONS, _prefs())
+    assert current_prices(trip, check, EMPTY_EXCLUSIONS, _prefs()) == (Decimal(615), None, Decimal(615))
+
+
+def test_a_failed_or_skipped_check_is_a_gap_not_another_question():
+    trip, prefs = _trip(), _prefs()
+    failed = {"hotels": {"status": "error"}}
+    assert answers_hotel_search(failed, trip, prefs) and not asked_other_hotels(failed, trip, prefs)
+    assert not asked_other_hotels({"hotels": {"status": "skipped"}}, trip, prefs)
+    asked = {"hotels": {"status": "error", "search": hotel_search_key(trip, prefs)}}
+    assert asked_other_hotels(asked, trip, _prefs(city="La Jolla"))
+
+
+@pytest.mark.parametrize(
+    ("minutes", "running", "state"),
+    [
+        (1, True, "checking"),
+        (1, None, "checking"),
+        (1, False, "waiting"),
+        (11, True, "waiting"),
+        (11, None, "waiting"),
+    ],
+)
+def test_an_edit_reads_as_checking_for_ten_minutes_at_most(minutes, running, state):
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    assert hotel_check_state(_trip(updated_at=now - timedelta(minutes=minutes)), running, now) == state

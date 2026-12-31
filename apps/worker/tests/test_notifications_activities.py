@@ -1447,3 +1447,6 @@ def test_a_check_for_another_hotel_search_is_not_compared():
     assert _stay_changed(check("san diego"), check("la jolla"), trip)
     assert not _stay_changed(check("san diego"), check("san diego"), trip)
     assert not _stay_changed(check("san diego"), check(None), trip)
+    # A check whose hotels failed before the question was saved says nothing about the stay.
+    failed = PriceSnapshot(trip_id=uuid.uuid4(), raw_data={"hotels": {"status": "error"}})
+    assert not _stay_changed(check("san diego"), failed, trip)

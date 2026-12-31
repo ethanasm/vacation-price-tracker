@@ -318,7 +318,13 @@ def current_run(points: Sequence[SidePoint], trip_sig: Signature, kind: OfferKin
     source: str | None = None
     priced = False
     for point in sorted(points, key=lambda p: as_utc(p[0]), reverse=True):
-        no_hotels = kind == "hotel" and point[1] is None and point[2].check_in is None
+        asked = point[2].hotel_search
+        no_hotels = (
+            kind == "hotel"
+            and point[1] is None
+            and point[2].check_in is None
+            and (None in (asked, trip_sig.hotel_search) or asked == trip_sig.hotel_search)
+        )
         if not no_hotels and not matches(point[2], trip_sig, kind):
             break
         if kind == "hotel" and point[1] is not None:

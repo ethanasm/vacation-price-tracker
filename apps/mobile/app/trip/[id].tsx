@@ -110,6 +110,7 @@ import {
 import { todayIso } from '@/lib/trip-form';
 import {
   cheapestHotel,
+  hasHotelStay,
   hotelCheckNote,
   missingHotelNote,
   pairLead,
@@ -546,9 +547,9 @@ function TripDetailBody({
     ? (hotelCheckNote(trip.hotel_check) ?? missingHotelNote(hotels, pickedHotel))
     : null;
   // Only tracked sides count, so the total always matches the hero's breakdown.
-  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelPrice, { trackFlights, trackHotels }) : null;
+  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hasHotelStay(trip) ? hotelPrice : hotelTotal, { trackFlights, trackHotels }) : null;
   // No total when a tracked side has no price, nor without the picked hotel's.
-  const hotelPriceMissing = trackHotels && hotelPrice === null;
+  const hotelPriceMissing = trackHotels && hasHotelStay(trip) && hotelPrice === null;
   const totalMissing = (onTicketPath && ticketTotal === null) || hotelPriceMissing || hotelNote !== null;
   const tripTotal = onTicketPath
     ? (ticketTotal ?? 0)

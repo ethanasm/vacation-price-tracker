@@ -1224,3 +1224,17 @@ async def test_a_city_edit_waits_for_a_check_of_the_new_city(test_session, redis
     c = card(await build(test_session, me), trip)
     assert c.cheapest_now is None and c.hotels.current is None
     assert c.verdict.line == "Waiting for the next check"
+
+
+async def test_a_failed_check_of_another_search_does_not_speak_for_the_edited_hotel(test_session, redis):
+    from app.models.trip_prefs import TripHotelPrefs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    test_session.add(TripHotelPrefs(trip_id=trip.id, city="Kailua"))
+    await test_session.commit()
+    snapshot = await snap(test_session, trip, NOW - timedelta(hours=1), flight=615, hotel=None)
+    snapshot.raw_data = {**snapshot.raw_data, "hotels": {"status": "error", "search": "another", "data": []}}
+    await test_session.commit()
+
+    assert card(await build(test_session, me), trip).verdict.line == "Waiting for the next check"

@@ -744,7 +744,7 @@ async def test_each_hotel_setting_starts_one_check_and_a_bought_hotel_none(api, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("running", "state"), [(True, "checking"), (False, "waiting"), (None, "waiting")])
+@pytest.mark.parametrize(("running", "state"), [(True, "checking"), (False, "waiting"), (None, "checking")])
 async def test_detail_says_whether_the_edited_hotel_is_being_checked(api, test_session, monkeypatch, running, state):
     from unittest.mock import AsyncMock
 

@@ -86,12 +86,12 @@ from app.services.excluded_offers import (
     load_trip_exclusions,
 )
 from app.services.hotel_search import (
-    answers_hotel_search,
+    asked_other_hotels,
     awaits_hotel_check,
     current_prices,
+    hotel_check_state,
     hotel_prefs_by_trip,
     hotel_search_key,
-    hotels_skipped,
 )
 from app.services.insights import hotel_source
 from app.services.insights_loader import insight_cards
@@ -276,7 +276,11 @@ async def _alert_rules(db: AsyncSession, trip_ids: list[uuid.UUID]) -> dict[uuid
 
 
 def _hotel_open(detail: TripDetail) -> bool:
-    return detail.track_hotels and detail.hotel_prefs is not None and not any(purchase.kind == "hotel" for purchase in detail.purchases)
+    """``tracks_priceable_hotel``, from the response."""
+    prefs = detail.hotel_prefs
+    if not detail.track_hotels or prefs is None or (prefs.check_out or detail.return_date) is None:
+        return False
+    return not any(purchase.kind == "hotel" for purchase in detail.purchases)
 
 
 def _total_current_flights(detail: TripDetail, newest_key: str | None) -> None:
@@ -708,6 +712,7 @@ async def _apply_recheck_changes(
         await clear_alert_marker(db, trip.id)
     if rehotel:
         await _drain_pending_alerts(db, trip.id, "hotel")
+        trip.updated_at = datetime.now(UTC)  # The settings are another row; ``hotel_check_state`` counts from here.
     return bool(changed_positions) or refared or rehotel
 
 
@@ -1024,7 +1029,7 @@ def _drop_other_hotels(
     """
     search_ended = hotel_stale
     for index, (item, snapshot) in enumerate(zip(history, snapshots, strict=True)):
-        if not hotels_skipped(snapshot.raw_data) and not answers_hotel_search(snapshot.raw_data, trip, hotel_prefs):
+        if asked_other_hotels(snapshot.raw_data, trip, hotel_prefs):
             search_ended = True
         old_source = not (keep_newest_legacy_source and index == 0) and hotel_source(snapshot.raw_data) != SEARCHAPI
         if search_ended or old_source:
@@ -1093,7 +1098,7 @@ async def trip_detail_response(
     detail.tickets = view.tickets
     hotel_stale = awaits_hotel_check(trip, latest_snapshot, exclusions, hotel_prefs)
     if hotel_stale:
-        detail.hotel_check = "checking" if check_running else "waiting"
+        detail.hotel_check = hotel_check_state(trip, check_running, datetime.now(UTC))
     if trip.track_flights and not exclusions.bought_kind("flight"):
         _total_current_flights(detail, latest_snapshot.flight_basis_key if latest_snapshot else None)
     detail.flight_basis_key = view.flight_basis_key

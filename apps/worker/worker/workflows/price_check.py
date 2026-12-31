@@ -370,10 +370,16 @@ class PriceCheckWorkflow:
                 start_to_close_timeout=timedelta(seconds=10),
                 schedule_to_close_timeout=LOAD_TRIP_TIMEOUT,
             )
-            if _on_ticket_path(fresh) != use_tickets:
-                break
-            new_picks = use_tickets and fresh.get("flight_basis_key") != trip.get("flight_basis_key")
             new_hotels = "hotel_search" in trip and fresh.get("hotel_search") != trip["hotel_search"]
+            if _on_ticket_path(fresh) != use_tickets:
+                # The flights were turned on or off, or bought. Alone that waits for the next check.
+                if not new_hotels:
+                    break
+                use_tickets = _on_ticket_path(fresh)
+                if not use_tickets:
+                    self._ticket_results = []
+                    flight_result = _skipped_fetch_result("flights")
+            new_picks = use_tickets and fresh.get("flight_basis_key") != trip.get("flight_basis_key")
             if not new_picks and not new_hotels:
                 break
             trip = fresh

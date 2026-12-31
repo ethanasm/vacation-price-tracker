@@ -1,5 +1,5 @@
 import type { ApiHotelOffer, PriceSnapshot, TripDetail } from "../../lib/api";
-import { cheapestHotel, hotelCheckNote, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "../../lib/hotel-pick";
+import { cheapestHotel, hasHotelStay, hotelCheckNote, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "../../lib/hotel-pick";
 
 const hotel = (name: string, price: string | null): ApiHotelOffer =>
   ({ id: name, name, price, stable_key: `h1:${name}` }) as unknown as ApiHotelOffer;
@@ -68,4 +68,10 @@ test("hotelCheckNote says a changed hotel search is being checked, or waits for 
   expect(hotelCheckNote("checking")).toBe("Checking hotel prices for your changes.");
   expect(hotelCheckNote("waiting")).toBe("No hotel price for your changes yet. The next check will add it.");
   expect(hotelCheckNote(null)).toBeNull();
+});
+
+test("hasHotelStay needs a check-out or a flight home", () => {
+  expect(hasHotelStay({ return_date: "2027-07-13", hotel_prefs: { check_out: null } })).toBe(true);
+  expect(hasHotelStay({ return_date: null, hotel_prefs: { check_out: "2027-07-13" } })).toBe(true);
+  expect(hasHotelStay({ return_date: null, hotel_prefs: { check_out: null } })).toBe(false);
 });

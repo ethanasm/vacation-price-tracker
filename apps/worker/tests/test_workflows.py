@@ -1284,3 +1284,31 @@ async def test_workflow_payloads_without_a_hotel_search_replay_as_recorded(monke
     await PriceCheckWorkflow().run("trip-tickets")
     assert captured["hotels"] == 1 and len(captured["saves"]) == 1
     assert "hotel_search" not in captured["saves"][0]
+
+
+@pytest.mark.asyncio
+async def test_workflow_asks_for_new_hotels_when_the_flights_went_off_in_the_same_run(monkeypatch):
+    """Alerts must not be judged on hotels the trip no longer asks for."""
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    off = _ticket_trip(hotel_search="three", track_flights=False, pricing_path="legacy")
+    trips = [_ticket_trip(hotel_search="four"), off, off]
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _ticket_activities(trips, captured))
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert captured["hotels"] == 2 and captured["evaluations"] == ["snap-2"]
+    assert "ticket_results" not in captured["saves"][1]
+    assert captured["filters"][1]["flight_result"]["raw"]["status"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_workflow_prices_the_flights_turned_on_with_a_hotel_edit(monkeypatch):
+    import worker.workflows.price_check as price_check_module
+
+    captured: dict = {}
+    off = _ticket_trip(hotel_search="four", track_flights=False, pricing_path="legacy", flight_basis_key=None)
+    on = _ticket_trip(hotel_search="three")
+    monkeypatch.setattr(price_check_module.workflow, "execute_activity", _ticket_activities([off, on, on], captured))
+    await PriceCheckWorkflow().run("trip-tickets")
+    assert captured["hotels"] == 2 and len(captured["tickets"]) == 2
+    assert len(captured["saves"][1]["ticket_results"]) == 2
