@@ -27,7 +27,7 @@
  * The assistant can't make a multi-city trip, so that type is not offered.
  */
 import React from 'react';
-import { View, Text, ScrollView, type ScrollViewInstance, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { View, Text, type ScrollViewInstance, StyleSheet, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -68,6 +68,7 @@ import {
 } from '@/lib/trip-form';
 import { ArrowLeftRight, X } from '@/lib/icons';
 import { AuroraCard, Button, SegmentedControl, SignBand } from '@/components/aurora';
+import { KeyboardScrollView, useSheetTop } from '@/components/keyboard-scroll';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import { FlightFiltersFields, type FlightFilterForm } from '@/components/aurora/flight-filters-fields';
@@ -164,6 +165,7 @@ export default function NewTripScreen(): React.JSX.Element {
   const [errors, setErrors] = React.useState<TripFormErrors>({});
 
   const scrollRef = React.useRef<ScrollViewInstance>(null);
+  const { sheetTop, onLayout } = useSheetTop();
   const cardYs = React.useRef<Partial<Record<ErrorCard, number>>>({});
   // Per-field offsets within their card, so a submit scrolls to the invalid
   // *field* (the details card is taller than small screens), not just its card.
@@ -435,17 +437,16 @@ export default function NewTripScreen(): React.JSX.Element {
         : null);
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: c.bg }]} edges={['bottom']}>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <SafeAreaView style={[styles.fill, { backgroundColor: c.bg }]} edges={['bottom']} onLayout={onLayout}>
         <SignBand
           title="Create new trip"
           back={{ label: 'Close', onPress: requestClose, testID: 'create-trip-close', icon: X }}
         />
 
-        <ScrollView
+        <KeyboardScrollView
           ref={scrollRef}
           contentContainerStyle={[styles.scroll, { paddingHorizontal: PAGE_GUTTER[widthClass] }]}
-          keyboardShouldPersistTaps="handled"
+          sheetTop={sheetTop}
         >
           {/* zIndex keeps the airport dropdown overlay above the sibling cards
               below on Android, where elevation stacks per-parent. */}
@@ -698,8 +699,7 @@ export default function NewTripScreen(): React.JSX.Element {
               />
             </View>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </KeyboardScrollView>
     </SafeAreaView>
   );
 }

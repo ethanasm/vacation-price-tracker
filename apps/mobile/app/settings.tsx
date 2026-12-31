@@ -9,7 +9,7 @@
  * heads-up rendering can be checked without waiting on a real drop.
  */
 import React from 'react';
-import { View, Text, ScrollView, ActivityIndicator, Alert, Platform, Pressable, StyleSheet } from 'react-native';
+import { View, Text, ActivityIndicator, Alert, Platform, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +26,7 @@ import { ApiError } from '@/lib/api/errors';
 import { deletionNote } from '@/lib/plan';
 import { DELETE_CONFIRMATION, isDeleteConfirmed, legalLinks } from '@/lib/legal';
 import { AuroraCard, Button, Pictogram, SignBand, StatusChip } from '@/components/aurora';
+import { KeyboardScrollView, KeepAboveKeyboard } from '@/components/keyboard-scroll';
 import { FormField } from '@/components/aurora/form-field';
 import { ToggleRow } from '@/components/aurora/toggle-row';
 import { SubscriptionCard } from '@/components/subscription-card';
@@ -330,31 +331,33 @@ function DeleteAccountCard(): React.JSX.Element {
         conversations. This signs you out on every device and cannot be undone.
       </SectionCaption>
       {confirming ? (
-        <View style={styles.confirmStack}>
+        <>
           {note ? <SectionCaption>{note}</SectionCaption> : null}
-          <FormField
-            label={`Type ${DELETE_CONFIRMATION} to confirm`}
-            value={typed}
-            onChangeText={setTyped}
-            autoCapitalize="characters"
-            testID="settings-delete-account-input"
-          />
-          <Button
-            label="Delete account permanently"
-            variant="danger"
-            disabled={!isDeleteConfirmed(typed)}
-            loading={mutation.isPending}
-            onPress={() => mutation.mutate()}
-            testID="settings-delete-account-confirm"
-          />
-          <Button
-            label="Cancel"
-            variant="quiet"
-            disabled={mutation.isPending}
-            onPress={cancel}
-            testID="settings-delete-account-cancel"
-          />
-        </View>
+          <KeepAboveKeyboard style={styles.confirmStack}>
+            <FormField
+              label={`Type ${DELETE_CONFIRMATION} to confirm`}
+              value={typed}
+              onChangeText={setTyped}
+              autoCapitalize="characters"
+              testID="settings-delete-account-input"
+            />
+            <Button
+              label="Delete account permanently"
+              variant="danger"
+              disabled={!isDeleteConfirmed(typed)}
+              loading={mutation.isPending}
+              onPress={() => mutation.mutate()}
+              testID="settings-delete-account-confirm"
+            />
+            <Button
+              label="Cancel"
+              variant="quiet"
+              disabled={mutation.isPending}
+              onPress={cancel}
+              testID="settings-delete-account-cancel"
+            />
+          </KeepAboveKeyboard>
+        </>
       ) : (
         <Button
           label="Delete account"
@@ -392,7 +395,7 @@ export default function SettingsScreen(): React.JSX.Element {
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
       <SignBand title="Settings" back={{ label: 'Back', onPress: () => router.back(), testID: 'settings-back' }} />
 
-      <ScrollView
+      <KeyboardScrollView
         contentContainerStyle={[styles.scroll, { paddingHorizontal: PAGE_GUTTER[widthClass] }]}
         testID="settings-scroll-region"
       >
@@ -451,7 +454,7 @@ export default function SettingsScreen(): React.JSX.Element {
 
         <DeleteAccountCard />
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </View>
   );
 }
