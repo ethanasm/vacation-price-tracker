@@ -790,7 +790,7 @@ async def _has_purchase(session: AsyncSession, user_id: uuid.UUID, *, since: dat
 
 
 async def open_portal(session: AsyncSession, user_id: uuid.UUID) -> str:
-    """The address of Stripe's page for cancelling, changing the card and seeing invoices."""
+    """The address of Stripe's page for cancelling, changing the card and paying what is owed."""
     if not billing_open():
         raise BillingClosed()
     user = await session.get(User, user_id)

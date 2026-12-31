@@ -10,7 +10,7 @@ import { usePageRestored } from "../../hooks/use-page-restored";
 import { usePlan } from "../../hooks/use-plan";
 import { ApiError, api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
-import { APPLE_SUBSCRIPTIONS_URL, NOT_SOLD_HERE, offer, type Offer, type Plan } from "../../lib/plan";
+import { APPLE_SUBSCRIPTIONS_URL, NOT_SOLD_HERE, offer, STRIPE_FIX, type Offer, type Plan } from "../../lib/plan";
 import { expectThanks, forgetThanks } from "../../lib/thanks";
 import { SignBand } from "../shell/sign-band";
 import { Button } from "../ui/button";
@@ -48,7 +48,7 @@ function WebsiteFix() {
   const { opening, openPortal } = useBillingPortal();
   return (
     <>
-      <p className="mt-3">Your trips open again once it&apos;s paid.</p>
+      <p className="mt-3">{STRIPE_FIX} Your trips open again once it&apos;s paid.</p>
       <Button className="mt-4 w-full" onClick={openPortal} disabled={opening}>
         {opening ? "Opening…" : "Fix payment"}
       </Button>

@@ -89,7 +89,7 @@ async def finish_checkout(
 async def portal(
     db: AsyncSession = Depends(get_db), current_user: UserResponse = Depends(get_current_user)
 ) -> RedirectResponse:
-    """Stripe's page for cancelling, changing the card and seeing invoices."""
+    """Stripe's page for cancelling, changing the card and paying what is owed."""
     return RedirectResponse(url=await billing.open_portal(db, uuid.UUID(current_user.id)))
 
 

@@ -221,6 +221,7 @@ describe("SubscribeScreen", () => {
     const { unmount } = render(<SubscribeScreen />);
     await userEvent.click(await screen.findByRole("button", { name: "Fix payment" }));
     await waitFor(() => expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1"));
+    expect(screen.getByText(/open your plan and choose "Pay failed amount"/)).toBeInTheDocument();
     expect(screen.queryByText(/Not sold|4\.99/)).not.toBeInTheDocument();
     // Where the website sells too: a new subscription could charge beside the old one.
     unmount();
@@ -293,6 +294,13 @@ describe("SubscriptionPanel", () => {
     expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1");
   });
 
+  it("doesn't ask for a second payment while Apple's subscription runs", () => {
+    const owed = { ...WEB, payment_failed: true, until: "2026-01-01T00:00:00Z" };
+    render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [{ ...WEB, store: "app_store" }, owed] }} />);
+    expect(screen.getByText("Payment problem on the website")).toBeInTheDocument();
+    expect(screen.queryByText(/Pay failed amount/)).not.toBeInTheDocument();
+  });
+
   it("says when the billing page doesn't open", async () => {
     portal.mockRejectedValue(new ApiError(503, "no"));
     render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", subscriptions: [WEB] }} />);
@@ -306,11 +314,13 @@ describe("SubscriptionPanel", () => {
     portal.mockResolvedValue("https://billing.stripe.com/p/1");
     const { rerender } = render(<SubscriptionPanel plan={{ ...unpaid, store: "stripe" }} />);
     expect(screen.getByText("Payment problem on the website")).toBeInTheDocument();
+    expect(screen.getByText(/open your plan and choose "Pay failed amount"/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
     expect(redirectTo).toHaveBeenCalledWith("https://billing.stripe.com/p/1");
     comeBack(true);
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
     rerender(<SubscriptionPanel plan={{ ...unpaid, store: "app_store" }} />);
+    expect(screen.queryByText(/Stripe/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Manage subscription" })).toHaveAttribute(
       "href",
       "https://apps.apple.com/account/subscriptions",

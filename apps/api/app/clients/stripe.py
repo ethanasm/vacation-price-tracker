@@ -35,6 +35,15 @@ OVER = ("canceled", "incomplete_expired")
 NEVER_PAID = ("incomplete", "incomplete_expired")
 #: Kinds of invoice payment that a refund can name.
 REFUNDABLE = ("payment_intent", "charge")
+#: What Stripe's billing page offers. No invoice list: paying an overdue bill from
+#: there leaves the failed card on the plan, so the next renewal fails too.
+#: Paying on the plan's page changes the card.
+PORTAL_FEATURES = {
+    "subscription_cancel": {"enabled": True, "mode": "at_period_end"},
+    "payment_method_update": {"enabled": True},
+    "invoice_history": {"enabled": False},
+    "browser_binding": {"enabled": True},
+}
 
 
 class StripeRefused(BillingUnavailable):
@@ -206,11 +215,23 @@ async def portal_url(customer: str, configuration: str, return_url: str) -> str:
     return (await _call("POST", "billing_portal/sessions", params))["url"]
 
 
+async def _hide_invoices(configuration: dict[str, Any]) -> None:
+    """Bring settings made while the list was on up to date. The page opens either way."""
+    if not configuration["features"]["invoice_history"]["enabled"]:
+        return
+    try:
+        await _call("POST", f"billing_portal/configurations/{configuration['id']}", {"features": PORTAL_FEATURES})
+    except BillingUnavailable:  # Logged by the call. The next visit tries again.
+        return
+    logger.info("Hid the invoice list", extra={"event": "billing.portal.updated"})
+
+
 async def portal_configuration(site: str) -> str:
     """This app's own billing page settings, made the first time they are needed."""
     found = await _call("GET", "billing_portal/configurations", {"active": True, "limit": 100})
     for configuration in found["data"]:
         if (configuration.get("metadata") or {}).get("app") == APP:
+            await _hide_invoices(configuration)
             return configuration["id"]
     made = await _call(
         "POST",
@@ -218,12 +239,7 @@ async def portal_configuration(site: str) -> str:
         {
             "metadata": {"app": APP},
             "business_profile": {"privacy_policy_url": f"{site}/privacy", "terms_of_service_url": f"{site}/terms"},
-            "features": {
-                "subscription_cancel": {"enabled": True, "mode": "at_period_end"},
-                "payment_method_update": {"enabled": True},
-                "invoice_history": {"enabled": True},
-                "browser_binding": {"enabled": True},
-            },
+            "features": PORTAL_FEATURES,
         },
     )
     return made["id"]

@@ -12,6 +12,7 @@ import {
   NOT_SOLD_HERE,
   paysTwice,
   showsPlan,
+  STRIPE_FIX,
   subscriptionText,
   UNPAID_DETAIL,
   unpaidStore,
@@ -94,7 +95,11 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
     return (
       <Frame>
         <ul>
-          <Row store={unpaid} title="Payment problem" detail={UNPAID_DETAIL} />
+          <Row
+            store={unpaid}
+            title="Payment problem"
+            detail={unpaid === "stripe" ? `${UNPAID_DETAIL} ${STRIPE_FIX}` : UNPAID_DETAIL}
+          />
         </ul>
       </Frame>
     );

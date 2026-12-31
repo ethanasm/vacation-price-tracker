@@ -562,7 +562,7 @@ export const api = {
       return (await sendBilling<{ finished: boolean }>("checkout/finish", { session_id: sessionId })).finished;
     },
 
-    /** The address of Stripe's page for cancelling, changing the card and seeing invoices. */
+    /** The address of Stripe's page for cancelling, changing the card and paying what is owed. */
     async portal(): Promise<string> {
       return (await sendBilling<{ url: string }>("portal")).url;
     },
