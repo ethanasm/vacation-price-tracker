@@ -16,6 +16,11 @@ brought up to date on December 30, 2026.
   already has it (TestFlight's emails use it).
 - **Not offered on Macs or Apple Vision Pro** until somebody has tested the iPhone
   app there.
+- **Multi-city trips are in the first release** (Ethan, December 31, 2026). They had been
+  left out while their prices came from ITA Matrix, which was for personal use only.
+  SearchApi prices them now, like every other trip. The `multi_city_trips` flag has to
+  stay on, or the app can't make one and flights are not priced at all.
+- **Age rating: 13+** (Ethan, December 31, 2026). See [the answers](#age-rating-answers).
 - **Released by hand.** After approval the app waits until Ethan picks the moment.
 - **Free to download, with a subscription inside:** $4.99 a month for up to 3 trips.
   The first 14 days are free, with one trip and payment details up front. Payments have
@@ -79,10 +84,6 @@ reading, not legal advice.
 
 ## Build before submitting
 
-- [ ] **Decide whether multi-city trips are in the App Store version.** They were
-  left out on December 28, 2026 because ITA Matrix was for personal use only.
-  SearchApi prices them now, like every other trip, so that reason is gone. The
-  question about rights to the prices covers them too. Ethan has not decided.
 - [x] **Sign in with Apple.** Live on the website and in 0.9.0 on TestFlight, with
   token revocation on account deletion. Trying it on a real iPhone is in the list
   below.
@@ -145,8 +146,8 @@ reading, not legal advice.
   Privacy](https://developer.apple.com/app-store/app-privacy-details/) in App Store
   Connect from [the answers below](#app-privacy-answers). Keep it the same as the
   privacy policy.
-- [ ] Say in the privacy policy that Expo's update check sends the error text after a
-  crash. The rest of what it sends is being added in PR 555.
+- [x] The privacy policy says what Expo's update check sends, the error text after a
+  crash included (PR 555).
 - [ ] Check the privacy manifest in the built app. The repo sets none of its own
   (`ios.privacyManifests`), so it holds only what Expo and its libraries declare.
 - [ ] Answer the [age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/)
@@ -222,7 +223,7 @@ Written on December 30, 2026 from the app as it is in 0.10.0.
 | Category | Travel |
 | Price | Free, with a subscription inside |
 | Availability | United States only. Not on Macs or Apple Vision Pro |
-| Keywords (100 at most) | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,ticket,plane,round,cost,watch,getaway |
+| Keywords (100 at most) | airfare,fare,cheap,trip,planner,travel,deal,drop,airline,ticket,plane,round,multi,city,cost,watch |
 | Support URL | https://vacation-price-tracker.ethanasm.me/support |
 | Privacy policy | https://vacation-price-tracker.ethanasm.me/privacy |
 | Marketing URL | https://vacation-price-tracker.ethanasm.me/ |
@@ -242,12 +243,13 @@ Know when your trip gets cheaper. Track the flights and the hotel for a trip
 together, and see one total that is checked every day.
 
 FOLLOW THE FLIGHTS YOU WANT
-Pick exact flights and a hotel, or follow the cheapest ones. Choose the cabin, the
-stops and the airlines, and whether basic fares count.
+Track a one-way, round-trip or multi-city trip. Pick exact flights and a hotel, or
+follow the cheapest ones. Choose the cabin, the stops and the airlines, and whether
+basic fares count.
 
 KNOW A GOOD PRICE WHEN YOU SEE IT
-Once a trip has some history, it compares today's price with it and says in plain words whether
-to buy now or wait. A chart shows how the price has moved.
+Once a trip has some price history, the app compares today's price with it and says in
+plain words whether to buy now or wait. A chart shows how the price has moved.
 
 GET AN ALERT
 Set a price, or ask to hear about any drop. Alerts come by email or as a notification
@@ -292,7 +294,8 @@ iPad (2064 x 2752).
 - Made-up trips and prices, and each picture says so. Three trips, because that is what
   a subscription covers. No real account details.
 - Airline codes instead of logos, because the logos belong to the airlines.
-- Multi-city is left out until it is decided.
+- The drafts show round trips only. Put a multi-city trip in the trip list for the final
+  set.
 - The drafts come from the app's browser build, with a scripted assistant reply. Take
   the final set from the release build on iPhone and iPad simulators, with a real reply,
   once the AI permission screen has shipped.
@@ -412,8 +415,9 @@ any submission.
 | Override to Higher Age Rating | 13+ | The privacy policy says VPT is not meant for children under 13 |
 | Age Suitability URL | Leave empty | Optional |
 
-These answers alone should give 4+. The override is a recommendation, so the store page
-and the privacy policy agree. It becomes a must if the terms ever set a minimum age.
+These answers alone should give 4+. Ethan chose the override to 13+ on December
+31, 2026, so the store page and the privacy policy agree. It becomes a must if the terms
+ever set a minimum age.
 Apple asked developers to count what an AI assistant might say when they answer, so check
 again if the assistant is allowed to talk about more than travel.
 
