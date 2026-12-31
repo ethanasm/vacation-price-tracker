@@ -430,5 +430,7 @@ describe('markerLabelPlacement', () => {
   it('climbs a line for each later marker', () => {
     assert.equal(markerLabelPlacement(100, 320, 1, plotBottom).bottom, 38);
     assert.equal(markerLabelPlacement(100, 320, 2, plotBottom).bottom, 54);
+    // Larger text makes the labels taller, so the step grows with them.
+    assert.equal(markerLabelPlacement(100, 320, 1, plotBottom, 1.3).bottom, 22 + 16 * 1.3);
   });
 });

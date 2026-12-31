@@ -51,7 +51,8 @@ export default function RootLayout(): React.JSX.Element | null {
               {/* Dark content in both schemes: the status bar sits over the
                   yellow sign band, which keeps its light colours in dark. A
                   fixed style, deliberately not "auto" (which would follow the
-                  scheme). */}
+                  scheme). Android only: on iOS each screen sets its own, so the
+                  same choice is the stack's `statusBarStyle` below. */}
               <StatusBar style="dark" />
             </Providers>
           </AuthProvider>
@@ -116,7 +117,7 @@ function AuthGate(): React.JSX.Element {
   }, [signedOut, queryClient]);
 
   return (
-    <Stack screenOptions={{ headerShown: false, gestureEnabled: true }}>
+    <Stack screenOptions={{ headerShown: false, gestureEnabled: true, statusBarStyle: 'dark' }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="trip/[id]" options={{ presentation: 'card' }} />

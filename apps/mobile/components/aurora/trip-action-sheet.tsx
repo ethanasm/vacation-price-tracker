@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10 },
   sheetCentered: { width: '100%', maxWidth: CENTERED_SHEET_MAX_WIDTH, padding: 20 },
   handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 12 },
-  title: { fontSize: 20, lineHeight: 25 },
+  title: { fontSize: 20, lineHeight: 27 },
   subtitle: { fontSize: 13.5, marginTop: 2, marginBottom: 8 },
   row: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12 },
   separator: { height: 2, marginVertical: 6 },

@@ -168,9 +168,12 @@ Use the release candidate from TestFlight.
 - [ ] Allow and refuse notifications. With them allowed, tap a price alert from a
   cold start and confirm it opens the right trip.
 - [ ] Open Privacy, Terms and Support from the app.
-- [ ] Try it offline, with the server down, and with the assistant turned off.
-- [ ] VoiceOver, large text, and light and dark.
-- [ ] iPad, in both orientations. The app supports iPad, so Apple reviews it there.
+- [ ] Try it in airplane mode, and with the assistant turned off. With the server down it
+  was checked on simulators on December 30, 2026.
+- [ ] VoiceOver. Large text and dark mode were checked on iPhone and iPad simulators on
+  December 30, 2026.
+- [ ] iPad, in both orientations, on a real one. Its layout was checked on a simulator on
+  December 30, 2026. The app supports iPad, so Apple reviews it there.
   Set `supportsTablet` to false instead if iPad is not ready.
 - [ ] iPhone Duo, folded and unfolded.
 - [ ] The server is up for the whole review. An outage during review is a
@@ -284,8 +287,9 @@ Privacy policy: https://vacation-price-tracker.ethanasm.me/privacy
 
 ### Screenshots
 
-Six for each device, in this order. Drafts exist for iPhone (1206 x 2622) and 13-inch
-iPad (2064 x 2752).
+Six for each device, in this order, for iPhone (1206 x 2622) and 13-inch iPad
+(2064 x 2752). The first five are final, taken on simulators on December 30, 2026. The
+assistant's waits until its answers get every price right.
 
 | # | Screen | Headline | Line under it |
 | --- | --- | --- | --- |
@@ -299,11 +303,9 @@ iPad (2064 x 2752).
 - Made-up trips and prices, and each picture says so. Three trips, because that is what
   a subscription covers. No real account details.
 - Airline codes instead of logos, because the logos belong to the airlines.
-- The drafts show round trips only. Put a multi-city trip in the trip list for the final
-  set.
-- The drafts come from the app's browser build, with a scripted assistant reply. Take
-  the final set from the release build on iPhone and iPad simulators, with a real reply,
-  once the AI permission screen has shipped.
+- Taken from a release build on iPhone and iPad simulators, never the app's browser build,
+  which hides some faults. Lisbon & Porto is a multi-city trip. The assistant's reply has
+  to be a real one.
 
 ### Switch the reviewer's sign-in on
 
@@ -444,7 +446,7 @@ and none is used for tracking.** Checked against the code and the privacy policy
 | Identifiers: User ID | App Functionality, Analytics | The account's ID, and Google's or Apple's ID for it. Also in the logs, at RevenueCat and in the AI records |
 | Identifiers: Device ID | App Functionality, Analytics | The push token, the IDs Expo makes for the app on that phone, and the one Apple gives each developer's apps on a phone, which RevenueCat's code sends by default from the subscribe screen. [Expo asks for both purposes](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
 | Purchases: Purchase History | App Functionality, Analytics | The subscription, and the flights and hotels marked as bought. [RevenueCat requires both purposes](https://www.revenuecat.com/docs/platform-resources/apple-platform-resources/apple-app-privacy) |
-| Usage Data: Product Interaction | App Functionality, Analytics | The days the app was opened, to count active users, and request logs that say which part of the service an account used, kept 30 days |
+| Usage Data: Product Interaction | App Functionality, Analytics | The days the app was opened, to count active users. Logs that say which part of the service an account used and each sign-in (with Google or Apple), kept 30 days, also used to count sign-ins |
 | Diagnostics: Crash Data | App Functionality | **Not linked.** After a crash at startup, Expo's update check sends the error text once, and which updates failed. [Expo says to declare it](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
 | Diagnostics: Other Diagnostic Data | App Functionality | Error reports with the account's ID |
 

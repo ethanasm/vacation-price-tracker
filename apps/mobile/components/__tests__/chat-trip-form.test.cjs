@@ -14,6 +14,10 @@ Module._resolveFilename = function patched(request, ...rest) {
 const api = {};
 const PROVIDER = path.resolve(__dirname, '../../lib/api/provider.tsx');
 require.cache[PROVIDER] = { id: PROVIDER, filename: PROVIDER, loaded: true, exports: { useApiClient: () => api } };
+const AUTH = path.resolve(__dirname, '../../lib/auth/index.tsx');
+require.cache[AUTH] = {
+  id: AUTH, filename: AUTH, loaded: true, exports: { useAuth: () => ({ user: { id: 'u1' }, isLoading: false }) },
+};
 
 const { it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');

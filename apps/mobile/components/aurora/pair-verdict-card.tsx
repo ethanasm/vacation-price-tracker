@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, View, Text, StyleSheet } from 'react-native';
 import { ArrowDown, ArrowUp, Clock, Minus, type LucideIcon } from '@/lib/icons';
-import { useTheme, formatUsd, type Tokens } from '@/lib/theme';
+import { displayLineHeight, useTheme, formatUsd, type Tokens } from '@/lib/theme';
 import { parsePrice } from '@/lib/aurora';
 import type { SideAction, SideInsight } from '@/lib/insights';
 import { formatLocalShortDate } from '@/lib/pair-verdict';
@@ -65,6 +65,7 @@ export function PairVerdictCard({
   const look = verdictLook(tokens.color, action);
   const names = [flightLabel, hotelLabel].filter(Boolean).join(' + ');
   const Icon = ICON[action] ?? Clock;
+  const headlineSize = tokens.type.verdictHeadline.fontSize;
   const text = (weight: 500 | 600 | 700 | 800, size: number) => ({
     color: look.fg,
     fontFamily: tokens.font[weight],
@@ -100,7 +101,7 @@ export function PairVerdictCard({
           </Text>
         </View>
       ) : null}
-      <Text style={[styles.headline, text(800, tokens.type.verdictHeadline.fontSize)]}>
+      <Text style={[styles.headline, text(800, headlineSize), { fontSize: headlineSize, lineHeight: displayLineHeight(headlineSize) }]}>
         {shown?.line ?? (updating ? "Checking these flights' price" : 'Waiting for the next check')}
       </Text>
       {names ? <Text style={[styles.small, text(600, 13)]}>{names}</Text> : null}
@@ -165,14 +166,14 @@ const styles = StyleSheet.create({
   card: { padding: 18, gap: 4 },
   kindRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   square: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  headline: { marginTop: 8, lineHeight: 28 },
+  headline: { marginTop: 8 },
   small: { marginTop: 2 },
-  footnote: { marginTop: 8, lineHeight: 18 },
+  footnote: { marginTop: 8, fontSize: 13, lineHeight: 18 },
   gaugeWrap: { marginTop: 12 },
   gaugeHit: { height: 24, justifyContent: 'center' },
   track: { height: 6 },
   mark: { position: 'absolute', top: 0, width: MARK_W, height: 24, borderRadius: 2 },
-  ends: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 8 },
+  ends: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8, marginTop: 8 },
   asks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
   ask: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 2 },
 });

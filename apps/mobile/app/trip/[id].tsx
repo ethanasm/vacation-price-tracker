@@ -24,7 +24,8 @@ import {
   TriangleAlert,
 } from '@/lib/icons';
 import { useApiClient } from '@/lib/api/provider';
-import { useTheme, formatUsd } from '@/lib/theme';
+import { useTheme, displayLineHeight, formatUsd } from '@/lib/theme';
+import { MAX_TEXT_SCALE, useLargeText } from '@/lib/layout/text-size';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
@@ -78,6 +79,7 @@ import {
 } from '@/lib/leg-board';
 import { TRIP_QUESTIONS } from '@/lib/trip-chat';
 import { FEATURES_KEY } from '@/lib/features';
+import { useAuth } from '@/lib/auth';
 import { useFeatures } from '@/components/use-features';
 import { LegRows } from '@/components/aurora/leg-rows';
 import { trackedSides, tripOffers } from '@/lib/offer-snapshot';
@@ -141,10 +143,12 @@ export default function TripDetailScreen(): React.JSX.Element {
   const [checkedIds, setCheckedIds] = React.useState<string | null>(null);
 
   const features = useFeatures();
+  const { user, isLoading: signInLoading } = useAuth();
   const query = useQuery<TripDetailResponse>({
     queryKey: ['trip', id],
     queryFn: () => api.getTrip(id as string),
-    enabled: Boolean(id),
+    // Asked before the saved sign-in has loaded, the server refuses.
+    enabled: Boolean(id) && !signInLoading && user !== null,
     // A just-created trip has its initial price fetch running server-side
     // (creation starts a PriceCheckWorkflow) — poll until the snapshot lands.
     // A changed pick reprices its ticket the same way; mobile has no SSE.
@@ -256,7 +260,7 @@ export default function TripDetailScreen(): React.JSX.Element {
     })();
   }, [id, tripData, api, afterPriceCheck]);
 
-  if (query.isLoading) {
+  if (query.isLoading || signInLoading) {
     return (
       <TripStatusScreen onBack={() => router.back()}>
         <View accessibilityLabel="Loading trip" style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
@@ -478,6 +482,7 @@ function TripDetailBody({
   };
   // One row per flight, with a saved pick, when the flag is on and the server
   // priced this trip by ticket. Otherwise the screen is the combinations list.
+  const largeText = useLargeText();
   const features = useFeatures();
   const [legsRefused, setLegsRefused] = React.useState(false);
   const ticketBasisKey =
@@ -842,7 +847,7 @@ function TripDetailBody({
   const chartPanel = (
     <Panel>
       <View style={styles.chartHead}>
-        <Text accessibilityRole="header" style={[styles.h2, styles.flex, { color: c.ink, fontFamily: tokens.font[800] }]}>
+        <Text accessibilityRole="header" style={[styles.h2, largeText ? styles.grow : styles.flex, { color: c.ink, fontFamily: tokens.font[800] }]}>
           Price history
         </Text>
         {chartViews.length > 1 ? (
@@ -1173,6 +1178,7 @@ function TripBand({
 }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
+  const largeText = useLargeText();
   const codes = tokens.type.routeCodesHeader;
   const codeSize = codes.byWidth?.[widthClass] ?? codes.fontSize;
   // A chain of legs reads left to right; the two-code band keeps its round-trip arrow.
@@ -1210,7 +1216,7 @@ function TripBand({
             <View style={styles.bandTitle}>
               <Text
                 accessibilityRole="header"
-                numberOfLines={2}
+                numberOfLines={largeText ? undefined : 2}
                 style={[styles.tripName, { color: c.signInk, fontFamily: tokens.font[700] }]}
               >
                 {trip.name}
@@ -1233,7 +1239,7 @@ function TripBand({
                         color: c.signInk,
                         fontFamily: tokens.font[codes.weight],
                         fontSize: codeSize,
-                        lineHeight: Math.round(codeSize * 1.05),
+                        lineHeight: displayLineHeight(codeSize),
                         letterSpacing: -0.02 * codeSize,
                       }}
                     >
@@ -1311,14 +1317,14 @@ function CollapsedBar({
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} style={styles.barBack}>
         <ArrowLeft size={22} color={c.signInk} strokeWidth={2.5} />
       </Pressable>
-      <Text numberOfLines={1} style={[styles.barTitle, ink, { fontFamily: tokens.font[800] }]}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={MAX_TEXT_SCALE.bar} style={[styles.barTitle, ink, { fontFamily: tokens.font[800] }]}>
         {trip.name}
       </Text>
       <View style={styles.barTotal}>
-        <Text style={[styles.barStatus, ink, { fontFamily: tokens.font[700] }]}>
+        <Text maxFontSizeMultiplier={MAX_TEXT_SCALE.bar} style={[styles.barStatus, ink, { fontFamily: tokens.font[700] }]}>
           {trip.status === 'active' ? 'Tracking' : 'Paused'}
         </Text>
-        <Text style={[styles.barValue, ink, { fontFamily: tokens.font[900] }]}>{totalLabel}</Text>
+        <Text maxFontSizeMultiplier={MAX_TEXT_SCALE.bar} style={[styles.barValue, ink, { fontFamily: tokens.font[900] }]}>{totalLabel}</Text>
       </View>
     </Animated.View>
   );
@@ -1378,7 +1384,7 @@ const styles = StyleSheet.create({
   },
   // The wrap on `codes` keeps a long chain inside the band on native; maxWidth is the web guard.
   bandTitle: { flexShrink: 1, minWidth: 0, maxWidth: '100%' },
-  tripName: { fontSize: 19, lineHeight: 24, marginBottom: 2 },
+  tripName: { fontSize: 19, lineHeight: 25, marginBottom: 2 },
   codes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
   stop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, marginTop: 10 },
@@ -1394,6 +1400,7 @@ const styles = StyleSheet.create({
   sideNotice: { paddingHorizontal: 16, paddingBottom: 14 },
   notice: { fontSize: 13.5 },
   centerText: { textAlign: 'center', paddingTop: 4 },
+  grow: { flexGrow: 1 },
   chartHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
   chartBody: { marginTop: 12 },
   h2: { fontSize: 18 },

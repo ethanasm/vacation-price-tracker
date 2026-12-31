@@ -277,7 +277,7 @@ function SignOutCard(): React.JSX.Element {
     <AuroraCard style={styles.card} testID="settings-sign-out-card">
       <SectionTitle icon={LogOut}>Sign out</SectionTitle>
       <SectionCaption>
-        This phone stops getting price alerts. Your trips stay tracked.
+        This device stops getting price alerts. Your trips stay tracked.
       </SectionCaption>
       <Button
         label="Sign out"
@@ -405,10 +405,18 @@ export default function SettingsScreen(): React.JSX.Element {
           <SectionCaption>
             Manage how you hear about price changes on your tracked trips.
           </SectionCaption>
-          {meQuery.isError ? (
-            <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13.5 }}>
-              Couldn’t load your settings. Pull to refresh or come back later.
-            </Text>
+          {meQuery.isError && !meQuery.data ? (
+            <View style={styles.loadFailed}>
+              <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13.5 }}>
+                Couldn’t load your settings.
+              </Text>
+              <Button
+                label="Try again"
+                variant="secondary"
+                onPress={() => void meQuery.refetch()}
+                testID="settings-retry"
+              />
+            </View>
           ) : meQuery.isLoading || !meQuery.data ? (
             <ActivityIndicator color={c.ink} style={styles.cardSpinner} testID="settings-loading" />
           ) : (
@@ -454,6 +462,7 @@ const styles = StyleSheet.create({
   scroll: { paddingTop: 16, paddingBottom: 32 },
   column: { width: '100%', maxWidth: 640, alignSelf: 'center' },
   card: { marginBottom: 16 },
+  loadFailed: { alignItems: 'flex-start', gap: 10 },
   cardSpinner: { marginVertical: 12 },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   rowDivider: { borderTopWidth: 2, marginTop: 12, paddingTop: 12 },

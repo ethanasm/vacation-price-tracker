@@ -15,6 +15,9 @@ const api = {};
 const PROVIDER = path.resolve(__dirname, '../../lib/api/provider.tsx');
 require.cache[PROVIDER] = { id: PROVIDER, filename: PROVIDER, loaded: true, exports: { useApiClient: () => api } };
 
+const AUTH = require.resolve('../../lib/auth');
+require.cache[AUTH] = { id: AUTH, filename: AUTH, loaded: true, exports: { useAuth: () => ({ user: me, isLoading: false }) } };
+
 const { it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const React = require('react');

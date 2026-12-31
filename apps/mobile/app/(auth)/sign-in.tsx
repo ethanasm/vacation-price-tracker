@@ -2,7 +2,7 @@ import React from 'react';
 import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
-import { useTheme } from '@/lib/theme';
+import { useTheme, displayLineHeight } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { WEB_URL } from '@/lib/env';
 import { legalLinks } from '@/lib/legal';
@@ -51,7 +51,7 @@ export default function SignInScreen(): React.JSX.Element {
         <KeyboardScrollView
           contentContainerStyle={[
             styles.content,
-            split ? styles.contentSplit : styles.contentStack,
+            split ? styles.contentSplit : widthClass === 'medium' ? styles.contentMedium : styles.contentStack,
             { paddingHorizontal: gutter },
           ]}
         >
@@ -66,7 +66,7 @@ export default function SignInScreen(): React.JSX.Element {
                 color: c.signInk,
                 fontFamily: tokens.font[900],
                 fontSize: headlineSize,
-                lineHeight: headlineSize,
+                lineHeight: displayLineHeight(headlineSize),
                 letterSpacing: -0.02 * headlineSize,
               }}
             >
@@ -203,6 +203,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { flexGrow: 1, paddingTop: 24, paddingBottom: 32 },
   contentStack: { justifyContent: 'space-between', gap: 28 },
+  // An iPad held upright has room to spare: the card follows the pitch instead of sitting at the far end.
+  contentMedium: { justifyContent: 'center', gap: 40 },
   contentSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 48 },
   pitchSplit: { flex: 1.1 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 28 },

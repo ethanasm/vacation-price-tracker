@@ -154,6 +154,7 @@ export default function DashboardPage() {
   const { retry: retryInsights, ...insights } = useInsights(insightsVersion);
   // They load on mount, alongside the list; only later list loads bump it.
   const tripsRequestedRef = useRef(false);
+  const hasTripsRef = useRef(false);
   // A refresh-all sends an SSE update per trip, seconds apart; each would refetch the
   // insights (a model call). While it runs only its completion reload bumps.
   const refreshAllActiveRef = useRef(false);
@@ -209,6 +210,10 @@ export default function DashboardPage() {
     },
   });
 
+  useEffect(() => {
+    hasTripsRef.current = trips.length > 0;
+  }, [trips]);
+
   const fetchTrips = useCallback(async () => {
     setIsLoading(true);
     setError(null);
@@ -227,7 +232,10 @@ export default function DashboardPage() {
         level: "error",
         context: { status: err instanceof ApiError ? err.status : undefined },
       });
-      if (err instanceof ApiError) {
+      if (hasTripsRef.current) {
+        // The loaded trips stay on screen, so say that they are not new.
+        toast.error("Couldn't update your trips", { description: "Please try again in a moment." });
+      } else if (err instanceof ApiError) {
         setError(err.detail || err.message);
       } else {
         setError("Failed to load trips. Please try again.");

@@ -42,7 +42,7 @@ export function PushToggleRow({ enabled }: { enabled: boolean }): React.JSX.Elem
       const updated = await api.updatePreferences({ push_notifications_enabled: next });
       if (next && !(await registerDevice())) {
         Alert.alert(
-          'This phone isn’t set up for alerts yet',
+          'This device isn’t set up for alerts yet',
           'Check your connection. The app tries again each time you open it.',
         );
       }
@@ -73,7 +73,7 @@ export function PushToggleRow({ enabled }: { enabled: boolean }): React.JSX.Elem
   return (
     <ToggleRow
       title="Push notifications"
-      subtitle="Get an alert on this phone as soon as a tracked trip drops below your price target."
+      subtitle="Get an alert on this device as soon as a tracked trip drops below your price target."
       value={enabled && permission.data === true}
       disabled={mutation.isPending || permission.isLoading}
       onValueChange={(next) => mutation.mutate(next)}
