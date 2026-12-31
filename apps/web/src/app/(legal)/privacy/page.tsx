@@ -292,8 +292,8 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Days you used the app, and your subscription record.</strong> Until you delete
-          your account. Stripe, Link and Apple keep their own records of payments you made, as the
-          law requires.
+          your account. RevenueCat&apos;s record of you usually goes within a day after that.
+          Stripe, Link and Apple keep their own records of payments you made, as the law requires.
         </li>
         <li>
           <strong>Used free trials.</strong> A scrambled code made from your Google or Apple ID,
