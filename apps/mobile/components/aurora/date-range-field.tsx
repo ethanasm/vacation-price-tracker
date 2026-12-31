@@ -45,7 +45,7 @@ export function DateRangeField({
   testIDPrefix: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  // The date being picked; it stays set while the sheet slides away.
+  // The date being picked; it stays set while the sheet fades away.
   const [step, setStep] = React.useState<DateStep>('depart');
   const [open, setOpen] = React.useState(false);
   const nights = nightsLabel(departDate, returnDate);

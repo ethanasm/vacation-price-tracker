@@ -82,7 +82,7 @@ export function TripActionSheet({
   const insets = useSafeAreaInsets();
   const centered = tripsLayout(widthClass).sheet === 'centered';
 
-  // Keep rendering the last trip while the Modal slides out (trip goes null on
+  // Keep rendering the last trip while the Modal fades out (trip goes null on
   // close, but the sheet body shouldn't vanish mid-animation).
   const [lastTrip, setLastTrip] = React.useState(trip);
   if (trip && trip !== lastTrip) setLastTrip(trip);
@@ -102,7 +102,6 @@ export function TripActionSheet({
       {shown ? (
         <GlassSurface
           testID="trip-action-sheet"
-          accessibilityViewIsModal
           style={[
             styles.sheet,
             { borderColor: c.ink },

@@ -55,6 +55,12 @@ describe('BottomSheet', () => {
     assert.equal(translateY(host(render({ centered: true }), 'rn-animated-view')), undefined);
   });
 
+  it('keeps the bottom of a card taller than the screen in view', () => {
+    const justify = (props) => StyleSheet.flatten(host(render(props), 'rn-animated-view').props.style).justifyContent;
+    assert.equal(justify({}), 'flex-end');
+    assert.equal(justify({ centered: true }), 'center');
+  });
+
   it('closes from the scrim and from the back button', () => {
     let closed = 0;
     const root = render({ onClose: () => (closed += 1) });
@@ -70,6 +76,6 @@ it('no screen or component opens a sliding Modal, which would move its scrim too
   const sliding = ['app', 'components']
     .flatMap((dir) => readdirSync(path.join(root, dir), { recursive: true }).map((f) => path.join(dir, f)))
     .filter((f) => f.endsWith('.tsx'))
-    .filter((f) => /animationType=.*slide/.test(readFileSync(path.join(root, f), 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '')));
+    .filter((f) => /animationType=(?:"slide"|\{[^}]*slide)/.test(readFileSync(path.join(root, f), 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '')));
   assert.deepEqual(sliding, []);
 });

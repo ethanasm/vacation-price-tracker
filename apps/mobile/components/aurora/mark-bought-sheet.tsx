@@ -46,7 +46,7 @@ export function MarkBoughtSheet({
   const insets = useSafeAreaInsets();
 
   // Reseed the fields each time the sheet opens for a new request, and keep
-  // the last request on screen while the Modal slides out.
+  // the last request on screen while the Modal fades out.
   const [seen, setSeen] = React.useState<MarkBoughtRequest | null>(request);
   const [form, setForm] = React.useState<PurchaseForm>(request?.initial ?? { label: '', price: '', date: today });
   // Errors show only for a field the user has touched, or for every field

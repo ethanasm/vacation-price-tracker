@@ -204,9 +204,13 @@ export function BookSheet({
   const c = tokens.color;
   const dialog = widthClass !== 'compact';
   const insets = useSafeAreaInsets();
+  // Keep the last card on screen while the Modal fades out.
+  const [lastKind, setLastKind] = React.useState(kind);
+  if (kind && kind !== lastKind) setLastKind(kind);
+  const shown = kind ?? lastKind;
   return (
     <BottomSheet open={kind !== null} onClose={onClose} closeLabel="Close" centered={dialog}>
-      {kind ? (
+      {shown ? (
         <GlassSurface
           testID="book-sheet"
           style={[
@@ -223,7 +227,7 @@ export function BookSheet({
           ]}
         >
           {dialog ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
-          <BookBody key={kind} tripId={tripId} kind={kind} onClose={onClose} onBooked={(paid) => onBooked(kind, paid)} />
+          <BookBody key={shown} tripId={tripId} kind={shown} onClose={onClose} onBooked={(paid) => onBooked(shown, paid)} />
         </GlassSurface>
       ) : null}
     </BottomSheet>

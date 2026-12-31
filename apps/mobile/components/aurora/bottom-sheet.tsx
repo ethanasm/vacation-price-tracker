@@ -116,6 +116,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
   fillCentered: { justifyContent: 'center', alignItems: 'center', padding: 24 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  slot: { maxHeight: '90%' },
-  slotCentered: { width: '100%', alignItems: 'center' },
+  // A card taller than the slot spills over the top, so its buttons stay on screen.
+  slot: { maxHeight: '90%', justifyContent: 'flex-end' },
+  slotCentered: { width: '100%', alignItems: 'center', justifyContent: 'center' },
 });

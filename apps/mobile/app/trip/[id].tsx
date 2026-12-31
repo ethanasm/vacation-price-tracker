@@ -1019,7 +1019,7 @@ function TripDetailBody({
         onClose={() => setBookKind(null)}
         onBooked={(kind, paid) => {
           setBookKind(null);
-          // iOS drops a sheet presented while another is still sliding out.
+          // iOS drops a sheet presented while another is still fading out.
           setTimeout(() => openMark(kind, paid), Platform.OS === 'ios' ? SHEET_CLOSE_MS : 0);
         }}
       />
@@ -1126,7 +1126,7 @@ function TripDetailBody({
   );
 }
 
-/** How long a sheet takes to slide out, with some to spare. */
+/** How long a sheet takes to fade out, with some to spare. */
 const SHEET_CLOSE_MS = 500;
 
 /** Pick column beside the verdict (wf.css `.trip.full` columns). */
