@@ -76,11 +76,16 @@ tags:
 - inputText: "OGG"
 - tapOn:
     id: "create-trip-destination-input-option-OGG"
+# Check which airport: a tap that lands on the keyboard once changed OGG to OMA.
+# A pick also closes the keyboard, so don't add hideKeyboard here: it presses
+# Back, and with no keyboard up, Back closes the form.
+- assertVisible:
+    id: "create-trip-destination-input-selected-name"
+    text: "Kahului International Airport"
 
 # Name the trip after From/To: the name field sits below them, so typing it
 # first scrolled From up under the sign band and the next tap hit the band.
 # Picking OGG prefills a suggested name; erase it so the trip is named exactly.
-- hideKeyboard
 - scrollUntilVisible:
     element:
       id: "create-trip-name-input"

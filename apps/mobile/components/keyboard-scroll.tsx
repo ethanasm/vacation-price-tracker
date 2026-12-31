@@ -1,11 +1,11 @@
 import React from 'react';
-import { Animated, Keyboard, Platform, View, useWindowDimensions } from 'react-native';
+import { Animated, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent, ScrollViewInstance, ScrollViewProps, ViewProps } from 'react-native';
 import { revealOffset } from '@/lib/layout/keyboard-reveal';
 
 type Box = Pick<React.ComponentRef<typeof View>, 'measureInWindow'>;
 
-const RevealContext = React.createContext<((box: Box) => void) | null>(null);
+const RevealContext = React.createContext<{ reveal: (box: Box) => void; room: number } | null>(null);
 
 /**
  * How far down the display a screen shown as a sheet (`presentation: 'modal'`)
@@ -24,13 +24,35 @@ export function useSheetTop(): { sheetTop: number; onLayout: (e: LayoutChangeEve
 }
 
 /**
- * The ScrollView for every screen with a typing box. On iOS the keyboard covers
- * the bottom of a screen: this makes room to scroll past it and brings the
- * focused box into view. A tap on a button works while the keyboard is up.
+ * Room to add under the page on Android, where `automaticallyAdjustKeyboardInsets`
+ * does nothing and the window keeps its full height behind the keyboard. The
+ * height leaves out the navigation bar, so a page that runs to the bottom of the
+ * window needs its own bottom padding to clear that bar.
+ */
+function useAndroidKeyboardRoom(): number {
+  const [room, setRoom] = React.useState(0);
+  React.useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => setRoom(e.endCoordinates.height));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setRoom(0));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return room;
+}
+
+/**
+ * The ScrollView for every screen with a typing box. The keyboard covers the
+ * bottom of a screen: this makes room to scroll past it and brings the focused
+ * box into view. A tap on a button works while the keyboard is up.
  */
 export function KeyboardScrollView({
   ref,
   sheetTop = 0,
+  automaticallyAdjustKeyboardInsets = true,
+  contentContainerStyle,
   children,
   ...props
 }: ScrollViewProps & {
@@ -40,12 +62,14 @@ export function KeyboardScrollView({
 }): React.JSX.Element {
   const own = React.useRef<ScrollViewInstance>(null);
   const scrollRef = ref ?? own;
+  const androidRoom = useAndroidKeyboardRoom();
+  const room = automaticallyAdjustKeyboardInsets ? androidRoom : 0;
   const reveal = React.useCallback(
     (box: Box) => {
       const scroll = scrollRef.current;
       const content = scroll?.getInnerViewRef();
       const keyboard = Keyboard.metrics();
-      if (Platform.OS !== 'ios' || !scroll || !content || !keyboard?.height) return;
+      if (!scroll || !content || !keyboard?.height) return;
       box.measureInWindow((_x, boxTop, _w, boxHeight) =>
         scroll.measureInWindow((_sx, scrollTop, _sw, scrollHeight) =>
           content.measureInWindow((_cx, contentTop) => {
@@ -64,10 +88,18 @@ export function KeyboardScrollView({
     },
     [scrollRef, sheetTop],
   );
+  const context = React.useMemo(() => ({ reveal, room }), [reveal, room]);
+  const { paddingBottom, paddingVertical, padding } = StyleSheet.flatten(contentContainerStyle) ?? {};
+  const ownPadding = paddingBottom ?? paddingVertical ?? padding;
   return (
-    <RevealContext.Provider value={reveal}>
+    <RevealContext.Provider value={context}>
       <Animated.ScrollView
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={automaticallyAdjustKeyboardInsets}
+        // Padding, not a view: a row layout would put a view beside the page.
+        contentContainerStyle={[
+          contentContainerStyle,
+          room > 0 ? { paddingBottom: (typeof ownPadding === 'number' ? ownPadding : 0) + room } : null,
+        ]}
         keyboardShouldPersistTaps="handled"
         {...props}
         ref={scrollRef}
@@ -84,7 +116,7 @@ export function KeyboardScrollView({
  * the outer one scrolls.
  */
 export function KeepAboveKeyboard({ children, ...props }: Omit<ViewProps, 'onFocus' | 'onBlur' | 'onLayout'>): React.JSX.Element {
-  const reveal = React.useContext(RevealContext);
+  const { reveal, room = 0 } = React.useContext(RevealContext) ?? {};
   const box = React.useRef<React.ComponentRef<typeof View>>(null);
   const focused = React.useRef(false);
   const height = React.useRef(0);
@@ -93,14 +125,19 @@ export function KeepAboveKeyboard({ children, ...props }: Omit<ViewProps, 'onFoc
     if (focused.current && box.current) reveal?.(box.current);
   }, [reveal]);
 
+  const showIfOpen = React.useCallback(() => {
+    if (Keyboard.isVisible()) show();
+  }, [show]);
+
   React.useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', show);
     return () => shown.remove();
   }, [show]);
 
-  const showIfOpen = (): void => {
-    if (Keyboard.isVisible()) show();
-  };
+  // A scroll sent before the room was there stops at the old end of the page.
+  React.useEffect(() => {
+    if (room > 0) showIfOpen();
+  }, [room, showIfOpen]);
 
   return (
     <View
