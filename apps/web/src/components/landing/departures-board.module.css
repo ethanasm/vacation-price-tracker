@@ -1,14 +1,8 @@
 /* The board keeps the sign's own colours in both themes, like the page around it. */
-.wrap {
-  display: grid;
-  gap: 4px;
+.board {
   width: 100%;
   min-width: 0;
   max-width: 600px;
-}
-
-.board {
-  min-width: 0;
   padding: clamp(18px, 2.4vw, 32px);
   border-radius: 12px;
   background: var(--wf-sign-ink);
@@ -195,36 +189,6 @@
     opacity: 1;
     transform: scale(1.08);
   }
-}
-
-.foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 44px;
-  color: var(--wf-sign-muted);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.pause {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--wf-sign-ink);
-  font: inherit;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.pause:focus-visible {
-  outline-color: var(--wf-sign-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

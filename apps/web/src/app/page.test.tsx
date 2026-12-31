@@ -37,7 +37,6 @@ describe("HomePage (sign-in)", () => {
     render(<HomePage />);
 
     expect(screen.getByRole("img", { name: /^Example trip on a departures board/ })).toBeInTheDocument();
-    expect(screen.getByText("Example trip and prices.")).toBeInTheDocument();
   });
 
   it("says what the app does and that it doesn't book", () => {
