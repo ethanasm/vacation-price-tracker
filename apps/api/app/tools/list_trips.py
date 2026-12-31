@@ -28,7 +28,7 @@ class ListTripsTool(BaseTool):
         "List all vacation trips being tracked for the current user. "
         "Returns trip names, routes, dates, status, and for each the current price, its lowest, its change "
         "over the past week, the advice the trip page shows, and the flights or hotel "
-        "the  user already bought (a bought side is no longer tracked or priced)."
+        "the user already bought (a bought side is no longer tracked or priced)."
     )
 
     async def execute(
