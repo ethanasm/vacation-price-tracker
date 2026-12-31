@@ -4610,6 +4610,11 @@
           "apple": {
             "type": "boolean",
             "title": "Apple"
+          },
+          "review": {
+            "type": "boolean",
+            "title": "Review",
+            "default": false
           }
         },
         "type": "object",

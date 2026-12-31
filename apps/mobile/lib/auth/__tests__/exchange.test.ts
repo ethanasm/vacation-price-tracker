@@ -6,7 +6,8 @@ import {
   describeSignInError,
   exchangeAppleCodeForSession,
   exchangeGoogleIdTokenForSession,
-  fetchAppleEnabled,
+  exchangeReviewSignIn,
+  fetchSignInOptions,
   requestAppleCode,
   requestGoogleIdToken,
 } from '../exchange';
@@ -170,10 +171,27 @@ test('a sign-in no account uses is a question, not a failure', async () => {
   );
 });
 
-test('Apple is offered only when the server says so', async () => {
-  assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => jsonResponse({ apple: true }) }), true);
-  assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => jsonResponse({}, 404) }), false);
-  assert.equal(await fetchAppleEnabled({ ...api, fetchImpl: async () => Promise.reject(new Error('x')) }), false);
+test('Apple and the review sign-in are offered only when the server says so', async () => {
+  const none = { apple: false, review: false };
+  const ask = (fetchImpl: () => Promise<Response>) => fetchSignInOptions({ ...api, fetchImpl });
+  assert.deepEqual(await ask(async () => jsonResponse({ apple: true, review: true })), { apple: true, review: true });
+  // A server from before the review sign-in.
+  assert.deepEqual(await ask(async () => jsonResponse({ apple: true })), { apple: true, review: false });
+  assert.deepEqual(await ask(async () => jsonResponse({}, 404)), none);
+  assert.deepEqual(await ask(async () => Promise.reject(new Error('x'))), none);
+});
+
+test('a refused review sign-in blames the username and password', async () => {
+  const refused = exchangeReviewSignIn({
+    ...api,
+    username: 'u',
+    password: 'p',
+    fetchImpl: async () => jsonResponse({}, 401),
+  });
+  await assert.rejects(refused, (err: unknown) => {
+    assert.equal(describeSignInError(err), "That username and password don't match.");
+    return true;
+  });
 });
 
 test("closing Apple's sheet is not an error", async () => {
