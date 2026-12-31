@@ -57,6 +57,9 @@ class TripDetails(TypedDict):
     track_hotels: bool
     flight_prefs: FlightPrefsData
     hotel_prefs: HotelPrefsData | None
+    # What the hotels are asked for, hashed (``hotel_search_key``); None when none are.
+    # Absent on payloads loaded before it existed.
+    hotel_search: NotRequired[str | None]
     # Per-ticket pricing (absent on payloads scheduled before it existed).
     # "paused": the flag is off and the trip has a multi-city ticket, so no
     # flight fetch runs at all (track_flights is false on the payload).
@@ -138,6 +141,8 @@ class SaveSnapshotInput(TypedDict):
     # Per-ticket prices and the picks they priced (the ticket pricing path).
     ticket_results: NotRequired[list[PriceTicketResult]]
     flight_basis_key: NotRequired[str | None]
+    # The hotel question the run asked (``TripDetails.hotel_search``).
+    hotel_search: NotRequired[str | None]
 
 
 class PriceCheckAdmission(TypedDict):

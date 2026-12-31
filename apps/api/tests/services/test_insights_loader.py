@@ -295,8 +295,8 @@ async def test_cold_load_reads_every_raw_data_once_in_one_query(test_session, re
     key = CacheKeys.insights_memo(str(maui.id), removed_digest(await _excl(test_session, maui)))
     assert len(redis.hashes[key]) == 3
     assert redis.ttls[key] == int(MEMO_TTL.total_seconds())
-    # origin, destination, depart, return, check-in, check-out (no hotel search URL here), hotel source
-    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()},,,|") for v in redis.hashes[key].values())
+    # origin, destination, depart, return, check-in, check-out (no hotel search URL here), hotel source, hotel search
+    assert all(v.endswith(f"|,,{DEPART.isoformat()},{RETURN.isoformat()},,,,|") for v in redis.hashes[key].values())
 
 
 async def _excl(session, trip):
@@ -1187,3 +1187,29 @@ async def test_a_paused_multi_city_flight_leaves_the_hotel_to_be_judged(test_ses
 
     verdict = card(await build(test_session, me), trip).verdict
     assert (verdict.chip, verdict.line, verdict.current) == ("Buy now", "Lowest in 14 days", D(200))
+
+
+async def test_a_city_edit_waits_for_a_check_of_the_new_city(test_session, redis):
+    """The nights match, so only the saved question tells the two cities apart, also once memoized."""
+    from app.models.trip_prefs import TripHotelPrefs
+    from app.services.hotel_search import hotel_search_key
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    prefs = TripHotelPrefs(trip_id=trip.id, city="Honolulu")
+    test_session.add(prefs)
+    await test_session.commit()
+    snapshot = await snap(test_session, trip, NOW - timedelta(hours=1), flight=615, hotel=205)
+    snapshot.raw_data = {
+        **snapshot.raw_data,
+        "hotels": {"provider": "searchapi", "search": hotel_search_key(trip, prefs), "data": []},
+    }
+    await test_session.commit()
+    assert card(await build(test_session, me), trip).cheapest_now == D(820)
+
+    prefs.city = "Kailua"
+    await test_session.commit()
+
+    c = card(await build(test_session, me), trip)
+    assert c.cheapest_now is None and c.hotels.current is None
+    assert c.verdict.line == "Waiting for the next check"

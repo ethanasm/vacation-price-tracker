@@ -41,7 +41,7 @@ MEMO_TTL = timedelta(days=35)
 CARD_TTL = timedelta(hours=26)
 SUMMARY_TTL = timedelta(hours=48)
 FALLBACK_TTL = timedelta(minutes=15)
-INSIGHTS_VERSION = 7
+INSIGHTS_VERSION = 8
 
 # Summary.
 SUMMARY_TIMEOUT = timedelta(seconds=10)
@@ -99,6 +99,8 @@ class Signature:
     last_date: date | None = None
     # On a snapshot only: ``SEARCHAPI`` when its hotels came from there, else None.
     hotel_source: str | None = None
+    # The hotel question, hashed (``services/hotel_search``); None when not recorded.
+    hotel_search: str | None = None
 
 
 class _TripShape(Protocol):
@@ -142,6 +144,13 @@ def recorded_stay(raw_data: object) -> tuple[date | None, date | None]:
         return check_in, _iso_date(hotels.get("check_out"))
     url = _HOTELS_URL.search(_search_url(raw_data, "hotels") or "")
     return (_iso_date(url.group(1)), _iso_date(url.group(2))) if url else (None, None)
+
+
+def recorded_hotel_search(raw_data: object) -> str | None:
+    """The hash of what a snapshot's hotels were asked for, when it was saved with it."""
+    hotels = raw_data.get("hotels") if isinstance(raw_data, dict) else None
+    search = hotels.get("search") if isinstance(hotels, dict) else None
+    return search if isinstance(search, str) and search else None
 
 
 def hotel_source(raw_data: object) -> str | None:
@@ -214,16 +223,21 @@ def snapshot_signature(
         check_in=check_in,
         check_out=check_out,
         hotel_source=hotel_source(raw_data),
+        hotel_search=recorded_hotel_search(raw_data),
     )
 
 
 def trip_signature(
-    trip: _TripShape, basis_key: str | None = None, stay: tuple[date, date | None] | None = None
+    trip: _TripShape,
+    basis_key: str | None = None,
+    stay: tuple[date, date | None] | None = None,
+    hotel_search: str | None = None,
 ) -> Signature:
     """The search a trip asks for now (``NO_RETURN`` on a one-way trip).
 
     ``stay`` is the hotel's check-in and check-out (``stay_dates``); without
     it the hotel side compares the trip's depart and return dates.
+    ``hotel_search`` is everything the hotels are asked for (``hotel_search_key``).
     """
     return Signature(
         origin=trip.origin_airport.upper(),
@@ -234,6 +248,7 @@ def trip_signature(
         check_in=stay[0] if stay else None,
         check_out=stay[1] if stay else None,
         last_date=trip.return_date,
+        hotel_search=hotel_search,
     )
 
 
@@ -255,6 +270,8 @@ def matches(snapshot_sig: Signature, trip_sig: Signature, kind: OfferKind) -> bo
     has_basis = snapshot_sig.basis_key is not None or trip_sig.basis_key is not None
     if kind == "flight" and has_basis and snapshot_sig.basis_key != trip_sig.basis_key:
         return False
+    if kind == "hotel" and None not in (snapshot_sig.hotel_search, trip_sig.hotel_search):
+        return snapshot_sig.hotel_search == trip_sig.hotel_search
     if kind == "hotel" and trip_sig.check_in is not None:
         return _same(snapshot_sig.destination, trip_sig.destination) and _same_stay(snapshot_sig, trip_sig)
     check_return = kind == "flight" or trip_sig.return_ != NO_RETURN

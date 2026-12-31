@@ -618,3 +618,60 @@ async def test_ticket_repricing_keeps_total_blank_while_hotel_stay_is_stale(api,
     assert detail["current_flight_price"] == "920.00"
     assert detail["current_hotel_price"] is None
     assert detail["total_price"] is None
+
+
+@pytest.mark.asyncio
+async def test_each_hotel_setting_starts_one_check_and_a_bought_hotel_none(api, test_session, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.models.trip_purchase import TripPurchase
+    from app.routers import trips as trips_module
+
+    trigger = AsyncMock()
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", trigger)
+    trip = await _create(api, test_session)
+
+    def checks_after(body: dict) -> int:
+        trigger.reset_mock()
+        response = api.patch(
+            f"/v1/trips/{trip['id']}", json=body, headers={"X-CSRF-Token": api.headers.get("X-CSRF-Token")}
+        )
+        assert response.status_code == 200, response.text
+        return trigger.await_count
+
+    prefs: dict = {"city": "Tokyo"}
+    for change in ({"city": "Kyoto"}, {"rooms": 2}, {"adults_per_room": 1}, {"min_star_rating": 4}):
+        prefs |= change
+        assert checks_after({"hotel_prefs": prefs}) == 1, change
+        assert checks_after({"hotel_prefs": prefs}) == 0, change
+    # Nothing prices by this setting, so it starts no paid check.
+    assert checks_after({"hotel_prefs": prefs | {"room_selection_mode": "preferred"}}) == 0
+
+    assert checks_after({"track_hotels": False}) == 0
+    assert checks_after({"track_hotels": True}) == 1
+
+    test_session.add(
+        TripPurchase(trip_id=uuid.UUID(trip["id"]), kind="hotel", label="Park", price=Decimal("300"), purchased_on=date(2027, 1, 1))
+    )
+    await test_session.commit()
+    assert checks_after({"hotel_prefs": prefs | {"rooms": 3}}) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("running", "state"), [(True, "checking"), (False, "waiting"), (None, "waiting")])
+async def test_detail_says_whether_the_edited_hotel_is_being_checked(api, test_session, monkeypatch, running, state):
+    from unittest.mock import AsyncMock
+
+    from app.routers import trips as trips_module
+
+    monkeypatch.setattr(trips_module, "price_check_running", AsyncMock(return_value=running))
+    trip = await _create(api, test_session)
+    snapshot = await _snapshot(test_session, trip, "900.00", at=datetime.now(UTC))
+    snapshot.raw_data = {"flights": {}, "hotels": {"provider": "searchapi", "data": []}}
+    await test_session.commit()
+    assert _detail(api, trip)["trip"]["hotel_check"] is None
+
+    prefs = (await test_session.execute(select(TripHotelPrefs))).scalars().one()
+    prefs.check_in = date(2027, 5, 6)
+    await test_session.commit()
+    assert _detail(api, trip)["trip"]["hotel_check"] == state

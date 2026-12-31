@@ -41,6 +41,7 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
 from app.schemas.insights import InsightsResponse, SideInsight, SparkPoint, TripInsight
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, Exclusions, load_exclusions
+from app.services.hotel_search import hotel_search_key
 from app.services.insights import (
     CARD_TTL,
     HISTORY_SNAPSHOTS,
@@ -121,11 +122,21 @@ def _part(value: Decimal | date | str | None) -> str:
 
 
 def _encode(flight: Decimal | None, hotel: Decimal | None, sig: Signature) -> str:
-    """``{flight}|{hotel}|{origin},{destination},{depart},{return},{check_in},{check_out},{hotel source}|{basis}``.
+    """``{flight}|{hotel}|{origin},{destination},{depart},{return},{check_in},{check_out},{hotel source},{hotel search}|{basis}``.
 
-    Empty is None or unknown. Memos written before stay dates have four fields, before hotel sources six.
+    Empty is None or unknown. Memos written before stay dates have four fields, before hotel sources six,
+    before hotel searches seven.
     """
-    parts = (sig.origin, sig.destination, sig.depart, sig.return_, sig.check_in, sig.check_out, sig.hotel_source)
+    parts = (
+        sig.origin,
+        sig.destination,
+        sig.depart,
+        sig.return_,
+        sig.check_in,
+        sig.check_out,
+        sig.hotel_source,
+        sig.hotel_search,
+    )
     fields = ",".join(_part(v) for v in parts)
     return f"{_part(flight)}|{_part(hotel)}|{fields}|{_part(sig.basis_key)}"
 
@@ -137,9 +148,9 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
     try:
         flight, hotel, fields, basis = value.split("|")
         dates = fields.split(",")
-        if len(dates) in (4, 6):
-            dates += [""] * (7 - len(dates))
-        origin, destination, depart, return_, check_in, check_out, source = dates
+        if len(dates) in (4, 6, 7):
+            dates += [""] * (8 - len(dates))
+        origin, destination, depart, return_, check_in, check_out, source, hotel_search = dates
         return (
             Decimal(flight) if flight else None,
             Decimal(hotel) if hotel else None,
@@ -152,6 +163,7 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
                 date.fromisoformat(check_in) if check_in else None,
                 date.fromisoformat(check_out) if check_out else None,
                 hotel_source=source or None,
+                hotel_search=hotel_search or None,
             ),
         )
     except (ValueError, InvalidOperation):
@@ -284,6 +296,7 @@ def card_fingerprint(
     basis_key: str | None = None,
     search: str | None = None,
     stay: tuple[date, date | None] | None = None,
+    hotel_search: str | None = None,
     flights_paused: bool = False,
 ) -> str:
     """A hash of everything a trip's card depends on, today."""
@@ -306,6 +319,7 @@ def card_fingerprint(
                 "return_date": trip.return_date.isoformat() if trip.return_date else None,
                 "is_round_trip": trip.is_round_trip,
                 "stay": [_part(day) for day in stay] if stay else None,
+                "hotel_search": hotel_search,
             },
             "latest": {
                 "id": str(latest_id) if latest_id else None,
@@ -379,10 +393,12 @@ def _current_runs(
     *,
     basis_key: str | None,
     stay: tuple[date, date | None] | None,
+    hotel_search: str | None = None,
 ) -> _Runs:
     """``rows`` (newest first), each side cut where its search changed."""
     flight = current_run([(row[0], row[1], row[3]) for row in rows], trip_signature(trip, basis_key), "flight")
-    hotel = current_run([(row[0], row[2], row[3]) for row in rows], trip_signature(trip, basis_key, stay), "hotel")
+    asked = trip_signature(trip, basis_key, stay, hotel_search)
+    hotel = current_run([(row[0], row[2], row[3]) for row in rows], asked, "hotel")
     # The run is the newest len(run) rows: Google's band is read from those only.
     route = latest_route_band([(row[0], row[4]) for row in rows[: len(flight)]], rows[0][0]) if flight else None
     return _Runs(flight, hotel, route)
@@ -442,6 +458,7 @@ def _build_card(
     now: datetime,
     basis_key: str | None = None,
     stay: tuple[date, date | None] | None = None,
+    hotel_search: str | None = None,
     flights_paused: bool = False,
 ) -> TripInsight:
     rows = sorted(rows, key=lambda row: as_utc(row[0]), reverse=True)
@@ -464,9 +481,9 @@ def _build_card(
 
     flights = hotels = verdict = None
     if not all_booked:
-        runs = _current_runs(rows, trip, basis_key=basis_key, stay=stay)
-        # When the hotel stay changed since the newest check, its stored hotel and
-        # combined totals belong to another stay length and must not stand as now.
+        runs = _current_runs(rows, trip, basis_key=basis_key, stay=stay, hotel_search=hotel_search)
+        # When the stay or the hotel search changed since the newest check, its hotel price
+        # answers another question and must not stand as now.
         if watches_hotels and not runs.hotel:
             cheapest_now = None
         read = functools.partial(
@@ -533,11 +550,13 @@ async def _current_shapes(
     return {}, frozenset(trip_id for trip_id, shape in live.items() if shape.legs and not is_plain(shape.legs))
 
 
-async def _stays(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID, tuple[date, date | None]]:
-    """Each trip's hotel stay (``stay_dates``), for trips that track hotels."""
+async def _hotel_questions(
+    session: AsyncSession, trips: Sequence[Trip]
+) -> tuple[dict[uuid.UUID, tuple[date, date | None]], dict[uuid.UUID, str | None]]:
+    """Each trip's hotel stay (``stay_dates``) and ``hotel_search_key``, for trips that track hotels."""
     tracked = [trip for trip in trips if trip.track_hotels]
     if not tracked:
-        return {}
+        return {}, {}
     prefs = {
         row.trip_id: row
         for row in (
@@ -548,7 +567,8 @@ async def _stays(session: AsyncSession, trips: Sequence[Trip]) -> dict[uuid.UUID
         .scalars()
         .all()
     }
-    return {trip.id: stay_dates(trip, prefs.get(trip.id)) for trip in tracked}
+    stays = {trip.id: stay_dates(trip, prefs.get(trip.id)) for trip in tracked}
+    return stays, {trip.id: hotel_search_key(trip, prefs.get(trip.id)) for trip in tracked}
 
 
 async def build_insights(session: AsyncSession, user_id: uuid.UUID, *, now: datetime | None = None) -> InsightsResponse:
@@ -579,7 +599,7 @@ async def insight_cards(session: AsyncSession, trips: Sequence[Trip], *, now: da
     shapes, paused = await _current_shapes(session, trips)
     basis = {trip_id: flight_basis_key(shape) for trip_id, shape in shapes.items()}
     searches = await current_searches(session, list(shapes))
-    stays = await _stays(session, trips)
+    stays, hotel_searches = await _hotel_questions(session, trips)
     keys = {
         trip.id: CacheKeys.insights_card(
             str(trip.id),
@@ -591,6 +611,7 @@ async def insight_cards(session: AsyncSession, trips: Sequence[Trip], *, now: da
                 basis_key=basis.get(trip.id),
                 search=searches.get(trip.id),
                 stay=stays.get(trip.id),
+                hotel_search=hotel_searches.get(trip.id),
                 flights_paused=trip.id in paused,
             ),
         )
@@ -619,6 +640,7 @@ async def insight_cards(session: AsyncSession, trips: Sequence[Trip], *, now: da
                 now=now,
                 basis_key=basis.get(trip.id),
                 stay=stays.get(trip.id),
+                hotel_search=hotel_searches.get(trip.id),
                 flights_paused=trip.id in paused,
             )
             cards[trip.id] = card

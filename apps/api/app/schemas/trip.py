@@ -535,6 +535,13 @@ class TripDetail(TripResponse):
     flights_paused: bool = False
     last_flight_price: Decimal | None = None
     last_flight_price_at: datetime | None = None
+    hotel_check: Literal["checking", "waiting"] | None = Field(
+        default=None,
+        description=(
+            "Set while no check has priced the hotels the trip asks for now (its stay, city, rooms or "
+            "filters changed): a check is running, or the next one will do it. Read again while checking."
+        ),
+    )
 
 
 class FlightSegment(BaseModel):

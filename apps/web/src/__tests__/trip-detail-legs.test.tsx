@@ -500,6 +500,42 @@ test("a tracked hotel awaiting a new stay check leaves the total and hotel blank
   expect(screen.getByText("No hotel offers available")).toBeInTheDocument();
 });
 
+test("an edited hotel says it is being checked, and the page reads again until the price lands", async () => {
+  jest.useFakeTimers();
+  try {
+    const waiting = JSON.parse(JSON.stringify(TRIP));
+    Object.assign(waiting, {
+      track_hotels: true,
+      hotel_prefs: { city: "San Diego", check_in: "2027-07-10", check_out: "2027-07-13" },
+      current_flight_price: "615",
+      current_hotel_price: null,
+      total_price: null,
+      hotel_check: "checking",
+    });
+    const history = [{ ...HISTORY[0], flight_price: "615", hotel_price: "205", total_price: "820", hotel_offers: [] }];
+    getDetails.mockResolvedValue({ data: { trip: waiting, price_history: history } });
+    await renderPage();
+    expect(screen.getByTestId("hotel-missing")).toHaveTextContent("Checking hotel prices for your changes.");
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("—");
+
+    const reads = getDetails.mock.calls.length;
+    const priced = { ...waiting, current_hotel_price: "154", total_price: "769", hotel_check: null };
+    getDetails.mockResolvedValue({ data: { trip: priced, price_history: history } });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3000);
+    });
+    expect(getDetails.mock.calls.length).toBe(reads + 1);
+    expect(screen.queryByTestId("hotel-missing")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("$769");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(6000);
+    });
+    expect(getDetails.mock.calls.length).toBe(reads + 1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 describe("multi-city trips", () => {
   function multiCityTrip(boardOfLeg1: Record<string, unknown> | null, extra: Record<string, unknown> = {}) {
     const trip = JSON.parse(JSON.stringify(TRIP));

@@ -234,6 +234,7 @@ async def test_load_trip_details_reports_a_bought_side_as_untracked(monkeypatch,
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
+    assert (result["hotel_search"] is None) == (not result["track_hotels"])
 
     assert (result["track_flights"], result["track_hotels"]) == expected
 
@@ -1460,3 +1461,16 @@ async def test_a_search_that_outlives_its_owner_leaves_no_spend_under_them(worke
     async with pc.billed_to(spend.Subject("not-an-id")):
         pass
     assert "spend.forget_failed" in [getattr(record, "event", None) for record in caplog.records]
+
+
+@pytest.mark.asyncio
+async def test_a_check_after_a_hotel_edit_within_60s_is_not_a_duplicate(worker_db):
+    """Same flights, other nights or city: the paid answer must be saved, not dropped for the old one."""
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids)
+    first = await pc.save_snapshot_activity({**payload, "hotel_search": "four-nights"})
+    same = await pc.save_snapshot_activity({**payload, "hotel_search": "four-nights"})
+    edited = await pc.save_snapshot_activity({**payload, "hotel_search": "three-nights"})
+    assert same == first and edited != first
+    [snapshot] = await _rows(worker_db, PriceSnapshot, id=uuid.UUID(edited))
+    assert snapshot.raw_data["hotels"]["search"] == "three-nights"

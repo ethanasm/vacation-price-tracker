@@ -59,7 +59,7 @@ def test_no_flight_and_only_nightly_hotels_leaves_everything_unpriced():
 
 
 def test_sse_price_update_uses_stay_total_prices():
-    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC"})()
+    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC", "track_hotels": False})()
     update = _format_snapshot_update(trip, mixed_basis_snapshot())
     assert update["hotel_price"] == "432.39"
     assert update["total_price"] == "749.39"
@@ -342,7 +342,7 @@ async def _trip_with_removed_flight(test_session, email: str):
 
 
 def test_sse_price_update_ignores_excluded_offers():
-    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC"})()
+    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC", "track_hotels": False})()
     update = _format_snapshot_update(trip, _two_flight_snapshot(), Exclusions(flights=frozenset({FLIGHT_A})))
     assert update["flight_price"] == "350.00"
     assert update["total_price"] == "550.00"
@@ -471,7 +471,7 @@ def test_hotel_bought_with_removed_flight():
 
 
 def test_sse_price_update_drops_a_bought_side():
-    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC"})()
+    trip = type("TripStub", (), {"id": uuid.uuid4(), "name": "NYC", "track_hotels": False})()
     update = _format_snapshot_update(trip, _two_flight_snapshot(), Exclusions(bought=(_bought("flight"),)))
     assert update["flight_price"] is None
     assert update["hotel_price"] == "200"

@@ -106,7 +106,7 @@ import { alertPrice, dayNumber, lowestPoint, withAlertPrice, withCheckingDay, wi
 import { alertPrices, type AlertPrefs } from "@/lib/alert-line";
 import { offerSnapshot, trackedSides, tripOffers } from "@/lib/offer-snapshot";
 import { EMPTY_SELECTION, carrySelection, cheapestFlightKey, type OfferSelection } from "@/lib/offer-selection";
-import { cheapestHotel, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "@/lib/hotel-pick";
+import { cheapestHotel, hotelCheckNote, missingHotelNote, pairLead, trackedHotel, withHotelPick } from "@/lib/hotel-pick";
 import {
   MARK_FAILED,
   PURCHASE_COPY,
@@ -1275,20 +1275,22 @@ export default function TripDetailPage({
     features.multiCityTrips && !legsRefused && trip?.track_flights !== false ? (trip?.flight_basis_key ?? null) : null;
   const onTicketPath = ticketBasisKey !== null;
 
-  // While a ticket is being priced, read trip detail every 3 seconds. A read
+  // While a ticket, or a hotel the user changed, is being priced, read trip detail every 3 seconds. A read
   // that lands replaces the trip, which schedules the next one; a failed read
   // leaves the trip as it was, so the miss count schedules it instead. After
   // MAX_PRICING_MISSES failures in a row (a lost session, a deleted trip) the
   // page says so once and stops.
   const pricingNow = onTicketPath && isPricing(trip?.tickets ?? []);
+  const hotelChecking = trip?.hotel_check === "checking";
+  const awaitingCheck = pricingNow || hotelChecking;
   useEffect(() => {
-    if (!pricingNow || pricingMisses >= MAX_PRICING_MISSES) return;
+    if (!awaitingCheck || pricingMisses >= MAX_PRICING_MISSES) return;
     const timer = setTimeout(async () => {
       const landed = await fetchTripDetails(false, true);
       if (!landed) setPricingMisses((misses) => misses + 1);
     }, 3000);
     return () => clearTimeout(timer);
-  }, [pricingNow, trip, pricingMisses, fetchTripDetails]);
+  }, [awaitingCheck, trip, pricingMisses, fetchTripDetails]);
   useEffect(() => {
     if (pricingMisses === MAX_PRICING_MISSES) toast.error(PRICING_STOPPED);
   }, [pricingMisses]);
@@ -1741,7 +1743,9 @@ export default function TripDetailPage({
   // Derive effective prices from selections (fall back to aggregate minimum)
   const pickedHotel = trip.picked_hotel ?? null;
   const selectedHotel = trackedHotel(latestOffers.hotels, pickedHotel);
-  const hotelNote = trackHotels ? missingHotelNote(latestOffers.hotels, pickedHotel) : null;
+  const hotelNote = trackHotels
+    ? (hotelCheckNote(trip.hotel_check) ?? missingHotelNote(latestOffers.hotels, pickedHotel))
+    : null;
   // The old flight selection does not apply to tickets: legs carry their picks.
   const selectedFlightKey = onTicketPath ? null : selection.selectedFlightId;
   const selectedFlight = selectedFlightKey
@@ -2097,7 +2101,7 @@ export default function TripDetailPage({
                 <span id="pair-hero-label" className={styles.pickLabel}>
                   {heroText}
                 </span>
-                {checking && <CheckingNote announce />}
+                {(checking || hotelChecking) && <CheckingNote announce />}
               </div>
               <span className={`${styles.price} ${lastPicksPrice ? styles.priceUpdating : ""}`} data-testid="trip-total">
                 {formatPrice(effectiveTotalPrice)}
@@ -2258,7 +2262,7 @@ export default function TripDetailPage({
                   isRemoving={isRemovingOffer}
                   onRemove={handleRemoveOffer}
                   nights={nights}
-                  isFetching={isRefreshing}
+                  isFetching={isRefreshing || hotelChecking}
                 />
               )}
             </section>

@@ -1433,3 +1433,17 @@ def test_an_earlier_fare_gives_no_total_without_the_picked_hotel():
     fare = Decimal("280")
     assert wn._price_at_fare(previous, wn.ThresholdType.TRIP_TOTAL, picked, fare) is None
     assert wn._price_at_fare(previous, wn.ThresholdType.FLIGHT_TOTAL, picked, fare) == fare
+
+
+def test_a_check_for_another_hotel_search_is_not_compared():
+    """The nights are the same; the saved question tells another city or room count apart."""
+    from worker.activities.notifications import _stay_changed
+
+    def check(search):
+        stay = {"check_in": "2027-07-09", "check_out": "2027-07-13"}
+        return PriceSnapshot(trip_id=uuid.uuid4(), raw_data={"hotels": {**stay, "search": search}})
+
+    trip = Trip(depart_date=date(2027, 7, 6), return_date=date(2027, 7, 13))
+    assert _stay_changed(check("san diego"), check("la jolla"), trip)
+    assert not _stay_changed(check("san diego"), check("san diego"), trip)
+    assert not _stay_changed(check("san diego"), check(None), trip)

@@ -38,7 +38,8 @@ from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.accounts import allowance_of, load_account, uncovered_trips
-from app.services.insights import one_ticket_insights
+from app.services.hotel_search import hotel_search_key
+from app.services.insights import one_ticket_insights, recorded_hotel_search
 from app.services.offers import hotel_name_key
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
@@ -287,6 +288,9 @@ async def load_trip_details(trip_id: str) -> TripDetails:
                 **_stay(trip, hotel_prefs),
             }
             if hotel_prefs
+            else None,
+            "hotel_search": hotel_search_key(trip, hotel_prefs)
+            if trip.track_hotels and "hotel" not in bought_kinds
             else None,
             **ticket_fields,
         }
@@ -829,8 +833,13 @@ async def _save_snapshot(payload: SaveSnapshotInput) -> str | None:
         )
         recent_snapshot = existing_result.scalars().first()
         basis_key = payload.get("flight_basis_key")
-        if recent_snapshot is not None and recent_snapshot.flight_basis_key != basis_key:
-            # Priced other flights (a pick changed mid-run): not a duplicate.
+        hotel_search = payload.get("hotel_search")
+        if recent_snapshot is not None and (
+            recent_snapshot.flight_basis_key != basis_key
+            or recorded_hotel_search(recent_snapshot.raw_data) != hotel_search
+        ):
+            # Priced other flights (a pick changed mid-run), or was asked for another
+            # stay, city or room (the hotel was edited since): not a duplicate.
             recent_snapshot = None
 
         if recent_snapshot is not None and await _is_healthy_duplicate(session, recent_snapshot, payload):
@@ -903,6 +912,7 @@ async def _save_snapshot(payload: SaveSnapshotInput) -> str | None:
         raw_data["flights"] = raw_flights
         raw_hotels = dict(raw_data.get("hotels") or {})
         raw_hotels["data"] = hotel_items
+        raw_hotels["search"] = hotel_search
         raw_hotels["priced_count"] = hotel_priced
         raw_hotels["unpriced_count"] = len(hotel_items) - hotel_priced
         raw_data["hotels"] = raw_hotels

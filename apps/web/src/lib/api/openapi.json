@@ -5054,6 +5054,22 @@
               }
             ],
             "title": "Last Flight Price At"
+          },
+          "hotel_check": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "checking",
+                  "waiting"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hotel Check",
+            "description": "Set while no check has priced the hotels the trip asks for now (its stay, city, rooms or filters changed): a check is running, or the next one will do it. Read again while checking."
           }
         },
         "type": "object",

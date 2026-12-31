@@ -30,7 +30,7 @@ from app.models.trip import Trip
 from app.models.user import User
 from app.services.email_render import DigestTrip, render_daily_digest
 from app.services.excluded_offers import Exclusions, load_trip_exclusions
-from app.services.insights import hotel_source, priced_nights, recorded_stay
+from app.services.insights import hotel_source, priced_nights, recorded_hotel_search, recorded_stay
 from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
 from app.services.ticket_fares import current_fares, repriced_since, same_search
@@ -172,7 +172,13 @@ def _price_at_fare(
 
 
 def _stay_changed(snapshot: PriceSnapshot, previous: PriceSnapshot, trip: Trip) -> bool:
-    """Whether the two checks priced a hotel for different nights (a check without hotels: no)."""
+    """Whether the two checks asked for different hotels: other nights, or another city, room or filter.
+
+    A check without hotels: no. One from before the question was saved is judged by its nights.
+    """
+    asked, before = recorded_hotel_search(snapshot.raw_data), recorded_hotel_search(previous.raw_data)
+    if asked is not None and before is not None:
+        return asked != before
     stay = recorded_stay(snapshot.raw_data)
     return stay[0] is not None and stay != priced_nights(previous.raw_data, trip)
 

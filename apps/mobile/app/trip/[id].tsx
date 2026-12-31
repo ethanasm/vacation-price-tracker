@@ -110,6 +110,7 @@ import {
 import { todayIso } from '@/lib/trip-form';
 import {
   cheapestHotel,
+  hotelCheckNote,
   missingHotelNote,
   pairLead,
   trackedHotel,
@@ -151,11 +152,13 @@ export default function TripDetailScreen(): React.JSX.Element {
     enabled: Boolean(id) && !signInLoading && user !== null,
     // A just-created trip has its initial price fetch running server-side
     // (creation starts a PriceCheckWorkflow) — poll until the snapshot lands.
-    // A changed pick reprices its ticket the same way; mobile has no SSE.
+    // A changed pick reprices its ticket the same way, and a changed hotel
+    // search its hotels; mobile has no SSE.
     refetchInterval: (q) =>
       (!initialFetchEnded &&
         q.state.data &&
         isAwaitingInitialFetch(q.state.data.trip, q.state.data.price_history ?? [])) ||
+      q.state.data?.trip.hotel_check === 'checking' ||
       (features.multiCityTrips && q.state.data && isPricing(q.state.data.trip.tickets ?? []))
         ? 3000
         : false,
@@ -538,7 +541,9 @@ function TripDetailBody({
   const hotelTotal = hotelPrice ?? 0;
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);
-  const hotelNote = trackHotels ? missingHotelNote(hotels, pickedHotel) : null;
+  const hotelNote = trackHotels
+    ? (hotelCheckNote(trip.hotel_check) ?? missingHotelNote(hotels, pickedHotel))
+    : null;
   // Only tracked sides count, so the total always matches the hero's breakdown.
   const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelPrice, { trackFlights, trackHotels }) : null;
   // No total when a tracked side has no price, nor without the picked hotel's.
@@ -713,7 +718,7 @@ function TripDetailBody({
               })
         }
         waiting={awaitingInitialFetch && noPrices}
-        checking={checking}
+        checking={checking || trip.hotel_check === 'checking'}
         lastPicksPrice={lastPicksPrice}
         trend={pairTrend(history, {
           selectedFlightKey,
