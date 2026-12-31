@@ -3,6 +3,7 @@ import { AccessibilityInfo, View, Text, TextInput, Platform, Pressable, Keyboard
 import { Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { searchAirports, findAirportByCode, type LocationResult } from '@/lib/locations';
+import { KeepAboveKeyboard } from '../keyboard-scroll';
 
 const MAX_SUGGESTIONS = 5;
 const NO_AIRPORT = 'No airport found. Try a city or an airport code.';
@@ -118,7 +119,7 @@ export function AirportField({
   return (
     // Never flattened: see the note above — a wrap that materializes only while
     // the list is open re-parents the focused TextInput and kills the keyboard.
-    <View collapsable={false} style={styles.wrap}>
+    <KeepAboveKeyboard collapsable={false} style={styles.wrap}>
       <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
       <View style={styles.anchor}>
         <View style={styles.row}>
@@ -225,7 +226,7 @@ export function AirportField({
           {error}
         </Text>
       ) : null}
-    </View>
+    </KeepAboveKeyboard>
   );
 }
 

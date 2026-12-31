@@ -1,0 +1,104 @@
+/** Typing boxes and their buttons stay above the iPhone keyboard. */
+const { beforeEach, describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync, readdirSync } = require('node:fs');
+const path = require('node:path');
+const { React } = require('./_setup-rn-mocks.cjs');
+const TestRenderer = require('react-test-renderer');
+const RN = require('react-native');
+const { KeepAboveKeyboard, KeyboardScrollView } = require('../keyboard-scroll');
+
+const h = React.createElement;
+const at = (y, height) => ({ measureInWindow: (done) => done(0, y, 390, height) });
+let keyboard;
+let listeners;
+let scrolls;
+
+RN.Keyboard.addListener = (event, listener) => {
+  listeners[event] = listener;
+  return { remove: () => delete listeners[event] };
+};
+RN.Keyboard.isVisible = () => keyboard !== null;
+RN.Keyboard.metrics = () => keyboard ?? undefined;
+
+/** A box of 200 points at 400, in a page scrolled by 300. */
+const nodes = {
+  'rn-scrollview': { ...at(130, 700), getInnerViewRef: () => at(-170, 2000), scrollTo: (to) => scrolls.push(to) },
+  'rn-view': at(400, 200),
+};
+function render(props) {
+  let tree;
+  TestRenderer.act(() => {
+    tree = TestRenderer.create(h(KeyboardScrollView, props, h(KeepAboveKeyboard, null, h(RN.TextInput))), {
+      createNodeMock: (element) => nodes[element.type] ?? null,
+    });
+  });
+  return tree;
+}
+const box = (tree) => tree.root.findByType('rn-view').props;
+function openKeyboard() {
+  keyboard = { screenY: 540, height: 304 };
+  listeners.keyboardDidShow();
+}
+
+beforeEach(() => {
+  keyboard = null;
+  listeners = {};
+  scrolls = [];
+  RN.Platform.OS = 'ios';
+});
+
+describe('KeyboardScrollView', () => {
+  it('makes room for the keyboard and lets a tap reach a button', () => {
+    const { props } = render().root.findByType('rn-scrollview');
+    assert.equal(props.automaticallyAdjustKeyboardInsets, true);
+    assert.equal(props.keyboardShouldPersistTaps, 'handled');
+  });
+
+  it('brings the focused box and its button above the keyboard', () => {
+    box(render()).onFocus();
+    openKeyboard();
+    assert.deepEqual(scrolls, [{ y: 372, animated: true }]);
+  });
+
+  it('counts how far down the display a sheet starts', () => {
+    box(render({ sheetTop: 60 })).onFocus();
+    openKeyboard();
+    assert.deepEqual(scrolls, [{ y: 432, animated: true }]);
+  });
+
+  it('scrolls again when matches appear under the box, or another box is tapped', () => {
+    const tree = render();
+    box(tree).onFocus();
+    assert.equal(scrolls.length, 0, 'the keyboard is not up yet');
+    openKeyboard();
+    box(tree).onLayout();
+    box(tree).onFocus();
+    assert.equal(scrolls.length, 3);
+  });
+
+  it('leaves the page alone for a box nobody is typing in, and on Android', () => {
+    const tree = render();
+    openKeyboard();
+    box(tree).onFocus();
+    box(tree).onBlur();
+    scrolls.length = 0;
+    box(tree).onLayout();
+    RN.Platform.OS = 'android';
+    box(tree).onFocus();
+    assert.deepEqual(scrolls, []);
+  });
+});
+
+it('every screen with a typing box scrolls with KeyboardScrollView', () => {
+  // eslint-disable-next-line no-undef
+  const root = path.resolve(__dirname, '../..');
+  const plain = readdirSync(path.join(root, 'app'), { recursive: true })
+    .filter((f) => f.endsWith('.tsx'))
+    .filter((f) => {
+      const source = readFileSync(path.join(root, 'app', f), 'utf8');
+      return /<(FormField|TextInput|AirportField|AirlineField|FlightFiltersFields|PriceAlertCard|AlertLine|ReviewSignInForm)\b/.test(source)
+        && /<(Animated\.)?ScrollView\b/.test(source);
+    });
+  assert.deepEqual(plain, []);
+});

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
@@ -8,6 +8,7 @@ import { WEB_URL } from '@/lib/env';
 import { legalLinks } from '@/lib/legal';
 import { useAuth, type SignInProvider } from '@/lib/auth';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
+import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { ReviewSignInForm } from '@/components/review-sign-in';
 import { PROVIDER_MARKS, PROVIDER_NAMES } from '@/components/provider-marks';
 
@@ -47,13 +48,12 @@ export default function SignInScreen(): React.JSX.Element {
   return (
     <OnSignProvider>
       <SafeAreaView style={[styles.fill, { backgroundColor: c.sign }]}>
-        <ScrollView
+        <KeyboardScrollView
           contentContainerStyle={[
             styles.content,
             split ? styles.contentSplit : styles.contentStack,
             { paddingHorizontal: gutter },
           ]}
-          keyboardShouldPersistTaps="handled"
         >
           <View style={split ? styles.pitchSplit : undefined}>
             <View style={styles.brand}>
@@ -193,7 +193,7 @@ export default function SignInScreen(): React.JSX.Element {
               ))}
             </View>
           </View>
-        </ScrollView>
+        </KeyboardScrollView>
       </SafeAreaView>
     </OnSignProvider>
   );
