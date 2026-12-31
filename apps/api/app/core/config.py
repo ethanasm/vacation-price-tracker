@@ -131,6 +131,9 @@ class Settings(BaseSettings):
     # (the digest job logs what it would send and skips delivery). Digest and
     # unsubscribe links reuse frontend_url (app) and backend_url (API).
     resend_api_key: str = ""
+    # Where replies go, because the sending address receives no mail. The web app
+    # shows the same address on its legal pages. Blank → replies go to the sender.
+    legal_contact_email: str = ""
     email_physical_address: str = ""  # CAN-SPAM footer; required for real sends
 
     # Daily system-health digest recipients (comma-separated). Blank → the health

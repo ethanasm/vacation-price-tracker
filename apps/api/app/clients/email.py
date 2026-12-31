@@ -120,6 +120,8 @@ class ResendClient:
             "subject": subject,
             "html": html,
         }
+        if settings.legal_contact_email.strip():
+            payload["reply_to"] = settings.legal_contact_email.strip()
         if cc:
             payload["cc"] = cc
         if headers:
