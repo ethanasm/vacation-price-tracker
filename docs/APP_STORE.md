@@ -288,8 +288,8 @@ Privacy policy: https://vacation-price-tracker.ethanasm.me/privacy
 ### Screenshots
 
 Six for each device, in this order, for iPhone (1206 x 2622) and 13-inch iPad
-(2064 x 2752). The first five are final, taken on simulators on December 30, 2026. The
-assistant's waits until its answers get every price right.
+(2064 x 2752). All six are final, taken on simulators on December 30, 2026. Not
+uploaded to App Store Connect yet.
 
 | # | Screen | Headline | Line under it |
 | --- | --- | --- | --- |
@@ -304,8 +304,8 @@ assistant's waits until its answers get every price right.
   a subscription covers. No real account details.
 - Airline codes instead of logos, because the logos belong to the airlines.
 - Taken from a release build on iPhone and iPad simulators, never the app's browser build,
-  which hides some faults. Lisbon & Porto is a multi-city trip. The assistant's reply has
-  to be a real one.
+  which hides some faults. Lisbon & Porto is a multi-city trip. The assistant's replies
+  are real ones, and every price in them matches the trip page.
 
 ### Switch the reviewer's sign-in on
 
