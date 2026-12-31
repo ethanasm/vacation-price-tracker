@@ -310,3 +310,9 @@ def mock_oauth_token():
             "name": "Test User",
         },
     }
+
+
+@pytest.fixture
+def ai_allowed(monkeypatch):
+    """For tests of the chat loop with no user in a database: they allowed the AI companies their data."""
+    monkeypatch.setattr("app.services.chat._still_allowed", AsyncMock(return_value=True))

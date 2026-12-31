@@ -587,6 +587,7 @@ export default function DashboardPage() {
               <ChatPanelWithForms
                 onClose={() => setChatExpanded(false)}
                 onTripCreated={fetchTrips}
+                onAiAnswer={bumpInsights}
               />
             </ChatProvider>
           </div>

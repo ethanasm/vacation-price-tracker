@@ -98,14 +98,13 @@ reading, not legal advice.
   to link its terms of use and privacy policy in the listing as well as in the app.
   The description below has both links. Decide whether VPT's terms also go in as the
   custom license agreement in App Store Connect.
-- [ ] **Permission before AI chat.** [Guideline
+- [x] **Permission before AI chat.** [Guideline
   5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/) requires
   explicit permission before personal data goes to third-party AI, and naming who
-  receives it. The assistant sends Groq the message, the recent conversation, the
-  account's creation date, the trips with what was bought, and search results.
-  Langfuse records all of that. The home page summary also goes to Groq. The privacy
-  policy has the full list. Ask before the first use of either, and keep both
-  working or hidden when the answer is no.
+  receives it. The Chat tab, and the chat on the website, ask before the first
+  message: they name Groq and Langfuse, list what is sent, and offer Allow and Don't
+  allow. Without a yes the server refuses chat and the summary above the trips is the
+  plain one, so nothing is sent. Settings changes the answer.
 - [ ] **Reviewer access: built, and switched off.** Guideline 2.1(a) asks for a working
   demo account when an app has a login. The app has its own sign-in for App Review, with
   a username and password, that shows only while the server has it on. It opens two
@@ -380,7 +379,10 @@ field gets `reviewer` and the password. The second account has the same password
 > the user's trips, searches flights and hotels, and can create or change a trip. The
 > summary at the top of the Trips tab is also written by AI. Both run on Groq, an outside
 > AI company.
-> [How the app asks for permission first, and where to change the answer. To come.]
+> Before the first message, the Chat tab names Groq and Langfuse (which keeps a copy so we
+> can fix wrong answers), lists what is sent, and offers "Allow" and "Don't allow". Until
+> the user allows it nothing is sent, and the summary is written without AI. Everything
+> else works either way. Settings > AI assistant changes the answer.
 >
 > NOTIFICATIONS
 > The app asks for permission only when Push notifications is turned on in Settings.

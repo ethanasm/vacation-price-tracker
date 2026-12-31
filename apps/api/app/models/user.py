@@ -36,6 +36,12 @@ class User(SQLModel, table=True):
         sa_column=Column(Boolean, server_default=text("true"), nullable=False),
         default=True,
     )
+    # Whether the user lets AI companies receive their messages and trips (the assistant and the
+    # home page summary). None until they are asked, and nothing is sent until it is True.
+    ai_sharing_allowed: bool | None = Field(default=None, sa_column=Column(Boolean, nullable=True))
+    ai_sharing_decided_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     # The account's one customer in Stripe, made at its first web checkout.
     stripe_customer_id: str | None = Field(default=None, unique=True, index=True, max_length=255)
 

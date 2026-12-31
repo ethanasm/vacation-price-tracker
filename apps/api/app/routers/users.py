@@ -1,7 +1,8 @@
-"""Per-user endpoints: notification preferences and account deletion."""
+"""Per-user endpoints: preferences and account deletion."""
 
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel
@@ -21,23 +22,26 @@ router = APIRouter(prefix="/v1/users", tags=["users"])
 
 
 class UserPreferencesUpdate(BaseModel):
-    """Per-user notification preferences the user can edit in Settings.
+    """Per-user preferences the user can edit in Settings.
 
-    Both fields are optional so a client can toggle one channel without having
-    to echo the other; an omitted field leaves that preference unchanged.
+    Every field is optional so a client can change one without having to echo
+    the others; an omitted field leaves that preference unchanged.
     """
 
     email_notifications_enabled: bool | None = None
     push_notifications_enabled: bool | None = None
+    #: The answer to "may AI companies receive my messages and trips?".
+    ai_sharing_allowed: bool | None = None
 
 
 class UserPreferencesResponse(BaseModel):
-    """Notification preferences echoed back after an update."""
+    """Preferences echoed back after an update."""
 
     id: str
     email: str
     email_notifications_enabled: bool
     push_notifications_enabled: bool
+    ai_sharing_allowed: bool | None
 
 
 @router.patch("/preferences", response_model=UserPreferencesResponse)
@@ -46,7 +50,7 @@ async def update_preferences(
     db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
 ) -> UserPreferencesResponse:
-    """Update the current user's notification preferences (email and/or push)."""
+    """Update the current user's preferences."""
     result = await db.execute(select(User).where(User.id == uuid.UUID(current_user.id)))
     user = result.scalars().first()
     if user is None:  # pragma: no cover - get_current_user already verified the user
@@ -56,6 +60,9 @@ async def update_preferences(
         user.email_notifications_enabled = payload.email_notifications_enabled
     if payload.push_notifications_enabled is not None:
         user.push_notifications_enabled = payload.push_notifications_enabled
+    if payload.ai_sharing_allowed is not None and payload.ai_sharing_allowed != user.ai_sharing_allowed:
+        user.ai_sharing_allowed = payload.ai_sharing_allowed
+        user.ai_sharing_decided_at = datetime.now(UTC)
     db.add(user)
     await db.commit()
     await db.refresh(user)
@@ -65,6 +72,7 @@ async def update_preferences(
             "event": "users.preferences.update",
             "email_notifications_enabled": user.email_notifications_enabled,
             "push_notifications_enabled": user.push_notifications_enabled,
+            "ai_sharing_allowed": user.ai_sharing_allowed,
         },
     )
     return UserPreferencesResponse(
@@ -72,6 +80,7 @@ async def update_preferences(
         email=user.email,
         email_notifications_enabled=user.email_notifications_enabled,
         push_notifications_enabled=user.push_notifications_enabled,
+        ai_sharing_allowed=user.ai_sharing_allowed,
     )
 
 

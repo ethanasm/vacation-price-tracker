@@ -5,7 +5,12 @@ import { toast } from "sonner";
 import { ChatTripForm } from "../components/trip-form/chat-trip-form";
 import type { TripPayload } from "../components/trip-form/types";
 import DashboardPage from "../app/trips/page";
-import { api } from "../lib/api";
+import { AI_PERMISSION_EVENT, api, ApiError } from "../lib/api";
+
+// The assistant is allowed; ai-permission.test.tsx covers asking for it.
+jest.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { ai_sharing_allowed: true }, setAiSharing: jest.fn() }),
+}));
 
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
@@ -189,5 +194,16 @@ describe("sending the chat trip form", () => {
       description: "The assistant's reply in the chat says why.",
     });
     expect(api.trips.refresh).not.toHaveBeenCalled();
+  });
+
+  it("has the panel ask again when AI was turned off somewhere else", async () => {
+    const asked = jest.fn();
+    globalThis.addEventListener(AI_PERMISSION_EVENT, asked);
+    const type = "https://x.dev/problems/ai-permission-needed";
+    jest.spyOn(api.chat, "submitElicitation").mockRejectedValue(new ApiError(403, "Forbidden", "Allow it first.", type));
+    await submit();
+    globalThis.removeEventListener(AI_PERMISSION_EVENT, asked);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith("Failed to create trip", { description: "Allow it first." });
   });
 });

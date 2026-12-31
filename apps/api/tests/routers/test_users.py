@@ -106,3 +106,28 @@ async def test_me_exposes_push_notifications_enabled(client_with_csrf, test_sess
     response = client_with_csrf.get("/v1/auth/me")
 
     assert response.json()["push_notifications_enabled"] is enabled
+
+
+@pytest.mark.asyncio
+async def test_ai_sharing_starts_unasked_and_keeps_the_answer(client_with_csrf, test_session):
+    user = await _create_user(test_session)
+    _authorize(client_with_csrf, user)
+    assert client_with_csrf.get("/v1/auth/me").json()["ai_sharing_allowed"] is None
+
+    # Another preference is not an answer.
+    client_with_csrf.patch("/v1/users/preferences", json={"push_notifications_enabled": False})
+    await test_session.refresh(user)
+    assert user.ai_sharing_allowed is None and user.ai_sharing_decided_at is None
+
+    for answer in (False, True):
+        response = client_with_csrf.patch("/v1/users/preferences", json={"ai_sharing_allowed": answer})
+        assert response.json()["ai_sharing_allowed"] is answer
+        assert client_with_csrf.get("/v1/auth/me").json()["ai_sharing_allowed"] is answer
+        await test_session.refresh(user)
+        assert user.ai_sharing_decided_at is not None
+
+    # The same answer again keeps the date it was first given.
+    decided = user.ai_sharing_decided_at
+    client_with_csrf.patch("/v1/users/preferences", json={"ai_sharing_allowed": True})
+    await test_session.refresh(user)
+    assert user.ai_sharing_decided_at == decided

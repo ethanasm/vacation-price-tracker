@@ -14,8 +14,16 @@ import type {
   UseChatOptions,
   UseChatReturn,
 } from "../lib/chat-types";
-import { fetchWithAuth } from "../lib/api";
-import { dailyLimitFromError, dailyLimitFromProblem, errorFromChunk, limitTimeout, type DailyLimit } from "../lib/limits";
+import { AI_PERMISSION_NEEDED, AI_TURNED_OFF_CODE } from "../lib/ai-sharing";
+import { AI_PERMISSION_EVENT, fetchWithAuth } from "../lib/api";
+import {
+  dailyLimitFromError,
+  dailyLimitFromProblem,
+  errorFromChunk,
+  limitTimeout,
+  problemSlug,
+  type DailyLimit,
+} from "../lib/limits";
 
 const DEFAULT_API_ENDPOINT = "/api/chat";
 const CSRF_COOKIE_NAME = "csrf_token";
@@ -263,8 +271,14 @@ function processChunk(
       }
       break;
     case "error":
+      noteAiTurnedOff(chunk);
       throw errorFromChunk(chunk);
   }
+}
+
+/** AI was turned off while the reply was being written: read the answer again, so the panel asks. */
+function noteAiTurnedOff(chunk: { code?: string | null }): void {
+  if (chunk.code === AI_TURNED_OFF_CODE) globalThis.dispatchEvent(new Event(AI_PERMISSION_EVENT));
 }
 
 /**
@@ -416,6 +430,9 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
             throw new ChatAuthError("Session expired. Please sign in again.");
           }
           const errorData = await response.json().catch(() => ({}));
+          if (problemSlug(errorData.type) === AI_PERMISSION_NEEDED) {
+            globalThis.dispatchEvent(new Event(AI_PERMISSION_EVENT));
+          }
           // 429 daily-limit-reached gets its own notice; anything else (a 503
           // feature-disabled or meter-unavailable included) shows the server's detail.
           throw (
@@ -757,6 +774,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
             }
 
             case "error": {
+              noteAiTurnedOff(chunk);
               const chunkError = errorFromChunk(chunk);
               noteDailyLimit(chunkError);
               // The trip exists even when the reply about it broke off.

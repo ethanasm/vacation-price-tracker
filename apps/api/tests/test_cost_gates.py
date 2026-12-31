@@ -90,7 +90,7 @@ def workflows(monkeypatch) -> MagicMock:
 
 
 async def _user(test_session, email: str) -> User:
-    user = User(google_sub=str(uuid.uuid4()), email=email)
+    user = User(google_sub=str(uuid.uuid4()), email=email, ai_sharing_allowed=True)
     set_test_timestamps(user)
     test_session.add(user)
     await test_session.commit()
@@ -195,6 +195,29 @@ async def test_the_chat_kill_switch_refuses_chat_with_a_503(client_with_csrf, te
 
     assert response.status_code == 503
     assert response.json()["type"] == PROBLEMS + "feature-disabled"
+    assert service.mock_calls == []
+
+
+@pytest.mark.parametrize("answer", [None, False])
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/v1/chat/messages", {"message": "hi"}),
+        ("/v1/chat/elicitation/call-1", {"thread_id": str(uuid.uuid4()), "tool_name": "create_trip", "data": {}}),
+    ],
+)
+async def test_chat_is_refused_until_the_user_allows_ai_sharing(client_with_csrf, test_session, path, body, answer):
+    """Not asked and said no are the same to the server: nothing runs, so nothing is sent."""
+    user = await _user(test_session, "unasked@example.com")
+    user.ai_sharing_allowed = answer
+    await test_session.commit()
+    _sign_in(client_with_csrf, user)
+
+    with patch("app.routers.chat.chat_service") as service:
+        response = client_with_csrf.post(path, json=body)
+
+    assert response.status_code == 403
+    assert response.json()["type"] == PROBLEMS + "ai-permission-needed"
     assert service.mock_calls == []
 
 

@@ -4,6 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
 // The sign band draws the app header, which needs auth/theme providers these tests do not mount.
+// The assistant is allowed; ai-permission.test.tsx covers asking for it.
+jest.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { ai_sharing_allowed: true }, setAiSharing: jest.fn() }),
+}));
+
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
 
 // Radix >= 2.1.17 applies pointer-events: none scroll-locking that jsdom cannot

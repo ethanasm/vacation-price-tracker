@@ -420,6 +420,7 @@ async def main(out_path: str) -> None:
             email=USER_EMAIL,
             google_sub="readme-screenshots",
             email_notifications_enabled=True,
+            ai_sharing_allowed=True,
             created_at=LATEST - timedelta(days=60),
         )
         session.add(user)

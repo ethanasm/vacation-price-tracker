@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import spend
 from app.core.cache_keys import CacheKeys, CacheTTL
-from app.core.errors import FeatureDisabled, MeterUnavailable
+from app.core.errors import AiPermissionNeeded, FeatureDisabled, MeterUnavailable
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 
 logger = logging.getLogger(__name__)
@@ -48,6 +48,16 @@ async def require_chat(db: AsyncSession, subject: spend.Subject) -> None:
     if not await is_feature_enabled(db, FeatureFlags.CHAT):
         raise FeatureDisabled("The assistant is turned off right now.")
     await spend.ensure_paid_budget(subject)
+
+
+def require_ai_permission(allowed: bool | None) -> None:
+    """Refuse a request that would send the user's data to the AI companies before they said yes.
+
+    Raises:
+        AiPermissionNeeded: the user said no, or was never asked.
+    """
+    if allowed is not True:
+        raise AiPermissionNeeded()
 
 
 async def require_manual_refresh(db: AsyncSession, subject: spend.Subject, *, trips: int = 1) -> None:

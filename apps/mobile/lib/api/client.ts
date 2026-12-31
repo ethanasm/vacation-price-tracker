@@ -53,10 +53,12 @@ export type InsightsSummary = components['schemas']['InsightsSummary'];
 /** Snapshot history window for trip detail: the API maximum (kept equal to web). */
 export const TRIP_HISTORY_LIMIT = 100;
 
-/** Editable per-user notification preferences; omitted fields stay unchanged. */
+/** Editable per-user preferences; omitted fields stay unchanged. */
 export interface UserPreferencesUpdate {
   email_notifications_enabled?: boolean;
   push_notifications_enabled?: boolean;
+  /** Whether AI companies may receive this user's messages and trips. */
+  ai_sharing_allowed?: boolean;
 }
 
 /**
@@ -69,6 +71,7 @@ export interface UserPreferencesResponse {
   email: string;
   email_notifications_enabled: boolean;
   push_notifications_enabled: boolean;
+  ai_sharing_allowed: boolean | null;
 }
 
 export interface ApiClientOptions {

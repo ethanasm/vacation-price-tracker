@@ -55,6 +55,7 @@ beforeEach(() => {
   router.params = {};
   router.useRouter().back = () => { backs += 1; };
   Object.assign(api, {
+    getMe: async () => ({ id: 'u1', ai_sharing_allowed: true }),
     getFeatures: async () => ({ multi_city_trips: true }),
     sendChatMessage: async (body) => {
       sent.push(body);
@@ -75,6 +76,8 @@ beforeEach(() => {
 
 async function mount(Screen) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } } });
+  // The assistant is allowed, and known to be: trip-chat.test.cjs covers asking for it.
+  client.setQueryData(['me'], { id: 'u1', ai_sharing_allowed: true });
   let r;
   await TestRenderer.act(async () => {
     r = TestRenderer.create(
@@ -134,6 +137,20 @@ it('keeps the form open with the reason when the server refuses it', async () =>
   assert.equal(backs, 0);
   assert.ok(texts(form).includes('The assistant is turned off right now.'));
   assert.equal(hosts(chat, 'chat-open-trip-form').length, 1);
+});
+
+it('asks again behind the form, which keeps what was typed, when AI was turned off somewhere else', async () => {
+  const chat = await askForATrip();
+  api.getMe = async () => ({ id: 'u1', ai_sharing_allowed: false });
+  api.submitChatForm = async () => {
+    throw new ApiError(403, 'Forbidden', 'Allow it first.', 'https://x.dev/problems/ai-permission-needed');
+  };
+  const form = await mount(NewTripScreen);
+  await TestRenderer.act(async () => hosts(form, 'create-trip-name-input')[0].props.onChangeText('Hawaii'));
+  await press(form, 'create-trip-submit');
+  assert.equal(hosts(form, 'create-trip-name-input')[0].props.value, 'Hawaii');
+  assert.equal(hosts(chat, 'ai-permission-off').length, 1);
+  assert.equal(hosts(chat, 'chat-input').length, 0);
 });
 
 it('closes an untouched form without asking, and the chat can reopen it', async () => {

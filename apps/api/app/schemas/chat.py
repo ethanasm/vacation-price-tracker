@@ -158,7 +158,7 @@ class ChatChunk(BaseModel):
     error: str | None = None
     # Machine-readable reason on an error chunk. "daily_limit_reached" means the
     # user's daily assistant allowance is used up; retry_after is the seconds
-    # until it resets.
+    # until it resets. "ai_permission_needed" means they turned AI off mid-reply.
     code: str | None = None
     retry_after: int | None = None
     thread_id: uuid.UUID | None = None  # Included on first and last chunk

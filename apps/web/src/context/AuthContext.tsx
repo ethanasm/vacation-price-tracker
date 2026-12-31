@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { type User, api, AuthError, LOCKED_EVENT } from "../lib/api";
+import { AI_PERMISSION_EVENT, type User, api, AuthError, LOCKED_EVENT } from "../lib/api";
 
 interface AuthContextType {
   user: User | null;
@@ -18,6 +18,8 @@ interface AuthContextType {
   logout: () => Promise<void>;
   /** Asks who is signed in. False when nobody answered, which changes nothing. */
   refreshUser: () => Promise<boolean>;
+  /** Saves whether AI companies may receive this user's messages and trips. Rejects when it isn't saved. */
+  setAiSharing: (allowed: boolean) => Promise<void>;
   /** Known to be locked before the account itself has loaded. */
   lockedEarly: boolean;
 }
@@ -61,6 +63,11 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
     return fetchUser();
   }, [fetchUser]);
 
+  const setAiSharing = useCallback(async (allowed: boolean) => {
+    await api.users.setAiSharing(allowed);
+    setUser((current) => (current ? { ...current, ai_sharing_allowed: allowed } : current));
+  }, []);
+
   // Fetch user on mount
   useEffect(() => {
     void fetchUser();
@@ -76,6 +83,13 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
     return () => globalThis.removeEventListener(LOCKED_EVENT, lock);
   }, []);
 
+  // The answer was changed somewhere else: read it again, so the assistant asks.
+  useEffect(() => {
+    const reread = () => void fetchUser();
+    globalThis.addEventListener(AI_PERMISSION_EVENT, reread);
+    return () => globalThis.removeEventListener(AI_PERMISSION_EVENT, reread);
+  }, [fetchUser]);
+
   const value: AuthContextType = useMemo(
     () => ({
       user,
@@ -83,9 +97,10 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
       isAuthenticated: user !== null,
       logout,
       refreshUser,
+      setAiSharing,
       lockedEarly,
     }),
-    [user, isLoading, logout, refreshUser, lockedEarly],
+    [user, isLoading, logout, refreshUser, setAiSharing, lockedEarly],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
