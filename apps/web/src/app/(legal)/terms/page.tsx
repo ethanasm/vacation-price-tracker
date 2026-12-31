@@ -51,7 +51,7 @@ export default function TermsPage() {
 
       <h2>The assistant</h2>
       <p>
-        The chat assistant uses AI to search and to create or change trips for you. It can
+        The chat assistant is off until you allow it. It uses AI to search and to create or change trips for you. It can
         misunderstand a request or state something that is wrong. Check what it did, and check any
         price or itinerary it mentions, before you act on it.
       </p>

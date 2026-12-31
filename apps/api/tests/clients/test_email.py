@@ -47,6 +47,28 @@ async def test_dry_run_when_no_api_key():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("contact", "reply_to"),
+    [
+        (" help@deploy.test ", "help@deploy.test"),
+        ("", None),
+        ("  ", None),
+        ("help@deploy", None),
+        ("help@deploy.test, other@deploy.test", None),
+    ],
+)
+async def test_replies_go_to_the_public_contact(monkeypatch, contact, reply_to):
+    monkeypatch.setattr(email_module.httpx, "AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr(email_module.settings, "legal_contact_email", contact)
+
+    await ResendClient(api_key="re_test", from_address="App <a@verified.com>").send(
+        to="x@example.com", subject="Hi", html="<p>hi</p>"
+    )
+
+    assert _FakeAsyncClient.last_call["json"].get("reply_to") == reply_to
+
+
+@pytest.mark.asyncio
 async def test_send_posts_to_resend(monkeypatch):
     monkeypatch.setattr(email_module.httpx, "AsyncClient", _FakeAsyncClient)
     client = ResendClient(api_key="re_test", from_address="App <a@verified.com>")

@@ -1,0 +1,5 @@
+apps/mobile/package.json
+apps/mobile/app.config.ts
+apps/mobile/assets/
+apps/mobile/plugins/
+:(exclude)apps/mobile/plugins/__tests__/

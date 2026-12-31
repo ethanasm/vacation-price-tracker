@@ -131,6 +131,13 @@ class SubscriptionRequired(ForbiddenError):
     detail = "Price Tracker needs a subscription. Any trips you made, and their price history, are saved."
 
 
+class AiPermissionNeeded(ForbiddenError):
+    """The user has not said yes to sending their messages and trips to the AI companies."""
+
+    type = problem_type("ai-permission-needed")
+    detail = "The assistant is off until you allow it. You can turn it on in Settings."
+
+
 class BillingClosed(ServiceUnavailableError):
     """``BILLING_MODE`` is off, or subscriptions are not switched on yet."""
 

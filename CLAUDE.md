@@ -280,6 +280,10 @@ logger.error("Fetch failed", exc_info=exc, extra={"event": "searchapi.request.fa
   numbers cover the whole server, which also runs Showbook.
 - **Don't add email addresses to log lines or error text.** Log `user_id`. Error
   text counts: it ships as `err.message`.
+- **Nothing goes to Groq or Langfuse without the user's yes** (`users.ai_sharing_allowed`:
+  empty until asked). A new AI feature checks it on the server
+  (`guards.require_ai_permission`), and new data or a new AI company means changing
+  `lib/ai-sharing.ts` on both clients, the privacy policy, and asking everyone again.
 - **Don't put an email address in a prompt.** Prompts go to Groq and are kept in
   Langfuse for three weeks.
 - Clients never write to Axiom directly — the browser
@@ -519,7 +523,9 @@ outside the `creating-prs` skill too.
 - **Mobile:** built and released via **EAS**. `mobile-deploy.yml` (P4) does
   continuous **OTA** (JS-only) updates to the `preview` channel plus an
   approval-gated **native release** (EAS build → submit to TestFlight + Play
-  internal) that auto-bumps the `mobile-v*` tag. Maestro e2e runs via
+  internal) that auto-bumps the `mobile-v*` tag. The App Store app listens to the
+  `production` channel, which only a hand-started, approved run with target
+  `production` reaches. Maestro e2e runs via
   `mobile.yml`'s **E2E Test** job on the self-hosted runner against the isolated
   `vpt-e2e` stack. Details: [`apps/mobile/CLAUDE.md`](apps/mobile/CLAUDE.md) and
   `docs/mobile-cicd.md` (added by P4).

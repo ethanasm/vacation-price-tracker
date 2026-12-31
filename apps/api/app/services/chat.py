@@ -17,6 +17,8 @@ import uuid
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
+
 from app.clients.groq import (
     GroqClient,
     GroqClientError,
@@ -30,7 +32,7 @@ from app.clients.groq import (
     Message as GroqMessage,
 )
 from app.core.config import settings
-from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
+from app.core.errors import AiPermissionNeeded, DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable
 from app.core.prompts import TripPurchases, build_system_prompt
 from app.core.telemetry import conversation_trace, langfuse_context, observe
 from app.models.message import Message
@@ -548,6 +550,12 @@ async def _run_single_tool_round(
         yield None, False
 
 
+async def _still_allowed(db: AsyncSession, user_id: uuid.UUID | str) -> bool:
+    """Whether the user still lets their data go to the AI companies. They can turn it off while a reply runs."""
+    query = select(User.ai_sharing_allowed).where(User.id == uuid.UUID(str(user_id)))
+    return bool(await db.scalar(query))
+
+
 def _reply_text(chunks: list[ChatChunk]) -> str:
     """The reply's text, which is what the trace of a chat turn shows as its output."""
     return "".join(chunk.content for chunk in chunks if chunk.content)
@@ -611,6 +619,10 @@ async def process_chat_with_tools(
                 "count": round_count,
             },
         )
+
+        if not await _still_allowed(db, user_id):
+            yield ChatChunk.error_chunk(AiPermissionNeeded.detail, code="ai_permission_needed")
+            return
 
         try:
             should_continue = True
@@ -846,7 +858,8 @@ class ChatService:
             )
 
             # 9. Generate title if needed (first exchange completed)
-            await self._maybe_generate_title(conversation.id, db)
+            if await _still_allowed(db, user.id):
+                await self._maybe_generate_title(conversation.id, db)
 
             # 10. Prune old messages if needed
             await self._conversation_svc.prune_old_messages(conversation.id, db)

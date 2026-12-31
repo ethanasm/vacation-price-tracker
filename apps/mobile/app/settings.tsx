@@ -13,8 +13,9 @@ import { View, Text, ScrollView, ActivityIndicator, Alert, Platform, Pressable, 
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { AI_SHARING } from '@/lib/ai-sharing';
 import { FEATURES_KEY } from '@/lib/features';
-import { ExternalLink, FileText, LogOut, Mail, ShieldCheck, Trash2, Wrench, type LucideIcon } from '@/lib/icons';
+import { ExternalLink, FileText, LogOut, Mail, MessageCircle, ShieldCheck, Trash2, Wrench, type LucideIcon } from '@/lib/icons';
 
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
@@ -32,6 +33,8 @@ import { AdminUsersCard } from '@/components/admin-users-card';
 import type { CurrentUser, FeatureFlagItem, TripSummary } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 import { usePushRegistration } from '@/components/push-registration';
+import { PrivacyPolicyLink } from '@/components/chat/ai-permission';
+import { useAiSharing } from '@/components/use-ai-sharing';
 import { PushToggleRow } from '@/components/push-toggle-row';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
@@ -195,6 +198,28 @@ function DevNotificationPreviewCard(): React.JSX.Element {
         onPress={() => void onPreview()}
         testID="settings-preview-notification"
       />
+    </AuroraCard>
+  );
+}
+
+/** Whether AI companies may receive the user's messages and trips. Hidden until the answer is known. */
+function AiSharingCard(): React.JSX.Element | null {
+  const { allowed, saving, answer } = useAiSharing();
+  if (allowed === undefined) return null;
+  return (
+    <AuroraCard style={styles.card} testID="settings-ai-card">
+      <SectionTitle icon={MessageCircle}>Privacy</SectionTitle>
+      <ToggleRow
+        title={AI_SHARING.settingsTitle}
+        subtitle={AI_SHARING.settingsBody}
+        value={allowed === true}
+        disabled={saving}
+        onValueChange={(next) => {
+          answer(next).catch(() => Alert.alert(AI_SHARING.saveFailed, 'Please try again.'));
+        }}
+        testID="settings-ai-toggle"
+      />
+      <PrivacyPolicyLink testID="settings-ai-privacy" />
     </AuroraCard>
   );
 }
@@ -404,6 +429,8 @@ export default function SettingsScreen(): React.JSX.Element {
             </>
           )}
         </AuroraCard>
+
+        <AiSharingCard />
 
         {meQuery.data?.is_admin ? <AdminFlagsCard /> : null}
         {meQuery.data?.is_admin ? <AdminUsersCard currentUserId={meQuery.data.id} /> : null}

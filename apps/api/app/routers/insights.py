@@ -39,7 +39,8 @@ async def get_insights_summary(
     user_id = uuid.UUID(current_user.id)
     insights = await build_insights(db, user_id)
     # The `chat` kill switch covers every Groq call, this one included.
-    ai_enabled = await is_feature_enabled(db, FeatureFlags.CHAT)
+    # So does the user's own answer: without their yes the plain summary stands in.
+    ai_enabled = current_user.ai_sharing_allowed is True and await is_feature_enabled(db, FeatureFlags.CHAT)
     # The model call, when one is made, is billed to the caller.
     with spend.bill_to(await accounts.billing_subject(db, current_user.id, current_user.email)):
         return APIResponse(data=await get_summary(user_id, insights, ai_enabled=ai_enabled))

@@ -35,6 +35,8 @@ from app.schemas.mcp import ToolResult
 from app.services.chat import ChatService, process_chat_with_tools
 from app.services.mcp_router import MCPRouter
 
+pytestmark = pytest.mark.usefixtures("ai_allowed")
+
 
 def make_tool_call(
     tool_id: str,

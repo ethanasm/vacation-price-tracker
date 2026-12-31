@@ -340,6 +340,31 @@ def test_user_approved_migration_adds_and_drops_column() -> None:
             assert "approved" not in {c["name"] for c in sa.inspect(conn).get_columns("users")}
 
 
+def test_ai_sharing_migration_leaves_existing_accounts_unasked(monkeypatch) -> None:
+    import importlib.util
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    spec = importlib.util.spec_from_file_location("ai_sharing", VERSIONS_DIR / "20261230_050000_ai_sharing.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    # SQLite has no lock_timeout.
+    monkeypatch.setattr(module.op, "execute", lambda _sql: None)
+    with sa.create_engine("sqlite://").begin() as conn:
+        conn.execute(sa.text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
+        conn.execute(sa.text("INSERT INTO users (id) VALUES (1)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            row = conn.execute(sa.text("SELECT ai_sharing_allowed, ai_sharing_decided_at FROM users")).one()
+            assert tuple(row) == (None, None)
+            module.downgrade()
+            assert [c["name"] for c in sa.inspect(conn).get_columns("users")] == ["id"]
+
+
 def test_snapshot_ticket_fares_migration_creates_and_drops_table() -> None:
     """Run 020's upgrade/downgrade against a throwaway SQLite database."""
     import importlib.util

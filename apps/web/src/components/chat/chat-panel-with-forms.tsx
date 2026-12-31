@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import type { TripPayload } from "@/components/trip-form";
-import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { AI_PERMISSION_NEEDED } from "@/lib/ai-sharing";
+import { AI_PERMISSION_EVENT, api, ApiError } from "@/lib/api";
 import { useChatContext } from "@/lib/chat-provider";
-import { formatDailyLimit, limitTitle } from "@/lib/limits";
+import { formatDailyLimit, limitTitle, problemSlug } from "@/lib/limits";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
+import { AiPermission } from "./ai-permission";
 import { ChatPanel } from "./chat-panel";
 import { ElicitationDrawer } from "./elicitation-drawer";
 
@@ -22,6 +25,8 @@ interface ChatPanelWithFormsProps {
   onAsked?: () => void;
   /** Whether a reply is on its way. */
   onBusyChange?: (busy: boolean) => void;
+  /** The user allowed or refused the AI companies their data. */
+  onAiAnswer?: () => void;
 }
 
 /** The chat panel and the forms the assistant opens in it. Needs a ChatProvider above it. */
@@ -32,6 +37,7 @@ export function ChatPanelWithForms({
   question,
   onAsked,
   onBusyChange,
+  onAiAnswer,
 }: Readonly<ChatPanelWithFormsProps>) {
   const {
     threadId,
@@ -43,14 +49,27 @@ export function ChatPanelWithForms({
     isLoading,
   } = useChatContext();
 
+  const { user, setAiSharing } = useAuth();
+  const allowed = user?.ai_sharing_allowed === true;
+  const handleAiAnswer = useCallback(
+    async (answer: boolean) => {
+      await setAiSharing(answer);
+      // A question that was waiting for a yes goes away with a no.
+      if (!answer) onAsked?.();
+      onAiAnswer?.();
+    },
+    [setAiSharing, onAsked, onAiAnswer],
+  );
+
   const askedRef = useRef<object | null>(null);
   useEffect(() => {
-    if (!question || askedRef.current === question) return;
+    // Without a yes the question waits, and the panel asks for one.
+    if (!allowed || !question || askedRef.current === question) return;
     askedRef.current = question;
     onAsked?.();
     // Sending now would cut off the reply being written.
     if (!isLoading) void sendMessage(question.text);
-  }, [question, sendMessage, onAsked, isLoading]);
+  }, [allowed, question, sendMessage, onAsked, isLoading]);
 
   useEffect(() => {
     onBusyChange?.(isLoading);
@@ -124,6 +143,10 @@ export function ChatPanelWithForms({
         level: "error",
         context: { status: err instanceof ApiError ? err.status : undefined },
       });
+      // Turned off somewhere else: read the answer again, so the panel asks. The form keeps what was typed.
+      if (err instanceof ApiError && problemSlug(err.type) === AI_PERMISSION_NEEDED) {
+        globalThis.dispatchEvent(new Event(AI_PERMISSION_EVENT));
+      }
       // The daily assistant limit also turns sending off in the panel.
       const limit = noteDailyLimit(err);
       if (limit) {
@@ -153,6 +176,13 @@ export function ChatPanelWithForms({
         showCloseButton
         onClose={onClose}
         prompts={prompts}
+        gate={
+          allowed ? null : user ? (
+            <AiPermission refused={user.ai_sharing_allowed === false} onAnswer={handleAiAnswer} />
+          ) : (
+            <p className="py-3 text-[var(--wf-muted)]">Loading…</p>
+          )
+        }
       />
       <ElicitationDrawer
         elicitation={pendingElicitation}

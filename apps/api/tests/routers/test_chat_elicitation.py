@@ -379,7 +379,7 @@ def elicitation_app(mock_user):
     async def override_get_current_user():
         from app.routers.auth import UserResponse
 
-        return UserResponse(id=str(mock_user.id), email=mock_user.email)
+        return UserResponse(id=str(mock_user.id), email=mock_user.email, ai_sharing_allowed=True)
 
     app.dependency_overrides[get_current_user] = override_get_current_user
 
