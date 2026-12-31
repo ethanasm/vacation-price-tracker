@@ -119,11 +119,8 @@ test('any other 403 stays access_denied, including an unreadable body', async ()
 });
 
 test('describeSignInError has its own copy for full sign-ups and for an allowlist denial', () => {
-  assert.equal(describeSignInError(new Error('signups_full')), 'Sign-ups are full right now. Try again later.');
-  assert.equal(
-    describeSignInError(new Error('access_denied')),
-    'Access denied. Contact the admin to be added to the allowlist.',
-  );
+  assert.match(describeSignInError(new Error('signups_full')), /^Sign-ups are full right now\..*the way you did the first time/);
+  assert.match(describeSignInError(new Error('access_denied')), /isn't on the allowlist\..*the way you did the first time/);
   assert.notEqual(describeSignInError(new Error('signups_full')), describeSignInError(new Error('access_denied')));
 });
 

@@ -138,9 +138,9 @@ export function describeSignInError(err: unknown): string {
       case 'invalid_google_token':
         return 'Google rejected the sign-in token. Check GOOGLE_OAUTH_MOBILE_AUDIENCES on the API.';
       case 'access_denied':
-        return 'Access denied. Contact the admin to be added to the allowlist.';
+        return "This account isn't on the allowlist. If you already have an account, sign in the way you did the first time. Otherwise, reach out to the owner.";
       case 'signups_full':
-        return 'Sign-ups are full right now. Try again later.';
+        return 'Sign-ups are full right now. If you already have an account, sign in the way you did the first time. Otherwise, try again later.';
       case 'not_approved':
         return 'This account is waiting for approval or has been turned off.';
       case 'sign_in_in_use':

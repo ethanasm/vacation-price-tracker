@@ -160,10 +160,6 @@ async def _new_user(db: AsyncSession, identity: Identity) -> User:
             raise SignInRefused("in_use") from None
         return existing
     await db.refresh(user)
-    logger.info(
-        "Account created",
-        extra={"event": "auth.new_account", "user_id": str(user.id), "provider": identity.provider},
-    )
     return user
 
 

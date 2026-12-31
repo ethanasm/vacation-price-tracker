@@ -88,7 +88,7 @@ it('says why a sign-in was refused, and keeps the buttons', async () => {
   answers['/v1/auth/apple/mobile-token'] = [403, { detail: 'access_denied' }];
   await press('sign-in-apple-button');
   assert.equal(auth.user, null);
-  assert.match(auth.error, /^Access denied/);
+  assert.match(auth.error, /isn't on the allowlist/);
   assert.ok(button('sign-in-apple-button'));
 });
 

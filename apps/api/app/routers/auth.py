@@ -238,17 +238,13 @@ async def _store_refresh_token(user_id: uuid.UUID, refresh_token: str) -> None:
 # --- What every provider's sign-in ends with ----------------------------------------
 
 
-async def set_web_session(response: Response, user: User) -> None:
+async def issue_web_session(user: User) -> RedirectResponse:
+    """Sign the browser in and send it to its trips."""
+    response = RedirectResponse(url=f"{settings.frontend_url}/trips")
     jwt_data = _build_jwt_data(user.id)
     refresh_token = create_refresh_token(data=jwt_data)
     await _store_refresh_token(user.id, refresh_token)
     _set_auth_cookies(response, create_access_token(data=jwt_data), refresh_token)
-
-
-async def issue_web_session(user: User) -> RedirectResponse:
-    """Sign the browser in and send it to its trips."""
-    response = RedirectResponse(url=f"{settings.frontend_url}/trips")
-    await set_web_session(response, user)
     return response
 
 
