@@ -249,8 +249,7 @@ export default function PrivacyPage() {
         <li>
           <strong>Security cookies.</strong> <code>csrf_token</code> protects the forms you
           submit. <code>vpt_oauth_session</code> exists for up to 10 minutes while you sign in
-          with Google, <code>vpt_apple_state</code> while you sign in with Apple, and{" "}
-          <code>vpt_new_sign_in</code> while we ask whether to create an account.
+          with Google, and <code>vpt_apple_state</code> while you sign in with Apple.
         </li>
         <li>
           <strong>Preferences.</strong> Your browser remembers the light or dark theme you chose
