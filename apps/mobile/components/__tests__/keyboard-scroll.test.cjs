@@ -6,9 +6,10 @@ const path = require('node:path');
 const { React } = require('./_setup-rn-mocks.cjs');
 const TestRenderer = require('react-test-renderer');
 const RN = require('react-native');
-const { KeepAboveKeyboard, KeyboardScrollView } = require('../keyboard-scroll');
+const { KeepAboveKeyboard, KeyboardScrollView, useSheetTop } = require('../keyboard-scroll');
 
 const h = React.createElement;
+const layout = (height) => ({ nativeEvent: { layout: { height } } });
 const at = (y, height) => ({ measureInWindow: (done) => done(0, y, 390, height) });
 let keyboard;
 let listeners;
@@ -72,9 +73,11 @@ describe('KeyboardScrollView', () => {
     box(tree).onFocus();
     assert.equal(scrolls.length, 0, 'the keyboard is not up yet');
     openKeyboard();
-    box(tree).onLayout();
+    box(tree).onLayout(layout(200));
     box(tree).onFocus();
     assert.equal(scrolls.length, 3);
+    box(tree).onLayout(layout(200));
+    assert.equal(scrolls.length, 3, 'only moved');
   });
 
   it('scrolls once for a box inside a group, by the group', () => {
@@ -96,11 +99,23 @@ describe('KeyboardScrollView', () => {
     box(tree).onFocus();
     box(tree).onBlur();
     scrolls.length = 0;
-    box(tree).onLayout();
+    box(tree).onLayout(layout(200));
     RN.Platform.OS = 'android';
     box(tree).onFocus();
     assert.deepEqual(scrolls, []);
   });
+});
+
+it('works out how far down the display a sheet starts, on iPhone only', () => {
+  for (const [os, sheetTop] of [['ios', 62], ['android', 0]]) {
+    RN.Platform.OS = os;
+    let sheet;
+    const Screen = () => ((sheet = useSheetTop()), null);
+    TestRenderer.act(() => void TestRenderer.create(h(Screen)));
+    assert.equal(sheet.sheetTop, 0, 'not laid out yet');
+    TestRenderer.act(() => sheet.onLayout(layout(812 - 62)));
+    assert.equal(sheet.sheetTop, sheetTop);
+  }
 });
 
 it('every screen with a typing box scrolls with KeyboardScrollView', () => {

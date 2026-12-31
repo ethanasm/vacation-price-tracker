@@ -10,7 +10,9 @@ const RevealContext = React.createContext<((box: Box) => void) | null>(null);
 /**
  * How far down the display a screen shown as a sheet (`presentation: 'modal'`)
  * starts. React Native measures inside the sheet, but places the keyboard on
- * the display. Put `onLayout` on the screen's outermost view.
+ * the display. Put `onLayout` on the screen's outermost view. It takes the sheet
+ * to reach the bottom of the display; a gap below one on an iPad counts too, and
+ * only leaves that much extra room above the keyboard.
  */
 export function useSheetTop(): { sheetTop: number; onLayout: (e: LayoutChangeEvent) => void } {
   const { height } = useWindowDimensions();
@@ -80,10 +82,11 @@ export function KeyboardScrollView({
  * its button or its list of matches. Every FormField is one; inside another, only
  * the outer one scrolls.
  */
-export function KeepAboveKeyboard({ children, ...props }: ViewProps): React.JSX.Element {
+export function KeepAboveKeyboard({ children, ...props }: Omit<ViewProps, 'onFocus' | 'onBlur' | 'onLayout'>): React.JSX.Element {
   const reveal = React.useContext(RevealContext);
   const box = React.useRef<React.ComponentRef<typeof View>>(null);
   const focused = React.useRef(false);
+  const height = React.useRef(0);
 
   const show = React.useCallback(() => {
     if (focused.current && box.current) reveal?.(box.current);
@@ -111,8 +114,12 @@ export function KeepAboveKeyboard({ children, ...props }: ViewProps): React.JSX.
       onBlur={() => {
         focused.current = false;
       }}
-      // Matches or an error appeared under the box.
-      onLayout={showIfOpen}
+      // Matches or an error appeared under the box. A move alone is not a reason to scroll.
+      onLayout={(e) => {
+        const grew = e.nativeEvent.layout.height > height.current;
+        height.current = e.nativeEvent.layout.height;
+        if (grew) showIfOpen();
+      }}
     >
       <RevealContext.Provider value={null}>{children}</RevealContext.Provider>
     </View>

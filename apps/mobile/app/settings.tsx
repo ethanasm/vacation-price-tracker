@@ -331,31 +331,33 @@ function DeleteAccountCard(): React.JSX.Element {
         conversations. This signs you out on every device and cannot be undone.
       </SectionCaption>
       {confirming ? (
-        <KeepAboveKeyboard style={styles.confirmStack}>
+        <>
           {note ? <SectionCaption>{note}</SectionCaption> : null}
-          <FormField
-            label={`Type ${DELETE_CONFIRMATION} to confirm`}
-            value={typed}
-            onChangeText={setTyped}
-            autoCapitalize="characters"
-            testID="settings-delete-account-input"
-          />
-          <Button
-            label="Delete account permanently"
-            variant="danger"
-            disabled={!isDeleteConfirmed(typed)}
-            loading={mutation.isPending}
-            onPress={() => mutation.mutate()}
-            testID="settings-delete-account-confirm"
-          />
-          <Button
-            label="Cancel"
-            variant="quiet"
-            disabled={mutation.isPending}
-            onPress={cancel}
-            testID="settings-delete-account-cancel"
-          />
-        </KeepAboveKeyboard>
+          <KeepAboveKeyboard style={styles.confirmStack}>
+            <FormField
+              label={`Type ${DELETE_CONFIRMATION} to confirm`}
+              value={typed}
+              onChangeText={setTyped}
+              autoCapitalize="characters"
+              testID="settings-delete-account-input"
+            />
+            <Button
+              label="Delete account permanently"
+              variant="danger"
+              disabled={!isDeleteConfirmed(typed)}
+              loading={mutation.isPending}
+              onPress={() => mutation.mutate()}
+              testID="settings-delete-account-confirm"
+            />
+            <Button
+              label="Cancel"
+              variant="quiet"
+              disabled={mutation.isPending}
+              onPress={cancel}
+              testID="settings-delete-account-cancel"
+            />
+          </KeepAboveKeyboard>
+        </>
       ) : (
         <Button
           label="Delete account"
