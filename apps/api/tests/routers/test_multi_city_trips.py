@@ -114,6 +114,30 @@ async def test_leg_validation(api, test_session, legs, copy):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("round_trip", [True, False])
+async def test_a_plain_trip_needs_two_different_airports(api, test_session, round_trip):
+    await _signed_in(api, test_session, "same-airport@example.com")
+    body = {**_build_trip_payload("Nowhere"), "is_round_trip": round_trip}
+    if not round_trip:
+        body.pop("return_date")
+
+    refused = _create_trip(api, {**body, "destination_code": body["origin_airport"]}, "idem-same")
+    assert refused.status_code == 422
+    assert "Pick two different airports" in refused.text
+
+    trip = _create_trip(api, body, "idem-different").json()["data"]
+    route = {"origin_airport": "SFO", "destination_code": "SFO"}
+    refused = api.patch(f"/v1/trips/{trip['id']}", json=route)
+    assert refused.status_code == 422
+    assert "Pick two different airports" in refused.text
+    assert _detail(api, trip)["trip"]["destination_code"] == "HNL"
+
+    # With legs the route fields are ignored, so they can't refuse the update.
+    legs = [{"origin": "SFO", "destination": "OGG", "depart_date": body["depart_date"]}]
+    assert api.patch(f"/v1/trips/{trip['id']}", json={**route, "legs": legs}).status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_the_first_leg_must_be_within_the_booking_window(api, test_session):
     await _signed_in(api, test_session, "past@example.com")
     past = (date.today() - timedelta(days=1)).isoformat()

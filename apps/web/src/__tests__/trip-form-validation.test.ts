@@ -204,6 +204,13 @@ describe("validateTripForm and hasErrors", () => {
     expect(errors.returnDate).toBeUndefined();
   });
 
+  it.each([true, false])("needs two different airports (round trip: %s)", (isRoundTrip) => {
+    const errors = validateTripForm({ ...baseTripFormData, isRoundTrip, originAirport: "SFO", destinationCode: " sfo" });
+
+    expect(errors.originAirport).toBeUndefined();
+    expect(errors.destinationCode).toBe("Pick two different airports");
+  });
+
   it("reports no errors for valid data", () => {
     const errors = validateTripForm(baseTripFormData);
     expect(hasErrors(errors)).toBe(false);
