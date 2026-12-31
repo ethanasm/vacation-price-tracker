@@ -242,8 +242,8 @@ def test_build_user_context_with_trip_prices(sample_user: User, sample_trips: li
 
     context = build_user_context(sample_user, trips=sample_trips, trip_prices=trip_prices)
 
-    assert "$1,500.00" in context
-    assert "$2,500.00" in context
+    assert "$1,500" in context
+    assert "$2,500" in context
 
 
 def test_build_user_context_shows_remaining_slots(sample_user: User):
@@ -310,7 +310,7 @@ def test_build_system_prompt_with_prices(sample_user: User, sample_trips: list[T
 
     prompt = build_system_prompt(sample_user, trips=sample_trips, trip_prices=trip_prices)
 
-    assert "$1,500.00" in prompt
+    assert "$1,500" in prompt
 
 
 def test_build_minimal_system_prompt():
@@ -387,7 +387,7 @@ def test_build_user_context_lists_a_purchase(sample_user: User, sample_trip: Tri
         trip_purchases={str(sample_trip.id): (_purchase("flight", "512", 10),)},
     )
 
-    assert "Current price: $900.00" in context
+    assert "Current price: $900" in context
     assert "Flights bought Dec 10 for $512" in context
     assert "Everything's booked" not in context
     # The label is the user's free text; it stays in the tools, not the prompt.
@@ -462,3 +462,10 @@ def test_the_open_trip_is_in_the_prompt_only_when_there_is_one(sample_user, samp
     focus = "### The trip the user has open\nTotal: {braces stay}"
     assert focus in build_system_prompt(sample_user, trips=[sample_trip], trip_focus=focus)
     assert "The trip the user has open" not in build_system_prompt(sample_user, trips=[sample_trip])
+
+
+def test_the_assistant_knows_the_date_and_how_to_state_prices(sample_user: User):
+    prompt = build_system_prompt(sample_user)
+    assert get_date_context() in prompt
+    assert "Copy each price, date and difference exactly" in prompt
+    assert "start by saying you can't tell what prices will do" in prompt

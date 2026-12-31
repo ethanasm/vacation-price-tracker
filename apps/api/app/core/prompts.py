@@ -6,10 +6,11 @@ for the travel assistant persona.
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app.services.purchases import describe_purchase, has_side_to_track
+from app.services.purchases import describe_purchase, format_money, has_side_to_track
 
 if TYPE_CHECKING:
     from app.models.trip import Trip
@@ -50,7 +51,7 @@ If a user asks for something outside your travel scope, respond with:
 You can help users with:
 - Creating new price tracking trips
 - Listing and managing existing trips
-- Viewing trip details and price history
+- Viewing trip details, prices and booking advice
 - Setting price alert thresholds
 - Pausing and resuming trip tracking
 - Triggering manual price refreshes
@@ -97,6 +98,23 @@ When calling `create_trip`, only pass the fields the user explicitly mentioned. 
 
 7. **Confirmation**: Before creating a trip, summarize the details and ask for confirmation.
 
+## Prices
+
+Prices, lows and changes are worked out for you. Follow these rules in every reply that mentions a price:
+- Copy each price, date and difference exactly as a tool result or the user context gives it. Never compute, \
+round, add or compare numbers yourself, and never state one that is not there. If it isn't there, say you don't have it.
+- `now` is the price in the last check. `lowest_seen`, `highest_seen` and `past_week` are the past: never give one as \
+today's price. Call a price the lowest only when `now` equals `lowest_seen`.
+- Each price belongs to the trip it is listed under. Check the trip before you write its price.
+- To compare trips ("which should I book?"), call `list_trips`. For one trip, use what is given below about the trip \
+the user has open, else `get_trip_details`. Follow the trip's advice, which is what the app shows the user. Say it in your own words and don't contradict it. When it says too few days are \
+tracked, say it is too early to tell. When it says tracking is paused or a price is missing, say that and give no advice.
+- Describe only what prices have done. Never say how likely a price is to move, that waiting is likely, unlikely \
+or not expected to help, or that booking now or waiting would save or cost money. A price at its lowest can still fall.
+- Asked whether to wait, or whether a price will drop, start by saying you can't tell what prices will do. Then give \
+the trip's advice and what its price has done. End there: no closing "so waiting is..." or "based on the data..." line.
+- Earlier messages may hold old prices. Use the newest tool result, and call the tool again when you need a price.
+
 ## Response Formatting
 
 Use Markdown to format your responses for better readability:
@@ -106,7 +124,7 @@ Use Markdown to format your responses for better readability:
 - Use headers (##, ###) sparingly for major sections in longer responses
 - Keep responses concise and scannable
 - When listing trips or tools, use a clean bulleted format
-- For prices, use currency formatting (e.g., $1,234.56)
+- Write a price as it was given to you; give a bare number a dollar sign and commas (e.g., $1,234.56)
 
 **IMPORTANT: Tool Call Format**
 - NEVER include raw function call syntax like `<function=name>` in your responses
@@ -140,6 +158,11 @@ Would you like me to create this trip? I can also add flight or hotel preference
 **Listing trips:**
 User: "What trips am I tracking?"
 Assistant: [Uses list_trips tool, then presents results in a friendly format]
+
+**Asked about waiting:**
+User: "Would I save money by waiting on Hawaii?"
+Assistant: "I can't tell what the price will do: it could go either way. The app's advice is [advice]. It's [now]. Over \
+the past week: [past_week]. I can set an alert so you hear about a drop."
 
 **Setting alerts:**
 User: "Alert me if my Hawaii trip drops below $2000"
@@ -224,7 +247,7 @@ def _format_trip_line(
     """Format a single trip as a context line. ``route`` names every stop of a multi-city trip."""
     route = route or f"{trip.origin_airport} → {trip.destination_code}"
     dates = f"{trip.depart_date} to {trip.return_date}" if trip.return_date else f"{trip.depart_date}, one-way"
-    price_str = f" - Current price: ${price:,.2f}" if price else ""
+    price_str = f" - Current price: {format_money(Decimal(str(price)))}" if price else ""
     return (
         f"- **{trip.name}** (ID: `{trip.id}`): {route}, "
         f"{dates}{price_str}{_purchases_suffix(trip, bought)}"
@@ -294,6 +317,7 @@ def build_user_context(
     trip_prices = trip_prices or {}
     context_parts = [
         "\n## Current User Context\n",
+        f"- {get_date_context()}",
         f"- **Account Created**: {user.created_at.strftime('%B %d, %Y')}",
     ]
 
@@ -340,8 +364,8 @@ def build_system_prompt(
 
 
 def get_date_context() -> str:
-    """Get current date context for date-related queries."""
-    today = date.today()
+    """Today's date in UTC, as every price's day is."""
+    today = datetime.now(UTC).date()
     return f"Today's date is {today.strftime('%B %d, %Y')} ({today.isoformat()})."
 
 
