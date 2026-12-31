@@ -33,7 +33,8 @@ When the verdict says tracking is paused, the departure date has passed or a pri
 
 
 def _day(day: date) -> str:
-    return f"{day:%B} {day.day}"
+    # With its year: the model once made one up.
+    return f"{day:%B} {day.day}, {day.year}"
 
 
 def week_line(name: str, points: list[SparkPoint], current: Decimal | None = None) -> str:
@@ -125,7 +126,7 @@ def price_facts(card: TripInsight, *, brief: bool = False) -> dict[str, Any]:
 
 
 def daily_prices(card: TripInsight) -> list[str]:
-    """Each day's lowest prices, newest first, one line a day: ``December 28: total $749``."""
+    """Each day's lowest prices, newest first, one line a day: ``December 28, 2026: total $749``."""
     by_day: dict[date, list[str]] = {}
     for name, side in _priced_sides(card).items():
         points = [(point.day, Decimal(str(point.price))) for point in side.points]

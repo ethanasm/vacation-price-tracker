@@ -35,10 +35,10 @@ def points(*pairs):
 @pytest.mark.parametrize(
     ("series", "expected"),
     [
-        (points((1, 500), (4, 480), (5, 470), (11, 420)), "Total: $480 on January 4, $420 on January 11 ($60 less)"),
+        (points((1, 500), (4, 480), (5, 470), (11, 420)), "Total: $480 on January 4, 2027, $420 on January 11, 2027 ($60 less)"),
         # Tracked for less than a week: against the first day.
-        (points((9, 400), (11, 450)), "Total: $400 on January 9, $450 on January 11 ($50 more)"),
-        (points((4, 400), (11, 400.4)), "Total: no change, $400.40 on January 11"),
+        (points((9, 400), (11, 450)), "Total: $400 on January 9, 2027, $450 on January 11, 2027 ($50 more)"),
+        (points((4, 400), (11, 400.4)), "Total: no change, $400.40 on January 11, 2027"),
         (points((11, 400)), "Total: no earlier price to compare"),
         ([], "Total: no earlier price to compare"),
     ],
@@ -49,7 +49,7 @@ def test_week_line(series, expected):
 
 def test_week_line_ends_at_the_newest_check_not_the_days_lowest():
     line = week_line("Total", points((4, 480), (11, 500)), Decimal(600))
-    assert line == "Total: $480 on January 4, $600 on January 11 ($120 more)"
+    assert line == "Total: $480 on January 4, 2027, $600 on January 11, 2027 ($120 more)"
 
 
 async def test_a_paused_trip_is_told_as_paused(test_session, redis):  # noqa: F811
@@ -105,18 +105,18 @@ async def test_each_price_reaches_the_model_finished(test_session, redis):  # no
     assert facts["advice"].startswith("Still learning. $65 above its low so far, only 10 days tracked")
     assert facts["prices"]["total"] == {
         "now": "$4,687",
-        "last_priced_on": "January 5",
-        "lowest_seen": "$4,622 on December 27",
+        "last_priced_on": "January 5, 2027",
+        "lowest_seen": "$4,622 on December 27, 2026",
         "now_against_lowest": "$65 above the lowest seen",
         "highest_seen": "$4,722",
         "days_with_a_price": 10,
-        "past_week": "$4,712 on December 29, $4,687 on January 5 ($25 less)",
+        "past_week": "$4,712 on December 29, 2026, $4,687 on January 5, 2027 ($25 less)",
     }
-    assert facts["prices"]["hotel"]["lowest_seen"] == "$605 on January 3"
+    assert facts["prices"]["hotel"]["lowest_seen"] == "$605 on January 3, 2027"
     assert list(facts["prices"]) == ["total", "flights", "hotel"]
     lines = daily_prices(found)
-    assert lines[0] == "January 5: total $4,687, flights $4,065, hotel $622"
-    assert lines[-1] == "December 27: total $4,622, flights $4,000, hotel $622"
+    assert lines[0] == "January 5, 2027: total $4,687, flights $4,065, hotel $622"
+    assert lines[-1] == "December 27, 2026: total $4,622, flights $4,000, hotel $622"
     assert len(lines) == 10
 
 
@@ -153,7 +153,7 @@ async def test_one_day_of_prices_is_still_listed(test_session, redis):  # noqa: 
     trip = await make_trip(test_session, me)
     await daily(test_session, trip, [400], [200])
     [first] = await insight_cards(test_session, [trip], now=NOW)
-    assert daily_prices(first) == ["January 5: total $600, flights $400, hotel $200"]
+    assert daily_prices(first) == ["January 5, 2027: total $600, flights $400, hotel $200"]
 
 
 async def test_days_without_a_price_are_not_counted(test_session, redis):  # noqa: F811
