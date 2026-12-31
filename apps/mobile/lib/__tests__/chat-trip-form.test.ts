@@ -52,7 +52,7 @@ test('keeps everything the user already told the assistant', () => {
       },
       TODAY,
     ),
-    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', stopsMode: 'nonstop', airlines: ['UA'], includeBasicFares: true, includeAgencyFares: false, hotelCity: 'Honolulu', rooms: { rooms: 1, adultsPerRoom: 2 }, minStarRating: '4', roomTypes: ['King'], views: ['Ocean'] },
+    { name: 'Hawaii', origin: 'SFO', destination: 'HNL', departDate: '2027-06-10', returnDate: '2027-06-14', adults: '2', roundTrip: false, cabin: 'business', stopsMode: 'nonstop', airlines: ['UA'], includeBasicFares: true, includeAgencyFares: false, hotelCity: 'Honolulu', hotelStay: null, rooms: { rooms: 1, adultsPerRoom: 2 }, minStarRating: '4', roomTypes: ['King'], views: ['Ocean'] },
   );
 });
 
@@ -123,7 +123,6 @@ test('a refused trip refills its form with what the user sent', () => {
     includeBasicFares: false,
     includeAgencyFares: true,
     hotelCity: 'Waikiki',
-    hotelStay: null,
     hotelStay: { checkIn: '2027-06-10', checkOut: '2027-06-13' },
     rooms: { rooms: 2, adultsPerRoom: 1 },
     minStarRating: '3',
