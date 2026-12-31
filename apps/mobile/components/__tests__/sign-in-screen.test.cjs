@@ -1,6 +1,6 @@
 /**
- * "Create a new account?" on iPhone: the real sign-in screen over the real
- * AuthProvider, with Apple's sheet, Google's page and the server faked.
+ * A first sign-in on iPhone: the real sign-in screen over the real AuthProvider, with
+ * Apple's sheet, Google's page and the server faked.
  */
 require('./_setup-rn-mocks.cjs');
 const Module = require('module');
@@ -30,7 +30,6 @@ Module._load = function patched(request, ...rest) {
   return STUBS[request] ?? load.call(this, request, ...rest);
 };
 
-const { AccessibilityInfo } = require('react-native');
 const { AuthProvider, useAuth } = require('../../lib/auth/index.tsx');
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const SignInScreen = require('../../app/(auth)/sign-in.tsx').default;
@@ -54,16 +53,11 @@ const press = (id) => settle(() => button(id).props.onPress());
 beforeEach(async () => {
   storage.clear();
   sent = [];
-  AccessibilityInfo.announcements.length = 0;
   process.env.EXPO_PUBLIC_API_URL = 'https://api.test';
   answers = {
     '/v1/auth/options': [200, { apple: true }],
-    '/v1/auth/apple/mobile-token': [
-      409,
-      { type: 'https://x/problems/no-account-yet', ticket: 'ticket', provider: 'apple', email: null },
-    ],
+    '/v1/auth/apple/mobile-token': [200, session],
     '/v1/auth/mobile-token': [200, session],
-    '/v1/auth/new-account/mobile': [200, session],
   };
   globalThis.fetch = async (url, init = {}) => {
     const path = new URL(String(url)).pathname;
@@ -78,42 +72,33 @@ beforeEach(async () => {
   await settle(() => {
     screen = TestRenderer.create(h(ThemeProvider, null, h(AuthProvider, null, h(SignInScreen), h(Grab))));
   });
-  await press('sign-in-apple-button');
 });
 afterEach(() => {
   TestRenderer.act(() => screen.unmount());
   globalThis.fetch = realFetch;
 });
 
-it('asks before making an account, and says so to VoiceOver', async () => {
-  assert.equal(auth.user, null);
-  assert.ok(button('new-account-create'));
-  assert.match(AccessibilityInfo.announcements[0], /^Create a new account\? No account uses this Apple sign-in yet\..*sign in the way you did the first time/);
-  await press('new-account-back');
-  assert.equal(button('new-account-create'), undefined);
-});
-
-it('creates the account when told to', async () => {
-  await press('new-account-create');
-  assert.deepEqual(sent.at(-1), ['/v1/auth/new-account/mobile', { ticket: 'ticket' }]);
+it('goes straight into the app, with no question', async () => {
+  await press('sign-in-apple-button');
+  assert.deepEqual(sent, [['/v1/auth/apple/mobile-token', { code: 'code' }]]);
   assert.equal(auth.user.id, 'u1');
 });
 
-it('goes back to the buttons once the question is too old', async () => {
-  answers['/v1/auth/new-account/mobile'] = [401, {}];
-  await press('new-account-create');
+it('says why a sign-in was refused, and keeps the buttons', async () => {
+  answers['/v1/auth/apple/mobile-token'] = [403, { detail: 'access_denied' }];
+  await press('sign-in-apple-button');
   assert.equal(auth.user, null);
+  assert.match(auth.error, /isn't on the allowlist/);
   assert.ok(button('sign-in-apple-button'));
 });
 
-it('links the terms and privacy policy before anything is stored, asked or not', async () => {
+it('links the terms and privacy policy before anything is stored', async () => {
   const RN = require('react-native');
   const before = RN.Linking;
   const opened = [];
   RN.Linking = { ...before, openURL: async (url) => void opened.push(url) };
   try {
     await press('sign-in-privacy');
-    await press('new-account-back');
     await press('sign-in-terms');
   } finally {
     RN.Linking = before;

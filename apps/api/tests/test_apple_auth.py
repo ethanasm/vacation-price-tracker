@@ -213,7 +213,7 @@ async def test_an_account_with_both_sign_ins_opens_with_either(web, apple, test_
 
 def _marks(caplog) -> dict[tuple[str, str | None], bool | None]:
     """Each finished sign-in's log line, and its ``free`` mark."""
-    lines = [r for r in caplog.records if getattr(r, "event", "").endswith((".success", ".new_account"))]
+    lines = [r for r in caplog.records if getattr(r, "event", "").endswith(".success")]
     assert not any("@" in str(vars(line)) for line in lines)
     return {(line.event, getattr(line, "provider", None)): getattr(line, "free", None) for line in lines}
 
@@ -257,33 +257,31 @@ async def test_a_new_test_account_is_marked_and_still_has_to_pay(web, apple, tes
     monkeypatch.setattr(settings, "test_account_emails", listed)
     caplog.set_level("INFO")
     apple.claims |= {"email": "me@example.com"}
-    ticket = web.post("/v1/auth/apple/mobile-token", json={"code": "c"}).json()["ticket"]
-    assert web.post("/v1/auth/new-account/mobile", json={"ticket": ticket}).status_code == 200
-    assert _marks(caplog) == {("auth.new_account", "apple"): mark}
+    assert web.post("/v1/auth/apple/mobile-token", json={"code": "c"}).status_code == 200
+    assert _marks(caplog) == {("auth.mobile.success", "apple"): mark}
     user = (await test_session.execute(select(User))).scalar_one()
     assert (await accounts.load_account(test_session, user.id)).state == "new"
 
 
 @pytest.mark.asyncio
-async def test_signing_in_never_connects_the_sign_in_that_was_asked_about(web, apple, test_session, monkeypatch):
+async def test_a_hidden_apple_address_makes_its_own_account(web, apple, test_session, monkeypatch):
     user = await _user(test_session, google_sub="g-1")
-    assert _web_apple(web, apple).headers["location"].endswith("/new-account")
+    assert _web_apple(web, apple).headers["location"].endswith("/trips")
     _google(monkeypatch, "g-1", "me@example.com")
-    web.get("/v1/auth/google/start?join=true&connect=true", follow_redirects=False)
     assert web.get("/v1/auth/google/callback", follow_redirects=False).headers["location"].endswith("/trips")
     await test_session.refresh(user)
     assert user.apple_sub is None
-    # And the question is closed.
-    assert web.get("/v1/auth/new-account").status_code == 404
+    assert await _users(test_session) == 2
 
 
 @pytest.mark.asyncio
 async def test_an_unverified_email_opens_nothing(web, apple, test_session):
     await _user(test_session, google_sub="g-1")
     apple.claims |= {"email": "me@example.com", "email_verified": False}
-    assert _web_apple(web, apple).headers["location"].endswith("/new-account")
-    with pytest.raises(sign_in.SignInRefused):
-        await sign_in.sign_in(test_session, sign_in.Identity("apple", "apple-1", "me@example.com", False), create=True)
+    refused = _web_apple(web, apple)
+    assert "/access-denied" in refused.headers["location"]
+    assert CookieNames.ACCESS_TOKEN not in refused.headers.get("set-cookie", "")
+    assert await _users(test_session) == 1
 
 
 @pytest.mark.asyncio
@@ -300,10 +298,10 @@ async def test_an_email_that_never_pays_must_be_proven(test_session, monkeypatch
     monkeypatch.setattr(settings, "free_access_emails", email)
     identity = sign_in.Identity(provider, "sub-1", email, True, google_hosted=hosted)
     if comes_in:
-        assert (await sign_in.sign_in(test_session, identity, create=True)).email == email
+        assert (await sign_in.sign_in(test_session, identity)).email == email
     else:
         with pytest.raises(sign_in.SignInRefused, match="denied"):
-            await sign_in.sign_in(test_session, identity, create=True)
+            await sign_in.sign_in(test_session, identity)
 
 
 @pytest.mark.asyncio
@@ -347,48 +345,65 @@ async def test_an_identity_that_does_not_fit_is_refused(apple, claims):
         await apple_auth.exchange_code("c", client_id="client", nonce="mine")
 
 
-# --- "Create a new account?" -----------------------------------------------------------
+# --- First sign-ins --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_a_new_person_is_asked_and_can_create_the_account(web, apple, test_session, csrf_headers, csrf_token):
-    asked = _web_apple(web, apple)
-    assert asked.headers["location"].endswith("/new-account")
-    assert await _users(test_session) == 0
-    assert web.get("/v1/auth/new-account").json() == {"provider": "apple", "email": None}
-
-    web.cookies.set(CookieNames.CSRF_TOKEN, csrf_token)
-    created = web.post("/v1/auth/new-account", headers=csrf_headers)
-    assert created.status_code == 204
-    assert CookieNames.ACCESS_TOKEN in created.headers["set-cookie"]
-    user = (await test_session.execute(select(User))).scalar_one()
-    assert (user.apple_sub, user.google_sub, user.email) == ("apple-1", None, HIDDEN)
-    assert user.apple_tokens
-    assert web.get("/v1/auth/new-account").status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_someone_is_asked_before_the_sign_up_limits_refuse_them(
-    web, apple, test_session, monkeypatch, csrf_headers, csrf_token
+@pytest.mark.parametrize("provider", ["apple", "google"])
+async def test_a_first_sign_in_on_the_website_makes_the_account_and_carries_on(
+    web, apple, test_session, monkeypatch, provider
 ):
-    """An owner on the list, behind Apple's hidden address, can still say who they are."""
-    monkeypatch.setattr(settings, "auth_allowed_emails", "me@example.com")
-    monkeypatch.setattr(settings, "max_users", 1)
-    await _user(test_session, google_sub="g-1")
-    assert _web_apple(web, apple).headers["location"].endswith("/new-account")
-    web.cookies.set(CookieNames.CSRF_TOKEN, csrf_token)
-    refused = web.post("/v1/auth/new-account", headers=csrf_headers)
-    assert (refused.status_code, refused.json()["detail"]) == (403, "access_denied")
-    assert await _users(test_session) == 1
+    if provider == "apple":
+        response = _web_apple(web, apple)
+    else:
+        _google(monkeypatch, "g-1", "new@gmail.com")
+        response = web.get("/v1/auth/google/callback", follow_redirects=False)
+    assert response.headers["location"].endswith("/trips")
+    assert CookieNames.ACCESS_TOKEN in response.headers["set-cookie"]
+    user = (await test_session.execute(select(User))).scalar_one()
+    if provider == "apple":
+        assert (user.apple_sub, user.google_sub, user.email) == ("apple-1", None, HIDDEN)
+        assert user.apple_tokens
+    else:
+        assert (user.apple_sub, user.google_sub, user.email) == (None, "g-1", "new@gmail.com")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["apple", "google"])
+@pytest.mark.parametrize("surface", ["web", "app"])
+@pytest.mark.parametrize("closed", ["allowlist", "blocked", "full"])
+async def test_a_first_sign_in_that_may_not_come_in_makes_no_account(
+    web, apple, test_session, monkeypatch, provider, surface, closed
+):
+    email = "stranger@gmail.com"
+    apple.claims |= {"email": email}
+    _google(monkeypatch, "g-9", email)
+    if closed == "allowlist":
+        monkeypatch.setattr(settings, "auth_allowed_emails", "me@example.com")
+    elif closed == "blocked":
+        monkeypatch.setattr(settings, "auth_blocked_emails", email)
+    else:
+        monkeypatch.setattr(settings, "max_users", 0)
+    if surface == "web":
+        if provider == "apple":
+            response = _web_apple(web, apple)
+        else:
+            response = web.get("/v1/auth/google/callback", follow_redirects=False)
+        assert response.headers["location"].endswith("/access-denied" + ("?reason=full" if closed == "full" else ""))
+        assert CookieNames.ACCESS_TOKEN not in response.headers.get("set-cookie", "")
+    else:
+        path, body = ("apple/mobile-token", {"code": "c"}) if provider == "apple" else ("mobile-token", {"id_token": "t"})
+        response = web.post(f"/v1/auth/{path}", json=body)
+        detail = "signups_full" if closed == "full" else "access_denied"
+        assert (response.status_code, response.json()["detail"]) == (403, detail)
+    assert await _users(test_session) == 0
 
 
 @pytest.mark.asyncio
 async def test_a_known_person_needs_no_email_from_apple(web, apple, test_session):
     apple.claims = {"sub": "apple-1"}
-    ticket = _web_apple(web, apple)
-    assert ticket.headers["location"].endswith("/new-account")
-    with pytest.raises(sign_in.SignInRefused):
-        await sign_in.sign_in(test_session, sign_in.Identity("apple", "apple-1", "", None), create=True)
+    assert _web_apple(web, apple).headers["location"].endswith("/access-denied")
+    assert await _users(test_session) == 0
     await _user(test_session, apple_sub="apple-1")
     assert _web_apple(web, apple).headers["location"].endswith("/trips")
 
@@ -405,48 +420,38 @@ async def test_two_sign_ins_at_once_make_one_account(apple, test_session, monkey
         return None if len(asked) == 1 else await by_sub(db, who)
 
     monkeypatch.setattr(sign_in, "_by_sub", not_yet)
-    assert (await sign_in.sign_in(test_session, replace(identity, email="x@example.com"), create=True)).id == first_id
+    assert (await sign_in.sign_in(test_session, replace(identity, email="x@example.com"))).id == first_id
     asked.clear()
     with pytest.raises(sign_in.SignInRefused):
-        await sign_in.sign_in(test_session, replace(identity, email="me@example.com"), create=True)
+        await sign_in.sign_in(test_session, replace(identity, email="me@example.com"))
     asked.clear()
     # An address nobody checked, which an account already has.
     with pytest.raises(sign_in.SignInRefused):
-        await sign_in.sign_in(test_session, sign_in.Identity("google", "g-9", "me@example.com", None), create=True)
-
-
-def test_a_changed_or_old_ticket_opens_nothing(monkeypatch):
-    ticket = sign_in.ticket_for(sign_in.Identity("google", "g", "a@example.com", True))
-    assert sign_in.open_ticket(ticket).sub == "g"
-    assert sign_in.open_ticket(ticket[:-6] + "AAAA==") is None
-    monkeypatch.setattr(sign_in, "TICKET_SECONDS", -1)
-    assert sign_in.open_ticket(ticket) is None
+        await sign_in.sign_in(test_session, sign_in.Identity("google", "g-9", "me@example.com", None))
 
 
 # --- iPhone app ------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_the_app_asks_then_creates_the_account(client, apple, test_session):
-    asked = client.post("/v1/auth/apple/mobile-token", json={"code": "c"})
-    assert asked.status_code == 409
-    assert asked.json()["type"].endswith("/no-account-yet")
-    assert (asked.json()["provider"], asked.json()["email"]) == ("apple", None)
-    assert apple.asked[0][1]["client_id"] == settings.apple_app_client_id
-
-    created = client.post("/v1/auth/new-account/mobile", json={"ticket": asked.json()["ticket"]})
+async def test_a_first_apple_sign_in_in_the_app_makes_the_account(client, apple, test_session):
+    created = client.post("/v1/auth/apple/mobile-token", json={"code": "c"})
+    assert created.status_code == 200
     assert created.json()["user"]["sign_in_methods"] == ["apple"]
+    assert apple.asked[0][1]["client_id"] == settings.apple_app_client_id
     again = client.post("/v1/auth/apple/mobile-token", json={"code": "c"})
     assert again.json()["user"]["id"] == created.json()["user"]["id"]
-    assert client.post("/v1/auth/new-account/mobile", json={"ticket": "old"}).status_code == 401
+    assert await _users(test_session) == 1
 
 
 @pytest.mark.asyncio
-async def test_only_an_app_that_can_ask_is_told_to(client, apple, test_session, monkeypatch):
+@pytest.mark.parametrize("extra", [{}, {"ask_new": True}])
+async def test_a_first_google_sign_in_in_the_app_makes_the_account(client, apple, test_session, monkeypatch, extra):
+    """0.9.0 and 0.10.0 send ``ask_new``: they get their session too, never the old question."""
     _google(monkeypatch, "g-1", "new@example.com")
-    asked = client.post("/v1/auth/mobile-token", json={"id_token": "t", "ask_new": True})
-    assert (asked.status_code, asked.json()["email"]) == (409, "new@example.com")
-    assert client.post("/v1/auth/mobile-token", json={"id_token": "t"}).status_code == 200
+    created = client.post("/v1/auth/mobile-token", json={"id_token": "t"} | extra)
+    assert (created.status_code, created.json()["user"]["email"]) == (200, "new@example.com")
+    assert await _users(test_session) == 1
 
 
 @pytest.mark.asyncio
@@ -457,8 +462,7 @@ async def test_the_app_hears_what_went_wrong(client, apple, test_session, monkey
     assert client.post("/v1/auth/apple/mobile-token", json={"code": "c"}).status_code == 500
     apple.answer = None
     monkeypatch.setattr(settings, "max_users", 0)
-    asked = client.post("/v1/auth/apple/mobile-token", json={"code": "c"}).json()
-    full = client.post("/v1/auth/new-account/mobile", json={"ticket": asked["ticket"]})
+    full = client.post("/v1/auth/apple/mobile-token", json={"code": "c"})
     assert (full.status_code, full.json()["detail"]) == (403, "signups_full")
 
 

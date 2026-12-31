@@ -24,11 +24,11 @@ def seal(purpose: str, value: dict[str, Any]) -> str:
     return _box(purpose).encrypt(json.dumps(value).encode()).decode()
 
 
-def unseal(purpose: str, sealed: str | None, *, max_age: int | None = None) -> dict[str, Any] | None:
-    """The value, or None when it was changed, is older than ``max_age`` seconds, or the key changed."""
+def unseal(purpose: str, sealed: str | None) -> dict[str, Any] | None:
+    """The value, or None when it was changed or the key changed."""
     if not sealed:
         return None
     try:
-        return json.loads(_box(purpose).decrypt(sealed.encode(), ttl=max_age))
+        return json.loads(_box(purpose).decrypt(sealed.encode()))
     except (InvalidToken, ValueError):
         return None

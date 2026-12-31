@@ -6,8 +6,6 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { API_URL, describeGoogleOAuthMisconfiguration, GOOGLE_OAUTH_CLIENT_ID_ANDROID, GOOGLE_OAUTH_CLIENT_ID_IOS, GOOGLE_OAUTH_CLIENT_ID_WEB } from '@/lib/env';
 import {
-  NoAccountYet,
-  createAccount as requestNewAccount,
   describeSignInError,
   exchangeAppleCodeForSession,
   exchangeGoogleIdTokenForSession,
@@ -44,11 +42,7 @@ export interface AuthContextValue {
   /** Whether this server lets App Review in with a username and password. */
   reviewAvailable: boolean;
   signInForReview: (username: string, password: string) => Promise<void>;
-  /** The sign-in that no account uses, while the person is asked about it. */
-  asking: NoAccountYet | null;
-  /** Answer it with a new account. */
-  createAccount: () => Promise<void>;
-  dismissAsking: () => void;
+  clearError: () => void;
   signOut: () => Promise<void>;
   refresh: () => Promise<boolean>;
 }
@@ -64,9 +58,7 @@ const AuthContext = React.createContext<AuthContextValue>({
   signIn: async () => undefined,
   reviewAvailable: false,
   signInForReview: async () => undefined,
-  asking: null,
-  createAccount: async () => undefined,
-  dismissAsking: () => undefined,
+  clearError: () => undefined,
   signOut: async () => undefined,
   refresh: async () => false,
 });
@@ -92,7 +84,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSigningIn, setIsSigningIn] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [asking, setAsking] = React.useState<NoAccountYet | null>(null);
   const [appleAvailable, setAppleAvailable] = React.useState(false);
   const [reviewAvailable, setReviewAvailable] = React.useState(false);
 
@@ -209,7 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     [getGoogleIdToken],
   );
 
-  /** Runs one attempt: null means the person closed the sheet, and an unknown sign-in is asked about. */
+  /** Runs one attempt: null means the person closed the sheet. */
   const attempt = React.useCallback(
     async (open: () => Promise<SessionData | null>) => {
       setError(null);
@@ -218,14 +209,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
         const session = await open();
         if (!session) return;
         await persist(session);
-        setAsking(null);
       } catch (err) {
-        if (err instanceof NoAccountYet) {
-          setAsking(err);
-          return;
-        }
-        // The question can't be answered any more: back to the buttons.
-        if (err instanceof Error && err.message === 'sign_in_expired') setAsking(null);
         setError(describeSignInError(err));
       } finally {
         setIsSigningIn(false);
@@ -278,15 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     [attempt],
   );
 
-  const createAccount = React.useCallback(async () => {
-    if (!asking) return;
-    await attempt(() => requestNewAccount({ ticket: asking.ticket, apiUrl: API_URL }));
-  }, [asking, attempt]);
-
-  const dismissAsking = React.useCallback(() => {
-    setAsking(null);
-    setError(null);
-  }, []);
+  const clearError = React.useCallback(() => setError(null), []);
 
   const signOut = React.useCallback(async () => {
     setSession(null);
@@ -330,9 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       signIn,
       reviewAvailable,
       signInForReview,
-      asking,
-      createAccount,
-      dismissAsking,
+      clearError,
       signOut,
       refresh,
     }),
@@ -347,9 +321,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       signIn,
       reviewAvailable,
       signInForReview,
-      asking,
-      createAccount,
-      dismissAsking,
+      clearError,
       signOut,
       refresh,
     ],

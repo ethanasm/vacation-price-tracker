@@ -19,7 +19,6 @@ export type CurrentUserResponse = components["schemas"]["CurrentUserResponse"];
 
 // Sign-in
 export type SignInOptions = components["schemas"]["SignInOptions"];
-export type NewAccountInfo = components["schemas"]["NewAccountInfo"];
 
 // Feature flags (admin users)
 export type FeatureFlagItem = components["schemas"]["FeatureFlagItem"];

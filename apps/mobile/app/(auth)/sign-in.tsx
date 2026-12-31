@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
 import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
@@ -11,35 +11,23 @@ import { useAuth, type SignInProvider } from '@/lib/auth';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { ReviewSignInForm } from '@/components/review-sign-in';
-import { PROVIDER_MARKS, PROVIDER_NAMES } from '@/components/provider-marks';
+import { PROVIDER_MARKS } from '@/components/provider-marks';
 
 /** Headline size per width class (wf.css `.signin h1`: 44, 64, 80). */
 const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as const;
 
 const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-deletion');
 
-/** Asked when no account uses this sign-in, so nobody ends up with two by accident. Web twin: /new-account. */
-function newAccountText(provider: SignInProvider, email: string | null): string {
-  return `No account uses ${email ?? `this ${PROVIDER_NAMES[provider]} sign-in`} yet. If you already have an account, go back and sign in the way you did the first time.`;
-}
-
 export default function SignInScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const { signIn, isSigningIn, error, appleAvailable, reviewAvailable, asking, createAccount, dismissAsking } = useAuth();
+  const { signIn, isSigningIn, error, appleAvailable, reviewAvailable, clearError } = useAuth();
   const [reviewing, setReviewing] = React.useState(false);
   // Which button shows the spinner.
-  const [pressed, setPressed] = React.useState<SignInProvider | 'create'>('google');
-  const press = (button: SignInProvider | 'create', action: () => Promise<void>): Promise<void> => {
+  const [pressed, setPressed] = React.useState<SignInProvider>('google');
+  const press = (button: SignInProvider, action: () => Promise<void>): Promise<void> => {
     setPressed(button);
     return action();
   };
-  // The card's words change in place, which VoiceOver doesn't notice.
-  React.useEffect(() => {
-    if (!asking || Platform.OS !== 'ios') return;
-    AccessibilityInfo.announceForAccessibility(
-      `Create a new account? ${newAccountText(asking.provider, asking.email)}`,
-    );
-  }, [asking]);
   const c = tokens.color;
   const note = { color: c.signMuted, fontFamily: tokens.font[500], fontSize: 13, lineHeight: 18 };
   const split = widthClass === 'expanded' || widthClass === 'wide';
@@ -101,14 +89,12 @@ export default function SignInScreen(): React.JSX.Element {
             ]}
           >
             <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 22 }}>
-              {asking ? 'Create a new account?' : reviewing ? 'App Review sign-in' : 'Ready to get started?'}
+              {reviewing ? 'App Review sign-in' : 'Ready to get started?'}
             </Text>
             <Text style={{ color: c.signMuted, fontFamily: tokens.font[500], fontSize: 15, lineHeight: 21, marginTop: 4, marginBottom: 16 }}>
-              {asking
-                ? newAccountText(asking.provider, asking.email)
-                : reviewing
-                  ? 'For Apple’s reviewers. Everyone else signs in with Google or Apple.'
-                  : 'Sign in to create your first trip and start tracking prices.'}
+              {reviewing
+                ? 'For Apple’s reviewers. Everyone else signs in with Google or Apple.'
+                : 'Sign in to create your first trip and start tracking prices.'}
             </Text>
             {error ? (
               <View
@@ -120,21 +106,10 @@ export default function SignInScreen(): React.JSX.Element {
               </View>
             ) : null}
             <View style={styles.buttons}>
-              {asking ? (
-                <>
-                  <Button
-                    label="Create a new account"
-                    onPress={() => void press('create', createAccount)}
-                    loading={isSigningIn && pressed === 'create'}
-                    disabled={isSigningIn}
-                    testID="new-account-create"
-                  />
-                  <Button label="Back to sign in" variant="quiet" onPress={dismissAsking} disabled={isSigningIn} testID="new-account-back" />
-                </>
-              ) : reviewing ? (
+              {reviewing ? (
                 <ReviewSignInForm
                   onBack={() => {
-                    dismissAsking();
+                    clearError();
                     setReviewing(false);
                   }}
                 />
@@ -165,7 +140,7 @@ export default function SignInScreen(): React.JSX.Element {
                       label="App Review sign-in"
                       variant="quiet"
                       onPress={() => {
-                        dismissAsking();
+                        clearError();
                         setReviewing(true);
                       }}
                       disabled={isSigningIn}
@@ -175,9 +150,9 @@ export default function SignInScreen(): React.JSX.Element {
                 </>
               )}
             </View>
-            {asking || reviewing ? null : <Text style={[note, { marginTop: 12 }]}>We never store passwords.</Text>}
+            {reviewing ? null : <Text style={[note, { marginTop: 12 }]}>We never store passwords.</Text>}
             {/* Web twin: SignUpTerms. */}
-            <Text style={[note, { marginTop: asking || reviewing ? 12 : 4 }]}>
+            <Text style={[note, { marginTop: reviewing ? 12 : 4 }]}>
               By continuing you agree to the terms. The privacy policy says what we store and why.
             </Text>
             <View style={styles.legal}>
