@@ -77,6 +77,19 @@ describe('KeyboardScrollView', () => {
     assert.equal(scrolls.length, 3);
   });
 
+  it('scrolls once for a box inside a group, by the group', () => {
+    let tree;
+    TestRenderer.act(() => {
+      tree = TestRenderer.create(
+        h(KeyboardScrollView, null, h(KeepAboveKeyboard, { testID: 'group' }, h(KeepAboveKeyboard, { testID: 'field' }))),
+        { createNodeMock: (el) => (el.props.testID === 'field' ? at(400, 50) : nodes[el.type]) },
+      );
+    });
+    keyboard = { screenY: 440, height: 404 };
+    for (const view of tree.root.findAllByType('rn-view')) view.props.onFocus();
+    assert.deepEqual(scrolls, [{ y: 300 + 172, animated: true }]);
+  });
+
   it('leaves the page alone for a box nobody is typing in, and on Android', () => {
     const tree = render();
     openKeyboard();

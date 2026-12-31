@@ -77,9 +77,10 @@ export function KeyboardScrollView({
 
 /**
  * Wraps a typing box with what must stay in view while typing in it, such as
- * its button or its list of matches. KeyboardScrollView alone shows only the box.
+ * its button or its list of matches. Every FormField is one; inside another, only
+ * the outer one scrolls.
  */
-export function KeepAboveKeyboard(props: ViewProps): React.JSX.Element {
+export function KeepAboveKeyboard({ children, ...props }: ViewProps): React.JSX.Element {
   const reveal = React.useContext(RevealContext);
   const box = React.useRef<React.ComponentRef<typeof View>>(null);
   const focused = React.useRef(false);
@@ -112,6 +113,8 @@ export function KeepAboveKeyboard(props: ViewProps): React.JSX.Element {
       }}
       // Matches or an error appeared under the box.
       onLayout={showIfOpen}
-    />
+    >
+      <RevealContext.Provider value={null}>{children}</RevealContext.Provider>
+    </View>
   );
 }
