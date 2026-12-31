@@ -82,6 +82,8 @@ const AccessibilityInfo = {
 const Keyboard = {
   addListener: () => ({ remove() {} }),
   dismiss() {},
+  isVisible: () => false,
+  metrics: () => undefined,
 };
 
 // Alerts land here so a test can assert on them.
@@ -114,6 +116,7 @@ const Animated = {
   started: [],
   Value: AnimatedValue,
   View: host('rn-animated-view'),
+  ScrollView,
   timing(value, config) {
     return {
       start() {

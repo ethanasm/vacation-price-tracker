@@ -9,6 +9,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { useSheetTop } from '@/components/keyboard-scroll';
 import { Assistant } from '@/components/chat/assistant';
 import { SignBand } from '@/components/aurora/sign-band';
 import { useApiClient } from '@/lib/api/provider';
@@ -23,6 +24,7 @@ export default function TripChatScreen(): React.JSX.Element {
   const api = useApiClient();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { sheetTop, onLayout } = useSheetTop();
   // The trip page's query: its name is already there.
   const { user, isLoading: signInLoading } = useAuth();
   const { data } = useQuery({
@@ -31,13 +33,13 @@ export default function TripChatScreen(): React.JSX.Element {
     enabled: !signInLoading && user !== null,
   });
   return (
-    <View style={[styles.fill, { backgroundColor: tokens.color.bg, paddingBottom: insets.bottom }]}>
+    <View onLayout={onLayout} style={[styles.fill, { backgroundColor: tokens.color.bg, paddingBottom: insets.bottom }]}>
       <SignBand
         title="Assistant"
         subtitle={data ? `About ${data.trip.name}` : ' '}
         back={{ label: 'Close', icon: X, testID: 'trip-chat-close', onPress: () => router.back() }}
       />
-      <Assistant tripId={id} question={tripQuestion(q)} onTripDeleted={() => router.dismissAll()} />
+      <Assistant tripId={id} question={tripQuestion(q)} sheetTop={sheetTop} onTripDeleted={() => router.dismissAll()} />
     </View>
   );
 }

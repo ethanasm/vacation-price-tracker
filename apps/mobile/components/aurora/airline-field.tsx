@@ -4,6 +4,7 @@ import { useTheme } from '@/lib/theme';
 import { AIRLINE_NOT_FOUND, airlineCode, searchAirlines } from '@/lib/airlines';
 import { airlineName } from '@/lib/aurora';
 import { X } from '@/lib/icons';
+import { KeepAboveKeyboard } from '../keyboard-scroll';
 import { FormField } from './form-field';
 
 /**
@@ -50,7 +51,7 @@ export function AirlineField({
   }
 
   return (
-    <View>
+    <KeepAboveKeyboard>
       <FormField
         label="Airlines"
         value={text}
@@ -108,7 +109,7 @@ export function AirlineField({
       <Text style={[styles.hint, { color: c.muted, fontFamily: tokens.font[500] }]}>
         Leave blank for any airline. With airlines here, only flights on them are priced.
       </Text>
-    </View>
+    </KeepAboveKeyboard>
   );
 }
 
