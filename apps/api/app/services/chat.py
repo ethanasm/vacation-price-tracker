@@ -621,7 +621,7 @@ async def process_chat_with_tools(
         )
 
         if not await _still_allowed(db, user_id):
-            yield ChatChunk.error_chunk(AiPermissionNeeded.detail)
+            yield ChatChunk.error_chunk(AiPermissionNeeded.detail, code="ai_permission_needed")
             return
 
         try:

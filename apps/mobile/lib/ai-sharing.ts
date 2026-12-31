@@ -30,3 +30,6 @@ export const AI_SHARING = {
 
 /** The end of the API's problem type when the assistant is used without a yes. */
 export const AI_PERMISSION_NEEDED = 'ai-permission-needed';
+
+/** The `code` on a chat stream's error chunk when AI was turned off while the reply was being written. */
+export const AI_TURNED_OFF_CODE = 'ai_permission_needed';

@@ -37,6 +37,8 @@ export function AiPermission({
       setReconsidering(false);
     } catch {
       toast.error(AI_SHARING.saveFailed, { description: "Please try again." });
+      // Turning the pressed button off while saving took focus out of the panel.
+      regionRef.current?.focus();
     } finally {
       setSaving(false);
     }

@@ -102,8 +102,26 @@ describe("asking before anything goes to the AI companies", () => {
     show(QUESTION);
     await press(AI_SHARING.allow);
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(AI_SHARING.saveFailed, expect.anything()));
-    expect(screen.getByTestId("ai-permission")).toBeInTheDocument();
+    expect(screen.getByTestId("ai-permission")).toHaveFocus();
     expect(sent()).toHaveLength(0);
+  });
+
+  it("asks again when AI was turned off while a reply was being written", async () => {
+    saved = true;
+    const lines = [
+      { type: "tool_call", tool_call: { id: "c1", name: "list_trips", arguments: "{}" } },
+      { type: "error", error: "The assistant is off.", code: "ai_permission_needed" },
+    ].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`);
+    const read = jest
+      .fn()
+      .mockResolvedValueOnce({ done: false, value: new TextEncoder().encode(lines.join("")) })
+      .mockResolvedValue({ done: true });
+    chatAnswer = { ok: true, status: 200, body: { getReader: () => ({ read, releaseLock: jest.fn(), cancel: jest.fn() }) } };
+    show();
+    await screen.findByRole("textbox");
+    saved = false;
+    await press("Should I book now?");
+    expect(await screen.findByText(AI_SHARING.offTitle)).toBeInTheDocument();
   });
 
   it("asks again when the server refuses because it was turned off somewhere else", async () => {

@@ -52,5 +52,5 @@ async def test_turning_ai_off_mid_reply_sends_nothing_more(test_session, monkeyp
 
     assert calls == 1
     title.assert_not_awaited()
-    errors = [chunk.error for chunk in chunks if chunk.error]
-    assert errors == ([AiPermissionNeeded.detail] if off_during == "tool" else [])
+    errors = [(chunk.error, chunk.code) for chunk in chunks if chunk.error]
+    assert errors == ([(AiPermissionNeeded.detail, "ai_permission_needed")] if off_during == "tool" else [])

@@ -179,6 +179,20 @@ it('asks again when the server refuses because it was turned off somewhere else'
   assert.ok(texts(r).includes(AI_SHARING.offTitle));
 });
 
+it('asks again when AI was turned off while a reply was being written', async () => {
+  router.params = { id: 't1', q: 'Should I book now?' };
+  api.sendChatMessage = async () => {
+    me = { ...me, ai_sharing_allowed: false };
+    const chunks = [
+      { type: 'tool_call', tool_call: { name: 'list_trips' } },
+      { type: 'error', error: 'The assistant is off.', code: 'ai_permission_needed' },
+    ];
+    return { body: null, text: async () => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') };
+  };
+  const r = await mount();
+  assert.ok(texts(r).includes(AI_SHARING.offTitle));
+});
+
 it('offers another try when the answer could not be read', async () => {
   api.getMe = async () => { throw new Error('offline'); };
   const r = await mount();

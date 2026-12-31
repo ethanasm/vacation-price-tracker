@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, Send } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
-import { AI_PERMISSION_NEEDED } from '@/lib/ai-sharing';
+import { AI_PERMISSION_NEEDED, AI_TURNED_OFF_CODE } from '@/lib/ai-sharing';
 import { isProblem } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import type { TripCreate } from '@/lib/api/client';
@@ -204,7 +204,11 @@ function Conversation({
         // notice), or an ordinary failure (the server's sentence, when nothing
         // else was said).
         const streamLimit = state.error ? dailyLimitFromError(errorFromChunk(state.error)) : null;
-        if (streamLimit) {
+        if (state.error?.code === AI_TURNED_OFF_CODE) {
+          // Turned off while this was being written: read the answer again, so this screen asks.
+          void queryClient.invalidateQueries({ queryKey: ['me'] });
+          dropEmptyReply();
+        } else if (streamLimit) {
           limitReached(streamLimit);
         } else if (state.form && threadIdRef.current) {
           // The form is the reply.

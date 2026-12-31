@@ -14,7 +14,7 @@ import type {
   UseChatOptions,
   UseChatReturn,
 } from "../lib/chat-types";
-import { AI_PERMISSION_NEEDED } from "../lib/ai-sharing";
+import { AI_PERMISSION_NEEDED, AI_TURNED_OFF_CODE } from "../lib/ai-sharing";
 import { AI_PERMISSION_EVENT, fetchWithAuth } from "../lib/api";
 import {
   dailyLimitFromError,
@@ -271,8 +271,14 @@ function processChunk(
       }
       break;
     case "error":
+      noteAiTurnedOff(chunk);
       throw errorFromChunk(chunk);
   }
+}
+
+/** AI was turned off while the reply was being written: read the answer again, so the panel asks. */
+function noteAiTurnedOff(chunk: { code?: string | null }): void {
+  if (chunk.code === AI_TURNED_OFF_CODE) globalThis.dispatchEvent(new Event(AI_PERMISSION_EVENT));
 }
 
 /**
@@ -768,6 +774,7 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
             }
 
             case "error": {
+              noteAiTurnedOff(chunk);
               const chunkError = errorFromChunk(chunk);
               noteDailyLimit(chunkError);
               // The trip exists even when the reply about it broke off.

@@ -320,7 +320,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Turn off AI.</strong> Settings, then AI assistant. From then on nothing goes to
-          Groq or Langfuse. Your conversations stay in your account until you delete them, and the
+          Groq or Langfuse, except that a reply already being written finishes its current step. Your conversations stay in your account until you delete them, and the
           records in Langfuse go within about three weeks.
         </li>
         <li>
