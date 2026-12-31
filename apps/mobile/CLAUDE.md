@@ -203,7 +203,9 @@ screen opens with (its `back` slot takes a contract testID such as
 `settings-back` / `create-trip-close`); page gutters come from
 `lib/layout/page-gutter.ts`. `GlassSurface` (imported directly) draws iOS 26
 Liquid Glass on system chrome only: tab bar, New-trip button, the two sheets,
-the chat composer. New screens consume the tokens via `useTheme()` — never
+the chat composer. Every card that comes up from the bottom uses `BottomSheet`
+(`components/aurora/bottom-sheet.tsx`): a Modal that slides drags its scrim along as a
+dark block, and a test rejects one. New screens consume the tokens via `useTheme()` — never
 hard-code colors; `lib/__tests__/style-audit.test.ts` enforces this and fails
 on any finding (each occurrence reported with its line). `redesign-fixmes.json`
 must stay `[]`: the audit fails on any row.
