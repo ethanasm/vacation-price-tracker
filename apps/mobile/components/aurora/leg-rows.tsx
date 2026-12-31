@@ -1,7 +1,8 @@
 import React from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArrowRight, ChevronDown } from '@/lib/icons';
-import { useTheme } from '@/lib/theme';
+import { displayLineHeight, useTheme } from '@/lib/theme';
+import { useLargeText } from '@/lib/layout/text-size';
 import { airlineName, clockLabel, durationLabel, formatMoneyString } from '@/lib/aurora';
 import { formatShortDate } from '@/lib/pair-verdict';
 import {
@@ -199,6 +200,7 @@ export function LegRows({
   onRetry,
 }: Readonly<LegRowsProps>): React.JSX.Element {
   const { tokens } = useTheme();
+  const largeText = useLargeText();
   const c = tokens.color;
   const [openLegId, setOpenLegId] = React.useState<string | null>(null);
   // The one option showing its flights, as "<leg id>:<option key>". Options start collapsed.
@@ -420,19 +422,21 @@ export function LegRows({
                         const shownPrice = formatMoneyString(price);
                         return (
                           <View key={option.key} style={index > 0 ? { borderTopWidth: 2, borderTopColor: c.line } : null}>
-                          <View style={styles.optionRow}>
+                          <View style={[styles.optionRow, largeText ? styles.optionRowLarge : null]}>
                           <Pressable
                             testID={`leg-option-${leg.position}-${index}`}
                             accessibilityRole="radio"
                             accessibilityLabel={`${timesText(option) ?? option.label}, ${airline ? `${airline} ` : ''}${meta}, ${from ? 'from ' : ''}${shownPrice}`}
                             accessibilityState={{ checked: picked, disabled: busy }}
                             onPress={pick}
-                            style={styles.option}
+                            style={[styles.option, largeText ? styles.optionLarge : null]}
                           >
                             <OfferRadio selected={picked} />
-                            <View style={styles.optionLogo}>
-                              <Carriers codes={codes} size={32} />
-                            </View>
+                            {largeText ? null : (
+                              <View style={styles.optionLogo}>
+                                <Carriers codes={codes} size={32} />
+                              </View>
+                            )}
                             <View style={styles.flex}>
                               <View style={styles.optionTop}>
                                 <Text style={[styles.body, strong]}>
@@ -448,7 +452,7 @@ export function LegRows({
                               </Text>
                             </View>
                           </Pressable>
-                          <View style={styles.optionEnd}>
+                          <View style={[styles.optionEnd, largeText ? styles.optionEndLarge : null]}>
                             {from ? (
                               <Text accessible={false} importantForAccessibility="no" onPress={pick} style={[styles.small, muted]}>
                                 from
@@ -529,7 +533,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   main: { flex: 1, gap: 2 },
   codes: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  code: { fontSize: 22, lineHeight: 27, letterSpacing: -0.2 },
+  code: { fontSize: 22, lineHeight: displayLineHeight(22), letterSpacing: -0.2 },
   when: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   optionLogo: { width: 52 },
   ticket: { flexDirection: 'row', alignItems: 'baseline', gap: 16, paddingHorizontal: 2 },
@@ -546,9 +550,13 @@ const styles = StyleSheet.create({
   empty: { paddingVertical: 12 },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   optionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  // Accessibility text sizes: the price goes under the flight, which gets the whole width.
+  optionRowLarge: { flexDirection: 'column', alignItems: 'stretch', gap: 0 },
+  optionEndLarge: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingBottom: 12 },
   option: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, minHeight: 48 },
   optionEnd: { alignItems: 'flex-end' },
   flightsToggle: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center', marginRight: -5 },
+  optionLarge: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
   optionTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   // Under the logo: past the radio (22) and its gap (10). The flight numbers keep one column.
   flights: { gap: 4, paddingLeft: 32, paddingBottom: 12 },

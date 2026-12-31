@@ -13,6 +13,7 @@ import { resolveScheme, tokensFor, type ColorScheme, type Tokens } from './token
 export {
   lightTokens,
   darkTokens,
+  displayLineHeight,
   formatUsd,
   resolveScheme,
   tokensFor,

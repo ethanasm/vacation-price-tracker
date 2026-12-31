@@ -3,6 +3,7 @@ require('./_setup-rn-mocks.cjs');
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const React = require('react');
+const RN = require('react-native');
 const TestRenderer = require('react-test-renderer');
 
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
@@ -51,6 +52,23 @@ describe('PairTotalHero', () => {
     assert.equal(r.root.findAll((n) => n.type === 'rn-icon' && n.props.name === 'ArrowDown').length, 1);
     const up = render({ ...base, trend: { percent: '+1.0%', down: false } });
     assert.equal(up.root.findAll((n) => n.type === 'rn-icon' && n.props.name === 'ArrowUp').length, 1);
+  });
+
+  it('puts a side price under its name, uncut, at the accessibility text sizes', () => {
+    const column = () => {
+      const r = render({ kind: 'flight', price: 512, label: 'UA1' }, PairSide);
+      const name = r.root.find((n) => n.type === 'rn-text' && [n.props.children].flat().join('') === 'UA1');
+      const stacks = r.root.findAll((n) => typeof n.type === 'string' && RN.StyleSheet.flatten(n.props.style)?.flexDirection === 'column');
+      return [stacks.length, name.props.numberOfLines];
+    };
+    assert.deepEqual(column(), [0, 2]);
+    const original = RN.useWindowDimensions;
+    RN.useWindowDimensions = () => ({ width: 402, height: 874, scale: 3, fontScale: 2 });
+    try {
+      assert.deepEqual(column(), [2, undefined]);
+    } finally {
+      RN.useWindowDimensions = original;
+    }
   });
 
   it('omits the change when there is no previous check', () => {

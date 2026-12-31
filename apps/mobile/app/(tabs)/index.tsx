@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, Alert } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from '@/lib/icons';
 import { AuroraCard, Button, Pictogram, SignBand, type PictogramTone } from '@/components/aurora';
@@ -9,6 +9,7 @@ import { TripCard } from '@/components/aurora/trip-card';
 import { TripActionSheet } from '@/components/aurora/trip-action-sheet';
 import { GlassSurface, useGlassEnabled } from '@/components/aurora/glass-surface';
 import { InsightsFootnote, InsightsSection } from '@/components/aurora/insights-section';
+import { NetworkError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { refreshErrorCopy } from '@/lib/limits';
@@ -17,6 +18,8 @@ import { tripsLayout } from '@/lib/layout/trips-layout';
 import { verdictsByTrip } from '@/lib/insights';
 import { INSIGHTS_KEY, invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth';
+import { useLargeText } from '@/lib/layout/text-size';
 import { useFeatures } from '@/components/use-features';
 
 /** Grey placeholder card shown while the trip list loads. */
@@ -71,13 +74,29 @@ function EmptyPanel({
 
 export default function TripsScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const layout = tripsLayout(widthClass);
+  const layout = tripsLayout(widthClass, useLargeText());
   const glass = useGlassEnabled();
   const router = useRouter();
   const api = useApiClient();
   const { multiCityTrips } = useFeatures();
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ['trips'], queryFn: () => api.listTrips() });
+  const { user, isLoading: signInLoading } = useAuth();
+  const query = useQuery({
+    queryKey: ['trips'],
+    queryFn: () => api.listTrips(),
+    // Asked before the saved sign-in has loaded, the server refuses.
+    enabled: !signInLoading && user !== null,
+  });
+
+  const focused = React.useRef(false);
+  useFocusEffect(
+    React.useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
 
   const trips = query.data ?? [];
   const count = trips.length;
@@ -150,7 +169,12 @@ export default function TripsScreen(): React.JSX.Element {
     <RefreshControl
       refreshing={query.isRefetching}
       onRefresh={() => {
-        void query.refetch();
+        void query.refetch().then((result) => {
+          // The retries take seconds: by now another screen may be open.
+          if (!result.isError || !focused.current) return;
+          const offline = result.error instanceof NetworkError;
+          Alert.alert('Refresh failed', offline ? 'Check your connection and try again.' : 'Please try again in a moment.');
+        });
         void refetchInsights(queryClient);
       }}
       tintColor={tokens.color.primary}
@@ -160,7 +184,7 @@ export default function TripsScreen(): React.JSX.Element {
 
   function renderBody(): React.JSX.Element {
     // Initial load: skeletons.
-    if (query.isLoading) {
+    if (query.isPending) {
       return (
         <View style={[styles.listContent, { paddingHorizontal: layout.gutter }]}>
           <SkeletonCard />
@@ -172,8 +196,8 @@ export default function TripsScreen(): React.JSX.Element {
       );
     }
 
-    // Error: centred panel + Try again.
-    if (query.isError) {
+    // Error with nothing to show: centred panel + Try again. A failed refresh keeps the list.
+    if (query.isError && count === 0) {
       return (
         <View style={[styles.center, { paddingHorizontal: layout.gutter }]}>
           <EmptyPanel

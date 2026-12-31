@@ -44,7 +44,7 @@ export function AirlineChip({ code, size = SIZE }: { code?: string | null; size?
 
   return (
     <View style={[styles.center, tile, { backgroundColor: c.ink }]}>
-      <Text style={{ color: c.surface, fontFamily: tokens.font[900], fontSize: Math.round(size * 0.33) }}>
+      <Text allowFontScaling={false} style={{ color: c.surface, fontFamily: tokens.font[900], fontSize: Math.round(size * 0.33) }}>
         {airlineChip(code).label}
       </Text>
     </View>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   lightTokens,
   darkTokens,
+  displayLineHeight,
   formatUsd,
   resolveScheme,
   tokensFor,
@@ -231,5 +232,13 @@ test('token objects are frozen so screens cannot mutate the shared source', () =
     assert.ok(Object.isFrozen(t.color));
     assert.ok(Object.isFrozen(t.radius));
     assert.ok(Object.isFrozen(t.type.body));
+  }
+});
+
+test('displayLineHeight leaves room for the dollar sign, the tallest glyph in large text', () => {
+  // Overpass: the line box is 1.266 em with 0.883 above the baseline, and "$" rises 0.782.
+  // iOS takes whatever the line is short of off the top.
+  for (const size of [24, 32, 44, 56, 58, 64, 80]) {
+    assert.ok(displayLineHeight(size) >= size * (1.266 - (0.883 - 0.782)));
   }
 });

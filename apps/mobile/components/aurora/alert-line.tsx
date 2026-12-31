@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Bell, BellOff } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
+import { useLargeText } from '@/lib/layout/text-size';
 import {
   alertDraft,
   alertFieldLabel,
@@ -62,6 +63,7 @@ export function AlertLine({
   onSave: (prefs: AlertPrefs) => Promise<boolean>;
 }): React.JSX.Element {
   const { tokens } = useTheme();
+  const largeText = useLargeText();
   const c = tokens.color;
   const [draft, setDraft] = React.useState<AlertDraft | null>(null);
   const [invalid, setInvalid] = React.useState(false);
@@ -123,6 +125,14 @@ export function AlertLine({
     );
   }
 
+  const change = (
+    <TextLink
+      label={alert ? 'Change' : 'Set an alert'}
+      accessibilityLabel={alert ? 'Change the price alert' : 'Set a price alert'}
+      testID="alert-change"
+      onPress={() => setDraft(alertDraft(trip))}
+    />
+  );
   return (
     <View testID="alert-line" style={[styles.line, { borderTopColor: c.line }]}>
       <Icon size={18} color={c.ink} />
@@ -144,13 +154,10 @@ export function AlertLine({
             {trip.alert_blocked}
           </Text>
         ) : null}
+        {/* Beside large text the link would leave the words no room. */}
+        {largeText ? change : null}
       </View>
-      <TextLink
-        label={alert ? 'Change' : 'Set an alert'}
-        accessibilityLabel={alert ? 'Change the price alert' : 'Set a price alert'}
-        testID="alert-change"
-        onPress={() => setDraft(alertDraft(trip))}
-      />
+      {largeText ? null : change}
     </View>
   );
 }

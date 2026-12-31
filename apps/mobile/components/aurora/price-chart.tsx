@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import Svg, { Path, Line, Circle, Rect } from 'react-native-svg';
 import { useTheme } from '@/lib/theme';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import type { components } from '@/lib/api/types';
 import {
   PROVIDER_META,
@@ -17,6 +18,9 @@ import { dayNumber, dayPositions, lowestPoint, withAlertPrice } from '@/lib/char
 import { markerLabelPlacement, purchaseMarkerIndex, withPurchaseSlots } from '@/lib/purchases';
 
 type RouteInsights = components['schemas']['RouteInsights'];
+
+/** Half the widest dot on the line, with its outline. */
+const DOT_ROOM = 8;
 
 /** A bought side marked on the chart at its purchase day ("Flights bought · $512"). */
 export interface PurchaseMarker {
@@ -96,6 +100,7 @@ export function PriceChart({
 }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
+  const labelScale = Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT_SCALE.chart);
   const [w, setW] = React.useState(0);
   const [activeIdx, setActiveIdx] = React.useState<number | null>(null);
   const [tipW, setTipW] = React.useState(0);
@@ -138,12 +143,14 @@ export function PriceChart({
   const showAlert = alert !== null && alert >= yLo && alert <= yMax;
 
   // Top room for the Now badge, which sits above the plot.
-  const pad = { l: yMax >= 10_000 ? 44 : 34, r: 8, t: 34, b: 18 };
-  const innerW = Math.max(w - pad.l - pad.r, 1);
+  const pad = { l: Math.round((yMax >= 10_000 ? 44 : 34) * labelScale), r: 8, t: 34, b: Math.round(18 * labelScale) };
+  // The first day starts clear of the price labels: its dot is wider than the line.
+  const plotL = pad.l + DOT_ROOM;
+  const innerW = Math.max(w - plotL - pad.r, 1);
   const innerH = height - pad.t - pad.b;
   const pointDays = points.map((p) => p.day ?? p.nowDay);
   const positions = dayPositions(pointDays);
-  const x = (i: number) => pad.l + innerW * positions[i];
+  const x = (i: number) => plotL + innerW * positions[i];
   const y = (v: number) =>
     pad.t + innerH * (1 - (Math.min(Math.max(v, yLo), yMax) - yLo) / Math.max(yMax - yLo, 1));
 
@@ -284,16 +291,16 @@ export function PriceChart({
 
   // Day labels, thinned (keeping both ends) to those that have room. The end
   // labels are clamped inside the chart, which shifts them toward the middle.
-  const X_LABEL_W = 60;
+  const X_LABEL_W = Math.round(60 * labelScale);
   const labelCenter = (i: number) => clamp(x(i) - X_LABEL_W / 2, 0, w - X_LABEL_W) + X_LABEL_W / 2;
   const labelGap = Math.max(X_LABEL_W * 0.8, innerW / 8);
   const xLabelIdx = points.reduce<number[]>((kept, _, i) => {
     const lastIdx = points.length - 1;
     if (i === 0) return [0];
     // Both ends keep their label; one between needs room on either side.
-    if (i === lastIdx) return kept.length === 1 && labelCenter(i) - labelCenter(0) < 40 ? [i] : [...kept, i];
+    if (i === lastIdx) return kept.length === 1 && labelCenter(i) - labelCenter(0) < X_LABEL_W * 0.67 ? [i] : [...kept, i];
     const clear = labelCenter(i) - labelCenter(kept[kept.length - 1]) >= labelGap;
-    return clear && labelCenter(lastIdx) - labelCenter(i) >= 40 ? [...kept, i] : kept;
+    return clear && labelCenter(lastIdx) - labelCenter(i) >= X_LABEL_W * 0.67 ? [...kept, i] : kept;
   }, []);
   const indexAt = (locationX: number): number =>
     positions.reduce(
@@ -352,7 +359,7 @@ export function PriceChart({
               <Rect
                 x={pad.l}
                 y={y(band.high)}
-                width={innerW}
+                width={innerW + DOT_ROOM}
                 height={Math.max(y(band.low) - y(band.high), 0)}
                 fill={c.soft}
                 fillOpacity={0.7}
@@ -499,9 +506,10 @@ export function PriceChart({
               .map((t) => (
                 <Text
                   key={t}
+                  maxFontSizeMultiplier={MAX_TEXT_SCALE.chart}
                   style={[
                     styles.tickLabel,
-                    { color: c.muted, fontFamily: tokens.font[700], top: y(t) - 7 },
+                    { color: c.muted, fontFamily: tokens.font[700], top: y(t) - 7 * labelScale },
                   ]}
                 >
                   {`$${t.toLocaleString('en-US')}`}
@@ -514,6 +522,7 @@ export function PriceChart({
               <Text
                 key={i}
                 numberOfLines={1}
+                maxFontSizeMultiplier={MAX_TEXT_SCALE.chart}
                 style={[
                   styles.xLabel,
                   {
@@ -536,9 +545,10 @@ export function PriceChart({
                 key={`marker-label-${m.kind}`}
                 testID={`chart-marker-label-${m.kind}`}
                 numberOfLines={1}
+                maxFontSizeMultiplier={MAX_TEXT_SCALE.chart}
                 style={[
                   styles.markerLabel,
-                  markerLabelPlacement(x(m.index), w, k, pad.b),
+                  markerLabelPlacement(x(m.index), w, k, pad.b, labelScale),
                   {
                     color: m.color,
                     backgroundColor: c.surface,
@@ -552,9 +562,10 @@ export function PriceChart({
           : null}
         {w > 0 && awaitsToday ? (
           <Text
+            maxFontSizeMultiplier={MAX_TEXT_SCALE.chart}
             style={[
               styles.markerLabel,
-              markerLabelPlacement(x(points.length - 1), w, placedMarkers.length, pad.b),
+              markerLabelPlacement(x(points.length - 1), w, placedMarkers.length, pad.b, labelScale),
               { color: c.muted, backgroundColor: c.surface, fontFamily: tokens.font[700] },
             ]}
           >
@@ -563,7 +574,12 @@ export function PriceChart({
         ) : null}
         {activeIdx === null && nowLabel !== null ? (
           <View style={[styles.nowBadge, { backgroundColor: c.ink, borderRadius: tokens.radius.control }]}>
-            <Text style={{ color: c.surface, fontFamily: tokens.font[800], fontSize: 13 }}>{nowLabel}</Text>
+            <Text
+              maxFontSizeMultiplier={MAX_TEXT_SCALE.chart}
+              style={{ color: c.surface, fontFamily: tokens.font[800], fontSize: 13 }}
+            >
+              {nowLabel}
+            </Text>
           </View>
         ) : null}
         {activeIdx !== null && active ? (

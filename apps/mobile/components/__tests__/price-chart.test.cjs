@@ -386,7 +386,15 @@ describe('PriceChart (scale, gaps, lowest and alert price)', () => {
     assert.equal(link.props.d.match(/M/g).length, 1);
     // Ten of the twelve days lie in the gap.
     const xs = link.props.d.match(/[ML] ([\d.]+)/g).map((v) => Number(v.slice(2)));
-    assert.ok(Math.abs((xs[1] - xs[0]) / (320 - 44 - 8) - 10 / 12) < 0.01);
+    assert.ok(Math.abs((xs[1] - xs[0]) / (320 - 44 - 8 - 8) - 10 / 12) < 0.01);
+  });
+
+  it('starts the first day clear of the price labels', () => {
+    const cheapestFirst = [{ ...pts[0], total: 14000 }, ...pts.slice(1)];
+    const r = render(make({ points: cheapestFirst }));
+    const lowest = r.root.findAll((n) => n.type === 'svg-circle' && n.props.testID === 'chart-lowest')[0].props;
+    // The labels end at 44; the circle's outline reaches r + half its stroke.
+    assert.ok(lowest.cx - lowest.r - lowest.strokeWidth / 2 >= 44);
   });
 
   it('marks and names the lowest price', () => {

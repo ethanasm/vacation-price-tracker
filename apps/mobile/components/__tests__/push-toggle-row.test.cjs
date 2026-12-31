@@ -94,7 +94,7 @@ describe('PushToggleRow', () => {
   it('says so when the phone could not be registered', async () => {
     world.registers = false;
     await (await toggle(true)).set(true);
-    assert.deepEqual(world.alerts, ['This phone isn’t set up for alerts yet']);
+    assert.deepEqual(world.alerts, ['This device isn’t set up for alerts yet']);
   });
 
   it('turning off saves the setting without asking for anything', async () => {

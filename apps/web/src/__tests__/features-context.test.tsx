@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { FeaturesProvider, useFeatures } from "@/context/FeaturesContext";
 
 const mockUseAuth = jest.fn();
@@ -40,6 +40,35 @@ describe("FeaturesProvider", () => {
       </FeaturesProvider>,
     );
     await waitFor(() => expect(probe()).toBe("true:false"));
+  });
+
+  it("asks again after a failed fetch, and keeps the last answer on a later failure", async () => {
+    jest.useFakeTimers();
+    try {
+      let refresh: () => Promise<void> = async () => {};
+      function Grab() {
+        refresh = useFeatures().refresh;
+        return <Probe />;
+      }
+      mockGet.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce({ multi_city_trips: true });
+      render(
+        <FeaturesProvider>
+          <Grab />
+        </FeaturesProvider>,
+      );
+      await act(async () => {});
+      expect(probe()).toBe("true:false");
+      await act(async () => jest.advanceTimersByTime(15_000));
+      expect(probe()).toBe("true:true");
+      await act(async () => jest.advanceTimersByTime(60_000));
+      expect(mockGet).toHaveBeenCalledTimes(2);
+
+      mockGet.mockRejectedValue(new Error("down"));
+      await act(async () => refresh());
+      expect(probe()).toBe("true:true");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("does not fetch while signed out", () => {

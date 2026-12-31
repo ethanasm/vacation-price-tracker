@@ -37,6 +37,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
+import { useAuth } from '@/lib/auth';
 import type { ExcludedOffer, Purchase, PurchaseKind, TripDetail } from '@/lib/api/client';
 import { ApiError, isProblem } from '@/lib/api/errors';
 import {
@@ -125,13 +126,14 @@ export default function EditTripScreen(): React.JSX.Element {
   const { tokens } = useTheme();
   const api = useApiClient();
 
+  const { user, isLoading: signInLoading } = useAuth();
   const query = useQuery({
     queryKey: ['trip', id],
     queryFn: () => api.getTrip(id as string),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && !signInLoading && user !== null,
   });
 
-  if (query.isLoading) {
+  if (query.isLoading || signInLoading) {
     return (
       <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: tokens.color.bg }]}>
         <ActivityIndicator color={tokens.color.ink} />

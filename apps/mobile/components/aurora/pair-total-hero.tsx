@@ -1,7 +1,8 @@
 import React, { type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, View, Text, StyleSheet } from 'react-native';
 import { ArrowDown, ArrowUp, BedDouble, Plane } from '@/lib/icons';
-import { useTheme, formatUsd } from '@/lib/theme';
+import { useTheme, displayLineHeight, formatUsd } from '@/lib/theme';
+import { useLargeText } from '@/lib/layout/text-size';
 import { CHECKING_PRICE } from '@/lib/leg-board';
 import { Pictogram } from './pictogram';
 
@@ -61,9 +62,8 @@ export function PairTotalHero({
           color: unknown || lastPicksPrice ? c.muted : c.ink,
           fontFamily: tokens.font[display.weight],
           fontSize: size,
-          lineHeight: Math.round(size * 1.05),
+          lineHeight: displayLineHeight(size),
           letterSpacing: -0.03 * size,
-          marginTop: 6,
           // Room for the line under the price, when there is one.
           marginBottom: below ? 10 : 0,
         }}
@@ -131,14 +131,16 @@ export function PairSide({
   const { tokens } = useTheme();
   const c = tokens.color;
   const side = SIDE[kind];
+  // Side by side, large text breaks inside words: each part goes under the last.
+  const largeText = useLargeText();
   return (
-    <View style={styles.side}>
+    <View style={[styles.side, largeText ? styles.stack : null]}>
       <Pictogram icon={side.icon} />
-      <View style={styles.sideBody}>
-        <View style={styles.sideTop}>
-          <View style={styles.sideNames}>
+      <View style={largeText ? styles.sideFull : styles.sideBody}>
+        <View style={[styles.sideTop, largeText ? styles.stack : null]}>
+          <View style={largeText ? styles.sideFull : styles.sideNames}>
             <Text style={[styles.kicker, { color: c.muted, fontFamily: tokens.font[700] }]}>{side.kicker}</Text>
-            <Text numberOfLines={2} style={[styles.sideName, { color: c.ink, fontFamily: tokens.font[800] }]}>
+            <Text numberOfLines={largeText ? undefined : 2} style={[styles.sideName, { color: c.ink, fontFamily: tokens.font[800] }]}>
               {label}
             </Text>
           </View>
@@ -173,6 +175,8 @@ const styles = StyleSheet.create({
   side: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   sideBody: { flex: 1, minWidth: 0 },
   sideTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  stack: { flexDirection: 'column', gap: 6 },
+  sideFull: { alignSelf: 'stretch' },
   sideNames: { flex: 1, minWidth: 0, gap: 2 },
   kicker: { fontSize: 13 },
   sideName: { fontSize: 15, lineHeight: 20 },
