@@ -44,6 +44,8 @@ interface UseTripFormReturn {
   isValid: boolean;
   validate: () => boolean;
   reset: () => void;
+  /** Populate the form from an existing trip, keeping auto-generated titles synced with date/route edits. */
+  seedForm: (data: TripFormData) => void;
   getPayload: (options?: GetPayloadOptions) => TripPayload;
 }
 
@@ -168,7 +170,9 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
   const lastDate = savedLegs[savedLegs.length - 1]?.depart_date;
   const checkIn = trip.hotel_prefs?.check_in;
   const checkOut = trip.hotel_prefs?.check_out;
-  const customStay = multiCity && checkIn && checkOut && (checkIn !== firstDate || checkOut !== lastDate);
+  const customStay =
+    Boolean(checkIn && checkOut) &&
+    ((multiCity && (checkIn !== firstDate || checkOut !== lastDate)) || tripType === "one_way");
 
   return {
     name: trip.name,
@@ -259,6 +263,21 @@ interface Autofilled {
   city: string;
 }
 
+/** The auto-generated trip title for the form's current destination and dates, if the airport is known. */
+export function expectedAutoName(
+  data: Pick<TripFormData, "tripType" | "destinationCode" | "departDate" | "returnDate" | "isRoundTrip" | "legs">
+): string | undefined {
+  const first = data.legs[0];
+  const multiCity = data.tripType === "multi_city";
+  const place = placeForAirport((multiCity ? first?.destination : data.destinationCode) ?? "");
+  if (!place) return undefined;
+  const depart = multiCity ? first?.date : data.departDate;
+  let returns: Date | undefined;
+  if (multiCity) returns = data.legs[data.legs.length - 1]?.date;
+  else if (data.isRoundTrip) returns = data.returnDate;
+  return suggestTripName(place, depart, returns);
+}
+
 /**
  * The form with its name and hotel city filled in from the destination and
  * dates. Only an empty field or the form's own last fill is replaced, and
@@ -269,22 +288,25 @@ function autofill(data: TripFormData, last: Autofilled, typed: { name: boolean; 
   const multiCity = data.tripType === "multi_city";
   const place = placeForAirport((multiCity ? first?.destination : data.destinationCode) ?? "");
   if (!place) return { name: data.name, city: data.hotelPrefs.city };
-  const depart = multiCity ? first?.date : data.departDate;
-  let returns: Date | undefined;
-  if (multiCity) returns = data.legs[data.legs.length - 1]?.date;
-  else if (data.isRoundTrip) returns = data.returnDate;
+  const suggestedName = expectedAutoName(data) ?? place;
   const fill = (current: string, lastFill: string, wasTyped: boolean, value: string) =>
     !wasTyped && (current === "" || current === lastFill) ? value : current;
   return {
-    name: fill(data.name, last.name, typed.name, suggestTripName(place, depart, returns)),
+    name: fill(data.name, last.name, typed.name, suggestedName),
     city: fill(data.hotelPrefs.city, last.city, typed.city, place),
   };
 }
 
 export function useTripForm(
   initialData?: Partial<TripFormData>,
-  /** Fill in the trip name and hotel city from the destination (creating a trip, not editing one). */
-  { fillFromDestination = false }: { fillFromDestination?: boolean } = {}
+  /**
+   * fillFromDestination: fill in the trip name and hotel city from the destination (creating a trip).
+   * autoUpdateName: update an auto-generated trip title when dates or route change (editing a trip).
+   */
+  {
+    fillFromDestination = false,
+    autoUpdateName = false,
+  }: { fillFromDestination?: boolean; autoUpdateName?: boolean } = {}
 ): UseTripFormReturn {
   const [formData, setFormData] = useState<TripFormData>(() => ({
     ...getDefaultFormData(),
@@ -298,9 +320,15 @@ export function useTripForm(
   formDataRef.current = formData;
 
   const autofilled = useRef<Autofilled>({ name: "", city: "" });
-  const typed = useRef({ name: Boolean(initialData?.name), city: Boolean(initialData?.hotelPrefs?.city) });
+  const typed = useRef({
+    name: Boolean(initialData?.name),
+    city: !fillFromDestination || Boolean(initialData?.hotelPrefs?.city),
+  });
+  // Tracks whether the traveler explicitly toggled hotel tracking (so switching
+  // to One-way defaults hotel tracking off without overriding an explicit choice).
+  const trackHotelsTouched = useRef(initialData?.trackHotels !== undefined);
   useEffect(() => {
-    if (!fillFromDestination) return;
+    if (!fillFromDestination && !autoUpdateName) return;
     const filled = autofill(formData, autofilled.current, typed.current);
     if (filled.name === formData.name && filled.city === formData.hotelPrefs.city) return;
     if (filled.name !== formData.name) autofilled.current.name = filled.name;
@@ -310,7 +338,7 @@ export function useTripForm(
       name: filled.name,
       hotelPrefs: { ...prev.hotelPrefs, city: filled.city },
     }));
-  }, [fillFromDestination, formData]);
+  }, [fillFromDestination, autoUpdateName, formData]);
 
   const touch = useCallback((field: keyof TripFormTouched) => {
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
@@ -344,9 +372,19 @@ export function useTripForm(
     (value: TripType) =>
       setFormData((prev) => {
         if (value === prev.tripType) return prev;
+        // Switching to One-way defaults hotel tracking off (no return date for
+        // a stay) unless the traveler already toggled hotel tracking manually.
+        const hotelDefaults = !trackHotelsTouched.current && !prev.boughtHotels
+          ? value === "one_way"
+            ? { trackHotels: false, hotelPrefsOpen: false }
+            : prev.tripType === "one_way"
+              ? { trackHotels: true }
+              : {}
+          : {};
         if (value === "multi_city") {
           return {
             ...prev,
+            ...hotelDefaults,
             tripType: value,
             isRoundTrip: false,
             legs: prev.legs.length >= MIN_MULTI_CITY_LEGS ? prev.legs : seedLegs(prev),
@@ -363,7 +401,7 @@ export function useTripForm(
                 returnDate: prev.legs[prev.legs.length - 1].date,
               }
             : {};
-        const next = { ...prev, ...fromLegs, tripType: value, isRoundTrip: roundTrip };
+        const next = { ...prev, ...fromLegs, ...hotelDefaults, tripType: value, isRoundTrip: roundTrip };
         return roundTrip ? next : { ...next, returnDate: undefined };
       }),
     []
@@ -445,10 +483,10 @@ export function useTripForm(
     (value: boolean) => setFormData((prev) => ({ ...prev, trackFlights: value })),
     []
   );
-  const setTrackHotels = useCallback(
-    (value: boolean) => setFormData((prev) => ({ ...prev, trackHotels: value })),
-    []
-  );
+  const setTrackHotels = useCallback((value: boolean) => {
+    trackHotelsTouched.current = true;
+    setFormData((prev) => ({ ...prev, trackHotels: value }));
+  }, []);
   const setCabin = useCallback(
     (value: string) =>
       setFormData((prev) => ({
@@ -722,7 +760,21 @@ export function useTripForm(
     setTouchedLegs(new Set());
     allTouchedRef.current = false;
     autofilled.current = { name: "", city: "" };
-    typed.current = { name: false, city: false };
+    typed.current = { name: false, city: !fillFromDestination };
+    trackHotelsTouched.current = false;
+  }, [fillFromDestination]);
+
+  const seedForm = useCallback((data: TripFormData) => {
+    const auto = expectedAutoName(data);
+    const matchesAuto = Boolean(auto && data.name.trim() === auto);
+    autofilled.current = { name: matchesAuto ? (auto ?? "") : "", city: data.hotelPrefs.city };
+    typed.current = { name: !matchesAuto, city: true };
+    trackHotelsTouched.current = true;
+    setFormData(data);
+    setErrors({});
+    setTouched({});
+    setTouchedLegs(new Set());
+    allTouchedRef.current = false;
   }, []);
 
   const getPayload = useCallback((options: GetPayloadOptions = {}): TripPayload => {
@@ -777,12 +829,13 @@ export function useTripForm(
           return_date: formData.isRoundTrip ? formatDateForApi(formData.returnDate) : null,
         };
     const stay = stayDates(formData);
-    const stayFields = multiCity
-      ? {
-          check_in: stay.checkIn ? formatDateForApi(stay.checkIn) : null,
-          check_out: stay.checkOut ? formatDateForApi(stay.checkOut) : null,
-        }
-      : { check_in: null, check_out: null };
+    const stayFields =
+      multiCity || formData.tripType === "one_way"
+        ? {
+            check_in: stay.checkIn ? formatDateForApi(stay.checkIn) : null,
+            check_out: stay.checkOut ? formatDateForApi(stay.checkOut) : null,
+          }
+        : { check_in: null, check_out: null };
 
     return {
       name: formData.name.trim(),
@@ -832,6 +885,7 @@ export function useTripForm(
     isValid,
     validate,
     reset,
+    seedForm,
     getPayload,
   };
 }

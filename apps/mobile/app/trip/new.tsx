@@ -147,12 +147,16 @@ export default function NewTripScreen(): React.JSX.Element {
   });
   const [flightFilters, setFlightFilters] = React.useState(seedFilters);
 
-  const [hotelEnabled, setHotelEnabled] = React.useState(true);
+  const [hotelEnabled, setHotelEnabled] = React.useState(seed.roundTrip || seed.hotelCity !== '');
+  const hotelEnabledTouched = React.useRef(seed.hotelCity !== '');
   const [hotelCity, setHotelCity] = React.useState(seed.hotelCity);
-  // Multi-city stay: follows the first and last flight dates until edited.
-  const [hotelCheckIn, setHotelCheckIn] = React.useState('');
-  const [hotelCheckOut, setHotelCheckOut] = React.useState('');
-  const stayTouched = React.useRef(false);
+  // Multi-city / one-way stay: follows the flight dates until edited.
+  const [customStay, setCustomStay] = React.useState<{ checkIn?: string; checkOut?: string }>({});
+  const defaultStay = multiCity
+    ? defaultHotelDates(legs)
+    : { checkIn: departDate, checkOut: departDate ? addDaysIso(departDate, 1) : '' };
+  const hotelCheckIn = customStay.checkIn ?? defaultStay.checkIn;
+  const hotelCheckOut = customStay.checkOut ?? defaultStay.checkOut;
   // The rooms follow the number of travelers until someone picks their own.
   const [rooms, setRooms] = React.useState(seed.rooms);
   const [hotelPicks, setHotelPicks] = React.useState({
@@ -205,12 +209,20 @@ export default function NewTripScreen(): React.JSX.Element {
   }
 
   function changeTripType(next: TripType): void {
+    const prev = tripType;
     setTripType(next);
     // Multi-city starts with two rows from the route so far; switching back
     // and forth keeps the rows already entered.
     if (next === 'multi_city' && legs.length === 0) setLegs(startLegs(origin, destination, departDate));
+    // Switching to One-way defaults hotel tracking off unless the user toggled it.
+    if (!hotelEnabledTouched.current) {
+      if (next === 'one_way') setHotelEnabled(false);
+      else if (prev === 'one_way') setHotelEnabled(true);
+    }
     clearError('returnDate');
     clearError('legs');
+    clearError('hotelCheckIn');
+    clearError('hotelCheckOut');
   }
 
   function changeLeg(index: number, leg: FlightLegRow): void {
@@ -268,18 +280,6 @@ export default function NewTripScreen(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nameDestination, nameDepart, nameReturn, nameRound]);
 
-  // The Multi-city stay follows the first and last flight dates until edited.
-  const firstLegDate = legs[0]?.date ?? '';
-  const lastLegDate = legs[legs.length - 1]?.date ?? '';
-  React.useEffect(() => {
-    if (!multiCity || stayTouched.current) return;
-    const stay = defaultHotelDates(legs);
-    setHotelCheckIn(stay.checkIn);
-    setHotelCheckOut(stay.checkOut);
-    // Only the first and last dates decide the default stay.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [multiCity, firstLegDate, lastLegDate]);
-
   const mounted = React.useRef(true);
   React.useEffect(() => {
     mounted.current = true;
@@ -323,7 +323,9 @@ export default function NewTripScreen(): React.JSX.Element {
               preferred_views: hotelFilters.views,
               room_selection_mode: 'cheapest',
               city: hotelCity.trim(),
-              ...(multiCity ? { check_in: hotelCheckIn, check_out: hotelCheckOut } : {}),
+              ...(multiCity || tripType === 'one_way'
+                ? { check_in: hotelCheckIn || null, check_out: hotelCheckOut || null }
+                : {}),
             }
           : null,
         notification_prefs: alertPayload(alert),
@@ -597,7 +599,12 @@ export default function NewTripScreen(): React.JSX.Element {
                     : 'Off — this trip tracks flight prices only'
                 }
                 value={hotelEnabled}
-                onValueChange={(v) => { setHotelEnabled(v); clearError('tracking'); clearError('hotelCity'); }}
+                onValueChange={(v) => {
+                  hotelEnabledTouched.current = true;
+                  setHotelEnabled(v);
+                  clearError('tracking');
+                  clearError('hotelCity');
+                }}
                 testID="create-trip-hotel-prefs"
               />
               {hotelEnabled ? (
@@ -613,7 +620,7 @@ export default function NewTripScreen(): React.JSX.Element {
                     maxLength={200}
                     error={errors.hotelCity}
                   />
-                  {multiCity ? (
+                  {multiCity || tripType === 'one_way' ? (
                     <View
                       style={styles.dateRow}
                       onLayout={(e) => {
@@ -626,15 +633,19 @@ export default function NewTripScreen(): React.JSX.Element {
                           label="Check-in"
                           value={hotelCheckIn}
                           onChange={(iso) => {
-                            stayTouched.current = true;
-                            setHotelCheckIn(iso);
-                            if (hotelCheckOut && hotelCheckOut <= iso) setHotelCheckOut(addDaysIso(iso, 1));
+                            setCustomStay((prev) => ({
+                              checkIn: iso,
+                              checkOut:
+                                (prev.checkOut ?? defaultStay.checkOut) && (prev.checkOut ?? defaultStay.checkOut) <= iso
+                                  ? addDaysIso(iso, 1)
+                                  : prev.checkOut,
+                            }));
                             clearError('hotelCheckIn');
                             clearError('hotelCheckOut');
                           }}
                           minDate={today}
                           maxDate={maxDate}
-                          initialMonthDate={legs[0]?.date || undefined}
+                          initialMonthDate={(multiCity ? legs[0]?.date : departDate) || undefined}
                           placeholder="Select date"
                           testID="create-trip-hotel-check-in"
                           accessibilityLabel="Hotel check-in date"
@@ -646,8 +657,7 @@ export default function NewTripScreen(): React.JSX.Element {
                           label="Check-out"
                           value={hotelCheckOut}
                           onChange={(iso) => {
-                            stayTouched.current = true;
-                            setHotelCheckOut(iso);
+                            setCustomStay((prev) => ({ ...prev, checkOut: iso }));
                             clearError('hotelCheckOut');
                           }}
                           minDate={hotelCheckIn ? addDaysIso(hotelCheckIn, 1) : today}

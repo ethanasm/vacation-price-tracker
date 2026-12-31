@@ -86,7 +86,7 @@ export interface HotelPrefsSectionProps {
   onRoomTypesChange: (value: string[]) => void;
   onViewsChange: (value: string[]) => void;
   onMinStarRatingChange: (value: string) => void;
-  /** Check-in and Check-out, shown for Multi-city only. */
+  /** Check-in and Check-out, shown for Multi-city and One-way trips. */
   stay?: HotelStayProps;
 }
 

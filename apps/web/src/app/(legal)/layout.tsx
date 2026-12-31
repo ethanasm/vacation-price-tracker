@@ -13,7 +13,7 @@ import styles from "./legal.module.css";
  */
 export default function LegalLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-legal-page="">
       <header className={styles.header}>
         <Link href="/" className={styles.brand}>
           <Pictogram icon={Plane} size="sm" />

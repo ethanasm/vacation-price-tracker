@@ -66,7 +66,7 @@ import { formatLocalShortDate, latestRouteInsights, pairLabels, pairTrend } from
 import {
   flightSeries,
   flightsLabel,
-  allFlightsPicked,
+  anyFlightPicked,
   isPricing,
   pausedFlightsLine,
   routeChain,
@@ -613,8 +613,9 @@ function TripDetailBody({
   const [showAllFlights, setShowAllFlights] = React.useState(false);
   const [showAllHotels, setShowAllHotels] = React.useState(false);
   // In the combinations list a flight counts as picked once it isn't the cheapest, the default.
+  // On the ticket path, picking any leg pins that flight so the total is no longer the cheapest flights.
   const flightsPicked = onTicketPath
-    ? allFlightsPicked(rowsTrip.legs ?? [])
+    ? anyFlightPicked(rowsTrip.legs ?? [])
     : selectedFlight !== null && selectedFlight.id !== initialSelection(flights).selectedFlightId;
   const visibleFlights = showAllFlights ? listedFlights : listedFlights.slice(0, MAX_VISIBLE);
   const visibleHotels = showAllHotels ? listedHotels : listedHotels.slice(0, MAX_VISIBLE);

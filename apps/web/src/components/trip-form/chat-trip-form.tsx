@@ -8,7 +8,7 @@ import { FlightPrefsSection } from "./flight-prefs-section";
 import { FormProblems, focusFirstProblem, hasUnfinishedText } from "./form-problems";
 import { HotelPrefsSection } from "./hotel-prefs-section";
 import { MIN_STAR_RATING_ANY } from "./constants";
-import { validateReturnDate } from "./validation";
+import { stayDates, validateReturnDate } from "./validation";
 import { hotelOccupancy } from "../../lib/trip-suggestions";
 import { useTripForm } from "../../lib/hooks/use-trip-form";
 import { api } from "../../lib/api";
@@ -144,6 +144,9 @@ function prefilledToFormData(prefilled: ChatTripFormPrefilled): Partial<TripForm
     };
     data.hotelPrefsOpen = Boolean(hasHotelPrefs);
   }
+  if (prefilled.is_round_trip === false && !hasHotelPrefs) {
+    data.trackHotels = false;
+  }
 
   return data;
 }
@@ -171,6 +174,7 @@ export function ChatTripForm({
   const { formData, setters, errors, validate, getPayload } = useTripForm(initialData, {
     fillFromDestination: true,
   });
+  const stay = stayDates(formData);
 
   // Memoized search function that uses static airport data
   const searchLocations = useCallback((query: string): Location[] => {
@@ -252,6 +256,17 @@ export function ChatTripForm({
         onRoomTypesChange={setters.setRoomTypes}
         onViewsChange={setters.setViews}
         onMinStarRatingChange={setters.setMinStarRating}
+        stay={
+          formData.tripType === "one_way"
+            ? {
+                checkIn: stay.checkIn,
+                checkOut: stay.checkOut,
+                error: errors.hotelDates,
+                onCheckInChange: setters.setCheckIn,
+                onCheckOutChange: setters.setCheckOut,
+              }
+            : undefined
+        }
       />
 
       <div className="flex flex-wrap justify-end gap-2 border-t-2 border-[var(--wf-line)] pt-4">

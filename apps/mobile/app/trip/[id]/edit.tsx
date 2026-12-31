@@ -59,6 +59,7 @@ import {
   syncTrackingSwitches,
   type BoughtSides,
 } from '@/lib/purchases';
+import { findAirportByCode } from '@/lib/locations';
 import {
   adjustReturnDate,
   MAX_DATE_DAYS_OUT,
@@ -71,6 +72,7 @@ import {
   removeLegRow,
   setLegRow,
   startLegs,
+  suggestTripName,
   todayIso,
   tripTypeOptions,
   validateTripFormFields,
@@ -237,25 +239,52 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
     setHotelPicks(picks);
   }
 
-  // Multi-city stay: the saved one, else the first and last flight dates.
-  // It follows the flight dates until edited, and a saved stay equal to them
-  // (trip creation always saves one) still follows them.
+  // If the saved trip name matches the auto-generated "<City> · <Dates>" title,
+  // keep it in sync when dates or route change until the user edits the name.
+  const initialTripType = tripTypeForTrip(trip);
+  const initialDest = initialTripType === 'multi_city' ? (savedLegs[0]?.destination ?? trip.destination_code) : trip.destination_code;
+  const initialDepart = initialTripType === 'multi_city' ? (savedLegs[0]?.date ?? trip.depart_date) : trip.depart_date;
+  const initialReturn = initialTripType === 'multi_city'
+    ? (savedLegs[savedLegs.length - 1]?.date ?? '')
+    : (trip.return_date ?? '');
+  const initialAirport = findAirportByCode(initialDest);
+  const initialAutoName = initialAirport
+    ? suggestTripName(initialAirport.city || initialAirport.code, initialDepart, initialReturn, initialTripType !== 'one_way')
+    : '';
+  const autoName = React.useRef(initialAutoName && trip.name.trim() === initialAutoName ? initialAutoName : '');
+  const nameTouched = React.useRef(!(initialAutoName && trip.name.trim() === initialAutoName));
+
+  const nameDestination = multiCity ? (legs[0]?.destination ?? '') : destination;
+  const nameDepart = multiCity ? (legs[0]?.date ?? '') : departDate;
+  const nameReturn = multiCity ? (legs[legs.length - 1]?.date ?? '') : returnDate;
+  const nameRound = multiCity || isRoundTrip;
+  React.useEffect(() => {
+    if (nameTouched.current) return;
+    const airport = findAirportByCode(nameDestination);
+    if (!airport) return;
+    const place = airport.city || airport.code;
+    const suggested = suggestTripName(place, nameDepart, nameReturn, nameRound);
+    if (suggested && (name === '' || name === autoName.current)) {
+      autoName.current = suggested;
+      setName(suggested);
+      clearError('name');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nameDestination, nameDepart, nameReturn, nameRound]);
+
+  // Multi-city / one-way stay: the saved custom stay, else the flight dates.
   const savedStay = trip.hotel_prefs?.check_in && trip.hotel_prefs.check_out
     ? { checkIn: trip.hotel_prefs.check_in, checkOut: trip.hotel_prefs.check_out }
     : null;
-  const [hotelCheckIn, setHotelCheckIn] = React.useState(() => savedStay?.checkIn ?? defaultHotelDates(legs).checkIn);
-  const [hotelCheckOut, setHotelCheckOut] = React.useState(() => savedStay?.checkOut ?? defaultHotelDates(legs).checkOut);
-  const stayTouched = React.useRef(isCustomStay(savedStay, savedLegs));
-  const firstLegDate = legs[0]?.date ?? '';
-  const lastLegDate = legs[legs.length - 1]?.date ?? '';
-  React.useEffect(() => {
-    if (!multiCity || stayTouched.current) return;
-    const stay = defaultHotelDates(legs);
-    setHotelCheckIn(stay.checkIn);
-    setHotelCheckOut(stay.checkOut);
-    // Only the first and last dates decide the default stay.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [multiCity, firstLegDate, lastLegDate]);
+  const [customStay, setCustomStay] = React.useState<{ checkIn?: string; checkOut?: string }>(() => {
+    const keepSaved = savedStay && (initialTripType === 'multi_city' ? isCustomStay(savedStay, savedLegs) : true);
+    return keepSaved ? savedStay : {};
+  });
+  const defaultStay = multiCity
+    ? defaultHotelDates(legs)
+    : { checkIn: departDate, checkOut: departDate ? addDaysIso(departDate, 1) : '' };
+  const hotelCheckIn = customStay.checkIn ?? defaultStay.checkIn;
+  const hotelCheckOut = customStay.checkOut ?? defaultStay.checkOut;
 
   const [alert, setAlert] = React.useState(() => seedAlert(trip));
 
@@ -615,7 +644,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                 <FormField
                   label="Trip name"
                   value={name}
-                  onChangeText={(v) => { setName(v); clearError('name'); }}
+                  onChangeText={(v) => { nameTouched.current = true; setName(v); clearError('name'); }}
                   placeholder="Summer in Bend"
                   testID="edit-trip-name-input"
                   autoCapitalize="words"
@@ -697,7 +726,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                     maxLength={200}
                     error={errors.hotelCity}
                   />
-                  {multiCity ? (
+                  {multiCity || tripType === 'one_way' ? (
                     <View
                       style={styles.dateRow}
                       onLayout={(e) => {
@@ -710,15 +739,19 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                           label="Check-in"
                           value={hotelCheckIn}
                           onChange={(iso) => {
-                            stayTouched.current = true;
-                            setHotelCheckIn(iso);
-                            if (hotelCheckOut && hotelCheckOut <= iso) setHotelCheckOut(addDaysIso(iso, 1));
+                            setCustomStay((prev) => ({
+                              checkIn: iso,
+                              checkOut:
+                                (prev.checkOut ?? defaultStay.checkOut) && (prev.checkOut ?? defaultStay.checkOut) <= iso
+                                  ? addDaysIso(iso, 1)
+                                  : prev.checkOut,
+                            }));
                             clearError('hotelCheckIn');
                             clearError('hotelCheckOut');
                           }}
                           minDate={minDepart}
                           maxDate={maxDate}
-                          initialMonthDate={legs[0]?.date || undefined}
+                          initialMonthDate={(multiCity ? legs[0]?.date : departDate) || undefined}
                           placeholder="Select date"
                           testID="edit-trip-hotel-check-in"
                           accessibilityLabel="Hotel check-in date"
@@ -730,8 +763,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
                           label="Check-out"
                           value={hotelCheckOut}
                           onChange={(iso) => {
-                            stayTouched.current = true;
-                            setHotelCheckOut(iso);
+                            setCustomStay((prev) => ({ ...prev, checkOut: iso }));
                             clearError('hotelCheckOut');
                           }}
                           minDate={hotelCheckIn ? addDaysIso(hotelCheckIn, 1) : minDepart}

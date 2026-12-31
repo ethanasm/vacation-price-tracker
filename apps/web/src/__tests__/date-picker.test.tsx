@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { addDays } from "date-fns";
 import { DatePicker } from "../components/ui/date-picker";
@@ -158,6 +160,18 @@ describe("DatePicker range edges", () => {
     expect(order[0]).toMatch(/previous/i);
     expect(order[1]).toBe("Month");
     expect(order[2]).toMatch(/next/i);
+  });
+
+  it("renders a single custom caret and hides the native select indicator", () => {
+    const { monthSelect } = open();
+    const wrapper = monthSelect.parentElement as HTMLElement;
+    expect(wrapper.querySelectorAll("svg")).toHaveLength(1);
+    expect(wrapper.querySelector('[aria-hidden="true"]')).toHaveTextContent("December 2026");
+
+    const css = fs.readFileSync(path.join(__dirname, "../components/ui/calendar.module.css"), "utf8");
+    expect(css).toMatch(/\.monthSelect\s*\{[\s\S]*appearance:\s*none/);
+    expect(css).toMatch(/\.monthSelect\s*\{[\s\S]*-webkit-appearance:\s*none/);
+    expect(css).toMatch(/\.monthSelect\s*\{[\s\S]*opacity:\s*0/);
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   flightSeries,
   allFlightsPicked,
+  anyFlightPicked,
   isPricing,
   groupingAction,
   separatedLeg,
@@ -132,6 +133,14 @@ test("allFlightsPicked", () => {
   expect(allFlightsPicked([picked, picked])).toBe(true);
   expect(allFlightsPicked([picked, leg()])).toBe(false);
   expect(allFlightsPicked([])).toBe(false);
+});
+
+test("anyFlightPicked", () => {
+  const picked = leg({ picked_key: "k" });
+  expect(anyFlightPicked([picked, picked])).toBe(true);
+  expect(anyFlightPicked([picked, leg()])).toBe(true);
+  expect(anyFlightPicked([leg(), leg()])).toBe(false);
+  expect(anyFlightPicked([])).toBe(false);
 });
 
 test("flightSeries keeps every check with the trip's key, across a gap", () => {

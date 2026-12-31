@@ -178,9 +178,9 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
       preferred_room_types: form.roomTypes,
       preferred_views: form.views,
       min_star_rating: minStars(form.minStarRating),
-      // Multi-city sets its own stay; otherwise the server uses the flight dates.
-      check_in: multiCity ? (form.hotelCheckIn ?? '').trim() || null : null,
-      check_out: multiCity ? (form.hotelCheckOut ?? '').trim() || null : null,
+      // Multi-city and one-way trips set their own stay; round trips use the flight dates.
+      check_in: multiCity || form.tripType === 'one_way' ? (form.hotelCheckIn ?? '').trim() || null : null,
+      check_out: multiCity || form.tripType === 'one_way' ? (form.hotelCheckOut ?? '').trim() || null : null,
     };
   }
   return body;

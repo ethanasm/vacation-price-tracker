@@ -201,6 +201,11 @@ export function allFlightsPicked(legs: TripLegDetail[]): boolean {
   return legs.length > 0 && legs.every((leg) => leg.picked_key);
 }
 
+/** Whether at least one flight is one the user picked. */
+export function anyFlightPicked(legs: TripLegDetail[]): boolean {
+  return legs.some((leg) => Boolean(leg.picked_key));
+}
+
 /**
  * The checks that priced the trip's current flights, in input order. A check
  * made for other picks counts when it found these flights too (the API gives it

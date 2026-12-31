@@ -28,6 +28,7 @@ _HOW_TO_ANSWER = """How to answer about this trip:
 Don't contradict it. With too few days tracked, say it is too early to tell. \
 When the verdict says tracking is paused, the departure date has passed or a price is missing, say that and give no advice.
 - "What changed this week?": use the week lines below. Name which side moved and by how much.
+- Google's usual price range applies to flights only, never to a combined flight-and-hotel total. On a trip tracking both flights and a hotel, compare only the flight price against Google's usual range and state the combined total separately without claiming the total is within or matches Google's usual range.
 - Never predict where a price will go or whether waiting would help: say you can't tell. Never invent a price that is not here or in a tool result.
 - Nothing is booked in this app: the user books with the airline or hotel, then marks it as booked here."""
 
@@ -126,7 +127,12 @@ def price_facts(card: TripInsight, *, brief: bool = False) -> dict[str, Any]:
             for name, facts in prices.items()
             if name == "total" or "total" not in prices
         }
-    return {"advice": _advice(card.verdict), "prices": prices}
+    result: dict[str, Any] = {"advice": _advice(card.verdict), "prices": prices}
+    if not brief and "total" in prices and "flights" in prices and "hotel" in prices and card.verdict.route is not None:
+        result["usual_range_scope"] = (
+            "Google's usual range applies to flights only, not the combined flights + hotel total."
+        )
+    return result
 
 
 def daily_prices(card: TripInsight) -> list[str]:
@@ -140,6 +146,31 @@ def daily_prices(card: TripInsight) -> list[str]:
         for day, price in points:
             by_day.setdefault(day, []).append(f"{name} {format_money(price)}")
     return [f"{_day(day)}: {', '.join(by_day[day])}" for day in sorted(by_day, reverse=True)]
+
+
+def _current_price_lines(verdict: SideInsight, active_sides: list[SideInsight]) -> list[str]:
+    """Current price lines for the open trip, distinguishing combined total from each side."""
+    lines: list[str] = []
+    if len(active_sides) > 1 and verdict.current is not None:
+        lines.append(f"- Total (flights + hotel): {format_money(verdict.current)}")
+    for side in active_sides:
+        if side.current is not None:
+            lines.append(f"- {_NAMES[side.kind]}: {format_money(side.current)}")
+    return lines
+
+
+def _range_scope_note(card: TripInsight, both_tracked: bool) -> str | None:
+    """Clarify that Google's usual range covers flights only on combined flight+hotel trips."""
+    if not both_tracked or card.verdict is None or card.verdict.route is None:
+        return None
+    flight_now = format_money(card.flights.current) if card.flights and card.flights.current is not None else None
+    total_now = format_money(card.verdict.current) if card.verdict.current is not None else None
+    if flight_now and total_now:
+        return (
+            f"Note: Google's usual range applies to flights only ({flight_now}), "
+            f"not the combined flights + hotel total ({total_now})."
+        )
+    return "Note: Google's usual range applies to flights only, not the combined flights + hotel total."
 
 
 async def trip_focus(session: AsyncSession, trip: Trip, *, now: datetime | None = None) -> str:
@@ -161,9 +192,16 @@ async def trip_focus(session: AsyncSession, trip: Trip, *, now: datetime | None 
         parts.append(f"\nPicked hotel: {picked_hotel}")
     # With one side tracked, its read says the same as the total's.
     sides = [side for side in (card.flights, card.hotels) if side is not None]
+    active_sides = [side for side in sides if side.action != "booked"]
+    current_lines = _current_price_lines(card.verdict, active_sides)
+    if current_lines:
+        parts += ["\nCurrent prices:", *current_lines]
+
     parts += ["\nVerdict shown on the page:", _read_line(card.verdict)]
     if len(sides) > 1:
         parts += [_read_line(side) for side in sides]
+    if scope_note := _range_scope_note(card, len(active_sides) > 1):
+        parts.append(scope_note)
     parts.append("\nPrices over the last week of checks:")
     shown = [card.verdict, *(side for side in sides if len(sides) > 1 and side.action != "booked")]
     parts += [f"- {week_line(_NAMES[side.kind], side.points, side.current)}" for side in shown]

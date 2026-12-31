@@ -1032,4 +1032,98 @@ describe("useTripForm filling in the name and hotel city", () => {
     act(() => result.current.setters.setDestinationCode("OGG"));
     expect(result.current.formData.name).toBe("");
   });
+
+  it("updates an auto-generated title on edit when dates or trip type change, without touching custom titles", () => {
+    const { result } = renderHook(() => useTripForm(undefined, { autoUpdateName: true }));
+    const autoTrip = tripDetailToFormData({
+      id: "t-auto",
+      name: "San Diego · May 10–14",
+      origin_airport: "SFO",
+      destination_code: "SAN",
+      depart_date: "2027-05-10",
+      return_date: "2027-05-14",
+      is_round_trip: true,
+      adults: 2,
+      track_flights: true,
+      track_hotels: true,
+      status: "active",
+      created_at: "2027-01-01T00:00:00Z",
+      updated_at: "2027-01-01T00:00:00Z",
+      flights_paused: false,
+      hotel_prefs: {
+        rooms: 1,
+        adults_per_room: 2,
+        city: "La Jolla",
+        room_selection_mode: "cheapest",
+        preferred_room_types: [],
+        preferred_views: [],
+        min_star_rating: null,
+      },
+    } as TripDetail);
+
+    act(() => result.current.seedForm(autoTrip));
+    expect(result.current.formData.name).toBe("San Diego · May 10–14");
+    expect(result.current.formData.hotelPrefs.city).toBe("La Jolla");
+
+    // Extending the return date updates the auto-generated title and preserves saved hotel city.
+    act(() => result.current.setters.setReturnDate(new Date(2027, 4, 15)));
+    expect(result.current.formData.name).toBe("San Diego · May 10–15");
+    expect(result.current.formData.hotelPrefs.city).toBe("La Jolla");
+
+    // Switching to one-way drops the return date from the title.
+    act(() => result.current.setters.setTripType("one_way"));
+    expect(result.current.formData.name).toBe("San Diego · May 10");
+
+    // Typing a custom name stops further automatic title updates.
+    act(() => result.current.setters.setName("Beach Week"));
+    act(() => result.current.setters.setDepartDate(new Date(2027, 4, 12)));
+    expect(result.current.formData.name).toBe("Beach Week");
+
+    // Seeding a trip that already has a custom name never overwrites it on date edit.
+    act(() => result.current.seedForm({ ...autoTrip, name: "Family Reunion" }));
+    act(() => result.current.setters.setReturnDate(new Date(2027, 4, 18)));
+    expect(result.current.formData.name).toBe("Family Reunion");
+  });
+});
+
+describe("one-way hotel tracking defaults", () => {
+  it("defaults Track Hotel Prices to unchecked when switching to One-way and restores it when switching back", () => {
+    const { result } = renderHook(() => useTripForm(undefined, { fillFromDestination: true }));
+    expect(result.current.formData.trackHotels).toBe(true);
+
+    act(() => result.current.setters.setHotelPrefsOpen(true));
+    act(() => result.current.setters.setTripType("one_way"));
+    expect(result.current.formData.trackHotels).toBe(false);
+    expect(result.current.formData.hotelPrefsOpen).toBe(false);
+
+    act(() => result.current.setters.setTripType("round_trip"));
+    expect(result.current.formData.trackHotels).toBe(true);
+  });
+
+  it("respects an explicit hotel tracking choice on One-way and sends explicit check-in/out dates", () => {
+    const { result } = renderHook(() =>
+      useTripForm(
+        {
+          name: "San Diego · May 10",
+          originAirport: "SFO",
+          destinationCode: "SAN",
+          departDate: new Date(2027, 4, 10),
+        },
+        { fillFromDestination: true }
+      )
+    );
+    act(() => result.current.setters.setTripType("one_way"));
+    expect(result.current.formData.trackHotels).toBe(false);
+
+    act(() => {
+      result.current.setters.setTrackHotels(true);
+      result.current.setters.setCity("San Diego");
+      result.current.setters.setCheckIn(new Date(2027, 4, 10));
+      result.current.setters.setCheckOut(new Date(2027, 4, 13));
+    });
+    const payload = result.current.getPayload();
+    expect(payload.track_hotels).toBe(true);
+    expect(payload.hotel_prefs?.check_in).toBe("2027-05-10");
+    expect(payload.hotel_prefs?.check_out).toBe("2027-05-13");
+  });
 });

@@ -205,3 +205,35 @@ async def test_a_trip_checked_once_then_paused_still_lists_that_day(test_session
     await daily(test_session, trip, [400], [200])
     [paused] = await insight_cards(test_session, [trip], now=NOW)
     assert daily_prices(paused) == ["January 5, 2027: total $600, flights $400, hotel $200"]
+
+
+async def test_trip_focus_and_price_facts_scope_usual_range_to_flights_only(test_session, redis):  # noqa: F811
+    """Combined flight+hotel trips expose individual current prices and scope Google's usual range to flights."""
+    from app.core.prompts import TRAVEL_ASSISTANT_PROMPT
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, "San Diego · May 10–14")
+    typical_route = {"price_level": "typical", "typical_low": 410, "typical_high": 770}
+    await daily(test_session, trip, [414], [345], route=typical_route)
+
+    text = await trip_focus(test_session, trip, now=NOW)
+    assert "- Total (flights + hotel): $759" in text
+    assert "- Flights: $414" in text
+    assert "- Hotel: $345" in text
+    assert "Google's usual range applies to flights only ($414), not the combined flights + hotel total ($759)." in text
+
+    [found] = await insight_cards(test_session, [trip], now=NOW)
+    facts = price_facts(found)
+    assert facts["usual_range_scope"] == "Google's usual range applies to flights only, not the combined flights + hotel total."
+    assert "usual_range_scope" not in price_facts(found, brief=True)
+
+    # Flights-only trips omit the combined-total note.
+    flights_only = await make_trip(test_session, me, "Flights only", track_hotels=False)
+    await daily(test_session, flights_only, [414], [None], route=typical_route)
+    flights_only_text = await trip_focus(test_session, flights_only, now=NOW)
+    assert "- Flights: $414" in flights_only_text
+    assert "not the combined flights + hotel total" not in flights_only_text
+    [flights_card] = await insight_cards(test_session, [flights_only], now=NOW)
+    assert "usual_range_scope" not in price_facts(flights_card)
+
+    assert "Google's usual price range applies to flights only" in TRAVEL_ASSISTANT_PROMPT

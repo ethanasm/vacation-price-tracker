@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { render, screen, within } from "@testing-library/react";
+import LegalLayout from "../app/(legal)/layout";
 import AccountDeletionPage from "../app/(legal)/account-deletion/page";
 import PrivacyPage from "../app/(legal)/privacy/page";
 import SupportPage from "../app/(legal)/support/page";
@@ -242,5 +245,23 @@ describe("LegalLinks", () => {
     expect(within(nav).getByRole("link", { name: "Delete account" })).toHaveAttribute("href", "/account-deletion");
     // Logo.dev's free plan requires it.
     expect(within(nav).getByRole("link", { name: "Logos provided by Logo.dev" })).toHaveAttribute("href", "https://logo.dev");
+  });
+});
+
+describe("LegalLayout desktop keyboard scroll", () => {
+  it("marks the shell with data-legal-page and unlocks document scrolling in CSS", () => {
+    const { container } = render(
+      <LegalLayout>
+        <SupportPage />
+      </LegalLayout>
+    );
+    expect(container.querySelector("[data-legal-page]")).toBeInTheDocument();
+
+    const css = fs.readFileSync(path.join(__dirname, "../app/(legal)/legal.module.css"), "utf8");
+    expect(css).toMatch(/:global\(body:has\(\[data-legal-page\]\)\)[\s\S]*overflow:\s*visible/);
+    expect(css).toMatch(/:global\(html:has\(\[data-legal-page\]\)\)[\s\S]*height:\s*auto/);
+    // Inner scroll trap removed so PageDown/Space/ArrowDown scroll the window immediately
+    // and the site footer follows the document cleanly.
+    expect(css).not.toMatch(/overflow-y:\s*auto/);
   });
 });

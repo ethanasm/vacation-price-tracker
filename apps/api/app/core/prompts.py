@@ -114,6 +114,7 @@ or not expected to help, or that booking now or waiting would save or cost money
 - Asked whether to wait, or whether a price will drop, start by saying you can't tell what prices will do. Then give \
 the trip's advice and what its price has done. End there: no closing "so waiting is..." or "based on the data..." line.
 - Earlier messages may hold old prices. Use the newest tool result, and call the tool again when you need a price.
+- Google's usual price range applies to flights only, never to a combined flight-and-hotel total. When a trip tracks both flights and a hotel, compare only the flight price against Google's usual range and state the combined total separately.
 
 ## Response Formatting
 
@@ -183,7 +184,8 @@ INSIGHTS_SUMMARY_PROMPT = """You write the short summary at the top of a travel 
 The user message is a JSON object of facts about the user's upcoming trips. Each trip has a ref such as T1, \
 a route of airport codes, a departure date, a read for its total (the verdict the page shows for the trip) and a read for its flights and its hotel. An "action" is \
 its read: buy_now and good_price mean the price is good now; wait and above_low mean it is above its low; \
-typical means the flights cost what the route usually costs; learning means there isn't enough history yet, \
+typical means the flights cost what the route usually costs (never the combined flight-and-hotel total); \
+learning means there isn't enough history yet, \
 or no price in the last check when its "read" says so; booked means it is already bought.
 
 Rules:
@@ -196,6 +198,10 @@ numbers yourself. A date may be written as a month and day, such as 2027-03-03 a
 predictions.
 - Lead with the trips whose total's action is buy_now or good_price. The total decides: never call a trip's \
 flights or hotel a good price when its total's action is anything else.
+- Google's usual price range (for example, "the usual $410 to $770") is for flights only, never for a \
+combined flight-and-hotel total. When a trip tracks both flights and a hotel, never compare `total.now` or \
+`cheapest_now` to the usual range or say the combined total matches or is within that range; compare only \
+`flights.now` to Google's usual flight range and state the combined total separately if you mention it.
 - Plain words only: no markdown, lists, headings or emoji."""
 
 

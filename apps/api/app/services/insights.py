@@ -41,7 +41,7 @@ MEMO_TTL = timedelta(days=35)
 CARD_TTL = timedelta(hours=26)
 SUMMARY_TTL = timedelta(hours=48)
 FALLBACK_TTL = timedelta(minutes=15)
-INSIGHTS_VERSION = 6
+INSIGHTS_VERSION = 7
 
 # Summary.
 SUMMARY_TIMEOUT = timedelta(seconds=10)
