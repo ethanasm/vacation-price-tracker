@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, Switch, StyleSheet } from 'react-native';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 
 /**
@@ -28,7 +29,12 @@ export function ToggleRow({
   return (
     <View style={styles.row} testID={testID}>
       <View style={styles.text}>
-        <Text style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}>{title}</Text>
+        <Text
+          maxFontSizeMultiplier={MAX_TEXT_SCALE.row}
+          style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}
+        >
+          {title}
+        </Text>
         {subtitle ? (
           <Text style={{ color: c.muted, fontFamily: tokens.font[500], fontSize: 13, marginTop: 2 }}>
             {subtitle}

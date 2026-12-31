@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/lib/theme';
 import type { PurchaseKind } from '@/lib/api/client';
@@ -108,39 +108,42 @@ export function MarkBoughtSheet({
           ]}
         >
           {dialog ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
-          <Text
-            accessibilityRole="header"
-            style={[styles.title, { color: c.ink, fontFamily: tokens.font[tokens.type.dialogTitle.weight] }]}
-          >
-            {copy.title}
-          </Text>
-          <FormField
-            label={copy.field}
-            value={form.label}
-            onChangeText={(v) => update('label', v)}
-            testID="mark-bought-label-input"
-            autoCapitalize="words"
-            maxLength={200}
-            error={errorFor('label')}
-          />
-          <FormField
-            label="Paid"
-            value={form.price}
-            onChangeText={(v) => update('price', sanitizeDecimal(v))}
-            testID="mark-bought-price-input"
-            keyboardType="decimal-pad"
-            maxLength={9}
-            error={errorFor('price')}
-          />
-          <DateField
-            label="Date"
-            value={form.date}
-            onChange={(iso) => update('date', iso)}
-            minDate={PURCHASE_MIN_DATE}
-            maxDate={today}
-            testID="mark-bought-date-input"
-            error={errorFor('date')}
-          />
+          {/* Large text makes the form taller than the screen: it scrolls, and the buttons stay. */}
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+            <Text
+              accessibilityRole="header"
+              style={[styles.title, { color: c.ink, fontFamily: tokens.font[tokens.type.dialogTitle.weight] }]}
+            >
+              {copy.title}
+            </Text>
+            <FormField
+              label={copy.field}
+              value={form.label}
+              onChangeText={(v) => update('label', v)}
+              testID="mark-bought-label-input"
+              autoCapitalize="words"
+              maxLength={200}
+              error={errorFor('label')}
+            />
+            <FormField
+              label="Paid"
+              value={form.price}
+              onChangeText={(v) => update('price', sanitizeDecimal(v))}
+              testID="mark-bought-price-input"
+              keyboardType="decimal-pad"
+              maxLength={9}
+              error={errorFor('price')}
+            />
+            <DateField
+              label="Date"
+              value={form.date}
+              onChange={(iso) => update('date', iso)}
+              minDate={PURCHASE_MIN_DATE}
+              maxDate={today}
+              testID="mark-bought-date-input"
+              error={errorFor('date')}
+            />
+          </ScrollView>
           <ButtonRow>
             <Button
               label="Cancel"
@@ -165,7 +168,9 @@ export function MarkBoughtSheet({
 }
 
 const styles = StyleSheet.create({
-  sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10, gap: 14 },
+  sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10, gap: 14, flexShrink: 1 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  form: { gap: 14 },
   dialog: { width: '100%', maxWidth: 520, padding: 20 },
   handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3 },
   title: { fontSize: 20 },
