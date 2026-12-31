@@ -179,6 +179,14 @@ describe("support page", () => {
     }
   });
 
+  it("says when the first payment is taken, with and without a trial", () => {
+    render(<SupportPage />);
+    expect(screen.getByRole("heading", { name: "How do I subscribe?" })).toBeInTheDocument();
+    const when = screen.getByText(/If you get a free trial/);
+    expect(when).toHaveTextContent(/With Apple that can be up to 24 hours earlier/);
+    expect(when).toHaveTextContent(/Without a trial, you pay for the first month right away/);
+  });
+
   it("says who refunds a payment before the EU and UK withdrawal", () => {
     render(<SupportPage />);
     expect(screen.getByRole("link", { name: "ask Apple" })).toHaveAttribute("href", "https://reportaproblem.apple.com");
