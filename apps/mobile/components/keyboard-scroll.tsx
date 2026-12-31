@@ -1,5 +1,5 @@
 import React from 'react';
-import { Animated, Keyboard, Platform, View, useWindowDimensions } from 'react-native';
+import { Animated, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent, ScrollViewInstance, ScrollViewProps, ViewProps } from 'react-native';
 import { revealOffset } from '@/lib/layout/keyboard-reveal';
 
@@ -25,7 +25,9 @@ export function useSheetTop(): { sheetTop: number; onLayout: (e: LayoutChangeEve
 
 /**
  * Room to add under the page on Android, where `automaticallyAdjustKeyboardInsets`
- * does nothing and the window keeps its full height behind the keyboard.
+ * does nothing and the window keeps its full height behind the keyboard. The
+ * height leaves out the navigation bar, so a page that runs to the bottom of the
+ * window needs its own bottom padding to clear that bar.
  */
 function useAndroidKeyboardRoom(): number {
   const [room, setRoom] = React.useState(0);
@@ -49,6 +51,8 @@ function useAndroidKeyboardRoom(): number {
 export function KeyboardScrollView({
   ref,
   sheetTop = 0,
+  automaticallyAdjustKeyboardInsets = true,
+  contentContainerStyle,
   children,
   ...props
 }: ScrollViewProps & {
@@ -58,7 +62,8 @@ export function KeyboardScrollView({
 }): React.JSX.Element {
   const own = React.useRef<ScrollViewInstance>(null);
   const scrollRef = ref ?? own;
-  const room = useAndroidKeyboardRoom();
+  const androidRoom = useAndroidKeyboardRoom();
+  const room = automaticallyAdjustKeyboardInsets ? androidRoom : 0;
   const reveal = React.useCallback(
     (box: Box) => {
       const scroll = scrollRef.current;
@@ -84,16 +89,22 @@ export function KeyboardScrollView({
     [scrollRef, sheetTop],
   );
   const context = React.useMemo(() => ({ reveal, room }), [reveal, room]);
+  const { paddingBottom, paddingVertical, padding } = StyleSheet.flatten(contentContainerStyle) ?? {};
+  const ownPadding = paddingBottom ?? paddingVertical ?? padding;
   return (
     <RevealContext.Provider value={context}>
       <Animated.ScrollView
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={automaticallyAdjustKeyboardInsets}
+        // Padding, not a view: a row layout would put a view beside the page.
+        contentContainerStyle={[
+          contentContainerStyle,
+          room > 0 ? { paddingBottom: (typeof ownPadding === 'number' ? ownPadding : 0) + room } : null,
+        ]}
         keyboardShouldPersistTaps="handled"
         {...props}
         ref={scrollRef}
       >
         {children}
-        {room > 0 ? <View testID="keyboard-room" style={{ height: room }} /> : null}
       </Animated.ScrollView>
     </RevealContext.Provider>
   );

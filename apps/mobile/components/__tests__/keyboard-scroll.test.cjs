@@ -121,16 +121,28 @@ describe('KeyboardScrollView', () => {
 
   it('on Android adds the room itself, and scrolls again once it is there', () => {
     RN.Platform.OS = 'android';
-    const tree = render();
-    const room = () => tree.root.findAll((n) => n.type === 'rn-view' && n.props.testID === 'keyboard-room').map((v) => v.props.style.height);
+    const tree = render({ contentContainerStyle: { flexDirection: 'row', paddingVertical: 20 } });
+    const bottom = () => {
+      const { paddingBottom, paddingVertical } = Object.assign({}, ...tree.root.findByType('rn-scrollview').props.contentContainerStyle);
+      return paddingBottom ?? paddingVertical;
+    };
     box(tree).onFocus();
     openKeyboard();
-    assert.deepEqual(room(), [304]);
+    assert.equal(bottom(), 324);
     assert.deepEqual(scrolls, [{ y: 372, animated: true }, { y: 372, animated: true }]);
     keyboard = null;
     emit('keyboardDidHide');
-    assert.deepEqual(room(), []);
+    assert.equal(bottom(), 20);
     assert.equal(scrolls.length, 2);
+  });
+
+  it('adds no room on Android where the screen opts out', () => {
+    RN.Platform.OS = 'android';
+    const tree = render({ automaticallyAdjustKeyboardInsets: false });
+    openKeyboard();
+    const { props } = tree.root.findByType('rn-scrollview');
+    assert.equal(props.automaticallyAdjustKeyboardInsets, false);
+    assert.deepEqual(props.contentContainerStyle, [undefined, null]);
   });
 });
 
