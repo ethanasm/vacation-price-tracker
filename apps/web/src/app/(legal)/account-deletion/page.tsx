@@ -93,10 +93,6 @@ export default function AccountDeletionPage() {
         </li>
       </ul>
       <p>
-        If you ever subscribed, we also tell RevenueCat, which tells us whether a subscription is
-        running, to delete its record of you. That is usually done within a day.
-      </p>
-      <p>
         Price checks that are running for your trips are stopped, and no further checks, emails
         or notifications are sent. If you sign in the same way later, you start
         again with a new, empty account.
@@ -118,6 +114,10 @@ export default function AccountDeletionPage() {
           <strong>AI request records.</strong> Records of your chat requests in Langfuse, our AI
           debugging tool, are deleted within about a day. Until then they show your account ID
           and what you typed.
+        </li>
+        <li>
+          <strong>RevenueCat&apos;s record.</strong> RevenueCat keeps track of subscriptions for us.
+          We ask it to delete what it has about you, which is usually done within a day.
         </li>
         <li>
           <strong>A used free trial.</strong> If you had one, a scrambled code made from your Google

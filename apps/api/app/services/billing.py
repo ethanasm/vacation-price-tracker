@@ -931,6 +931,23 @@ async def report_again(session: AsyncSession, user_id: uuid.UUID, subscription_i
     await _report(session, user_id, subscription_id, patient=False)
 
 
+async def _forget_at_revenuecat(user_id: uuid.UUID, *, required: bool) -> None:
+    """Delete RevenueCat's record, also of somebody who never paid.
+
+    Opening the iPhone's subscribe screen is enough to be known there. For them
+    a failure is only logged, because it must not stop them from leaving.
+    """
+    try:
+        await revenuecat.delete_customer(str(user_id))
+    except BillingUnavailable:
+        if required:
+            raise
+        logger.warning(
+            "RevenueCat could not be asked to delete somebody who never paid",
+            extra={"event": "billing.close.not_forgotten", "user_id": str(user_id)},
+        )
+
+
 async def close_account(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Stop the website subscription and forget the customer, before the account is deleted.
 
@@ -943,9 +960,12 @@ async def close_account(session: AsyncSession, user_id: uuid.UUID) -> None:
     """
     user = await _locked_user(session, user_id)
     bought = await session.execute(select(Subscription.store).where(Subscription.user_id == user_id).limit(1))
-    if user is None or (not user.stripe_customer_id and bought.first() is None):
+    if user is None:
         return
+    has_paid = bool(user.stripe_customer_id) or bought.first() is not None
     if not billing_open():
+        if not has_paid:
+            return
         logger.error(
             "An account that has paid is being deleted while billing is off",
             extra={"event": "billing.close.closed", "user_id": str(user_id)},
@@ -961,4 +981,4 @@ async def close_account(session: AsyncSession, user_id: uuid.UUID) -> None:
         except stripe.StripeRefused as exc:
             if exc.code != "resource_missing":
                 raise
-    await revenuecat.delete_customer(str(user_id))
+    await _forget_at_revenuecat(user_id, required=has_paid)

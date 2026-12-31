@@ -1372,13 +1372,27 @@ async def test_deleting_an_account_cancels_first_and_waits_for_it(test_session, 
 
 
 async def test_closing_an_account(test_session, wire, monkeypatch):
+    # Opening the iPhone's subscribe screen is enough to be known at RevenueCat.
     never_paid = await _user(test_session)
+    forget = ("DELETE", f"subscribers/{never_paid.id}")
+    await billing.close_account(test_session, never_paid.id)
+    assert [call[:2] for call in wire.calls] == [forget]
+    wire.fail[forget] = (503, {})
+    await billing.close_account(test_session, never_paid.id)
+    wire.calls.clear()
+    monkeypatch.setattr(settings, "billing_mode", "off")
     await billing.close_account(test_session, never_paid.id)
     assert wire.calls == []
+    monkeypatch.setattr(settings, "billing_mode", "test")
     erased = await _user(test_session, stripe_customer_id="cus_erased")
     wire.fail["GET", "checkout/sessions"] = (400, {"error": {"code": "resource_missing"}})
     await billing.close_account(test_session, erased.id)
     wire.fail["GET", "checkout/sessions"] = (401, {"error": {}})
+    with pytest.raises(BillingUnavailable):
+        await billing.close_account(test_session, erased.id)
+    # Somebody who has paid stays until RevenueCat has answered.
+    wire.fail["GET", "checkout/sessions"] = (400, {"error": {"code": "resource_missing"}})
+    wire.fail["DELETE", f"subscribers/{erased.id}"] = (503, {})
     with pytest.raises(BillingUnavailable):
         await billing.close_account(test_session, erased.id)
     wire.calls.clear()

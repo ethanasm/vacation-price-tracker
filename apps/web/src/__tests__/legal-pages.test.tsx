@@ -181,9 +181,12 @@ describe("account deletion page", () => {
 
   it("does not promise that RevenueCat's record goes at once", () => {
     render(<AccountDeletionPage />);
-    expect(screen.getByText(/to delete its record of you\. That is usually done within a day/)).toBeInTheDocument();
+    const [deletedAtOnce, kept] = screen.getAllByRole("list").slice(-2);
+    expect(deletedAtOnce).toHaveTextContent("Your subscription record.");
+    expect(deletedAtOnce).not.toHaveTextContent("RevenueCat");
+    expect(kept).toHaveTextContent("We ask it to delete what it has about you, which is usually done within a day.");
     const { container } = render(<PrivacyPage />);
-    expect(container).toHaveTextContent("RevenueCat's copy usually goes within a day after that.");
+    expect(container).toHaveTextContent("RevenueCat's copy of the subscription record usually goes within a day after that.");
   });
 });
 
