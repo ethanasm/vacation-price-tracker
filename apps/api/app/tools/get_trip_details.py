@@ -1,19 +1,20 @@
 """MCP tool for getting trip details."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification_rule import NotificationRule
-from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.schemas.mcp import ToolResult
 from app.services.excluded_offers import load_trip_exclusions
+from app.services.insights_loader import insight_cards
 from app.services.purchases import effective_alert, has_side_to_track, purchase_facts
-from app.services.snapshot_prices import snapshot_prices
+from app.services.trip_chat import daily_prices, price_facts
 from app.services.trip_legs import leg_facts, load_live, route_text
 from app.tools.base import BaseTool
 
@@ -22,13 +23,14 @@ class GetTripDetailsTool(BaseTool):
     """Get detailed information about a specific trip.
 
     Returns flight preferences, hotel preferences, notification settings,
-    and price history.
+    current prices and the advice the trip page shows.
     """
 
     name = "get_trip_details"
     description = (
         "Get detailed information about a specific trip including flight preferences, "
-        "hotel preferences, notification settings, price history, and the flights or hotel "
+        "hotel preferences, notification settings, the current price, its lowest and its change over "
+        "the past week, the advice the trip page shows, and the flights or hotel "
         "the user already bought (a bought side is no longer tracked or priced)."
     )
 
@@ -43,6 +45,7 @@ class GetTripDetailsTool(BaseTool):
         Args:
             args: Tool arguments:
                 - trip_id: UUID of the trip (required)
+                - include_daily_prices: also list each day's prices
             user_id: UUID string of the authenticated user.
             db: Database session.
 
@@ -77,20 +80,6 @@ class GetTripDetailsTool(BaseTool):
 
         notification_rule = (
             (await db.execute(select(NotificationRule).where(NotificationRule.trip_id == trip_id))).scalars().first()
-        )
-
-        # Get recent price snapshots (last 10)
-        snapshots = (
-            (
-                await db.execute(
-                    select(PriceSnapshot)
-                    .where(PriceSnapshot.trip_id == trip_id)
-                    .order_by(PriceSnapshot.created_at.desc())
-                    .limit(10)
-                )
-            )
-            .scalars()
-            .all()
         )
 
         # Build response
@@ -153,17 +142,10 @@ class GetTripDetailsTool(BaseTool):
                 "adjustment": effective.reason if effective else None,
             }
 
-        # Add price history, priced without removed offers and bought sides
-        data["price_history"] = []
-        for s in snapshots:
-            flight, hotel, total = snapshot_prices(s, exclusions)
-            data["price_history"].append(
-                {
-                    "date": str(s.created_at),
-                    "flight": float(flight) if flight else None,
-                    "hotel": float(hotel) if hotel else None,
-                    "total": float(total) if total else None,
-                }
-            )
+        # Finished prices, never raw history: see app/services/trip_chat.py
+        [card] = await insight_cards(db, [trip], now=datetime.now(UTC))
+        data.update(price_facts(card))
+        if args.get("include_daily_prices") is True:
+            data["daily_prices"] = daily_prices(card)
 
         return self.success(data)

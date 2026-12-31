@@ -14,6 +14,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, Send } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
+import { toolLabel } from '@/lib/tool-labels';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { AI_PERMISSION_NEEDED, AI_TURNED_OFF_CODE } from '@/lib/ai-sharing';
 import { isProblem } from '@/lib/api/errors';
@@ -73,8 +74,11 @@ function applyState(
   // Insert any new tool-call chips just before the streaming assistant bubble.
   if (state.toolCalls.length > toolCount.current) {
     const idx = next.findIndex((m) => m.id === assistantId);
+    // One chip per kind of step: three trips looked up read as one.
+    const said = new Set(state.toolCalls.slice(0, toolCount.current).map(toolLabel));
     const newChips = state.toolCalls
       .slice(toolCount.current)
+      .filter((name) => !said.has(toolLabel(name)) && said.add(toolLabel(name)))
       .map<Message>((name) => ({ id: nextId(), role: 'tool', toolName: name }));
     toolCount.current = state.toolCalls.length;
     if (idx >= 0) next.splice(idx, 0, ...newChips);

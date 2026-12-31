@@ -436,7 +436,7 @@ async def test_list_trips_with_price(test_session):
     result = await tool.execute({}, str(user.id), test_session)
 
     assert result.success is True
-    assert result.data["trips"][0]["current_price"] == 1300.00
+    assert result.data["trips"][0]["prices"]["total"]["now"] == "$1,300"
 
 
 @pytest.mark.asyncio
@@ -522,28 +522,39 @@ async def test_get_trip_details_with_prefs(test_session):
 
 
 @pytest.mark.asyncio
-async def test_get_trip_details_with_price_history(test_session):
-    """Test getting trip details includes price history."""
+async def test_get_trip_details_gives_finished_prices_not_raw_history(test_session):
+    """Handed raw past prices, the model gave the oldest one as today's."""
     user = await create_test_user(test_session, "history@example.com")
     trip = await create_test_trip(test_session, user.id, "History Trip")
-
-    # Add snapshots
-    for i in range(5):
-        snapshot = PriceSnapshot(
-            trip_id=trip.id,
-            flight_price=Decimal(str(100 + i * 10)),
-            hotel_price=Decimal(str(200 + i * 10)),
-            total_price=Decimal(str(300 + i * 20)),
-            created_at=datetime.now(UTC) - timedelta(days=i),
+    for days_ago, flight in enumerate([110, 100, 120]):
+        test_session.add(
+            PriceSnapshot(
+                trip_id=trip.id,
+                flight_price=Decimal(flight),
+                hotel_price=Decimal(200),
+                total_price=Decimal(flight + 200),
+                created_at=datetime.now(UTC) - timedelta(days=days_ago),
+            )
         )
-        test_session.add(snapshot)
     await test_session.commit()
 
     tool = GetTripDetailsTool()
     result = await tool.execute({"trip_id": str(trip.id)}, str(user.id), test_session)
 
-    assert result.success is True
-    assert len(result.data["price_history"]) == 5
+    assert result.data["prices"]["total"]["now"] == "$310"
+    assert result.data["prices"]["total"]["lowest_seen"].startswith("$300 on ")
+    assert result.data["prices"]["total"]["now_against_lowest"] == "$10 above the lowest seen"
+    assert "price_history" not in result.data
+    assert "daily_prices" not in result.data
+
+    result = await tool.execute(
+        {"trip_id": str(trip.id), "include_daily_prices": True}, str(user.id), test_session
+    )
+    assert [line.split(": ")[1] for line in result.data["daily_prices"]] == [
+        "total $310, flights $110, hotel $200",
+        "total $300, flights $100, hotel $200",
+        "total $320, flights $120, hotel $200",
+    ]
 
 
 @pytest.mark.asyncio
@@ -1538,7 +1549,8 @@ async def test_list_trips_mentions_purchases_and_prices_the_remaining_side(test_
     result = await ListTripsTool().execute({}, str(user.id), test_session)
 
     [data] = result.data["trips"]
-    assert data["current_price"] == 900.0
+    assert list(data["prices"]) == ["hotel"]
+    assert data["prices"]["hotel"]["now"] == "$900"
     assert data["everything_booked"] is False
     assert data["purchases"] == [
         {"kind": "flight", "price": 512.0, "purchased_on": "2026-12-10", "label": "UA 670 / UA 672"}
@@ -1556,7 +1568,8 @@ async def test_list_trips_marks_a_fully_booked_trip(test_session):
     result = await ListTripsTool().execute({}, str(user.id), test_session)
 
     [data] = result.data["trips"]
-    assert data["current_price"] is None
+    assert "prices" not in data
+    assert data["advice"] == "Everything's booked · $1,412 paid. Nothing is left to track."
     assert data["everything_booked"] is True
     assert [p["kind"] for p in data["purchases"]] == ["flight", "hotel"]
 
@@ -1581,8 +1594,8 @@ async def test_get_trip_details_mentions_purchases_and_the_adjusted_alert(test_s
     assert data["notification"]["adjustment"] == (
         "Watching hotels under $1,400: your $2,000 trip budget minus the $600 you paid for flights."
     )
-    [point] = data["price_history"]
-    assert point == {"date": point["date"], "flight": None, "hotel": 900.0, "total": 900.0}
+    assert list(data["prices"]) == ["hotel"]
+    assert data["prices"]["hotel"]["now"] == "$900"
 
 
 @pytest.mark.asyncio

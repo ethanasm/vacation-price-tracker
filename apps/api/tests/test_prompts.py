@@ -462,3 +462,10 @@ def test_the_open_trip_is_in_the_prompt_only_when_there_is_one(sample_user, samp
     focus = "### The trip the user has open\nTotal: {braces stay}"
     assert focus in build_system_prompt(sample_user, trips=[sample_trip], trip_focus=focus)
     assert "The trip the user has open" not in build_system_prompt(sample_user, trips=[sample_trip])
+
+
+def test_the_assistant_knows_the_date_and_how_to_state_prices(sample_user: User):
+    prompt = build_system_prompt(sample_user)
+    assert get_date_context() in prompt
+    assert "Copy each price, date and difference exactly" in prompt
+    assert "Never say what they will" in prompt

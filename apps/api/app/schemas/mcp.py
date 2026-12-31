@@ -151,7 +151,8 @@ LIST_TRIPS_TOOL = _make_tool(
     name="list_trips",
     description=(
         "List all vacation trips being tracked for the current user. "
-        "Returns trip names, routes, dates, status, and current prices."
+        "Returns trip names, routes, dates and status, and for each trip its current price, its lowest, "
+        "its change over the past week, and the advice its page shows. Enough to compare trips."
     ),
     parameters={},
     required=[],
@@ -162,13 +163,18 @@ GET_TRIP_DETAILS_TOOL = _make_tool(
     name="get_trip_details",
     description=(
         "Get detailed information about a specific trip including flight preferences, "
-        "hotel preferences, notification settings, and price history."
+        "hotel preferences, notification settings, the current price, its lowest, its change over the "
+        "past week, and the advice its page shows."
     ),
     parameters={
         "trip_id": {
             "type": "string",
             "description": "UUID of the trip to retrieve",
             "format": "uuid",
+        },
+        "include_daily_prices": {
+            "type": "boolean",
+            "description": "Only when the user asks for the prices on particular days: also list each day's prices",
         },
     },
     required=["trip_id"],

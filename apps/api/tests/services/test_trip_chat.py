@@ -7,7 +7,8 @@ import pytest
 from app.core.constants import TripStatus
 from app.models.trip_prefs import TripHotelPrefs
 from app.schemas.insights import SparkPoint
-from app.services.trip_chat import trip_focus, week_line
+from app.services.insights_loader import insight_cards
+from app.services.trip_chat import daily_prices, price_facts, trip_focus, week_line
 
 from tests.services.test_insights_loader import (  # noqa: F401  (redis is a fixture)
     NOW,
@@ -87,3 +88,56 @@ async def test_a_bought_side_is_told_as_booked_and_has_no_week(test_session, red
     await buy(test_session, trip, "hotel")
     await test_session.refresh(trip)
     assert "Nothing is left to track." in await trip_focus(test_session, trip, now=NOW)
+
+
+async def test_each_price_reaches_the_model_finished(test_session, redis):  # noqa: F811
+    """The three mistakes seen in real replies: an old price as today's, a false low, a sum to work out."""
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    await daily(test_session, trip, [4000, 4100, 4090, 4080, 4070, 4060, 4055, 4050, 4060, 4065], [622] * 7 + [605, 610, 622])
+
+    facts = price_facts(found := card(await build(test_session, me), trip))
+    assert facts["advice"].startswith("Still learning. $65 above its low so far, only 10 days tracked")
+    assert facts["prices"]["total"] == {
+        "now": "$4,687",
+        "last_priced_on": "January 5",
+        "lowest_seen": "$4,622 on December 27",
+        "now_against_lowest": "$65 above the lowest seen",
+        "highest_seen": "$4,722",
+        "days_tracked": 10,
+        "past_week": "$4,712 on December 29, $4,687 on January 5 ($25 less)",
+    }
+    assert facts["prices"]["hotel"]["lowest_seen"] == "$605 on January 3"
+    assert list(facts["prices"]) == ["total", "flights", "hotel"]
+    lines = daily_prices(found)
+    assert lines[0] == "January 5: total $4,687, flights $4,065, hotel $622"
+    assert lines[-1] == "December 27: total $4,622, flights $4,000, hotel $622"
+    assert len(lines) == 10
+
+
+async def test_the_lowest_price_says_so(test_session, redis):  # noqa: F811
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, track_hotels=False)
+    await daily(test_session, trip, [400, 390], [None, None])
+    facts = price_facts(card(await build(test_session, me), trip))
+    assert list(facts["prices"]) == ["flights"]
+    assert facts["prices"]["flights"]["now_against_lowest"] == "this is the lowest seen"
+
+
+async def test_a_paused_trips_last_price_is_not_todays(test_session, redis):  # noqa: F811
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, status=TripStatus.PAUSED)
+    await daily(test_session, trip, [400, 390], [200, 200])
+    [paused] = await insight_cards(test_session, [trip], now=NOW)
+    facts = price_facts(paused)
+    assert facts["advice"].startswith("Tracking is paused. Last total $590")
+    assert facts["prices"]["total"]["now"] is None
+    assert "past_week" not in facts["prices"]["total"]
+
+
+async def test_a_trip_never_checked_has_no_prices(test_session, redis):  # noqa: F811
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    [new] = await insight_cards(test_session, [trip], now=NOW)
+    assert price_facts(new)["prices"]["total"] == {"now": None}
+    assert daily_prices(new) == []

@@ -6,7 +6,7 @@ for the travel assistant persona.
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from app.services.purchases import describe_purchase, has_side_to_track
@@ -50,7 +50,7 @@ If a user asks for something outside your travel scope, respond with:
 You can help users with:
 - Creating new price tracking trips
 - Listing and managing existing trips
-- Viewing trip details and price history
+- Viewing trip details, prices and booking advice
 - Setting price alert thresholds
 - Pausing and resuming trip tracking
 - Triggering manual price refreshes
@@ -96,6 +96,21 @@ When calling `create_trip`, only pass the fields the user explicitly mentioned. 
 6. **Be Conversational**: Ask clarifying questions when needed. Don't require all information upfront - gather details naturally through conversation.
 
 7. **Confirmation**: Before creating a trip, summarize the details and ask for confirmation.
+
+## Prices
+
+Prices, lows and changes are worked out for you. Follow these rules in every reply that mentions a price:
+- Copy each price, date and difference exactly as a tool result or the user context gives it. Never compute, \
+round, add or compare numbers yourself, and never state one that is not there. If it isn't there, say you don't have it.
+- `now` is the price in the last check. `lowest_seen`, `highest_seen` and `past_week` are the past: never give one as \
+today's price. Call a price the lowest only when `now_against_lowest` says so.
+- Each price belongs to the trip it is listed under. Check the trip before you write its price.
+- For "which trip should I book?" or "should I book now?", call `list_trips` and follow each trip's `advice`, which is \
+what the app shows the user. Say it in your own words and don't contradict it. When it says too few days are \
+tracked, say it is too early to tell. When it says tracking is paused or a price is missing, say that and give no advice.
+- Describe only what prices have done. Never say what they will, could or may do, or that booking now or \
+waiting would save or cost money.
+- Earlier messages may hold old prices. Use the newest tool result, and call the tool again when you need a price.
 
 ## Response Formatting
 
@@ -294,6 +309,7 @@ def build_user_context(
     trip_prices = trip_prices or {}
     context_parts = [
         "\n## Current User Context\n",
+        f"- {get_date_context()}",
         f"- **Account Created**: {user.created_at.strftime('%B %d, %Y')}",
     ]
 
@@ -340,8 +356,8 @@ def build_system_prompt(
 
 
 def get_date_context() -> str:
-    """Get current date context for date-related queries."""
-    today = date.today()
+    """Today's date in UTC, as every price's day is."""
+    today = datetime.now(UTC).date()
     return f"Today's date is {today.strftime('%B %d, %Y')} ({today.isoformat()})."
 
 

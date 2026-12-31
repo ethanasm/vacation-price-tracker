@@ -561,6 +561,15 @@ past. Under `VERDICT_MIN_DAYS` (14) of history it says so and judges by the usua
 if it has them. Bump `INSIGHTS_VERSION` when the words change, since the summary
 is cached.
 
+**The model never gets raw price history.** Given a list of past prices it gave an
+old one as today's, or another trip's. `list_trips` and `get_trip_details` return
+finished text from `price_facts` (`services/trip_chat.py`): the current price, the
+low, the change over a week and the page's advice, all read from the insight card, so
+chat and the trip page can't disagree. Each day's prices come only when the user asks
+(`include_daily_prices`). Give a new tool finished prices too. The prompt's "Prices"
+section forbids arithmetic and predictions. A new tool also needs plain words in
+`lib/tool-labels.ts` on both clients.
+
 `POST /v1/chat/messages` takes an optional `trip_id`, the trip whose page the
 chat is on. It is looked up among the user's own trips, and
 `services/trip_chat.py` adds that trip's verdict and what changed this week to

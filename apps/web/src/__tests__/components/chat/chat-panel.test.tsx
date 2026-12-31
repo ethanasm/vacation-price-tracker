@@ -257,7 +257,7 @@ describe("ChatPanel", () => {
       await user.type(input, "Show my trips{Enter}");
 
       await waitFor(() => {
-        expect(screen.getByText("List Trips")).toBeInTheDocument();
+        expect(screen.getByText("Looking at your trips")).toBeInTheDocument();
         expect(screen.getByText("Here are your trips.")).toBeInTheDocument();
       });
     });

@@ -201,3 +201,18 @@ it('offers another try when the answer could not be read', async () => {
   await press(r, 'chat-retry');
   assert.equal(hosts(r, 'chat-input').length, 1);
 });
+
+it('says once, in plain words, what the assistant is doing', async () => {
+  router.params = { id: 't1', q: 'Should I book now?' };
+  api.sendChatMessage = async () => {
+    const chunks = [
+      ...['list_trips', 'get_trip_details', 'get_trip_details'].map((name) => ({ type: 'tool_call', tool_call: { name } })),
+      { type: 'content', content: 'Wait.' },
+    ];
+    return { body: null, text: async () => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') };
+  };
+  const shown = texts(await mount());
+  assert.equal(shown.filter((text) => text === 'Looking at your trips').length, 1);
+  assert.equal(shown.filter((text) => text === 'Looking at trip details').length, 1);
+  assert.ok(!shown.join(' ').includes('_'));
+});

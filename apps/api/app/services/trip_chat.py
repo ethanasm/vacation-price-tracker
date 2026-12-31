@@ -1,19 +1,21 @@
-"""What the assistant knows about the trip a chat message was sent from.
+"""What the assistant knows about a trip's prices.
 
 The verdict is the one the trip page and the trips list show, so the assistant
-can't advise something else, and the week's change is worked out here rather
-than by the model.
+can't advise something else. The current price, the low and the week's change are
+worked out here: given a list of past prices, the model took an old one for
+today's, or another trip's.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
-from app.schemas.insights import SideInsight, SparkPoint
+from app.schemas.insights import SideInsight, SparkPoint, TripInsight
 from app.services.insights_loader import insight_cards
 from app.services.purchases import format_money
 
@@ -30,6 +32,10 @@ When the verdict says tracking is paused, the departure date has passed or a pri
 - Nothing is booked in this app: the user books with the airline or hotel, then marks it as booked here."""
 
 
+def _day(day: date) -> str:
+    return f"{day:%B} {day.day}"
+
+
 def week_line(name: str, points: list[SparkPoint], current: Decimal | None = None) -> str:
     """How a price moved over the last week of checks, or that there is nothing to compare.
 
@@ -43,17 +49,72 @@ def week_line(name: str, points: list[SparkPoint], current: Decimal | None = Non
     before = next((point for point in reversed(points) if point.day <= week_ago), points[0])
     price = current if current is not None else Decimal(str(now.price))
     change = price - Decimal(str(before.price))
-    was = f"{format_money(Decimal(str(before.price)))} on {before.day:%B} {before.day.day}"
-    is_now = f"{format_money(price)} on {now.day:%B} {now.day.day}"
+    was = f"{format_money(Decimal(str(before.price)))} on {_day(before.day)}"
+    is_now = f"{format_money(price)} on {_day(now.day)}"
     if abs(change) < 1:
         return f"{name}: no change, {is_now}"
     return f"{name}: {was}, {is_now} ({format_money(abs(change))} {'less' if change < 0 else 'more'})"
 
 
 def _read_line(side: SideInsight) -> str:
+    return f"- {_NAMES[side.kind]}: {_advice(side)}"
+
+
+def _advice(side: SideInsight) -> str:
     chip = f"{side.chip}. " if side.chip else ""
     detail = f". {side.detail}" if side.detail else ""
-    return f"- {_NAMES[side.kind]}: {chip}{side.line}{detail}"
+    return f"{chip}{side.line}{detail}"
+
+
+def _side_facts(side: SideInsight) -> dict[str, Any]:
+    """One price as finished text, so there is nothing left for the model to pick or subtract."""
+    facts: dict[str, Any] = {"now": None if side.current is None else format_money(side.current)}
+    if side.last_priced_at is not None:
+        facts["last_priced_on"] = _day(side.last_priced_at)
+    if side.low is None or side.low_on is None or side.high is None:
+        return facts
+    facts["lowest_seen"] = f"{format_money(side.low)} on {_day(side.low_on)}"
+    if side.current is not None:
+        above = side.current - side.low
+        facts["now_against_lowest"] = (
+            f"{format_money(above)} above the lowest seen" if above > 0 else "this is the lowest seen"
+        )
+    facts["highest_seen"] = format_money(side.high)
+    facts["days_tracked"] = side.days_tracked
+    if side.current is not None:
+        facts["past_week"] = week_line("", side.points, side.current).removeprefix(": ")
+    return facts
+
+
+def _priced_sides(card: TripInsight) -> dict[str, SideInsight]:
+    """What the trip is still priced for: the total and both sides, or the one side left."""
+    sides = {
+        name: side
+        for name, side in (("flights", card.flights), ("hotel", card.hotels))
+        if side is not None and side.action != "booked"
+    }
+    if card.verdict is None or len(sides) < 2:
+        return sides
+    return {"total": card.verdict, **sides}
+
+
+def price_facts(card: TripInsight) -> dict[str, Any]:
+    """A trip's prices and the advice its page shows, for the assistant's tools."""
+    if card.verdict is None:
+        return {"advice": f"{card.headline}. Nothing is left to track."}
+    return {
+        "advice": _advice(card.verdict),
+        "prices": {name: _side_facts(side) for name, side in _priced_sides(card).items()},
+    }
+
+
+def daily_prices(card: TripInsight) -> list[str]:
+    """Each day's lowest prices, newest first, one line a day: ``December 28: total $749``."""
+    by_day: dict[date, list[str]] = {}
+    for name, side in _priced_sides(card).items():
+        for point in side.points:
+            by_day.setdefault(point.day, []).append(f"{name} {format_money(Decimal(str(point.price)))}")
+    return [f"{_day(day)}: {', '.join(by_day[day])}" for day in sorted(by_day, reverse=True)]
 
 
 async def trip_focus(session: AsyncSession, trip: Trip, *, now: datetime | None = None) -> str:
