@@ -39,7 +39,7 @@ def exported(monkeypatch):
     LangfuseResourceManager.reset()
 
 
-async def test_a_chat_turn_reaches_langfuse(exported):
+async def test_a_chat_turn_reaches_langfuse(exported, ai_allowed):
     """The reply, the model call and its tokens are sent, all marked with the user and conversation."""
 
     @telemetry.observe(name="groq.chat", as_type="generation")

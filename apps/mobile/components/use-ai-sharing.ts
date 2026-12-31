@@ -10,7 +10,9 @@ export function useAiSharing() {
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.getMe() });
   const save = useMutation({
     mutationFn: (allowed: boolean) => api.updatePreferences({ ai_sharing_allowed: allowed }),
-    onSuccess: ({ ai_sharing_allowed }) => {
+    onSuccess: async ({ ai_sharing_allowed }) => {
+      // A read already on its way would bring the old answer back.
+      await queryClient.cancelQueries({ queryKey: ['me'], exact: true });
       queryClient.setQueryData<CurrentUser>(['me'], (current) =>
         current ? { ...current, ai_sharing_allowed } : current,
       );

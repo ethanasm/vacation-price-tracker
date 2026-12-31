@@ -88,10 +88,13 @@ describe("asking before anything goes to the AI companies", () => {
     expect(saved).toBe(false);
     expect(onAsked).toHaveBeenCalledTimes(1);
     expect(sent()).toHaveLength(0);
+    // Focus follows what replaced the button, so Escape and Tab still work in the drawer.
+    expect(screen.getByRole("region", { name: AI_SHARING.offTitle })).toHaveFocus();
 
     await press(AI_SHARING.reconsider);
+    expect(screen.getByTestId("ai-permission")).toHaveFocus();
     await press(AI_SHARING.allow);
-    expect(await screen.findByRole("textbox")).toBeInTheDocument();
+    expect(await screen.findByRole("textbox")).toHaveFocus();
   });
 
   it("keeps asking, and sends nothing, when the answer could not be saved", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +20,16 @@ export function AiPermission({
   const [reconsidering, setReconsidering] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  // Each answer replaces the button that had focus: move it to what took its place.
+  const regionRef = useRef<HTMLElement>(null);
+  const asking = !refused || reconsidering;
+  const wasAskingRef = useRef(asking);
+  useEffect(() => {
+    if (wasAskingRef.current === asking) return;
+    wasAskingRef.current = asking;
+    regionRef.current?.focus();
+  }, [asking]);
+
   const answer = async (allowed: boolean) => {
     setSaving(true);
     try {
@@ -32,24 +42,32 @@ export function AiPermission({
     }
   };
 
-  if (refused && !reconsidering) {
+  if (!asking) {
     return (
-      <EmptyState
-        icon={ShieldCheck}
-        tone="mute"
-        title={AI_SHARING.offTitle}
-        body={AI_SHARING.offBody}
-        action={
-          <Button variant="outline" onClick={() => setReconsidering(true)}>
-            {AI_SHARING.reconsider}
-          </Button>
-        }
-      />
+      <section ref={regionRef} tabIndex={-1} aria-label={AI_SHARING.offTitle} className="outline-none">
+        <EmptyState
+          icon={ShieldCheck}
+          tone="mute"
+          title={AI_SHARING.offTitle}
+          body={AI_SHARING.offBody}
+          action={
+            <Button variant="outline" onClick={() => setReconsidering(true)}>
+              {AI_SHARING.reconsider}
+            </Button>
+          }
+        />
+      </section>
     );
   }
 
   return (
-    <section aria-labelledby="ai-permission-title" data-testid="ai-permission" className="grid gap-3 py-3 text-[14.5px]">
+    <section
+      ref={regionRef}
+      tabIndex={-1}
+      aria-labelledby="ai-permission-title"
+      data-testid="ai-permission"
+      className="grid gap-3 py-3 text-[14.5px] outline-none"
+    >
       <Pictogram icon={ShieldCheck} />
       <h3 id="ai-permission-title" className="text-[20px] font-extrabold leading-tight">
         {AI_SHARING.title}

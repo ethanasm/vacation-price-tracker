@@ -34,6 +34,8 @@ from app.services.chat import (
 from app.services.conversation import ConversationService
 from app.services.mcp_router import MCPRouter
 
+pytestmark = pytest.mark.usefixtures("ai_allowed")
+
 
 @pytest.fixture
 def mock_groq_client():

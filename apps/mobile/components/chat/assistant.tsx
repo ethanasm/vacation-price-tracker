@@ -250,6 +250,8 @@ function Conversation({
       } catch (err) {
         const limit = dailyLimitFromError(err);
         if (limit) setDailyLimit(limit);
+        // Turned off somewhere else: the chat behind the form asks again. The form keeps what was typed.
+        if (isProblem(err, AI_PERMISSION_NEEDED)) void queryClient.invalidateQueries({ queryKey: ['me'] });
         throw err;
       }
       setForm(null);

@@ -128,6 +128,16 @@ export function ChatPanel({
     wasDrawerOpenRef.current = isOpenDrawer;
   });
 
+  // The AI question and the composer replace each other, which removes the
+  // focused button. Keep focus in the panel, or Escape stops closing the drawer.
+  const hadFocusRef = useRef(false);
+  const gated = Boolean(gate);
+  useEffect(() => {
+    if (!hadFocusRef.current || document.activeElement !== document.body) return;
+    const panel = panelRef.current;
+    (panel?.querySelector<HTMLElement>("textarea:not([disabled])") ?? panel)?.focus();
+  }, [gated]);
+
   const handleSend = useCallback(
     async (content: string) => {
       await sendMessage(content);
@@ -172,6 +182,13 @@ export function ChatPanel({
         role={isDrawer ? "dialog" : undefined}
         aria-modal={isDrawer ? true : undefined}
         tabIndex={-1}
+        onFocus={() => {
+          hadFocusRef.current = true;
+        }}
+        onBlur={(e) => {
+          // Focus that moved on to another element left the panel; a removed button has none.
+          if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) hadFocusRef.current = false;
+        }}
         onKeyDown={isDrawer ? handleDrawerKeyDown : undefined}
         data-testid="chat-panel"
         data-presentation={isDrawer ? "drawer" : "column"}

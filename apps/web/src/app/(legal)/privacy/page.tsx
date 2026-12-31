@@ -153,8 +153,9 @@ export default function PrivacyPage() {
           message and the recent conversation, plus background the assistant needs: the date your account was created, and a list of your trips (name, route,
           dates, current price, and what you have bought). When you chat from a trip&apos;s page it
           also gets that trip&apos;s picked hotel, its price verdict and how its price changed this
-          week. Results of searches the assistant runs
-          are sent back to Groq so it can answer. Groq also writes conversation titles, from your
+          week. The assistant can also open one of your trips in full: travelers, flight and hotel
+          preferences, picked flights and hotels, prices and your price alert. What it opens, and the
+          results of searches it runs, are sent back to Groq so it can answer. Groq also writes conversation titles, from your
           first message and the reply, and the summary on the home page, from price figures about
           your trips without their names. Groq&apos;s terms let it use what we send only to run its
           service for us, never to train AI models, and require it to protect the data. It does not
@@ -163,7 +164,7 @@ export default function PrivacyPage() {
         <li>
           <strong>Langfuse (AI debugging).</strong> Each Groq request and response above is
           recorded in Langfuse, including its content, your account ID and the conversation ID, so
-          we can debug wrong answers and watch costs. Flight and hotel searches and their results
+          we can debug wrong answers and watch costs. The trips the assistant opens, and flight and hotel searches with their results,
           are recorded there too. Records carry no email address, unless you type one. Langfuse
           does not train AI models on them.
         </li>

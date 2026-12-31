@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import type { TripPayload } from "@/components/trip-form";
 import { useAuth } from "@/context/AuthContext";
-import { api, ApiError } from "@/lib/api";
+import { AI_PERMISSION_NEEDED } from "@/lib/ai-sharing";
+import { AI_PERMISSION_EVENT, api, ApiError } from "@/lib/api";
 import { useChatContext } from "@/lib/chat-provider";
-import { formatDailyLimit, limitTitle } from "@/lib/limits";
+import { formatDailyLimit, limitTitle, problemSlug } from "@/lib/limits";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
 import { AiPermission } from "./ai-permission";
 import { ChatPanel } from "./chat-panel";
@@ -142,6 +143,10 @@ export function ChatPanelWithForms({
         level: "error",
         context: { status: err instanceof ApiError ? err.status : undefined },
       });
+      // Turned off somewhere else: read the answer again, so the panel asks. The form keeps what was typed.
+      if (err instanceof ApiError && problemSlug(err.type) === AI_PERMISSION_NEEDED) {
+        globalThis.dispatchEvent(new Event(AI_PERMISSION_EVENT));
+      }
       // The daily assistant limit also turns sending off in the panel.
       const limit = noteDailyLimit(err);
       if (limit) {

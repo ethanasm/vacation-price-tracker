@@ -14,6 +14,30 @@ import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/aurora/button';
 import { Pictogram } from '@/components/aurora/pictogram';
 
+/** Opens the privacy policy, which lives on the website, in the browser. */
+export function PrivacyPolicyLink({ testID }: { testID: string }): React.JSX.Element {
+  const { tokens } = useTheme();
+  const open = (): void => {
+    const url = legalUrl(WEB_URL, 'privacy');
+    Linking.openURL(url).catch(() => Alert.alert('Could not open the page', url));
+  };
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityHint="Opens in your browser"
+      onPress={open}
+      style={styles.policy}
+      testID={testID}
+    >
+      <Text
+        style={{ color: tokens.color.ink, fontFamily: tokens.font[700], fontSize: 14, textDecorationLine: 'underline' }}
+      >
+        {AI_SHARING.privacy}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function AiPermission({
   refused,
   saving,
@@ -35,10 +59,6 @@ export function AiPermission({
       () => Alert.alert(AI_SHARING.saveFailed, 'Please try again.'),
     );
   };
-  const openPolicy = (): void => {
-    const url = legalUrl(WEB_URL, 'privacy');
-    Linking.openURL(url).catch(() => Alert.alert('Could not open the page', url));
-  };
 
   const asking = !refused || reconsidering;
   return (
@@ -53,7 +73,9 @@ export function AiPermission({
           <View style={styles.list}>
             {AI_SHARING.sent.map((item) => (
               <View key={item} style={styles.item}>
-                <Text style={body}>{'\u2022'}</Text>
+                <Text style={body} accessibilityElementsHidden importantForAccessibility="no">
+                  {'\u2022'}
+                </Text>
                 <Text style={[body, styles.itemText]}>{item}</Text>
               </View>
             ))}
@@ -70,17 +92,9 @@ export function AiPermission({
               testID="ai-permission-refuse"
             />
           </View>
-          <Pressable
-            accessibilityRole="link"
-            accessibilityHint="Opens in your browser"
-            onPress={openPolicy}
-            style={styles.link}
-            testID="ai-permission-privacy"
-          >
-            <Text style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 14, textDecorationLine: 'underline' }}>
-              {AI_SHARING.privacy}
-            </Text>
-          </Pressable>
+          <View style={styles.link}>
+            <PrivacyPolicyLink testID="ai-permission-privacy" />
+          </View>
         </View>
       ) : (
         <View style={[styles.column, styles.off]} testID="ai-permission-off">
@@ -109,5 +123,6 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', gap: 8 },
   itemText: { flex: 1 },
   buttons: { gap: 10, marginTop: 4 },
-  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'center' },
+  link: { alignSelf: 'center' },
+  policy: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
 });

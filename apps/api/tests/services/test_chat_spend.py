@@ -15,6 +15,8 @@ from app.schemas.mcp import ToolResult
 from app.services.chat import _create_tool_result_message, process_chat_with_tools, trim_tool_result
 from app.services.mcp_router import MCPRouter
 
+pytestmark = pytest.mark.usefixtures("ai_allowed")
+
 
 def _flights(count: int) -> dict:
     return {

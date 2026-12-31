@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Mail, MessageSquare, ShieldCheck, type LucideIcon } from "lucide-react";
@@ -273,6 +274,9 @@ export default function SettingsPage() {
               onCheckedChange={handleToggleAi}
               ariaLabel={AI_SHARING.settingsTitle}
             />
+            <Link href="/privacy" className="inline-flex min-h-11 items-center text-[13px] font-semibold underline underline-offset-4">
+              {AI_SHARING.privacy}
+            </Link>
           </Panel>
 
           {user.is_admin && <AdminFlagsCard />}

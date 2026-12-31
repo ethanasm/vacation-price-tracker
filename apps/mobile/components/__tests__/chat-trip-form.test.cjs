@@ -139,6 +139,20 @@ it('keeps the form open with the reason when the server refuses it', async () =>
   assert.equal(hosts(chat, 'chat-open-trip-form').length, 1);
 });
 
+it('asks again behind the form, which keeps what was typed, when AI was turned off somewhere else', async () => {
+  const chat = await askForATrip();
+  api.getMe = async () => ({ id: 'u1', ai_sharing_allowed: false });
+  api.submitChatForm = async () => {
+    throw new ApiError(403, 'Forbidden', 'Allow it first.', 'https://x.dev/problems/ai-permission-needed');
+  };
+  const form = await mount(NewTripScreen);
+  await TestRenderer.act(async () => hosts(form, 'create-trip-name-input')[0].props.onChangeText('Hawaii'));
+  await press(form, 'create-trip-submit');
+  assert.equal(hosts(form, 'create-trip-name-input')[0].props.value, 'Hawaii');
+  assert.equal(hosts(chat, 'ai-permission-off').length, 1);
+  assert.equal(hosts(chat, 'chat-input').length, 0);
+});
+
 it('closes an untouched form without asking, and the chat can reopen it', async () => {
   const chat = await askForATrip();
   const form = await mount(NewTripScreen);

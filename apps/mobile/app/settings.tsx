@@ -33,6 +33,7 @@ import { AdminUsersCard } from '@/components/admin-users-card';
 import type { CurrentUser, FeatureFlagItem, TripSummary } from '@/lib/api/client';
 import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/notifications';
 import { usePushRegistration } from '@/components/push-registration';
+import { PrivacyPolicyLink } from '@/components/chat/ai-permission';
 import { useAiSharing } from '@/components/use-ai-sharing';
 import { PushToggleRow } from '@/components/push-toggle-row';
 
@@ -218,6 +219,7 @@ function AiSharingCard(): React.JSX.Element | null {
         }}
         testID="settings-ai-toggle"
       />
+      <PrivacyPolicyLink testID="settings-ai-privacy" />
     </AuroraCard>
   );
 }
