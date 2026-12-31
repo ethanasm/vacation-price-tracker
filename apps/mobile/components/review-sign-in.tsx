@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { useAuth } from '@/lib/auth';
 import { Button } from './aurora';
+import { KeepAboveKeyboard } from './keyboard-scroll';
 import { FormField } from './aurora/form-field';
 
 /**
@@ -17,7 +18,7 @@ export function ReviewSignInForm({ onBack }: { onBack: () => void }): React.JSX.
     if (ready) void signInForReview(username, password);
   };
   return (
-    <View>
+    <KeepAboveKeyboard>
       <FormField label="Username" value={username} onChangeText={setUsername} testID="review-username" />
       <FormField
         label="Password"
@@ -32,6 +33,6 @@ export function ReviewSignInForm({ onBack }: { onBack: () => void }): React.JSX.
         <Button label="Sign in" onPress={submit} loading={isSigningIn} disabled={!ready} testID="review-submit" />
         <Button label="Back to sign in" variant="quiet" onPress={onBack} disabled={isSigningIn} testID="review-back" />
       </View>
-    </View>
+    </KeepAboveKeyboard>
   );
 }

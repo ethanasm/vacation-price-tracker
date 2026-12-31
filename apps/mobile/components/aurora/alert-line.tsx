@@ -16,6 +16,7 @@ import {
 } from '@/lib/alert-line';
 import type { TripDetail } from '@/lib/api/client';
 import { Button } from './button';
+import { KeepAboveKeyboard } from '../keyboard-scroll';
 import { FormField } from './form-field';
 
 function TextLink({
@@ -91,7 +92,7 @@ export function AlertLine({
       else void save(alertPrefs(draft, { kind: 'below', price }));
     };
     return (
-      <View testID="alert-editor" style={[styles.editor, { borderTopColor: c.line }]}>
+      <KeepAboveKeyboard testID="alert-editor" style={[styles.editor, { borderTopColor: c.line }]}>
         <FormField
           label={`${alertFieldLabel(draft.type)} ($)`}
           testID="alert-price"
@@ -121,7 +122,7 @@ export function AlertLine({
           ) : null}
           <TextLink label="Cancel" disabled={saving} onPress={close} />
         </View>
-      </View>
+      </KeepAboveKeyboard>
     );
   }
 
