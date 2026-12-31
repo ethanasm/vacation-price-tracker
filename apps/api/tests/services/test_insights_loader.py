@@ -974,6 +974,35 @@ async def test_a_stay_edit_starts_the_hotel_side_at_the_new_stay(test_session, r
     assert c.flights.counted_days == 4
 
 
+async def test_a_stay_edit_clears_stale_cheapest_now_until_the_new_stay_is_checked(test_session, redis):
+    from app.models.trip_prefs import TripHotelPrefs
+
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me)
+    test_session.add(TripHotelPrefs(trip_id=trip.id, city="Honolulu", check_in=date(2027, 3, 2), check_out=RETURN))
+    await test_session.commit()
+
+    snapshot = await snap(test_session, trip, NOW - timedelta(hours=1), flight=615, hotel=205)
+    snapshot.raw_data = {
+        **snapshot.raw_data,
+        "hotels": {
+            "provider": "searchapi",
+            "check_in": "2027-03-01",
+            "check_out": RETURN.isoformat(),
+            "data": [],
+        },
+    }
+    await test_session.commit()
+
+    c = card(await build(test_session, me), trip)
+
+    assert c.cheapest_now is None
+    assert c.flights.current == D(615)
+    assert c.hotels.current is None
+    assert c.verdict.current is None
+    assert c.verdict.line == "Waiting for the next check"
+
+
 async def test_a_new_pick_keeps_the_days_that_found_it(test_session, redis):
     from app.models.snapshot_ticket import SnapshotTicketFares
     from app.services.ticket_fares import search_digest, ticket_search

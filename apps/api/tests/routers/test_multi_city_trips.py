@@ -7,8 +7,10 @@ from decimal import Decimal
 import pytest
 from app.core.feature_flags import FeatureFlags, set_feature_flag
 from app.models.price_snapshot import PriceSnapshot
-from app.models.snapshot_ticket import SnapshotLegOffers
+from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
+from app.models.trip_leg import TripTicket
 from app.models.trip_prefs import TripHotelPrefs
+from app.services.ticket_fares import search_digest, ticket_search
 from app.tools.get_trip_details import GetTripDetailsTool
 from app.tools.list_trips import ListTripsTool
 from sqlmodel import select
@@ -405,7 +407,7 @@ async def test_earlier_checks_for_other_nights_list_no_hotels(api, test_session)
         api, test_session, hotel_prefs={"city": "Tokyo", "check_in": "2027-05-05", "check_out": "2027-05-10"}
     )
     now = datetime.now(UTC)
-    # Newest first: other nights but the newest, the trip's nights, other nights, none recorded.
+    # Newest first: other nights, the trip's nights, other nights, none recorded.
     stays = [("2027-05-04", "2027-05-18"), ("2027-05-05", "2027-05-10"), ("2027-05-04", "2027-05-18"), None]
     for days_ago, stay in enumerate(stays):
         snapshot = await _snapshot(test_session, trip, "900.00", at=now - timedelta(days=days_ago))
@@ -416,10 +418,203 @@ async def test_earlier_checks_for_other_nights_list_no_hotels(api, test_session)
         snapshot.raw_data = {"flights": {}, "hotels": {"provider": "searchapi", "data": [hotel], **nights}}
     await test_session.commit()
 
-    history = _detail(api, trip)["price_history"]
+    body = _detail(api, trip)
+    history = body["price_history"]
 
-    assert [len(item["hotel_offers"]) for item in history] == [1, 1, 0, 0]
-    # The charts read a missing hotel price as $0, so the check keeps its prices.
+    assert [len(item["hotel_offers"]) for item in history] == [0, 1, 0, 0]
+    # Newest check priced other nights, so current hotel & combined totals wait for the new stay's check.
+    assert body["trip"]["current_flight_price"] == "900.00"
+    assert body["trip"]["current_hotel_price"] is None
+    assert body["trip"]["total_price"] is None
+    # The charts read a missing hotel price as $0, so each check keeps its stored prices.
     assert {item["total_price"] for item in history} == {"1400.00"}
     second_page = api.get(f"/v1/trips/{trip['id']}?page=2&limit=2").json()["data"]["price_history"]
     assert [len(item["hotel_offers"]) for item in second_page] == [0, 0]
+
+
+@pytest.mark.asyncio
+async def test_editing_hotel_dates_triggers_check_and_hides_stale_hotel_prices(api, test_session, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.models.notification_rule import NotificationRule
+    from app.routers import trips as trips_module
+
+    trigger = AsyncMock()
+    monkeypatch.setattr(trips_module, "trigger_price_check_workflow", trigger)
+
+    san_diego = [
+        {"origin": "SFO", "destination": "SAN", "depart_date": "2027-07-07"},
+        {"origin": "SAN", "destination": "LAX", "depart_date": "2027-07-10"},
+        {"origin": "LAX", "destination": "SFO", "depart_date": "2027-07-13"},
+    ]
+    trip = await _create(
+        api,
+        test_session,
+        legs=san_diego,
+        hotel_prefs={"city": "San Diego", "check_in": "2027-07-09", "check_out": "2027-07-13"},
+    )
+    now = datetime.now(UTC)
+    four_night = await _snapshot(test_session, trip, "615.00", at=now - timedelta(hours=1))
+    hotel_4n = {"id": "h1", "name": "San Diego Stay", "price": 205, "total_price": 205}
+    four_night.hotel_price = Decimal("205.00")
+    four_night.total_price = Decimal("820.00")
+    four_night.raw_data = {
+        "flights": {},
+        "hotels": {
+            "provider": "searchapi",
+            "check_in": "2027-07-09",
+            "check_out": "2027-07-13",
+            "data": [hotel_4n],
+        },
+    }
+    rule = (await test_session.execute(select(NotificationRule))).scalars().one()
+    rule.last_notified_price = Decimal("820.00")
+    await test_session.commit()
+
+    def patch_trip(body: dict):
+        return api.patch(
+            f"/v1/trips/{trip['id']}",
+            json=body,
+            headers={"X-CSRF-Token": api.headers.get("X-CSRF-Token")},
+        )
+
+    # Before editing dates, the 4-night stay prices and offers are active everywhere.
+    before_detail = _detail(api, trip)
+    assert before_detail["trip"]["current_hotel_price"] == "205.00"
+    assert before_detail["trip"]["total_price"] == "820.00"
+    assert len(before_detail["price_history"][0]["hotel_offers"]) == 1
+
+    # Shorten hotel check-in from Jul 9–13 (4 nights) to Jul 10–13 (3 nights).
+    trigger.reset_mock()
+    patched = patch_trip({"hotel_prefs": {"city": "San Diego", "check_in": "2027-07-10", "check_out": "2027-07-13"}})
+    assert patched.status_code == 200, patched.text
+    patched_trip = patched.json()["data"]
+    assert patched_trip["current_flight_price"] == "615.00"
+    assert patched_trip["current_hotel_price"] is None
+    assert patched_trip["total_price"] is None
+    trigger.assert_awaited_once()
+    await test_session.refresh(rule)
+    assert rule.last_notified_price is None
+
+    # Detail, list, and status endpoints must never expose the stale 4-night total or offers.
+    after_detail = _detail(api, trip)
+    assert after_detail["trip"]["current_flight_price"] == "615.00"
+    assert after_detail["trip"]["current_hotel_price"] is None
+    assert after_detail["trip"]["total_price"] is None
+    assert after_detail["price_history"][0]["hotel_offers"] == []
+    assert after_detail["trip"]["verdict"]["line"] == "Waiting for the next check"
+
+    listed = api.get("/v1/trips").json()["data"]
+    assert listed[0]["current_flight_price"] == "615.00"
+    assert listed[0]["current_hotel_price"] is None
+    assert listed[0]["total_price"] is None
+
+    status_res = api.patch(
+        f"/v1/trips/{trip['id']}/status",
+        json={"status": "paused"},
+        headers={"X-CSRF-Token": api.headers.get("X-CSRF-Token")},
+    )
+    assert status_res.status_code == 200
+    assert status_res.json()["data"]["current_hotel_price"] is None
+    assert status_res.json()["data"]["total_price"] is None
+
+    # Renaming the trip without changing hotel dates must not start a redundant check.
+    trigger.reset_mock()
+    renamed = patch_trip(
+        {
+            "name": "San Diego Shortened",
+            "hotel_prefs": {"city": "San Diego", "check_in": "2027-07-10", "check_out": "2027-07-13"},
+        }
+    )
+    assert renamed.status_code == 200
+    trigger.assert_not_awaited()
+
+    # Extending check-out triggers another check.
+    extended = patch_trip({"hotel_prefs": {"city": "San Diego", "check_in": "2027-07-10", "check_out": "2027-07-14"}})
+    assert extended.status_code == 200
+    trigger.assert_awaited_once()
+
+    # Once a fresh check lands for Jul 10–14, hotel offers and combined total return.
+    fresh = await _snapshot(test_session, trip, "615.00", at=now)
+    hotel_fresh = {"id": "h2", "name": "San Diego Stay", "price": 240, "total_price": 240}
+    fresh.hotel_price = Decimal("240.00")
+    fresh.total_price = Decimal("855.00")
+    fresh.raw_data = {
+        "flights": {},
+        "hotels": {
+            "provider": "searchapi",
+            "check_in": "2027-07-10",
+            "check_out": "2027-07-14",
+            "data": [hotel_fresh],
+        },
+    }
+    await test_session.commit()
+
+    refreshed_detail = _detail(api, trip)
+    assert refreshed_detail["trip"]["current_hotel_price"] == "240.00"
+    assert refreshed_detail["trip"]["total_price"] == "855.00"
+    assert [o["price"] for o in refreshed_detail["price_history"][0]["hotel_offers"]] == ["240"]
+    assert refreshed_detail["price_history"][1]["hotel_offers"] == []
+    listed_after = api.get("/v1/trips").json()["data"]
+    assert listed_after[0]["current_hotel_price"] == "240.00"
+    assert listed_after[0]["total_price"] == "855.00"
+
+
+@pytest.mark.asyncio
+async def test_ticket_repricing_keeps_total_blank_while_hotel_stay_is_stale(api, test_session):
+    """When flights are re-priced by ticket while hotel dates are stale, total must not collapse to flight-only."""
+    trip = await _create(
+        api, test_session, hotel_prefs={"city": "Tokyo", "check_in": "2027-05-05", "check_out": "2027-05-10"}
+    )
+    now = datetime.now(UTC)
+    snapshot = await _snapshot(test_session, trip, "900.00", at=now + timedelta(seconds=1))
+    snapshot.flight_basis_key = "old-basis"
+    snapshot.hotel_price = Decimal("500.00")
+    snapshot.total_price = Decimal("1400.00")
+    snapshot.raw_data = {
+        "flights": {},
+        "hotels": {
+            "provider": "searchapi",
+            "check_in": "2027-05-04",
+            "check_out": "2027-05-18",
+            "data": [{"id": "1", "name": "Stay", "price": 500, "total_price": 500}],
+        },
+    }
+    ticket = (
+        await test_session.execute(
+            select(TripTicket).where(
+                TripTicket.trip_id == uuid.UUID(trip["id"]),
+                TripTicket.retired_at.is_(None),
+            )
+        )
+    ).scalars().one()
+    test_session.add(
+        SnapshotTicketPrice(
+            snapshot_id=snapshot.id,
+            ticket_id=ticket.id,
+            trip_id=uuid.UUID(trip["id"]),
+            created_at=snapshot.created_at,
+            price=Decimal("920.00"),
+            basis="cheapest",
+            picks_key="",
+            provider="searchapi",
+            status="ok",
+        )
+    )
+    test_session.add(
+        SnapshotTicketFares(
+            snapshot_id=snapshot.id,
+            ticket_id=ticket.id,
+            trip_id=uuid.UUID(trip["id"]),
+            fares={
+                "search": ticket_search(search_digest(trip["adults"], trip.get("flight_prefs") or {})),
+                "": "920.00",
+            },
+        )
+    )
+    await test_session.commit()
+
+    detail = _detail(api, trip)["trip"]
+    assert detail["current_flight_price"] == "920.00"
+    assert detail["current_hotel_price"] is None
+    assert detail["total_price"] is None

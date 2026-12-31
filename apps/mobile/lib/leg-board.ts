@@ -212,18 +212,19 @@ export function routeLine(
 }
 
 /**
- * Mobile only: the trip total on the ticket path. A tracked flight side with
- * no price (a failed ticket, an unlisted pick) has no total, so the hero shows
- * none rather than $0 or the hotel price alone. The web page computes the same
- * rule inline.
+ * Mobile only: the trip total on the ticket path. Any tracked side with no
+ * price (a failed ticket, an unlisted pick, or a hotel stay awaiting its first
+ * check) has no total, so the hero shows none rather than $0 or one side alone.
+ * The web page computes the same rule inline.
  */
 export function ticketTripTotal(
   flight: number | null,
-  hotel: number,
+  hotel: number | null,
   sides: { trackFlights: boolean; trackHotels: boolean },
 ): number | null {
   if (sides.trackFlights && flight === null) return null;
-  return Math.round((sides.trackFlights ? (flight ?? 0) : 0) + (sides.trackHotels ? hotel : 0));
+  if (sides.trackHotels && hotel === null) return null;
+  return Math.round((sides.trackFlights ? (flight ?? 0) : 0) + (sides.trackHotels ? (hotel ?? 0) : 0));
 }
 
 /** A check slower than this says so. Most take 15 to 30 seconds. */

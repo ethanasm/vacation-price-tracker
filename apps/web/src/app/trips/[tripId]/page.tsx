@@ -1766,16 +1766,18 @@ export default function TripDetailPage({
     flightLabel: selectedFlightLabel,
     hotelLabel: selectedHotelLabel,
   });
-  // A tracked flight side with no price (a failed ticket, an unlisted pick)
-  // has no total: the hotel alone is not the trip's price.
+  // A tracked side with no price (a failed ticket, an unlisted pick, or a
+  // hotel stay awaiting a fresh check) has no combined total: one side alone
+  // is not the trip's price.
   const ticketPriceMissing = onTicketPath && trackFlights && effectiveFlightPrice == null;
+  const hotelPriceMissing = trackHotels && effectiveHotelPrice == null;
   // A new pick with no fare listed for it yet: the last total stays, muted, until its check lands.
   const priceUpdating = pricingNow && (trip.tickets ?? []).some((t) => t.status === "pricing" && t.price == null);
   // Until the server answers, or with no fare known, the price shown is the last pick's.
   const lastPicksPrice = savingPick || priceUpdating;
   let effectiveTotalPrice: number | null;
   if (flightsPaused) effectiveTotalPrice = effectiveHotelPrice;
-  else if (ticketPriceMissing || hotelNote) effectiveTotalPrice = null;
+  else if (ticketPriceMissing || hotelPriceMissing || hotelNote) effectiveTotalPrice = null;
   else if (effectiveFlightPrice != null && effectiveHotelPrice != null)
     effectiveTotalPrice = effectiveFlightPrice + effectiveHotelPrice;
   else effectiveTotalPrice = effectiveFlightPrice ?? effectiveHotelPrice;

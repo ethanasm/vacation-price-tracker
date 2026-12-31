@@ -534,14 +534,16 @@ function TripDetailBody({
       ? (parsePrice(selectedFlight.price) ?? 0)
       : 0;
   // A hotel offer's price is the whole stay; the per-night figure is derived.
-  const hotelTotal = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : 0;
+  const hotelPrice = selectedHotel ? Math.round(parsePrice(selectedHotel.price) ?? 0) : null;
+  const hotelTotal = hotelPrice ?? 0;
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);
   const hotelNote = trackHotels ? missingHotelNote(hotels, pickedHotel) : null;
   // Only tracked sides count, so the total always matches the hero's breakdown.
-  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelTotal, { trackFlights, trackHotels }) : null;
-  // No total on the ticket path while the flight side has no price, nor without the picked hotel's.
-  const totalMissing = (onTicketPath && ticketTotal === null) || hotelNote !== null;
+  const ticketTotal = onTicketPath ? ticketTripTotal(ticketFlightPrice, hotelPrice, { trackFlights, trackHotels }) : null;
+  // No total when a tracked side has no price, nor without the picked hotel's.
+  const hotelPriceMissing = trackHotels && hotelPrice === null;
+  const totalMissing = (onTicketPath && ticketTotal === null) || hotelPriceMissing || hotelNote !== null;
   const tripTotal = onTicketPath
     ? (ticketTotal ?? 0)
     : computeTripTotal(trackFlights ? selectedFlight : null, trackHotels ? selectedHotel : null);

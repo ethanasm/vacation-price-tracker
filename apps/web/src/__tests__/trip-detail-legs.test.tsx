@@ -466,6 +466,40 @@ test("a ticket with no price leaves the total blank, not the hotel price", async
   expect(screen.getByTestId("trip-total")).toHaveTextContent("—");
 });
 
+test("a tracked hotel awaiting a new stay check leaves the total and hotel blank instead of showing flights-only or stale rates", async () => {
+  const edited = JSON.parse(JSON.stringify(TRIP));
+  edited.track_hotels = true;
+  edited.hotel_prefs = { city: "San Diego", check_in: "2027-07-10", check_out: "2027-07-13" };
+  edited.current_flight_price = "615";
+  edited.current_hotel_price = null;
+  edited.total_price = null;
+  edited.tickets = [{ id: "t-0", position: 0, kind: "round_trip", leg_ids: ["leg-0", "leg-1"], status: "ok", price: "615.00" }];
+  const staleHistory = [
+    {
+      ...HISTORY[0],
+      flight_price: "615",
+      hotel_price: "205",
+      total_price: "820",
+      hotel_offers: [],
+    },
+  ];
+  getDetails.mockResolvedValue({ data: { trip: edited, price_history: staleHistory } });
+  await renderPage();
+
+  // Combined total must be blank, never flight-only ($615) or stale ($820).
+  expect(screen.getByTestId("trip-total")).toHaveTextContent("—");
+  const breakdown = screen.getByTestId("pair-breakdown");
+  expect(breakdown).toHaveTextContent("$615");
+  expect(breakdown).toHaveTextContent("—");
+  expect(breakdown).not.toHaveTextContent("/ night");
+  expect(breakdown).not.toHaveTextContent("$205");
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Hotels" }));
+  });
+  expect(screen.getByText("No hotel offers available")).toBeInTheDocument();
+});
+
 describe("multi-city trips", () => {
   function multiCityTrip(boardOfLeg1: Record<string, unknown> | null, extra: Record<string, unknown> = {}) {
     const trip = JSON.parse(JSON.stringify(TRIP));

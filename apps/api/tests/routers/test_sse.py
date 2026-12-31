@@ -773,3 +773,65 @@ async def test_price_update_event_structure(test_session):
     assert update["flight_price"] == "150.00"
     assert update["hotel_price"] == "250.00"
     assert update["total_price"] == "400.00"
+
+
+@pytest.mark.asyncio
+async def test_get_user_trips_with_snapshots_clears_stale_hotel_prices_after_stay_edit(test_session):
+    """SSE updates must not push stale hotel or combined totals after hotel stay dates change."""
+    from datetime import date
+
+    from app.models.trip_prefs import TripHotelPrefs
+
+    user = User(google_sub=str(uuid.uuid4()), email="sse-stale-stay@example.com")
+    set_test_timestamps(user)
+    test_session.add(user)
+    await test_session.commit()
+    await test_session.refresh(user)
+
+    trip = Trip(
+        user_id=user.id,
+        name="San Diego",
+        origin_airport="SFO",
+        destination_code="SAN",
+        depart_date=date(2027, 7, 7),
+        return_date=date(2027, 7, 13),
+        track_flights=True,
+        track_hotels=True,
+    )
+    set_test_timestamps(trip)
+    test_session.add(trip)
+    await test_session.commit()
+    await test_session.refresh(trip)
+
+    test_session.add(
+        TripHotelPrefs(
+            trip_id=trip.id,
+            city="San Diego",
+            check_in=date(2027, 7, 10),
+            check_out=date(2027, 7, 13),
+        )
+    )
+    snapshot = PriceSnapshot(
+        trip_id=trip.id,
+        flight_price=Decimal("615.00"),
+        hotel_price=Decimal("205.00"),
+        total_price=Decimal("820.00"),
+        raw_data={
+            "flights": {},
+            "hotels": {
+                "provider": "searchapi",
+                "check_in": "2027-07-09",
+                "check_out": "2027-07-13",
+                "data": [{"id": "h1", "name": "Stay", "price": 205, "total_price": 205}],
+            },
+        },
+    )
+    set_snapshot_timestamp(snapshot)
+    test_session.add(snapshot)
+    await test_session.commit()
+
+    [update] = await _get_user_trips_with_snapshots(test_session, user.id)
+
+    assert update["flight_price"] == "615.00"
+    assert update["hotel_price"] is None
+    assert update["total_price"] is None

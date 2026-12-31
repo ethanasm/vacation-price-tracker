@@ -465,6 +465,10 @@ def _build_card(
     flights = hotels = verdict = None
     if not all_booked:
         runs = _current_runs(rows, trip, basis_key=basis_key, stay=stay)
+        # When the hotel stay changed since the newest check, its stored hotel and
+        # combined totals belong to another stay length and must not stand as now.
+        if watches_hotels and not runs.hotel:
+            cheapest_now = None
         read = functools.partial(
             side_read,
             depart_date=trip.depart_date,
