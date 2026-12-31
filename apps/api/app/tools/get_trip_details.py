@@ -146,6 +146,6 @@ class GetTripDetailsTool(BaseTool):
         [card] = await insight_cards(db, [trip], now=datetime.now(UTC))
         data.update(price_facts(card))
         if args.get("include_daily_prices") is True:
-            data["daily_prices"] = daily_prices(card)
+            data["lowest_price_each_day"] = daily_prices(card)
 
         return self.success(data)

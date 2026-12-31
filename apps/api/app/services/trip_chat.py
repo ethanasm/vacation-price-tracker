@@ -98,7 +98,11 @@ def _priced_sides(card: TripInsight) -> dict[str, SideInsight]:
         return sides
     # The total is priced only when every side it covers is. A total beside an unpriced
     # side leaves that side out (flights not being checked), so it isn't the trip's.
-    if card.verdict.current is not None and any(side.current is None for side in sides.values()):
+    total = card.verdict
+    if any(
+        (total.current is not None and side.current is None) or (total.low is not None and side.low is None)
+        for side in sides.values()
+    ):
         return sides
     return {"total": card.verdict, **sides}
 
@@ -131,8 +135,8 @@ def daily_prices(card: TripInsight) -> list[str]:
     for name, side in _priced_sides(card).items():
         points = [(point.day, Decimal(str(point.price))) for point in side.points]
         # A card draws no line through a single day, so it holds no points for it.
-        if not points and side.current is not None and side.last_priced_at is not None:
-            points = [(side.last_priced_at.date(), side.current)]
+        if not points and side.low is not None and side.low_on is not None:
+            points = [(side.low_on, side.low)]
         for day, price in points:
             by_day.setdefault(day, []).append(f"{name} {format_money(price)}")
     return [f"{_day(day)}: {', '.join(by_day[day])}" for day in sorted(by_day, reverse=True)]

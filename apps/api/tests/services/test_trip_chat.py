@@ -183,13 +183,25 @@ async def test_a_total_without_the_flights_is_not_called_the_total(test_session,
         assert facts["prices"]["hotel"]["now"] == "$190"
 
 
-async def test_every_trip_a_user_can_have_reaches_the_model(test_session, redis):  # noqa: F811
+async def test_every_trip_a_user_can_have_reaches_the_model(test_session, redis, monkeypatch):  # noqa: F811
     """A list too long for the model is cut, and the advice would then skip those trips."""
     me = await make_user(test_session)
     for number in range(settings.max_trips_per_user):
         trip = await make_trip(test_session, me, f"A fairly long trip name, number {number}")
         await daily(test_session, trip, [4000 + 10 * day for day in range(16)], [1622] * 16, route=ROUTE_LOW)
+        if number % 2:
+            await buy(test_session, trip, "hotel")
+    long_route = "SFO → NRT → KIX → HKG → SIN → BKK → SFO"
+    monkeypatch.setattr("app.tools.list_trips.route_text", lambda trip, shape: long_route)
     result = await ListTripsTool().execute({}, str(me.id), test_session)
     seen = json.loads(trim_tool_result(result.data, settings.chat_tool_result_max_chars))
     assert [trip["id"] for trip in seen["trips"]] == [trip["id"] for trip in result.data["trips"]]
     assert len(seen["trips"]) == settings.max_trips_per_user
+
+
+async def test_a_trip_checked_once_then_paused_still_lists_that_day(test_session, redis):  # noqa: F811
+    me = await make_user(test_session)
+    trip = await make_trip(test_session, me, status=TripStatus.PAUSED)
+    await daily(test_session, trip, [400], [200])
+    [paused] = await insight_cards(test_session, [trip], now=NOW)
+    assert daily_prices(paused) == ["January 5, 2027: total $600, flights $400, hotel $200"]

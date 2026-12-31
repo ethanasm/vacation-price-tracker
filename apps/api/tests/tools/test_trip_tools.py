@@ -545,12 +545,12 @@ async def test_get_trip_details_gives_finished_prices_not_raw_history(test_sessi
     assert result.data["prices"]["total"]["lowest_seen"].startswith("$300 on ")
     assert result.data["prices"]["total"]["now_against_lowest"] == "$10 above the lowest seen"
     assert "price_history" not in result.data
-    assert "daily_prices" not in result.data
+    assert "lowest_price_each_day" not in result.data
 
     result = await tool.execute(
         {"trip_id": str(trip.id), "include_daily_prices": True}, str(user.id), test_session
     )
-    assert [line.split(": ")[1] for line in result.data["daily_prices"]] == [
+    assert [line.split(": ")[1] for line in result.data["lowest_price_each_day"]] == [
         "total $310, flights $110, hotel $200",
         "total $300, flights $100, hotel $200",
         "total $320, flights $120, hotel $200",
@@ -1552,9 +1552,7 @@ async def test_list_trips_mentions_purchases_and_prices_the_remaining_side(test_
     assert list(data["prices"]) == ["hotel"]
     assert data["prices"]["hotel"]["now"] == "$900"
     assert data["everything_booked"] is False
-    assert data["purchases"] == [
-        {"kind": "flight", "price": 512.0, "purchased_on": "2026-12-10", "label": "UA 670 / UA 672"}
-    ]
+    assert data["purchases"] == ["flights bought Dec 10 for $512"]
 
 
 @pytest.mark.asyncio
@@ -1571,7 +1569,7 @@ async def test_list_trips_marks_a_fully_booked_trip(test_session):
     assert "prices" not in data
     assert data["advice"] == "Everything's booked · $1,412 paid. Nothing is left to track."
     assert data["everything_booked"] is True
-    assert [p["kind"] for p in data["purchases"]] == ["flight", "hotel"]
+    assert data["purchases"] == ["flights bought Dec 10 for $512", "hotel booked Dec 10 for $900"]
 
 
 @pytest.mark.asyncio

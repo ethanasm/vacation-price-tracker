@@ -174,7 +174,10 @@ GET_TRIP_DETAILS_TOOL = _make_tool(
         },
         "include_daily_prices": {
             "type": "boolean",
-            "description": "Only when the user asks for the prices on particular days: also list each day's prices",
+            "description": (
+                "Only when the user asks for the prices on particular days: also list each day's lowest price, "
+                "for the last 30 days that had one"
+            ),
         },
     },
     required=["trip_id"],

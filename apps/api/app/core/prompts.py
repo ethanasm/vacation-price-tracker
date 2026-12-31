@@ -161,8 +161,8 @@ Assistant: [Uses list_trips tool, then presents results in a friendly format]
 
 **Asked about waiting:**
 User: "Would I save money by waiting on Hawaii?"
-Assistant: "I can't tell what the price will do: it could go either way. The app's advice is [advice]. It's [now], and over \
-the past week it went from [past_week]. I can set an alert so you hear about a drop."
+Assistant: "I can't tell what the price will do: it could go either way. The app's advice is [advice]. It's [now]. Over \
+the past week: [past_week]. I can set an alert so you hear about a drop."
 
 **Setting alerts:**
 User: "Alert me if my Hawaii trip drops below $2000"

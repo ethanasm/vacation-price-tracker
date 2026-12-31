@@ -364,18 +364,18 @@ def trim_tool_result(payload: Any, max_chars: int) -> str:
     sorted, so the head is the useful part); a result that is still too long is
     cut as text. The UI and the stored message keep the full result.
     """
-    text = json.dumps(payload)
+    text = json.dumps(payload, ensure_ascii=False)
     if len(text) <= max_chars:
         return text
     for keep in _TRIM_LIST_LENGTHS:
-        text = json.dumps(_cap_lists(payload, keep))
+        text = json.dumps(_cap_lists(payload, keep), ensure_ascii=False)
         if len(text) <= max_chars:
             return text
     # Still too long with one item per list: cut the text. Quoting it as a JSON
     # string adds escapes, so shrink until the wrapped form fits.
     keep_chars = max(0, max_chars - 64)
     while True:
-        wrapped = json.dumps({"truncated": True, "partial": text[:keep_chars]})
+        wrapped = json.dumps({"truncated": True, "partial": text[:keep_chars]}, ensure_ascii=False)
         if len(wrapped) <= max_chars or keep_chars == 0:
             return wrapped
         keep_chars = keep_chars * 3 // 4

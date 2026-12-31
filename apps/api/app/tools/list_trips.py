@@ -11,7 +11,7 @@ from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
 from app.services.insights_loader import insight_cards
-from app.services.purchases import has_side_to_track, purchase_facts
+from app.services.purchases import describe_purchase, has_side_to_track
 from app.services.trip_chat import price_facts
 from app.services.trip_legs import load_live, route_text
 from app.tools.base import BaseTool
@@ -74,7 +74,7 @@ class ListTripsTool(BaseTool):
                     "dates": f"{trip.depart_date} - {trip.return_date}" if trip.return_date else f"{trip.depart_date}, one-way",
                     "status": trip.status.value,
                     # The prices cover only the sides still tracked.
-                    "purchases": [purchase_facts(side) for side in bought],
+                    "purchases": [describe_purchase(side) for side in bought],
                     "everything_booked": not has_side_to_track(trip, bought),
                     **price_facts(card, brief=True),
                 }
