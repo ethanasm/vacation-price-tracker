@@ -206,7 +206,9 @@ describe('TripActionSheet layout', () => {
     const r = render(TripActionSheet, { trip, ...handlers });
     const modal = r.root.findByType('rn-modal');
     assert.equal(modal.props.visible, true);
-    assert.equal(modal.props.animationType, 'slide');
+    // The card slides, not the Modal: a sliding Modal drags its scrim along.
+    assert.equal(modal.props.animationType, 'fade');
+    assert.ok(flat(r.root.findByType('rn-animated-view').props.style).transform);
     assert.ok(modal.props.supportedOrientations.includes('landscape-left'));
     assert.ok(modal.props.supportedOrientations.includes('landscape-right'));
     assert.ok(modal.props.supportedOrientations.includes('portrait'));

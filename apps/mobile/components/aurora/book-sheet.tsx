@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApiClient } from '@/lib/api/provider';
@@ -21,9 +21,9 @@ import {
 import { API_URL } from '@/lib/env';
 import { formatMoney } from '@/lib/purchases';
 import { ExternalLink } from '@/lib/icons';
+import { BottomSheet } from './bottom-sheet';
 import { Button } from './button';
 import { GlassSurface } from './glass-surface';
-import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
 function Option({ option, onOpen }: { option: BookingOption; onOpen: () => void }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -204,51 +204,38 @@ export function BookSheet({
   const c = tokens.color;
   const dialog = widthClass !== 'compact';
   const insets = useSafeAreaInsets();
+  // Keep the last card on screen while the Modal fades out.
+  const [lastKind, setLastKind] = React.useState(kind);
+  if (kind && kind !== lastKind) setLastKind(kind);
+  const shown = kind ?? lastKind;
   return (
-    <Modal
-      visible={kind !== null}
-      transparent
-      animationType={dialog ? 'fade' : 'slide'}
-      supportedOrientations={SHEET_ORIENTATIONS}
-      onRequestClose={onClose}
-    >
-      <View style={[styles.fill, dialog ? styles.centred : null]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          style={[styles.backdrop, { backgroundColor: c.scrim }]}
-          onPress={onClose}
-        />
-        {kind ? (
-          <GlassSurface
-            testID="book-sheet"
-            style={[
-              styles.sheet,
-              { borderColor: c.ink },
-              dialog
-                ? [styles.dialog, { borderRadius: tokens.radius.panel }]
-                : {
-                    borderTopLeftRadius: tokens.radius.sheet,
-                    borderTopRightRadius: tokens.radius.sheet,
-                    borderBottomWidth: 0,
-                    paddingBottom: Math.max(insets.bottom, 16) + 14,
-                  },
-            ]}
-          >
-            {dialog ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
-            <BookBody key={kind} tripId={tripId} kind={kind} onClose={onClose} onBooked={(paid) => onBooked(kind, paid)} />
-          </GlassSurface>
-        ) : null}
-      </View>
-    </Modal>
+    <BottomSheet open={kind !== null} onClose={onClose} closeLabel="Close" centered={dialog}>
+      {shown ? (
+        <GlassSurface
+          testID="book-sheet"
+          style={[
+            styles.sheet,
+            { borderColor: c.ink },
+            dialog
+              ? [styles.dialog, { borderRadius: tokens.radius.panel }]
+              : {
+                  borderTopLeftRadius: tokens.radius.sheet,
+                  borderTopRightRadius: tokens.radius.sheet,
+                  borderBottomWidth: 0,
+                  paddingBottom: Math.max(insets.bottom, 16) + 14,
+                },
+          ]}
+        >
+          {dialog ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
+          <BookBody key={shown} tripId={tripId} kind={shown} onClose={onClose} onBooked={(paid) => onBooked(shown, paid)} />
+        </GlassSurface>
+      ) : null}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, justifyContent: 'flex-end' },
-  centred: { justifyContent: 'center', alignItems: 'center', padding: 24 },
-  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10, gap: 10, maxHeight: '88%' },
+  sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10, gap: 10, flexShrink: 1 },
   dialog: { width: '100%', maxWidth: 560, padding: 20 },
   handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3 },
   title: { fontSize: 20 },

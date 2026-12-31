@@ -101,9 +101,35 @@ const AppState = {
   },
 };
 
+// Each started animation lands in `started` and jumps straight to its end.
+class AnimatedValue {
+  constructor(value) {
+    this.value = value;
+  }
+  setValue(value) {
+    this.value = value;
+  }
+}
+const Animated = {
+  started: [],
+  Value: AnimatedValue,
+  View: host('rn-animated-view'),
+  timing(value, config) {
+    return {
+      start() {
+        Animated.started.push({ from: value.value, ...config });
+        value.setValue(config.toValue);
+      },
+    };
+  },
+};
+const Easing = { cubic: (t) => t ** 3, out: (f) => (t) => 1 - f(1 - t) };
+
 module.exports = {
   Alert,
+  Animated,
   AppState,
+  Easing,
   View,
   Text,
   ScrollView,
