@@ -324,7 +324,11 @@ for every update.
 5. Clear the setting and recreate the containers when the review is over. Both accounts
    are signed out at once.
 
-If a reviewer deletes an account, the next sign-in makes it again.
+If a reviewer deletes an account or an example trip, the next sign-in makes it again. An
+example trip that leaves within three weeks is replaced then too.
+
+The two accounts take two of the `MAX_USERS` places. They get in even when no place is
+left, so that a full app never turns App Review away.
 
 ### Notes for App Review
 

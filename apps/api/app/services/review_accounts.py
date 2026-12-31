@@ -20,7 +20,7 @@ from app.core.review_access import EXAMPLES_EMAIL
 from app.models.trip import Trip
 from app.models.user import User
 from app.services.accounts import may_start_check
-from app.services.example_trips import NAME_PREFIX, add_example_trips
+from app.services.example_trips import EXAMPLES, add_example_trips
 from app.services.sign_in import SignInRefused
 from app.services.temporal import cancel_workflows, trigger_price_check_workflow, trip_workflow_ids
 
@@ -51,6 +51,9 @@ async def _find(db: AsyncSession, email: str) -> User | None:
 
 
 async def _create(db: AsyncSession, email: str) -> User:
+    """Add it, also when ``MAX_USERS`` is reached or sign-ups wait for approval: a full app must not
+    turn App Review away. It counts as one of the ``MAX_USERS`` all the same.
+    """
     user = User(
         email=email,
         # The database wants one. New each time, so a deleted account's trial isn't counted against the next.
@@ -74,18 +77,20 @@ async def _create(db: AsyncSession, email: str) -> User:
 
 
 async def _refresh_examples(db: AsyncSession, user: User) -> None:
-    """Add the example trips, unless the account has a trip that is still some weeks away."""
-    trips = (await db.execute(select(Trip).where(Trip.user_id == user.id))).scalars().all()
+    """Add each example that is missing, and replace each that leaves soon. Other trips are the reviewer's own."""
+    names = {example.name for example in EXAMPLES}
+    trips = (await db.execute(select(Trip).where(Trip.user_id == user.id, Trip.name.in_(names)))).scalars().all()
     soonest = datetime.now(UTC).date() + timedelta(days=_MIN_DAYS_AWAY)
-    if any(trip.depart_date >= soonest for trip in trips):
+    old = [trip for trip in trips if trip.depart_date < soonest]
+    needed = names - {trip.name for trip in trips if trip.depart_date >= soonest}
+    if not needed:
         return
-    old = [trip for trip in trips if trip.name.startswith(NAME_PREFIX)]
     running = await trip_workflow_ids(db, [trip.id for trip in old])
     for trip in old:
         await db.delete(trip)
     try:
         await db.flush()
-        added = await add_example_trips(db, user.id)
+        added = await add_example_trips(db, user.id, needed)
         await db.commit()
     except IntegrityError:
         # Another sign-in added them a moment ago.

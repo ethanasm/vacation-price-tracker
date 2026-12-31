@@ -10,7 +10,7 @@ from there.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -29,7 +29,6 @@ from app.services.ticket_fares import SEARCH, search_digest, ticket_search
 from app.services.ticket_pricing import LegOption, PriceKind, _option
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key
 
-NAME_PREFIX = "Example: "
 HISTORY_DAYS = 45
 #: The prices over that time, as shares of the newest one: an ordinary stretch, then a drop.
 _COURSE = (1.16, 1.20, 1.14, 1.22, 1.17, 1.08, 1.0)
@@ -67,7 +66,7 @@ class _Example:
 
 EXAMPLES = (
     _Example(
-        name=f"{NAME_PREFIX}New York weekend",
+        name="Example: New York weekend",
         origin="SFO",
         destination="JFK",
         weekday=3,
@@ -94,7 +93,7 @@ EXAMPLES = (
         ),
     ),
     _Example(
-        name=f"{NAME_PREFIX}Week on Maui",
+        name="Example: Week on Maui",
         origin="SFO",
         destination="OGG",
         weekday=5,
@@ -162,10 +161,10 @@ def _first(weekday: int, not_before: date) -> date:
     return not_before + timedelta(days=(weekday - not_before.weekday()) % 7)
 
 
-async def add_example_trips(session: AsyncSession, user_id: uuid.UUID) -> list[uuid.UUID]:
-    """Add both, with a price for each of the past ``HISTORY_DAYS`` days. The caller commits."""
+async def add_example_trips(session: AsyncSession, user_id: uuid.UUID, names: Collection[str]) -> list[uuid.UUID]:
+    """Add the named ones, with a price for each of the past ``HISTORY_DAYS`` days. The caller commits."""
     now = datetime.now(UTC)
-    return [await _add(session, user_id, example, now) for example in EXAMPLES]
+    return [await _add(session, user_id, example, now) for example in EXAMPLES if example.name in names]
 
 
 async def _add(session: AsyncSession, user_id: uuid.UUID, example: _Example, now: datetime) -> uuid.UUID:

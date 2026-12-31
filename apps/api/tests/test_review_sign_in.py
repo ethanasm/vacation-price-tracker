@@ -122,6 +122,15 @@ async def test_clearing_the_password_signs_the_reviewer_out(client, review, monk
     signed_in = _sign_in(client)
     monkeypatch.setattr(settings, "review_sign_in_password", "")
     assert client.get("/v1/auth/me", headers=_bearer(signed_in)).status_code == 401
+    refreshed = client.post("/v1/auth/refresh", json={"refresh_token": signed_in.json()["refresh_token"]})
+    assert refreshed.status_code == 401
+
+
+def test_a_malformed_request_does_not_log_the_password(client, review, caplog):
+    response = client.post("/v1/auth/review", json={"password": PASSWORD})
+    assert response.status_code == 422
+    assert "Validation error" in caplog.text
+    assert PASSWORD not in caplog.text + response.text
 
 
 async def test_signing_in_again_changes_nothing(client, review, test_session, checks):
@@ -148,11 +157,31 @@ async def test_examples_about_to_leave_are_replaced_and_the_reviewers_own_trips_
     trips = (await test_session.execute(select(Trip))).scalars().all()
     for trip in trips:
         trip.depart_date = date.today() + timedelta(days=5)
-    trips[0].name = "Mine"
+    trips[0].name = "Example: my own trip"
     await test_session.commit()
     _sign_in(client)
     names = sorted((await test_session.execute(select(Trip.name))).scalars())
-    assert names == ["Example: New York weekend", "Example: Week on Maui", "Mine"]
+    assert names == ["Example: New York weekend", "Example: Week on Maui", "Example: my own trip"]
+
+
+@pytest.mark.parametrize("gone", ["departed", "deleted"])
+async def test_one_example_is_replaced_and_the_other_kept(client, review, test_session, checks, gone):
+    _sign_in(client)
+    trips = {trip.name: trip for trip in (await test_session.execute(select(Trip))).scalars()}
+    new_york, maui = trips["Example: New York weekend"], trips["Example: Week on Maui"].id
+    old = new_york.id
+    if gone == "departed":
+        new_york.depart_date = date.today() - timedelta(days=2)
+    else:
+        await test_session.delete(new_york)
+    await test_session.commit()
+    checks.reset_mock()
+    _sign_in(client)
+    now = {trip.name: trip for trip in (await test_session.execute(select(Trip))).scalars()}
+    assert now["Example: Week on Maui"].id == maui
+    assert now["Example: New York weekend"].id != old
+    assert now["Example: New York weekend"].depart_date > date.today() + timedelta(days=21)
+    assert checks.await_count == 1
 
 
 async def test_an_admin_or_the_block_list_can_still_refuse(client, review, test_session, monkeypatch):
