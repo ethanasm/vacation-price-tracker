@@ -412,7 +412,6 @@ export default function SettingsScreen(): React.JSX.Element {
               <Button
                 label="Try again"
                 variant="secondary"
-                loading={meQuery.isFetching}
                 onPress={() => void meQuery.refetch()}
                 testID="settings-retry"
               />

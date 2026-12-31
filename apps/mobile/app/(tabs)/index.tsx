@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, Alert } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from '@/lib/icons';
 import { AuroraCard, Button, Pictogram, SignBand, type PictogramTone } from '@/components/aurora';
@@ -9,6 +9,7 @@ import { TripCard } from '@/components/aurora/trip-card';
 import { TripActionSheet } from '@/components/aurora/trip-action-sheet';
 import { GlassSurface, useGlassEnabled } from '@/components/aurora/glass-surface';
 import { InsightsFootnote, InsightsSection } from '@/components/aurora/insights-section';
+import { NetworkError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { refreshErrorCopy } from '@/lib/limits';
@@ -87,6 +88,16 @@ export default function TripsScreen(): React.JSX.Element {
     enabled: !signInLoading && user !== null,
   });
 
+  const focused = React.useRef(false);
+  useFocusEffect(
+    React.useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
+
   const trips = query.data ?? [];
   const count = trips.length;
   const emptyList = query.data !== undefined && count === 0 && !query.isError;
@@ -159,7 +170,10 @@ export default function TripsScreen(): React.JSX.Element {
       refreshing={query.isRefetching}
       onRefresh={() => {
         void query.refetch().then((result) => {
-          if (result.isError) Alert.alert('Refresh failed', 'Check your connection and try again.');
+          // The retries take seconds: by now another screen may be open.
+          if (!result.isError || !focused.current) return;
+          const offline = result.error instanceof NetworkError;
+          Alert.alert('Refresh failed', offline ? 'Check your connection and try again.' : 'Please try again in a moment.');
         });
         void refetchInsights(queryClient);
       }}
@@ -183,7 +197,7 @@ export default function TripsScreen(): React.JSX.Element {
     }
 
     // Error with nothing to show: centred panel + Try again. A failed refresh keeps the list.
-    if (query.isError && !query.data) {
+    if (query.isError && count === 0) {
       return (
         <View style={[styles.center, { paddingHorizontal: layout.gutter }]}>
           <EmptyPanel

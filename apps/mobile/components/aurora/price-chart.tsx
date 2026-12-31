@@ -548,7 +548,7 @@ export function PriceChart({
                 maxFontSizeMultiplier={MAX_TEXT_SCALE.chart}
                 style={[
                   styles.markerLabel,
-                  markerLabelPlacement(x(m.index), w, k, pad.b),
+                  markerLabelPlacement(x(m.index), w, k, pad.b, labelScale),
                   {
                     color: m.color,
                     backgroundColor: c.surface,
@@ -565,7 +565,7 @@ export function PriceChart({
             maxFontSizeMultiplier={MAX_TEXT_SCALE.chart}
             style={[
               styles.markerLabel,
-              markerLabelPlacement(x(points.length - 1), w, placedMarkers.length, pad.b),
+              markerLabelPlacement(x(points.length - 1), w, placedMarkers.length, pad.b, labelScale),
               { color: c.muted, backgroundColor: c.surface, fontFamily: tokens.font[700] },
             ]}
           >

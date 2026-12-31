@@ -446,7 +446,7 @@ and none is used for tracking.** Checked against the code and the privacy policy
 | Identifiers: User ID | App Functionality, Analytics | The account's ID, and Google's or Apple's ID for it. Also in the logs, at RevenueCat and in the AI records |
 | Identifiers: Device ID | App Functionality, Analytics | The push token, the IDs Expo makes for the app on that phone, and the one Apple gives each developer's apps on a phone, which RevenueCat's code sends by default from the subscribe screen. [Expo asks for both purposes](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
 | Purchases: Purchase History | App Functionality, Analytics | The subscription, and the flights and hotels marked as bought. [RevenueCat requires both purposes](https://www.revenuecat.com/docs/platform-resources/apple-platform-resources/apple-app-privacy) |
-| Usage Data: Product Interaction | App Functionality, Analytics | The days the app was opened, to count active users. Logs that say which part of the service an account used and each sign-in (with Google or Apple), kept 30 days, also counted on a dashboard |
+| Usage Data: Product Interaction | App Functionality, Analytics | The days the app was opened, to count active users. Logs that say which part of the service an account used and each sign-in (with Google or Apple), kept 30 days, also used to count sign-ins |
 | Diagnostics: Crash Data | App Functionality | **Not linked.** After a crash at startup, Expo's update check sends the error text once, and which updates failed. [Expo says to declare it](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
 | Diagnostics: Other Diagnostic Data | App Functionality | Error reports with the account's ID |
 

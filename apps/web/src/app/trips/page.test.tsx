@@ -608,6 +608,22 @@ describe("DashboardPage", () => {
       expect(screen.getByText("We couldn't fetch your trips. Please try again.")).toBeInTheDocument();
     });
 
+    it("keeps the loaded trips and says so when a reload fails", async () => {
+      render(<DashboardPage />);
+      await screen.findByText("Orlando Family Vacation");
+
+      (api.trips.list as jest.Mock).mockRejectedValue(new Error("Network error"));
+      await act(async () => {
+        capturedOnToolResult?.({ toolCallId: "t1", name: "pause_trip", result: {}, isError: false });
+      });
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Couldn't update your trips", expect.anything());
+      });
+      expect(await screen.findByText("Orlando Family Vacation")).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Failed to load trips" })).not.toBeInTheDocument();
+    });
+
     it("retries fetching trips when retry button is clicked", async () => {
       const MockApiError = jest.requireMock("@/lib/api").ApiError;
       (api.trips.list as jest.Mock)

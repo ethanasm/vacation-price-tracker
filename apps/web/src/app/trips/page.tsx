@@ -154,6 +154,7 @@ export default function DashboardPage() {
   const { retry: retryInsights, ...insights } = useInsights(insightsVersion);
   // They load on mount, alongside the list; only later list loads bump it.
   const tripsRequestedRef = useRef(false);
+  const hasTripsRef = useRef(false);
   // A refresh-all sends an SSE update per trip, seconds apart; each would refetch the
   // insights (a model call). While it runs only its completion reload bumps.
   const refreshAllActiveRef = useRef(false);
@@ -219,6 +220,7 @@ export default function DashboardPage() {
       const response = await api.trips.list();
       const displayTrips = response.data.map(mapApiTripToDisplayTrip);
       setTrips(displayTrips);
+      hasTripsRef.current = displayTrips.length > 0;
       if (!isFirstLoad) bumpInsights();
     } catch (err) {
       console.error("Failed to fetch trips:", err);
@@ -231,6 +233,10 @@ export default function DashboardPage() {
         setError(err.detail || err.message);
       } else {
         setError("Failed to load trips. Please try again.");
+      }
+      // The loaded trips stay on screen, so say that they are not new.
+      if (hasTripsRef.current) {
+        toast.error("Couldn't update your trips", { description: "Please try again in a moment." });
       }
     } finally {
       setIsLoading(false);
@@ -451,8 +457,10 @@ export default function DashboardPage() {
   }, [fetchTrips, pollRefreshStatus]);
 
   const verdicts = new Map((insights.trips ?? []).map((card) => [card.trip_id, card.verdict]));
+  // A failed reload keeps the trips that were already loaded.
+  const failed = error !== null && trips.length === 0;
   let listState: InsightsListState = "ready";
-  if (error) listState = "error";
+  if (failed) listState = "error";
   else if (isLoading) listState = "loading";
   else if (trips.length === 0) listState = "empty";
 
@@ -474,7 +482,7 @@ export default function DashboardPage() {
   );
 
   let list: ReactNode;
-  if (error) {
+  if (failed) {
     list = (
       <div className={styles.emptyPanel}>
         <FailedState onRetry={handleRetry} />

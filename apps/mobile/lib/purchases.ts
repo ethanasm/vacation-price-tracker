@@ -304,15 +304,17 @@ const MARKER_LABEL_GAP = 4;
  * where the "Now" badge holds the top-right corner and a purchase made today
  * lands. Beside its line, reading rightward in the left half and leftward in
  * the right half so it stays inside; each later marker (`tier`) climbs a line
- * so labels on nearby days don't print over each other. Matches web.
+ * so labels on nearby days don't print over each other. Matches web. `textScale` is
+ * how far the labels have grown with the reader's text size.
  */
 export function markerLabelPlacement(
   lineX: number,
   width: number,
   tier: number,
   plotBottom: number,
+  textScale = 1,
 ): { left: number; bottom: number } | { right: number; bottom: number } {
-  const bottom = plotBottom + MARKER_LABEL_GAP + tier * MARKER_LABEL_STEP;
+  const bottom = plotBottom + MARKER_LABEL_GAP + tier * MARKER_LABEL_STEP * textScale;
   return lineX < width / 2
     ? { left: lineX + MARKER_LABEL_GAP, bottom }
     : { right: Math.max(width - lineX + MARKER_LABEL_GAP, 0), bottom };

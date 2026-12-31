@@ -78,6 +78,7 @@ import {
 } from '@/lib/leg-board';
 import { TRIP_QUESTIONS } from '@/lib/trip-chat';
 import { FEATURES_KEY } from '@/lib/features';
+import { useAuth } from '@/lib/auth';
 import { useFeatures } from '@/components/use-features';
 import { LegRows } from '@/components/aurora/leg-rows';
 import { trackedSides, tripOffers } from '@/lib/offer-snapshot';
@@ -141,10 +142,12 @@ export default function TripDetailScreen(): React.JSX.Element {
   const [checkedIds, setCheckedIds] = React.useState<string | null>(null);
 
   const features = useFeatures();
+  const { user, isLoading: signInLoading } = useAuth();
   const query = useQuery<TripDetailResponse>({
     queryKey: ['trip', id],
     queryFn: () => api.getTrip(id as string),
-    enabled: Boolean(id),
+    // Asked before the saved sign-in has loaded, the server refuses.
+    enabled: Boolean(id) && !signInLoading && user !== null,
     // A just-created trip has its initial price fetch running server-side
     // (creation starts a PriceCheckWorkflow) — poll until the snapshot lands.
     // A changed pick reprices its ticket the same way; mobile has no SSE.
@@ -256,7 +259,7 @@ export default function TripDetailScreen(): React.JSX.Element {
     })();
   }, [id, tripData, api, afterPriceCheck]);
 
-  if (query.isLoading) {
+  if (query.isLoading || signInLoading) {
     return (
       <TripStatusScreen onBack={() => router.back()}>
         <View accessibilityLabel="Loading trip" style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
