@@ -62,6 +62,7 @@
 		"production": {
 			"android": {
 				"track": "production",
+				"releaseStatus": "draft",
 				"serviceAccountKeyPath": "./play-service-account.json"
 			},
 			"ios": {
