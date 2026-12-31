@@ -1371,14 +1371,17 @@ async def test_deleting_an_account_cancels_first_and_waits_for_it(test_session, 
     assert left.first() is None
 
 
-async def test_closing_an_account(test_session, wire, monkeypatch):
+async def test_closing_an_account(test_session, wire, monkeypatch, caplog):
     # Opening the iPhone's subscribe screen is enough to be known at RevenueCat.
     never_paid = await _user(test_session)
     forget = ("DELETE", f"subscribers/{never_paid.id}")
     await billing.close_account(test_session, never_paid.id)
     assert [call[:2] for call in wire.calls] == [forget]
     wire.fail[forget] = (503, {})
+    wire.calls.clear()
     await billing.close_account(test_session, never_paid.id)
+    assert forget in [call[:2] for call in wire.calls]
+    assert "billing.close.not_forgotten" in [getattr(record, "event", None) for record in caplog.records]
     wire.calls.clear()
     monkeypatch.setattr(settings, "billing_mode", "off")
     await billing.close_account(test_session, never_paid.id)

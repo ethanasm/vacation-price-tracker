@@ -935,7 +935,8 @@ async def _forget_at_revenuecat(user_id: uuid.UUID, *, required: bool) -> None:
     """Delete RevenueCat's record, also of somebody who never paid.
 
     Opening the iPhone's subscribe screen is enough to be known there. For them
-    a failure is only logged, because it must not stop them from leaving.
+    a failure is only logged, because it must not stop them from leaving. Nothing
+    asks again: delete the customer the warning names by hand in RevenueCat.
     """
     try:
         await revenuecat.delete_customer(str(user_id))

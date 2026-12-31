@@ -186,7 +186,7 @@ describe("account deletion page", () => {
     expect(deletedAtOnce).not.toHaveTextContent("RevenueCat");
     expect(kept).toHaveTextContent("We ask it to delete what it has about you, which is usually done within a day.");
     const { container } = render(<PrivacyPage />);
-    expect(container).toHaveTextContent("RevenueCat's copy of the subscription record usually goes within a day after that.");
+    expect(container).toHaveTextContent("RevenueCat's record of you usually goes within a day after that.");
   });
 });
 
