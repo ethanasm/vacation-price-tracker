@@ -8,6 +8,8 @@ database half:
   matching accounts may sign in (``app.core.auth_allowlist``). Unset is open
   sign-up.
 - ``AUTH_BLOCKED_EMAILS``: never admitted, whatever the allowlist says.
+- ``REVIEW_SIGN_IN_PASSWORD``: App Review's two accounts are admitted only while
+  it is set, and the allowlist doesn't apply to them (``app.core.review_access``).
 - ``users.approved``: the per-account switch an admin flips at runtime from the
   Settings page (``app.routers.user_access``). New accounts start approved, or
   unapproved when ``SIGNUP_REQUIRES_APPROVAL`` is on.
@@ -27,6 +29,7 @@ from sqlmodel import select
 
 from app.core.auth_allowlist import is_email_allowed, parse_allowlist
 from app.core.config import settings
+from app.core.review_access import is_review_email, review_sign_in_on
 from app.models.user import User
 
 
@@ -34,6 +37,8 @@ def is_admitted(email: str | None) -> bool:
     """Whether ``email`` passes the live env allowlist and block list."""
     if email and email.strip().lower() in parse_allowlist(settings.auth_blocked_emails):
         return False
+    if is_review_email(email):
+        return review_sign_in_on()
     return is_email_allowed(
         email,
         emails=parse_allowlist(settings.auth_allowed_emails),

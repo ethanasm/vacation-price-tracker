@@ -67,6 +67,10 @@ supports it and `GET /v1/auth/options` says the server has it on, so an
 over-the-air update is safe on builds without the permission. When a sign-in has
 no account, `useAuth().asking` is set and the sign-in screen asks before one is made.
 
+App Review signs in with a username and password (`components/review-sign-in.tsx`). The
+button shows only while `GET /v1/auth/options` says `review`. The website has none on
+purpose: only the app is reviewed.
+
 ## Subscriptions
 
 `GET /v1/auth/me` says `locked` when the account needs a subscription, and any 403
@@ -163,6 +167,13 @@ keep rules with `expo-build-properties` (`android.extraProguardRules`). The
 e2e APK is a release build, so the Maestro job catches crashes on the screens
 it opens. It does not cover real Google sign-in, notifications or OTA updates;
 check those by hand on a store build.
+
+## Privacy page
+
+The website's privacy page says this app has no advertising, social network or
+cross-site tracking code, and what each outside service receives. Before adding
+an SDK, or turning on RevenueCat's ad attribution, check that page
+(`apps/web/src/app/(legal)/privacy/page.tsx`) and change it in the same PR.
 
 ## Test coverage
 

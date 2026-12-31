@@ -401,7 +401,10 @@ async def test_send_user_digest_no_pending(session_factory):
 
 
 @pytest.mark.asyncio
-async def test_send_user_digest_unsubscribed_drains_rows(session_factory, monkeypatch):
+@pytest.mark.parametrize(
+    "change", [{"email_notifications_enabled": False}, {"email": "examples@review.invalid"}], ids=["off", "app-review"]
+)
+async def test_send_user_digest_unreachable_drains_rows(session_factory, monkeypatch, change):
     fake = _FakeResend()
     monkeypatch.setattr(wn, "ResendClient", lambda: fake)
 
@@ -409,10 +412,11 @@ async def test_send_user_digest_unsubscribed_drains_rows(session_factory, monkey
     snap_id = await _add_snapshot(session_factory, trip_id, total=1900, created_at=BASE_TIME)
     await wn.evaluate_notifications_activity(str(snap_id))
 
-    # Unsubscribe the user.
+    # Unsubscribed, or an account with no mailbox.
     async with session_factory() as session:
         user = await session.get(User, user_id)
-        user.email_notifications_enabled = False
+        for name, value in change.items():
+            setattr(user, name, value)
         session.add(user)
         await session.commit()
 

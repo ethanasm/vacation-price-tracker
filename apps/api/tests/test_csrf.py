@@ -14,6 +14,7 @@ EXEMPT = {
     "/v1/auth/apple/mobile-token",
     "/v1/auth/mobile-token",
     "/v1/auth/new-account/mobile",
+    "/v1/auth/review",
     "/v1/auth/refresh",
     "/v1/e2e/mint-token",
     "/v1/notifications/device-token",

@@ -115,19 +115,19 @@ def _web_apple(web, apple, **form):
 
 
 def test_everything_is_off_without_a_key(client, monkeypatch):
-    assert client.get("/v1/auth/options").json() == {"apple": False}
+    assert client.get("/v1/auth/options").json() == {"apple": False, "review": False}
     assert client.get("/v1/auth/apple/start").status_code == 404
     monkeypatch.setattr(settings, "apple_team_id", "TEAM")
     monkeypatch.setattr(settings, "apple_key_id", "KEYID")
     monkeypatch.setattr(settings, "apple_private_key", "not a key")
-    assert client.get("/v1/auth/options").json() == {"apple": False}
+    assert client.get("/v1/auth/options").json() == {"apple": False, "review": False}
     with pytest.raises(apple_auth.AppleSignInError):
         apple_auth.client_secret("client")
 
 
 def test_the_key_can_be_pasted_with_escaped_newlines(client, apple, monkeypatch):
     monkeypatch.setattr(settings, "apple_private_key", PEM.replace("\n", "\\n"))
-    assert client.get("/v1/auth/options").json() == {"apple": True}
+    assert client.get("/v1/auth/options").json() == {"apple": True, "review": False}
     secret = apple_auth.client_secret("client")
     claims = jwt.decode(secret, KEY.public_key(), algorithms=["ES256"], audience=apple_auth.ISSUER)
     assert (claims["iss"], claims["sub"], jwt.get_unverified_header(secret)["kid"]) == ("TEAM", "client", "KEYID")

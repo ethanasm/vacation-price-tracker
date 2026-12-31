@@ -19,7 +19,10 @@ export const dynamic = "force-dynamic";
 // clients/searchapi.py (search parameters),
 // clients/stripe.py, clients/revenuecat.py, services/billing.py (payments),
 // worker activities/notifications.py (Resend, Expo push),
-// services/account_deletion.py (deletion).
+// services/account_deletion.py (deletion). "Tracking across other sites and
+// apps" holds only while no ad, social or cross-site analytics code is added to
+// either client, and RevenueCat's ad attribution stays off. The web app's CSP
+// blocks such scripts; nothing blocks them in the mobile app.
 export default function PrivacyPage() {
   const contact = legalContactEmail();
   const representative = legalRepresentative();
@@ -198,10 +201,15 @@ export default function PrivacyPage() {
           <strong>Expo, Apple and Google (push notifications).</strong> A push notification goes
           through Expo&apos;s push service and then Apple or Google to reach your phone. They
           receive your push token and the notification text, which names the trip and its price.
+          To set this up, the app also sends Expo a random ID made for the app on that phone.
         </li>
         <li>
           <strong>Expo (app updates).</strong> The mobile app checks Expo&apos;s update service
-          for a newer version when it starts.
+          for a newer version when it starts. That check sends another random ID made for the app on
+          that phone, which version and update it runs, and whether it is an iPhone or an Android
+          phone. If an error stopped the app while it was starting, the next check also sends the
+          error message, once and cut to 1,024 characters. If an update failed to start, it sends
+          that update&apos;s ID.
         </li>
         <li>
           <strong>Axiom (logs).</strong> The logs described above are sent to Axiom.
@@ -245,6 +253,24 @@ export default function PrivacyPage() {
       <p>
         There are no advertising or analytics cookies. Cloudflare may set its own cookies to
         protect the site from abuse.
+      </p>
+
+      <h2>Tracking across other sites and apps</h2>
+      <p>
+        We don&apos;t follow you across other companies&apos; websites or apps, and we don&apos;t
+        buy data about you. Other companies tell us only what a feature here needs, such as your
+        sign-in, your subscription, and whether your phone can still get notifications. We also
+        don&apos;t let other companies follow you across sites from here: our website and mobile
+        app contain no advertising or social network code, and no code that follows you from one
+        site or app to another.
+      </p>
+      <p>
+        That covers our own pages. Once a link or button takes you to another site, such as a
+        seller, Google or Stripe, that site&apos;s privacy policy applies, and it may track you.
+      </p>
+      <p>
+        Some browsers can send a Do Not Track or Global Privacy Control signal. There is no such
+        tracking here to turn off, so the service works the same with or without one.
       </p>
 
       <h2>How long we keep it</h2>
