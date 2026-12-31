@@ -5,12 +5,12 @@ import { StatusScreen } from "../../components/status-screen";
 
 const DENIED = {
   title: "Access denied",
-  text: "This account isn't on the allowlist. If you think it should be, reach out to the owner.",
+  text: "This account isn't on the allowlist. If you already have an account, sign in the way you did the first time. Otherwise, reach out to the owner.",
 };
 
 const FULL = {
   title: "Sign-ups are full",
-  text: "Sign-ups are full right now. Try again later, or reach out to the owner.",
+  text: "Sign-ups are full right now. If you already have an account, sign in the way you did the first time. Otherwise, try again later or reach out to the owner.",
 };
 
 const NOT_APPROVED = {

@@ -46,5 +46,3 @@ export const PROVIDER_MARKS = { google: GoogleMark, apple: AppleMark } satisfies
   SignInProvider,
   React.ComponentType<MarkProps>
 >;
-
-export const PROVIDER_NAMES: Record<SignInProvider, string> = { google: 'Google', apple: 'Apple' };
