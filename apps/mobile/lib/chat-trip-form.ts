@@ -7,7 +7,7 @@
 import type { TripCreate } from './api/client';
 import type { ChatFormRequest } from './chat-stream';
 import { MIN_STAR_RATING_ANY, MIN_STAR_RATINGS, type StopsMode } from './trip-filters';
-import { MAX_DATE_DAYS_OUT, addDaysIso, parseIsoDate, type RoomsChoice } from './trip-form';
+import { MAX_DATE_DAYS_OUT, addDaysIso, isCustomStay, parseIsoDate, type RoomsChoice } from './trip-form';
 
 /** `component` the API sends for the trip form. */
 export const TRIP_FORM_COMPONENT = 'create-trip-form';
@@ -30,6 +30,8 @@ export interface TripFormSeed {
   includeBasicFares: boolean;
   includeAgencyFares: boolean;
   hotelCity: string;
+  /** Hotel dates moved off the flight's; null follows it. */
+  hotelStay: { checkIn: string; checkOut: string } | null;
   /** The rooms already asked for; null sizes them from the travelers. */
   rooms: RoomsChoice | null;
   minStarRating: string;
@@ -58,6 +60,7 @@ export function defaultTripFormSeed(): TripFormSeed {
     includeBasicFares: false,
     includeAgencyFares: false,
     hotelCity: '',
+    hotelStay: null,
     rooms: null,
     minStarRating: MIN_STAR_RATING_ANY,
     roomTypes: [],
@@ -103,6 +106,15 @@ function dateWithin(value: unknown, min: string, max: string): string {
   return parseIsoDate(iso) && iso >= min && iso <= max ? iso : '';
 }
 
+/** The hotel dates of a refused one-way trip, when the user had moved them off the flight's. */
+function seededStay(prefilled: Record<string, unknown>, departDate: string, today: string, max: string): TripFormSeed['hotelStay'] {
+  const checkIn = dateWithin(prefilled.hotel_check_in, today, max);
+  const checkOut = checkIn && dateWithin(prefilled.hotel_check_out, addDaysIso(checkIn, 1), addDaysIso(max, 1));
+  if (!checkIn || !checkOut) return null;
+  const stay = { checkIn, checkOut };
+  return isCustomStay(stay, [{ origin: '', destination: '', date: departDate }]) ? stay : null;
+}
+
 /**
  * The form seeded from the assistant's `prefilled` arguments. They come from a
  * language model, so anything the form could not hold keeps its default.
@@ -130,6 +142,7 @@ export function chatTripFormSeed(prefilled: Record<string, unknown>, today: stri
     includeBasicFares: prefilled.include_basic_fares === true,
     includeAgencyFares: prefilled.include_agency_fares === true,
     hotelCity: text(prefilled.hotel_city).slice(0, 200),
+    hotelStay: seededStay(prefilled, departDate, today, max),
     rooms: seededRooms(prefilled, Number(adultsText)),
     minStarRating: MIN_STAR_RATINGS.find((o) => o.value === String(prefilled.min_star_rating))?.value ?? seed.minStarRating,
     roomTypes: texts(prefilled.room_types),
@@ -158,6 +171,8 @@ export function refilledForm(request: ChatFormRequest, trip: TripCreate): ChatFo
       include_agency_fares: trip.flight_prefs?.include_agency_fares,
       airlines: trip.flight_prefs?.airlines,
       hotel_city: trip.hotel_prefs?.city,
+      hotel_check_in: trip.hotel_prefs?.check_in,
+      hotel_check_out: trip.hotel_prefs?.check_out,
       hotel_rooms: trip.hotel_prefs?.rooms,
       adults_per_room: trip.hotel_prefs?.adults_per_room,
       min_star_rating: trip.hotel_prefs?.min_star_rating,

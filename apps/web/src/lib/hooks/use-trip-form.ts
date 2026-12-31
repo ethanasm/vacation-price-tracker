@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
-import { parseISO } from "date-fns";
+import { addDays, parseISO } from "date-fns";
 import type {
   TripFormData,
   TripFormErrors,
@@ -170,9 +170,12 @@ export function tripDetailToFormData(trip: TripDetail): TripFormData {
   const lastDate = savedLegs[savedLegs.length - 1]?.depart_date;
   const checkIn = trip.hotel_prefs?.check_in;
   const checkOut = trip.hotel_prefs?.check_out;
+  // A one-way trip is created with one night from its departure (stayDates).
+  const nextDay = trip.depart_date ? formatDateForApi(addDays(parseISO(trip.depart_date), 1)) : undefined;
   const customStay =
     Boolean(checkIn && checkOut) &&
-    ((multiCity && (checkIn !== firstDate || checkOut !== lastDate)) || tripType === "one_way");
+    ((multiCity && (checkIn !== firstDate || checkOut !== lastDate)) ||
+      (tripType === "one_way" && (checkIn !== trip.depart_date || checkOut !== nextDay)));
 
   return {
     name: trip.name,

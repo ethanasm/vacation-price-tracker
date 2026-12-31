@@ -157,10 +157,8 @@ export default function NewTripScreen(): React.JSX.Element {
   const hotelEnabledTouched = React.useRef(hasPrefilledHotel);
   const [hotelCity, setHotelCity] = React.useState(seed.hotelCity);
   // Multi-city / one-way stay: follows the flight dates until edited.
-  const [customStay, setCustomStay] = React.useState<{ checkIn?: string; checkOut?: string }>({});
-  const defaultStay = multiCity
-    ? defaultHotelDates(legs)
-    : { checkIn: departDate, checkOut: departDate ? addDaysIso(departDate, 1) : '' };
+  const [customStay, setCustomStay] = React.useState<{ checkIn?: string; checkOut?: string }>(() => seed.hotelStay ?? {});
+  const defaultStay = defaultHotelDates(multiCity ? legs : [{ origin, destination, date: departDate }]);
   const hotelCheckIn = customStay.checkIn ?? defaultStay.checkIn;
   const rawCheckOut = customStay.checkOut ?? defaultStay.checkOut;
   const hotelCheckOut =

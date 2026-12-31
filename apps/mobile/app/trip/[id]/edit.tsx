@@ -43,6 +43,8 @@ import {
   formLegsFromTrip,
   legPickNotes,
   pickNoteFields,
+  savedAutoName,
+  savedCustomStay,
   seedAlert,
   editedRooms,
   tripTypeForTrip,
@@ -68,7 +70,6 @@ import {
   defaultHotelDates,
   firstMessage,
   hasNoErrors,
-  isCustomStay,
   removeLegRow,
   setLegRow,
   startLegs,
@@ -241,18 +242,9 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
 
   // If the saved trip name matches the auto-generated "<City> · <Dates>" title,
   // keep it in sync when dates or route change until the user edits the name.
-  const initialTripType = tripTypeForTrip(trip);
-  const initialDest = initialTripType === 'multi_city' ? (savedLegs[0]?.destination ?? trip.destination_code) : trip.destination_code;
-  const initialDepart = initialTripType === 'multi_city' ? (savedLegs[0]?.date ?? trip.depart_date) : trip.depart_date;
-  const initialReturn = initialTripType === 'multi_city'
-    ? (savedLegs[savedLegs.length - 1]?.date ?? '')
-    : (trip.return_date ?? '');
-  const initialAirport = findAirportByCode(initialDest);
-  const initialAutoName = initialAirport
-    ? suggestTripName(initialAirport.city || initialAirport.code, initialDepart, initialReturn, initialTripType !== 'one_way')
-    : '';
-  const autoName = React.useRef(initialAutoName && trip.name.trim() === initialAutoName ? initialAutoName : '');
-  const nameTouched = React.useRef(!(initialAutoName && trip.name.trim() === initialAutoName));
+  const [initialAutoName] = React.useState(() => savedAutoName(trip));
+  const autoName = React.useRef(initialAutoName);
+  const nameTouched = React.useRef(initialAutoName === '');
 
   const nameDestination = multiCity ? (legs[0]?.destination ?? '') : destination;
   const nameDepart = multiCity ? (legs[0]?.date ?? '') : departDate;
@@ -273,16 +265,8 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
   }, [nameDestination, nameDepart, nameReturn, nameRound]);
 
   // Multi-city / one-way stay: the saved custom stay, else the flight dates.
-  const savedStay = trip.hotel_prefs?.check_in && trip.hotel_prefs.check_out
-    ? { checkIn: trip.hotel_prefs.check_in, checkOut: trip.hotel_prefs.check_out }
-    : null;
-  const [customStay, setCustomStay] = React.useState<{ checkIn?: string; checkOut?: string }>(() => {
-    const keepSaved = savedStay && (initialTripType === 'multi_city' ? isCustomStay(savedStay, savedLegs) : true);
-    return keepSaved ? savedStay : {};
-  });
-  const defaultStay = multiCity
-    ? defaultHotelDates(legs)
-    : { checkIn: departDate, checkOut: departDate ? addDaysIso(departDate, 1) : '' };
+  const [customStay, setCustomStay] = React.useState<{ checkIn?: string; checkOut?: string }>(() => savedCustomStay(trip) ?? {});
+  const defaultStay = defaultHotelDates(multiCity ? legs : [{ origin, destination, date: departDate }]);
   const hotelCheckIn = customStay.checkIn ?? defaultStay.checkIn;
   const rawCheckOut = customStay.checkOut ?? defaultStay.checkOut;
   const hotelCheckOut =

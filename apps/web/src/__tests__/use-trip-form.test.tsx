@@ -1136,4 +1136,50 @@ describe("one-way hotel tracking defaults", () => {
     expect(payload.hotel_prefs?.check_in).toBe("2027-05-10");
     expect(payload.hotel_prefs?.check_out).toBe("2027-05-13");
   });
+
+  const savedOneWay = (check_in: string | null, check_out: string | null) =>
+    tripDetailToFormData({
+      id: "t-ow",
+      name: "Trip",
+      origin_airport: "SFO",
+      destination_code: "SAN",
+      depart_date: "2027-06-01",
+      return_date: null,
+      is_round_trip: false,
+      adults: 1,
+      track_flights: true,
+      track_hotels: true,
+      hotel_prefs: {
+        rooms: 1,
+        adults_per_room: 1,
+        city: "San Diego",
+        room_selection_mode: "cheapest",
+        preferred_room_types: [],
+        preferred_views: [],
+        min_star_rating: null,
+        check_in,
+        check_out,
+      },
+    } as unknown as TripDetail);
+
+  it.each([
+    ["the default stay follows a new departure", "2027-06-01", "2027-06-02", "2027-06-10", "2027-06-11"],
+    ["a trip saved without dates gets the default stay", null, null, "2027-06-10", "2027-06-11"],
+    ["dates the traveler chose stay put", "2027-06-12", "2027-06-15", "2027-06-12", "2027-06-15"],
+  ])("editing a one-way trip: %s", (_name, savedIn, savedOut, sentIn, sentOut) => {
+    const { result } = renderHook(() => useTripForm(undefined, { autoUpdateName: true }));
+    act(() => result.current.seedForm(savedOneWay(savedIn, savedOut)));
+    act(() => result.current.setters.setDepartDate(new Date(2027, 5, 10)));
+    const { hotel_prefs } = result.current.getPayload();
+    expect(hotel_prefs?.check_in).toBe(sentIn);
+    expect(hotel_prefs?.check_out).toBe(sentOut);
+  });
+
+  it("refuses one-way hotel dates that end before they start", () => {
+    const { result } = renderHook(() => useTripForm());
+    act(() => result.current.seedForm(savedOneWay("2027-06-12", "2027-06-15")));
+    act(() => result.current.setters.setCheckOut(new Date(2027, 5, 11)));
+    act(() => void result.current.validate());
+    expect(result.current.errors.hotelDates).toBe("Check-out must be after check-in");
+  });
 });
