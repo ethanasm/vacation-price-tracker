@@ -6,6 +6,7 @@ import { Button } from './button';
 import { Pictogram } from './pictogram';
 import { TripVerdict } from './trip-verdict';
 import { useTheme } from '@/lib/theme';
+import { useLargeText } from '@/lib/layout/text-size';
 import { alertListLine, alertPrices } from '@/lib/alert-line';
 import { formatMoneyString, isRefreshStale, parsePrice } from '@/lib/aurora';
 import { routeLine } from '@/lib/leg-board';
@@ -105,6 +106,7 @@ export function TripCard({
           ),
         );
   const line = layout === 'line';
+  const largeText = useLargeText();
 
   const codes = (
     <Text
@@ -195,8 +197,8 @@ export function TripCard({
           </View>
           {alertText ? <View style={styles.alertStacked}>{alertText}</View> : null}
           {nameAndChips}
-          {/* Leaves room for the Actions button, drawn over this row's end. */}
-          <View style={[styles.datesRow, actions ? styles.datesRowWithActions : null]}>{dates}</View>
+          {/* Leaves room for the Actions button, drawn over this row's end (under it in large text). */}
+          <View style={[styles.datesRow, actions && !largeText ? styles.datesRowWithActions : null]}>{dates}</View>
         </>
       )}
     </Pressable>
@@ -217,7 +219,7 @@ export function TripCard({
       ) : (
         <View>
           {press}
-          {actions ? <View style={styles.actionsStacked}>{actions}</View> : null}
+          {actions ? <View style={largeText ? styles.actionsBelow : styles.actionsStacked}>{actions}</View> : null}
         </View>
       )}
       {verdict ? <TripVerdict verdict={verdict} tripId={trip.id} onPress={onPress} /> : null}
@@ -256,5 +258,6 @@ const styles = StyleSheet.create({
   totalLine: { flexShrink: 0, alignItems: 'flex-end', gap: 2 },
   alert: { fontSize: 13, textAlign: 'right' },
   alertStacked: { alignItems: 'flex-end', marginTop: -4 },
+  actionsBelow: { alignItems: 'flex-start', marginTop: 8 },
   actionsStacked: { position: 'absolute', right: 0, bottom: 0 },
 });

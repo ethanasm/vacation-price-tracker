@@ -50,7 +50,7 @@ export default function SignInScreen(): React.JSX.Element {
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            split ? styles.contentSplit : styles.contentStack,
+            split ? styles.contentSplit : widthClass === 'medium' ? styles.contentMedium : styles.contentStack,
             { paddingHorizontal: gutter },
           ]}
           keyboardShouldPersistTaps="handled"
@@ -203,6 +203,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { flexGrow: 1, paddingTop: 24, paddingBottom: 32 },
   contentStack: { justifyContent: 'space-between', gap: 28 },
+  // An iPad held upright has room to spare: the card follows the pitch instead of sitting at the far end.
+  contentMedium: { justifyContent: 'center', gap: 40 },
   contentSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 48 },
   pitchSplit: { flex: 1.1 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 28 },

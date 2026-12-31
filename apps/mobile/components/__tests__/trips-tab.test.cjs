@@ -14,8 +14,8 @@ const originalDims = RN.useWindowDimensions;
 afterEach(() => {
   RN.useWindowDimensions = originalDims;
 });
-const setWidth = (width) => {
-  RN.useWindowDimensions = () => ({ width, height: 800, scale: 2, fontScale: 1 });
+const setWidth = (width, fontScale = 1) => {
+  RN.useWindowDimensions = () => ({ width, height: 800, scale: 2, fontScale });
 };
 
 const el = (Component, props) => React.createElement(ThemeProvider, null, React.createElement(Component, props));
@@ -63,6 +63,17 @@ describe('TripCard', () => {
     TestRenderer.act(() => button[0].props.onPress());
     assert.equal(actions, 1);
     assert.equal(opened, 0);
+  });
+
+  it('puts Actions under the dates at accessibility text sizes, not over them', () => {
+    const wrapper = (r) => {
+      let node = byTestId(r, 'rn-pressable', 'trip-card-actions')[0].parent;
+      while (node.type !== 'rn-view') node = node.parent;
+      return styleOf(node);
+    };
+    assert.equal(wrapper(render(TripCard, { trip, onPress: () => {}, onActions: () => {} })).position, 'absolute');
+    setWidth(402, 2.143);
+    assert.notEqual(wrapper(render(TripCard, { trip, onPress: () => {}, onActions: () => {} })).position, 'absolute');
   });
 
   it('keeps the long press on the card', () => {

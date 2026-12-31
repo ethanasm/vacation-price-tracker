@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 
 export interface SegmentedOption<V extends string> {
   value: V;
@@ -59,7 +60,10 @@ export function SegmentedControl<V extends string>({
               { backgroundColor: active ? c.primary : 'transparent' },
             ]}
           >
-            <Text style={{ color: active ? c.onPrimary : c.ink, fontFamily: tokens.font[700], fontSize: 14.5 }}>
+            <Text
+              maxFontSizeMultiplier={MAX_TEXT_SCALE.control}
+              style={{ color: active ? c.onPrimary : c.ink, fontFamily: tokens.font[700], fontSize: 14.5, textAlign: 'center' }}
+            >
               {opt.label}
             </Text>
           </Pressable>
@@ -71,5 +75,5 @@ export function SegmentedControl<V extends string>({
 
 const styles = StyleSheet.create({
   track: { flexDirection: 'row', borderWidth: 2, overflow: 'hidden' },
-  segment: { flex: 1, minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  segment: { flex: 1, minHeight: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
 });

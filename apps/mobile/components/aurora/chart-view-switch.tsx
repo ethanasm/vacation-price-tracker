@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import type { ChartView } from '@/lib/aurora';
 
 const LABELS: Record<ChartView, string> = {
@@ -45,7 +46,10 @@ export function ChartViewSwitch({
               active ? { backgroundColor: c.primary } : null,
             ]}
           >
-            <Text style={[styles.label, { color: active ? c.onPrimary : c.ink, fontFamily: tokens.font[700] }]}>
+            <Text
+              maxFontSizeMultiplier={MAX_TEXT_SCALE.control}
+              style={[styles.label, { color: active ? c.onPrimary : c.ink, fontFamily: tokens.font[700] }]}
+            >
               {LABELS[view]}
             </Text>
           </Pressable>

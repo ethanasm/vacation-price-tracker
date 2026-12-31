@@ -17,6 +17,8 @@ import { tripsLayout } from '@/lib/layout/trips-layout';
 import { verdictsByTrip } from '@/lib/insights';
 import { INSIGHTS_KEY, invalidateTrip, refetchInsights } from '@/lib/trip-queries';
 import type { TripSummary } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth';
+import { useLargeText } from '@/lib/layout/text-size';
 import { useFeatures } from '@/components/use-features';
 
 /** Grey placeholder card shown while the trip list loads. */
@@ -71,13 +73,19 @@ function EmptyPanel({
 
 export default function TripsScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const layout = tripsLayout(widthClass);
+  const layout = tripsLayout(widthClass, useLargeText());
   const glass = useGlassEnabled();
   const router = useRouter();
   const api = useApiClient();
   const { multiCityTrips } = useFeatures();
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ['trips'], queryFn: () => api.listTrips() });
+  const { user, isLoading: signInLoading } = useAuth();
+  const query = useQuery({
+    queryKey: ['trips'],
+    queryFn: () => api.listTrips(),
+    // Asked before the saved sign-in has loaded, the server refuses.
+    enabled: !signInLoading && user !== null,
+  });
 
   const trips = query.data ?? [];
   const count = trips.length;
@@ -150,7 +158,9 @@ export default function TripsScreen(): React.JSX.Element {
     <RefreshControl
       refreshing={query.isRefetching}
       onRefresh={() => {
-        void query.refetch();
+        void query.refetch().then((result) => {
+          if (result.isError) Alert.alert('Refresh failed', 'Check your connection and try again.');
+        });
         void refetchInsights(queryClient);
       }}
       tintColor={tokens.color.primary}
@@ -160,7 +170,7 @@ export default function TripsScreen(): React.JSX.Element {
 
   function renderBody(): React.JSX.Element {
     // Initial load: skeletons.
-    if (query.isLoading) {
+    if (query.isPending) {
       return (
         <View style={[styles.listContent, { paddingHorizontal: layout.gutter }]}>
           <SkeletonCard />
@@ -172,8 +182,8 @@ export default function TripsScreen(): React.JSX.Element {
       );
     }
 
-    // Error: centred panel + Try again.
-    if (query.isError) {
+    // Error with nothing to show: centred panel + Try again. A failed refresh keeps the list.
+    if (query.isError && !query.data) {
       return (
         <View style={[styles.center, { paddingHorizontal: layout.gutter }]}>
           <EmptyPanel

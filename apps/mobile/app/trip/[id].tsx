@@ -25,6 +25,7 @@ import {
 } from '@/lib/icons';
 import { useApiClient } from '@/lib/api/provider';
 import { useTheme, displayLineHeight, formatUsd } from '@/lib/theme';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
 import { Button } from '@/components/aurora/button';
@@ -1310,14 +1311,14 @@ function CollapsedBar({
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} style={styles.barBack}>
         <ArrowLeft size={22} color={c.signInk} strokeWidth={2.5} />
       </Pressable>
-      <Text numberOfLines={1} style={[styles.barTitle, ink, { fontFamily: tokens.font[800] }]}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={MAX_TEXT_SCALE.bar} style={[styles.barTitle, ink, { fontFamily: tokens.font[800] }]}>
         {trip.name}
       </Text>
       <View style={styles.barTotal}>
-        <Text style={[styles.barStatus, ink, { fontFamily: tokens.font[700] }]}>
+        <Text maxFontSizeMultiplier={MAX_TEXT_SCALE.bar} style={[styles.barStatus, ink, { fontFamily: tokens.font[700] }]}>
           {trip.status === 'active' ? 'Tracking' : 'Paused'}
         </Text>
-        <Text style={[styles.barValue, ink, { fontFamily: tokens.font[900] }]}>{totalLabel}</Text>
+        <Text maxFontSizeMultiplier={MAX_TEXT_SCALE.bar} style={[styles.barValue, ink, { fontFamily: tokens.font[900] }]}>{totalLabel}</Text>
       </View>
     </Animated.View>
   );

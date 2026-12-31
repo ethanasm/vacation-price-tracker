@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, type LucideIcon } from '@/lib/icons';
 import { useTheme, displayLineHeight } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 
 /**
  * True inside a SignBand. The band keeps its light (sign) colours in both
@@ -95,6 +96,7 @@ export function SignBand({ title, kicker, subtitle, back, actions }: SignBandPro
         ) : null}
         <Text
           accessibilityRole="header"
+          maxFontSizeMultiplier={MAX_TEXT_SCALE.title}
           style={{
             color: c.signInk,
             fontFamily: tokens.font[tokens.type.pageTitle.weight],

@@ -8,6 +8,9 @@
  * - medium and up: trip rows go one line (tile, codes, name, total, Actions)
  *   and the action sheet is centred.
  *
+ * Accessibility text sizes stack the rows at every width: one line can't hold
+ * them.
+ *
  * At every width a trip's card carries its own verdict, and the summary
  * across the trips heads the list.
  */
@@ -28,11 +31,11 @@ export interface TripsLayout {
 /** Widest the centred action sheet gets (wf.css `.sheetp` from 700). */
 export const CENTERED_SHEET_MAX_WIDTH = 520;
 
-export function tripsLayout(widthClass: WidthClass): TripsLayout {
+export function tripsLayout(widthClass: WidthClass, largeText = false): TripsLayout {
   const compact = widthClass === 'compact';
   return {
     gutter: PAGE_GUTTER[widthClass],
-    row: compact ? 'stacked' : 'line',
+    row: compact || largeText ? 'stacked' : 'line',
     sheet: compact ? 'bottom' : 'centered',
   };
 }
