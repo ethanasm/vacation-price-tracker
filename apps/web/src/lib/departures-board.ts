@@ -21,11 +21,9 @@ export function boardCells(frame: number, label: BoardLabel): string[] {
   return [...padded];
 }
 
-/** How long a day stays up. The first wait is short; the drop is held so it can be read. */
-export function holdMs(frame: number, started: boolean): number {
-  if (!started) return 1800;
-  return frame === LAST_FRAME ? 8000 : 3200;
-}
+/** How long the board waits before it starts to play, then how long each day stays up. */
+export const FIRST_HOLD_MS = 1800;
+export const HOLD_MS = 3200;
 
 const SPIN = "7A3$D90E5T1N8,U2W6BY4O";
 
