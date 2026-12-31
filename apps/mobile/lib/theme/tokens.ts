@@ -71,8 +71,8 @@ const LIGHT: Palette = {
   // Light: ink fill, sign text.
   primary: '#1B1D21',
   onPrimary: '#FFCE00',
-  // The spec names no scrim; this is wf.css's --scrim (translucent ink).
-  scrim: 'rgba(17,19,22,0.55)',
+  // wf.css's --scrim: light, since the 2px ink border already sets a card apart.
+  scrim: 'rgba(17,19,22,0.15)',
 };
 
 const DARK: Palette = {
@@ -96,7 +96,7 @@ const DARK: Palette = {
   primary: '#FFCE00',
   onPrimary: '#1B1D21',
   // wf.css's dark --scrim.
-  scrim: 'rgba(0,0,0,0.62)',
+  scrim: 'rgba(0,0,0,0.2)',
 };
 
 /** Overpass weights the app loads (lib/fonts.ts). Nothing lighter than 500. */

@@ -1,7 +1,8 @@
 import React from 'react';
-import { Modal, Pressable, Text, View, StyleSheet } from 'react-native';
+import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, Pause, Play, Pencil, Trash2, type LucideIcon } from '@/lib/icons';
+import { BottomSheet } from './bottom-sheet';
 import { Button } from './button';
 import { GlassSurface } from './glass-surface';
 import { useTheme } from '@/lib/theme';
@@ -9,7 +10,6 @@ import { CENTERED_SHEET_MAX_WIDTH, tripsLayout } from '@/lib/layout/trips-layout
 import type { TripSummary } from '@/lib/api/client';
 import { nothingLeftToTrack } from '@/lib/purchases';
 import { routeLine } from '@/lib/leg-board';
-import { SHEET_ORIENTATIONS } from './sheet-orientations';
 
 function ActionRow({
   icon: Icon,
@@ -82,7 +82,7 @@ export function TripActionSheet({
   const insets = useSafeAreaInsets();
   const centered = tripsLayout(widthClass).sheet === 'centered';
 
-  // Keep rendering the last trip while the Modal slides out (trip goes null on
+  // Keep rendering the last trip while the Modal fades out (trip goes null on
   // close, but the sheet body shouldn't vanish mid-animation).
   const [lastTrip, setLastTrip] = React.useState(trip);
   if (trip && trip !== lastTrip) setLastTrip(trip);
@@ -92,92 +92,79 @@ export function TripActionSheet({
   const isExpired = shown?.status === 'expired';
 
   return (
-    <Modal
-      visible={trip !== null}
-      transparent
-      animationType={centered ? 'fade' : 'slide'}
-      supportedOrientations={SHEET_ORIENTATIONS}
-      onRequestClose={onClose}
+    <BottomSheet
+      open={trip !== null}
+      onClose={onClose}
+      closeLabel="Close trip actions"
+      backdropTestID="trip-action-sheet-backdrop"
+      centered={centered}
     >
-      <View style={[styles.fill, centered ? styles.fillCentered : null]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close trip actions"
-          style={[styles.backdrop, { backgroundColor: c.scrim }]}
-          onPress={onClose}
-          testID="trip-action-sheet-backdrop"
-        />
-        {shown ? (
-          <GlassSurface
-            testID="trip-action-sheet"
-            accessibilityViewIsModal
-            style={[
-              styles.sheet,
-              { borderColor: c.ink },
-              centered
-                ? [styles.sheetCentered, { borderRadius: tokens.radius.panel }]
-                : {
-                    borderTopLeftRadius: tokens.radius.sheet,
-                    borderTopRightRadius: tokens.radius.sheet,
-                    borderBottomWidth: 0,
-                    paddingBottom: Math.max(insets.bottom, 12) + 8,
-                  },
-            ]}
+      {shown ? (
+        <GlassSurface
+          testID="trip-action-sheet"
+          style={[
+            styles.sheet,
+            { borderColor: c.ink },
+            centered
+              ? [styles.sheetCentered, { borderRadius: tokens.radius.panel }]
+              : {
+                  borderTopLeftRadius: tokens.radius.sheet,
+                  borderTopRightRadius: tokens.radius.sheet,
+                  borderBottomWidth: 0,
+                  paddingBottom: Math.max(insets.bottom, 12) + 8,
+                },
+          ]}
+        >
+          {centered ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
+          <Text
+            accessibilityRole="header"
+            numberOfLines={2}
+            style={[styles.title, { color: c.ink, fontFamily: tokens.font[800] }]}
           >
-            {centered ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
-            <Text
-              accessibilityRole="header"
-              numberOfLines={2}
-              style={[styles.title, { color: c.ink, fontFamily: tokens.font[800] }]}
-            >
-              {shown.name}
-            </Text>
-            <Text numberOfLines={1} style={[styles.subtitle, { color: c.muted, fontFamily: tokens.font[700] }]}>
-              {routeLine(shown, multiCity)}
-            </Text>
+            {shown.name}
+          </Text>
+          <Text numberOfLines={1} style={[styles.subtitle, { color: c.muted, fontFamily: tokens.font[700] }]}>
+            {routeLine(shown, multiCity)}
+          </Text>
 
-            {!isExpired ? (
-              <>
-                {/* A fully booked trip has nothing to price (the API refuses with nothing-to-track). */}
-                {!nothingLeftToTrack(shown) ? (
-                  <ActionRow
-                    icon={RefreshCw}
-                    label="Refresh"
-                    onPress={() => onRefresh(shown)}
-                    testID="trip-action-refresh"
-                  />
-                ) : null}
+          {!isExpired ? (
+            <>
+              {/* A fully booked trip has nothing to price (the API refuses with nothing-to-track). */}
+              {!nothingLeftToTrack(shown) ? (
                 <ActionRow
-                  icon={isPaused ? Play : Pause}
-                  label={isPaused ? 'Resume' : 'Pause'}
-                  onPress={() => onToggleStatus(shown)}
-                  testID="trip-action-pause"
+                  icon={RefreshCw}
+                  label="Refresh"
+                  onPress={() => onRefresh(shown)}
+                  testID="trip-action-refresh"
                 />
-              </>
-            ) : null}
-            <ActionRow icon={Pencil} label="Edit" onPress={() => onEdit(shown)} testID="trip-action-edit" />
-            <View style={[styles.separator, { backgroundColor: c.bg }]} />
-            <ActionRow
-              icon={Trash2}
-              label="Delete"
-              destructive
-              onPress={() => onDelete(shown)}
-              testID="trip-action-delete"
-            />
-            <View style={styles.cancel}>
-              <Button label="Cancel" variant="secondary" onPress={onClose} testID="trip-action-cancel" />
-            </View>
-          </GlassSurface>
-        ) : null}
-      </View>
-    </Modal>
+              ) : null}
+              <ActionRow
+                icon={isPaused ? Play : Pause}
+                label={isPaused ? 'Resume' : 'Pause'}
+                onPress={() => onToggleStatus(shown)}
+                testID="trip-action-pause"
+              />
+            </>
+          ) : null}
+          <ActionRow icon={Pencil} label="Edit" onPress={() => onEdit(shown)} testID="trip-action-edit" />
+          <View style={[styles.separator, { backgroundColor: c.bg }]} />
+          <ActionRow
+            icon={Trash2}
+            label="Delete"
+            destructive
+            onPress={() => onDelete(shown)}
+            testID="trip-action-delete"
+          />
+          <View style={styles.cancel}>
+            <Button label="Cancel" variant="secondary" onPress={onClose} testID="trip-action-cancel" />
+          </View>
+        </GlassSurface>
+      ) : null}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, justifyContent: 'flex-end' },
-  fillCentered: { justifyContent: 'center', alignItems: 'center', padding: 24 },
-  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   sheet: { borderWidth: 2, paddingHorizontal: 16, paddingTop: 10 },
   sheetCentered: { width: '100%', maxWidth: CENTERED_SHEET_MAX_WIDTH, padding: 20 },
   handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 12 },

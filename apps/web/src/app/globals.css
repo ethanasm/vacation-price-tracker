@@ -35,7 +35,7 @@
   --wf-on-status: #FFFFFF;
   --wf-primary: #1B1D21;
   --wf-on-primary: #FFCE00;
-  --wf-scrim: rgba(17, 19, 22, 0.55);
+  --wf-scrim: rgba(17, 19, 22, 0.15);
   --wf-radius-panel: 8px;
   --wf-radius-control: 8px;
   --wf-radius-chip: 6px;
@@ -61,7 +61,7 @@
   --wf-on-status: #111316;
   --wf-primary: #FFCE00;
   --wf-on-primary: #1B1D21;
-  --wf-scrim: rgba(0, 0, 0, 0.62);
+  --wf-scrim: rgba(0, 0, 0, 0.2);
   --wf-radius-panel: 8px;
   --wf-radius-control: 8px;
   --wf-radius-chip: 6px;
