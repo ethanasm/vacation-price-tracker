@@ -285,7 +285,9 @@ account is `free` with the limits from before.
 
 - **States:** `free` (exempt accounts, and every account made before the flag went on:
   `users.free_access`, and the emails in `FREE_ACCESS_EMAILS`, a secret setting: `.env.example`
-  says which addresses work and what to check first; never put one in code, tests or a pull request), `new`, `trial`, `subscribed`, `ended`. They are
+  says which addresses work and what to check first; never put one in code, tests or a pull request.
+  Their sign-ins are logged with `free: true`, which the money dashboard leaves out; so are those of
+  `TEST_ACCOUNT_EMAILS`, which gives no access), `new`, `trial`, `subscribed`, `ended`. They are
   worked out from stored dates on each read, so nothing runs when one ends. A trip is
   never paused for its owner; its checks stop and start again.
 - **The lock:** a `new` or `ended` account gets 403 `subscription-required` from every trip,

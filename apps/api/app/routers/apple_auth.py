@@ -40,6 +40,7 @@ from app.routers.auth import (
     web_refusal,
 )
 from app.services import sign_in
+from app.services.accounts import sign_in_mark
 from app.services.sign_in import Identity, NewAccount, SignInRefused
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
@@ -149,7 +150,7 @@ async def apple_auth_callback(request: Request, db: AsyncSession = Depends(get_d
         return _finish(web_refusal(refused))
     except NewAccount as new:
         return _finish(ask_web(new))
-    logger.info("User logged in", extra={"event": "auth.apple.success", "user_id": str(user.id)})
+    logger.info("User logged in", extra={"event": "auth.apple.success", "user_id": str(user.id)} | sign_in_mark(user))
     return _finish(await issue_web_session(user))
 
 
@@ -189,7 +190,7 @@ async def apple_mobile_token(payload: AppleCodeRequest, db: AsyncSession = Depen
         raise ask_mobile(new) from None
     logger.info(
         "Mobile sign-in successful",
-        extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "apple"},
+        extra={"event": "auth.mobile.success", "user_id": str(user.id), "provider": "apple"} | sign_in_mark(user),
     )
     return await issue_mobile_session(user)
 
@@ -229,7 +230,7 @@ async def _create(db: AsyncSession, ticket: str | None) -> User:
         raise mobile_refusal(refused) from None
     logger.info(
         "Account created after asking",
-        extra={"event": "auth.new_account", "user_id": str(user.id), "provider": identity.provider},
+        extra={"event": "auth.new_account", "user_id": str(user.id), "provider": identity.provider} | sign_in_mark(user),
     )
     return user
 
