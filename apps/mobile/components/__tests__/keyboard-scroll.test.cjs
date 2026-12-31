@@ -1,4 +1,4 @@
-/** Typing boxes and their buttons stay above the iPhone keyboard. */
+/** Typing boxes and their buttons stay above the keyboard. */
 const { beforeEach, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
@@ -16,8 +16,9 @@ let listeners;
 let scrolls;
 
 RN.Keyboard.addListener = (event, listener) => {
-  listeners[event] = listener;
-  return { remove: () => delete listeners[event] };
+  const heard = (listeners[event] ??= new Set());
+  heard.add(listener);
+  return { remove: () => heard.delete(listener) };
 };
 RN.Keyboard.isVisible = () => keyboard !== null;
 RN.Keyboard.metrics = () => keyboard ?? undefined;
@@ -39,7 +40,10 @@ function render(props) {
 const box = (tree) => tree.root.findByType('rn-view').props;
 function openKeyboard() {
   keyboard = { screenY: 540, height: 304 };
-  listeners.keyboardDidShow();
+  emit('keyboardDidShow', { endCoordinates: keyboard });
+}
+function emit(event, payload) {
+  TestRenderer.act(() => listeners[event]?.forEach((listener) => listener(payload)));
 }
 
 beforeEach(() => {
@@ -105,16 +109,28 @@ describe('KeyboardScrollView', () => {
     assert.deepEqual(scrolls, [{ y: 300 + 172, animated: true }]);
   });
 
-  it('leaves the page alone for a box nobody is typing in, and on Android', () => {
+  it('leaves the page alone for a box nobody is typing in', () => {
     const tree = render();
     openKeyboard();
     box(tree).onFocus();
     box(tree).onBlur();
     scrolls.length = 0;
     box(tree).onLayout(layout(200));
-    RN.Platform.OS = 'android';
-    box(tree).onFocus();
     assert.deepEqual(scrolls, []);
+  });
+
+  it('on Android adds the room itself, and scrolls again once it is there', () => {
+    RN.Platform.OS = 'android';
+    const tree = render();
+    const room = () => tree.root.findAll((n) => n.type === 'rn-view' && n.props.testID === 'keyboard-room').map((v) => v.props.style.height);
+    box(tree).onFocus();
+    openKeyboard();
+    assert.deepEqual(room(), [304]);
+    assert.deepEqual(scrolls, [{ y: 372, animated: true }, { y: 372, animated: true }]);
+    keyboard = null;
+    emit('keyboardDidHide');
+    assert.deepEqual(room(), []);
+    assert.equal(scrolls.length, 2);
   });
 });
 
