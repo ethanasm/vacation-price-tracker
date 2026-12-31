@@ -110,7 +110,7 @@ export function TripCard({
 
   const codes = (
     <Text
-      numberOfLines={2}
+      numberOfLines={largeText ? undefined : 2}
       style={[styles.codes, line ? styles.codesLine : null, { color: c.ink, fontFamily: tokens.font[900] }]}
     >
       {/* A no-break space ties each → to the code after it, so a long chain wraps between stops. */}
@@ -119,7 +119,7 @@ export function TripCard({
   );
   const nameAndChips = (
     <View style={styles.main}>
-      <Text numberOfLines={2} style={[styles.name, { color: c.ink, fontFamily: tokens.font[800] }]}>
+      <Text numberOfLines={largeText ? undefined : 2} style={[styles.name, { color: c.ink, fontFamily: tokens.font[800] }]}>
         {trip.name}
       </Text>
       {chip ? <StatusChip kind={chip} /> : null}
@@ -129,7 +129,7 @@ export function TripCard({
     </View>
   );
   const dates = (
-    <Text numberOfLines={1} style={[styles.dates, { color: c.muted, fontFamily: tokens.font[500] }]}>
+    <Text numberOfLines={largeText ? undefined : 1} style={[styles.dates, { color: c.muted, fontFamily: tokens.font[500] }]}>
       {dateRange(trip.depart_date, trip.return_date)}
     </Text>
   );

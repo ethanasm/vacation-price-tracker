@@ -25,7 +25,7 @@ import {
 } from '@/lib/icons';
 import { useApiClient } from '@/lib/api/provider';
 import { useTheme, displayLineHeight, formatUsd } from '@/lib/theme';
-import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
+import { MAX_TEXT_SCALE, useLargeText } from '@/lib/layout/text-size';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
 import { Button } from '@/components/aurora/button';
@@ -481,6 +481,7 @@ function TripDetailBody({
   };
   // One row per flight, with a saved pick, when the flag is on and the server
   // priced this trip by ticket. Otherwise the screen is the combinations list.
+  const largeText = useLargeText();
   const features = useFeatures();
   const [legsRefused, setLegsRefused] = React.useState(false);
   const ticketBasisKey =
@@ -845,7 +846,7 @@ function TripDetailBody({
   const chartPanel = (
     <Panel>
       <View style={styles.chartHead}>
-        <Text accessibilityRole="header" style={[styles.h2, styles.flex, { color: c.ink, fontFamily: tokens.font[800] }]}>
+        <Text accessibilityRole="header" style={[styles.h2, largeText ? null : styles.flex, { color: c.ink, fontFamily: tokens.font[800] }]}>
           Price history
         </Text>
         {chartViews.length > 1 ? (

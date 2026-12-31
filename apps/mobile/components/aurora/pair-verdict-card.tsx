@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
   gaugeHit: { height: 24, justifyContent: 'center' },
   track: { height: 6 },
   mark: { position: 'absolute', top: 0, width: MARK_W, height: 24, borderRadius: 2 },
-  ends: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 8 },
+  ends: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8, marginTop: 8 },
   asks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
   ask: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 2 },
 });
