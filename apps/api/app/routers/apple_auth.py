@@ -23,6 +23,7 @@ from app.core import apple_auth
 from app.core.apple_auth import AppleCodeRejected, AppleIdentity, AppleSignInError
 from app.core.config import settings
 from app.core.errors import AppError, AuthenticationRequired, NotFoundError
+from app.core.review_access import review_sign_in_on
 from app.db.deps import get_db
 from app.models.user import User
 from app.routers.auth import (
@@ -53,6 +54,8 @@ class SignInOptions(BaseModel):
     """Ways to sign in besides Google."""
 
     apple: bool
+    #: App Review's username and password. Only the iPhone app shows them.
+    review: bool = False
 
 
 class AppleCodeRequest(BaseModel):
@@ -64,7 +67,7 @@ class AppleCodeRequest(BaseModel):
 @router.get("/options", response_model=SignInOptions)
 async def sign_in_options() -> SignInOptions:
     """What the sign-in screens may show. Needs no sign-in."""
-    return SignInOptions(apple=apple_auth.apple_enabled())
+    return SignInOptions(apple=apple_auth.apple_enabled(), review=review_sign_in_on())
 
 
 def _require_enabled() -> None:

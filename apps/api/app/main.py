@@ -49,6 +49,7 @@ from app.routers import (
     features,
     insights,
     notifications,
+    review_sign_in,
     sse,
     telemetry,
     trip_legs,
@@ -188,6 +189,7 @@ app.include_router(users.router)
 app.include_router(account.router)
 app.include_router(billing.router)
 app.include_router(apple_auth.router)
+app.include_router(review_sign_in.router)
 app.include_router(telemetry.router)
 app.include_router(admin.router)
 app.include_router(feature_flags.router)

@@ -69,7 +69,7 @@ beforeEach(async () => {
   storage.set('vpt.auth.user', JSON.stringify({ id: 'A', email: 'a@example.com' }));
   globalThis.fetch = async (url, init = {}) => {
     const path = new URL(String(url)).pathname;
-    if (path.includes('telemetry')) return Response.json({});
+    if (path.includes('telemetry') || path.endsWith('/auth/options')) return Response.json({});
     if (path.includes('refresh')) {
       await refreshGate;
       return Response.json({ access_token: 'fresh', refresh_token: 'r2' });

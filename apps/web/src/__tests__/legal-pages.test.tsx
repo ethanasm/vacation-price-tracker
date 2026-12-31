@@ -85,6 +85,25 @@ describe.each([
 });
 
 describe("privacy page", () => {
+  it("says whether anyone tracks visitors across sites, and how Do Not Track is treated", () => {
+    const { container } = render(<PrivacyPage />);
+    expect(screen.getByRole("heading", { name: "Tracking across other sites and apps" })).toBeInTheDocument();
+    const text = container.textContent?.replace(/\s+/g, " ");
+    for (const words of [
+      "We don't follow you across other companies' websites or apps",
+      "We also don't let other companies follow you across sites from here",
+      "Do Not Track or Global Privacy Control signal",
+      "the service works the same with or without one",
+    ]) {
+      expect(text).toContain(words);
+    }
+  });
+
+  it("says what the app's update check sends Expo, crash errors included", () => {
+    render(<PrivacyPage />);
+    expect(screen.getByText(/the next check also sends the\s+error message/)).toBeInTheDocument();
+  });
+
   it("covers what people in the EU and UK must be told", () => {
     const { container } = render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Why we use it" })).toBeInTheDocument();

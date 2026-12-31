@@ -42,7 +42,9 @@ These can stop a release, so settle them before the rest.
   [Logo.dev's dashboard](https://www.logo.dev/dashboard/settings/billing?section=attribution#attribution).
 - [ ] **Who can sign up.** Sign-in is limited to an allowlist
   (`AUTH_ALLOWED_EMAILS`), so a member of the public who installs the app is
-  turned away. Decide on open sign-up and whether new accounts wait for approval
+  turned away. **So is a reviewer who tries their own Apple or Google account** instead
+  of the demo one, and Apple could reject the app for it, so sign-in has to be open to
+  anyone, in the app too, before the app is submitted. Decide on open sign-up and whether new accounts wait for approval
   (`SIGNUP_REQUIRES_APPROVAL`). The account cap (`MAX_USERS`) is settled at 25
   (December 28, 2026).
 
@@ -103,12 +105,12 @@ reading, not legal advice.
   message: they name Groq and Langfuse, list what is sent, and offer Allow and Don't
   allow. Without a yes the server refuses chat and the summary above the trips is the
   plain one, so nothing is sent. Settings changes the answer.
-- [ ] **Reviewer access.** Guideline 2.1(a) asks for a working demo account when
-  an app has a login. Google sign-in can ask a reviewer for a code sent to
-  someone else's phone, and the allowlist would refuse them anyway. Build a way in
-  that works from anywhere, with trips and price history already there. It must not
-  use the test sign-in routes, which stay off in production. Free accounts see no
-  subscribe screen, so the reviewer also needs a second account that has to pay.
+- [ ] **Reviewer access: built, and switched off.** Guideline 2.1(a) asks for a working
+  demo account when an app has a login. The app has its own sign-in for App Review, with
+  a username and password, that shows only while the server has it on. It opens two
+  accounts, because a free one never sees the subscribe screen: `reviewer` has example
+  trips, and `reviewer-subscribe` has to subscribe first. Left: a build with this
+  sign-in in it, and [switching it on](#switch-the-reviewers-sign-in-on).
 - [ ] **Ship from the `production` channel.** `mobile-deploy.yml` builds with the
   `preview-store` profile, whose channel is `preview`, and publishes an update to
   that channel after each JavaScript-only merge. An App Store build made that way
@@ -294,21 +296,58 @@ iPad (2064 x 2752).
   the final set from the release build on iPhone and iPad simulators, with a real reply,
   once the AI permission screen has shipped.
 
+### Switch the reviewer's sign-in on
+
+Each of these needs Ethan's yes:
+
+- **Switching it on.** It lets two accounts past the sign-in list, and
+  `reviewer-subscribe` is one that isn't on the free list.
+- **Opening sign-in to anyone,** on the website and in the app, by clearing
+  `AUTH_ALLOWED_EMAILS` and `AUTH_ALLOWED_DOMAINS`. The demo accounts work without it. A
+  reviewer's own Apple or Google account doesn't, so do it before submitting. Such an
+  account is new, so it has to subscribe first, and it takes one of the `MAX_USERS` places.
+- **Uploading the build** with this sign-in in it, and **submitting it** to Apple.
+
+Switch it on before submitting and leave it on until the app is approved, then again
+for every update.
+
+1. Make a password with `openssl rand -base64 24`. It goes on the server and in App
+   Store Connect, never in this repo.
+2. Set `REVIEW_SIGN_IN_PASSWORD` in the server's `.env.prod` and recreate the api and
+   worker containers.
+3. In the app, sign in as `reviewer` once. The example trips get their first real
+   price check then, and one every morning after. Do this some days before submitting,
+   so that part of the price history is real.
+4. Sign in as `reviewer-subscribe` and check that the subscribe screen shows the price.
+   Don't buy there.
+5. Clear the setting and recreate the containers when the review is over. Both accounts
+   are signed out at once.
+
+If a reviewer deletes an account or an example trip, the next sign-in makes it again. An
+example trip that leaves within three weeks is replaced then too.
+
+The two accounts take two of the `MAX_USERS` places. They get in even when no place is
+left, so that a full app never turns App Review away.
+
 ### Notes for App Review
 
-Paste this in once every part in square brackets is filled in. App Store Connect
-allows 4,000 characters.
+Paste this in once every part in square brackets is filled in, and check it against the
+build first. App Store Connect allows 4,000 characters. Its one username and password
+field gets `reviewer` and the password. The second account has the same password.
 
 > Vacation Price Tracker follows flight and hotel prices for trips the user sets up and
 > sends an alert when a price drops. It does not sell or book travel.
 >
 > SIGN IN
-> [Demo account with trips: how to sign in. To come.]
-> [Second account that has to subscribe: how to sign in. To come.]
-> The app normally signs people in with Google or Apple.
+> Tap "App Review sign-in" on the sign-in screen and use the username and password given
+> above. No code is sent. The button is there only for review: the app normally signs
+> people in with Google or Apple.
+> - "reviewer" has two example trips and doesn't have to subscribe.
+> - "reviewer-subscribe", with the same password, sees the subscribe screen.
+> To change accounts, sign out in Settings.
 >
 > WHERE TO LOOK
-> 1. The Trips tab lists the trips. Open [trip name].
+> 1. The Trips tab lists the trips. Open "Example: New York weekend".
 > 2. The trip page shows the total, whether it is a good price, the alert, the price
 > history, and the flights and hotels to pick from.
 > 3. "Change" beside the alert sets the price that triggers it. A trip with no alert says
@@ -317,13 +356,17 @@ allows 4,000 characters.
 > website in the browser. We take no travel payments.
 >
 > Prices are checked once a day, at 5 AM Pacific, so they may not change during the
-> review. "Refresh" on a trip checks again, about every 30 minutes at most.
+> review. "Refresh" on a trip checks again, about every 30 minutes at most. The earlier
+> prices in the two example trips are sample data, so that there is a history to see.
+> New ones are real.
 >
 > SUBSCRIPTION
 > One auto-renewing subscription is the only thing sold in the app: $4.99 a month for up
 > to 3 trips, after a 14-day free trial with 1 trip. An account without one sees the
 > subscribe screen right after signing in. "Restore purchase" is on that screen.
-> [How to make the test purchase. To come.]
+> To test it, sign in as "reviewer-subscribe" and buy on the subscribe screen. The app
+> opens after the purchase. If the subscription from an earlier test has ended, the
+> screen offers it again.
 > A subscription bought on our website also works in the app.
 >
 > AI ASSISTANT
@@ -341,7 +384,8 @@ allows 4,000 characters.
 >
 > DELETING AN ACCOUNT
 > Settings (top right of the Trips tab), then Delete account, and type DELETE to confirm.
-> From the subscribe screen, tap "Settings and delete account".
+> From the subscribe screen, tap "Settings and delete account". If you delete a review
+> account, signing in again makes a new one.
 
 ## Age rating answers
 

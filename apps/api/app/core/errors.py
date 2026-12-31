@@ -448,7 +448,8 @@ def http_exception_response(exc: HTTPException, request: Request) -> JSONRespons
 
 
 def validation_exception_response(exc: RequestValidationError, request: Request) -> JSONResponse:
-    errors = jsonable_encoder(exc.errors())
+    # Without what was sent: it can be a password, and this is logged.
+    errors = jsonable_encoder([{k: v for k, v in error.items() if k != "input"} for error in exc.errors()])
     logger.warning(
         "Validation error at %s %s: %s",
         request.method,

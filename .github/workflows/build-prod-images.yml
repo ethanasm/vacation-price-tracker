@@ -65,8 +65,12 @@ jobs:
             type=raw,value=${{ github.sha }}
 
       - name: Build and push
+        id: push
+        # GitHub's registry sometimes refuses an image it was just sent ("blob
+        # unknown to registry"). The steps below try once more.
+        continue-on-error: true
         uses: docker/build-push-action@v7
-        with:
+        with: &image
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           target: production
@@ -82,3 +86,13 @@ jobs:
           sbom: false
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+      - name: Wait before trying again
+        if: steps.push.outcome == 'failure'
+        run: sleep 30
+
+      # The builder still has every layer, so this mostly just uploads again.
+      - name: Build and push (second try)
+        if: steps.push.outcome == 'failure'
+        uses: docker/build-push-action@v7
+        with: *image

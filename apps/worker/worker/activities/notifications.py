@@ -19,6 +19,7 @@ from app.clients.email import EmailError, ResendClient
 from app.core.config import settings
 from app.core.constants import NotificationStatus, ThresholdType
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
+from app.core.review_access import is_review_email
 from app.core.security import make_unsubscribe_token
 from app.db.session import AsyncSessionLocal
 from app.models.device_token import DeviceToken
@@ -742,7 +743,7 @@ async def send_user_digest_activity(user_id: str) -> dict:
 
         # Unsubscribed or unreachable users: drain their pending rows so they
         # don't accumulate, but send nothing.
-        if user is None or not user.email_notifications_enabled or not user.email:
+        if user is None or not user.email_notifications_enabled or not user.email or is_review_email(user.email):
             for row in rows:
                 row.status = NotificationStatus.SENT
                 row.sent_at = now

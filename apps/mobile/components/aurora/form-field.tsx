@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TextInput, StyleSheet, type TextInputProps } from 'react-native';
 import { useTheme } from '@/lib/theme';
+import { useOnSign } from './sign-band';
 
 /**
  * Labelled text input, Wayfinding field style (wf.css `.fld` / `.inp`) on both
@@ -27,6 +28,7 @@ export function FormField({
   onBlur,
   onSubmitEditing,
   returnKeyType,
+  secureTextEntry,
 }: {
   label: string;
   value: string;
@@ -44,9 +46,14 @@ export function FormField({
   onBlur?: () => void;
   onSubmitEditing?: () => void;
   returnKeyType?: TextInputProps['returnKeyType'];
+  /** Hides what is typed, for a password. */
+  secureTextEntry?: boolean;
 }): React.JSX.Element {
   const { tokens } = useTheme();
-  const c = tokens.color;
+  // On the sign the card stays light in dark mode, so the field does too.
+  const c = useOnSign()
+    ? { ...tokens.color, ink: tokens.color.signInk, muted: tokens.color.signMuted, surface: tokens.color.paper }
+    : tokens.color;
   return (
     <View style={styles.wrap}>
       <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
@@ -65,6 +72,7 @@ export function FormField({
           onBlur={onBlur}
           onSubmitEditing={onSubmitEditing}
           returnKeyType={returnKeyType}
+          secureTextEntry={secureTextEntry}
           style={[
             styles.input,
             {
