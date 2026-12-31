@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, TextInput, StyleSheet, type TextInputProps } from 'react-native';
+import { useLargeText } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { useOnSign } from './sign-band';
 
@@ -50,6 +51,7 @@ export function FormField({
   secureTextEntry?: boolean;
 }): React.JSX.Element {
   const { tokens } = useTheme();
+  const largeText = useLargeText();
   // On the sign the card stays light in dark mode, so the field does too.
   const c = useOnSign()
     ? { ...tokens.color, ink: tokens.color.signInk, muted: tokens.color.signMuted, surface: tokens.color.paper }
@@ -57,7 +59,7 @@ export function FormField({
   return (
     <View style={styles.wrap}>
       <Text style={[styles.label, { color: c.ink, fontFamily: tokens.font[700] }]}>{label}</Text>
-      <View style={styles.row}>
+      <View style={right && largeText ? styles.stack : styles.row}>
         <TextInput
           testID={testID}
           accessibilityLabel={accessibilityLabel ?? label}
@@ -75,6 +77,8 @@ export function FormField({
           secureTextEntry={secureTextEntry}
           style={[
             styles.input,
+            // Beside a button, large text would leave no room to type.
+            right && largeText ? null : styles.fill,
             {
               backgroundColor: c.surface,
               borderColor: error ? c.stop : c.ink,
@@ -84,7 +88,7 @@ export function FormField({
             },
           ]}
         />
-        {right ? <View style={styles.right}>{right}</View> : null}
+        {right ? <View style={largeText ? null : styles.right}>{right}</View> : null}
       </View>
       {error ? (
         <Text
@@ -105,7 +109,9 @@ const styles = StyleSheet.create({
   wrap: { marginBottom: 14 },
   label: { fontSize: 14, marginBottom: 6 },
   row: { flexDirection: 'row', alignItems: 'center' },
-  input: { flex: 1, minHeight: 48, borderWidth: 2, paddingVertical: 10, paddingHorizontal: 12, fontSize: 15 },
+  stack: { gap: 8 },
+  fill: { flex: 1 },
+  input: { minHeight: 48, borderWidth: 2, paddingVertical: 10, paddingHorizontal: 12, fontSize: 15 },
   right: { marginLeft: 8 },
   error: { fontSize: 13.5, marginTop: 6 },
 });

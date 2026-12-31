@@ -7,6 +7,7 @@ import { MARK_COPY, PURCHASE_MIN_DATE, validatePurchaseForm, type PurchaseForm }
 import { sanitizeDecimal } from '@/lib/trip-form';
 import { Check } from '@/lib/icons';
 import { BottomSheet } from './bottom-sheet';
+import { ButtonRow } from './button-row';
 import { Button } from './button';
 import { GlassSurface } from './glass-surface';
 import { FormField } from './form-field';
@@ -140,27 +141,23 @@ export function MarkBoughtSheet({
             testID="mark-bought-date-input"
             error={errorFor('date')}
           />
-          <View style={styles.footer}>
-            <View style={styles.footerBtn}>
-              <Button
-                label="Cancel"
-                variant="secondary"
-                onPress={cancel}
-                disabled={submitting}
-                testID="mark-bought-cancel"
-              />
-            </View>
-            <View style={styles.footerBtn}>
-              <Button
-                label={copy.submit}
-                icon={Check}
-                onPress={submit}
-                loading={submitting}
-                testID="mark-bought-submit"
-                accessibilityLabel={copy.submit}
-              />
-            </View>
-          </View>
+          <ButtonRow>
+            <Button
+              label="Cancel"
+              variant="secondary"
+              onPress={cancel}
+              disabled={submitting}
+              testID="mark-bought-cancel"
+            />
+            <Button
+              label={copy.submit}
+              icon={Check}
+              onPress={submit}
+              loading={submitting}
+              testID="mark-bought-submit"
+              accessibilityLabel={copy.submit}
+            />
+          </ButtonRow>
         </GlassSurface>
       ) : null}
     </BottomSheet>
@@ -172,6 +169,4 @@ const styles = StyleSheet.create({
   dialog: { width: '100%', maxWidth: 520, padding: 20 },
   handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3 },
   title: { fontSize: 20 },
-  footer: { flexDirection: 'row', gap: 12, marginTop: 4 },
-  footerBtn: { flex: 1 },
 });

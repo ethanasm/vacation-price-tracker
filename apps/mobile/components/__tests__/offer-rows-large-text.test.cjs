@@ -1,4 +1,4 @@
-/** Offer rows at the accessibility text sizes: the price goes under the name, so neither breaks inside a word. */
+/** Rows at the accessibility text sizes: their parts stack, so none breaks inside a word. */
 require('./_setup-rn-mocks.cjs');
 const { afterEach, it } = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,6 +8,8 @@ const TestRenderer = require('react-test-renderer');
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { FlightRow } = require('../aurora/flight-row.tsx');
 const { HotelRow } = require('../aurora/hotel-row.tsx');
+const { ButtonRow } = require('../aurora/button-row.tsx');
+const { FormField } = require('../aurora/form-field.tsx');
 
 const original = RN.useWindowDimensions;
 afterEach(() => {
@@ -41,4 +43,35 @@ it('puts the price beside the name, and under it at the accessibility text sizes
     assert.equal(direction(row, 1), 'row');
     assert.equal(direction(row, 2), 'column');
   }
+});
+
+function render(element, fontScale) {
+  RN.useWindowDimensions = () => ({ width: 402, height: 874, scale: 3, fontScale });
+  let r;
+  TestRenderer.act(() => {
+    r = TestRenderer.create(React.createElement(ThemeProvider, null, element));
+  });
+  return r;
+}
+const styleOf = (node) => RN.StyleSheet.flatten(node.props.style) ?? {};
+
+it('gives each button of a form its own line at the accessibility text sizes, and skips an absent one', () => {
+  const row = React.createElement(ButtonRow, null, React.createElement('button', { key: 'a' }), null, React.createElement('button', { key: 'b' }));
+  const at = (scale) => render(row, scale).root.find((n) => typeof n.type === 'string' && n.props.testID === 'button-row');
+  assert.equal(styleOf(at(1)).flexDirection, 'row');
+  assert.equal(styleOf(at(2)).flexDirection, undefined);
+  assert.equal(at(1).children.length, 2);
+});
+
+it('puts a field button under the field at the accessibility text sizes', () => {
+  const field = React.createElement(FormField, { label: 'Price', value: '4300', onChangeText: noop, right: React.createElement('button') });
+  const rowOf = (scale) => {
+    const holders = [];
+    for (let node = render(field, scale).root.findByType('button').parent; node; node = node.parent) {
+      if (typeof node.type === 'string') holders.push(node);
+    }
+    return styleOf(holders[1]);
+  };
+  assert.equal(rowOf(1).flexDirection, 'row');
+  assert.equal(rowOf(2).flexDirection, undefined);
 });

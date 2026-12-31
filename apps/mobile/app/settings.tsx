@@ -17,6 +17,7 @@ import { AI_SHARING } from '@/lib/ai-sharing';
 import { FEATURES_KEY } from '@/lib/features';
 import { ExternalLink, FileText, LogOut, Mail, MessageCircle, ShieldCheck, Trash2, Wrench, type LucideIcon } from '@/lib/icons';
 
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
@@ -62,6 +63,7 @@ function SectionTitle({
       <Pictogram icon={icon} size="sm" />
       <Text
         accessibilityRole="header"
+        maxFontSizeMultiplier={MAX_TEXT_SCALE.section}
         style={{
           color: tokens.color.ink,
           fontFamily: tokens.font[tokens.type.sectionTitle.weight],

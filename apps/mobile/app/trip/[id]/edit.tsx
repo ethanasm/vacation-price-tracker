@@ -17,6 +17,7 @@
  * Check-in and Check-out. Every save sends the flights as `legs`
  * (lib/trip-edit's buildTripUpdate).
  */
+import { ButtonRow } from '@/components/aurora/button-row';
 import React from 'react';
 import {
   View,
@@ -779,21 +780,17 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
             </Text>
           ) : null}
 
-          <View style={styles.footer}>
-            <View style={styles.footerBtn}>
-              <Button label="Cancel" variant="secondary" onPress={() => router.back()} testID="edit-trip-cancel" />
-            </View>
-            <View style={styles.footerBtn}>
-              <Button
-                label="Save changes"
-                onPress={onSubmit}
-                loading={mutation.isPending}
-                disabled={undo.isPending}
-                testID="edit-trip-submit"
-                accessibilityLabel="Save changes"
-              />
-            </View>
-          </View>
+          <ButtonRow>
+            <Button label="Cancel" variant="secondary" onPress={() => router.back()} testID="edit-trip-cancel" />
+            <Button
+              label="Save changes"
+              onPress={onSubmit}
+              loading={mutation.isPending}
+              disabled={undo.isPending}
+              testID="edit-trip-submit"
+              accessibilityLabel="Save changes"
+            />
+          </ButtonRow>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -824,6 +821,4 @@ const styles = StyleSheet.create({
   swapRow: { alignSelf: 'flex-start', marginTop: -4, marginBottom: 14 },
   hint: { fontSize: 13 },
   errorText: { fontSize: 13.5 },
-  footer: { flexDirection: 'row', gap: 12 },
-  footerBtn: { flex: 1 },
 });

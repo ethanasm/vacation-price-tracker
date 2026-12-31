@@ -26,6 +26,7 @@
  * already said and hands the trip back to the chat instead of creating it.
  * The assistant can't make a multi-city trip, so that type is not offered.
  */
+import { ButtonRow } from '@/components/aurora/button-row';
 import React from 'react';
 import { View, Text, ScrollView, type ScrollViewInstance, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -684,20 +685,16 @@ export default function NewTripScreen(): React.JSX.Element {
             </Text>
           ) : null}
 
-          <View style={styles.footer}>
-            <View style={styles.footerBtn}>
-              <Button label="Cancel" variant="secondary" onPress={requestClose} testID="create-trip-cancel" />
-            </View>
-            <View style={styles.footerBtn}>
-              <Button
-                label="Create trip"
-                onPress={onSubmit}
-                loading={mutation.isPending}
-                testID="create-trip-submit"
-                accessibilityLabel="Create trip"
-              />
-            </View>
-          </View>
+          <ButtonRow>
+            <Button label="Cancel" variant="secondary" onPress={requestClose} testID="create-trip-cancel" />
+            <Button
+              label="Create trip"
+              onPress={onSubmit}
+              loading={mutation.isPending}
+              testID="create-trip-submit"
+              accessibilityLabel="Create trip"
+            />
+          </ButtonRow>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -725,6 +722,4 @@ const styles = StyleSheet.create({
   swapRow: { alignSelf: 'flex-start', marginTop: -4, marginBottom: 14 },
   hint: { fontSize: 13 },
   errorText: { fontSize: 13.5 },
-  footer: { flexDirection: 'row', gap: 12 },
-  footerBtn: { flex: 1 },
 });

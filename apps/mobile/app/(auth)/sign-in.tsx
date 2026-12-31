@@ -2,6 +2,7 @@ import React from 'react';
 import { AccessibilityInfo, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Bed, Bell, Plane } from '@/lib/icons';
+import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme, displayLineHeight } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { WEB_URL } from '@/lib/env';
@@ -62,6 +63,7 @@ export default function SignInScreen(): React.JSX.Element {
             </View>
             <Text
               accessibilityRole="header"
+              maxFontSizeMultiplier={MAX_TEXT_SCALE.title}
               style={{
                 color: c.signInk,
                 fontFamily: tokens.font[900],
