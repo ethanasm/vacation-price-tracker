@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -55,6 +55,11 @@ function closedText(plan: Plan): string | null {
   return store ? null : 'Update the app in the App Store to subscribe.';
 }
 
+/** For someone who closed Apple's sheet, and for someone whose purchase Apple stopped. We can't tell which. */
+const ENDED =
+  'Apple ended the purchase before it finished. If you didn’t cancel it, tap Restore purchase in a minute. If that ' +
+  'finds nothing, try again.';
+
 /** The price, when it is charged, and Apple's button. */
 function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: StoreOffer; onBought: () => Promise<void> }) {
   const text = offer(plan, now, { price: item.price, trialDays: item.trialDays, apple: true });
@@ -65,9 +70,10 @@ function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: Sto
       return outcome;
     },
     onSuccess: (outcome) => {
-      // Apple reports its own failed sign-ins as a cancelled purchase too, so this may be news to the person.
+      // Apple can report its own failed sign-in as a cancelled purchase too, so this may be news to the person.
       if (outcome === 'cancelled') {
         logClientEvent('store.purchase.cancelled', { message: 'Apple ended a purchase as cancelled', level: 'warn' });
+        AccessibilityInfo.announceForAccessibility(ENDED);
       }
       if (outcome === 'pending') {
         Alert.alert(
@@ -97,14 +103,7 @@ function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: Sto
         ))}
       </View>
       <Button label={text.button} loading={buy.isPending} onPress={() => buy.mutate()} testID="subscribe-buy" />
-      {buy.data === 'cancelled' ? (
-        <View accessibilityLiveRegion="polite">
-          <Body strong>
-            Apple ended the purchase before it finished, so nothing was bought. If you didn’t cancel it, try again. If
-            it keeps happening, contact support.
-          </Body>
-        </View>
-      ) : null}
+      {buy.data === 'cancelled' ? <Body strong>{ENDED}</Body> : null}
       <Body small>
         This is the Vacation Price Tracker monthly subscription. Apple charges your Apple account and renews it every
         month until you cancel, at least 24 hours before it renews.

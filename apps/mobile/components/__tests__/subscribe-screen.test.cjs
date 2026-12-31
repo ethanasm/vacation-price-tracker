@@ -20,7 +20,7 @@ const STUBS = {
   '@/lib/store': shop,
   '@/lib/telemetry': {
     errorMessage: (err) => err.message,
-    logClientEvent: (event, opts) => logged.push([event, opts.context?.code]),
+    logClientEvent: (event, opts) => logged.push([event, opts.level, opts.context?.code]),
   },
   'expo-linking': { openURL: async (url) => opened.push(url) },
   'expo-router': { useRouter: () => ({ push: (path) => pushed.push(path) }) },
@@ -30,7 +30,7 @@ Module._load = function patched(request, ...rest) {
   return STUBS[request] ?? load.call(this, request, ...rest);
 };
 
-const { Alert, AppState, Platform } = require('react-native');
+const { AccessibilityInfo, Alert, AppState, Platform } = require('react-native');
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { SubscribeScreen } = require('../subscribe-screen.tsx');
 const { ThankYou } = require('../thank-you.tsx');
@@ -110,21 +110,22 @@ it("shows Apple's price and opens the app after buying", async () => {
   assert.deepEqual(Alert.shown, []);
 });
 
-it('says that nothing was bought when Apple ends the purchase, until the next try', async () => {
+it('says that Apple ended the purchase, until the next try', async () => {
   let outcome = 'cancelled';
   shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => outcome }) });
   const refresh = api.refreshBilling;
   api.refreshBilling = async () => assert.fail('nothing was bought');
   const r = await render();
-  assert.doesNotMatch(words(r), /nothing was bought/);
+  assert.doesNotMatch(words(r), /Apple ended the purchase/);
   await press(button(r, 'subscribe-buy'));
-  assert.match(words(r), /nothing was bought/);
+  assert.match(words(r), /Apple ended the purchase/);
   assert.deepEqual(Alert.shown, []);
-  assert.deepEqual(logged, [['store.purchase.cancelled', undefined]]);
+  assert.deepEqual(logged, [['store.purchase.cancelled', 'warn', undefined]]);
+  assert.match(AccessibilityInfo.announcements.at(-1), /Apple ended the purchase/);
   outcome = 'bought';
   api.refreshBilling = refresh;
   await press(button(r, 'subscribe-buy'));
-  assert.doesNotMatch(words(r), /nothing was bought/);
+  assert.doesNotMatch(words(r), /Apple ended the purchase/);
 });
 
 it('explains a purchase that waits for approval, and one that failed', async () => {
@@ -136,7 +137,7 @@ it('explains a purchase that waits for approval, and one that failed', async () 
   });
   await press(button(await render(), 'subscribe-buy'));
   assert.equal(Alert.shown[1][0], "The purchase didn't go through");
-  assert.deepEqual(logged, [['store.purchase.failed', '2']]);
+  assert.deepEqual(logged, [['store.purchase.failed', undefined, '2']]);
 });
 
 it('restores, and says when there was nothing to restore', async () => {
