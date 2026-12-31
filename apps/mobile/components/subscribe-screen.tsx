@@ -87,8 +87,8 @@ function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: Sto
       </View>
       <Button label={text.button} loading={buy.isPending} onPress={() => buy.mutate()} testID="subscribe-buy" />
       <Body small>
-        Apple charges your Apple account and renews the subscription every month until you cancel, at least 24 hours
-        before it renews.
+        This is the Vacation Price Tracker monthly subscription. Apple charges your Apple account and renews it every
+        month until you cancel, at least 24 hours before it renews.
       </Body>
     </>
   );
