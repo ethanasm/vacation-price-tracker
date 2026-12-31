@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Wrench } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
+import { toolLabel } from '@/lib/tool-labels';
 import { ChatMarkdown } from './chat-markdown';
 
 export type ChatRole = 'user' | 'assistant' | 'tool';
@@ -14,8 +15,8 @@ export type ChatRole = 'user' | 'assistant' | 'tool';
  *                `assistant-message` testID (E2E contract) so Maestro can wait on
  *                the streamed reply. `failed` outlines it 2px in `stop`
  *                (`.msg.bad`); the words stay the same.
- * - `tool`     — an outlined chip with a `go` wrench glyph and the tool name,
- *                left-aligned. Not interactive.
+ * - `tool`     — an outlined chip with a `go` wrench glyph and what the
+ *                assistant is doing in plain words, left-aligned. Not interactive.
  */
 export function ChatBubble({
   role,
@@ -39,7 +40,7 @@ export function ChatBubble({
           <Text
             style={{ color: c.ink, fontFamily: tokens.font[700], fontSize: 13.5, flexShrink: 1 }}
           >
-            {toolName ?? ''}
+            {toolLabel(toolName)}
           </Text>
         </View>
       </View>

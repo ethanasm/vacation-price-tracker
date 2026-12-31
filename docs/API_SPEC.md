@@ -111,7 +111,7 @@ Since flight and hotel search are handled by the external provider MCPs (see "Da
 |:----------|:-----------|:---------------|
 | `create_trip` | `TripCreate` object | Use when user expresses intent to "track" or "watch" a route. Kicks off a price fetch via the active flight/hotel providers. |
 | `list_trips` | None | Use to show the user what they are currently tracking. |
-| `get_trip_details` | `trip_id` | Get full price history and current offers for a specific trip. |
+| `get_trip_details` | `trip_id`, `include_daily_prices` | Get a trip's settings, current price, low, past-week change and advice. Each day's prices come only when asked for. |
 | `set_notification` | `trip_id`, `threshold` | Update price alert settings for a specific trip. |
 | `pause_trip` | `trip_id` | Pause tracking for a trip. |
 | `trigger_refresh` | None | Force a check of current prices across all active trips. |

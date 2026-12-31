@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, ChevronUp, Loader2, Wrench, CheckCircle2, XCircle } from "lucide-react";
+import { Loader2, Wrench, CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { toolLabel } from "../../lib/tool-labels";
 import type { ToolCall, ToolResult } from "../../lib/chat-types";
 
 interface ToolCallDisplayProps {
@@ -15,158 +15,31 @@ interface ToolCallDisplayProps {
 }
 
 /**
- * Formats a tool name for display by converting snake_case to Title Case
- */
-function formatToolName(name: string | undefined): string {
-  if (!name) return "Unknown Tool";
-  return name
-    .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
-/**
  * Status icon component for tool execution state
  */
-function StatusIcon({ isExecuting, hasResult, isError, isPendingUpdate }: {
+function StatusIcon({ isExecuting, result, isPendingUpdate }: {
   isExecuting: boolean;
-  hasResult: boolean;
-  isError: boolean;
+  result?: ToolResult;
   isPendingUpdate: boolean;
 }) {
   if (isExecuting) {
-    return <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" aria-label="Executing tool" />;
+    return <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" aria-label="In progress" />;
   }
   if (isPendingUpdate) {
     return <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" aria-hidden="true" />;
   }
-  if (hasResult && !isError) {
-    return <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-[var(--wf-go)]" aria-label="Tool completed successfully" />;
+  if (result?.isError) {
+    return <XCircle className="h-4 w-4 flex-shrink-0 text-[var(--wf-stop)]" aria-label="Didn't work" />;
   }
-  if (hasResult && isError) {
-    return <XCircle className="h-4 w-4 flex-shrink-0 text-[var(--wf-stop)]" aria-label="Tool failed" />;
+  if (result) {
+    return <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-[var(--wf-go)]" aria-label="Done" />;
   }
   return <Wrench className="h-4 w-4 flex-shrink-0" aria-hidden="true" />;
 }
 
 /**
- * Expandable content for arguments and results
- */
-function ToolDetails({ toolCall, result, isError }: {
-  toolCall: ToolCall;
-  result?: ToolResult;
-  isError: boolean;
-}) {
-  const hasArguments = toolCall.arguments && Object.keys(toolCall.arguments).length > 0;
-  const hasResult = result !== undefined;
-
-  return (
-    <div
-      id={`tool-details-${toolCall.id}`}
-      className="space-y-3 border-t-2 border-[var(--wf-line)] px-3 py-2.5"
-    >
-      {hasArguments && (
-        <div>
-          <h4 className="mb-0.5 text-[13.5px] font-extrabold text-[var(--wf-ink)]">
-            Arguments
-          </h4>
-          <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[12.5px] font-medium leading-[1.45] text-[var(--wf-muted)]">
-            <code>{JSON.stringify(toolCall.arguments, null, 2)}</code>
-          </pre>
-        </div>
-      )}
-
-      {hasResult && (
-        <div>
-          <h4 className="mb-0.5 text-[13.5px] font-extrabold text-[var(--wf-ink)]">
-            {isError ? "Error" : "Result"}
-          </h4>
-          <pre
-            className={cn(
-              "overflow-x-auto whitespace-pre-wrap break-words font-mono text-[12.5px] font-medium leading-[1.45]",
-              isError ? "text-[var(--wf-stop)]" : "text-[var(--wf-muted)]"
-            )}
-          >
-            <code>
-              {typeof result.result === "string"
-                ? result.result
-                : JSON.stringify(result.result, null, 2)}
-            </code>
-          </pre>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * Chevron icon for expand/collapse state
- */
-function ExpandChevron({ isExpanded }: { isExpanded: boolean }) {
-  const Icon = isExpanded ? ChevronUp : ChevronDown;
-  return (
-    <span className="flex-shrink-0">
-      <Icon className="h-4 w-4" aria-hidden="true" />
-    </span>
-  );
-}
-
-/**
- * Header button/row for the tool call display
- */
-function ToolCallHeader({
-  toolCall,
-  isExpanded,
-  hasExpandableContent,
-  isExecuting,
-  hasResult,
-  isError,
-  isPendingUpdate,
-  onToggle,
-}: {
-  toolCall: ToolCall;
-  isExpanded: boolean;
-  hasExpandableContent: boolean;
-  isExecuting: boolean;
-  hasResult: boolean;
-  isError: boolean;
-  isPendingUpdate: boolean;
-  onToggle: () => void;
-}) {
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      onToggle();
-    }
-  };
-
-  return (
-    <div
-      className={cn(
-        "flex min-h-11 w-full items-center gap-2 rounded-[calc(var(--wf-radius-control)-2px)] px-3 text-left",
-        hasExpandableContent &&
-          "cursor-pointer hover:bg-[var(--wf-soft)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--wf-blue)]"
-      )}
-      onClick={hasExpandableContent ? onToggle : undefined}
-      onKeyDown={hasExpandableContent ? handleKeyDown : undefined}
-      role={hasExpandableContent ? "button" : undefined}
-      tabIndex={hasExpandableContent ? 0 : undefined}
-      aria-expanded={hasExpandableContent ? isExpanded : undefined}
-      aria-controls={hasExpandableContent ? `tool-details-${toolCall.id}` : undefined}
-    >
-      <StatusIcon isExecuting={isExecuting} hasResult={hasResult} isError={isError} isPendingUpdate={isPendingUpdate} />
-      <span className="min-w-0 truncate">{formatToolName(toolCall.name)}</span>
-      {isPendingUpdate && (
-        <span className="flex-shrink-0 font-semibold text-[var(--wf-muted)]">Fetching prices</span>
-      )}
-      {hasExpandableContent && <ExpandChevron isExpanded={isExpanded} />}
-    </div>
-  );
-}
-
-/**
- * ToolCallDisplay shows tool invocation details with collapsible arguments
- * and results. Supports loading state during execution.
+ * ToolCallDisplay says in plain words what the assistant is doing. The tool's
+ * name, arguments and result are for the model, so none of them show.
  */
 export function ToolCallDisplay({
   toolCall,
@@ -175,32 +48,17 @@ export function ToolCallDisplay({
   isPendingUpdate = false,
   className,
 }: ToolCallDisplayProps) {
-  const [isExpanded, setIsExpanded] = useState(false);
-
-  const hasResult = result !== undefined;
-  const isError = result?.isError === true;
-  const hasArguments = toolCall.arguments && Object.keys(toolCall.arguments).length > 0;
-  const hasExpandableContent = hasArguments || hasResult;
-
   return (
     <div
       className={cn(
-        "max-w-full overflow-hidden rounded-[var(--wf-radius-control)] border-2 border-[var(--wf-line)] text-[13.5px] font-bold text-[var(--wf-ink)]",
+        "flex min-h-11 max-w-full items-center gap-2 rounded-[var(--wf-radius-control)] border-2 border-[var(--wf-line)] px-3 text-[13.5px] font-bold text-[var(--wf-ink)]",
         className
       )}
     >
-      <ToolCallHeader
-        toolCall={toolCall}
-        isExpanded={isExpanded}
-        hasExpandableContent={hasExpandableContent}
-        isExecuting={isExecuting}
-        hasResult={hasResult}
-        isError={isError}
-        isPendingUpdate={isPendingUpdate}
-        onToggle={() => setIsExpanded(!isExpanded)}
-      />
-      {isExpanded && hasExpandableContent && (
-        <ToolDetails toolCall={toolCall} result={result} isError={isError} />
+      <StatusIcon isExecuting={isExecuting} result={result} isPendingUpdate={isPendingUpdate} />
+      <span className="min-w-0 truncate">{toolLabel(toolCall.name)}</span>
+      {isPendingUpdate && (
+        <span className="flex-shrink-0 font-semibold text-[var(--wf-muted)]">Fetching prices</span>
       )}
     </div>
   );
@@ -216,7 +74,8 @@ interface ToolCallListProps {
 }
 
 /**
- * ToolCallList displays multiple tool calls with their results.
+ * ToolCallList shows one line per kind of step: three trips looked up read as
+ * one. The line shows the newest call that is still busy, else the newest.
  */
 export function ToolCallList({
   toolCalls,
@@ -233,11 +92,20 @@ export function ToolCallList({
     return null;
   }
 
+  const isBusy = (call: ToolCall) =>
+    executingIds.has(call.id) || pendingUpdateIds.has(call.id) || !resultsByToolCallId.has(call.id);
+  const shown = new Map<string, ToolCall>();
+  for (const call of toolCalls) {
+    const label = toolLabel(call.name);
+    const earlier = shown.get(label);
+    if (!earlier || isBusy(call) || !isBusy(earlier)) shown.set(label, call);
+  }
+
   return (
     <div className={cn("flex flex-col items-start gap-2", className)}>
-      {toolCalls.map((toolCall) => (
+      {[...shown].map(([label, toolCall]) => (
         <ToolCallDisplay
-          key={toolCall.id}
+          key={label}
           toolCall={toolCall}
           result={resultsByToolCallId.get(toolCall.id)}
           isExecuting={executingIds.has(toolCall.id)}

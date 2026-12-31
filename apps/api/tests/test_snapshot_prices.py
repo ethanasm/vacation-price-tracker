@@ -75,11 +75,11 @@ async def test_list_trips_tool_reports_stay_total(test_session):
 
     result = await ListTripsTool().execute({}, str(user.id), test_session)
 
-    assert result.data["trips"][0]["current_price"] == 749.39
+    assert result.data["trips"][0]["prices"]["total"]["now"] == "$749.39"
 
 
 @pytest.mark.asyncio
-async def test_get_trip_details_tool_history_uses_stay_totals(test_session):
+async def test_get_trip_details_tool_uses_stay_totals(test_session):
     user = await create_test_user(test_session, "stay-detail@example.com")
     trip = await create_test_trip(test_session, user.id, "Stay Detail")
     test_session.add(mixed_basis_snapshot(trip.id))
@@ -87,9 +87,9 @@ async def test_get_trip_details_tool_history_uses_stay_totals(test_session):
 
     result = await GetTripDetailsTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
 
-    [point] = result.data["price_history"]
-    assert point["hotel"] == 432.39
-    assert point["total"] == 749.39
+    prices = result.data["prices"]
+    assert prices["hotel"]["now"] == "$432.39"
+    assert prices["total"]["now"] == "$749.39"
 
 
 @pytest.mark.asyncio
@@ -145,10 +145,10 @@ def _snapshot(flights, hotels, flight_price, hotel_price, total_price):
     )
 
 
-def _two_flight_snapshot():
+def _two_flight_snapshot(out_date="2026-08-22"):
     """Flights $300 (A) and $350 (B); hotel $200 stored."""
     return _snapshot(
-        [_kiwi_flight(300, "UA670"), _kiwi_flight(350, "UA672")],
+        [_kiwi_flight(300, "UA670", out_date), _kiwi_flight(350, "UA672", out_date)],
         [_stay_hotel("Ritz", 200)],
         Decimal("300"), Decimal("200"), Decimal("500"),
     )
@@ -316,14 +316,27 @@ def test_filter_offers_drops_excluded_keeps_unkeyed():
 # ---------------------------------------------------------------------------
 
 
+async def _one_way_trip(test_session, user, name: str):
+    """A trip that :func:`_priced_for` answers: the chat shows only prices of the trip's own search."""
+    trip = await create_test_trip(test_session, user.id, name)
+    trip.is_round_trip = False
+    await test_session.commit()
+    return trip
+
+
+def _priced_for(trip) -> PriceSnapshot:
+    snapshot = _two_flight_snapshot(trip.depart_date.isoformat())
+    snapshot.trip_id = trip.id
+    return snapshot
+
+
 async def _trip_with_removed_flight(test_session, email: str):
     """A trip whose latest check has flights A $300 / B $350, with A removed."""
     user = await create_test_user(test_session, email)
-    trip = await create_test_trip(test_session, user.id, "Removal")
-    snapshot = _two_flight_snapshot()
-    snapshot.trip_id = trip.id
-    test_session.add(snapshot)
-    test_session.add(TripExcludedOffer(trip_id=trip.id, kind="flight", offer_key=FLIGHT_A, label="A"))
+    trip = await _one_way_trip(test_session, user, "Removal")
+    test_session.add(_priced_for(trip))
+    removed = f"f1:{trip.depart_date.isoformat()}:UA670"
+    test_session.add(TripExcludedOffer(trip_id=trip.id, kind="flight", offer_key=removed, label="A"))
     await test_session.commit()
     return user, trip
 
@@ -349,10 +362,8 @@ async def test_sse_stream_ignores_excluded_offers(test_session):
 @pytest.mark.asyncio
 async def test_chat_context_ignores_excluded_offers(test_session):
     user, trip = await _trip_with_removed_flight(test_session, "chat-removed@example.com")
-    other = await create_test_trip(test_session, user.id, "Untouched")
-    plain = _two_flight_snapshot()
-    plain.trip_id = other.id
-    test_session.add(plain)
+    other = await _one_way_trip(test_session, user, "Untouched")
+    test_session.add(_priced_for(other))
     await test_session.commit()
 
     _, prices, _, _ = await _get_user_trips_for_context(user.id, test_session)
@@ -366,7 +377,7 @@ async def test_list_trips_tool_ignores_excluded_offers(test_session):
 
     result = await ListTripsTool().execute({}, str(user.id), test_session)
 
-    assert result.data["trips"][0]["current_price"] == 550.0
+    assert result.data["trips"][0]["prices"]["total"]["now"] == "$550"
 
 
 @pytest.mark.asyncio
@@ -375,9 +386,9 @@ async def test_get_trip_details_tool_ignores_excluded_offers(test_session):
 
     result = await GetTripDetailsTool().execute({"trip_id": str(trip.id)}, str(user.id), test_session)
 
-    [point] = result.data["price_history"]
-    assert point["flight"] == 350.0
-    assert point["total"] == 550.0
+    prices = result.data["prices"]
+    assert prices["flights"]["now"] == "$350"
+    assert prices["total"]["now"] == "$550"
 
 
 # ---------------------------------------------------------------------------
@@ -470,10 +481,8 @@ def test_sse_price_update_drops_a_bought_side():
 @pytest.mark.asyncio
 async def test_chat_context_drops_a_bought_side(test_session):
     user = await create_test_user(test_session, "chat-bought@example.com")
-    trip = await create_test_trip(test_session, user.id, "Bought")
-    snapshot = _two_flight_snapshot()
-    snapshot.trip_id = trip.id
-    test_session.add(snapshot)
+    trip = await _one_way_trip(test_session, user, "Bought")
+    test_session.add(_priced_for(trip))
     test_session.add(
         TripPurchase(trip_id=trip.id, kind="flight", price=Decimal("512"), purchased_on=date(2026, 8, 1), label="UA")
     )

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -20,7 +20,6 @@ import pytest
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.price_snapshot import PriceSnapshot
-from app.models.trip import Trip
 from app.models.user import User
 from app.routers.chat import (
     ConversationNotFound,
@@ -34,6 +33,8 @@ from app.schemas.chat import (
 )
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+from tests.tools.test_trip_tools import create_test_trip, create_test_user
 
 # =============================================================================
 # Test Fixtures
@@ -123,94 +124,30 @@ class TestGetUserTripsForContext:
         assert purchases == {}
 
     @pytest.mark.asyncio
-    async def test_returns_trips_with_prices(self):
-        """Test returns trips and their latest prices."""
-        db = make_mock_db_session()
-        user_id = uuid.uuid4()
+    async def test_the_price_is_the_one_the_trip_page_shows(self, test_session):
+        """A trip with no price, or none for one tracked side, has no current price."""
+        user = await create_test_user(test_session, "context@example.com")
+        checked = [("Hawaii", 500, 1000), ("No hotel price", 500, None), ("Never checked", None, None)]
+        trips = {}
+        for name, flight, hotel in checked:
+            trips[name] = trip = await create_test_trip(test_session, user.id, name)
+            if flight is not None:
+                test_session.add(
+                    PriceSnapshot(
+                        trip_id=trip.id,
+                        flight_price=Decimal(flight),
+                        hotel_price=None if hotel is None else Decimal(hotel),
+                        total_price=Decimal(flight + (hotel or 0)),
+                        created_at=datetime.now(UTC),
+                    )
+                )
+        await test_session.commit()
 
-        # Create mock trips
-        trip1 = MagicMock(spec=Trip)
-        trip1.id = uuid.uuid4()
-        trip1.name = "Hawaii"
+        found, prices, _, routes = await _get_user_trips_for_context(user.id, test_session)
 
-        trip2 = MagicMock(spec=Trip)
-        trip2.id = uuid.uuid4()
-        trip2.name = "Paris"
-
-        # Mock trip query result
-        trip_result = MagicMock()
-        trip_result.scalars.return_value.all.return_value = [trip1, trip2]
-
-        # Mock price query result: the latest snapshot per trip
-        snapshot1 = PriceSnapshot(trip_id=trip1.id, total_price=Decimal("1500.00"), raw_data={})
-        snapshot2 = PriceSnapshot(trip_id=trip2.id, total_price=Decimal("2000.00"), raw_data={})
-
-        price_result = MagicMock()
-        price_result.scalars.return_value.all.return_value = [snapshot1, snapshot2]
-
-        # Trips, snapshots, then the removed-offers, purchases, picked-hotel, legs and tickets lookups.
-        db.execute = AsyncMock(side_effect=[trip_result, price_result, *(MagicMock() for _ in range(5))])
-
-        trips, prices, _, _ = await _get_user_trips_for_context(user_id, db)
-
-        assert len(trips) == 2
-        assert trip1 in trips
-        assert trip2 in trips
-        assert str(trip1.id) in prices
-        assert prices[str(trip1.id)] == 1500.00
-
-    @pytest.mark.asyncio
-    async def test_handles_trips_without_prices(self):
-        """Test handles trips that don't have price snapshots."""
-        db = make_mock_db_session()
-        user_id = uuid.uuid4()
-
-        # Create mock trip
-        trip = MagicMock(spec=Trip)
-        trip.id = uuid.uuid4()
-        trip.name = "New Trip"
-
-        # Mock trip query result
-        trip_result = MagicMock()
-        trip_result.scalars.return_value.all.return_value = [trip]
-
-        # Mock empty price result
-        price_result = MagicMock()
-        price_result.__iter__ = lambda self: iter([])
-
-        db.execute = AsyncMock(side_effect=[trip_result, price_result, *(MagicMock() for _ in range(5))])
-
-        trips, prices, _, _ = await _get_user_trips_for_context(user_id, db)
-
-        assert len(trips) == 1
-        assert prices == {}
-
-    @pytest.mark.asyncio
-    async def test_handles_null_total_price(self):
-        """Test filters out trips with null total_price."""
-        db = make_mock_db_session()
-        user_id = uuid.uuid4()
-
-        trip = MagicMock(spec=Trip)
-        trip.id = uuid.uuid4()
-
-        trip_result = MagicMock()
-        trip_result.scalars.return_value.all.return_value = [trip]
-
-        # Price row with None total
-        price_row = MagicMock()
-        price_row.trip_id = trip.id
-        price_row.total_price = None
-
-        price_result = MagicMock()
-        price_result.__iter__ = lambda self: iter([price_row])
-
-        db.execute = AsyncMock(side_effect=[trip_result, price_result, *(MagicMock() for _ in range(5))])
-
-        trips, prices, _, _ = await _get_user_trips_for_context(user_id, db)
-
-        assert len(trips) == 1
-        assert prices == {}  # Null price should be filtered out
+        assert {trip.name for trip in found} == set(trips)
+        assert prices == {str(trips["Hawaii"].id): 1500.0}
+        assert len(routes) == 3
 
 
 # =============================================================================

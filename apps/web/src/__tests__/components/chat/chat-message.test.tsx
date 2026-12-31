@@ -154,7 +154,7 @@ describe("ChatMessage", () => {
 
       render(<ChatMessage message={messageWithToolCalls} />);
 
-      expect(screen.getByText("List Trips")).toBeInTheDocument();
+      expect(screen.getByText("Looking at your trips")).toBeInTheDocument();
     });
 
     it("renders multiple tool calls", () => {
@@ -171,8 +171,8 @@ describe("ChatMessage", () => {
 
       render(<ChatMessage message={messageWithMultipleToolCalls} />);
 
-      expect(screen.getByText("List Trips")).toBeInTheDocument();
-      expect(screen.getByText("Get Trip Details")).toBeInTheDocument();
+      expect(screen.getByText("Looking at your trips")).toBeInTheDocument();
+      expect(screen.getByText("Looking at trip details")).toBeInTheDocument();
     });
   });
 
@@ -305,7 +305,7 @@ describe("ChatMessageList", () => {
 
       // Should render user and assistant messages
       expect(screen.getByText("List my trips")).toBeInTheDocument();
-      expect(screen.getByText("List Trips")).toBeInTheDocument();
+      expect(screen.getByText("Looking at your trips")).toBeInTheDocument();
 
       // Should not render tool message separately
       const listItems = screen.getAllByRole("listitem");

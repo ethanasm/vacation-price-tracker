@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Query
@@ -66,12 +67,8 @@ async def _get_user_trips_for_context(
         sides still tracked, purchases dict mapping trip_id to the sides bought,
         routes dict mapping trip_id to its airports in order)
     """
-    from sqlalchemy import func
-    from sqlalchemy.orm import aliased
-
-    from app.models.price_snapshot import PriceSnapshot
-    from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
-    from app.services.snapshot_prices import snapshot_prices
+    from app.services.excluded_offers import load_exclusions
+    from app.services.insights_loader import insight_cards
     from app.services.trip_legs import load_live, route_text
 
     # Get all user trips
@@ -81,36 +78,14 @@ async def _get_user_trips_for_context(
     if not trips:
         return [], {}, {}, {}
 
-    # Get latest prices for each trip
-    latest_snapshot_at = (
-        select(
-            PriceSnapshot.trip_id,
-            func.max(PriceSnapshot.created_at).label("latest_created_at"),
-        )
-        .group_by(PriceSnapshot.trip_id)
-        .subquery()
-    )
-    latest_snapshot = aliased(PriceSnapshot)
-
     trip_ids = [t.id for t in trips]
-    price_stmt = (
-        select(latest_snapshot)
-        .join(
-            latest_snapshot_at,
-            (latest_snapshot.trip_id == latest_snapshot_at.c.trip_id)
-            & (latest_snapshot.created_at == latest_snapshot_at.c.latest_created_at),
-        )
-        .where(latest_snapshot.trip_id.in_(trip_ids))
-    )
-    price_result = await db.execute(price_stmt)
     exclusions = await load_exclusions(db, trip_ids)
-    # Whole snapshots, not the stored total column: hotel offers are re-priced
-    # as stays at read time and removed offers are left out
-    # (see app/services/snapshot_prices.py).
+    # The price the trip page and the chat tools show, so the three can't disagree.
+    cards = await insight_cards(db, trips, now=datetime.now(UTC))
     prices = {
-        str(snapshot.trip_id): float(total)
-        for snapshot in price_result.scalars().all()
-        if (total := snapshot_prices(snapshot, exclusions.get(snapshot.trip_id, EMPTY_EXCLUSIONS))[2])
+        str(card.trip_id): float(card.verdict.current)
+        for card in cards
+        if card.verdict is not None and card.verdict.current is not None
     }
     purchases = {str(trip_id): found.bought for trip_id, found in exclusions.items() if found.bought}
 
