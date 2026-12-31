@@ -11,12 +11,17 @@ let api;
 let opened;
 let pushed;
 let signedOut;
+let logged;
 const shop = { store: null };
 const STUBS = {
   '@/lib/auth': { useAuth: () => ({ user: { id: 'u1', email: 'sam@example.com' } }) },
   '@/lib/api/provider': { useApiClient: () => api },
   './push-registration': { usePushRegistration: () => ({ signOut: async () => (signedOut += 1) }) },
   '@/lib/store': shop,
+  '@/lib/telemetry': {
+    errorMessage: (err) => err.message,
+    logClientEvent: (event, opts) => logged.push([event, opts.context?.code]),
+  },
   'expo-linking': { openURL: async (url) => opened.push(url) },
   'expo-router': { useRouter: () => ({ push: (path) => pushed.push(path) }) },
 };
@@ -89,6 +94,7 @@ beforeEach(() => {
   opened = [];
   pushed = [];
   signedOut = 0;
+  logged = [];
   shop.store = appleStore();
   api = { getPlan: async () => PLAN, refreshBilling: async () => undefined, getMe: async () => ({ id: 'u1', locked: false }) };
 });
@@ -104,11 +110,21 @@ it("shows Apple's price and opens the app after buying", async () => {
   assert.deepEqual(Alert.shown, []);
 });
 
-it('says nothing when the person closes Apple’s sheet', async () => {
-  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => 'cancelled' }) });
+it('says that nothing was bought when Apple ends the purchase, until the next try', async () => {
+  let outcome = 'cancelled';
+  shop.store = appleStore({ monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => outcome }) });
+  const refresh = api.refreshBilling;
   api.refreshBilling = async () => assert.fail('nothing was bought');
-  await press(button(await render(), 'subscribe-buy'));
+  const r = await render();
+  assert.doesNotMatch(words(r), /nothing was bought/);
+  await press(button(r, 'subscribe-buy'));
+  assert.match(words(r), /nothing was bought/);
   assert.deepEqual(Alert.shown, []);
+  assert.deepEqual(logged, [['store.purchase.cancelled', undefined]]);
+  outcome = 'bought';
+  api.refreshBilling = refresh;
+  await press(button(r, 'subscribe-buy'));
+  assert.doesNotMatch(words(r), /nothing was bought/);
 });
 
 it('explains a purchase that waits for approval, and one that failed', async () => {
@@ -116,10 +132,11 @@ it('explains a purchase that waits for approval, and one that failed', async () 
   await press(button(await render(), 'subscribe-buy'));
   assert.equal(Alert.shown[0][0], 'Waiting for approval');
   shop.store = appleStore({
-    monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => Promise.reject(new Error('no')) }),
+    monthly: async () => ({ price: '$4.99', trialDays: 0, buy: async () => Promise.reject(Object.assign(new Error('no'), { code: '2' })) }),
   });
   await press(button(await render(), 'subscribe-buy'));
   assert.equal(Alert.shown[1][0], "The purchase didn't go through");
+  assert.deepEqual(logged, [['store.purchase.failed', '2']]);
 });
 
 it('restores, and says when there was nothing to restore', async () => {

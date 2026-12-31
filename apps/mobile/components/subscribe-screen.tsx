@@ -13,6 +13,7 @@ import { APPLE_SUBSCRIPTIONS_URL, offer, type Plan } from '@/lib/plan';
 import { store } from '@/lib/store';
 import type { StoreOffer } from '@/lib/store-client';
 import { unlock, UNLOCK_WAITS } from '@/lib/subscribe';
+import { errorMessage, logClientEvent } from '@/lib/telemetry';
 import { useTheme } from '@/lib/theme';
 import { useFreshPlanOnReturn } from '@/lib/use-app-return';
 import { AuroraCard, Button, SignBand } from './aurora';
@@ -64,6 +65,10 @@ function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: Sto
       return outcome;
     },
     onSuccess: (outcome) => {
+      // Apple reports its own failed sign-ins as a cancelled purchase too, so this may be news to the person.
+      if (outcome === 'cancelled') {
+        logClientEvent('store.purchase.cancelled', { message: 'Apple ended a purchase as cancelled', level: 'warn' });
+      }
       if (outcome === 'pending') {
         Alert.alert(
           'Waiting for approval',
@@ -71,7 +76,13 @@ function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: Sto
         );
       }
     },
-    onError: () => Alert.alert("The purchase didn't go through", 'You can try again in a minute.'),
+    onError: (err) => {
+      logClientEvent('store.purchase.failed', {
+        message: errorMessage(err),
+        context: { code: (err as { code?: string } | null)?.code },
+      });
+      Alert.alert("The purchase didn't go through", 'You can try again in a minute.');
+    },
   });
   return (
     <>
@@ -86,6 +97,14 @@ function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: Sto
         ))}
       </View>
       <Button label={text.button} loading={buy.isPending} onPress={() => buy.mutate()} testID="subscribe-buy" />
+      {buy.data === 'cancelled' ? (
+        <View accessibilityLiveRegion="polite">
+          <Body strong>
+            Apple ended the purchase before it finished, so nothing was bought. If you didn’t cancel it, try again. If
+            it keeps happening, contact support.
+          </Body>
+        </View>
+      ) : null}
       <Body small>
         This is the Vacation Price Tracker monthly subscription. Apple charges your Apple account and renews it every
         month until you cancel, at least 24 hours before it renews.
