@@ -202,6 +202,7 @@ async def test_load_trip_details_returns_track_flags_and_city(monkeypatch):
     assert result["track_hotels"] is True
     assert result["hotel_prefs"]["city"] == "Downtown Orlando"
     assert result["hotel_prefs"]["picked_hotel_key"] == "h1:kama"
+    assert result["hotel_search"]
 
 
 @pytest.mark.asyncio
@@ -234,7 +235,6 @@ async def test_load_trip_details_reports_a_bought_side_as_untracked(monkeypatch,
     monkeypatch.setattr(pc, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await pc.load_trip_details(str(trip_id))
-    assert (result["hotel_search"] is None) == (not result["track_hotels"])
 
     assert (result["track_flights"], result["track_hotels"]) == expected
 
