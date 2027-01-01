@@ -898,7 +898,7 @@ async def test_spaced_checks_keep_fewer_searches_and_are_off_by_default(test_ses
     test_session.add(FeatureFlag(name="spaced_checks", description="", enabled=True))
     await test_session.commit()
     assert daily in (11 * 3, 12 * 3)
-    assert await kept() in (3 * 3, 4 * 3)  # By the hour the test runs at.
+    assert await kept() in (4 * 3, 5 * 3)  # By the hour the test runs at, with one more for an edit.
     trip.depart_date = (NOW + timedelta(days=60)).date()
     await test_session.commit()
     assert await kept() == daily

@@ -1,7 +1,7 @@
 """A whole paid month and a whole trial, day by day, on the real meter.
 
 The traveler is as hard on the budget as can be: everything the plan lets them spend goes on the first day.
-Then every daily check still has to find its searches.
+Then every daily check still has to find its searches. What one needs is ``plan_check``'s count, not a real call.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.constants import SEARCHAPI
 from app.core.errors import AllowanceUsedUp
 from app.core.quota import incr_and_check_global_budget
+from app.core.schedules import due_on
 from app.models.feature_flag import FeatureFlag
 from app.models.trip import Trip
 from app.models.trip_leg import TripLeg, TripTicket
@@ -27,7 +28,6 @@ from app.services.check_plan import check_shapes, plan_check
 
 SEARCH = spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
 START = datetime(2027, 1, 1, tzinfo=UTC)
-COMPARISON = 24
 
 # One ticket of two flights, two one-way tickets and five, each with a picked hotel and a room type: 9, 10, 14 searches.
 NINE, TEN, FOURTEEN = [2], [1, 1], [1] * 5
@@ -50,13 +50,12 @@ async def _search(subject: spend.Subject) -> bool:
     return True
 
 
-async def _month(session, trips: list[list[int]], *, days: int, plan: plans.Plan, away: int = 40) -> dict[str, int]:
-    """Searches free for the traveler, and daily checks that were cut short or never ran."""
+async def _traveler(session, trips: list[list[int]], departs: datetime) -> User:
     user = User(email="m@example.com", google_sub="m", free_access=False, created_at=START, updated_at=START)
     session.add(user)
     await session.flush()
     for number, tickets in enumerate(trips):
-        day = (START + timedelta(days=away)).date()
+        day = departs.date()
         trip = Trip(
             user_id=user.id,
             name=str(number),
@@ -89,6 +88,12 @@ async def _month(session, trips: list[list[int]], *, days: int, plan: plans.Plan
                     )
                 )
     await session.commit()
+    return user
+
+
+async def _month(session, trips: list[list[int]], *, days: int, plan: plans.Plan, away: int = 40) -> dict[str, int]:
+    """Searches free on the first day and left on the last, and the daily checks that found too few and were skipped."""
+    user = await _traveler(session, trips, START + timedelta(days=away))
     loaded = await accounts.load_account(session, user.id)
     account = replace(loaded, state="subscribed", plan=plan, period=(START, START + timedelta(days=days)))
 
@@ -96,38 +101,45 @@ async def _month(session, trips: list[list[int]], *, days: int, plan: plans.Plan
         allowance = await accounts.allowance_of(session, account, now)
         return spend.Subject(str(user.id), allowance=allowance, daily_check=daily_check)
 
-    free = 0
-    while await _search(await subject(START, daily_check=False)):
-        free += 1
-    missed = used = 0
+    async def spend_all(now: datetime) -> int:
+        spent = 0
+        while await _search(await subject(now, daily_check=False)):
+            spent += 1
+        return spent
+
+    free = await spend_all(START)
+    skipped = used = 0
     rows = {trip.id: trip for trip in (await session.execute(Trip.__table__.select())).all()}
     shapes: dict[uuid.UUID, int] = {key: plan_check(shape).searches for key, shape in (await check_shapes(session, list(rows))).items()}
     for day in range(days):
         run = START + timedelta(days=day, hours=13)
         for trip_id, needed in shapes.items():
-            if not account.due_on(rows[trip_id].depart_date, run.date()):
+            if account.spaced and not due_on(rows[trip_id].depart_date, run.date()):
                 continue
             payer = await subject(run, daily_check=True)
-            sent = [await _search(payer) for _ in range(needed)]
-            used += sum(sent)
-            missed += not all(sent)
-    return {"free": free, "comparisons": free // COMPARISON, "checks": used, "missed": missed}
+            if await spend.searches_remaining(payer) < needed:  # As ``admit_price_check_activity`` does.
+                skipped += 1
+                continue
+            assert all([await _search(payer) for _ in range(needed)])
+            used += needed
+    # What was kept for searches sent twice, when none was.
+    return {"free": free, "left": await spend_all(START + timedelta(days=days, hours=-1)), "checks": used, "skipped": skipped}
 
 
-def _found(free: int, checks: int, missed: int = 0) -> dict[str, int]:
-    return {"free": free, "comparisons": free // COMPARISON, "checks": checks, "missed": missed}
+def _found(free: int, left: int, checks: int, skipped: int = 0) -> dict[str, int]:
+    return {"free": free, "left": left, "checks": checks, "skipped": skipped}
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("trips", "expected"),
     [
-        ([NINE], _found(607, 279)),
-        # Room for one comparison of 24 searches, not three.
-        ([NINE] * 3, _found(45, 837)),
-        # More than the plan holds: the last checks of the month find too few searches.
-        ([TEN] * 3, _found(0, 900, missed=3)),
-        ([FOURTEEN] * 3, _found(0, 900, missed=29)),
+        ([NINE], _found(607, 14, 279)),
+        # A comparison takes 24: one on the first day and a second by the end, not three.
+        ([NINE] * 3, _found(45, 18, 837)),
+        # More than the plan holds: the last checks of the month are skipped.
+        ([TEN] * 3, _found(0, 0, 900, skipped=3)),
+        ([FOURTEEN] * 3, _found(0, 4, 896, skipped=29)),
     ],
     ids=["one trip", "three trips", "three trips of two tickets", "three trips of five tickets"],
 )
@@ -137,13 +149,13 @@ async def test_a_paid_month_of_31_days(test_session, trips, expected):
 
 @pytest.mark.asyncio
 async def test_a_trial(test_session):
-    assert await _month(test_session, [NINE], days=14, plan=plans.TRIAL) == _found(67, 126)
+    assert await _month(test_session, [NINE], days=14, plan=plans.TRIAL) == _found(67, 7, 126)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("away", "expected"),
-    [(130, _found(616, 270)), (110, _found(418, 459)), (95, _found(134, 729))],
+    [(130, _found(588, 42, 270)), (110, _found(389, 52, 459)), (95, _found(106, 65, 729))],
 )
 async def test_three_far_trips_on_spaced_checks(test_session, away, expected):
     """The month crosses day 90 at 110 and 95 days away, and what was set aside is still what the checks take."""
@@ -153,7 +165,7 @@ async def test_three_far_trips_on_spaced_checks(test_session, away, expected):
 
 @pytest.mark.asyncio
 async def test_twelve_full_accounts_are_more_than_a_day_holds():
-    """Eleven accounts with three trips of nine searches fit in the app's day. The twelfth is cut short."""
+    """Eleven accounts with three trips of nine searches fit in the app's day, and the twelfth does not."""
     answers = [
         [(await incr_and_check_global_budget(spend.SEARCHAPI_SEARCHES, 1, 320))[0] for _ in range(27)] for _ in range(12)
     ]

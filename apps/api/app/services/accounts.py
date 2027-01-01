@@ -33,7 +33,7 @@ from app.core.config import settings
 from app.core.constants import SEARCHAPI, TripStatus
 from app.core.errors import AllowanceUsedUp, MeterUnavailable, SubscriptionRequired, TripLimitExceeded
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
-from app.core.schedules import daily_runs_before, due_on
+from app.core.schedules import daily_runs_before
 from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
 from app.models.user import User
@@ -41,7 +41,7 @@ from app.services.check_plan import check_shapes, plan_check
 
 State = Literal["free", "new", "trial", "subscribed", "ended"]
 
-#: Trips that are checked every day, so they count toward the plan.
+#: Trips whose prices are followed, so they count toward the plan.
 CHECKED = (TripStatus.ACTIVE, TripStatus.ERROR)
 
 
@@ -64,10 +64,6 @@ class Account:
     exempt: bool = False
     #: Whether its trips far from departure are checked every third day (the ``spaced_checks`` flag).
     spaced: bool = False
-
-    def due_on(self, depart: date, day: date) -> bool:
-        """Whether the daily run of ``day`` checks a trip that departs on ``depart``."""
-        return not self.spaced or due_on(depart, day)
 
     @property
     def may_check(self) -> bool:
@@ -305,7 +301,10 @@ async def allowance_of(session: AsyncSession, account: Account, now: datetime | 
     for first_day, last_day, searches in (await _checked_plans(session, account)).values():
         # A trip is checked through its last day, in UTC (``expire_past_trips``).
         ends = min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC))
-        runs = daily_runs_before(ends, now, first_day if account.spaced else None)
+        runs = daily_runs_before(ends, now)
+        if account.spaced:
+            # One more: an edited or resumed trip is checked in the next run, whatever its day.
+            runs = min(runs, daily_runs_before(ends, now, first_day) + 1)
         needed += runs * searches
         most += runs * max(searches, account.plan.check_searches)
     # The part on top never takes the last searches: a new trip's first check needs some.

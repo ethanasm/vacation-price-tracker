@@ -21,7 +21,6 @@ from app.core.config import settings
 from app.core.constants import NotificationStatus, TripStatus
 from app.core.feature_flags import list_feature_flags
 from app.core.quota import global_budget_used
-from app.core.schedules import last_daily_run
 from app.core.spend import GLOBAL_USD
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
@@ -109,7 +108,7 @@ async def _check_data_freshness() -> CheckResult:
             ).scalar_one()
             detail = {"snapshots_24h": count}
             needs = await tracked_trips(session) if count == 0 else []
-        if needs and not any(need.due_on(last_daily_run(datetime.now(UTC)).date()) for need in needs):
+        if needs and all(need.resting for need in needs):
             return _result("data_freshness", "ok", "No trip was due for a check in the last 24h", detail)
         if count == 0:
             return _result(

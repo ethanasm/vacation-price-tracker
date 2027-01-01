@@ -22,7 +22,7 @@ from app.services.accounts import load_accounts, uncovered_trips
 from app.services.check_plan import HAS_SIDE_TO_TRACK, CheckPlan, CheckShape, check_shapes, plan_check
 from sqlalchemy import select
 
-from worker.activities.trips import INACTIVE_STATUSES, failed_checks
+from worker.activities.trips import INACTIVE_STATUSES, failed_checks, resting_trips
 
 if TYPE_CHECKING:
     from worker.types import TripDetails
@@ -60,13 +60,16 @@ class TripNeed:
     searches: int
     #: The departure day of a trip on spaced checks. None when it is checked every day.
     spaced_from: date | None = None
+    #: On spaced checks, and today's run and retries leave it out.
+    resting: bool = False
 
-    def due_on(self, day: date) -> bool:
+    def scheduled_on(self, day: date) -> bool:
+        """Whether ``day`` is one of the trip's days."""
         return self.spaced_from is None or due_on(self.spaced_from, day)
 
 
-async def tracked_trips(session: Any) -> list[TripNeed]:
-    """Every trip the daily run checks, with what its check needs."""
+async def tracked_trips(session: Any, now: datetime | None = None) -> list[TripNeed]:
+    """Every trip the daily checks follow, with what its check needs and whether it rests today."""
     rows = (
         await session.execute(
             select(Trip.id, Trip.depart_date, User)
@@ -86,8 +89,16 @@ async def tracked_trips(session: Any) -> list[TripNeed]:
     exempt = {trip_id for trip_id, _, user in admitted if spend.is_exempt_email(user.email)}
     shapes = await check_shapes(session, [trip_id for trip_id, *_ in admitted], exempt=exempt)
     spaced = {trip_id: depart for trip_id, depart, user in admitted if accounts[user.id].spaced}
+    resting = await resting_trips(session, spaced, now or datetime.now(UTC))
     return [
-        TripNeed(trip_id, shape.exempt, len(shape.tickets), plan_check(shape).searches, spaced.get(trip_id))
+        TripNeed(
+            trip_id,
+            shape.exempt,
+            len(shape.tickets),
+            plan_check(shape).searches,
+            spaced.get(trip_id),
+            trip_id in resting,
+        )
         for trip_id, shape in shapes.items()
     ]
 
@@ -110,9 +121,8 @@ def _not_done_since(now: datetime) -> datetime | None:
 
 async def searches_due(session: Any, trips: Iterable[TripNeed], now: datetime | None = None) -> int:
     """Searches the checks still to run today need: all of them before the daily run, then those that failed."""
-    now = now or datetime.now(UTC)
-    since = _not_done_since(now)
+    since = _not_done_since(now or datetime.now(UTC))
     if since is None:
         return 0
-    needs = {trip.trip_id: trip.searches for trip in trips if trip.due_on(now.date())}
+    needs = {trip.trip_id: trip.searches for trip in trips if not trip.resting}
     return sum(needs[trip_id] for trip_id in await failed_checks(session, needs, since))

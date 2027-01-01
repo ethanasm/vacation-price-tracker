@@ -64,7 +64,7 @@ async def _searchapi_share(subject: spend.Subject) -> int:
         trips = await tracked_trips(session)
     exempt = sum(trip.tickets for trip in trips if trip.exempt)
     others = sum(trip.tickets for trip in trips if not trip.exempt)
-    checks = max(settings.searchapi_check_reserve, sum(trip.searches for trip in trips))
+    checks = max(settings.searchapi_check_reserve, sum(trip.searches for trip in trips if not trip.resting))
     pool = max(0, int((settings.searchapi_daily_searches - checks) * SEARCHAPI_SWEEP_SHARE))
     first = min(SEARCHAPI_SWEEP_MAX, pool // max(1, exempt))
     if subject.exempt:

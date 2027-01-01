@@ -94,9 +94,9 @@ async def check_price_checks(run_finished: bool, now: datetime) -> CheckResult:
     today = last_daily_run(now)
     has_price = or_(PriceSnapshot.flight_price.is_not(None), PriceSnapshot.hotel_price.is_not(None))
     async with AsyncSessionLocal() as session:
-        needs = {need.trip_id: need for need in await tracked_trips(session)}
+        needs = {need.trip_id: need for need in await tracked_trips(session, now)}
         edited = await _can_be_checked(session, needs)
-        due = {trip_id for trip_id, when in edited.items() if when <= today and needs[trip_id].due_on(today.date())}
+        due = {trip_id for trip_id, when in edited.items() if when <= today and not needs[trip_id].resting}
         reached = await _with_check(session, due, today)
         priced = await _with_check(session, edited, now - PRICED_WITHIN, has_price)
         bad = await failed_checks(session, due, today)
@@ -107,7 +107,7 @@ async def check_price_checks(run_finished: bool, now: datetime) -> CheckResult:
         # The run each trip was last due in: yesterday's, or up to three days ago on spaced checks.
         for days in range(1, FAR_EVERY_DAYS + 1):
             run = (today.astimezone(zone) - timedelta(days=days)).astimezone(UTC)
-            due_then = {trip_id for trip_id in before if needs[trip_id].due_on(run.date())}
+            due_then = {trip_id for trip_id in before if needs[trip_id].scheduled_on(run.date())}
             before -= due_then
             there = {trip_id for trip_id in due_then if edited[trip_id] <= run}
             twice |= await failed_checks(session, there, run, today) - await _skipped_on(run.date())

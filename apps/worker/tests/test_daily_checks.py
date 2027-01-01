@@ -202,13 +202,15 @@ async def test_spaced_trips_are_due_and_missed_by_their_own_days(db):
         await session.commit()
     due, between = date(2027, 1, 5) + 93 * DAY, date(2027, 1, 5) + 92 * DAY
     await _trip(db, [(RUN + MINUTE, "priced")])
-    await _trip(db, [(RUN - 2 * DAY, "priced")], depart_date=between)
+    await _trip(db, [(RUN - DAY, "priced")], depart_date=between)
     await _trip(db, [(RUN - 3 * DAY, "priced")], depart_date=due)  # Missed once: nothing was due since.
     counts = (await dc.check_price_checks(True, NOW))["detail"]
     assert (counts["due"], counts["late"], counts["missed_twice"]) == (2, 1, 0)
     await _trip(db, [(RUN - 4 * DAY, "priced")], depart_date=due)
+    # Missed on its day, so due again the next, and missed again.
+    await _trip(db, [(RUN - 2 * DAY, "priced")], depart_date=between)
     result = await dc.check_price_checks(True, NOW)
-    assert (result["alert"], result["detail"]["missed_twice"]) == ("action", 1)
+    assert (result["alert"], result["detail"]["missed_twice"], result["detail"]["due"]) == ("action", 2, 4)
 
 
 @pytest.mark.asyncio

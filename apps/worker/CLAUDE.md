@@ -91,10 +91,16 @@ since the last look (`searchapi.account.counted`). A check that needs someone ca
 ### Spaced checks (`spaced_checks` flag, off)
 
 With the flag on, a trip more than 90 days from departure is checked every third day, counted back from
-departure (`core/schedules.py`, `due_on`), and every day from day 90. Nothing is stored. The daily run,
-the retries, the searches still needed today, the searches a plan sets aside and the health check all ask
-the same function. Refreshing by hand, edits and new picks check at any time. Exempt accounts stay daily.
-The website says "It checks every morning", so that text has to change before the flag goes on.
+departure (`core/schedules.py`, `due_on`), and every day from day 90. Between its days a trip rests only
+while a good check has answered it as it is now (`resting_trips` in `activities/trips.py`): after a failed
+check, an edit, a new pick or a resume, the next run takes it in, and the plan keeps one extra check for
+that. Refreshing by hand works at any time. Exempt accounts stay daily. Nothing is stored.
+
+Before the flag goes on, change what still assumes a price each day:
+- the 26-hour "Stale" label (web `trip-row.tsx`, mobile `aurora.ts`), `STALE` (36 hours) and the 14 priced
+  days a verdict needs (`services/insights.py`), and `KNOWN_FARE_AGE` (26 hours, `services/leg_boards.py`);
+- text that promises daily checks: the landing page, the trips page, the support page, `first-check.ts`,
+  `plan.ts`, `core/spend.py` and the assistant's resume message.
 
 ### PriceCheckWorkflow
 Single trip, saga-style (Temporal handles retries/compensation).

@@ -14,7 +14,7 @@ FAR_EVERY_DAYS = 3
 
 
 def due_on(depart: date, day: date) -> bool:
-    """Whether a trip on spaced checks is due on ``day``.
+    """Whether ``day`` is one of a spaced trip's days. Without a good check since the last one it is due anyway.
 
     Counted back from departure, so nothing is stored and the last of the spaced checks is never
     more than three days before the first daily one.

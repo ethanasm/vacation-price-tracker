@@ -372,30 +372,54 @@ async def test_spaced_trips_are_checked_and_retried_only_on_their_days(one_of_ea
     from datetime import UTC, datetime, timedelta
 
     from app.models.feature_flag import FeatureFlag
+    from app.models.price_snapshot import PriceSnapshot
+    from app.models.trip_leg import TripLeg, TripTicket
     from worker.activities.search_plan import searches_due, tracked_trips
 
     monkeypatch.setattr(trips_activity, "check_to_come", lambda now: False)
     user_id, trip_id = one_of_each["paying"]
+    tid = uuid.UUID(trip_id)
     now = datetime.now(UTC)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    yesterday = midnight - timedelta(hours=11)
+    last_month = now - timedelta(days=30)
+    async with db_factory() as session:
+        session.add(PriceSnapshot(trip_id=tid, flight_price=300, created_at=yesterday))
+        ticket = TripTicket(trip_id=tid, position=0, kind="one_way")
+        session.add(ticket)
+        await session.flush()
+        leg = {"origin": "SFO", "destination": "OGG", "depart_date": date(2027, 12, 1)}
+        session.add(TripLeg(trip_id=tid, ticket_id=ticket.id, position=0, **leg))
+        await session.commit()
 
-    async def days_away(days: int) -> tuple[bool, bool, bool, bool]:
-        """Whether the daily run, a retry, the searches still needed and a refresh by hand take the trip in."""
+    async def due(days: int, *, edited=last_month, picked=None, errors=None) -> bool:
+        """Whether the daily run, a retry and the searches still needed take the trip in. They always agree."""
         async with db_factory() as session:
-            (await session.get(Trip, uuid.UUID(trip_id))).depart_date = now.date() + timedelta(days=days)
+            trip = await session.get(Trip, tid)
+            trip.depart_date, trip.updated_at = now.date() + timedelta(days=days), edited
+            (await session.execute(select(TripLeg))).scalar_one().picked_at = picked
+            (await session.execute(select(PriceSnapshot))).scalar_one().raw_data = {"errors": errors} if errors else {}
             await session.commit()
-            needs = [need for need in await tracked_trips(session) if str(need.trip_id) == trip_id]
+            needs = [need for need in await tracked_trips(session) if need.trip_id == tid]
             # Before the day's run, when every trip it will check counts.
-            needed = await searches_due(session, needs, now.replace(hour=0, minute=0, second=1))
-        return (
+            needed = await searches_due(session, needs, midnight + timedelta(seconds=1))
+        found = {
             trip_id in await trips_activity.get_active_trips(user_id, True),
             trip_id in await trips_activity.get_trips_to_retry(),
             needed > 0,
-            trip_id in await trips_activity.get_active_trips(user_id),
-        )
+        }
+        assert trip_id in await trips_activity.get_active_trips(user_id)  # Someone refreshing gets every trip.
+        assert len(found) == 1, (days, found)
+        return found.pop()
 
-    assert await days_away(91) == (True, True, True, True)  # The flag is off.
+    assert await due(91)  # The flag is off.
     async with db_factory() as session:
         session.add(FeatureFlag(name="spaced_checks", description="", enabled=True))
         await session.commit()
-    for days, due in ((94, False), (93, True), (92, False), (91, False), (90, True), (89, True)):
-        assert await days_away(days) == (due, due, due, True), days
+    assert [days for days in range(97, 87, -1) if await due(days)] == [96, 93, 90, 89, 88]
+    # Between its days, a trip still waiting for a good check is taken in.
+    an_hour_later = yesterday + timedelta(hours=1)
+    assert await due(91, edited=an_hour_later)  # Edited or resumed.
+    assert await due(91, picked=an_hour_later)
+    assert await due(91, errors={"flights": "down"})
+    assert not await due(91, picked=yesterday - timedelta(hours=1))
