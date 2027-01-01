@@ -32,6 +32,7 @@ from app.models import (
     User,
     UserActivityDay,
 )
+from app.models.week_comparison import WeekComparison
 from app.services import account_deletion, temporal
 from app.tools.delete_trip import DeleteTripTool
 from sqlalchemy import func, select
@@ -55,6 +56,7 @@ USER_OWNED_MODELS = (
     Conversation,
     DeviceToken,
     UserActivityDay,
+    WeekComparison,
     Subscription,
     User,
 )
@@ -134,6 +136,7 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
         _stamp(Message(conversation_id=conversation.id, role="user", content="Find me a flight")),
         _stamp(DeviceToken(user_id=user.id, expo_push_token=f"ExponentPushToken[{uuid.uuid4().hex}]", platform="ios")),
         UserActivityDay(user_id=user.id, day=date(2026, 12, 29)),
+        _stamp(WeekComparison(user_id=user.id, search_key="k", search={}, trips={str(date(2027, 5, 1)): str(trip.id)})),
         Subscription(
             user_id=user.id,
             store="stripe",
@@ -403,7 +406,8 @@ async def test_delete_me_deletes_only_the_caller(client_with_csrf, test_session,
     assert (await test_session.execute(select(User.id))).scalar_one() == keeper.id
     cancelled = [call.args[0] for call in mock_temporal_client.get_workflow_handle.call_args_list]
     assert cancelled[0] == f"price-check-{doomed_trip.id}" and cancelled[1].startswith("fare-sweep-")
-    assert handle.cancel.await_count == len(cancelled) == 2
+    assert cancelled[2].startswith("compare-weeks-")
+    assert handle.cancel.await_count == len(cancelled) == 3
     assert f"refresh:lock:{doomed.id}" in fake_redis.delete.await_args.args
 
     # The deleted account's access token no longer authenticates anything.

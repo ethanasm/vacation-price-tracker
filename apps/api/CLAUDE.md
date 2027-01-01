@@ -553,8 +553,9 @@ stamp `mock`. It charges nothing and needs no key.
 ## Comparing dates for a round trip
 
 `services/compare_weeks.py` finds the cheapest dates in a window of up to 60 days
-(3 to 14 nights, `services/compare_dates.py`). Nothing calls it yet: saving it, and
-the switch that turns it on, come next.
+(3 to 14 nights, `services/compare_dates.py`). `services/comparisons.py` saves it
+and `/v1/comparisons` serves it, both behind the `compare_weeks` flag, **off**. No client has
+it yet, and the privacy page must say that searched dates are kept for a day before it goes on.
 
 - **Two steps.** SearchApi's price calendars give an estimate for each day to leave.
   The best three are then priced like a tracked trip (`price_ticket`, the fare
@@ -565,6 +566,18 @@ the switch that turns it on, come next.
 - **A hard limit on requests**, repeats included: 25 with a hotel, 18 without
   (`searchapi.Searches`). A date that fails gives its place to the next if enough are left.
 - SearchApi prices one room, so a hotel's total is that times the rooms.
+- **It runs in the worker** (`CompareWeeksWorkflow`), once: its searches are paid for, so one
+  cut short is closed with what it had and never started over. Each step is saved, so a page opened
+  again or on another device (`GET /newest`) picks up where it is.
+- **One at a time for each user.** The same request while it runs, or within an hour of a good
+  answer, returns the same one and costs nothing.
+- **A plan counts only one that found a week** (`Plan.comparisons`, at most). The real limit is the
+  searches that daily checks leave, so `comparisons.left` can be lower, and no screen may promise a number.
+- **A week becomes an ordinary trip once** (`POST /{id}/trips`), through `add_trip`, with its flights and
+  hotel picked and the priced nights as its stay. The row lock makes a second tap wait for the first.
+- After a day the search and its result are emptied. The row stays 70 days for the count.
+- `comparison.ended` logs how each ended (`finished`, `partial`, `abandoned`), its searches against the
+  planned number, and how long it took.
 
 ## Trips as legs and tickets
 

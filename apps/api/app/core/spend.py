@@ -1014,9 +1014,13 @@ async def ensure_allowance(subject: Subject, searches: int = plans.STANDARD.chec
         raise _allowance_error(subject, SEARCHAPI)
 
 
-async def ensure_search_budget(subject: Subject, searches: int = PRICE_CHECK_SEARCHES) -> None:
-    """Refuse up front when fewer than ``searches`` SearchApi searches are left today."""
-    if subject.allowance is not None:
+async def ensure_search_budget(subject: Subject, searches: int = PRICE_CHECK_SEARCHES, *, whole: bool = False) -> None:
+    """Refuse up front when fewer than ``searches`` SearchApi searches are left today.
+
+    A plan's check never takes more than its ``check_searches``, so that many is
+    enough, unless the ``whole`` number is needed.
+    """
+    if subject.allowance is not None and not whole:
         searches = min(searches, plans.STANDARD.check_searches)
         await ensure_allowance(subject, searches)
     if await searches_remaining(subject) < searches:

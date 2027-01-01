@@ -1,6 +1,6 @@
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -522,8 +522,16 @@ async def create_trip(
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Create a new trip for the current user."""
+    return APIResponse(data=await add_trip(db, uuid.UUID(current_user.id), payload))
 
-    user_id = uuid.UUID(current_user.id)
+
+async def add_trip(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    payload: TripCreate,
+    before_save: Callable[[Trip, TripShape, TripHotelPrefs | None], None] | None = None,
+) -> TripDetail:
+    """Save a trip and start its first check. ``before_save`` may add to it before it is measured and committed."""
     specs = _leg_specs(payload.legs)
     await _refuse_multi_city_when_off(db, specs)
 
@@ -568,6 +576,8 @@ async def create_trip(
         shape = (await sync_legs(db, trip, specs)).shape
     else:
         shape = await ensure_trip_legs(db, trip)
+    if before_save is not None:
+        before_save(trip, shape, hotel_prefs)
 
     try:
         await room.check()
@@ -589,8 +599,7 @@ async def create_trip(
             raise
         await _start_cooldown_quietly(trip.id)
 
-    detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
-    return APIResponse(data=detail)
+    return _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
 
 
 async def _fare_settings(db: AsyncSession, trip_id: uuid.UUID) -> tuple[bool, ...]:

@@ -11,7 +11,7 @@ from temporalio import common as temporal_common
 from temporalio import exceptions as temporal_exceptions
 
 from app.core.config import settings
-from app.core.errors import PriceCheckWorkflowStartFailed
+from app.core.errors import PriceCheckWorkflowStartFailed, TemporalServiceError
 from app.db.temporal import get_temporal_client
 from app.models.trip_leg import TripTicket
 
@@ -49,6 +49,31 @@ async def trigger_price_check_workflow(trip_id: uuid.UUID) -> None:
             },
         )
         raise PriceCheckWorkflowStartFailed(extra={"trip_id": str(trip_id)}) from exc
+
+
+def comparison_workflow_id(comparison_id: uuid.UUID) -> str:
+    return f"compare-weeks-{comparison_id}"
+
+
+async def start_comparison_workflow(comparison_id: uuid.UUID) -> None:
+    """Start comparing dates.
+
+    Raises:
+        TemporalServiceError: it did not start.
+    """
+    try:
+        await get_temporal_client().start_workflow(
+            "CompareWeeksWorkflow",
+            str(comparison_id),
+            id=comparison_workflow_id(comparison_id),
+            task_queue=settings.temporal_task_queue,
+        )
+    except Exception as exc:
+        logger.exception(
+            "Failed to start a comparison of dates",
+            extra={"event": "temporal.workflow.start_failed", "comparison_id": str(comparison_id)},
+        )
+        raise TemporalServiceError("We couldn't start comparing. Try again in a moment.") from exc
 
 
 async def start_refresh_all_workflow(user_id: uuid.UUID, refresh_group_id: str) -> None:

@@ -504,6 +504,60 @@ async def full_month(web: Traveler, user_id: uuid.UUID, trip_id: str) -> None:
     await ends(21)
 
 
+async def compared(web: Traveler, phone: Traveler, temporal: Client, old_trip: str) -> None:
+    print("V2 compare dates, leave, open on the phone, and track a week twice")
+    async with AsyncSessionLocal() as session:
+        await set_feature_flag(session, "compare_weeks", True)
+        await session.commit()
+    first = len(sent)
+    wanted = {
+        "origin": "SFO", "destination": "MUC", "first_day": "2027-09-14", "last_day": "2027-09-27", "nights": 8,
+        "adults": 2, "hotel": {"city": "Munich", "rooms": 1},
+    }  # fmt: skip
+    started, again = await asyncio.gather(
+        *(client.call("POST", "/comparisons", **wanted) for client in (web, phone)), return_exceptions=True
+    )
+    ids = {answer["id"] for answer in (started, again) if isinstance(answer, dict)}
+    expect("two devices at once start one", len(ids), 1)
+    [comparison_id] = ids
+    await temporal.get_workflow_handle(f"compare-weeks-{comparison_id}").result()
+    found = await phone.call("GET", "/comparisons/newest")
+    result = found["result"]
+    expect("the phone opens the same one, done", [found["id"] == comparison_id, found["status"]], [True, "done"])
+    weeks = [[week["depart"], week["status"], dollars(week["total"])] for week in result["weeks"]]
+    expect("weeks with a real price", weeks, [[f"2027-09-{day}", "verified", 3550] for day in (17, 20, 23)])
+    days = {day["depart"]: day["status"] for day in result["days"]}
+    expect("days nothing flies", [day for day, status in days.items() if status == "no_flights"], ["2027-09-21"])
+    expect("searches it says it sent", result["searches"] == len(sent) - first, True)
+    expect(
+        "searches by kind",
+        asked(first),
+        {"first_flights": 3, "flight_calendar": 1, "hotel_calendar": 1, "hotel_list": 1, "hotel_rooms": 3, "next_flights": 3, "sellers": 3},
+    )
+    expect("what it used of the plan", found["comparisons"]["used"], 1)
+
+    alert = {"threshold_type": "trip_total", "threshold_value": "0", "notify_without_threshold": True}
+    week = {"depart": "2027-09-20", "name": "Best week", "notification_prefs": alert}
+    try:
+        await web.call("POST", f"/comparisons/{comparison_id}/trips", **week)
+        refused = False
+    except AssertionError as exc:
+        refused = "400" in str(exc)
+    expect("a fourth trip is refused", refused, True)
+    await web.call("PATCH", f"/trips/{old_trip}/status", status="paused")
+    made = await asyncio.gather(
+        *(client.call("POST", f"/comparisons/{comparison_id}/trips", **week) for client in (web, phone))
+    )
+    expect("two taps make one trip", [len({item["trip_id"] for item in made}), sum(item["created"] for item in made)], [1, 1])
+    trip_id = made[0]["trip_id"]
+    await web.checked(trip_id)
+    trip, _ = await web.trip(trip_id)
+    picks = next(item["picks"] for item in result["weeks"] if item["depart"] == "2027-09-20")
+    expect("the trip has the compared flights", [leg["picked_key"] for leg in trip["legs"]] == picks, True)
+    expect("the trip's first price is the compared one", prices(trip)["total"], 3550)
+    expect("the same request again costs nothing", (await web.call("POST", "/comparisons", **wanted))["id"] == comparison_id, True)
+
+
 async def settle(temporal: Client) -> None:
     """Let the sweeps end: the searches of other combinations come after the checks."""
     for _ in range(300):
@@ -613,11 +667,12 @@ async def main(options: argparse.Namespace) -> None:
         if LIVE:
             await live(web)
             return
-        munich_id, one_way_id, _ = await v01(web, phone)
+        munich_id, one_way_id, multi_id = await v01(web, phone)
         await v02(web, munich_id)
         await v03(web, temporal, munich_id, one_way_id)
         await full_month(web, user_id, munich_id)
         await normal_day(web, temporal, munich_id)
+        await compared(web, phone, temporal, multi_id)
         await costs(user_id)
     finally:
         if LIVE:

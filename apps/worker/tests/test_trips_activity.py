@@ -78,7 +78,13 @@ async def test_expire_past_trips_returns_rowcount_and_commits(monkeypatch):
     count = await trips_activity.expire_past_trips()
 
     assert count == 3
-    assert session.commits == 1
+    assert session.commits == 2  # The trips, then the old comparisons.
+
+    async def down(_session):
+        raise OSError("db down")
+
+    monkeypatch.setattr(trips_activity, "forget_old", down)
+    assert await trips_activity.expire_past_trips() == 3
 
 
 @pytest.mark.asyncio
