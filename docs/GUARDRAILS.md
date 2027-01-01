@@ -20,6 +20,7 @@ or per-IP where noted.
 | JWT session | `apps/api/app/core/config.py` | Access token 15 min (`access_token_expire_minutes`), refresh 30 days (`refresh_token_expire_days`), HS256 signed with `SECRET_KEY`. Refresh tokens are stored per-session in Redis (keyed by `jti`) and rotate on every use, so web and mobile sessions coexist; 30 days idle signs a session out. |
 | CORS allowlist | `core/config.py` (`cors_allowed_origins_list`) | Empty by default; in prod set `CORS_ALLOWED_ORIGINS` to the single web origin. |
 | CSRF | `apps/api/app/middleware/csrf.py` | State-changing requests require a CSRF token. `/v1/admin/` is exempt (it uses a bearer token instead). |
+| Pinpoints' server | `apps/api/app/core/pinpoints.py` | `POST /v1/internal/entitlement` takes a bearer token (`PINPOINTS_TOKEN`). **Off** (404) unless it and `PINPOINTS_EMAIL_SECRET` are set, ≥ 32 chars and different. Calls with the right token skip the per-IP limits. |
 
 ---
 

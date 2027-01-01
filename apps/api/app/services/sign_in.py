@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,6 +44,8 @@ class Identity:
     apple_client_id: str = ""
     #: Google only: it hosts the address, for a work or school account (the ``hd`` claim).
     google_hosted: bool = False
+    #: Apple only: the address is one it made up to hide the real one.
+    apple_private: bool = False
 
     @property
     def email_is_proof(self) -> bool:
@@ -56,6 +58,13 @@ class Identity:
         if self.email_verified is not True:
             return False
         return self.provider == "apple" or self.google_hosted or self.email.lower().endswith("@gmail.com")
+
+    @property
+    def proven_email(self) -> str | None:
+        """The address, lowercased, when it says who this is in another app too."""
+        email = self.email.strip().lower()
+        hidden = self.apple_private or email.endswith("@privaterelay.appleid.com")
+        return email if self.email_is_proof and not hidden else None
 
 
 class SignInRefused(Exception):
@@ -131,7 +140,26 @@ async def sign_in(db: AsyncSession, identity: Identity) -> User:
             raise SignInRefused("in_use", user)
     if linking or identity.apple_token:
         await _link(db, user, identity)
+    await _keep_proof(db, user, identity)
     return user
+
+
+async def _keep_proof(db: AsyncSession, user: User, identity: Identity) -> None:
+    """Remember the address this sign-in proved, or forget the one that its provider no longer vouches for."""
+    # Apple may leave the address out for someone who has signed in before: no news.
+    if not identity.email:
+        return
+    proven = identity.proven_email
+    if proven:
+        # Whoever proved it before has lost it since. On every sign-in, so two at once don't both keep it for good.
+        for column in (User.google_email, User.apple_email):
+            await db.execute(update(User).where(column == proven, User.id != user.id).values({column: None}))
+    if identity.provider == "google":
+        user.google_email = proven
+    else:
+        user.apple_email = proven
+    await db.commit()
+    await db.refresh(user)
 
 
 async def _new_user(db: AsyncSession, identity: Identity) -> User:

@@ -225,6 +225,14 @@ app-wide limits still count it. It returns 204 and clears the auth cookies.
   explicitly rather than on Starlette's defaults: `Secure` in production,
   10-minute lifetime, and signed with `OAUTH_SESSION_SECRET_KEY` when set so it
   doesn't share `SECRET_KEY` with the JWTs.
+- `users.google_email` and `users.apple_email` hold the address each one's latest sign-in proved
+  (`Identity.proven_email`): none for a hidden Apple address or one Google doesn't host. Only the
+  Pinpoints link uses them, so don't read them as the account's address. Accounts from before it have none until they sign in again.
+- `POST /v1/internal/entitlement` (`services/bundle.py`) tells Pinpoints' server whether a trial or
+  subscription is running, asked by a keyed hash of a proven address. Off (404) until
+  `PINPOINTS_TOKEN` and `PINPOINTS_EMAIL_SECRET` are set, which waits for both privacy policies. Accounts
+  that never pay, blocked accounts and test purchases in production include nothing. It is under `/v1` because the
+  tunnel sends only that to the API.
 - A web sign-in that Google or Apple can't finish goes to `/?error=google` or
   `/?error=apple`, never to a JSON error. A wrong state, a used code and Google's own
   refusal are warnings (`auth.google.state_invalid`, `.code_rejected`, `.refused`);

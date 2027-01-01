@@ -71,7 +71,7 @@ def _require_enabled() -> None:
 
 
 def _identity(apple: AppleIdentity, client_id: str) -> Identity:
-    return Identity("apple", apple.sub, apple.email, apple.email_verified, apple.refresh_token, client_id)
+    return Identity("apple", apple.sub, apple.email, apple.email_verified, apple.refresh_token, client_id, apple_private=apple.is_private)
 
 
 # --- Website -------------------------------------------------------------------------
