@@ -9,8 +9,11 @@ from unittest.mock import AsyncMock
 import pytest
 from app.clients.searchapi import SearchApiTransientError
 from app.core import spend
+from app.core.constants import JWTClaims
 from app.core.errors import TemporalServiceError
 from app.core.feature_flags import FeatureFlags, set_feature_flag
+from app.core.security import create_access_token
+from app.db import deps
 from app.models.subscription import Subscription
 from app.models.trip import Trip
 from app.models.trip_leg import TripLeg
@@ -22,7 +25,9 @@ from app.routers import trips as trips_module
 from app.schemas import trip as trip_schemas
 from app.services import comparisons
 from app.services.compare_weeks import compare
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from tests.services.test_compare_weeks import Google
 from tests.test_trips import _authorize_client, _create_user
@@ -207,6 +212,70 @@ async def test_a_refused_trip_leaves_the_comparison_to_try_again(api, test_sessi
     assert taken.status_code == 409
     assert _track(api, comparison, week=1, name="Second").json()["data"]["created"] is True
     api.runs.assert_awaited_once()
+
+
+@pytest.mark.parametrize("limit", ["app", "rest"])
+async def test_retry_a_confirmed_week_on_mobile(api, test_engine, test_session, monkeypatch, caplog, limit):
+    """The traveler has confirmed the BOS–DEN draft, exact dates and occupancy."""
+    await _subscribe(test_session, api.user_id)
+    comparison = await _ran(
+        api,
+        test_session,
+        Google(lands=0),
+        origin="BOS",
+        destination="DEN",
+        hotel={"city": "Denver", "rooms": 1},
+        flight_prefs={"stops_mode": "nonstop"},
+    )
+    week = comparison["result"]["weeks"][1]
+    token = create_access_token(data={JWTClaims.SUBJECT: str(api.user_id)})
+    mobile = TestClient(api.app, headers={"Authorization": f"Bearer {token}"})
+
+    # Use a new session per request so an uncommitted save cannot leak into the retry.
+    monkeypatch.setattr(deps, "AsyncSessionLocal", async_sessionmaker(test_engine, expire_on_commit=False))
+    monkeypatch.delitem(api.app.dependency_overrides, deps.get_db)
+
+    # The comparison already ran. Only the daily checks for the new trip no longer fit.
+    with monkeypatch.context() as full:
+        if limit == "app":
+            full.setattr(spend.settings, "searchapi_daily_searches", 1)
+        else:
+            full.setattr(spend, "plan_searches_left", AsyncMock(return_value=1))
+        refused = _track(api, comparison, week=1, name="Denver")
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["type"].endswith("/trip-limit-exceeded")
+        assert [r.limit for r in caplog.records if getattr(r, "event", "") == "trips.capacity_refused"] == [limit]
+        api.checks.assert_not_awaited()
+        assert (await test_session.execute(select(WeekComparison.trips))).scalar_one() == {}
+        for model in (Trip, TripLeg, TripHotelPrefs):
+            assert await _count(test_session, model) == 0
+        resumed = mobile.get(f"{URL}/newest").json()["data"]
+        assert resumed["id"] == comparison["id"]
+        assert resumed["result"] == comparison["result"]
+        assert resumed["trips"] == {}
+
+    saved = _track(mobile, resumed, week=1, name="Denver").json()["data"]
+    assert saved["created"] is True
+    # Lose the mobile response and repeat the original confirmation in the browser.
+    replay = _track(api, comparison, week=1, name="Denver").json()["data"]
+    assert replay == {"created": False, "trip_id": saved["trip_id"]}
+    test_session.expire_all()
+    reopened = _get(api, comparison)
+    assert reopened["trips"] == {week["depart"]: saved["trip_id"]}
+    assert reopened["comparisons"]["used"] == 1
+    api.runs.assert_awaited_once()
+    trip = (await test_session.execute(select(Trip))).scalar_one()
+    api.checks.assert_awaited_once_with(trip.id)
+    assert (str(trip.id), trip.adults) == (saved["trip_id"], 2)
+    legs = (await test_session.execute(select(TripLeg).order_by(TripLeg.position))).scalars().all()
+    assert [(leg.origin, leg.destination, str(leg.depart_date)) for leg in legs] == [
+        ("BOS", "DEN", week["depart"]),
+        ("DEN", "BOS", week["back"]),
+    ]
+    assert [leg.picked_key for leg in legs] == week["picks"]
+    hotel = (await test_session.execute(select(TripHotelPrefs))).scalar_one()
+    assert (hotel.city, hotel.rooms, hotel.picked_hotel_key) == ("Denver", 1, week["hotel"]["key"])
+    assert (str(hotel.check_in), str(hotel.check_out)) == (week["depart"], week["back"])
 
 
 async def test_only_a_week_with_a_checked_price_can_be_tracked(api, test_session):
