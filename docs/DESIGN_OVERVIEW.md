@@ -131,6 +131,7 @@ erDiagram
     trips ||--o{ trip_purchases : "bought side"
     trip_purchases ||--o| hotel_cancellations : "free until"
     hotel_cancellations ||--o{ cancellation_reminders : "reminds"
+    trips ||--o| trip_extra_costs : "costs the user adds"
     trips ||--o{ trip_excluded_offers : "removed options"
 ```
 

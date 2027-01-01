@@ -1034,6 +1034,60 @@
         }
       }
     },
+    "/v1/trips/{trip_id}/extra-costs": {
+      "put": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Put Extra Costs",
+        "description": "Replace the trip's added costs; an empty list removes them. 409 when they changed since ``revision``.",
+        "operationId": "put_extra_costs_v1_trips__trip_id__extra_costs_put",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtraCostsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_TripDetailResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation": {
       "put": {
         "tags": [
@@ -2885,6 +2939,105 @@
         "title": "ExcludedOfferCreate",
         "description": "Remove a flight combination or hotel from a trip's tracking."
       },
+      "ExtraCost": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bags",
+              "other"
+            ],
+            "title": "Kind",
+            "default": "other"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "amount"
+        ],
+        "title": "ExtraCost",
+        "description": "A cost the user added, in USD for the whole party. ``bags`` is the party's checked bags."
+      },
+      "ExtraCostIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bags",
+              "other"
+            ],
+            "title": "Kind",
+            "default": "other"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount",
+            "description": "In USD, for the whole party"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "amount"
+        ],
+        "title": "ExtraCostIn",
+        "description": "One as it is sent. The limits are here alone, so a tighter one can't break reading what was saved."
+      },
+      "ExtraCostsUpdate": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraCostIn"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Items"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision",
+            "description": "The receipt's extra_costs_revision this edit was made from. None before the first save"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ExtraCostsUpdate",
+        "description": "All of a trip's added costs. An empty list removes them."
+      },
       "FareTerms": {
         "properties": {
           "seller": {
@@ -4293,6 +4446,58 @@
         "title": "PurchaseCreate",
         "description": "Mark a trip's flights or hotel as bought."
       },
+      "ReceiptSide": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "hotel"
+            ],
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "tracked",
+              "bought",
+              "no_price",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "rooms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rooms",
+            "description": "Set when the quote is one room's price times this many, so it is an estimate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "state"
+        ],
+        "title": "ReceiptSide",
+        "description": "The flights or the hotel.\n\n``tracked`` has the newest check's quote. ``bought`` has what was paid. ``no_price`` is tracked, and the\nnewest check has no price for it as it is now. ``incomplete`` is a hotel without its settings or a\ncheck-out day, which no check can price."
+      },
       "RefreshStartResponse": {
         "properties": {
           "refresh_group_id": {
@@ -5227,6 +5432,16 @@
             "type": "array",
             "title": "Legs"
           },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TripReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "is_round_trip": {
             "type": "boolean",
             "title": "Is Round Trip"
@@ -5700,6 +5915,103 @@
         "title": "TripLegOut",
         "description": "One flight of a trip as the user entered it, with the flight picked for it."
       },
+      "TripReceipt": {
+        "properties": {
+          "sides": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptSide"
+            },
+            "type": "array",
+            "title": "Sides",
+            "description": "Flights before hotel. A side that is not part of the trip is left out"
+          },
+          "extra_costs": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraCost"
+            },
+            "type": "array",
+            "title": "Extra Costs"
+          },
+          "extra_costs_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Costs Revision"
+          },
+          "tracked_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracked Total",
+            "description": "Today's quotes for what is left to buy. None when one is missing or all is bought"
+          },
+          "paid_total": {
+            "type": "string",
+            "title": "Paid Total"
+          },
+          "extra_costs_total": {
+            "type": "string",
+            "title": "Extra Costs Total"
+          },
+          "estimated_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Total",
+            "description": "Quotes, paid and added costs together. None while a tracked side has no price"
+          },
+          "alert_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Price",
+            "description": "What the alert in force compares with its price now. None when it has nothing to judge"
+          },
+          "next_check_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Check At",
+            "description": "When the next scheduled check is due. None when none is"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sides",
+          "extra_costs",
+          "paid_total",
+          "extra_costs_total"
+        ],
+        "title": "TripReceipt",
+        "description": "A trip's costs for the whole party. Only ``tracked_total`` is a quote, and only quotes move the alert."
+      },
       "TripResponse": {
         "properties": {
           "id": {
@@ -5827,6 +6139,16 @@
             },
             "type": "array",
             "title": "Legs"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TripReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

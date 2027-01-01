@@ -171,6 +171,37 @@ async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares
     return CurrentFares({sid: fare for sid, fare in (total or {}).items() if sid not in other}, other, search)
 
 
+@dataclass(frozen=True)
+class CheckAnswer:
+    """What one check says about a trip's flights as they are now."""
+
+    #: It asked for the trip's travelers, cabin, stops, airlines and fares, as far as is known.
+    same_search: bool
+    #: The flight price it found for the current picks. None when it didn't look all of them up.
+    fare: Decimal | None
+
+
+async def fares_of_checks(
+    session: AsyncSession, asked: Mapping[uuid.UUID, tuple[TripShape, str]]
+) -> dict[uuid.UUID, CheckAnswer]:
+    """:func:`current_fares` for one check of each of many trips: snapshot id -> the trip's tickets and search."""
+    rows = await session.execute(
+        select(SnapshotTicketFares.snapshot_id, SnapshotTicketFares.ticket_id, SnapshotTicketFares.fares).where(  # type: ignore[call-overload]
+            SnapshotTicketFares.snapshot_id.in_(asked)
+        )
+    )
+    saved = {(snapshot_id, ticket_id): fares for snapshot_id, ticket_id, fares in rows.all()}
+    answers: dict[uuid.UUID, CheckAnswer] = {}
+    for snapshot_id, (shape, search) in asked.items():
+        tickets = [(saved.get((snapshot_id, ticket.id), {}), ticket) for ticket in shape.tickets]
+        same = all(fares.get(SEARCH) in (None, ticket_search(search)) for fares, _ in tickets)
+        found = [fares.get(picks_key(shape.legs_of(ticket.id))) for fares, ticket in tickets]
+        whole = same and bool(found) and None not in found
+        fare = sum((Decimal(each) for each in found if each), Decimal(0)).quantize(_CENTS) if whole else None
+        answers[snapshot_id] = CheckAnswer(same, fare)
+    return answers
+
+
 async def fares_since(
     session: AsyncSession, ticket_id: uuid.UUID, search: str | None, since: datetime
 ) -> dict[str, Decimal]:

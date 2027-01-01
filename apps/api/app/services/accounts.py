@@ -64,6 +64,8 @@ class Account:
     exempt: bool = False
     #: Whether its trips far from departure are checked every third day (the ``spaced_checks`` flag).
     spaced: bool = False
+    #: Whether it stays open when the subscription ends: an account that never has to pay.
+    stays_open: bool = False
 
     @property
     def may_check(self) -> bool:
@@ -190,9 +192,9 @@ def account_of(user: User, subscription: Subscription | None, *, on: bool, now: 
             # Apple renews these every few minutes, or every day on TestFlight. Each renewal must not be a new allowance.
             period = _month(now)
             plan = replace(plan, searches=plans.STANDARD.searches, chat_usd=plans.STANDARD.chat_usd)
-        return Account(user.id, state, plan, period, until, subscription)
+        return Account(user.id, state, plan, period, until, subscription, stays_open=never_pays)
     if never_pays:
-        return Account(user.id, "free", plans.STANDARD, _month(now), subscription=subscription)
+        return Account(user.id, "free", plans.STANDARD, _month(now), subscription=subscription, stays_open=True)
     return Account(user.id, "new" if subscription is None else "ended", None, until=until, subscription=subscription)
 
 

@@ -215,6 +215,16 @@ class PurchaseNotFound(NotFoundError):
     detail = "Purchase not found."
 
 
+class ExtraCostsOff(ConflictError):
+    type = problem_type("extra-costs-off")
+    detail = "Adding your own costs is turned off right now."
+
+
+class ExtraCostsChanged(ConflictError):
+    type = problem_type("extra-costs-changed")
+    detail = "This trip's added costs were changed somewhere else. Load the trip again and redo your edit."
+
+
 class CancellationRemindersOff(ConflictError):
     type = problem_type("cancellation-reminders-off")
     detail = "Cancellation reminders are turned off right now."

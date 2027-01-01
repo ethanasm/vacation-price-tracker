@@ -148,7 +148,7 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 
 **Feature flags:** boolean feature gates (`email_notifications`,
 `push_notifications`, `beta_optimizer`, `multi_city_trips`, `spaced_checks`, `hotel_cancellation_reminders`,
-`compare_weeks`) live in the DB
+`compare_weeks`, `trip_receipt`) live in the DB
 `feature_flags` table (`app/core/feature_flags.py`), seeded on startup (all
 disabled except `multi_city_trips`, which seeds on) and toggled at runtime (no
 redeploy) — not env vars. The worker looks for price drops when either
@@ -331,7 +331,7 @@ Detailed phase checklists live in the knowledge vault
 
 `scripts/baseline/run.sh` runs the real API, worker, Postgres, Redis and Temporal
 against stand-ins for SearchApi, Groq, Resend and Expo, with a clock it moves by hand.
-It checks creating, picking, hotel stay changes, chat, alerts, buying, cancellation reminders and how many
+It checks creating, picking, hotel stay changes, the receipt, chat, alerts, buying, cancellation reminders and how many
 searches each costs. Run it after changing price checks, limits or alerts (about a minute).
 `--live N` spends up to N paid searches, so it needs Ethan's yes.
 
