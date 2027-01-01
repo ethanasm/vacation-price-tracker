@@ -4,6 +4,7 @@ import { useCallback, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
 import { usePageRestored } from "../../hooks/use-page-restored";
+import { noteArrival } from "../../lib/arrival";
 import { leaveApp } from "../../lib/navigation";
 import { SubscribeScreen } from "../../components/billing/subscribe-screen";
 import { ThankYou } from "../../components/billing/thank-you";
@@ -19,6 +20,8 @@ export default function DashboardLayout({
 }>) {
   const { user, signedOut, logout, lockedEarly } = useAuth();
   const pathname = usePathname();
+  // Before the plan is read, so no offer shows first.
+  useEffect(noteArrival, []);
 
   // Middleware redirects visitors with no live session, but it only inspects
   // the cookies — a refresh token the server has revoked (rotated elsewhere,

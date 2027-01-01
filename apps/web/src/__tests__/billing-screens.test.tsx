@@ -352,10 +352,10 @@ describe("SubscriptionPanel", () => {
 
   describe("after a link from the iPhone app", () => {
     beforeEach(() => {
-      document.cookie = "vpt_arrival=pinpoints_ios";
+      sessionStorage.setItem("vpt-arrival", "pinpoints_ios");
     });
     afterEach(() => {
-      document.cookie = "vpt_arrival=; max-age=0";
+      sessionStorage.clear();
     });
 
     it("offers no website checkout and still lets a payer in", async () => {
