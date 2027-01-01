@@ -16,6 +16,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+// A deploy's dump, named after its commit.
+const dump = (letter, run = '') => `pre-migrate-${letter.repeat(40)}${run}.dump`;
 const add = (name, minutesOld) => {
   const file = path.join(dir, name);
   writeFileSync(file, 'x');
@@ -25,36 +27,40 @@ const add = (name, minutesOld) => {
 const run = (...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8' });
 
 test('keeps the newest dumps by age, not by name', () => {
-  add('pre-migrate-aaa.dump', 1);
-  add('pre-migrate-zzz.dump', 30);
-  add('pre-migrate-mmm.dump', 5);
+  add(dump('a'), 1);
+  add(dump('f'), 30);
+  add(dump('c', '-52896011629-1'), 5);
   assert.equal(run(dir, '2').status, 0);
-  assert.deepEqual(readdirSync(dir).sort(), ['pre-migrate-aaa.dump', 'pre-migrate-mmm.dump']);
+  assert.deepEqual(readdirSync(dir).sort(), [dump('a'), dump('c', '-52896011629-1')]);
 });
 
 test('leaves every other file alone', () => {
-  add('pre-migrate-new.dump', 1);
-  add('pre-migrate-old.dump', 9);
+  add(dump('a'), 1);
+  add(dump('b'), 9);
   add('vpt-prod-20261228T083001Z.dump', 99);
   add('manual.dump', 99);
+  add('pre-migrate-20261228T083001Z.dump', 99);
+  add(`${dump('c')}.partial`, 99);
   assert.equal(run(dir, '1').status, 0);
   assert.deepEqual(readdirSync(dir).sort(), [
     'manual.dump',
-    'pre-migrate-new.dump',
+    'pre-migrate-20261228T083001Z.dump',
+    dump('a'),
+    `${dump('c')}.partial`,
     'vpt-prod-20261228T083001Z.dump',
   ]);
 });
 
 test('does nothing when there are few enough dumps', () => {
   assert.equal(run(dir, '3').status, 0);
-  add('pre-migrate-a.dump', 1);
+  add(dump('a'), 1);
   assert.equal(run(dir, '3').status, 0);
-  assert.deepEqual(readdirSync(dir), ['pre-migrate-a.dump']);
+  assert.deepEqual(readdirSync(dir), [dump('a')]);
 });
 
 test('refuses a bad count without deleting anything', () => {
-  add('pre-migrate-a.dump', 1);
-  add('pre-migrate-b.dump', 2);
+  add(dump('a'), 1);
+  add(dump('b'), 2);
   for (const keep of ['0', '-1', 'ten', '', '1; true']) {
     assert.notEqual(run(dir, keep).status, 0, keep);
   }

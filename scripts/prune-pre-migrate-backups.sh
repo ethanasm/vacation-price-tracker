@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Keep the newest N pre-migration dumps in a directory and delete the rest.
-# Only touches files named pre-migrate-*.dump directly inside it.
+# Keep the newest N dumps that deploys made in a directory and delete the rest.
+# Only touches files named pre-migrate-<commit>[-<run>].dump directly inside it.
+# A copy made by hand with `pnpm prod:db:backup` is named by its time instead,
+# so it stays until the nightly backup's own limit.
 #
 #   scripts/prune-pre-migrate-backups.sh <dir> <keep>
 set -euo pipefail
@@ -12,13 +14,16 @@ KEEP="${2:?usage: prune-pre-migrate-backups.sh <dir> <keep>}"
 [ -d "$DIR" ] || { echo "not a directory: $DIR" >&2; exit 1; }
 
 shopt -s nullglob
-dumps=("$DIR"/pre-migrate-*.dump)
+dumps=()
+for file in "$DIR"/pre-migrate-*.dump; do
+  [[ "${file##*/}" =~ ^pre-migrate-[0-9a-f]{40}(-[0-9-]+)?\.dump$ ]] && dumps+=("$file")
+done
 if [ "${#dumps[@]}" -le "$KEEP" ]; then
-  echo "${#dumps[@]} pre-migration dump(s), keeping up to $KEEP: nothing to delete"
+  echo "${#dumps[@]} dump(s) from deploys, keeping up to $KEEP: nothing to delete"
   exit 0
 fi
 
-# Names are pre-migrate-<sha>-<run>.dump, so they hold no newlines.
+# The pattern above allows no newlines in a name.
 ls -1td -- "${dumps[@]}" | tail -n "+$((KEEP + 1))" | while IFS= read -r file; do
   rm -- "$file"
   echo "deleted $file"

@@ -10,8 +10,8 @@
 //   2. Copies the dump to an S3-compatible bucket when BACKUP_S3_* is set, and
 //      logs that the off-box copy was skipped when it is not.
 //   3. Prunes dumps older than BACKUP_RETENTION_DAYS (default 30): local
-//      nightly dumps, the deploy workflow's pre-migrate-*.dump files (nothing
-//      else ever removes those), and this script's own objects in the bucket.
+//      nightly dumps, the deploy workflow's pre-migrate-*.dump files (each
+//      deploy also keeps only the newest 10 of its own), and this script's own objects in the bucket.
 //
 // Config (from .env.prod at the repo root, or the environment; env wins):
 //   BACKUP_DIR                    default <repo>/backups
@@ -94,7 +94,7 @@ export function parseDumpStamp(name) {
 
 /** Local files this script is allowed to prune: its own dumps and the deploy workflow's. */
 export function isPrunableLocalDump(name) {
-  return parseDumpStamp(name) !== null || /^pre-migrate-[\w.-]+\.dump$/.test(name);
+  return parseDumpStamp(name) !== null || /^pre-migrate-[\w.-]+\.dump(\.partial)?$/.test(name);
 }
 
 export function retentionDays(env) {
